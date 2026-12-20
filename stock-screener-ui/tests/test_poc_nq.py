@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from config import IST
 import api.poc_nq as poc_nq
-from api.poc_nq import get_tick_replay, get_smc_ifvg, get_nq
+from api.poc_nq import get_tick_replay, get_smc_ifvg, get_smc_trades, get_nq
 from scripts.smc_tick_eval import build_1m_bars as real_build_1m_bars
 from trading.vwap_orb import compute_or_window
 
@@ -269,12 +269,17 @@ class TestGetNq:
             res = get_nq(period="5d", interval="15m", date=None)
         assert res["bars"] == []
         assert "error" in res
+        assert res["source"] == "yahoo"
+        assert res["delayed"] is True
+        assert res["as_of"] is None
 
     def test_date_single_day_empty_returns_error(self):
         with patch("yfinance.download", return_value=pd.DataFrame()):
             res = get_nq(period="1d", interval="1m", date="2026-01-05")
         assert res["bars"] == []
         assert "error" in res
+        assert res["source"] == "yahoo"
+        assert res["delayed"] is True
 
     def test_success_shape(self):
         idx = pd.date_range("2026-01-05 09:30", periods=3, freq="15min", tz="UTC")
@@ -292,3 +297,17 @@ class TestGetNq:
         assert len(res["bars"]) == 3
         assert res["bars"][0]["open"] == 100.0
         assert res["bars"][0]["time"] == int(idx[0].timestamp())
+        assert res["source"] == "yahoo"
+        assert res["delayed"] is True
+        assert res["as_of"] == idx[-1].isoformat()
+
+
+class TestGetSmcTrades:
+
+    def test_source_labels_propagate_from_nq(self):
+        with patch("yfinance.download", return_value=pd.DataFrame()):
+            res = get_smc_trades(date="2026-01-05")
+        assert res["source"] == "yahoo"
+        assert res["delayed"] is True
+        assert res["as_of"] is None
+        assert res["trades"] == []

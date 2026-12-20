@@ -16,6 +16,10 @@ Freshness: while the cached last bar is *today* (IST) the entry follows a
 older, completed session the entry is pinned and reusable indefinitely.
 Writes are atomic (same-directory temp file + ``os.replace``) under a per-key
 lock, and an empty/partial frame is never written.
+
+Provenance: Yahoo futures are delayed. :func:`source_meta` / :func:`frame_meta`
+return the canonical ``source`` / ``as_of`` / ``delayed`` labels; consumers must
+surface them instead of rendering the feed as real-time.
 """
 from __future__ import annotations
 
@@ -59,6 +63,11 @@ FUTURES_PROVIDER_MAP = PROVIDER_INTERVALS
 
 #: TTL for a cache whose last bar is still today's (IST) live bar.
 TTL_SECONDS = 300.0
+
+#: Canonical provenance for US futures: Yahoo Finance, not a real-time feed.
+#: Consumers must surface :data:`DELAYED` instead of claiming live prices.
+SOURCE = "yahoo"
+DELAYED = True
 
 _OHLCV = ("open", "high", "low", "close", "volume")
 _SYMBOL_CLEAN_RE = re.compile(r"[^A-Z0-9._-]")
@@ -185,6 +194,42 @@ def _last_bar_iso(frame: pd.DataFrame) -> str:
     return frame.index[-1].isoformat()
 
 
+def _iso_utc(value) -> Optional[str]:
+    """UTC ISO-8601 text for a timestamp-like value (``None`` when unusable)."""
+    if value is None:
+        return None
+    try:
+        stamp = pd.Timestamp(value)
+        if stamp.tzinfo is None:
+            stamp = stamp.tz_localize("UTC")
+        else:
+            stamp = stamp.tz_convert("UTC")
+        return stamp.isoformat()
+    except Exception:
+        return None
+
+
+def source_meta(as_of=None, *, delayed: bool = DELAYED) -> dict:
+    """Provenance block for a futures payload.
+
+    ``as_of`` is the newest data timestamp (UTC ISO-8601) and ``delayed`` says
+    whether the feed is delayed. Yahoo futures are delayed, so callers must not
+    render them as real-time.
+    """
+    return {"source": SOURCE, "as_of": _iso_utc(as_of), "delayed": bool(delayed)}
+
+
+def frame_meta(frame: Optional[pd.DataFrame]) -> dict:
+    """Provenance block for an OHLCV frame (``as_of`` = its last bar)."""
+    as_of = None
+    try:
+        if frame is not None and len(frame.index):
+            as_of = frame.index[-1]
+    except Exception:
+        as_of = None
+    return source_meta(as_of)
+
+
 def _meta_is_fresh(meta: dict, now: float) -> bool:
     """TTL for a live (today) last bar; pinned forever once a session completed."""
     last_bar = meta.get("last_bar")
@@ -235,11 +280,14 @@ def _write_cache(
     if frame is None or frame.empty:
         return
     pkl_path, meta_path = _cache_paths(symbol, tf_id)
+    last_bar = _last_bar_iso(frame)
     meta = {
         "fetched_at": now,
-        "last_bar": _last_bar_iso(frame),
+        "last_bar": last_bar,
+        "as_of": last_bar,
         "rows": int(len(frame)),
-        "source": "yfinance",
+        "source": SOURCE,
+        "delayed": DELAYED,
         "symbol": str(symbol).strip().upper(),
         "tf_id": tf_id,
     }
@@ -413,7 +461,11 @@ __all__ = [
     "PROVIDER_INTERVALS",
     "FUTURES_PROVIDER_MAP",
     "TTL_SECONDS",
+    "SOURCE",
+    "DELAYED",
     "is_futures_symbol",
     "fetch_futures_frame",
+    "source_meta",
+    "frame_meta",
     "clear_futures_cache",
 ]

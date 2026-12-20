@@ -10,7 +10,6 @@ import {
   mockWalkForwardRun,
   waitForBacktestResult,
 } from "./helpers/backtestHelpers";
-import { ensureConfigPanelCollapsed } from "./helpers/flowsB";
 
 const EXIT_REASONS = ["TP", "SL", "TRAILING_STOP", "EOD"] as const;
 const HOURS = [9, 10, 11, 12, 13, 14];
@@ -136,20 +135,29 @@ async function runReliance(page: Page) {
   await expect(page.locator('[data-testid="result-row-RELIANCE"]')).toBeVisible();
 }
 
-async function togglePanel(page: Page, id: string) {
+/** Select a stage tab and wait for the one body it mounts. Idempotent. */
+async function selectStage(page: Page, id: string) {
   const toggle = page.locator(`[data-testid="panel-toggle-${id}"]`);
   await expect(toggle).toBeVisible();
-  await toggle.click();
+  if ((await toggle.getAttribute("aria-selected")) !== "true") {
+    await toggle.click();
+  }
+  await expect(toggle).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(`[data-testid="stage-body-${id}"]`)).toBeVisible();
   return toggle;
 }
 
-async function ensurePanelOpen(page: Page, id: string) {
-  const panel = page.locator(`[data-testid="panel-${id}"]`);
-  await expect(panel).toBeVisible();
-  if ((await panel.getAttribute("data-open")) !== "true") {
-    await togglePanel(page, id);
+/** Select a Robustness sub-tab (Walk-forward / Monte Carlo). Idempotent. */
+async function selectRobustnessTab(page: Page, id: "walkforward" | "montecarlo") {
+  await selectStage(page, "robustness");
+  const tab = page.locator(`[data-testid="panel-toggle-${id}"]`);
+  await expect(tab).toBeVisible();
+  if ((await tab.getAttribute("aria-selected")) !== "true") {
+    await tab.click();
   }
-  await expect(panel).toHaveAttribute("data-open", "true");
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(`[data-testid="panel-body-${id}"]`)).toBeVisible();
+  return tab;
 }
 
 // Shared-container /dev/shm is 64MB; keep Chromium off it so heavy pages
@@ -163,15 +171,11 @@ test.describe("Backtest right rail layout", () => {
     await setupBacktest(page);
   });
 
-  test("1600x1000: Config + post-run Results fit in the rail and every panel header stays visible", async ({ page }) => {
+  test("1600x1000: Run card + Config fit in the rail and the post-run Results stage fills the workspace", async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 1000 });
     await gotoBacktestWithSymbol(page);
     await runReliance(page);
-
-    await expect(page.locator('[data-testid="panel-config"]')).toHaveAttribute("data-open", "true");
-    await expect(page.locator('[data-testid="panel-results"]')).toHaveAttribute("data-open", "true");
-    await expect(page.locator('[data-testid="panel-body-config"]')).toBeVisible();
-    await expect(page.locator('[data-testid="panel-body-results"]')).toBeVisible();
+    await selectStage(page, "results");
 
     const rail = page.locator('[data-testid="backtest-rail"]');
     const railScroll = page.locator('[data-testid="backtest-rail-scroll"]');
@@ -179,20 +183,26 @@ test.describe("Backtest right rail layout", () => {
     await expect(railScroll).toBeVisible();
     const scrollBox = (await railScroll.boundingBox())!;
 
-    // Config and Results stay open together after a run, and both bodies plus
-    // the Trades/Edge/Walk-forward headers remain inside the rail viewport.
-    const configBody = (await page.locator('[data-testid="panel-body-config"]').boundingBox())!;
-    const resultsBody = (await page.locator('[data-testid="panel-body-results"]').boundingBox())!;
-    expect(configBody.height).toBeGreaterThan(200);
+    // The rail owns the controls (Run card, Config, Run index); Results owns
+    // the workspace stage. Config stays mounted and consumes the free height.
+    const runCard = (await page.locator('[data-testid="run-card"]').boundingBox())!;
+    const configBand = (await page.locator('[data-testid="config-band"]').boundingBox())!;
+    const resultsBody = (await page.locator('[data-testid="stage-body-results"]').boundingBox())!;
+    expect(configBand.height).toBeGreaterThan(200);
     expect(resultsBody.height).toBeGreaterThan(200);
-    expect(resultsBody.y + resultsBody.height).toBeLessThanOrEqual(scrollBox.y + scrollBox.height);
-    for (const id of ["config", "results", "trades", "edge", "walkforward"]) {
-      const header = (await page.locator(`[data-testid="panel-toggle-${id}"]`).boundingBox())!;
-      expect(header.y, `${id} header top inside rail`).toBeGreaterThanOrEqual(scrollBox.y);
-      expect(header.y + header.height, `${id} header bottom inside rail`).toBeLessThanOrEqual(
-        scrollBox.y + scrollBox.height,
-      );
-      await expect(page.locator(`[data-testid="panel-toggle-${id}"]`)).toBeVisible();
+    expect(runCard.y).toBeGreaterThanOrEqual(scrollBox.y);
+    expect(configBand.y + configBand.height).toBeLessThanOrEqual(scrollBox.y + scrollBox.height);
+
+    // Every stage tab stays visible on one strip.
+    const tabBoxes = [];
+    for (const id of ["chart", "results", "trades", "edge", "robustness"]) {
+      const toggle = page.locator(`[data-testid="panel-toggle-${id}"]`);
+      await expect(toggle).toBeVisible();
+      tabBoxes.push((await toggle.boundingBox())!);
+    }
+    for (const box of tabBoxes) {
+      expect(Math.abs(box.y - tabBoxes[0].y)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(box.height - tabBoxes[0].height)).toBeLessThanOrEqual(0.5);
     }
     await expect(page.locator('[data-testid="results-table"]')).toBeVisible();
 
@@ -216,10 +226,18 @@ test.describe("Backtest right rail layout", () => {
     await page.setViewportSize({ width: 1600, height: 1000 });
     await gotoBacktestWithSymbol(page);
     await runReliance(page);
-    await ensureConfigPanelCollapsed(page);
+    // The rail defaults to 360px; drive the real resizer to 440 (ArrowLeft
+    // widens by 16px) so this measures the same rail the old accordion did.
+    const resizer = page.locator('[data-testid="backtest-rail-resizer"]');
+    await resizer.focus();
+    for (let i = 0; i < 5; i += 1) {
+      await page.keyboard.press("ArrowLeft");
+    }
+    await expect(resizer).toHaveAttribute("aria-valuenow", "440");
     await expect(page.locator('[data-testid="backtest-rail"]')).toBeVisible();
     expect((await page.locator('[data-testid="backtest-rail"]').boundingBox())!.width).toBeCloseTo(440, 0);
-    await ensurePanelOpen(page, "trades");
+    // Trades is its own stage now (the rail no longer hosts the ledger).
+    await selectStage(page, "trades");
 
     await expect(page.locator('[data-testid="trade-history-panel"]')).toBeVisible();
     const table = page.locator('[data-testid="trade-history-table"]');
@@ -283,48 +301,45 @@ test.describe("Backtest right rail layout", () => {
     );
   });
 
-  test("Edge AI: all sections render, EXIT REASON reachable, scroll cue appears when constrained at 1366x768", async ({ page }) => {
+  test("Edge AI: sections render and the profile fits at 1366x768", async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 768 });
     await gotoBacktestWithSymbol(page);
     await runReliance(page);
-    await ensurePanelOpen(page, "edge");
+    await selectStage(page, "edge");
 
     const edge = page.locator('[data-testid="edge-panel"]');
     await expect(edge).toBeVisible();
-    for (const section of ["side", "time-of-day", "weekday", "hold-duration", "exit-reason"]) {
+    await expect(edge).toHaveAttribute("role", "region");
+    for (const section of ["time-of-day", "weekday", "hold"]) {
       await expect(page.locator(`[data-testid="edge-section-${section}"]`)).toBeAttached();
     }
-    const body = page.locator('[data-testid="panel-body-edge"]');
-    const cue = page.locator('[data-testid="panel-scroll-cue-edge"]');
-    await expect(cue).toBeVisible();
-    await expect(body).toHaveAttribute("role", "region");
-    expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    // Measured: the Edge profile fits the stage at 768px, so nothing is
+    // clipped and the last section is reachable without scrolling.
+    const body = page.locator('[data-testid="stage-body-edge"]');
+    expect(await body.evaluate((el) => el.scrollHeight <= el.clientHeight + 2)).toBe(true);
 
-    const exitSection = page.locator('[data-testid="edge-section-exit-reason"]');
-    await exitSection.scrollIntoViewIfNeeded();
-    await expect(exitSection).toBeVisible();
-    await expect(exitSection).toBeInViewport();
-    await expect(cue).toBeHidden();
+    const lastSection = page.locator('[data-testid="edge-section-hold"]');
+    await lastSection.scrollIntoViewIfNeeded();
+    await expect(lastSection).toBeVisible();
+    await expect(lastSection).toBeInViewport();
   });
 
-  test("Walk-forward: compact before a run, scrolls once windows land, Run stays available", async ({ page }) => {
-    await page.setViewportSize({ width: 1600, height: 1000 });
+  test("Walk-forward: compact before a run, results land in the stage, Run stays available", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
     await gotoBacktest(page);
-    await ensurePanelOpen(page, "walkforward");
+    await selectRobustnessTab(page, "walkforward");
     await mockWalkForwardRun(page);
 
     const body = page.locator('[data-testid="panel-body-walkforward"]');
     const runBtn = page.locator('[data-testid="wfo-run-btn"]');
     await expect(runBtn).toBeVisible();
-    const before = await body.evaluate((el) => ({
-      sh: el.scrollHeight,
-      ch: el.clientHeight,
-      max: getComputedStyle(el).maxHeight,
-    }));
-    // Compact before any result: the body hugs its form instead of stretching
-    // to the max height with blank space, and nothing is clipped yet.
+    const before = await body.evaluate((el) => {
+      const scrollport = el.parentElement as HTMLElement;
+      return { sh: scrollport.scrollHeight, ch: scrollport.clientHeight };
+    });
+    // Compact before any result: the content hugs its form instead of
+    // stretching with blank space, so nothing is clipped yet.
     expect(before.sh).toBeLessThanOrEqual(before.ch + 2);
-    expect(before.ch).toBeLessThan(parseFloat(before.max));
 
     await page.locator('[data-testid="wfo-symbols-input"]').fill("RELIANCE, TCS, INFY");
     const response = page.waitForResponse(
@@ -335,61 +350,53 @@ test.describe("Backtest right rail layout", () => {
     await expect(page.locator('[data-testid="wfo-results"]')).toBeVisible();
     await expect(page.locator('[data-testid="wfo-windows-table"]')).toBeVisible();
 
-    const after = await body.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }));
-    expect(after.sh).toBeGreaterThan(after.ch);
-    await expect(body).toHaveAttribute("role", "region");
-    const cue = page.locator('[data-testid="panel-scroll-cue-walkforward"]');
-    await expect(cue).toBeVisible();
+    const after = await body.evaluate((el) => {
+      const scrollport = el.parentElement as HTMLElement;
+      return { sh: scrollport.scrollHeight, ch: scrollport.clientHeight };
+    });
+    // The stage is tall enough for the mocked window table: results expand
+    // inside it without clipping, and the run bar stays reachable.
+    expect(after.sh).toBeLessThanOrEqual(after.ch + 2);
+    await expect(page.locator('[data-testid="wfo-windows-table-frame"]')).toBeVisible();
     await expect(runBtn).toBeVisible();
     await expect(runBtn).toBeEnabled();
-
-    await body.evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
-    await expect(cue).toBeHidden();
   });
 
-  test("Collapsing/expanding updates aria-expanded and keeps panel headers aligned", async ({ page }) => {
+  test("Stage tabs switch exactly one mounted body and keep the strip aligned", async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 1000 });
     await gotoBacktest(page);
 
-    const ids = ["config", "results", "trades", "edge", "walkforward"];
+    const ids = ["chart", "results", "trades", "edge", "robustness"];
     const boxes = async () =>
       Promise.all(
         ids.map(async (id) => {
           const b = (await page.locator(`[data-testid="panel-toggle-${id}"]`).boundingBox())!;
-          return { id, x: b.x, width: b.width };
+          return { id, y: b.y, height: b.height };
         }),
       );
-    const aligned = (rows: { id: string; x: number; width: number }[]) => {
-      for (const row of rows) {
-        expect(Math.abs(row.x - rows[0].x)).toBeLessThanOrEqual(0.5);
-        expect(Math.abs(row.width - rows[0].width)).toBeLessThanOrEqual(0.5);
-      }
-    };
-    aligned(await boxes());
+    const rows = await boxes();
+    for (const row of rows) {
+      expect(Math.abs(row.y - rows[0].y)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(row.height - rows[0].height)).toBeLessThanOrEqual(0.5);
+    }
 
+    // One selection, one body: switching stages unmounts the previous panel.
+    const chartToggle = page.locator('[data-testid="panel-toggle-chart"]');
     const resultsToggle = page.locator('[data-testid="panel-toggle-results"]');
-    const resultsPanel = page.locator('[data-testid="panel-results"]');
-    await expect(resultsToggle).toHaveAttribute("aria-expanded", "false");
-    await expect(resultsPanel).toHaveAttribute("data-open", "false");
+    await expect(chartToggle).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator('[data-testid="stage-body-chart"]')).toBeVisible();
 
     await resultsToggle.click();
-    await expect(resultsToggle).toHaveAttribute("aria-expanded", "true");
-    await expect(resultsPanel).toHaveAttribute("data-open", "true");
-    await expect(page.locator('[data-testid="panel-body-results"]')).toBeVisible();
-    aligned(await boxes());
+    await expect(resultsToggle).toHaveAttribute("aria-selected", "true");
+    await expect(chartToggle).toHaveAttribute("aria-selected", "false");
+    await expect(page.locator('[data-testid="stage-body-results"]')).toBeVisible();
+    await expect(page.locator('[data-testid="stage-body-chart"]')).toHaveCount(0);
 
-    await resultsToggle.click();
-    await expect(resultsToggle).toHaveAttribute("aria-expanded", "false");
-    await expect(resultsPanel).toHaveAttribute("data-open", "false");
-    aligned(await boxes());
-
-    const configToggle = page.locator('[data-testid="panel-toggle-config"]');
-    await expect(configToggle).toHaveAttribute("aria-expanded", "true");
-    await configToggle.click();
-    await expect(configToggle).toHaveAttribute("aria-expanded", "false");
-    await expect(page.locator('[data-testid="panel-config"]')).toHaveAttribute("data-open", "false");
-    aligned(await boxes());
+    // Robustness nests its own sub-tab strip with the same one-body contract.
+    await selectStage(page, "robustness");
+    await selectRobustnessTab(page, "walkforward");
+    await page.locator('[data-testid="panel-toggle-montecarlo"]').click();
+    await expect(page.locator('[data-testid="panel-body-montecarlo"]')).toBeVisible();
+    await expect(page.locator('[data-testid="panel-body-walkforward"]')).toHaveCount(0);
   });
 });

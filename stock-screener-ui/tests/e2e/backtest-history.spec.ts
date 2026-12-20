@@ -7,7 +7,7 @@ import {
   mockBacktestHistoryApi,
   type BacktestHistoryApiMockOptions,
 } from "../mocks/apiResponses";
-import { mockBacktestStrategies } from "./helpers/backtestHelpers";
+import { mockBacktestStrategies, ensureResultsPanelOpen } from "./helpers/backtestHelpers";
 
 const SAVED_RUN_ID = "5f0c4f5e-5a4e-4b6a-9f5e-0d4c3b2a1f00";
 const SECOND_RUN_ID = "6a1d5f6e-6b5f-4c7b-8a6f-1e5d4c3b2a11";
@@ -75,26 +75,12 @@ async function openHistory(page: Page, options: BacktestHistoryApiMockOptions = 
   await expect(page.getByRole("option", { name: "ORB Best" })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // The Results panel (which owns the Results/History tabs) is closed by
-  // default; a saved run is only reachable after opening it.
-  const resultsPanel = page.getByTestId("panel-results");
-  if ((await resultsPanel.getAttribute("data-open")) !== "true") {
-    await page.getByTestId("panel-toggle-results").click();
-    await expect(resultsPanel).toHaveAttribute("data-open", "true");
-  }
+  // Results owns the Results/History tabs; Chart is the default stage, so a
+  // saved run is only reachable after selecting Results.
+  await ensureResultsPanelOpen(page);
   await page.getByTestId("backtest-tab-history").click();
   await expect(page.getByTestId("backtest-history")).toBeVisible();
   return history;
-}
-
-/** Collapse Config so the Results table gets the rail height (same as backtest.spec). */
-async function collapseConfig(page: Page) {
-  const panel = page.getByTestId("panel-config");
-  await expect(panel).toBeVisible();
-  if ((await panel.getAttribute("data-open")) === "true") {
-    await page.getByTestId("panel-toggle-config").click();
-    await expect(panel).toHaveAttribute("data-open", "false");
-  }
 }
 
 test.describe("Backtest history", () => {
@@ -118,8 +104,8 @@ test.describe("Backtest history", () => {
     await expect(page.getByTestId("backtest-tab-results")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("backtest-panel-results")).toBeVisible();
 
-    // Configuration restored: variation + symbols. Config must still be open
-    // here because a collapsed panel unmounts its body.
+    // Configuration restored: variation + symbols (the Config band is always
+    // mounted in the right rail, so its fields are reachable here).
     await expect(page.getByTestId("variation-select").getByRole("combobox")).toHaveValue(
       "ORB Best",
     );
@@ -129,13 +115,15 @@ test.describe("Backtest history", () => {
 
     // Results restored from the saved payload.
     await expect(page.getByTestId("results-summary")).toBeVisible();
-    await collapseConfig(page);
     const relianceRow = page.getByTestId("result-row-RELIANCE");
     await expect(relianceRow).toBeVisible();
     await relianceRow.scrollIntoViewIfNeeded();
     await expect(page.getByTestId("result-row-TCS")).toBeVisible();
 
-    // Chart restored for the saved symbols.
+    // Chart restored for the saved symbols: the stage mounts one body at a
+    // time and a saved run lands on Results, so switch to Chart.
+    await page.getByTestId("panel-toggle-chart").click();
+    await expect(page.getByTestId("stage-body-chart")).toBeVisible();
     await expect(page.getByTestId("chart-tab-RELIANCE")).toBeVisible();
     await expect(page.getByTestId("chart-tab-TCS")).toBeVisible();
     await expect(page.getByTestId("chart-tab-RELIANCE")).toHaveAttribute("aria-pressed", "true");

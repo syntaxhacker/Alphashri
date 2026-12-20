@@ -5,7 +5,7 @@ import {
   setupValueScanMocks,
 } from "../../mocks/apiResponses";
 import { apiRoute } from "../../mocks/routeHelper";
-import { gotoBacktest, selectSymbolAndRun, waitForBacktestResult } from "./backtestHelpers";
+import { gotoBacktest, selectSymbolAndRun, waitForBacktestResult, ensureResultsPanelOpen } from "./backtestHelpers";
 import { gotoNewsPage } from "./newsHelpers";
 import { TEST_BOT_UUID } from "./botHelpers";
 
@@ -87,38 +87,20 @@ export async function runBacktest(page: Page, testId = "results-table-wrapper") 
 }
 
 /**
- * Collapse Config so Results owns the rail height before clicking result
- * rows/headers. Measured at 1280x720: with Config+Results both open (Results
- * auto-opens on run, D11) each panel gets ~282px; the 15-metric summary grid
- * alone is 325px, so the results scroll box collapses to 0px and the table
- * sits entirely below the panel (row centre hits the Trades toggle / summary
- * grid; scrollIntoView cannot help a 0px scrollport). Collapsing Config is
- * the in-flow user action for a results-only view — clicks stay real
- * (no force), so a table that is unreachable even in results-only state
- * still fails here. Idempotent.
- */
-export async function ensureConfigPanelCollapsed(page: Page) {
-  const panel = page.locator('[data-testid="panel-config"]');
-  await expect(panel).toBeVisible({ timeout: 10000 });
-  if ((await panel.getAttribute("data-open")) === "true") {
-    await page.locator('[data-testid="panel-toggle-config"]').click();
-    await expect(panel).toHaveAttribute("data-open", "false");
-  }
-}
-
-/**
- * Open the Trades panel explicitly. D11: neither a completed run nor a
- * result-row click auto-opens Trades any more (it stays collapsed with its
- * badge; the user opens it) — so flows that need the trade-history table
- * must toggle it, as a user would. Idempotent.
+ * Open the Trades stage explicitly. A completed run stages Results (or leaves
+ * an analysis view alone), never Trades, so flows that need the trade-history
+ * table must select the Trades tab as a user would. Idempotent.
  */
 export async function ensureTradesPanelOpen(page: Page) {
-  const panel = page.locator('[data-testid="panel-trades"]');
-  await expect(panel).toBeVisible({ timeout: 10000 });
-  if ((await panel.getAttribute("data-open")) !== "true") {
-    await page.locator('[data-testid="panel-toggle-trades"]').click();
-    await expect(panel).toHaveAttribute("data-open", "true");
+  const tab = page.locator('[data-testid="panel-toggle-trades"]');
+  await expect(tab).toBeVisible({ timeout: 10000 });
+  if ((await tab.getAttribute("aria-selected")) !== "true") {
+    await tab.click();
   }
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[data-testid="stage-body-trades"]')).toBeVisible({
+    timeout: 10000,
+  });
 }
 
 /**
@@ -129,9 +111,9 @@ export async function ensureTradesPanelOpen(page: Page) {
 export async function clickFirstTradeRow(page: Page): Promise<import("@playwright/test").Locator> {
   await gotoBacktest(page);
   await selectSymbolAndRun(page);
+  await ensureResultsPanelOpen(page);
   await waitForBacktestResult(page, "results-summary");
 
-  await ensureConfigPanelCollapsed(page);
   const relianceRow = page.locator('[data-testid="result-row-RELIANCE"]');
   await expect(relianceRow).toBeVisible({ timeout: 15000 });
   await relianceRow.scrollIntoViewIfNeeded({ timeout: 15000 });

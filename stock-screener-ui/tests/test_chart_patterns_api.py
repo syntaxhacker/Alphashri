@@ -5,9 +5,10 @@ import json
 import logging
 import math
 import pickle
+import sys
 import threading
 import time as _time
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -931,6 +932,190 @@ def test_chart_extras_usa_session_and_intraday_vwap():
     )
     indicators = _assert_chart_extras(payload, session="America/New_York")
     assert "vwap" in {series["id"] for series in indicators["series"]}
+
+
+_GLOBAL_INDEX_MAP = {"DJI": "NSE_INDEX|Dow Jones", "SPX": "NSE_INDEX|S&P 500"}
+
+
+def _stub_global_feed(
+    monkeypatch, *, mapping=None, frame=None, fail=False, calls=None,
+    latency_seconds=20.0, request_ms=12.5,
+):
+    """Install the (parallel-lane) global-index modules for one test.
+
+    Mirrors their documented contract: ``global_instrument_key`` maps a
+    GLOBAL_INDEX symbol to an Upstox key and ``UpstoxGlobalProvider`` serves
+    candles, raising ``UpstoxGlobalError`` when the feed is down. The provider
+    advertises the vendor feed delay (``latency_seconds``) separately from the
+    wall-clock call time (``request_ms``).
+    """
+    mapping = dict(_GLOBAL_INDEX_MAP if mapping is None else mapping)
+    calls = [] if calls is None else calls
+    global_instruments = ModuleType("market_data.global_instruments")
+    global_instruments.GLOBAL_INDEX = mapping
+    global_instruments.global_instrument_key = (
+        lambda symbol: mapping.get(str(symbol).strip().upper())
+    )
+    monkeypatch.setitem(
+        sys.modules, "market_data.global_instruments", global_instruments
+    )
+
+    upstox_global = ModuleType("market_data.providers.upstox_global")
+
+    class UpstoxGlobalError(Exception):
+        pass
+
+    class UpstoxGlobalProvider:
+        feed = "upstox"
+
+        def __init__(self):
+            self.latency_seconds = latency_seconds
+            self.request_ms = request_ms
+
+        def candles(self, instrument_key, timeframe):
+            calls.append((instrument_key, timeframe))
+            if fail:
+                raise UpstoxGlobalError("global feed down")
+            return frame.copy()
+
+    upstox_global.UpstoxGlobalError = UpstoxGlobalError
+    upstox_global.UpstoxGlobalProvider = UpstoxGlobalProvider
+    monkeypatch.setitem(
+        sys.modules, "market_data.providers.upstox_global", upstox_global
+    )
+    return calls
+
+
+def _stub_yahoo_path(monkeypatch, frame, *, cache_frame=None, calls=None):
+    """Fake the US Yahoo stack: provider, session label and disk cache."""
+    import chart_patterns.us_cache as us_cache
+    from market_data.providers import registry as us_registry
+    from market_data.providers import sessions as us_sessions
+
+    calls = [] if calls is None else calls
+
+    class FakeYahooProvider:
+        feed = "yahoo"
+        delay_label = "~1 min (forming)"
+
+        def candles(self, symbol, timeframe):
+            calls.append((symbol, timeframe))
+            return frame.copy()
+
+    monkeypatch.setattr(us_registry, "provider_for", lambda market: FakeYahooProvider())
+    monkeypatch.setattr(us_sessions, "session_date", lambda: "2026-01-02")
+    monkeypatch.setattr(
+        us_cache, "get_us_candles", lambda symbol, timeframe: cache_frame
+    )
+    monkeypatch.setattr(us_cache, "put_us_candles", lambda *args, **kwargs: None)
+    monkeypatch.setattr(cp_api.us_chart_limiter, "check", lambda ip: (True, 0))
+    return calls
+
+
+def test_us_chart_prefers_upstox_global_for_index(cp_client, monkeypatch):
+    """A mapped GLOBAL_INDEX symbol is served by Upstox, not Yahoo."""
+    import chart_patterns.us_cache as us_cache
+
+    upstox_calls = _stub_global_feed(monkeypatch, frame=_make_df(30))
+
+    def _no_cache(*args, **kwargs):
+        raise AssertionError("Upstox frame must bypass the Yahoo cache")
+
+    monkeypatch.setattr(us_cache, "get_us_candles", _no_cache)
+
+    resp = cp_client.get(
+        "/api/chart-patterns/symbol/DJI/chart",
+        params={"market": "usa", "timeframe": "1D"},
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert upstox_calls == [("NSE_INDEX|Dow Jones", "1D")]
+    assert body["source"] == "upstox"
+    assert body["feed"] == "upstox"
+    assert body["candles"]
+    assert body["as_of"]
+    # Vendor delay (20s), not the ~0s wall-clock request time.
+    assert body["latency_seconds"] == 20.0
+    assert body["request_ms"] == 12.5
+    assert body["delay_label"] == "Upstox · 20s delayed"
+    assert "live" not in body["delay_label"]
+
+
+@pytest.mark.parametrize(
+    ("latency", "chip"),
+    [
+        (20.0, "Upstox · 20s delayed"),
+        (45.0, "Upstox · 45s delayed"),
+        (120.0, "Upstox · 2m delayed"),
+        (None, "Upstox · delay unknown"),
+        (0.0, "Upstox · live"),
+    ],
+)
+def test_us_chart_upstox_chip_reflects_vendor_delay(
+    cp_client, monkeypatch, latency, chip
+):
+    """The chip shows the vendor delay; request time never makes it live."""
+    _stub_global_feed(
+        monkeypatch, frame=_make_df(15), latency_seconds=latency, request_ms=8.0
+    )
+
+    resp = cp_client.get(
+        "/api/chart-patterns/symbol/DJI/chart",
+        params={"market": "usa", "timeframe": "1D"},
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["delay_label"] == chip
+    assert body["latency_seconds"] == latency
+    assert body["request_ms"] == 8.0
+    if latency is None or latency > 30:
+        assert "live" not in body["delay_label"]
+
+
+def test_us_chart_falls_back_to_yahoo_on_upstox_global_error(cp_client, monkeypatch):
+    """UpstoxGlobalError falls back to the existing Yahoo path, labelled."""
+    _stub_global_feed(monkeypatch, fail=True)
+    yahoo_calls = _stub_yahoo_path(monkeypatch, _make_df(40))
+
+    resp = cp_client.get(
+        "/api/chart-patterns/symbol/DJI/chart",
+        params={"market": "usa", "timeframe": "1D"},
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert yahoo_calls == [("DJI", "1D")]
+    assert body["source"] == "yahoo"
+    assert body["feed"] == "yahoo"
+    assert body["candles"]
+    assert body["as_of"]
+    # Yahoo advertises no feed delay: unknown, never the call time.
+    assert body["latency_seconds"] is None
+    assert body["request_ms"] is not None
+    assert body["delay_label"] == "~1 min (forming)"
+
+
+def test_us_chart_source_label_present_for_non_global_symbol(cp_client, monkeypatch):
+    """Every US chart payload carries a source label, even a cached Yahoo one."""
+    _stub_global_feed(monkeypatch, mapping={})  # pin: AAPL is not a global index
+    frame = _make_df(20)
+    _stub_yahoo_path(monkeypatch, frame, cache_frame=frame)
+
+    resp = cp_client.get(
+        "/api/chart-patterns/symbol/AAPL/chart",
+        params={"market": "usa", "timeframe": "1D"},
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "yahoo"
+    assert body["candles"]
+    assert body["as_of"]
+    # A disk-cache serve has neither a vendor delay nor a request time.
+    assert body["latency_seconds"] is None
+    assert body["request_ms"] is None
 
 
 def test_chart_extras_partial_last_flag_suppresses_tail_cross_unit():

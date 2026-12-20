@@ -202,11 +202,36 @@ def test_cache_metadata_records_source_rows_and_last_bar(monkeypatch, tmp_path):
 
     meta_path = tmp_path / "futures_cache" / "5m" / "MNQ_F.meta.json"
     meta = json.loads(meta_path.read_text())
-    assert meta["source"] == "yfinance"
+    assert meta["source"] == "yahoo"
+    assert meta["delayed"] is True
+    assert meta["as_of"] == "2020-01-02T10:00:00+00:00"
     assert meta["rows"] == 1
     assert meta["last_bar"] == "2020-01-02T10:00:00+00:00"
     assert isinstance(meta["fetched_at"], (int, float))
     assert (tmp_path / "futures_cache" / "5m" / "MNQ_F.pkl").exists()
+
+
+def test_provenance_labels_are_yahoo_delayed():
+    frame = _frame([("2026-12-18 10:00", 1, 2, 1, 2, 1)])
+
+    assert fd.SOURCE == "yahoo"
+    assert fd.DELAYED is True
+    assert fd.source_meta() == {"source": "yahoo", "as_of": None, "delayed": True}
+    assert fd.frame_meta(frame) == {
+        "source": "yahoo",
+        "as_of": "2026-12-18T10:00:00+00:00",
+        "delayed": True,
+    }
+    assert fd.frame_meta(None)["as_of"] is None
+
+
+def test_source_meta_normalises_as_of_to_utc():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    stamp = datetime(2026, 12, 18, 15, 30, tzinfo=ZoneInfo("America/New_York"))
+
+    assert fd.source_meta(stamp)["as_of"] == "2026-12-18T20:30:00+00:00"
 
 
 def test_clear_futures_cache_filters_by_symbol_and_timeframe(monkeypatch):

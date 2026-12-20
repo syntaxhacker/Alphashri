@@ -23,6 +23,7 @@ import json
 import logging
 import math
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -110,6 +111,36 @@ FORCE_COOLDOWN_LIVE_SEC = 1.0
 #: F&O / ETF membership hoisted once per process -- never re-read per row.
 _FNO_SYMBOLS: frozenset[str] = fno_symbols()
 _ETF_SYMBOLS: frozenset[str] = etf_symbols()
+
+#: US index rows shown beside the US equity scan, in display order:
+#: ``(display name, row symbol)``. The display name is the key
+#: ``market_data.global_instruments.global_instrument_key`` resolves to an
+#: Upstox global instrument. Ids are display ids, not data keys.
+US_INDEX_ROWS: tuple[tuple[str, str], ...] = (
+    ("Dow Jones", "DJI"),
+    ("S&P 500", "SPX"),
+    ("US Tech 100", "NDX"),
+    ("US 30", "US30"),
+)
+
+#: Upstox serves global indices on a ~2 minute delay. A global row never
+#: claims a better latency than this, whatever the payload says: a delayed
+#: index must never be presented as live.
+GLOBAL_INDEX_MIN_LATENCY_SECONDS = 120
+
+#: Existing-source (TradingView) ticker per US index row, used only when the
+#: Upstox global source fails. TV serves one Dow series, so ``Dow Jones`` and
+#: ``US 30`` share it rather than inventing a second level.
+_TV_US_INDEX_TICKERS: dict[str, str] = {
+    "Dow Jones": "TVC:DJI",
+    "S&P 500": "TVC:SPX",
+    "US Tech 100": "TVC:NDX",
+    "US 30": "TVC:DJI",
+}
+
+#: Honest source labels carried by every index row.
+INDEX_SOURCE_UPSTOX = "upstox_global"
+INDEX_SOURCE_TRADINGVIEW = "tradingview"
 
 class _BoundedCache(dict):
     """LRU dict: insertion order is recency, oldest entry is evicted at the cap.
@@ -393,6 +424,321 @@ def _fetch_frame_with_heal(universe: str, limit: int):
             df = _fetch_frame(universe, limit)  # retry once
             update_mode = _frame_update_mode(df) or tv_feed_status().get("mode")
     return df, update_mode
+
+
+# --------------------------------------------------------------------------- #
+# US index quotes: Upstox global preferred, TradingView fallback
+# --------------------------------------------------------------------------- #
+#
+# The index rows are metadata beside the US equity scan, not members of it:
+# they are index instruments with no market cap or fundamentals, so they live
+# in the envelope's ``indices`` list instead of polluting the screener rows,
+# filters and breadth aggregates. Each row carries its own ``source`` and
+# ``latency_seconds`` -- the envelope's ``as_of``/``update_mode`` describe the
+# stock frame only. Global index quotes are ~120 s delayed and are never
+# labelled live.
+
+_QUOTE_PRICE_FIELDS = ("last_price", "ltp", "last", "price", "close")
+_QUOTE_CHANGE_PCT_FIELDS = (
+    "change_pct", "pct_change", "percent_change", "change_percent", "change",
+)
+_QUOTE_CHANGE_POINT_FIELDS = ("net_change", "change_points", "points_change")
+_QUOTE_PREV_CLOSE_FIELDS = ("prev_close", "previous_close")
+_QUOTE_AS_OF_FIELDS = (
+    "as_of", "timestamp", "ts", "last_trade_time", "updated_at", "time",
+)
+_QUOTE_LATENCY_FIELDS = ("latency_seconds", "latency", "delay_seconds", "delay")
+_QUOTE_IDENTITY_FIELDS = (
+    "instrument_key", "instrument_token", "key", "symbol", "ticker",
+)
+
+
+def _first_present(mapping: Any, fields: tuple[str, ...]) -> Any:
+    """First non-None value among ``fields`` in a quote mapping."""
+    if not isinstance(mapping, dict):
+        return None
+    for field in fields:
+        value = mapping.get(field)
+        if value is not None:
+            return value
+    return None
+
+
+def _iso_timestamp(value: Any) -> str | None:
+    """ISO-8601 IST stamp for a quote timestamp, or None when unusable.
+
+    Accepts ISO text, a ``datetime`` or an epoch number (seconds or
+    milliseconds). Text that is not ISO is returned verbatim -- it is still the
+    source's own stamp, and dropping it would be less honest than keeping it.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, datetime):
+        stamp = value
+    elif isinstance(value, (int, float)):
+        seconds = float(value)
+        if abs(seconds) > 1e12:  # epoch milliseconds
+            seconds /= 1000.0
+        if not math.isfinite(seconds) or seconds <= 0:
+            return None
+        stamp = datetime.fromtimestamp(seconds, tz=IST)
+    else:
+        text = str(value).strip()
+        if not text:
+            return None
+        try:
+            stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return text
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=IST)
+    return stamp.astimezone(IST).isoformat()
+
+
+def _global_latency_seconds(quote: Any) -> int:
+    """Declared delay for a global row, floored at the ~120 s source delay."""
+    reported = _num(_first_present(quote, _QUOTE_LATENCY_FIELDS))
+    if reported is None:
+        return GLOBAL_INDEX_MIN_LATENCY_SECONDS
+    return max(GLOBAL_INDEX_MIN_LATENCY_SECONDS, int(round(reported)))
+
+
+def _quote_payload(quote: Any) -> Any:
+    """Unwrap the provider envelope to the per-instrument payload.
+
+    ``fetch_global_quotes`` returns ``{source, latency_seconds, as_of,
+    quote: {...}}`` per key, with last_price/ohlc/volume/timestamp nested
+    under ``quote``; flat payloads carry those fields directly. Both shapes
+    are tolerated: the envelope's metadata (outer) wins over the nested copy,
+    so the provider-declared latency/as_of are never shadowed by a stale
+    inner field. Non-dict payloads pass through unchanged.
+    """
+    if not isinstance(quote, dict):
+        return quote
+    inner = quote.get("quote")
+    if not isinstance(inner, dict):
+        return quote
+    merged = dict(inner)
+    merged.update({key: value for key, value in quote.items() if key != "quote"})
+    return merged
+
+
+def _global_quote_row(
+    name: str, symbol: str, quote: Any, fetched_at: str
+) -> dict[str, Any] | None:
+    """One US index row from an Upstox global quote (None when unusable).
+
+    A row without a positive level is dropped rather than shipped as a
+    placeholder. Enveloped and flat provider payloads both read through
+    ``_quote_payload``. ``latency_seconds`` is never below
+    ``GLOBAL_INDEX_MIN_LATENCY_SECONDS`` and ``delayed`` is always true, so a
+    global index can never render as live. ``as_of`` is the source stamp when
+    the payload carries one, else the fetch time, with the declared latency
+    telling a consumer how old the level may be.
+    """
+    if isinstance(quote, (int, float)) and not isinstance(quote, bool):
+        quote = {"last_price": quote}
+    quote = _quote_payload(quote)
+    price = _num(_first_present(quote, _QUOTE_PRICE_FIELDS))
+    if price is None or price <= 0:
+        return None
+    change = _num(_first_present(quote, _QUOTE_CHANGE_PCT_FIELDS))
+    if change is None:
+        points = _num(_first_present(quote, _QUOTE_CHANGE_POINT_FIELDS))
+        previous = price - points if points is not None else None
+        if previous is None:
+            ohlc = quote.get("ohlc") if isinstance(quote, dict) else None
+            previous = _num(_first_present(ohlc, _QUOTE_PREV_CLOSE_FIELDS + ("close",)))
+        if points is not None and previous:
+            change = points / previous * 100
+        elif previous:
+            change = (price / previous - 1) * 100
+    as_of = _iso_timestamp(_first_present(quote, _QUOTE_AS_OF_FIELDS)) or fetched_at
+    latency = _global_latency_seconds(quote)
+    return {
+        "symbol": symbol,
+        "name": name,
+        "kind": "index",
+        "currency": "USD",
+        "close": price,
+        "change": change,
+        "source": INDEX_SOURCE_UPSTOX,
+        "as_of": as_of,
+        "latency_seconds": latency,
+        "delayed": True,
+    }
+
+
+def _quotes_by_key(quotes: Any, keys: list[str]) -> dict[str, Any]:
+    """Normalize a provider payload to ``{instrument key: quote}``.
+
+    Accepted shapes: a mapping keyed by instrument key, a list of quote dicts
+    carrying an identity field, or a positional list matching ``keys``. Any
+    other shape yields ``{}`` so the caller falls back instead of guessing.
+    """
+    if isinstance(quotes, dict):
+        return {key: quotes[key] for key in keys if key in quotes}
+    if isinstance(quotes, (list, tuple)):
+        by_key: dict[str, Any] = {}
+        leftovers: list[Any] = []
+        for item in quotes:
+            ident = _first_present(item, _QUOTE_IDENTITY_FIELDS)
+            if ident is not None and str(ident) in keys:
+                by_key[str(ident)] = item
+            else:
+                leftovers.append(item)
+        for key, item in zip([k for k in keys if k not in by_key], leftovers):
+            by_key[key] = item
+        return by_key
+    return {}
+
+
+def _upstox_global_index_rows(fetched_at: str) -> list[dict[str, Any]]:
+    """US index rows from Upstox global quotes; ``[]`` when the source fails.
+
+    Imports are local on purpose: the provider lives in ``market_data``
+    (which pulls the Upstox client) and this module must stay importable when
+    it is absent. Every failure -- missing module, unknown instrument,
+    transport error, empty payload -- returns ``[]`` so the caller can fall
+    back to the existing TradingView source.
+    """
+    try:
+        from market_data.global_instruments import global_instrument_key
+        from market_data.providers.upstox_global import fetch_global_quotes
+    except Exception as exc:  # provider not installed: fall back
+        log.debug("upstox global index source unavailable: %s", exc)
+        return []
+
+    key_by_name: dict[str, str] = {}
+    for name, _symbol in US_INDEX_ROWS:
+        try:
+            key = global_instrument_key(name)
+        except Exception:
+            key = None
+        if key:
+            key_by_name[name] = str(key)
+    if not key_by_name:
+        return []
+
+    try:
+        quotes = fetch_global_quotes(list(key_by_name.values()))
+    except Exception as exc:
+        log.warning("upstox global index quote fetch failed: %s", exc)
+        return []
+
+    by_key = _quotes_by_key(quotes, list(key_by_name.values()))
+    rows: list[dict[str, Any]] = []
+    for name, symbol in US_INDEX_ROWS:
+        key = key_by_name.get(name)
+        if key is None:
+            continue
+        quote = by_key.get(key)
+        if quote is None and isinstance(quotes, dict):
+            quote = quotes.get(name)  # provider keyed by display name
+        row = _global_quote_row(name, symbol, quote, fetched_at)
+        if row is not None:
+            rows.append(row)
+    return rows
+
+
+def _latency_from_update_mode(mode: Any) -> int | None:
+    """Seconds of delay declared by a TV ``update_mode``, or None if unknown.
+
+    ``streaming`` is 0 and ``delayed_streaming_900`` is 900. A bare ``delayed``
+    says nothing about the amount, so it stays None rather than guessing.
+    """
+    if not isinstance(mode, str) or not mode:
+        return None
+    if mode == "streaming":
+        return 0
+    if mode.startswith("delayed"):
+        match = re.search(r"(\d+)", mode)
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def _tv_us_index_rows(fetched_at: str) -> list[dict[str, Any]]:
+    """US index rows from the existing TradingView source (the fallback).
+
+    One america scan over the index tickers with only the quote columns. Rows
+    are matched by TV ticker; a ticker TV does not serve contributes no row.
+    ``latency_seconds`` comes from the row's ``update_mode`` and is None when
+    TV does not declare it -- never silently 0 -- with ``delayed`` staying
+    true for an unknown mode.
+    """
+    tickers = list(dict.fromkeys(_TV_US_INDEX_TICKERS.values()))
+    try:
+        df = scan_frame(
+            "america",
+            columns=["name", "close", "change", "update_mode"],
+            tickers=tickers,
+            limit=len(tickers),
+        )
+    except Exception as exc:
+        log.warning("US index fallback scan failed: %s", exc)
+        return []
+    try:
+        records = df.to_dict("records") if df is not None else []
+    except Exception:
+        records = []
+    by_ticker = {
+        str(raw.get("name")): raw for raw in records if isinstance(raw, dict)
+    }
+    rows: list[dict[str, Any]] = []
+    for name, symbol in US_INDEX_ROWS:
+        raw = by_ticker.get(_TV_US_INDEX_TICKERS[name])
+        if raw is None:
+            continue
+        price = _num(raw.get("close"))
+        if price is None or price <= 0:
+            continue
+        latency = _latency_from_update_mode(raw.get("update_mode"))
+        rows.append(
+            {
+                "symbol": symbol,
+                "name": name,
+                "kind": "index",
+                "currency": "USD",
+                "close": price,
+                "change": _num(raw.get("change")),
+                "source": INDEX_SOURCE_TRADINGVIEW,
+                "as_of": fetched_at,
+                "latency_seconds": latency,
+                "delayed": latency is None or latency > 0,
+            }
+        )
+    return rows
+
+
+#: Index rows are cached for the global source's own delay: a ~120 s-delayed
+#: quote cannot be fresher, so a shorter TTL only adds upstream load.
+_INDEX_CACHE_TTL_SEC = float(GLOBAL_INDEX_MIN_LATENCY_SECONDS)
+_index_cache: dict[str, Any] = {"stored_at": 0.0, "rows": []}
+_index_lock = threading.Lock()
+
+
+def _us_index_rows() -> list[dict[str, Any]]:
+    """US index quote rows: Upstox global preferred, TradingView fallback.
+
+    Upstox rows win whenever the global source yields a usable quote;
+    otherwise the existing TradingView source is scanned. Every row states its
+    ``source``, ``as_of`` and ``latency_seconds``, and global rows are never
+    labelled live. Results (including a total failure) are cached for
+    ``_INDEX_CACHE_TTL_SEC`` so a 2 s client poll cannot hammer either source.
+    """
+    now = time.time()
+    with _index_lock:
+        if now - float(_index_cache["stored_at"]) < _INDEX_CACHE_TTL_SEC:
+            return [dict(row) for row in _index_cache["rows"]]
+    fetched_at = datetime.now(IST).isoformat()
+    rows = _upstox_global_index_rows(fetched_at)
+    if not rows:
+        rows = _tv_us_index_rows(fetched_at)
+    with _index_lock:
+        _index_cache["stored_at"] = time.time()
+        _index_cache["rows"] = rows
+    return [dict(row) for row in rows]
 
 
 def _absolute_tier(mcap: float | None, cap: CapTierSpec) -> str:
@@ -1836,7 +2182,7 @@ def _envelope(
             entry["aggregates"] = aggregates
         except Exception:
             pass
-    return {
+    payload = {
         "as_of": entry["as_of"],
         "universe": universe,
         "total": total,
@@ -1850,6 +2196,11 @@ def _envelope(
         "cap_tier_counts": facets["cap_tier_counts"],
         "aggregates": aggregates,
     }
+    if universe == "us":
+        # Index quotes ride beside the equity frame, never inside it: each
+        # row carries its own source/as_of/latency (see _us_index_rows).
+        payload["indices"] = _us_index_rows()
+    return payload
 
 
 def _log(t0: float, universe: str, limit: int, rows: int, *, cache: str, stale: bool) -> None:

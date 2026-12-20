@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -17,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from sys import path as sys_path
 from time import sleep, time
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pandas as pd
@@ -64,6 +65,10 @@ from api.market_screen.snapshot import (  # noqa: E402
     COLUMNS,
 )
 from api.tv.client import coerce_numeric  # noqa: E402
+
+#: The autouse index guard below patches ``snapshot_mod._us_index_rows``; tests
+#: that exercise the real preference/fallback orchestration call this original.
+_real_us_index_rows = snapshot_mod._us_index_rows
 
 ALL_EQUITY_FILTERS = [
     {"left": "type", "operation": "in_range", "right": ["stock", "fund"]},
@@ -234,6 +239,23 @@ def _closed_market_session(monkeypatch):
         trading_utils, "is_market_open", lambda *args, **kwargs: False
     )
     monkeypatch.setattr(sessions_mod, "is_us_open", lambda *args, **kwargs: False)
+
+
+@pytest.fixture(autouse=True)
+def _no_live_us_index_sources(monkeypatch):
+    """Keep every test off the real US index sources.
+
+    US snapshot tests would otherwise reach for Upstox (absent here) and then
+    the TradingView fallback, adding a scan some call-count assertions do not
+    expect. Index tests re-patch the source seams themselves or call the
+    captured ``_real_us_index_rows``.
+    """
+    monkeypatch.setattr(snapshot_mod, "_us_index_rows", lambda: [])
+    snapshot_mod._index_cache["stored_at"] = 0.0
+    snapshot_mod._index_cache["rows"] = []
+    yield
+    snapshot_mod._index_cache["stored_at"] = 0.0
+    snapshot_mod._index_cache["rows"] = []
 
 
 @pytest.fixture
@@ -2940,3 +2962,248 @@ def test_snapshot_unknown_universe_error_carries_no_etag(client, mock_tv):
     assert resp.status_code == 400
     assert resp.json()["detail"]["code"] == "invalid_universe"
     assert "ETag" not in resp.headers
+
+
+# --------------------------------------------------------------------------- #
+# US index quotes: Upstox global preferred, TradingView fallback
+# --------------------------------------------------------------------------- #
+
+_FETCHED_AT = "2026-12-19T20:00:00+05:30"
+
+_TV_INDEX_ROW = {
+    "symbol": "SPX",
+    "name": "S&P 500",
+    "kind": "index",
+    "close": 6000.0,
+    "source": "tradingview",
+    "as_of": _FETCHED_AT,
+    "latency_seconds": 900,
+    "delayed": True,
+}
+
+_UPSTOX_INDEX_ROW = {
+    "symbol": "SPX",
+    "name": "S&P 500",
+    "kind": "index",
+    "close": 6001.0,
+    "source": "upstox_global",
+    "as_of": _FETCHED_AT,
+    "latency_seconds": 120,
+    "delayed": True,
+}
+
+
+def _stub_global_modules(monkeypatch, *, key_fn=None, quotes_fn=None):
+    """Install fake ``market_data`` global-instrument/provider modules.
+
+    The real modules are owned by parallel lanes; these stand-ins keep the
+    snapshot tests hermetic while pinning the exact interface it codes against
+    (``global_instrument_key(name)`` / ``fetch_global_quotes(keys)``).
+    """
+    instruments = ModuleType("market_data.global_instruments")
+    instruments.global_instrument_key = key_fn or (lambda name: f"GLOBAL|{name}")
+    provider = ModuleType("market_data.providers.upstox_global")
+    provider.fetch_global_quotes = quotes_fn or (lambda keys: {})
+    monkeypatch.setitem(sys.modules, "market_data.global_instruments", instruments)
+    monkeypatch.setitem(sys.modules, "market_data.providers.upstox_global", provider)
+
+
+def test_us_index_upstox_rows_are_labeled_delayed(monkeypatch):
+    """Upstox rows normalize the payload and never claim to be live."""
+    requested: list[str] = []
+
+    def fetch(keys):
+        requested.extend(keys)
+        return {
+            "GLOBAL|Dow Jones": {
+                "last_price": 44000.0,
+                "net_change": 100.0,
+                "ohlc": {"close": 43900.0},
+                "timestamp": 1_767_000_000_000,
+            },
+            "GLOBAL|S&P 500": {
+                "last_price": 6000.0,
+                "change_pct": 0.5,
+                # A payload claiming a 5 s delay must not shorten the truth.
+                "latency_seconds": 5,
+                "as_of": "2026-12-19T15:30:00+05:30",
+            },
+            "GLOBAL|US Tech 100": {"last_price": 21000.0, "change": -0.25},
+            "GLOBAL|US 30": 44500.0,
+        }
+
+    _stub_global_modules(monkeypatch, quotes_fn=fetch)
+
+    rows = snapshot_mod._upstox_global_index_rows(_FETCHED_AT)
+
+    assert [row["name"] for row in rows] == [
+        "Dow Jones", "S&P 500", "US Tech 100", "US 30",
+    ]
+    assert len(requested) == 4
+    assert {row["source"] for row in rows} == {"upstox_global"}
+    assert all(row["delayed"] is True for row in rows)
+    assert all(
+        row["latency_seconds"] >= snapshot_mod.GLOBAL_INDEX_MIN_LATENCY_SECONDS
+        for row in rows
+    )
+    by_name = {row["name"]: row for row in rows}
+    spx = by_name["S&P 500"]
+    assert spx["close"] == 6000.0
+    assert spx["change"] == 0.5
+    assert spx["as_of"] == "2026-12-19T15:30:00+05:30"
+    assert spx["latency_seconds"] == snapshot_mod.GLOBAL_INDEX_MIN_LATENCY_SECONDS
+    # net_change (points) is converted to percent against the previous close.
+    assert by_name["Dow Jones"]["change"] == pytest.approx(100 / 43900 * 100)
+    # No source stamp: the fetch time is kept and the delay is still declared.
+    assert by_name["US Tech 100"]["as_of"] == _FETCHED_AT
+    assert by_name["US 30"]["close"] == 44500.0
+
+
+def test_us_index_upstox_rows_unwrap_provider_envelope(monkeypatch):
+    """Enveloped ``{source, latency_seconds, as_of, quote}`` payloads parse.
+
+    Flat payloads stay supported too: the same response mixes one of each.
+    """
+
+    def fetch(keys):
+        return {
+            "GLOBAL|Dow Jones": {
+                "source": "upstox",
+                "latency_seconds": 130,
+                "as_of": "2026-12-19T15:29:00+05:30",
+                "quote": {
+                    "last_price": 44100.0,
+                    "ohlc": {"close": 44000.0},
+                    "volume": 1234,
+                    "timestamp": 1_767_000_000_000,
+                },
+            },
+            "GLOBAL|S&P 500": {"last_price": 6000.0, "change_pct": 0.5},
+        }
+
+    _stub_global_modules(monkeypatch, quotes_fn=fetch)
+
+    rows = snapshot_mod._upstox_global_index_rows(_FETCHED_AT)
+
+    by_name = {row["name"]: row for row in rows}
+    assert set(by_name) == {"Dow Jones", "S&P 500"}
+    dow = by_name["Dow Jones"]
+    assert dow["close"] == 44100.0
+    # The envelope's declared metadata wins over the nested payload.
+    assert dow["latency_seconds"] == 130
+    assert dow["as_of"] == "2026-12-19T15:29:00+05:30"
+    assert dow["change"] == pytest.approx((44100.0 / 44000.0 - 1) * 100)
+    assert by_name["S&P 500"]["close"] == 6000.0
+
+
+def test_us_index_rows_prefer_upstox_global(monkeypatch):
+    """A usable Upstox quote wins; the fallback source is never consulted."""
+    monkeypatch.setattr(
+        snapshot_mod, "_upstox_global_index_rows", lambda fetched_at: [_UPSTOX_INDEX_ROW]
+    )
+    monkeypatch.setattr(
+        snapshot_mod,
+        "_tv_us_index_rows",
+        lambda fetched_at: pytest.fail("fallback ran despite Upstox rows"),
+    )
+
+    assert _real_us_index_rows() == [_UPSTOX_INDEX_ROW]
+
+
+@pytest.mark.parametrize("failure", ["missing_modules", "fetch_raises", "empty_payload"])
+def test_us_index_rows_fall_back_to_tradingview(monkeypatch, failure):
+    """Any Upstox failure hands the rows to the existing TradingView source."""
+    if failure == "missing_modules":
+        # None in sys.modules makes the import raise ImportError.
+        monkeypatch.setitem(sys.modules, "market_data.global_instruments", None)
+        monkeypatch.setitem(sys.modules, "market_data.providers.upstox_global", None)
+    elif failure == "fetch_raises":
+        def boom(keys):
+            raise RuntimeError("upstox down")
+
+        _stub_global_modules(monkeypatch, quotes_fn=boom)
+    else:
+        _stub_global_modules(monkeypatch, quotes_fn=lambda keys: {})
+    monkeypatch.setattr(
+        snapshot_mod, "_tv_us_index_rows", lambda fetched_at: [_TV_INDEX_ROW]
+    )
+
+    assert _real_us_index_rows() == [_TV_INDEX_ROW]
+
+
+def test_us_index_rows_empty_when_every_source_fails(monkeypatch):
+    monkeypatch.setitem(sys.modules, "market_data.global_instruments", None)
+    monkeypatch.setitem(sys.modules, "market_data.providers.upstox_global", None)
+    monkeypatch.setattr(snapshot_mod, "_tv_us_index_rows", lambda fetched_at: [])
+
+    assert _real_us_index_rows() == []
+
+
+def test_us_index_rows_cached_for_the_source_delay(monkeypatch):
+    calls: list[str] = []
+
+    def upstox(fetched_at):
+        calls.append(fetched_at)
+        return [_UPSTOX_INDEX_ROW]
+
+    monkeypatch.setattr(snapshot_mod, "_upstox_global_index_rows", upstox)
+
+    assert _real_us_index_rows() == [_UPSTOX_INDEX_ROW]
+    assert _real_us_index_rows() == [_UPSTOX_INDEX_ROW]
+    assert len(calls) == 1
+
+
+def test_us_index_tv_fallback_labels_from_update_mode(mock_tv):
+    """The fallback keeps TV's own declared delay and never guesses live."""
+    mock_tv.return_value = pd.DataFrame(
+        [
+            {"name": "TVC:DJI", "close": 44000.0, "change": 0.4,
+             "update_mode": "delayed_streaming_900"},
+            {"name": "TVC:SPX", "close": 6000.0, "change": -0.2,
+             "update_mode": "streaming"},
+            {"name": "TVC:NDX", "close": 21000.0, "change": 0.1,
+             "update_mode": "delayed"},
+        ]
+    )
+
+    rows = snapshot_mod._tv_us_index_rows(_FETCHED_AT)
+
+    assert [row["name"] for row in rows] == [
+        "Dow Jones", "S&P 500", "US Tech 100", "US 30",
+    ]
+    by_name = {row["name"]: row for row in rows}
+    assert {row["source"] for row in rows} == {"tradingview"}
+    assert by_name["Dow Jones"]["latency_seconds"] == 900
+    # TV serves one Dow series; US 30 reuses it instead of inventing a level.
+    assert by_name["US 30"]["latency_seconds"] == 900
+    assert by_name["S&P 500"]["latency_seconds"] == 0
+    assert by_name["S&P 500"]["delayed"] is False
+    # A bare "delayed" declares no amount: latency stays unknown, never live.
+    assert by_name["US Tech 100"]["latency_seconds"] is None
+    assert by_name["US Tech 100"]["delayed"] is True
+    assert mock_tv.call_args.kwargs["tickers"] == ["TVC:DJI", "TVC:SPX", "TVC:NDX"]
+
+
+def test_us_index_tv_fallback_returns_empty_on_scan_failure(mock_tv):
+    mock_tv.side_effect = RuntimeError("TV down")
+
+    assert snapshot_mod._tv_us_index_rows(_FETCHED_AT) == []
+
+
+def test_us_snapshot_envelope_carries_index_rows(client, mock_tv, monkeypatch):
+    """Indices ride beside the US stock rows, which keep their own source."""
+    monkeypatch.setattr(snapshot_mod, "_us_index_rows", lambda: [_UPSTOX_INDEX_ROW])
+    mock_tv.return_value = _us_frame([_us_row("AAPL", "NASDAQ", 2e12)])
+
+    body = client.get("/api/market/snapshot?universe=us").json()
+
+    assert body["indices"] == [_UPSTOX_INDEX_ROW]
+    assert [row["symbol"] for row in body["rows"]] == ["AAPL"]
+
+
+def test_india_snapshot_envelope_has_no_index_rows(client, mock_tv):
+    mock_tv.return_value = _frame([RELIANCE_ROW])
+
+    body = client.get("/api/market/snapshot").json()
+
+    assert "indices" not in body

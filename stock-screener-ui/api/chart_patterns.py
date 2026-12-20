@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import hashlib
+import importlib
 import json
 import logging
 import numbers
@@ -4458,6 +4459,200 @@ def _us_tz_aware_frame(df):
     return df
 
 
+# Global-index feed (Dow Jones / S&P 500 / US Tech 100 / US 30 / GIFT NIFTY).
+#
+# These symbols used to go straight to Yahoo. Upstox serves the same global
+# indices, so it is preferred when it is available and Yahoo stays the
+# fallback. Both modules below are owned by parallel changes and are imported
+# lazily: a missing module, a mapping miss or an upstream error degrades to the
+# Yahoo path instead of an empty chart.
+#
+# Contract:
+#   market_data.global_instruments.global_instrument_key(symbol) -> str | None
+#       Upstox instrument key for a GLOBAL_INDEX symbol, else None.
+#   market_data.providers.upstox_global
+#       UpstoxGlobalError  - upstream/unavailable signal
+#       UpstoxGlobalProvider().candles(key_or_symbol, timeframe) -> DataFrame
+#       (a module-level ``candles``/``fetch_candles`` or ``provider_for_global``
+#       factory is accepted too).
+#       ``latency_seconds`` is the vendor's advertised feed delay (from the
+#       global-instruments record) and ``request_ms`` is the wall-clock call
+#       time; both are read from the frame ``attrs`` or the provider object.
+#       Only the vendor delay may drive the payload/chip - request time is a
+#       diagnostic and must never make a delayed feed look live.
+_US_SOURCE_UPSTOX = "upstox"
+_US_SOURCE_YAHOO = "yahoo"
+
+
+class _UpstoxGlobalUnavailable(Exception):
+    """Upstox global feed unavailable; the caller falls back to Yahoo."""
+
+
+class _GlobalUpstoxResult(NamedTuple):
+    frame: object
+    latency_seconds: Optional[float]
+    request_ms: Optional[float]
+    feed: Optional[str]
+
+
+def _coerce_seconds(value) -> Optional[float]:
+    """Non-negative finite seconds, else ``None`` (never invents a delay)."""
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return None
+    if seconds != seconds or seconds < 0:  # NaN or negative
+        return None
+    return seconds
+
+
+def _timing_field(holder, name: str):
+    if holder is None:
+        return None
+    if isinstance(holder, dict):
+        return holder.get(name)
+    return getattr(holder, name, None)
+
+
+def _upstox_global_timing(module, target, frame) -> tuple:
+    """``(vendor latency seconds, request ms)`` from frame attrs then provider.
+
+    Absent values stay ``None``: an unknown delay is reported as unknown, not
+    as live.
+    """
+    holders = (getattr(frame, "attrs", None), target, module)
+    latency = next(
+        (
+            value
+            for value in (
+                _timing_field(holder, "latency_seconds") for holder in holders
+            )
+            if value is not None
+        ),
+        None,
+    )
+    request_ms = next(
+        (
+            value
+            for value in (
+                _timing_field(holder, "request_ms") for holder in holders
+            )
+            if value is not None
+        ),
+        None,
+    )
+    return _coerce_seconds(latency), _coerce_seconds(request_ms)
+
+
+def _us_latency_label(feed_label: str, latency_seconds: Optional[float]) -> str:
+    """Chip text for a feed: ``Upstox · 20s delayed`` / ``Upstox · 2m delayed``.
+
+    ``live`` is only shown for an advertised zero delay; a missing delay is
+    ``delay unknown`` so a delayed feed can never read as live.
+    """
+    if latency_seconds is None:
+        return f"{feed_label} · delay unknown"
+    seconds = max(0.0, float(latency_seconds))
+    if seconds <= 0:
+        return f"{feed_label} · live"
+    if seconds < 60:
+        amount = f"{seconds:.0f}s"
+    else:
+        minutes = seconds / 60.0
+        if minutes >= 10:
+            amount = f"{minutes:.0f}m"
+        else:
+            amount = f"{minutes:.1f}".rstrip("0").rstrip(".") + "m"
+    return f"{feed_label} · {amount} delayed"
+
+
+def _global_instrument_key(symbol: str) -> Optional[str]:
+    """Upstox instrument key when ``symbol`` is a GLOBAL_INDEX, else ``None``."""
+    try:
+        module = importlib.import_module("market_data.global_instruments")
+    except Exception:  # noqa: BLE001 - module still landing
+        return None
+    mapper = getattr(module, "global_instrument_key", None)
+    if not callable(mapper):
+        return None
+    try:
+        key = mapper(symbol)
+    except Exception:  # noqa: BLE001 - a bad mapping must not break the chart
+        _chart_logger.warning(
+            "global_instrument_key failed symbol=%s", symbol, exc_info=True
+        )
+        return None
+    return str(key) if key else None
+
+
+def _upstox_global_target(module):
+    """Provider object (or module) exposing the global candles callable."""
+    for name in ("provider_for_global", "get_provider"):
+        factory = getattr(module, name, None)
+        if callable(factory):
+            return factory()
+    provider_cls = getattr(module, "UpstoxGlobalProvider", None)
+    if provider_cls is not None:
+        return provider_cls()
+    return module
+
+
+def _call_upstox_global_candles(target, instrument_key, symbol, timeframe):
+    """Call the global feed, passing the key or symbol its signature names."""
+    fn = getattr(target, "candles", None) or getattr(target, "fetch_candles", None)
+    if not callable(fn):
+        raise _UpstoxGlobalUnavailable("upstox_global exposes no candles callable")
+    try:
+        import inspect
+
+        first = next(iter(inspect.signature(fn).parameters))
+    except (TypeError, ValueError, StopIteration):
+        first = ""
+    arg = instrument_key if ("key" in first or "instrument" in first) else symbol
+    return fn(arg, timeframe)
+
+
+def _upstox_global_frame(
+    instrument_key: str, symbol: str, timeframe: str
+) -> _GlobalUpstoxResult:
+    """Fetch one global-index frame from Upstox.
+
+    ``latency_seconds`` is the vendor's advertised feed delay and
+    ``request_ms`` is the wall-clock call time (diagnostic only). The measured
+    time is used for ``request_ms`` when the provider does not report one; it
+    is never promoted to ``latency_seconds``.
+
+    Raises :class:`_UpstoxGlobalUnavailable` for a missing module, an upstream
+    error or an empty frame so the caller can fall back to Yahoo. Never returns
+    empty data.
+    """
+    started = _time.monotonic()
+    try:
+        module = importlib.import_module("market_data.providers.upstox_global")
+    except Exception as exc:  # noqa: BLE001 - module still landing
+        raise _UpstoxGlobalUnavailable(f"import failed: {exc}") from exc
+    try:
+        target = _upstox_global_target(module)
+        frame = _call_upstox_global_candles(
+            target, instrument_key, symbol, timeframe
+        )
+    except _UpstoxGlobalUnavailable:
+        raise
+    except Exception as exc:  # noqa: BLE001 - any raise falls back to Yahoo
+        raise _UpstoxGlobalUnavailable(str(exc)) from exc
+    if frame is None or getattr(frame, "empty", True):
+        raise _UpstoxGlobalUnavailable("upstox global returned no candles")
+    latency_seconds, request_ms = _upstox_global_timing(module, target, frame)
+    if request_ms is None:
+        request_ms = round((_time.monotonic() - started) * 1000, 3)
+    return _GlobalUpstoxResult(
+        frame=frame,
+        latency_seconds=latency_seconds,
+        request_ms=request_ms,
+        feed=getattr(target, "feed", None) or getattr(module, "FEED", None),
+    )
+
+
 async def _us_symbol_chart(
     symbol: str,
     timeframe: str,
@@ -4497,10 +4692,15 @@ async def _us_symbol_chart(
     # Validate before touching the provider or the cache: a public caller must
     # not be able to feed arbitrary strings into yfinance or the disk cache.
     symbol_u = str(symbol).strip().upper()
-    if ".." in symbol_u or _US_SYMBOL_ALLOWLIST.fullmatch(symbol_u) is None:
+    instrument_key = _global_instrument_key(symbol_u)
+    # A mapped global index bypasses the ticker allowlist (the Upstox key, not
+    # the caller's string, reaches the vendor); the traversal guard always runs
+    # because an unmapped symbol can still reach the disk cache on fallback.
+    if ".." in symbol_u or (
+        instrument_key is None
+        and _US_SYMBOL_ALLOWLIST.fullmatch(symbol_u) is None
+    ):
         raise HTTPException(status_code=400, detail=_US_INVALID_SYMBOL_DETAIL)
-
-    import importlib
 
     try:
         registry = importlib.import_module("market_data.providers.registry")
@@ -4520,11 +4720,37 @@ async def _us_symbol_chart(
 
     provider = registry.provider_for("usa")
 
+    source = _US_SOURCE_YAHOO
+    #: Vendor-advertised feed delay (never wall-clock request time).
+    latency_seconds: Optional[float] = None
+    #: Wall-clock upstream call time in ms; diagnostic only.
+    request_ms: Optional[float] = None
+    upstox_feed: Optional[str] = None
     df = None
-    try:
-        df = us_cache.get_us_candles(symbol_u, timeframe)
-    except Exception:  # noqa: BLE001 - cache is an optimization, not a dependency
-        df = None
+    if instrument_key:
+        try:
+            global_frame = _upstox_global_frame(
+                instrument_key, symbol_u, timeframe
+            )
+        except _UpstoxGlobalUnavailable as exc:
+            # Preferred feed down: keep the chart alive on Yahoo rather than
+            # surfacing an empty payload.
+            _chart_logger.warning(
+                "us_chart upstox global unavailable symbol=%s timeframe=%s error=%s",
+                symbol_u, timeframe, str(exc)[:200],
+            )
+        else:
+            df = global_frame.frame
+            source = _US_SOURCE_UPSTOX
+            latency_seconds = global_frame.latency_seconds
+            request_ms = global_frame.request_ms
+            upstox_feed = global_frame.feed
+
+    if df is None or getattr(df, "empty", False):
+        try:
+            df = us_cache.get_us_candles(symbol_u, timeframe)
+        except Exception:  # noqa: BLE001 - cache is an optimization, not a dependency
+            df = None
     if df is None or getattr(df, "empty", False):
         # Cold fetch -> one upstream call, so it spends a token. A warm cache
         # hit returns above without ever reaching this branch.
@@ -4536,6 +4762,7 @@ async def _us_symbol_chart(
                 detail={"code": "rate_limited", "detail": US_CHART_RATE_DETAIL},
                 headers={"Retry-After": str(retry_after)},
             )
+        fetch_started = _time.monotonic()
         try:
             df = await run_in_threadpool(provider.candles, symbol_u, timeframe)
         except provider_no_data as exc:
@@ -4586,8 +4813,11 @@ async def _us_symbol_chart(
         if df is None or getattr(df, "empty", False):
             return JSONResponse(
                 status_code=404,
-                content={"error": "us_no_data", "symbol": symbol_u},
+                content={
+                    "error": "us_no_data", "symbol": symbol_u, "source": source,
+                },
             )
+        request_ms = round((_time.monotonic() - fetch_started) * 1000, 3)
         try:
             us_cache.put_us_candles(symbol_u, timeframe, df)
         except Exception:  # noqa: BLE001 - a failed cache write must not fail the chart
@@ -4595,6 +4825,13 @@ async def _us_symbol_chart(
 
     df = _us_tz_aware_frame(df)
     series = _clamped_candle_series(df, lookback_bars, limit)
+    if not series:
+        # A provider frame that cannot be rendered must say so, never return a
+        # 200 with an empty candle list.
+        return JSONResponse(
+            status_code=404,
+            content={"error": "us_no_data", "symbol": symbol_u, "source": source},
+        )
     attrs = getattr(df, "attrs", {}) or {}
     # `partial_last` records that the provider *saw* a forming tail, not that
     # the returned tail is incomplete. On the 1m path the zero-volume forming
@@ -4629,6 +4866,20 @@ async def _us_symbol_chart(
         hits = block["hits"]
         overlays = block["live_overlays"]
 
+    if source == _US_SOURCE_UPSTOX:
+        feed = upstox_feed or _US_SOURCE_UPSTOX
+        # The chip is built from the vendor delay: a delayed feed must never
+        # read as live, and an unknown delay must not either.
+        delay_label = _us_latency_label("Upstox", latency_seconds)
+    else:
+        feed = _meta("feed", _US_DEFAULT_FEED)
+        delay_label = _meta("delay_label", _US_DEFAULT_DELAY_LABEL)
+    # `as_of` describes the last displayed bar. `latency_seconds` is the
+    # vendor's advertised feed delay; `request_ms` is call time, diagnostic
+    # only (both None when served from the disk cache).
+    last_candle = series[-1].get("t") if series else None
+    as_of = last_candle or _iso_value(_last_bar_timestamp(df))
+
     return _json_response(_with_chart_extras({
         "symbol": symbol_u,
         "timeframe": timeframe,
@@ -4636,9 +4887,13 @@ async def _us_symbol_chart(
         "overlays": overlays,
         "hits": hits,
         "market": "usa",
-        "feed": _meta("feed", _US_DEFAULT_FEED),
-        "delay_label": _meta("delay_label", _US_DEFAULT_DELAY_LABEL),
+        "feed": feed,
+        "delay_label": delay_label,
         "session_date": session,
+        "source": source,
+        "as_of": as_of,
+        "latency_seconds": latency_seconds,
+        "request_ms": request_ms,
     }, "usa", timeframe, warmup=_warmup_candles(df, series)))
 
 
@@ -4802,13 +5057,39 @@ class SymbolChartResponse(BaseModel):
     )
     feed: Optional[str] = Field(
         default=None,
-        description="US price feed: 'yahoo', 'alpaca-iex' or 'alpaca-sip'.",
+        description=(
+            "US price feed: 'upstox' (global indices), 'yahoo', 'alpaca-iex' "
+            "or 'alpaca-sip'."
+        ),
     )
     delay_label: Optional[str] = Field(
         default=None, description="US quote delay, e.g. '~1 min (forming)'."
     )
     session_date: Optional[str] = Field(
         default=None, description="US session date in ET (YYYY-MM-DD)."
+    )
+    source: Optional[str] = Field(
+        default=None,
+        description=(
+            "Candle source for US/global charts: 'upstox' when the global "
+            "feed served the frame, else 'yahoo'. Distinct from the "
+            "per-pattern-hit `source`."
+        ),
+    )
+    latency_seconds: Optional[float] = Field(
+        default=None,
+        description=(
+            "Vendor-advertised feed delay in seconds (from the global "
+            "instruments record); null when unknown or served from the disk "
+            "cache. Never wall-clock request time."
+        ),
+    )
+    request_ms: Optional[float] = Field(
+        default=None,
+        description=(
+            "Wall-clock upstream call time in milliseconds (diagnostic only; "
+            "never drives the delay chip)."
+        ),
     )
 
 

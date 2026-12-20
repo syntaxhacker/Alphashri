@@ -265,19 +265,20 @@ export async function waitForBacktestResult(page: Page, testId: string = "result
 }
 
 /**
- * The backtest right rail is a set of collapsible panels and Results starts
- * collapsed (useBacktestLayout DEFAULT_PANELS has `results: false`); it only
- * auto-opens once a run produces results. CollapsiblePanel renders nothing while
- * closed, so the results empty state is absent from the DOM until it is opened.
- * Idempotent: expands only when the panel is currently collapsed.
+ * The backtest stage mounts exactly one body at a time and Chart is the
+ * default, so an empty-state check must select the Results tab first. Address
+ * the tab by its stable data-testid and wait for the body it controls:
+ * aria-selected is the tab's own state, stage-body-results the mounted panel.
+ * Idempotent: selects only when Results is not already active.
  */
 export async function ensureResultsPanelOpen(page: Page) {
-  const panel = page.locator('[data-testid="panel-results"]');
-  await expect(panel).toBeVisible({ timeout: 10000 });
-  if ((await panel.getAttribute("data-open")) !== "true") {
-    await page.locator('[data-testid="panel-toggle-results"]').click();
-    await expect(panel).toHaveAttribute("data-open", "true");
+  const tab = page.locator('[data-testid="panel-toggle-results"]');
+  await expect(tab).toBeVisible({ timeout: 10000 });
+  if ((await tab.getAttribute("aria-selected")) !== "true") {
+    await tab.click();
   }
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[data-testid="stage-body-results"]')).toBeVisible({ timeout: 10000 });
 }
 
 export interface MockWalkForwardRunHandle {
