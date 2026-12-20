@@ -133,7 +133,9 @@ def test_stream_gate_off_returns_404(client, monkeypatch):
     monkeypatch.setenv("MARKET_SNAPSHOT_SSE_ENABLED", "0")
     response = client.get("/api/market/snapshot/stream", params={"universe": "all_equity"})
     assert response.status_code == 404
-    assert response.json() == {"detail": "market_snapshot_sse_disabled"}
+    detail = response.json()["detail"]
+    assert detail["code"] == "market_stream_disabled"
+    assert "Live market updates are turned off" in detail["message"]
     assert market_stream.subscriber_count() == 0
 
 
@@ -143,8 +145,9 @@ def test_stream_invalid_universe_returns_422(client, monkeypatch):
     assert response.status_code == 422
     detail = response.json()["detail"]
     assert detail["code"] == "invalid_universe"
-    assert "unknown universe 'forex'" in detail["detail"]
-    assert "all_equity" in detail["detail"]
+    assert "unknown universe 'forex'" in detail["message"]
+    assert "all_equity" in detail["message"]
+    assert "detail" not in detail
     assert market_stream.subscriber_count() == 0
 
 
@@ -182,7 +185,17 @@ def test_stream_connected_first_then_heartbeat_and_resync(client, finite_stream)
         },
     )
     assert any(name == "heartbeat" for name, _ in frames)
-    assert frames[-1] == ("resync", {"reason": "max_lifetime"})
+    assert frames[-1] == (
+        "resync",
+        {
+            "reason": "max_lifetime",
+            "message": (
+                "This live connection reached its maximum lifetime. "
+                "Reconnecting to continue receiving updates."
+            ),
+            "reconnect": True,
+        },
+    )
 
 
 def test_stream_connected_without_cached_frame_has_null_version(client, monkeypatch):
@@ -195,7 +208,17 @@ def test_stream_connected_without_cached_frame_has_null_version(client, monkeypa
         "connected",
         {"universe": "us", "version": None, "as_of": None, "heartbeat_sec": 0.05},
     )
-    assert frames[-1] == ("resync", {"reason": "max_lifetime"})
+    assert frames[-1] == (
+        "resync",
+        {
+            "reason": "max_lifetime",
+            "message": (
+                "This live connection reached its maximum lifetime. "
+                "Reconnecting to continue receiving updates."
+            ),
+            "reconnect": True,
+        },
+    )
 
 
 def test_current_version_picks_newest_window_per_universe():
@@ -289,7 +312,17 @@ def test_event_stream_live_publish_dedupes_and_heartbeats():
     snapshots = [data for name, data in frames if name == "snapshot"]
     assert snapshots == [{"universe": "all_equity", "version": "v1", "as_of": "v1"}]
     assert any(name == "heartbeat" for name, _ in frames)
-    assert frames[-1] == ("resync", {"reason": "max_lifetime"})
+    assert frames[-1] == (
+        "resync",
+        {
+            "reason": "max_lifetime",
+            "message": (
+                "This live connection reached its maximum lifetime. "
+                "Reconnecting to continue receiving updates."
+            ),
+            "reconnect": True,
+        },
+    )
     assert market_stream.subscriber_count() == 0
 
 
@@ -308,7 +341,17 @@ def test_registry_queue_overflow_marks_slow_consumer_resync():
 
     frames = _parse_frames("".join(asyncio.run(_scenario())))
     assert frames[0][0] == "connected"
-    assert frames[-1] == ("resync", {"reason": "slow_consumer"})
+    assert frames[-1] == (
+        "resync",
+        {
+            "reason": "slow_consumer",
+            "message": (
+                "This connection fell behind the live market stream. "
+                "Reconnecting to resync."
+            ),
+            "reconnect": True,
+        },
+    )
     assert market_stream.subscriber_count() == 0
 
 

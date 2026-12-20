@@ -1499,7 +1499,11 @@ async def _fetch_chain_payload(expiry: Optional[str]) -> tuple[str, dict]:
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"option chain fetch failed: {e}")
+        logger.warning("NIFTY option chain fetch failed: %s", e, exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail="Couldn't load the NIFTY option chain. Retry in a moment.",
+        )
     return expiry, payload
 
 
@@ -1560,8 +1564,8 @@ async def _compute_live(expiry: Optional[str], for_date: Optional[str] = None,
         # report from it.
         raise HTTPException(
             status_code=502,
-            detail=(f"option chain empty for expiry {expiry} "
-                    f"({len(rows)} rows)"),
+            detail=(f"No option chain is available for expiry {expiry} yet. "
+                    "Pick another expiry or retry shortly."),
         )
     if not spot:
         try:
@@ -1622,7 +1626,11 @@ async def _compute_sensex_live() -> dict:
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Sensex option chain fetch failed: {e}")
+        logger.warning("SENSEX option chain fetch failed: %s", e, exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail="Couldn't load the SENSEX option chain. Retry in a moment.",
+        )
 
     chain_expiry, spot, rows = parse_chain_payload(payload)
     if not spot:
@@ -1700,7 +1708,11 @@ async def get_nifty_expiries():
         listing = await _get_expiries("NIFTY")
         return {"expiries": listing.get("expiries", [])}
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"expiries fetch failed: {e}")
+        logger.warning("NIFTY expiries fetch failed: %s", e, exc_info=True)
+        raise HTTPException(
+            status_code=502,
+            detail="Couldn't load expiry dates. Retry in a moment.",
+        )
 
 
 async def get_cached_live(expiry: Optional[str] = None,
@@ -3672,8 +3684,8 @@ async def record_nifty_tape_tick(now: Optional[datetime] = None) -> Optional[dic
 async def _record_tape_tick_once(now: Optional[datetime] = None
                                  ) -> Optional[dict]:
     """One tick's fetch -> validate -> retry -> write sequence."""
-    global _tape_last_skip, _tape_last_error
-    _tape_last_error = None
+    global _tape_last_skip
+    _set_tape_error(None, None)
     # The row's timestamp is the FETCH START, not the time after a ~50 s
     # build. The old stamp landed the row in the NEXT minute bucket whenever the
     # build was slow (and made ``t`` lie about when the data was true).
@@ -3742,8 +3754,10 @@ async def _record_tape_tick_once(now: Optional[datetime] = None
                 # A write error may have appended a partial line; never retry
                 # a write (a duplicate row is worse than one missing minute).
                 _tape_last_skip = "chain-failed"
-                _tape_last_error = (f"tape write failed: "
-                                    f"{type(exc).__name__}: {str(exc)[:160]}")
+                _set_tape_error(
+                    TAPE_ERR_WRITE,
+                    "Tape write failed; the minute was not retried",
+                )
                 _append_gap(date_str, t_iso, "chain-failed", _err_detail(exc))
                 logger.warning("nifty tape: row write failed (%s): %s",
                                type(exc).__name__, exc)
@@ -3779,7 +3793,7 @@ async def _record_tape_tick_once(now: Optional[datetime] = None
         global _tape_spot_rejections
         _tape_spot_rejections += 1
     elif final_reason == "chain-failed" and detail:
-        _tape_last_error = f"chain fetch failed after {attempts} attempt(s): {detail}"
+        _set_tape_error(TAPE_ERR_CHAIN, "Chain data unavailable; retrying")
     _append_gap(date_str, t_iso, final_reason, detail)
     logger.warning("nifty tape: minute %s lost after %d attempt(s) (%s)",
                    minute, attempts, final_reason)
@@ -3906,7 +3920,7 @@ async def _write_tape_row(report: dict, date_str: str, t_iso: str, ts: datetime,
         return row
     except Exception as exc:
         _tape_last_skip = "chain-failed"
-        _tape_last_error = f"tape row failed: {type(exc).__name__}: {str(exc)[:160]}"
+        _set_tape_error(TAPE_ERR_WRITE, "Tape row write failed; check the log")
         stamp, gdate = _tick_stamp(ts)
         _append_gap(gdate, stamp, "chain-failed", _err_detail(exc))
         logger.warning("nifty tape: row write failed (%s): %s",
@@ -3922,7 +3936,11 @@ _tape_spot_rejections: int = 0
 #: (a tick was already running). Lets the status endpoint tell a deliberate
 #: skip apart from a failure.
 _tape_last_skip: Optional[str] = None
+#: Readable last error (compatibility: the status payload's ``last_error``).
+#: Raw exception text never lands here; it stays in the logs and gap journal.
 _tape_last_error: Optional[str] = None
+#: Stable machine code for ``_tape_last_error`` (see ``TAPE_ERR_*``).
+_tape_last_error_code: Optional[str] = None
 _tape_iterations: int = 0
 #: Consecutive failed ticks — a streak means the upstream is down (401, DNS),
 #: not that one minute was unlucky. Drives the log's "still down" line.
@@ -3950,6 +3968,25 @@ TAPE_LOOP_SUMMARY_SEC = 300.0
 #: a row for minute X+1. The write section of a tick is serialised per
 #: calendar day so a minute is written exactly once.
 _TAPE_LOCKS: dict[str, asyncio.Lock] = {}
+
+#: Stable machine codes for /nifty/tape/status. Add new codes, never rename an
+#: existing one; the human wording in the message may change freely.
+TAPE_ERR_CHAIN = "chain_failed"
+TAPE_ERR_WRITE = "tape_write_failed"
+TAPE_ERR_TIMEOUT = "timeout"
+TAPE_ERR_INTERNAL = "internal_error"
+
+
+def _set_tape_error(code: Optional[str], message: Optional[str]) -> None:
+    """Set the structured error trio exposed by /nifty/tape/status.
+
+    ``_tape_last_error`` stays as a compatibility alias of the readable
+    message, so existing readers keep working without ever seeing raw
+    exception text. Details still reach the logs and the gap journal.
+    """
+    global _tape_last_error, _tape_last_error_code
+    _tape_last_error = message
+    _tape_last_error_code = code
 
 
 def _tape_lock(date_str: str) -> asyncio.Lock:
@@ -4026,13 +4063,13 @@ def _market_open() -> bool:
 
 async def _tape_tick(poll_sec: int) -> None:
     """One recorder tick. Never raises — a failure is a missing minute."""
-    global _tape_iterations, _tape_last_tick, _tape_last_error
+    global _tape_iterations, _tape_last_tick
     timeout_sec = max(1.0, min(float(poll_sec), TAPE_TICK_TIMEOUT_SEC))
     try:
         row = await asyncio.wait_for(record_nifty_tape_tick(), timeout=timeout_sec)
     except asyncio.TimeoutError:
         _tape_iterations += 1
-        _tape_last_error = f"tick timed out after {timeout_sec:.0f}s"
+        _set_tape_error(TAPE_ERR_TIMEOUT, "Recorder tick timed out; retrying")
         stamp, gdate = _tick_stamp()
         _append_gap(gdate, stamp, "timeout")
         logger.warning("nifty tape: tick timed out after %.0fs", timeout_sec)
@@ -4041,7 +4078,7 @@ async def _tape_tick(poll_sec: int) -> None:
         raise
     except Exception as exc:
         _tape_iterations += 1
-        _tape_last_error = f"{type(exc).__name__}: {str(exc)[:200]}"
+        _set_tape_error(TAPE_ERR_INTERNAL, "Recorder tick failed; retrying")
         stamp, gdate = _tick_stamp()
         _append_gap(gdate, stamp, "loop-error", _err_detail(exc))
         logger.warning("nifty tape: tick raised %s: %s", type(exc).__name__, exc)
@@ -4049,15 +4086,15 @@ async def _tape_tick(poll_sec: int) -> None:
     _tape_iterations += 1
     if row is not None:
         _tape_last_tick = row.get("t")
-        _tape_last_error = None
+        _set_tape_error(None, None)
     elif _tape_last_skip == "chain-failed":
-        # The tick already recorded WHY (401, network) — keep that detail.
+        # The tick already recorded WHY (401, network) in the logs/journal.
         if not _tape_last_error:
-            _tape_last_error = "tick returned None (chain fetch failed?)"
+            _set_tape_error(TAPE_ERR_CHAIN, "Chain data unavailable; retrying")
     else:
         # A deliberate skip (same minute, or a rejected spot) is not a
         # failure — don't leave a stale error behind.
-        _tape_last_error = None
+        _set_tape_error(None, None)
 
 
 async def _tape_recorder_loop(poll_sec: int) -> None:
@@ -4074,7 +4111,7 @@ async def _tape_recorder_loop(poll_sec: int) -> None:
     the retry delay doubles (bounded by :data:`TAPE_LOOP_BACKOFF_MAX_SEC`)
     until a clean iteration resets it.
     """
-    global _tape_task, _tape_loop, _tape_failure_streak, _tape_last_error
+    global _tape_task, _tape_loop, _tape_failure_streak
     current = asyncio.current_task()
     if (_tape_task is not None and _tape_task is not current
             and not _tape_task.done()):
@@ -4133,7 +4170,8 @@ async def _tape_recorder_loop(poll_sec: int) -> None:
                     sig[0], loop_err_count, sig[1])
                 loop_err_last_log = now
             if not _tape_last_error:
-                _tape_last_error = f"{sig[0]}: {sig[1]}"
+                _set_tape_error(TAPE_ERR_INTERNAL,
+                                "Recorder loop error; retrying with backoff")
             backoff = min(
                 poll_sec * (2 ** min(loop_err_count - 1, 4)),
                 max(poll_sec, TAPE_LOOP_BACKOFF_MAX_SEC),
@@ -4220,6 +4258,8 @@ def get_nifty_tape_status():
     """Heartbeat for the background recorder: last tick time / last error."""
     _ensure_tape_task()
     return {"last_tick": _tape_last_tick, "last_error": _tape_last_error,
+            "last_error_code": _tape_last_error_code,
+            "last_error_message": _tape_last_error,
             "iterations": _tape_iterations, "interval_sec": TAPE_INTERVAL_SEC,
             "spot_rejections": _tape_spot_rejections,
             "backfilled_minutes": _tape_backfills,

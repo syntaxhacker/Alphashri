@@ -138,6 +138,8 @@ class TestChartEndpoint:
                 "/api/paper/chart/INVALID?timeframe=5min",
                 headers=auth_headers,
             )
-        assert response.status_code == 200
-        data = response.json()
-        assert "error" in data
+        assert response.status_code == 500
+        detail = response.json()["detail"]
+        assert detail["code"] == "chart_data_unavailable"
+        # The raw exception text stays in the server log, never the response.
+        assert "Import error" not in response.text

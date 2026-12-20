@@ -614,6 +614,41 @@ class TestCostProportions:
         assert result['breakdown']['buy_brokerage'] == result['breakdown']['sell_brokerage']
 
 
+class TestSideAwareLegs:
+    """SHORT trades swap the buy/sell legs so STT/stamp land on the right one."""
+
+    def test_default_side_is_long(self):
+        """Omitting side stays backwards compatible with LONG."""
+        assert costs.calculate_trading_costs(200.0, 190.0, 50) == costs.calculate_trading_costs(
+            200.0, 190.0, 50, side="LONG"
+        )
+
+    def test_unknown_side_falls_back_to_long(self):
+        """Any non-SHORT label keeps the legacy LONG leg mapping."""
+        assert costs.calculate_trading_costs(200.0, 190.0, 50, side="BUY") == costs.calculate_trading_costs(
+            200.0, 190.0, 50, side="LONG"
+        )
+
+    def test_short_charges_stt_on_entry_and_stamp_on_exit(self):
+        entry, exit_price, quantity = 200.0, 190.0, 50
+        result = costs.calculate_trading_costs(entry, exit_price, quantity, side="SHORT")
+
+        # Short sells at entry (STT) and buys back at exit (stamp duty).
+        assert result["breakdown"]["sell_stt"] == round(entry * quantity * costs.STT_PCT, 2)
+        assert result["breakdown"]["buy_stamp_duty"] == round(exit_price * quantity * costs.STAMP_DUTY_PCT, 2)
+
+    def test_short_total_differs_from_long_when_prices_differ(self):
+        long_costs = costs.calculate_trading_costs(200.0, 190.0, 50, side="LONG")
+        short_costs = costs.calculate_trading_costs(200.0, 190.0, 50, side="SHORT")
+        assert short_costs["total_costs"] != long_costs["total_costs"]
+
+    def test_short_and_long_agree_at_same_price(self):
+        """Equal entry/exit makes the leg swap a no-op."""
+        assert costs.calculate_trading_costs(100.0, 100.0, 100, side="SHORT") == costs.calculate_trading_costs(
+            100.0, 100.0, 100, side="LONG"
+        )
+
+
 class TestComputeStats:
     """Pinned canonical semantics for backtest.stats.compute_stats."""
 

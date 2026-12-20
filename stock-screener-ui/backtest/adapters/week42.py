@@ -21,13 +21,13 @@ but ``_DailyBreakoutBase.run()`` aggregation also needs the per-symbol
 ``_run_symbol`` result dict for that dispatch path; ``run_on_candles``
 is the plain port (trades only).
 
-Fresh strategy instance per call: legacy ``run()`` reuses one instance
-across symbols, and ``AdxBreakoutStrategy.signal_mask`` mutates
-``self._last_adx`` (read later by ``signal_detail``). A fresh instance
-per ``run_symbol_result`` call removes any cross-symbol leak of that
-detail state (for the no-gate ADX variant the mask never sets it, so
-legacy reuse could surface a previous symbol's ADX detail; fresh
-instances yield ``{}`` there -- a deliberate, parity-tested choice).
+Fresh strategy instance per call: legacy ``run()`` historically reused
+one instance across symbols while ADX detail state lived on the
+instance. ``AdxBreakoutStrategy.signal_detail`` now recomputes ADX/DI at
+the requested signal bar (and ``_run_symbol`` resets ``_last_adx``), so
+the detail is per-signal for both the gated and no-gate variants; a
+fresh instance per ``run_symbol_result`` call keeps any future instance
+state from leaking across symbols as well.
 
 Cycle avoidance: this module resolves strategy classes lazily inside
 methods (local import of ``new_patterns_week42``), and

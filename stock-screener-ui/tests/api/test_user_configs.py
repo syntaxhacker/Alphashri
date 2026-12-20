@@ -1404,7 +1404,14 @@ class TestScopeBeforeBody:
     def test_known_scope_without_a_body_is_422(self, user_client, db):
         response = user_client.put(URL)
         assert response.status_code == 422
-        assert response.json()["detail"][0]["loc"] == ["body"]
+        detail = response.json()["detail"]
+        assert detail["code"] == "validation_error"
+        assert detail["message"]
+        # Per-field details survive; FastAPI's echoed `input`/`url`/`ctx` do not.
+        assert detail["details"]
+        assert detail["details"][0]["field"] == "body"
+        assert all(set(item) == {"field", "message"} for item in detail["details"])
+        assert "input" not in response.text
         assert db.query(UserSavedConfig).count() == 0
 
     def test_known_scope_with_an_empty_body_is_422(self, user_client, db):

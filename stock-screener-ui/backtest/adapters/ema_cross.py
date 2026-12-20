@@ -9,7 +9,10 @@ Faithful array translation of the legacy nautilus/sim ``on_bar`` logic in
   prefix of the current session's eligible closes, which is prefix-invariant,
   so a whole-session array here is value-identical.
 * Per IST-date reset: close history, previous EMAs and cooldown all reset on
-  the first bar of a new IST date, before any pre-open return.
+  the first bar of a new IST date, before any pre-open return. A position still
+  open at that point (the prior session had no EOD bar) is booked as an EOD
+  exit on the first bar of the new date instead of being carried into a
+  restarted EMA history.
 * Eligible closes are only bars with 09:15 <= IST time < 14:45. Pre-open bars
   never enter the EMA history; bars >= 14:45 exit EOD at their close and
   never enter it either.
@@ -36,12 +39,13 @@ _EOD_MIN = 14 * 60 + 45
 
 
 def _restore_legacy_pnl(rec: Dict, entry_price: float, exit_price: float, qty: int, side: str) -> None:
-    """Restore the legacy ``_exit`` arithmetic verbatim.
+    """Restore the legacy ``_exit`` PnL arithmetic.
 
     The legacy EMA-cross record never used the base mixin: entry/exit prices
     and PnL fields were left unrounded (only EMA/SL/TP were rounded to 2dp,
     and costs come pre-rounded from ``calculate_trading_costs``). Recompute
-    with the same expressions so candle trades are float-identical to legacy.
+    with the same expressions so candle trades are float-identical to legacy
+    -- except for SHORT costs, which are now charged side-aware.
     """
     qty = abs(qty)
     if side == "SHORT":
@@ -50,8 +54,9 @@ def _restore_legacy_pnl(rec: Dict, entry_price: float, exit_price: float, qty: i
     else:
         gross_pnl = (exit_price - entry_price) * qty
         gross_pnl_pct = ((exit_price - entry_price) / entry_price) * 100 if entry_price else 0
-    # Legacy called the calculator without a side (LONG-default) for shorts too.
-    costs = calculate_trading_costs(entry_price, exit_price, qty)
+    # Thread the trade side (like build_trade_record/base) so SHORT entries are
+    # charged STT on the sell (entry) leg and stamp duty on the buy (exit) leg.
+    costs = calculate_trading_costs(entry_price, exit_price, qty, side=side)
     net_pnl = gross_pnl - costs["total_costs"]
     net_pnl_pct = (net_pnl / (entry_price * qty)) * 100 if qty != 0 and entry_price else 0
     rec["entry_price"] = entry_price
@@ -153,6 +158,11 @@ class EmaCrossCandleAdapter:
         for i in range(n):
             bar_number = i + 1
             if ist_dates[i] != current_date:
+                if position_side is not None:
+                    # A session without an EOD bar used to carry the position
+                    # into the next day, whose EMA history restarts. Close it on
+                    # the first bar of the new date, then force flat.
+                    book_exit("EOD", i)
                 current_date = ist_dates[i]
                 last_exit_bar = None
                 prev_ema_fast = None

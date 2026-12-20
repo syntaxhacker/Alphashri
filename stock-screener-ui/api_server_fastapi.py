@@ -8,6 +8,7 @@ Run with: uvicorn api_server_fastapi:app --reload --port 8765
 from __future__ import annotations
 import sys
 import os
+import json
 import math
 import logging
 from pathlib import Path as PathlibPath
@@ -2727,47 +2728,231 @@ def _json_safe_validation_value(value):
     return str(value)
 
 
+_GENERIC_INTERNAL_ERROR_MESSAGE = (
+    "Internal server error. Retry shortly; if it persists, check the server log."
+)
+_UPSTREAM_TIMEOUT_MESSAGE = "The data provider took too long to respond."
+_UPSTREAM_TIMEOUT_HINT = "Retry in a few seconds."
+_UPSTOX_CREDENTIAL_MISSING_MESSAGE = (
+    "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment."
+)
+
+
+def _error(
+    status: int,
+    code: str,
+    message: str,
+    hint: str | None = None,
+    retryable: bool | None = None,
+    details=None,
+    headers: dict | None = None,
+) -> JSONResponse:
+    """Build the global error envelope, guaranteed to be JSON-safe.
+
+    Envelope: ``{"detail": {"code", "message", "hint"?, "retryable"?, "details"?}}``.
+    Arbitrary detail objects are coerced to JSON-safe values; if that still
+    fails we fall back to a generic body instead of letting the handler crash.
+    """
+    try:
+        payload: dict = {
+            "code": str(code) if code else "internal_error",
+            "message": str(message) if message else _GENERIC_INTERNAL_ERROR_MESSAGE,
+        }
+        if hint is not None:
+            payload["hint"] = str(hint)
+        if retryable is not None:
+            payload["retryable"] = bool(retryable)
+        if details is not None:
+            payload["details"] = _json_safe_validation_value(details)
+        content = {"detail": _json_safe_validation_value(payload)}
+        # Validate with the strict encoder now: JSONResponse renders lazily,
+        # so a bad value would otherwise blow up while sending the response.
+        json.dumps(content, allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
+        content = {
+            "detail": {
+                "code": "internal_error",
+                "message": _GENERIC_INTERNAL_ERROR_MESSAGE,
+            }
+        }
+    return JSONResponse(status_code=int(status), content=content, headers=headers)
+
+
+def _detail_message(detail) -> str | None:
+    """Best human message from a legacy HTTPException detail payload."""
+    if isinstance(detail, str):
+        return detail if detail.strip() else None
+    if isinstance(detail, dict):
+        for key in ("message", "detail", "error"):
+            value = detail.get(key)
+            if isinstance(value, str) and value.strip():
+                return value
+    return None
+
+
+def _cors_headers_for(request: Request) -> dict:
+    """CORS headers for an allowed Origin.
+
+    The catch-all handler is installed on ServerErrorMiddleware, which sits
+    outside DynamicCORSMiddleware, so its response would otherwise miss CORS
+    and the browser could not read the error body.
+    """
+    origin = request.headers.get("origin")
+    if not origin or not config.is_origin_allowed(origin):
+        return {}
+    return {
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Expose-Headers": CORS_EXPOSE_HEADERS,
+        "Vary": "Origin",
+    }
+
+
+def _is_timeout_exception(exc: Exception) -> bool:
+    if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+        return True
+    try:
+        import httpx
+    except Exception:  # pragma: no cover - httpx is a core dependency
+        return False
+    return isinstance(exc, httpx.TimeoutException)
+
+
 @app.exception_handler(RequestValidationError)
 async def _request_validation_exception_handler(
     request: Request, exc: RequestValidationError
 ):
-    """422 with FastAPI's standard error shape, made JSON-safe.
+    """422 with a stable ``validation_error`` envelope.
 
-    The default handler echoes the offending input verbatim; when that is a
-    non-finite float the strict JSON encoder raises and the catch-all below
-    turns a validation error into a 500. Sanitize instead of echoing.
+    FastAPI's default handler echoes the offending ``input`` (a submitted
+    password/token included) plus ``url``/``ctx``. Only the field location and
+    the human message survive here; everything is JSON-safe.
     """
-    return JSONResponse(
-        status_code=422,
-        content={"detail": _json_safe_validation_value(exc.errors())},
+    details = []
+    for err in exc.errors():
+        loc = err.get("loc") or ()
+        field = ".".join(str(part) for part in loc) or "<request>"
+        message = err.get("msg") or "Invalid value."
+        details.append({"field": field, "message": str(message)})
+    return _error(
+        422,
+        "validation_error",
+        "Request validation failed. Fix the highlighted fields and retry.",
+        details=details,
     )
 
 
 @app.exception_handler(HTTPException)
 async def _structured_http_exception_handler(request: Request, exc: HTTPException):
-    """Structured missing-credential errors; default shape for everything else.
+    """Normalize every HTTPException to one readable envelope.
 
-    ``api.upstox_token.get_upstox_token`` raises a plain-string 503. Routes
-    that call it directly (correlation, backtest, chart, ...) get the same
-    structured ``detail.code`` the options surfaces already return, so the UI
-    has one shape to render. Every other HTTPException keeps FastAPI's
-    default ``{"detail": ...}`` body byte-for-byte.
+    Legacy dict details ``{code, detail|message}`` become
+    ``{code, message}`` and plain-string details below 500 keep FastAPI's
+    ``{"detail": ...}`` body byte-for-byte. 5xx text is never echoed: it can
+    carry internal paths, upstream bodies and token-shaped strings, so it is
+    logged server-side and replaced with a generic message.
     """
+    status = exc.status_code
     detail = exc.detail
-    if (
-        exc.status_code == 503
-        and isinstance(detail, str)
-        and "credential not configured" in detail.lower()
-    ):
-        _server_logger.warning(
-            "upstox credential not configured (structured 503 for %s)", request.url.path
+
+    if detail is None:
+        return _error(
+            status,
+            "internal_error" if status >= 500 else "http_error",
+            _GENERIC_INTERNAL_ERROR_MESSAGE
+            if status >= 500
+            else f"Request failed with status {status}.",
+            headers=exc.headers,
         )
-        detail = {
-            "code": "upstox_credential_missing",
-            "detail": "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment.",
-        }
+
+    if isinstance(detail, dict):
+        raw_code = detail.get("code")
+        code = (
+            raw_code
+            if isinstance(raw_code, str) and raw_code.strip()
+            else ("internal_error" if status >= 500 else "http_error")
+        )
+        message = _detail_message(detail)
+        hint = detail.get("hint")
+        retryable = detail.get("retryable")
+        details = detail.get("details")
+
+        if status >= 500:
+            _server_logger.error(
+                "HTTP %s on %s %s: %r", status, request.method, request.url.path, detail
+            )
+            if code == "upstox_credential_missing":
+                message = message or _UPSTOX_CREDENTIAL_MISSING_MESSAGE
+            else:
+                # Structured or not, never replay server-side text to clients.
+                message = _GENERIC_INTERNAL_ERROR_MESSAGE
+                hint = None
+                details = None
+
+        if not message:
+            message = (
+                _GENERIC_INTERNAL_ERROR_MESSAGE
+                if status >= 500
+                else f"Request failed with status {status}."
+            )
+        return _error(
+            status,
+            code,
+            message,
+            hint=hint,
+            retryable=retryable,
+            details=details,
+            headers=exc.headers,
+        )
+
+    if isinstance(detail, str):
+        if status >= 500:
+            if status == 503 and "credential not configured" in detail.lower():
+                _server_logger.warning(
+                    "upstox credential not configured (structured 503 for %s)",
+                    request.url.path,
+                )
+                return _error(
+                    status,
+                    "upstox_credential_missing",
+                    detail,
+                    headers=exc.headers,
+                )
+            _server_logger.warning(
+                "HTTP %s on %s %s: %s", status, request.method, request.url.path, detail
+            )
+            return _error(
+                status,
+                "internal_error",
+                _GENERIC_INTERNAL_ERROR_MESSAGE,
+                headers=exc.headers,
+            )
+        # Plain string details below 500 keep their existing shape.
+        return JSONResponse(
+            status_code=status, content={"detail": detail}, headers=exc.headers
+        )
+
+    # Lists/numbers/objects: keep the legacy shape, but JSON-safe.
+    try:
+        safe_detail = _json_safe_validation_value(detail)
+    except (TypeError, ValueError, RecursionError):
+        safe_detail = None
+    if status >= 500 or safe_detail is None:
+        _server_logger.warning(
+            "HTTP %s on %s %s: non-string detail %r",
+            status,
+            request.method,
+            request.url.path,
+            detail,
+        )
+        return _error(
+            status,
+            "internal_error",
+            _GENERIC_INTERNAL_ERROR_MESSAGE,
+            headers=exc.headers,
+        )
     return JSONResponse(
-        status_code=exc.status_code, content={"detail": detail}, headers=exc.headers
+        status_code=status, content={"detail": safe_detail}, headers=exc.headers
     )
 
 
@@ -2775,38 +2960,44 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
 async def _tv_cookies_unavailable_handler(request: Request, exc: _lazy("TvCookiesUnavailable")):
     """Cold routes that let a missing TradingView config propagate get a clean 503.
 
-    Same envelope as the catch-all below; exception text stays server-side only.
+    Exception text stays server-side only.
     """
     _server_logger.warning(
         "tradingview cookies unavailable on %s %s: %s", request.method, request.url.path, exc
     )
-    return JSONResponse(
-        status_code=503,
-        content={
-            "detail": {
-                "code": "tradingview_cookies_unavailable",
-                "detail": "TradingView data source unavailable.",
-            }
-        },
+    return _error(
+        503,
+        "tradingview_unavailable",
+        "TradingView data source is unavailable.",
+        hint="Retry shortly; if it persists, reconnect TradingView.",
+        retryable=True,
     )
 
 
 @app.exception_handler(Exception)
 async def _unhandled_exception_handler(request: Request, exc: Exception):
-    """Catch-all: structured JSON 500 instead of Starlette's plain-text page.
+    """Catch-all: structured JSON error instead of Starlette's plain-text page.
 
-    Exception text is logged server-side only — it can carry internal paths,
-    upstream bodies and token-shaped strings.
+    Exception text is logged server-side only - it can carry internal paths,
+    upstream bodies and token-shaped strings. Upstream timeouts get a 504 with
+    a retry hint; everything else is a generic 500.
     """
     _server_logger.exception("unhandled error on %s %s", request.method, request.url.path)
-    return JSONResponse(
-        status_code=500,
-        content={
-            "detail": {
-                "code": "internal_error",
-                "detail": "Internal server error. Retry shortly; if it persists, check the server log.",
-            }
-        },
+    cors_headers = _cors_headers_for(request)
+    if _is_timeout_exception(exc):
+        return _error(
+            504,
+            "upstream_timeout",
+            _UPSTREAM_TIMEOUT_MESSAGE,
+            hint=_UPSTREAM_TIMEOUT_HINT,
+            retryable=True,
+            headers={**cors_headers, "Retry-After": "5"},
+        )
+    return _error(
+        500,
+        "internal_error",
+        _GENERIC_INTERNAL_ERROR_MESSAGE,
+        headers=cors_headers or None,
     )
 
 

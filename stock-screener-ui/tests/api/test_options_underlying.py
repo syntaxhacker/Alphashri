@@ -523,7 +523,8 @@ class TestUpstreamFailures:
 
         assert resp.status_code == 503
         assert resp.json()["detail"]["code"] == "upstox_credential_missing"
-        assert resp.json()["detail"]["detail"] == "Upstox analytics token is not configured. Set UPSTOX_ANALYTICS_TOKEN."
+        assert resp.json()["detail"]["detail"] == "Upstox analytics token is not configured. Reconnect Upstox in Settings."
+        assert "UPSTOX_ANALYTICS_TOKEN" not in resp.text
         assert "upstream_unavailable" not in resp.text
 
     def test_missing_credential_via_unset_env(self, client, monkeypatch):

@@ -5,6 +5,7 @@ call. Consumer migrations (options, live stream, watch, brokers) belong to
 later waves; this file pins the shared resolver contract only.
 """
 
+import logging
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -49,7 +50,7 @@ def test_get_upstox_token_strips_whitespace(monkeypatch):
 
 @pytest.mark.unit
 @pytest.mark.parametrize("value", [None, "", "  \t "], ids=["unset", "empty", "blank"])
-def test_missing_analytics_token_raises_503(monkeypatch, value):
+def test_missing_analytics_token_raises_503(monkeypatch, caplog, value):
     import api.upstox_token as ut
 
     monkeypatch.setenv("UPSTOX_ACCESS_TOKEN", LEGACY_TOKEN)
@@ -58,11 +59,19 @@ def test_missing_analytics_token_raises_503(monkeypatch, value):
     else:
         monkeypatch.setenv("UPSTOX_ANALYTICS_TOKEN", value)
 
-    with pytest.raises(HTTPException) as exc:
-        ut.get_upstox_token()
+    with caplog.at_level(logging.WARNING, logger="api.upstox_token"):
+        with pytest.raises(HTTPException) as exc:
+            ut.get_upstox_token()
     assert exc.value.status_code == 503
-    assert "UPSTOX_ANALYTICS_TOKEN" in str(exc.value.detail)
-    assert LEGACY_TOKEN not in str(exc.value.detail)
+    detail = exc.value.detail
+    assert isinstance(detail, dict)
+    assert detail["code"] == "upstox_credential_missing"
+    assert detail["message"] == "Upstox isn't connected, so live market data can't load."
+    assert detail["hint"] == "Reconnect Upstox in Settings → Brokers, then retry."
+    assert "UPSTOX_ANALYTICS_TOKEN" not in str(detail)
+    assert LEGACY_TOKEN not in str(detail)
+    # The operator detail (env var name) belongs in the server log only.
+    assert "UPSTOX_ANALYTICS_TOKEN" in caplog.text
 
 
 @pytest.mark.unit

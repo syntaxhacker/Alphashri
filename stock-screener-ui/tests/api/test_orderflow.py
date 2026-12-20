@@ -22,6 +22,10 @@ from api.orderflow.recorder import (
     near_month_future,
 )
 
+# Pure aggregation/recorder lifecycle with a faked feed: no broker socket, no
+# network, ~1s for the whole file, so every test here belongs to the unit tier.
+pytestmark = pytest.mark.unit
+
 
 def _level(price: float, qty: float) -> dict:
     return {"price": price, "quantity": qty, "orders": 2}
@@ -349,6 +353,42 @@ class TestRecorder:
             with pytest.raises(RecorderUnavailable) as exc:
                 rec.start(underlying="BANKNIFTY")
             assert exc.value.code == "orderflow_busy"
+            rec.stop()
+
+
+class TestFyersTokenResolution:
+    """The broker token resolver is async; the sync recorder must still drive it.
+
+    Regression: ``api.reports_api.fyers_ws._resolve_token`` became a coroutine,
+    and the old helper returned it unawaited, so ``start()`` always failed with
+    "Could not read the Fyers session: cannot unpack non-iterable coroutine
+    object" instead of subscribing.
+    """
+
+    def test_resolve_fyers_token_returns_the_async_result(self):
+        from api.orderflow import recorder as recorder_mod
+
+        async def _resolve():
+            return "APP:TOK", None
+
+        with mock.patch("api.reports_api.fyers_ws._resolve_token", _resolve):
+            assert recorder_mod._resolve_fyers_token() == ("APP:TOK", None)
+
+    def test_start_uses_the_async_token_instead_of_failing(self, feed, tmp_path):
+        rec, _ = _recorder(feed, tmp_path)
+
+        async def _resolve():
+            return "APP:TOK", None
+
+        with mock.patch("api.reports_api.fyers_ws._resolve_token", _resolve), \
+             mock.patch("api.orderflow.recorder._market_open", return_value=True):
+            status = rec.start()
+        try:
+            assert status["running"] is True
+            assert status["broker_symbol"] == "NSE:NIFTY26DECFUT"
+            assert feed.args[0] == "fyers"
+            assert feed.args[1] == "APP:TOK"
+        finally:
             rec.stop()
 
 

@@ -47,6 +47,7 @@ def _tmp_tape(tmp_path, monkeypatch):
     nifty._TAPE_INFLIGHT = False
     nifty._tape_last_skip = None
     nifty._tape_last_error = None
+    nifty._tape_last_error_code = None
     yield tmp_path
     nifty._sensex_cache.clear()
     nifty._GAP_MINUTES.clear()
@@ -172,7 +173,9 @@ class TestInMinuteRetry:
                              AsyncMock(side_effect=OSError("disk full"))):
             assert await record_nifty_tape_tick(now=_ist(9, 15)) is None
         assert cl.await_count == 1
-        assert "disk full" in (nifty._tape_last_error or "")
+        assert nifty._tape_last_error_code == nifty.TAPE_ERR_WRITE
+        assert nifty._tape_last_error == (
+            "Tape write failed; the minute was not retried")
 
 
 class TestTimestampHonesty:

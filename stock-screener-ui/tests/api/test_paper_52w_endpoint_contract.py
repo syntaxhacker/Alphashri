@@ -108,4 +108,12 @@ def test_upstream_http_error_is_propagated_not_wrapped_as_500(client, auth_heade
         response = client.get("/api/paper/52w/DOWN", headers=auth_headers)
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "upstream unavailable"
+    detail = response.json()["detail"]
+    assert detail
+    if isinstance(detail, dict):
+        # The app-wide error envelope normalizes 5xx text; the code is the
+        # stable contract and the upstream text must not be replayed.
+        assert detail.get("code")
+        assert "upstream unavailable" not in response.text
+    else:
+        assert detail == "upstream unavailable"

@@ -421,7 +421,9 @@ async def _build_payload(
             window,
             exc,
         )
-        raise _unavailable_error(f"Index candles unavailable for {index} on {date_str}.")
+        raise _unavailable_error(
+            f"Index candles unavailable for {index} on {date_str}. Retry in a moment."
+        )
 
     # The picker falls back to the latest minute <= target, so before the
     # final close it would reuse the newest intraday minute as a provisional
@@ -461,7 +463,8 @@ async def _build_payload(
             index_close,
         )
         raise _unavailable_error(
-            f"Index reference or close price unavailable for {index} on {date_str}."
+            f"Index reference or close price unavailable for {index} on {date_str}. "
+            "Retry in a moment."
         )
 
     try:
@@ -506,7 +509,8 @@ async def _build_payload(
         )
         raise _unavailable_error(
             f"Insufficient constituent coverage for {index} on {date_str} "
-            f"({coverage['with_data']}/{coverage['requested']} symbols)."
+            f"({coverage['with_data']}/{coverage['requested']} symbols). "
+            "Retry in a moment."
         )
 
     index_points, index_change_pct = _compute_points(index_ref, index_close)
@@ -619,7 +623,7 @@ async def get_close_attribution(
             exc,
         )
         raise _unavailable_error(
-            f"Close attribution unavailable for {idx} on {date_str}."
+            f"Close attribution unavailable for {idx} on {date_str}. Retry in a moment."
         )
 
     _cache_put(

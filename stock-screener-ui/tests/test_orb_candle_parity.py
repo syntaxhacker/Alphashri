@@ -101,16 +101,86 @@ def build_synthetic_df():
     return df
 
 
+# Two sessions with deliberately DIFFERENT opening ranges. The golden
+# fixture above shares one OR across all four days, so a cross-day leak or
+# stale-level bug (day 2 reusing day 1's OR) would still pass there.
+TWO_DAY_OR = [
+    # date, or_high, or_low, base price
+    ("2024-02-01", 100.5, 99.5, 100.0),
+    ("2024-02-05", 110.5, 109.5, 110.0),
+]
+
+
+def _or_day_rows(date_str, or_high, or_low, base):
+    rows = []
+    prev_close = base
+    for t in range(0, 376):  # 09:15 + t minutes, last = 15:30
+        close, hi_off, lo_off = base, 0.25, 0.25
+        if t == 15:  # breakout above or_high * (1 + 0.3%)
+            close = or_high + 0.5
+        elif t == 16:
+            close = or_high + 0.5
+        elif t == 17:  # move past the 1.2% take-profit
+            close = or_high + 2.0
+        o = prev_close
+        h = max(o, close) + hi_off
+        l = min(o, close) - lo_off
+        if t < 15:
+            h, l = or_high, or_low
+        ts = pd.Timestamp(date_str) + pd.Timedelta(minutes=9 * 60 + 15 + t)
+        rows.append((ts, float(round(o, 2)), float(round(h, 2)), float(round(l, 2)), float(round(close, 2)), 1000))
+        prev_close = close
+    return rows
+
+
+def build_two_day_or_df():
+    all_rows = []
+    for date_str, or_high, or_low, base in TWO_DAY_OR:
+        all_rows.extend(_or_day_rows(date_str, or_high, or_low, base))
+    df = pd.DataFrame(all_rows, columns=["ts", "open", "high", "low", "close", "volume"])
+    df = df.set_index("ts").sort_index()
+    df.index = df.index.tz_localize("Asia/Kolkata")
+    return df
+
+
+def build_carried_position_df():
+    """Day-1 entry carried past the session boundary into day 2.
+
+    Day 1 has no bar at/after the 14:45 EOD check, so the LONG opened at its
+    breakout is still open when day 2 recalculates a deliberately different
+    opening range (110.5/109.5 vs day 1's 100.5/99.5). Day 2 then hits TP.
+    """
+    rows = []
+    day1, day2 = "2024-03-04", "2024-03-05"
+
+    for minutes in (0, 5, 10):  # day-1 opening range: 100.5 / 99.5
+        ts = pd.Timestamp(day1) + pd.Timedelta(hours=9, minutes=15 + minutes)
+        rows.append((ts, 100.0, 100.5, 99.5, 100.0, 1000))
+    ts = pd.Timestamp(day1) + pd.Timedelta(hours=9, minutes=30)
+    rows.append((ts, 100.0, 101.2, 100.8, 101.0, 1000))  # breakout entry; day 1 ends
+
+    for minutes in (0, 5, 10):  # day-2 opening range: 110.5 / 109.5
+        ts = pd.Timestamp(day2) + pd.Timedelta(hours=9, minutes=15 + minutes)
+        rows.append((ts, 110.0, 110.5, 109.5, 110.0, 1000))
+    ts = pd.Timestamp(day2) + pd.Timedelta(hours=9, minutes=30)
+    rows.append((ts, 110.0, 110.6, 109.8, 110.2, 1000))  # OR recalculated, then TP exit
+
+    df = pd.DataFrame(rows, columns=["ts", "open", "high", "low", "close", "volume"])
+    df = df.set_index("ts").sort_index()
+    df.index = df.index.tz_localize("Asia/Kolkata")
+    return df
+
+
 EXPECTED_LONG = [
     {"entry_price": 101.0, "exit_price": 102.5, "entry_time": "2024-01-15T09:30", "exit_time": "2024-01-15T09:32", "quantity": 100, "gross_pnl": 150.0, "gross_pnl_pct": 1.4851485148514851, "trading_costs": 10.81, "net_pnl": 139.19, "net_pnl_pct": 1.378118811881188, "exit_reason": "TP", "hold_duration_minutes": 2, "date": "2024-01-15", "or_high": 100.5, "or_low": 99.5, "side": "LONG", "peak_price": 102.75, "low_price": 100.5, "sl_price": 99.99, "tp_price": 102.21},
     {"entry_price": 101.0, "exit_price": 99.5, "entry_time": "2024-01-16T09:30", "exit_time": "2024-01-16T09:32", "quantity": 100, "gross_pnl": -150.0, "gross_pnl_pct": -1.4851485148514851, "trading_costs": 10.61, "net_pnl": -160.61, "net_pnl_pct": -1.5901980198019805, "exit_reason": "SL", "hold_duration_minutes": 2, "date": "2024-01-16", "or_high": 100.5, "or_low": 99.5, "side": "LONG", "peak_price": 101.5, "low_price": 99.25, "sl_price": 99.99, "tp_price": 102.21},
     {"entry_price": 101.0, "exit_price": 101.5, "entry_time": "2024-01-17T09:30", "exit_time": "2024-01-17T14:45", "quantity": 100, "gross_pnl": 50.0, "gross_pnl_pct": 0.49504950495049505, "trading_costs": 10.74, "net_pnl": 39.26, "net_pnl_pct": 0.38871287128712867, "exit_reason": "EOD", "hold_duration_minutes": 315, "date": "2024-01-17", "or_high": 100.5, "or_low": 99.5, "side": "LONG", "peak_price": 101.75, "low_price": 100.25, "sl_price": 99.99, "tp_price": 102.21},
 ]
 
-EXPECTED_SHORT_TRADE = {"entry_price": 99.0, "exit_price": 97.5, "entry_time": "2024-01-18T09:30", "exit_time": "2024-01-18T09:32", "quantity": 100, "gross_pnl": 150.0, "gross_pnl_pct": 1.5151515151515151, "trading_costs": 10.4, "net_pnl": 139.6, "net_pnl_pct": 1.41010101010101, "exit_reason": "TP", "hold_duration_minutes": 2, "date": "2024-01-18", "or_high": 100.5, "or_low": 99.5, "side": "SHORT", "peak_price": 99.75, "low_price": 97.25, "sl_price": 99.99, "tp_price": 97.81}
+EXPECTED_SHORT_TRADE = {"entry_price": 99.0, "exit_price": 97.5, "entry_time": "2024-01-18T09:30", "exit_time": "2024-01-18T09:32", "quantity": 100, "gross_pnl": 150.0, "gross_pnl_pct": 1.5151515151515151, "trading_costs": 10.44, "net_pnl": 139.56, "net_pnl_pct": 1.4096969696969697, "exit_reason": "TP", "hold_duration_minutes": 2, "date": "2024-01-18", "or_high": 100.5, "or_low": 99.5, "side": "SHORT", "peak_price": 99.75, "low_price": 97.25, "sl_price": 99.99, "tp_price": 97.81}
 
 EXPECTED_RESULT_LONG = {"symbol": "TESTORB", "trades": 3, "wins": 2, "losses": 1, "win_rate": 66.7, "gross_pnl": 50.0, "total_costs": 32.16, "net_pnl": 17.84, "pf": 1.11, "profit_factor": 1.11, "tp_exits": 1, "sl_exits": 1, "eod_exits": 1}
-EXPECTED_RESULT_SHORT = {"symbol": "TESTORB", "trades": 4, "wins": 3, "losses": 1, "win_rate": 75.0, "gross_pnl": 200.0, "total_costs": 42.56, "net_pnl": 157.44, "pf": 1.98, "profit_factor": 1.98, "tp_exits": 2, "sl_exits": 1, "eod_exits": 1}
+EXPECTED_RESULT_SHORT = {"symbol": "TESTORB", "trades": 4, "wins": 3, "losses": 1, "win_rate": 75.0, "gross_pnl": 200.0, "total_costs": 42.6, "net_pnl": 157.4, "pf": 1.98, "profit_factor": 1.98, "tp_exits": 2, "sl_exits": 1, "eod_exits": 1}
 
 
 class _FakeClient:
@@ -198,3 +268,59 @@ def test_orb_adapter_take_profit_pct_precedence_over_tp_pct(synthetic_df):
         candles, {**resolved, "take_profit_pct": None, "tp_pct": 1.2}, "TESTORB"
     )
     assert none_canonical == canonical_only
+
+
+def test_orb_each_day_carries_its_own_opening_range():
+    # Each session must use its own OR levels: a stale-level/cross-day leak
+    # would make day 2 report day 1's OR and this test must catch it.
+    candles = CandleData.from_frame(build_two_day_or_df())
+    adapter = OrbCandleAdapter()
+    resolved = {
+        "or_minutes": 15,
+        "sl_pct": 1.0,
+        "take_profit_pct": 1.2,
+        "trade_size": 100,
+        "enable_shorts": False,
+        "cooldown_bars": 3,
+        "breakout_buffer_pct": 0.3,
+    }
+
+    trades = adapter.run_on_candles(candles, resolved, "TESTORB")
+
+    assert len(trades) == 2
+    day1, day2 = trades
+    assert day1["date"] == "2024-02-01"
+    assert day2["date"] == "2024-02-05"
+    # Each trade reports the OR of its own entry day.
+    assert (day1["or_high"], day1["or_low"]) == (100.5, 99.5)
+    assert (day2["or_high"], day2["or_low"]) == (110.5, 109.5)
+    # Explicitly pin that day 2 did not inherit day 1's levels.
+    assert day2["or_high"] != day1["or_high"]
+    assert day2["or_low"] != day1["or_low"]
+    # And the day-2 entry only makes sense against day 2's own OR.
+    assert day2["entry_price"] > day2["or_high"] > day1["or_high"]
+
+
+def test_orb_carried_position_reports_entry_day_opening_range():
+    # A position opened on day 1 and exited after day 2's OR recalculation must
+    # record day 1's OR under its entry date, not the exit session's range.
+    candles = CandleData.from_frame(build_carried_position_df())
+    resolved = {
+        "or_minutes": 15,
+        "sl_pct": 1.0,
+        "take_profit_pct": 1.2,
+        "trade_size": 100,
+        "enable_shorts": False,
+        "cooldown_bars": 3,
+        "breakout_buffer_pct": 0.3,
+    }
+
+    trades = OrbCandleAdapter().run_on_candles(candles, resolved, "TESTORB")
+
+    assert len(trades) == 1
+    trade = trades[0]
+    assert trade["date"] == "2024-03-04"
+    assert trade["exit_time"].startswith("2024-03-05")
+    assert trade["exit_reason"] == "TP"
+    # The exit session's OR (110.5/109.5) must not leak into the record.
+    assert (trade["or_high"], trade["or_low"]) == (100.5, 99.5)

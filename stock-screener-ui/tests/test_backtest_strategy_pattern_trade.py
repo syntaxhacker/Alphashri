@@ -973,6 +973,47 @@ def test_bracket_prefers_a_valid_detector_stop_over_the_pivot(monkeypatch):
     assert trades[0]["stop_price"] == 117.0
 
 
+def test_combo_bracket_uses_a_matched_patterns_stop_when_best_hit_lacks_one(monkeypatch):
+    """The combo enters if *any* winner can bracket, not only the top hit."""
+    df = _w_pattern_frame()
+
+    def fake(norm_df, pattern_id, *, status_filter="confirmed", symbol="", ctx=None):
+        if len(norm_df) - 1 != 60:
+            return None
+        if pattern_id == "bear_flag":
+            hit = _hit(
+                "bear_flag",
+                stop=None,
+                pivots=[{"t": "2026-01-09", "price": 130.0, "kind": "low"}],
+            )
+            hit["confidence"] = 90.0
+            return hit
+        if pattern_id == "head_shoulders":
+            hit = _hit("head_shoulders", stop=118.0, pivots=_W_PIVOTS)
+            hit["confidence"] = 70.0
+            return hit
+        return None
+
+    monkeypatch.setattr(pt, "detect_pattern_signal", fake)
+    rules = [
+        {"pattern_id": "bear_flag", "status": "confirmed", "min_confidence": 0},
+        {"pattern_id": "head_shoulders", "status": "confirmed", "min_confidence": 0},
+    ]
+
+    trades = simulate_pattern_trades(
+        df,
+        _combo_params(
+            rules, match_mode="all", side="long", exit_mode="bracket", holding_bars=20
+        ),
+        "TEST",
+        days=None,
+    )
+
+    assert len(trades) == 1
+    assert trades[0]["stop_price"] == 118.0
+    assert trades[0]["pattern_id"] == "bear_flag"  # display still follows best
+
+
 @pytest.mark.parametrize(
     "value", [0.4, 5.1, 0.0, -1.0, "abc", float("nan"), float("inf"), True]
 )
@@ -1127,6 +1168,8 @@ def test_detect_local_wm_signal_normalizes_records():
     assert hit["confidence"] == 82.0
     assert hit["breakout_level"] == 119.0
     assert hit["stop"] == 118.0
+    # W target: confirmation close + 2 * risk above.
+    assert hit["target"] == pytest.approx(122.5)
     assert hit["start_date"] == w["L_time"]
     assert hit["end_date"] == w["conf_time"]
     assert [p["kind"] for p in hit["pivots"]] == [
@@ -1135,21 +1178,30 @@ def test_detect_local_wm_signal_normalizes_records():
     assert [p["price"] for p in hit["pivots"]] == [
         124.0, 116.0, 120.0, 118.0, 124.0
     ]
+    # The drawn neckline is the same level the breakout check uses (neck),
+    # not the central pivot (which only matches within tolerance).
+    assert w["p_price"] != w["neck"]
     assert hit["trendlines"] == [
-        [{"t": w["b1_time"], "price": 120.0}, {"t": w["b2_time"], "price": 120.0}],
+        [{"t": w["b1_time"], "price": 119.0}, {"t": w["b2_time"], "price": 119.0}],
         [{"t": w["b1_time"], "price": 116.0}, {"t": w["b2_time"], "price": 118.0}],
     ]
+    assert hit["trendlines"][0][0]["price"] == hit["breakout_level"]
     assert "span 24" in hit["notes"] and "quality 82" in hit["notes"]
 
-    iw = pt.detect_local_wm_signal(_local_wm_record("Inverse W"), "inverse_w")
+    iw_record = _local_wm_record("Inverse W")
+    iw = pt.detect_local_wm_signal(iw_record, "inverse_w")
     assert iw["direction"] == "bearish"
+    # Inverse-W target: confirmation close - 2 * risk, i.e. below the
+    # breakdown, never above the short entry.
+    assert iw["target"] == pytest.approx(79.0)
+    assert iw["target"] < iw["breakout_level"]
     assert [p["kind"] for p in iw["pivots"]] == [
         "low", "high", "low", "high", "low"
     ]
     assert iw["trendlines"] == [
         [
-            {"t": "2026-02-10 09:15:00+05:30", "price": 80.0},
-            {"t": "2026-03-01 09:15:00+05:30", "price": 80.0},
+            {"t": "2026-02-10 09:15:00+05:30", "price": 81.5},
+            {"t": "2026-03-01 09:15:00+05:30", "price": 81.5},
         ],
         [
             {"t": "2026-02-10 09:15:00+05:30", "price": 84.0},
@@ -1159,6 +1211,21 @@ def test_detect_local_wm_signal_normalizes_records():
 
     assert pt.detect_local_wm_signal(w, "inverse_w") is None
     assert pt.detect_local_wm_signal(None, "w_pattern") is None
+
+
+def test_local_inverse_w_target_stays_below_the_breakdown():
+    record = _local_wm_record("Inverse W")
+    hit = pt.detect_local_wm_signal(record, "inverse_w")
+    risk = abs(record["conf_close"] - record["b2_price"])
+
+    assert hit["target"] == pytest.approx(record["conf_close"] - 2 * risk)
+    assert hit["target"] < hit["breakout_level"]
+
+
+def test_local_wm_target_prefers_the_scanner_value():
+    record = {**_local_wm_record("Inverse W"), "target": 78.25}
+    hit = pt.detect_local_wm_signal(record, "inverse_w")
+    assert hit["target"] == 78.25
 
 
 @pytest.mark.parametrize(
@@ -1264,6 +1331,49 @@ def test_local_inverse_w_hit_only_matches_the_inverse_w_rule(monkeypatch):
     assert len(trades) == 1
     assert trades[0]["side"] == "SHORT"
     assert trades[0]["stop_price"] == 82.0
+
+
+def test_local_wm_active_hit_refreshes_when_a_new_instance_appears(monkeypatch):
+    """A cached trigger must not leak the previous instance's geometry."""
+    import chart_patterns.local_wm as local_wm
+
+    first = {**_local_wm_record("W", conf_idx=60), "neck": 118.5}
+    second = {
+        **_local_wm_record("W", conf_idx=61),
+        "b1_time": "2026-02-15 09:15:00+05:30",
+        "p_time": "2026-02-25 09:15:00+05:30",
+        "b2_time": "2026-03-02 09:15:00+05:30",
+        "neck": 118.5,
+    }
+    inverse = {
+        **_local_wm_record("Inverse W", conf_idx=61),
+        "neck": 120.5,
+    }
+    # Bar 60 arms the W rule with instance A.  Bar 61 carries a *different* W
+    # instance B and an Inverse-W hit, so the combo re-matches on bar 61.
+    monkeypatch.setattr(
+        local_wm, "scan_local_wm", lambda *a, **k: [first, second, inverse]
+    )
+    monkeypatch.setattr(pt, "detect_pattern_signal", lambda *a, **k: None)
+
+    rules = [
+        {"pattern_id": "w_pattern", "status": "confirmed", "min_confidence": 0},
+        {"pattern_id": "inverse_w", "status": "confirmed", "min_confidence": 0},
+    ]
+    trades = simulate_pattern_trades(
+        _w_pattern_frame(),
+        _combo_params(
+            rules, match_mode="all", side="long", exit_mode="bracket", holding_bars=20
+        ),
+        "TEST",
+        days=None,
+    )
+
+    assert len(trades) == 1
+    geometry = trades[0]["pattern_geometry"]
+    assert geometry[0]["pattern_id"] == "w_pattern"
+    # b1 pivot comes from instance B, not the cached instance A.
+    assert geometry[0]["pivots"][1]["t"] == second["b1_time"]
 
 
 def test_local_wm_scan_not_called_for_non_w_patterns(monkeypatch):

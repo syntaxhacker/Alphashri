@@ -2,6 +2,7 @@
 Activity feed endpoint — recent trade events for the live terminal.
 """
 
+import logging
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -13,6 +14,8 @@ import config
 
 from .paper_api import router, _get_user_id
 
+
+logger = logging.getLogger(__name__)
 
 _in_memory_events: dict[int, list[dict]] = {}
 
@@ -50,6 +53,7 @@ def get_activity_feed(
     from db.database import SessionLocal
     from db.models import Trade as TradeModel
     cutoff = datetime.now(config.IST) - timedelta(days=7)
+    degraded = False
     try:
         db = SessionLocal()
         try:
@@ -92,7 +96,9 @@ def get_activity_feed(
         finally:
             db.close()
     except Exception:
-        pass
+        # A DB failure must not look like an empty feed.
+        logger.exception("paper activity feed query failed for user %s", user_id)
+        degraded = True
 
     mem_events = _in_memory_events.get(user_id, [])
     for e in mem_events:
@@ -100,7 +106,11 @@ def get_activity_feed(
 
     events.sort(key=lambda x: x.get("timestamp", ""), reverse=True)
 
-    return {
+    payload = {
         "events": events[:limit],
         "total": len(events),
     }
+    if degraded:
+        payload["degraded"] = True
+        payload["message"] = "Activity feed is unavailable right now. Retry shortly."
+    return payload

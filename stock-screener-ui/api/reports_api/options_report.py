@@ -904,7 +904,7 @@ async def _nearest_expiry(symbol: str) -> str:
             if not await _acquire_upstream():
                 raise HTTPException(
                     status_code=429,
-                    detail="Upstox api rate budget exhausted — retry shortly",
+                    detail="Upstox is rate-limiting requests. Wait a few seconds and retry.",
                 )
             listing = await get_expiries(symbol)
     except HTTPException:
@@ -924,7 +924,10 @@ async def _nearest_expiry(symbol: str) -> str:
             status_code=404,
             detail={
                 "code": "no_expiries",
-                "detail": f"no option expiries for {symbol!r} — unknown underlying or no live listing",
+                "detail": (
+                    f"No option expiries are listed for {symbol}. "
+                    "Check the symbol or try another underlying."
+                ),
             },
         )
     return str(expiries[0].get("date") or "")
@@ -942,7 +945,7 @@ async def _build_core(symbol: str, expiry: str) -> dict:
             if not await _acquire_upstream():
                 raise HTTPException(
                     status_code=429,
-                    detail="Upstox api rate budget exhausted — retry shortly",
+                    detail="Upstox is rate-limiting requests. Wait a few seconds and retry.",
                 )
             payload = await get_option_chain(symbol, expiry)
     except HTTPException as e:

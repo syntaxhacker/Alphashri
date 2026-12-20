@@ -144,13 +144,24 @@ def _session_factory(engine, trade_model, calls, force_full_rows):
     return lambda: _RecordingSession(maker(), trade_model, calls, force_full_rows)
 
 
-def _projected_and_full(run, module, engine, trade_model, patch_target=None):
+def _projected_and_full(run, module, engine, trade_model, patch_target=None, reference_run=None):
+    """Run the endpoint projected, then build a reference payload.
+
+    By default the reference is the same endpoint executed through
+    ``_RecordingSession(force_full_rows=True)``. Endpoints that aggregate in SQL
+    can pass ``reference_run`` instead: their full-row reference is computed in
+    Python from the ORM rows, because the endpoint no longer has a Python
+    aggregation path to fall back to.
+    """
     projected_calls, reference_calls = [], []
     target = patch_target or f"{module.__name__}.SessionLocal"
     with patch(target, _session_factory(engine, trade_model, projected_calls, False)):
         projected = run()
-    with patch(target, _session_factory(engine, trade_model, reference_calls, True)):
-        reference = run()
+    if reference_run is None:
+        with patch(target, _session_factory(engine, trade_model, reference_calls, True)):
+            reference = run()
+    else:
+        reference = reference_run()
 
     trade_calls = [
         columns for columns in projected_calls
@@ -161,6 +172,67 @@ def _projected_and_full(run, module, engine, trade_model, patch_target=None):
     projected_columns = {getattr(column, "key", None) for columns in trade_calls for column in columns}
     assert not projected_columns & HEAVY_COLUMNS, projected_columns
     return projected, reference, trade_calls
+
+
+def _strategy_performance_reference(engine):
+    """Recompute the endpoint's SQL rollup in Python from full ORM Trade rows.
+
+    ``api/strategy_performance`` now groups in SQL and tuple-unpacks the
+    aggregate rows, so feeding it ORM entities (the default reference mode)
+    cannot work. This mirrors its post-processing instead: same filter, same
+    "Unknown" fallback, rounding and net_pnl-desc ordering.
+    """
+    from db.models import Trade
+
+    cutoff = datetime.now(config.IST) - timedelta(days=400)
+    with sessionmaker(bind=engine)() as db:
+        rows = (
+            db.query(Trade)
+            .filter(
+                Trade.user_id == USER_ID,
+                Trade.is_test == False,
+                Trade.exit_time.isnot(None),
+                Trade.exit_time >= cutoff,
+            )
+            .all()
+        )
+
+    groups = {}
+    for trade in rows:
+        bucket = groups.setdefault(
+            (trade.strategy_id, trade.strategy_name),
+            {"trades": 0, "wins": 0, "losses": 0,
+             "net_pnl": 0.0, "total_pnl": 0.0, "costs": 0.0},
+        )
+        net = trade.net_pnl or 0.0
+        bucket["trades"] += 1
+        bucket["wins"] += net > 0
+        bucket["losses"] += net < 0
+        bucket["net_pnl"] += net
+        bucket["total_pnl"] += trade.pnl or 0.0
+        bucket["costs"] += trade.costs or 0.0
+
+    result = [
+        {
+            "strategy_id": sid,
+            "strategy_name": sname or "Unknown",
+            "trades": bucket["trades"],
+            "wins": bucket["wins"],
+            "losses": bucket["losses"],
+            "win_rate": round(bucket["wins"] / bucket["trades"] * 100, 1),
+            "total_pnl": round(bucket["total_pnl"], 2),
+            "net_pnl": round(bucket["net_pnl"], 2),
+            "costs": round(bucket["costs"], 2),
+        }
+        for (sid, sname), bucket in groups.items()
+    ]
+    result.sort(key=lambda row: row["net_pnl"], reverse=True)
+    return {
+        "strategies": result,
+        "total_trades": sum(row["trades"] for row in result),
+        "total_net_pnl": round(sum(row["net_pnl"] for row in result), 2),
+        "days": 400,
+    }
 
 
 class TestStrategyPerformanceProjection:
@@ -174,7 +246,8 @@ class TestStrategyPerformanceProjection:
             )
 
         projected, reference, _ = _projected_and_full(
-            run, strategy_performance, seeded_engine, Trade
+            run, strategy_performance, seeded_engine, Trade,
+            reference_run=lambda: _strategy_performance_reference(seeded_engine),
         )
         assert projected == reference
         assert projected["total_trades"] > 1000

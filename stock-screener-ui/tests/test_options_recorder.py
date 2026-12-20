@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pandas as pd
 import pytest
+from fastapi import HTTPException
 
 import config
 import api.reports_api.nifty as nifty
@@ -466,15 +467,54 @@ class TestStatusAndBudget:
     async def test_status_contract(self, recorder):
         await rec.record_tick(now=_ts())
         status = rec.status()
-        for key in ("symbols", "last_tick", "last_error", "iterations",
-                    "interval_sec", "records"):
+        for key in ("symbols", "last_tick", "last_error", "last_error_code",
+                    "last_error_message", "iterations", "interval_sec",
+                    "records"):
             assert key in status
         assert status["symbols"] == SYMBOLS
         assert status["iterations"] == 1
         assert status["interval_sec"] == 10.0
         assert status["records"] >= 2  # one chain10s line per symbol
         assert status["last_error"] is None
+        assert status["last_error_code"] is None
+        assert status["last_error_message"] is None
+        for state in status["per_symbol"].values():
+            assert state["last_error_code"] is None
+            assert state["last_error_message"] is None
         assert status["last_tick"].endswith("10:00:05+05:30")
+
+    async def test_rate_limited_error_is_readable(self, recorder, monkeypatch):
+        async def no_budget() -> bool:
+            return False
+
+        monkeypatch.setattr(rec, "_nearest_expiry",
+                            AsyncMock(return_value="2026-10-30"))
+        monkeypatch.setattr(rec, "_acquire_upstream", no_budget)
+        await rec.record_tick(now=_ts())
+        status = rec.status()
+        assert status["last_error_code"] == "rate_limited"
+        assert "rate limit" in status["last_error_message"].lower()
+        assert "exhausted" not in status["last_error_message"].lower()
+        assert status["per_symbol"]["SENSEX"]["last_error_code"] == "rate_limited"
+
+    async def test_http_error_is_classified_without_raw_text(self, recorder):
+        recorder["payload"].side_effect = HTTPException(
+            status_code=503, detail={"code": "upstream_down"})
+        await rec.record_tick(now=_ts())
+        status = rec.status()
+        assert status["last_error_code"] == "upstream_http"
+        assert "503" in status["last_error_message"]
+        assert "HTTPException" not in status["last_error_message"]
+        assert "{" not in status["last_error_message"]
+
+    async def test_no_expiry_is_structured(self, recorder):
+        recorder["expiries"].return_value = {
+            "underlying": "SENSEX", "expiries": []}
+        await rec.record_tick(now=_ts())
+        status = rec.status()
+        assert status["last_error_code"] == "no_expiry"
+        assert status["last_error_message"] == (
+            "No option expiry is listed for this symbol")
 
     async def test_rate_limiter_consumer_is_options(self, recorder):
         await rec.record_tick(now=_ts())
@@ -651,7 +691,14 @@ class TestFailures:
         gaps = _lines(rec.gap_log_path("RELIANCE", "2026-10-29"))
         assert gaps and gaps[0]["reason"] == "tick-failed"
         assert gaps[0]["symbol"] == "RELIANCE"
-        assert rec.status()["last_error"].startswith("RuntimeError")
+        status = rec.status()
+        assert status["last_error_code"] == "upstream_error"
+        assert "RuntimeError" in status["last_error_message"]
+        # ``last_error`` is a compatibility alias of the readable message.
+        assert status["last_error"] == status["last_error_message"]
+        per_symbol = status["per_symbol"]["RELIANCE"]
+        assert per_symbol["last_error_code"] == "upstream_error"
+        assert per_symbol["last_error_message"] == status["last_error_message"]
 
     async def test_failed_fetch_journals_both_series(self, recorder):
         recorder["payload"].side_effect = RuntimeError("upstream 401")

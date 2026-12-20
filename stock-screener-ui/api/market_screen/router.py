@@ -380,7 +380,7 @@ async def market_snapshot(
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_format", "detail": str(exc)},
+            detail={"code": "invalid_format", "message": str(exc)},
         ) from exc
 
     wanted: list[str] | None = None
@@ -467,7 +467,7 @@ async def market_snapshot(
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_universe", "detail": str(exc)},
+            detail={"code": "invalid_universe", "message": str(exc)},
         ) from exc
     except Exception as exc:  # upstream TV failure without a cached fallback
         logger.exception("market snapshot upstream failure universe=%s", universe)

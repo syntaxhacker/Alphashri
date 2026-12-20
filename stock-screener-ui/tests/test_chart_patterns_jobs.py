@@ -157,6 +157,27 @@ def test_get_job_falls_back_to_db(cp_store):
     assert dto["universe"] == "nifty50"
 
 
+def test_error_code_and_retryable_survive_db_reload(cp_store):
+    """The params mirror keeps the stable code across a process restart."""
+    _seed_job(cp_store, "cpj_errcode", "running")
+    jobs.update_state(
+        "cpj_errcode",
+        status="failed",
+        error=jobs.MARKET_DATA_UNAVAILABLE_MESSAGE,
+        error_code=jobs.ERROR_MARKET_DATA_UNAVAILABLE,
+        retryable=True,
+    )
+
+    # Drop the in-memory DTO: the read must rebuild from the DB row only.
+    jobs.reset()
+    dto = jobs.get_job("cpj_errcode")
+
+    assert dto["status"] == "failed"
+    assert dto["error"] == jobs.MARKET_DATA_UNAVAILABLE_MESSAGE
+    assert dto["error_code"] == jobs.ERROR_MARKET_DATA_UNAVAILABLE
+    assert dto["retryable"] is True
+
+
 # ---------------------------------------------------------------------------
 # Missing coverage: scope-aware coalescing/supersede, running-cancel,
 # queue-full accounting.

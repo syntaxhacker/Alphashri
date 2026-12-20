@@ -25,6 +25,7 @@ Reuse (not reinvented):
 from __future__ import annotations
 
 import os
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Dict, List, Optional
@@ -41,6 +42,8 @@ WEEK_END = date(2026, 10, 9)
 NOTIONAL = 100_000.0
 
 _LIVE_FETCHES = 0
+# fetch_daily runs on ThreadPoolExecutor workers; guard the shared counter.
+_LIVE_FETCHES_LOCK = threading.Lock()
 
 
 def _ist_session_dates(df: pd.DataFrame) -> pd.Series:
@@ -68,7 +71,8 @@ def fetch_daily(symbol: str) -> Optional[pd.DataFrame]:
     if df is None or getattr(df, "empty", True):
         return None
     if not prov.get("from_cache"):
-        _LIVE_FETCHES += 1
+        with _LIVE_FETCHES_LOCK:
+            _LIVE_FETCHES += 1
     need = {"open", "high", "low", "close", "volume"}
     if not need.issubset(set(df.columns)):
         return None
@@ -108,6 +112,10 @@ class _DailyBreakoutBase(BaseStrategy):
 
     strategy_id = "week42_base"
     lookback_min = 60
+    # Direction of every trade these variants take. Long-only today, but
+    # named (not inlined at the cost call) so the side-aware cost math is
+    # threaded explicitly and a future short variant only overrides this.
+    trade_side = "LONG"
 
     # -- variant hook -----------------------------------------------------
     def signal_mask(self, df: pd.DataFrame) -> pd.Series:
@@ -158,7 +166,8 @@ class _DailyBreakoutBase(BaseStrategy):
     def run(self, symbols: List[str], days: int, params: Dict,
             progress_callback=None) -> Dict:
         global _LIVE_FETCHES
-        _LIVE_FETCHES = 0
+        with _LIVE_FETCHES_LOCK:
+            _LIVE_FETCHES = 0
         workers = max(1, min(6, (os.cpu_count() or 4) - 2))
         with ThreadPoolExecutor(max_workers=workers) as pool:
             frames = list(pool.map(fetch_daily, [s.upper() for s in symbols]))
@@ -197,7 +206,13 @@ class _DailyBreakoutBase(BaseStrategy):
                     res = adapter.run_symbol_result(
                         CandleData.from_frame(df), params, sym)
                 else:
-                    res = self._run_symbol(sym, df, include_costs=bool(params.get("include_costs", True)) if isinstance(params, dict) else True)
+                    # Fresh instance per symbol: the legacy loop used to
+                    # reuse one instance, letting strategy state (e.g. ADX
+                    # detail) leak from one symbol into the next.
+                    res = type(self)()._run_symbol(
+                        sym, df,
+                        include_costs=bool(params.get("include_costs", True))
+                        if isinstance(params, dict) else True)
                 res["trades"] = validate_trades(res["trades"], context=self.strategy_id)
             except Exception as exc:  # never let one symbol kill the run
                 skipped.append({"symbol": sym, "error": str(exc)[:200]})
@@ -280,7 +295,8 @@ class _DailyBreakoutBase(BaseStrategy):
             entry = holding["entry"]
             qty = holding["qty"]
             gross = (exit_price - entry) * qty
-            costs = calculate_trading_costs(entry, exit_price, qty)["total_costs"]
+            costs = calculate_trading_costs(
+                entry, exit_price, qty, side=self.trade_side)["total_costs"]
             trades.append({
                 "symbol": sym,
                 "signal_date": holding["signal_date"],
@@ -633,11 +649,12 @@ class GapAndGoStrategy(_DailyBreakoutBase):
         return {"result": result, "trades": trades, "candles": candles,
                 "n_signals": len(sig_idx), "n_unfilled": 0}
 
-    @staticmethod
-    def _book(trades, sym, sdate, edate, entry, exitp, qty, R, sl, tgt,
+    @classmethod
+    def _book(cls, trades, sym, sdate, edate, entry, exitp, qty, R, sl, tgt,
               detail, reason, hold):
         gross = (exitp - entry) * qty
-        costs = calculate_trading_costs(entry, exitp, qty)["total_costs"]
+        costs = calculate_trading_costs(
+            entry, exitp, qty, side=cls.trade_side)["total_costs"]
         trades.append({"symbol": sym, "signal_date": sdate, "entry_date": sdate,
                        "exit_date": edate, "entry_price": round(entry, 2),
                        "exit_price": round(exitp, 2), "quantity": qty,
@@ -684,11 +701,16 @@ class High52WVolStrategy(_DailyBreakoutBase):
         return out
 
     def signal_detail(self, df: pd.DataFrame, i: int) -> dict:
-        prior = float(df["high"].astype(float).iloc[i - 252:i].max())
+        highs = df["high"].astype(float)
+        vols = df["volume"].astype(float)
+        prior = float(highs.iloc[i - 252:i].max())
+        # Same prior-20d mean the entry mask uses (excludes the signal bar);
+        # df["_vol20"] includes it and would overstate the denominator.
+        vmean = float(vols.iloc[i - 20:i].mean())
         return {"prior252": round(prior, 2),
                 "gap_pct": round((prior - float(df['close'].iloc[i])) / prior * 100, 3),
-                "volx": round(float(df["volume"].iloc[i]) / float(df["_vol20"].iloc[i]), 2)
-                if float(df["_vol20"].iloc[i]) > 0 else None}
+                "volx": round(float(vols.iloc[i]) / vmean, 2)
+                if vmean > 0 else None}
 
 
 class FailedBreakdownStrategy(_DailyBreakoutBase):
@@ -825,14 +847,24 @@ class AdxBreakoutStrategy(_DailyBreakoutBase):
                                 closes.iloc[:k + 1])
                 if not (d["adx"] >= 25 and d["di_plus"] > d["di_minus"]):
                     continue
-                self._last_adx = d
             out.iloc[k] = True
         return out
 
+    def _run_symbol(self, sym: str, df: pd.DataFrame,
+                    include_costs: bool = True) -> dict:
+        # Reset per-symbol detail state: legacy run() may reuse one
+        # instance across symbols, which must never surface stale ADX.
+        self._last_adx = None
+        return super()._run_symbol(sym, df, include_costs=include_costs)
+
     def signal_detail(self, df: pd.DataFrame, i: int) -> dict:
-        d = getattr(self, "_last_adx", None) or {}
-        return {"adx": d.get("adx"), "di_plus": d.get("di_plus"),
-                "di_minus": d.get("di_minus")}
+        # Recompute at THIS signal bar. The mask evaluates every signal
+        # before the trade walk, so a single shared `_last_adx` would give
+        # every trade the last signal's values (and leak across symbols).
+        d = _adx_latest(df["high"].iloc[:i + 1], df["low"].iloc[:i + 1],
+                        df["close"].iloc[:i + 1])
+        return {"adx": d["adx"], "di_plus": d["di_plus"],
+                "di_minus": d["di_minus"]}
 
 
 class AdxBreakoutNoGateStrategy(AdxBreakoutStrategy):

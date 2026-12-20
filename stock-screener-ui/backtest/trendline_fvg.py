@@ -131,26 +131,148 @@ def _htf_trend_by_bar(
     return [labels[p - 1] if p >= 1 else None for p in positions]
 
 
-def _touches(
+_SLOPE_MARGIN_REL = 1e-9
+_TOUCH_BLOCK = 128
+
+
+def _slope_margin(values: np.ndarray, bounds: np.ndarray) -> np.ndarray:
+    """Relative rounding margin for slope-bound comparisons."""
+    return _SLOPE_MARGIN_REL * np.maximum(
+        1.0, np.maximum(np.abs(values), np.abs(bounds))
+    )
+
+
+def _lines_for_kind(
     pivots: list[tuple[int, float]],
     *,
-    p1_idx: int,
-    p1_price: float,
-    p2_idx: int,
-    slope: float,
+    kind: str,
+    descending: bool,
+    clear: np.ndarray,
     atr: np.ndarray,
+    needed: int,
+    max_span_bars: int | None,
     tol_atr: float,
-) -> list[int]:
-    """Same-side pivots in ``[p1_idx, p2_idx]`` within ``tol_atr * ATR``."""
-    out: list[int] = []
-    for idx, price in pivots:
-        if idx < p1_idx or idx > p2_idx:
+) -> list[Trendline]:
+    """All valid lines of one kind, with pruned pair enumeration.
+
+    A pair (p1, p2) is only examined when it can still yield ``needed`` touches:
+    the span bound, the required slope sign, the pivot-count floor and the
+    slope bounds implied by the envelope are all checked before the touch
+    scan.  The touch scan itself is vectorised over the pivots between the
+    anchors; envelope checks stay exact.
+    """
+    count = len(pivots)
+    if count < needed:
+        return []
+    pidx = np.fromiter((p[0] for p in pivots), dtype=np.int64, count=count)
+    pprice = np.fromiter((p[1] for p in pivots), dtype=np.float64, count=count)
+    patr = atr[pidx]
+    if max_span_bars is None:
+        bmax_arr = np.full(count, count - 1, dtype=np.int64)
+    else:
+        bmax_arr = (
+            np.searchsorted(pidx, pidx + max_span_bars, side="right") - 1
+        )
+    lines: list[Trendline] = []
+
+    for a in range(count):
+        i1 = int(pidx[a])
+        q1 = float(pprice[a])
+        bmax = int(bmax_arr[a])
+        if bmax <= a:
             continue
-        a = float(atr[idx]) if 0 <= idx < len(atr) else 0.0
-        line_price = p1_price + slope * (idx - p1_idx)
-        if abs(price - line_price) <= tol_atr * a:
-            out.append(idx)
-    return out
+        b_pos = np.arange(a + 1, bmax + 1)
+        b_price = pprice[b_pos]
+        if descending:
+            b_pos = b_pos[b_price < q1]
+        else:
+            b_pos = b_pos[b_price > q1]
+        if b_pos.size == 0:
+            continue
+        b_pos = b_pos[b_pos - a + 1 >= needed]
+        if b_pos.size == 0:
+            continue
+
+        # Envelope slope bounds.  For every bar t the line must clear the
+        # candle envelope; solved for the slope this is a lower bound for
+        # t > p1 and an upper bound for t < p1.  The left side is constant for
+        # all p2, the right side is a running max/min over the span window.
+        offsets = pidx[b_pos] - i1
+        slopes = (pprice[b_pos] - q1) / offsets
+        n_win = min(
+            max_span_bars if max_span_bars is not None else len(clear) - 1 - i1,
+            len(clear) - 1 - i1,
+        )
+        right_ts = np.arange(1, n_win + 1)
+        right_ratios = (clear[i1 + right_ts] - q1) / right_ts
+        if descending:
+            right_bound = np.maximum.accumulate(right_ratios)
+            bound = right_bound[offsets - 1]
+            keep = slopes >= bound - _slope_margin(slopes, bound)
+        else:
+            right_bound = np.minimum.accumulate(right_ratios)
+            bound = right_bound[offsets - 1]
+            keep = slopes <= bound + _slope_margin(slopes, bound)
+        b_pos = b_pos[keep]
+        if b_pos.size == 0:
+            continue
+        offsets = offsets[keep]
+        slopes = slopes[keep]
+
+        ks = np.arange(a, bmax + 1)
+        u = pidx[ks] - i1
+        kprice = pprice[ks]
+        katr = patr[ks]
+        left_bound = 0.0
+        left_done = False
+        for block_start in range(0, b_pos.size, _TOUCH_BLOCK):
+            block = b_pos[block_start : block_start + _TOUCH_BLOCK]
+            block_slopes = slopes[block_start : block_start + _TOUCH_BLOCK]
+            line_prices = q1 + block_slopes[None, :] * u[:, None]
+            touch = np.abs(kprice[:, None] - line_prices) <= tol_atr * katr[:, None]
+            touch &= ks[:, None] <= block[None, :]
+            counts = touch.sum(axis=0)
+            for j, b in enumerate(block):
+                if counts[j] < needed:
+                    continue
+                slope = float(block_slopes[j])
+                if not left_done:
+                    if i1:
+                        ratios = (q1 - clear[:i1]) / (i1 - np.arange(i1))
+                        left_bound = (
+                            float(ratios.min()) if descending else float(ratios.max())
+                        )
+                    else:
+                        left_bound = np.inf if descending else -np.inf
+                    left_done = True
+                margin = _SLOPE_MARGIN_REL * max(1.0, abs(slope), abs(left_bound))
+                if descending:
+                    if slope > left_bound + margin:
+                        continue
+                elif slope < left_bound - margin:
+                    continue
+                p2_idx = int(pidx[b])
+                p2_price = float(pprice[b])
+                end = p2_idx + 1
+                bars = np.arange(end)
+                line_at_bars = q1 + slope * (bars - i1)
+                if descending:
+                    if not np.all(clear[:end] <= line_at_bars):
+                        continue
+                elif not np.all(clear[:end] >= line_at_bars):
+                    continue
+                lines.append(
+                    Trendline(
+                        kind=kind,
+                        p1_idx=i1,
+                        p1_price=q1,
+                        p2_idx=p2_idx,
+                        p2_price=p2_price,
+                        slope=slope,
+                        touches=pidx[ks[touch[:, j]]].astype(int).tolist(),
+                    )
+                )
+    return lines
 
 
 def _build_trendlines(
@@ -166,62 +288,28 @@ def _build_trendlines(
     atr = _atr_array(frame)
     high = frame["high"].to_numpy(dtype=float, copy=False)
     low = frame["low"].to_numpy(dtype=float, copy=False)
-    idx = np.arange(len(frame))
     # A resistance line must stay above every high (support below every low)
     # from the left context through p2; margin arrays make that a vector check.
     res_clear = high - tol_atr * atr
     sup_clear = low + tol_atr * atr
+    needed = max(3, min_touches)
     lines: list[Trendline] = []
-
-    for kind, pivots, descending in (
-        ("resistance", highs, True),
-        ("support", lows, False),
+    for kind, pivots, descending, clear in (
+        ("resistance", highs, True, res_clear),
+        ("support", lows, False, sup_clear),
     ):
-        for a, (p1_idx, p1_price) in enumerate(pivots):
-            for p2_idx, p2_price in pivots[a + 1 :]:
-                if p2_idx <= p1_idx:
-                    continue
-                if max_span_bars is not None and p2_idx - p1_idx > max_span_bars:
-                    continue
-                if descending:
-                    if not p2_price < p1_price:
-                        continue
-                elif not p2_price > p1_price:
-                    continue
-                slope = (p2_price - p1_price) / (p2_idx - p1_idx)
-                touches = _touches(
-                    pivots,
-                    p1_idx=p1_idx,
-                    p1_price=p1_price,
-                    p2_idx=p2_idx,
-                    slope=slope,
-                    atr=atr,
-                    tol_atr=tol_atr,
-                )
-                # A trendline needs a pivot strictly between its anchors: two
-                # endpoints alone are just a line drawn between two points.
-                intermediate = [idx for idx in touches if p1_idx < idx < p2_idx]
-                if not intermediate or len(touches) < max(3, min_touches):
-                    continue
-                end = p2_idx + 1
-                bars = idx[:end]
-                line_prices = p1_price + slope * (bars - p1_idx)
-                if descending:
-                    if not np.all(res_clear[:end] <= line_prices):
-                        continue
-                elif not np.all(sup_clear[:end] >= line_prices):
-                    continue
-                lines.append(
-                    Trendline(
-                        kind=kind,
-                        p1_idx=int(p1_idx),
-                        p1_price=float(p1_price),
-                        p2_idx=int(p2_idx),
-                        p2_price=float(p2_price),
-                        slope=float(slope),
-                        touches=touches,
-                    )
-                )
+        lines.extend(
+            _lines_for_kind(
+                pivots,
+                kind=kind,
+                descending=descending,
+                clear=clear,
+                atr=atr,
+                needed=needed,
+                max_span_bars=max_span_bars,
+                tol_atr=tol_atr,
+            )
+        )
     return lines
 
 
@@ -245,52 +333,68 @@ def _line_priority(line: Trendline) -> tuple:
     )
 
 
+class _DedupeIndex:
+    """Incremental near-duplicate index shared by the batch and causal paths.
+
+    A line is a duplicate when a kept same-kind line's span overlaps it and, at
+    the overlap midpoint, their prices differ by at most ``tol_atr * ATR14``
+    and their slopes by at most ``0.1 * ATR14`` per bar.  Interval buckets keep
+    the pairwise check local instead of O(lines^2).
+    """
+
+    def __init__(self, atr: np.ndarray, *, tol_atr: float) -> None:
+        self._atr = atr
+        self._tol_atr = tol_atr
+        self._buckets: dict[tuple[str, int], list[int]] = {}
+        self.kept: list[Trendline] = []
+
+    def add(self, line: Trendline) -> bool:
+        """Keep ``line`` unless it duplicates an already-kept one."""
+        first = line.p1_idx // _DEDUPE_BUCKET_BARS
+        last = line.p2_idx // _DEDUPE_BUCKET_BARS
+        candidate_ids: set[int] = set()
+        for bucket in range(first, last + 1):
+            candidate_ids.update(self._buckets.get((line.kind, bucket), ()))
+
+        for line_id in candidate_ids:
+            rep = self.kept[line_id]
+            mid = _overlap_midpoint(rep, line)
+            if mid is None:
+                continue
+            mid_idx = int(round(mid))
+            a = (
+                float(self._atr[mid_idx])
+                if 0 <= mid_idx < len(self._atr)
+                else 0.0
+            )
+            if (
+                abs(rep.price_at(mid) - line.price_at(mid)) <= self._tol_atr * a
+                and abs(rep.slope - line.slope) <= _DEDUPE_SLOPE_ATR * a
+            ):
+                return False
+
+        line_id = len(self.kept)
+        self.kept.append(line)
+        for bucket in range(first, last + 1):
+            self._buckets.setdefault((line.kind, bucket), []).append(line_id)
+        return True
+
+
 def _dedupe_trendlines(
     lines: list[Trendline], atr: np.ndarray, *, tol_atr: float
 ) -> list[Trendline]:
     """Collapse near-identical lines, keeping the strongest representative.
 
-    Same-kind lines are duplicates when their spans overlap and, at the overlap
-    midpoint, their prices differ by at most ``tol_atr * ATR14`` and their
-    slopes by at most ``0.1 * ATR14`` per bar.  Lines are visited in priority
-    order, so the first member of a cluster is the representative with the most
-    touches, then the longest span, then the most recent ``p2_idx``.
+    Lines are visited in priority order (most touches, then longest span, then
+    most recent ``p2_idx``), so the first member of a cluster is the strongest
+    representative.  This batch form is order-independent of the frame's end;
+    :func:`detect_signals` uses :class:`_DedupeIndex` incrementally instead so a
+    line that is not yet confirmed can never suppress an active one.
     """
-    if not lines:
-        return []
-
-    # Interval buckets keep the pairwise check local instead of O(lines^2).
-    buckets: dict[tuple[str, int], list[int]] = {}
-    kept: list[Trendline] = []
+    index = _DedupeIndex(atr, tol_atr=tol_atr)
     for line in sorted(lines, key=_line_priority):
-        first = line.p1_idx // _DEDUPE_BUCKET_BARS
-        last = line.p2_idx // _DEDUPE_BUCKET_BARS
-        candidate_ids: set[int] = set()
-        for bucket in range(first, last + 1):
-            candidate_ids.update(buckets.get((line.kind, bucket), ()))
-
-        duplicate = False
-        for line_id in candidate_ids:
-            rep = kept[line_id]
-            mid = _overlap_midpoint(rep, line)
-            if mid is None:
-                continue
-            mid_idx = int(round(mid))
-            a = float(atr[mid_idx]) if 0 <= mid_idx < len(atr) else 0.0
-            if (
-                abs(rep.price_at(mid) - line.price_at(mid)) <= tol_atr * a
-                and abs(rep.slope - line.slope) <= _DEDUPE_SLOPE_ATR * a
-            ):
-                duplicate = True
-                break
-        if duplicate:
-            continue
-
-        line_id = len(kept)
-        kept.append(line)
-        for bucket in range(first, last + 1):
-            buckets.setdefault((line.kind, bucket), []).append(line_id)
-    return kept
+        index.add(line)
+    return index.kept
 
 
 def _bar_breaks_envelope(
@@ -521,15 +625,20 @@ def detect_signals(
         lines = [line for line in lines if line.kind == "resistance"]
     elif side == "short":
         lines = [line for line in lines if line.kind == "support"]
-    lines = _dedupe_trendlines(lines, atr, tol_atr=_DEFAULT_TOL_ATR)
+
+    # Dedupe is causal: a line only joins the comparison set once it is usable
+    # (``p2 + right``), so an unconfirmed future line can never suppress an
+    # already-active one.  Within one availability bar the old priority order
+    # still picks the strongest representative; once a line is kept, a later
+    # (even stronger) near-duplicate cannot displace it retroactively.
+    lines_by_start: dict[int, list[Trendline]] = {}
+    for line in lines:
+        lines_by_start.setdefault(line.p2_idx + right, []).append(line)
+    dedupe = _DedupeIndex(atr, tol_atr=_DEFAULT_TOL_ATR)
 
     # FVG per bar is independent of the lines, so compute each zone once.
     bull_fvg = [_fvg_at(high, low, i, 1) for i in range(n)]
     bear_fvg = [_fvg_at(high, low, i, -1) for i in range(n)]
-
-    starts: dict[int, list[Trendline]] = {}
-    for line in lines:
-        starts.setdefault(line.p2_idx + right, []).append(line)
 
     active: dict[int, Trendline] = {}
     expiry: list[tuple[int, int]] = []
@@ -560,8 +669,9 @@ def detect_signals(
                 ):
                     del active[line_id]
 
-        for line in starts.get(i, ()):
-            if i > line.p2_idx + max_trendline_age:
+        for line in sorted(lines_by_start.get(i, ()), key=_line_priority):
+            kept = dedupe.add(line)
+            if not kept or i > line.p2_idx + max_trendline_age:
                 continue
             if any(
                 _bar_breaks_envelope(line, j, high, low, atr, _DEFAULT_TOL_ATR)

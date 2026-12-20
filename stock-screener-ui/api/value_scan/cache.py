@@ -33,6 +33,10 @@ FRAME_TTL: dict[str, int] = {"india": 900, "usa": 3600, "global": 3600}
 
 CACHE_PREFIX = "value_frame"
 
+#: Human-readable warning shared with the router's fallback path. Kept as a
+#: literal here (the router imports this module, so importing back would cycle).
+SCORING_FALLBACK_WARNING = "Advanced scoring is unavailable; using basic ranking."
+
 _LOCK_TTL = 60
 _LOSER_POLL_INTERVAL = 0.2
 
@@ -114,7 +118,7 @@ def _score_frame(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list
         from .scoring import ScoreConfig, peer_medians, score_row
     except Exception as exc:
         logger.warning("scoring engine unavailable, using fallback: %s", exc)
-        return [_fallback_score_row(r) for r in rows], ["scoring_engine_unavailable"]
+        return [_fallback_score_row(r) for r in rows], [SCORING_FALLBACK_WARNING]
     try:
         config = ScoreConfig()
         medians = peer_medians(rows)
@@ -122,7 +126,7 @@ def _score_frame(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list
         return scored, []
     except Exception as exc:
         logger.warning("scoring failed, using fallback: %s", exc)
-        return [_fallback_score_row(r) for r in rows], ["scoring_engine_unavailable"]
+        return [_fallback_score_row(r) for r in rows], [SCORING_FALLBACK_WARNING]
 
 
 def _compute_frame(market: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:

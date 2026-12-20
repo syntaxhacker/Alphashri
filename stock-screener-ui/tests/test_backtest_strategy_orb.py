@@ -711,6 +711,49 @@ class TestRunSingleStockBacktest:
         assert cooldown_bars == 5
 
 
+class TestORBNautilusEntryORSnapshot:
+    """Entry-day opening range must survive a session-boundary recalculation."""
+
+    def _create_strategy(self):
+        from nautilus_trader.model import BarType, InstrumentId, Venue
+
+        venue = Venue("SIMULATED")
+        instrument_id = InstrumentId.from_str(f"TEST.{venue}")
+        bar_type = BarType.from_str(f"{instrument_id}-5-MINUTE-LAST-EXTERNAL")
+        return ORBNautilusStrategy(ORBConfig(instrument_id=instrument_id, bar_type=bar_type))
+
+    def test_exit_records_entry_day_or_after_new_session(self):
+        from types import SimpleNamespace
+
+        strategy = self._create_strategy()
+        strategy._or_levels = {'or_high': 100.5, 'or_low': 99.5}
+        strategy._submit_market_entry = lambda is_long=True: None
+        strategy._check_entry(101.0, datetime(2026, 10, 28, 9, 30))
+
+        # Day 2 recalculates the opening range before exit handling.
+        strategy._or_levels = {'or_high': 110.5, 'or_low': 109.5}
+        strategy._exit(
+            SimpleNamespace(close=110.2),
+            SimpleNamespace(quantity=100),
+            "EOD",
+            datetime(2026, 10, 29, 15, 15),
+        )
+
+        trade = strategy.trades[-1]
+        assert trade['date'] == '2026-10-28'
+        assert (trade['or_high'], trade['or_low']) == (100.5, 99.5)
+
+    def test_on_reset_clears_entry_or_snapshot(self):
+        strategy = self._create_strategy()
+        strategy._entry_or_high = 100.5
+        strategy._entry_or_low = 99.5
+
+        strategy.on_reset()
+
+        assert strategy._entry_or_high is None
+        assert strategy._entry_or_low is None
+
+
 class TestORBStrategyIntegration:
     """Integration tests for ORBStrategy."""
 

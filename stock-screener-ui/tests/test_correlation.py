@@ -564,6 +564,9 @@ class TestCorrelationEndpoint:
 
         response = auth_client.post("/api/correlation/", json={"symbols": ["RELIANCE"]})
         assert response.status_code == 503
-        # Structured by the app-level handler: stable code + human guidance.
-        assert response.json()["detail"]["code"] == "upstox_credential_missing"
-        assert "UPSTOX_ANALYTICS_TOKEN" in response.json()["detail"]["detail"]
+        # Structured 503: stable code + human guidance, no operator env var.
+        detail = response.json()["detail"]
+        assert detail["code"] == "upstox_credential_missing"
+        assert detail["message"]
+        assert detail["hint"]
+        assert "UPSTOX_ANALYTICS_TOKEN" not in response.text

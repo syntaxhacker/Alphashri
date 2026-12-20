@@ -65,18 +65,57 @@ HISTORY_LOOKBACK_DAYS = 7
 INSTRUMENT_KEY_PATTERN = re.compile(r"^NSE_FO\|[A-Za-z0-9]+$")
 EXPIRY_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
-AUTH_REQUIRED_DETAIL = "upstox_auth_required"
-UNAVAILABLE_DETAIL = "options_contract_chart_unavailable"
-TIMEOUT_DETAIL = "options_contract_chart_timeout"
-RATE_LIMITED_DETAIL = "upstox_rate_limited"
 
-INVALID_INSTRUMENT_KEY_DETAIL = "invalid_instrument_key"
-INVALID_INTERVAL_DETAIL = "invalid_interval"
-INVALID_DAYS_DETAIL = "invalid_days"
-INVALID_UNDERLYING_DETAIL = "invalid_underlying"
-INVALID_EXPIRY_DETAIL = "invalid_expiry"
-INVALID_STRIKE_DETAIL = "invalid_strike"
-INVALID_SIDE_DETAIL = "invalid_side"
+def _detail(code: str, message: str) -> dict[str, str]:
+    """Structured error detail: stable machine code plus actionable copy."""
+    return {"code": code, "message": message}
+
+
+AUTH_REQUIRED_DETAIL = _detail(
+    "upstox_auth_required",
+    "Upstox isn't connected. Connect Upstox in Settings -> Brokers, then retry.",
+)
+UNAVAILABLE_DETAIL = _detail(
+    "options_contract_chart_unavailable",
+    "Option chart data is unavailable right now. Retry shortly.",
+)
+TIMEOUT_DETAIL = _detail(
+    "options_contract_chart_timeout",
+    "Option chart data is unavailable right now. Retry shortly.",
+)
+RATE_LIMITED_DETAIL = _detail(
+    "upstox_rate_limited",
+    "Option chart data is unavailable right now. Retry shortly.",
+)
+
+INVALID_INSTRUMENT_KEY_DETAIL = _detail(
+    "invalid_instrument_key",
+    "That contract key isn't valid. Pick a contract from the option chain and retry.",
+)
+INVALID_INTERVAL_DETAIL = _detail(
+    "invalid_interval",
+    "That interval isn't supported. Use 1m, 5m or 15m.",
+)
+INVALID_DAYS_DETAIL = _detail(
+    "invalid_days",
+    "That history window isn't supported. Use 1 to 3 sessions.",
+)
+INVALID_UNDERLYING_DETAIL = _detail(
+    "invalid_underlying",
+    "That underlying isn't valid. Use a listed F&O underlying.",
+)
+INVALID_EXPIRY_DETAIL = _detail(
+    "invalid_expiry",
+    "That expiry isn't valid. Use YYYY-MM-DD.",
+)
+INVALID_STRIKE_DETAIL = _detail(
+    "invalid_strike",
+    "That strike isn't valid. Use a positive strike from the option chain.",
+)
+INVALID_SIDE_DETAIL = _detail(
+    "invalid_side",
+    "That side isn't valid. Use CE or PE.",
+)
 
 EMPTY_REASON_NO_CHAIN_DATA = "no_chain_data"
 SOURCE_CHAIN10S = "chain10s"

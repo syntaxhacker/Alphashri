@@ -35,6 +35,13 @@ class StrategyConfigData:
     is_default: bool = True
     description: str = ""
 
+    # Provenance: "db" when the saved config was loaded, "defaults" when the
+    # values are built-in fallbacks. ``warning`` is set when a DB failure forced
+    # the fallback, so the UI can tell the user the values are not their saved
+    # strategy.
+    source: str = "defaults"
+    warning: Optional[str] = None
+
     # ORB Strategy Parameters
     or_minutes: int = 45
     sl_pct: float = 1.0
@@ -120,6 +127,7 @@ class StrategyConfigData:
             id=model.id,
             name=model.name,
             strategy_type=model.strategy_type,
+            source="db",
             parent_id=model.parent_id,
             is_template=model.is_template,
             is_active=model.is_active,
@@ -180,6 +188,8 @@ class StrategyConfigData:
             "is_active": self.is_active,
             "is_default": self.is_default,
             "description": self.description,
+            "source": self.source,
+            "warning": self.warning,
             "or_minutes": self.or_minutes,
             "sl_pct": self.sl_pct,
             "tp_pct": self.tp_pct,
@@ -263,10 +273,14 @@ def get_strategy_config(name: Optional[str] = None) -> StrategyConfigData:
             if config:
                 return StrategyConfigData.from_db_model(config)
 
-    except Exception as e:
-        logger.warning(f"Could not load config from database: {e}")
+    except Exception:
+        logger.exception("Could not load config from database")
+        return StrategyConfigData(
+            source="defaults",
+            warning="Saved settings couldn't be loaded; showing defaults.",
+        )
 
-    # Return defaults if DB unavailable or no config found
+    # Return defaults if no config found
     return StrategyConfigData()
 
 

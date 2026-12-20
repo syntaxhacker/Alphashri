@@ -1894,6 +1894,50 @@ components:
           title: Vix
       title: MarketIndices
       type: object
+    MonteCarloRequest:
+      properties:
+        horizon:
+          anyOf:
+          - maximum: 10000.0
+            minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Horizon
+        initial_equity:
+          default: 100000.0
+          exclusiveMinimum: 0.0
+          title: Initial Equity
+          type: number
+        method:
+          default: bootstrap
+          title: Method
+          type: string
+        n_sims:
+          default: 1000
+          maximum: 10000.0
+          minimum: 1.0
+          title: N Sims
+          type: integer
+        ruin_threshold:
+          default: 0.5
+          minimum: 0.0
+          title: Ruin Threshold
+          type: number
+        seed:
+          default: 42
+          minimum: 0.0
+          title: Seed
+          type: integer
+        trade_pnl:
+          items: {}
+          maxItems: 10000
+          minItems: 1
+          title: Trade Pnl
+          type: array
+      required:
+      - trade_pnl
+      title: MonteCarloRequest
+      type: object
     NamedIndexQuote:
       properties:
         change_pct:
@@ -6513,6 +6557,33 @@ paths:
       summary: Get Backtest Details
       tags:
       - backtest
+  /api/backtest/montecarlo:
+    post:
+      description: 'Simulate per-trade P&L paths. Pure analytics: no market data needed.'
+      operationId: run_monte_carlo_api_backtest_montecarlo_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MonteCarloRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Run Monte Carlo
+      tags:
+      - backtest
   /api/backtest/progress:
     get:
       operationId: get_progress_api_backtest_progress_get
@@ -10259,7 +10330,7 @@ paths:
 
         ``heartbeat`` every 15s idle, ``resync`` before a deliberate close.
 
-        Pre-stream failures: 401 (auth), 404 ``market_snapshot_sse_disabled``
+        Pre-stream failures: 401 (auth), 404 ``market_stream_disabled``
 
         (gate off), 422 ``invalid_universe``.'
       operationId: snapshot_stream_api_market_snapshot_stream_get
@@ -15684,7 +15755,7 @@ paths:
 
         ``heartbeat`` every 15s idle, ``resync`` before a deliberate close.
 
-        Pre-stream failures: 401 (auth), 404 ``screener_sse_disabled`` (gate off).'
+        Pre-stream failures: 401 (auth), 404 ``screener_stream_disabled`` (gate off).'
       operationId: screener_stream_api_screeners_stream_get
       parameters:
       - description: Optional screener key (e.g. 52w_high, trending); omit for all screeners.

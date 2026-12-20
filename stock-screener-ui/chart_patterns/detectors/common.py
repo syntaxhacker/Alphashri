@@ -55,7 +55,8 @@ class PatternHit:
     # Trailer fields so the frozen ``PatternHit`` field order above is intact.
     # ``range_pct``/``range_pos`` describe a consolidation box; they stay None
     # for every other pattern. A 0.0 default is indistinguishable from a real
-    # base sitting at the bottom of its range.
+    # base sitting at the bottom of its range. ``base_days`` is CALENDAR days
+    # (the scanned window cap is a BAR count, so the two differ on 1D data).
     base_days: int | None = None
     range_pct: float | None = None
     range_pos: float | None = None
@@ -650,15 +651,29 @@ def _status_from_close(
     direction: str,
     end_pos: int,
     tol: float,
+    *,
+    as_of: int | None = None,
 ) -> str:
+    """Status from the close at ``as_of`` (default: the frame's last bar).
+
+    ``as_of`` is the causal hook: a hit built at its pattern end passes
+    ``as_of=end_pos`` so neither the deciding close nor the cross-back scan can
+    see bars that arrived later. Omitted, the historical frame-end behaviour is
+    kept for callers that genuinely want the current status.
+    """
     if close.size == 0:
         return "forming"
-    last = float(close[-1])
+    last_idx = (
+        close.size - 1
+        if as_of is None
+        else int(max(0, min(int(as_of), close.size - 1)))
+    )
+    last = float(close[last_idx])
     line = float(breakout_level)
     if line <= 0:
         return "forming"
 
-    prior = close[int(end_pos) : -1]
+    prior = close[int(end_pos) : last_idx]
     if direction == "bearish":
         crossed = last < line
         distance = (line - last) / line * 100.0
@@ -679,17 +694,68 @@ def _status_from_close(
     return "failed"
 
 
+def _base_status_from_close(
+    close: np.ndarray,
+    upper: float,
+    lower: float,
+    end_pos: int,
+    *,
+    as_of: int | None = None,
+) -> str:
+    """Status for a base hit, from its position in the box (not proximity).
+
+    ``PROXIMITY_PCT`` is the wrong question for a consolidation base: a close
+    2% under the upper edge is *inside* the box (armed), not a failed pattern.
+    A base is confirmed only above the upper edge, failed only below the lower
+    edge or after a genuine breakout/breakdown that came back inside, and
+    forming while it stays in the box.
+
+    ``as_of`` mirrors :func:`_status_from_close`: callers that need the verdict
+    at the base end pass ``as_of=end_pos`` so it cannot depend on bars after
+    the base. Omitted, the historical frame-end behaviour is kept.
+    """
+    if close.size == 0:
+        return "forming"
+    last_idx = (
+        close.size - 1
+        if as_of is None
+        else int(max(0, min(int(as_of), close.size - 1)))
+    )
+    last = float(close[last_idx])
+    upper = float(upper)
+    lower = float(lower)
+    if not (upper > lower) or upper <= 0:
+        return _status_from_close(
+            close, upper, "neutral", end_pos, PROXIMITY_PCT, as_of=as_of
+        )
+    # Bars after the base ended (a trimmed breakout/breakdown leg lives here).
+    prior = close[int(end_pos) + 1 : last_idx]
+    left_box = bool(prior.size) and bool(((prior > upper) | (prior < lower)).any())
+    if last > upper:
+        return "confirmed"
+    if last < lower:
+        return "failed"
+    if left_box:
+        return "failed"
+    return "forming"
+
+
 def classify_status(
     df: pd.DataFrame,
     breakout_level: float,
     direction: str,
     end_pos: int,
     tol: float = PROXIMITY_PCT,
+    *,
+    as_of: int | None = None,
 ) -> str:
     """``confirmed | forming | failed`` per CONTRACT §2.
 
     ``failed`` requires a prior close beyond the line that has since crossed
     back. ``marginal`` is applied later from the quality score.
+
+    ``as_of`` defaults to the frame's last bar (historical behaviour). Pass the
+    pattern end when the verdict must not read bars after it.
     """
     if df is None or df.empty:
         return "forming"
@@ -699,6 +765,7 @@ def classify_status(
         direction,
         end_pos,
         tol,
+        as_of=as_of,
     )
 
 
@@ -748,6 +815,23 @@ def _optional_float(value) -> float | None:
     return out if math.isfinite(out) else None
 
 
+def atr_value_at(df: pd.DataFrame, pos: int, period: int = 14) -> float:
+    """ATR as of bar ``pos`` (inclusive), never as of the frame's last bar.
+
+    A hit is decided at its pattern end, so the ATR that caps its stop must be
+    the one known then; otherwise a decided hit mutates as later bars arrive.
+    ``F.atr_value`` is evaluated on ``df.iloc[: pos + 1]`` so the arithmetic and
+    the short-frame fallbacks are exactly the same as the frame-end call. When
+    ``pos`` is the last bar this is the plain, memoised frame-end value.
+    """
+    if df is None or df.empty:
+        return 0.0
+    pos = int(max(0, min(int(pos), len(df) - 1)))
+    if pos == len(df) - 1:
+        return F.atr_value(df, period)
+    return F.atr_value(df.iloc[: pos + 1], period)
+
+
 def make_hit(
     pattern_id: str,
     df: pd.DataFrame,
@@ -783,23 +867,58 @@ def make_hit(
     range_pct = _optional_float(range_pct)
     range_pos = _optional_float(range_pos)
 
-    if volume_confirmed is None:
-        volume_confirmed = F.is_volume_confirmed(df, int(end_pos), mult=VOLUME_MULT)
+    start_pos = int(max(0, min(start_pos, len(df) - 1)))
+    end_pos = int(max(0, min(end_pos, len(df) - 1)))
 
-    atr_val = F.atr_value(df)
+    if volume_confirmed is None:
+        volume_confirmed = F.is_volume_confirmed(df, end_pos, mult=VOLUME_MULT)
+
+    # Anchor every frame-derived input to the pattern end: a hit decided here
+    # must not change when bars after ``end_pos`` arrive.
+    atr_val = atr_value_at(df, end_pos)
     target, stop, rr = compute_levels(
         direction, breakout_level, pattern_height, opposite_extreme, atr_val
     )
     close = df["close"].to_numpy(dtype=float, copy=False)
     if status is None:
-        status = _status_from_close(close, breakout_level, direction, int(end_pos), PROXIMITY_PCT)
+        if base_days is not None:
+            # Base hits (consolidation) are graded against their box edges,
+            # not PROXIMITY_PCT: ``breakout_level`` is the box top and
+            # ``opposite_extreme`` the box bottom.
+            status = _base_status_from_close(
+                close, breakout_level, opposite_extreme, end_pos, as_of=end_pos
+            )
+        else:
+            status = _status_from_close(
+                close,
+                breakout_level,
+                direction,
+                end_pos,
+                PROXIMITY_PCT,
+                as_of=end_pos,
+            )
+    if status == "confirmed":
+        # Confirmation must be decidable inside the pattern itself: a
+        # breakout level outside the span [start, end] cannot have been
+        # crossed by a bar of the pattern, so a "confirmed" verdict could
+        # only come from a later bar (or a level the pattern never reached).
+        span_high = df["high"].to_numpy(dtype=float, copy=False)[
+            start_pos : end_pos + 1
+        ]
+        span_low = df["low"].to_numpy(dtype=float, copy=False)[
+            start_pos : end_pos + 1
+        ]
+        if span_high.size and span_low.size:
+            hi = float(np.nanmax(span_high))
+            lo = float(np.nanmin(span_low))
+            level = float(breakout_level)
+            if not (math.isfinite(hi) and math.isfinite(lo) and lo <= level <= hi):
+                status = "forming"
 
     quality, confidence = score_quality(touches, r2, volume_confirmed, quality_bonus)
     if quality == "marginal" and status == "forming":
         status = "marginal"
 
-    start_pos = int(max(0, min(start_pos, len(df) - 1)))
-    end_pos = int(max(0, min(end_pos, len(df) - 1)))
     index = df.index
 
     return PatternHit(

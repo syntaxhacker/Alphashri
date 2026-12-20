@@ -332,7 +332,9 @@ class TestOptionsEndpoints:
         assert response.status_code == 503
         detail = response.json()["detail"]
         assert detail["code"] == "upstox_credential_missing"
-        assert "UPSTOX_ANALYTICS_TOKEN" in detail["detail"]
+        assert detail["message"] == "Upstox isn't connected, so live market data can't load."
+        assert detail["hint"] == "Reconnect Upstox in Settings → Brokers, then retry."
+        assert "UPSTOX_ANALYTICS_TOKEN" not in str(detail)
 
     def test_get_positions_requires_auth(self, auth_client: TestClient):
         """Real-account CE/PE positions: unauthenticated callers get 401 and

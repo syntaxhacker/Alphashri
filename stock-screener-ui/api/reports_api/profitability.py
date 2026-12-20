@@ -204,11 +204,26 @@ def compute_metrics(nets: list[float]) -> dict:
         }
 
 
-def _trade_cost(entry: float, exit_: float, qty: int) -> float:
-    """Round-trip cost from the canonical ``backtest/costs.py`` calculator."""
+def _trade_cost(
+    entry: float, exit_: float, qty: int, side: Optional[str] = None,
+) -> float:
+    """Round-trip cost from the canonical ``backtest/costs.py`` calculator.
+
+    ``side`` is the trade's ``"LONG"``/``"SHORT"`` side when the record
+    carries one. These reports are long-only and their trade records record
+    no side, so when it is absent the trade is costed as LONG - never
+    inferred from price direction (a losing long must not become a SHORT:
+    STT is charged on the sell leg and stamp duty on the buy leg, so the
+    two mappings are not interchangeable).
+    """
     from backtest.costs import calculate_trading_costs
 
-    return float(calculate_trading_costs(entry, exit_, qty)["total_costs"])
+    resolved = str(side or "").strip().upper()
+    if resolved not in ("LONG", "SHORT"):
+        resolved = "LONG"
+    return float(
+        calculate_trading_costs(entry, exit_, qty, side=resolved)["total_costs"]
+    )
 
 
 def _ema_cross_series(closes: list[float]) -> tuple[list[float], list[float]]:
@@ -336,6 +351,8 @@ def _extract_trades(
                     continue
                 qty = max(1, int(TRADE_NOTIONAL / entry))
                 gross = (exit_ - entry) * qty
+                # Long-only reports; no side recorded on these trades, so
+                # cost them as LONG (an explicit side would still win).
                 cost = _trade_cost(entry, exit_, qty)
                 label = date_cache.get(i)
                 if label is None:

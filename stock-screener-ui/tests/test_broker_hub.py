@@ -199,6 +199,33 @@ class TestFailureHandling:
         assert first == ["socket dropped"]
         assert second == ["socket dropped"]
 
+    def test_adapter_errors_are_sanitized_once_for_every_listener(self, harness):
+        hub, created = harness
+        first, second = [], []
+        hub.subscribe("fyers_tbt", "tok", "RAYMOND", on_tick=lambda s, t: None, on_error=first.append)
+        hub.subscribe("fyers_tbt", "tok", "RELIANCE", on_tick=lambda s, t: None, on_error=second.append)
+
+        created["fyers_tbt"].fail("Authorization: Bearer FAKEJWT123")
+
+        assert first == second
+        assert "FAKEJWT123" not in first[0]
+        assert "[redacted]" in first[0]
+
+    def test_reject_without_error_sink_raises_a_readable_sanitized_error(self, harness):
+        hub, created = harness
+        hub.subscribe("fyers_tbt", "tok", "RAYMOND", on_tick=lambda s, t: None)
+
+        def boom(_symbol):
+            raise RuntimeError("Authorization: Bearer FAKEJWT123")
+
+        created["fyers_tbt"].subscribe_symbol = boom
+
+        with pytest.raises(RuntimeError) as exc:
+            hub.subscribe("fyers_tbt", "tok", "RELIANCE", on_tick=lambda s, t: None)
+
+        assert "FAKEJWT123" not in str(exc.value)
+        assert "[redacted]" in str(exc.value)
+
     def test_missing_broker_name_is_rejected(self, harness):
         hub, _ = harness
         with pytest.raises(ValueError):

@@ -112,7 +112,9 @@ def resolve_market(market: str) -> str:
     key = str(market or "").strip().lower()
     segment = MARKETS.get(key)
     if not segment:
-        raise ValueError(f"unknown TradingView market {market!r}")
+        raise ValueError(
+            f"Unknown market {market!r}. Use one of: india, usa, global, futures."
+        )
     return segment
 
 
@@ -199,7 +201,10 @@ def _raise_auth_exhausted(resp):
             pass
         raise
     status = getattr(resp, "status_code", "unknown")
-    exc = requests.HTTPError(f"HTTP {status}", response=resp)
+    exc = requests.HTTPError(
+        f"Market data provider returned HTTP {status}. Retry shortly.",
+        response=resp,
+    )
     try:
         setattr(exc, "_tv_auth_retried", True)
     except Exception:

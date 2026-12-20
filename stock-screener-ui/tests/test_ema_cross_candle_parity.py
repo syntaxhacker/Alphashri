@@ -86,11 +86,11 @@ def make_frame():
 
 EXPECTED_TRADE_LIST = [
     {"entry_price": 101.21, "exit_price": 103.03, "entry_time": "2026-01-05T11:40", "exit_time": "2026-01-05T12:00", "quantity": 100, "gross_pnl": 182.00000000000074, "gross_pnl_pct": 1.7982412805058863, "trading_costs": 10.85, "net_pnl": 171.15000000000074, "net_pnl_pct": 1.6910384349372667, "exit_reason": "TP", "hold_duration_minutes": 20, "date": "2026-01-05", "side": "LONG", "ema_fast": 99.69, "ema_slow": 99.55, "sl_price": 100.7, "tp_price": 102.73},
-    {"entry_price": 100.38, "exit_price": 100.83, "entry_time": "2026-01-05T13:05", "exit_time": "2026-01-05T14:45", "quantity": 100, "gross_pnl": -45.000000000000284, "gross_pnl_pct": -0.44829647340107875, "trading_costs": 10.67, "net_pnl": -55.670000000000286, "net_pnl_pct": -0.5545925483164006, "exit_reason": "EOD", "hold_duration_minutes": 100, "date": "2026-01-05", "side": "SHORT", "ema_fast": 101.4, "ema_slow": 101.46, "sl_price": 100.88, "tp_price": 98.87},
+    {"entry_price": 100.38, "exit_price": 100.83, "entry_time": "2026-01-05T13:05", "exit_time": "2026-01-05T14:45", "quantity": 100, "gross_pnl": -45.000000000000284, "gross_pnl_pct": -0.44829647340107875, "trading_costs": 10.66, "net_pnl": -55.66000000000028, "net_pnl_pct": -0.5544929268778669, "exit_reason": "EOD", "hold_duration_minutes": 100, "date": "2026-01-05", "side": "SHORT", "ema_fast": 101.4, "ema_slow": 101.46, "sl_price": 100.88, "tp_price": 98.87},
     {"entry_price": 99.03, "exit_price": 100.98, "entry_time": "2026-01-06T11:20", "exit_time": "2026-01-06T11:45", "quantity": 100, "gross_pnl": 195.00000000000028, "gross_pnl_pct": 1.9691002726446558, "trading_costs": 10.63, "net_pnl": 184.3700000000003, "net_pnl_pct": 1.8617590629102323, "exit_reason": "TP", "hold_duration_minutes": 25, "date": "2026-01-06", "side": "LONG", "ema_fast": 97.73, "ema_slow": 97.61, "sl_price": 98.53, "tp_price": 100.52},
-    {"entry_price": 97.39, "exit_price": 95.61, "entry_time": "2026-01-06T12:30", "exit_time": "2026-01-06T13:00", "quantity": 100, "gross_pnl": 178.0000000000001, "gross_pnl_pct": 1.8277030495944153, "trading_costs": 10.21, "net_pnl": 167.7900000000001, "net_pnl_pct": 1.7228668241092526, "exit_reason": "TP", "hold_duration_minutes": 30, "date": "2026-01-06", "side": "SHORT", "ema_fast": 98.58, "ema_slow": 98.69, "sl_price": 97.88, "tp_price": 95.93},
+    {"entry_price": 97.39, "exit_price": 95.61, "entry_time": "2026-01-06T12:30", "exit_time": "2026-01-06T13:00", "quantity": 100, "gross_pnl": 178.0000000000001, "gross_pnl_pct": 1.8277030495944153, "trading_costs": 10.25, "net_pnl": 167.7500000000001, "net_pnl_pct": 1.7224561043228268, "exit_reason": "TP", "hold_duration_minutes": 30, "date": "2026-01-06", "side": "SHORT", "ema_fast": 98.58, "ema_slow": 98.69, "sl_price": 97.88, "tp_price": 95.93},
     {"entry_price": 103.0, "exit_price": 102.16, "entry_time": "2026-01-07T11:35", "exit_time": "2026-01-07T11:45", "quantity": 100, "gross_pnl": -84.00000000000034, "gross_pnl_pct": -0.8155339805825276, "trading_costs": 10.87, "net_pnl": -94.87000000000035, "net_pnl_pct": -0.921067961165052, "exit_reason": "SL", "hold_duration_minutes": 10, "date": "2026-01-07", "side": "LONG", "ema_fast": 101.68, "ema_slow": 101.56, "sl_price": 102.48, "tp_price": 104.54},
-    {"entry_price": 100.54, "exit_price": 99.01, "entry_time": "2026-01-07T12:05", "exit_time": "2026-01-07T12:25", "quantity": 100, "gross_pnl": 153.0000000000001, "gross_pnl_pct": 1.5217823751740611, "trading_costs": 10.56, "net_pnl": 142.4400000000001, "net_pnl_pct": 1.4167495524169496, "exit_reason": "TP", "hold_duration_minutes": 20, "date": "2026-01-07", "side": "SHORT", "ema_fast": 101.42, "ema_slow": 101.52, "sl_price": 101.04, "tp_price": 99.03},
+    {"entry_price": 100.54, "exit_price": 99.01, "entry_time": "2026-01-07T12:05", "exit_time": "2026-01-07T12:25", "quantity": 100, "gross_pnl": 153.0000000000001, "gross_pnl_pct": 1.5217823751740611, "trading_costs": 10.6, "net_pnl": 142.40000000000012, "net_pnl_pct": 1.416351700815597, "exit_reason": "TP", "hold_duration_minutes": 20, "date": "2026-01-07", "side": "SHORT", "ema_fast": 101.42, "ema_slow": 101.52, "sl_price": 101.04, "tp_price": 99.03},
 ]
 
 
@@ -159,7 +159,7 @@ def test_ema_cross_candle_parity(monkeypatch, fake_client):
     assert candle["trade_list"] == EXPECTED_TRADE_LIST
     assert candle["result"]["trades"] == 6
     assert candle["result"]["wins"] == 4 and candle["result"]["losses"] == 2
-    assert candle["result"]["net_pnl"] == 515.21
+    assert candle["result"]["net_pnl"] == 515.14
     assert candle["result"]["tp_exits"] == 4
     assert candle["result"]["sl_exits"] == 1
     assert candle["result"]["eod_exits"] == 1

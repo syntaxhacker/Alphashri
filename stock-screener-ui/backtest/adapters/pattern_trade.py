@@ -148,6 +148,19 @@ def _hit_value(hit: Any, key: str, default: Any = None) -> Any:
     return getattr(hit, key, default)
 
 
+def _hit_instance_key(hit: Any) -> Optional[tuple]:
+    """Identity of one local W/M instance, or ``None`` for other patterns.
+
+    Local records carry ``(variant, b1, p, b2, conf_idx)``; a cached trigger
+    must only be reused while that identity is unchanged.
+    """
+    if isinstance(hit, dict):
+        key = hit.get("_instance_key")
+        if isinstance(key, tuple):
+            return key
+    return None
+
+
 def _parse_status(raw: Any, default: str) -> str:
     status = str(default if raw in (None, "") else raw).strip().lower()
     if status not in _VALID_STATUS_FILTERS:
@@ -635,20 +648,35 @@ def detect_local_wm_signal(
     b2_price = _finite_number(record.get("b2_price"))
     conf_close = _finite_number(record.get("conf_close"))
     quality = _finite_number(record.get("quality_score"))
+    neck = _finite_number(record.get("neck"))
     hit: Dict[str, Any] = {
         "pattern_id": pattern_id,
         "pattern_name": "W Pattern" if is_w else "Inverse W",
         "direction": "bullish" if is_w else "bearish",
         "status": "confirmed",
         "confidence": 0.0 if quality is None else quality,
-        "breakout_level": _finite_number(record.get("neck")),
+        "breakout_level": neck,
         "stop": b2_price,
         "start_date": record.get("L_time"),
         "end_date": record.get("conf_time"),
+        # Identity of this exact pattern instance, used by the simulation
+        # loop so a cached trigger is never reused for a later instance.
+        "_instance_key": (
+            expected,
+            record.get("b1_time"),
+            record.get("p_time"),
+            record.get("b2_time"),
+            record.get("conf_idx", record.get("conf")),
+        ),
     }
-    if conf_close is not None and b2_price is not None:
-        direction = 1.0 if is_w else -1.0
-        hit["target"] = conf_close + direction * 2 * (conf_close - b2_price)
+    # Target: the scanner already stores the side-correct value; only derive
+    # it when absent.  Risk is always measured as a positive distance so an
+    # Inverse-W target sits *below* the breakdown, never above it.
+    target = _finite_number(record.get("target"))
+    if target is None and conf_close is not None and b2_price is not None:
+        target = conf_close + (1.0 if is_w else -1.0) * 2 * abs(conf_close - b2_price)
+    if target is not None:
+        hit["target"] = target
     # L/B1/P/B2/R pivots -- both extremes so the chart can draw the full
     # structure instead of only the three inner points.
     pivots: List[Dict[str, Any]] = []
@@ -665,16 +693,17 @@ def detect_local_wm_signal(
             continue
         pivots.append({"t": str(stamp), "price": price, "kind": kind})
     hit["pivots"] = pivots
-    # Neckline through P (flat) plus the bottom/top boundary through the
-    # paired pivots (B1/B2 for W, T1/T2 for Inverse W).
+    # Neckline through the stored neck level (flat) plus the bottom/top
+    # boundary through the paired pivots (B1/B2 for W, T1/T2 for Inverse W).
+    # The drawn neckline must be the same level the breakout check uses.
     trendlines: List[List[Dict[str, Any]]] = []
     b1_time, b2_time = record.get("b1_time"), record.get("b2_time")
     if b1_time is not None and b2_time is not None:
-        if p_price is not None:
+        if neck is not None:
             trendlines.append(
                 [
-                    {"t": str(b1_time), "price": p_price},
-                    {"t": str(b2_time), "price": p_price},
+                    {"t": str(b1_time), "price": neck},
+                    {"t": str(b2_time), "price": neck},
                 ]
             )
         if b1_price is not None and b2_price is not None:
@@ -968,7 +997,7 @@ def simulate_pattern_trades(
     signals: Dict[int, Dict[str, Any]] = {}
     prev_match = False
     rule_states: List[Dict[str, Any]] = [
-        {"setup": None, "triggered": False, "active_hit": None}
+        {"setup": None, "triggered": False, "active_hit": None, "active_key": None}
         for _ in rules
     ]
     for i in range(start_detect, n):
@@ -1015,6 +1044,7 @@ def simulate_pattern_trades(
                 state["setup"] = None
                 state["triggered"] = False
                 state["active_hit"] = None
+                state["active_key"] = None
                 matched_hits.append((rule, None))
                 continue
 
@@ -1023,21 +1053,38 @@ def simulate_pattern_trades(
                 state["setup"] = None
                 state["triggered"] = False
                 state["active_hit"] = None
+                state["active_key"] = None
                 matched_hits.append((rule, None))
                 continue
 
             if state["triggered"]:
                 # Already confirmed and still active: keep the combo matched so
-                # a persistent setup cannot re-fire until it resets.
-                matched_hits.append((rule, state["active_hit"]))
-                continue
+                # a persistent setup cannot re-fire until it resets -- unless
+                # this is a different instance of the same pattern, in which
+                # case the cached trigger (and its geometry) must not leak.
+                current_key = _hit_instance_key(hit)
+                active_key = state.get("active_key")
+                if (
+                    current_key is not None
+                    and active_key is not None
+                    and current_key != active_key
+                ):
+                    state["setup"] = None
+                    state["triggered"] = False
+                    state["active_hit"] = None
+                    state["active_key"] = None
+                else:
+                    matched_hits.append((rule, state["active_hit"]))
+                    continue
 
             winner_hit = None
+            winner_key = None
             if status_token == "confirmed":
                 direction = _hit_breakout_direction(hit, side)
                 level = _hit_value(hit, "breakout_level", None)
                 if _close_confirms_breakout(float(closes[i]), level, direction):
                     winner_hit = hit
+                    winner_key = _hit_instance_key(hit)
             else:
                 if state["setup"] is None:
                     state["setup"] = {
@@ -1052,9 +1099,11 @@ def simulate_pattern_trades(
                     float(closes[i]), setup.get("breakout"), setup.get("direction", "bearish")
                 ):
                     winner_hit = _hit_as_confirmed_dict(setup.get("hit"), rule["pattern_id"])
+                    winner_key = _hit_instance_key(setup.get("hit"))
             if winner_hit is not None:
                 state["triggered"] = True
                 state["active_hit"] = winner_hit
+                state["active_key"] = winner_key
                 matched_hits.append((rule, winner_hit))
             else:
                 matched_hits.append((rule, None))
@@ -1076,10 +1125,25 @@ def simulate_pattern_trades(
                 for rule, hit in winners
             ]
             geometry: List[Dict[str, Any]] = []
+            geometry_sources: List[tuple] = []
             for rule, hit in winners:
                 item = _serialize_pattern_geometry(hit, rule["pattern_id"])
                 if item is not None:
                     geometry.append(item)
+                    geometry_sources.append((rule, hit, item))
+            # The best-confidence hit drives the displayed signal, but any
+            # matched pattern may supply the bracket stop.  Read it from the
+            # per-pattern geometry so a combo is not skipped just because its
+            # top-confidence pattern has no stop.
+            stop_hit = best_hit
+            stop_value = _finite_number(_hit_value(best_hit, "stop", None))
+            if stop_value is None:
+                for _rule, hit, item in geometry_sources:
+                    candidate = _finite_number(item.get("stop"))
+                    if candidate is not None:
+                        stop_hit = hit
+                        stop_value = candidate
+                        break
             signals[i] = {
                 "pattern_id": _hit_value(best_hit, "pattern_id", best_rule["pattern_id"]),
                 "pattern_name": _hit_value(best_hit, "pattern_name", best_rule["pattern_id"]),
@@ -1090,8 +1154,8 @@ def simulate_pattern_trades(
                 "end_date": _hit_value(best_hit, "end_date", None),
                 "signal_date": session_dates[i].isoformat(),
                 "breakout_level": _hit_value(best_hit, "breakout_level", None),
-                "stop": _hit_value(best_hit, "stop", None),
-                "pivots": _serialize_pattern_pivots(_hit_value(best_hit, "pivots", [])),
+                "stop": stop_value,
+                "pivots": _serialize_pattern_pivots(_hit_value(stop_hit, "pivots", [])),
                 "matched_patterns": matched_patterns,
                 "matched_pattern_names": matched_names,
                 "match_mode": match_mode,

@@ -105,6 +105,10 @@ class OrbCandleAdapter:
         or_defined = False
         entry_price = None
         position_side = None
+        # Opening range frozen at entry, so an exit after the next session's
+        # OR recalculation still reports the entry session's levels.
+        entry_or_high = None
+        entry_or_low = None
         sl_price = None
         tp_price = None
         current_entry_time = None
@@ -116,6 +120,7 @@ class OrbCandleAdapter:
         def _exit(i, reason):
             nonlocal entry_price, position_side, sl_price, tp_price
             nonlocal current_entry_time, position_peak, position_low, last_exit_bar
+            nonlocal entry_or_high, entry_or_low
             cur_price = float(candles.close[i])
             qty = abs(trade_size)
             # Legacy _exit computed sl/tp fallbacks if unset; entries always set
@@ -140,8 +145,8 @@ class OrbCandleAdapter:
                 side=side,
                 exit_reason=reason,
                 extra={
-                    "or_high": or_levels["or_high"] if or_levels else None,
-                    "or_low": or_levels["or_low"] if or_levels else None,
+                    "or_high": entry_or_high,
+                    "or_low": entry_or_low,
                     "peak_price": round(position_peak, 2) if position_peak else cur_price,
                     "low_price": round(position_low, 2) if position_low else cur_price,
                 },
@@ -169,6 +174,8 @@ class OrbCandleAdapter:
 
             position_side = None
             entry_price = None
+            entry_or_high = None
+            entry_or_low = None
             sl_price = None
             tp_price = None
             current_entry_time = None
@@ -261,6 +268,8 @@ class OrbCandleAdapter:
                 if short_entry and enable_shorts:
                     position_side = "SHORT"
                     entry_price = close_f
+                    entry_or_high = or_high
+                    entry_or_low = or_low
                     sl_price = close_f * (1 + sl_pct / 100)
                     tp_price = close_f * (1 - tp_pct / 100)
                     current_entry_time = candles.ist_datetime(i)
@@ -269,6 +278,8 @@ class OrbCandleAdapter:
                 elif long_entry:
                     position_side = "LONG"
                     entry_price = close_f
+                    entry_or_high = or_high
+                    entry_or_low = or_low
                     sl_price = close_f * (1 - sl_pct / 100)
                     tp_price = close_f * (1 + tp_pct / 100)
                     current_entry_time = candles.ist_datetime(i)

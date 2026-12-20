@@ -88,12 +88,43 @@ class TestPatchPositions:
 
     def test_patch_404_bad_uuid(self, client, db):
         token, headers = _register_and_login(client, f"p2_{uuid.uuid4()}@ex.com")
+        missing_id = str(uuid.uuid4())
         with patch("db.database.SessionLocal", side_effect=_patch_session(db)):
-            r = client.patch(f"/api/paper/positions/{str(uuid.uuid4())}", json={"notes": "hi"}, headers=headers)
+            r = client.patch(f"/api/paper/positions/{missing_id}", json={"notes": "hi"}, headers=headers)
             assert r.status_code == 404, r.text
+            detail = r.json()["detail"]
+            assert detail["code"] == "position_not_found"
+            assert missing_id in detail["message"]
+            assert "refresh" in detail["message"].lower()
             # malformed uuid also 404
             r2 = client.patch("/api/paper/positions/not-a-uuid", json={"notes": "hi"}, headers=headers)
             assert r2.status_code == 404
+
+    def test_patch_500_includes_id_and_retry(self):
+        """A failed write reports the position id and a next step, not a bare message.
+
+        Called directly: the app-wide 5xx handler intentionally replaces server
+        messages on the wire, so the endpoint contract is asserted here.
+        """
+        from fastapi import HTTPException
+        from api.paper.orders import PositionNotesUpdate, update_position_notes
+
+        position_id = str(uuid.uuid4())
+        fake_position = MagicMock()
+        fake_position.metadata_json = None
+        fake_db = MagicMock()
+        fake_db.query.return_value.filter.return_value.first.return_value = fake_position
+        fake_db.commit.side_effect = RuntimeError("db write failed")
+        user = MagicMock()
+        user.id = 1
+        with patch("db.database.SessionLocal", return_value=fake_db):
+            with pytest.raises(HTTPException) as exc_info:
+                update_position_notes(position_id, PositionNotesUpdate(notes="hi"), user)
+        assert exc_info.value.status_code == 500
+        detail = exc_info.value.detail
+        assert detail["code"] == "position_update_failed"
+        assert position_id in detail["message"]
+        assert "refresh" in detail["message"].lower()
 
     def test_patch_merge_preserves_other_field(self, client, db):
         token, headers = _register_and_login(client, f"p3_{uuid.uuid4()}@ex.com")

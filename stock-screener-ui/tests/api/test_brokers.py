@@ -213,6 +213,78 @@ class TestRemovedUpstoxOAuthRoutes:
         assert auth_client.get("/api/brokers/status").json()["connected"] is True
 
 
+class TestFyersErrorDetails:
+    """Client-facing broker errors: no env names, stable codes, ``message`` key."""
+
+    def test_auth_without_credentials_does_not_expose_env_names(self, client: TestClient, monkeypatch):
+        monkeypatch.setattr("api.brokers._get_fyers_credentials", lambda: ("", ""))
+
+        response = client.get("/api/brokers/fyers/auth", follow_redirects=False)
+
+        assert response.status_code == 500
+        assert "FYERS_CLIENT_ID" not in response.text
+        assert "FYERS_SECRET_ID" not in response.text
+
+    def test_callback_without_credentials_does_not_expose_env_names(
+        self, client: TestClient, monkeypatch
+    ):
+        monkeypatch.setattr("api.brokers._get_fyers_credentials", lambda: ("", ""))
+
+        response = client.get("/api/brokers/fyers/callback", params={"auth_code": "abc"})
+
+        assert response.status_code == 500
+        assert "FYERS_CLIENT_ID" not in response.text
+        assert "FYERS_SECRET_ID" not in response.text
+
+    def test_token_exchange_failure_keeps_code_and_uses_message(
+        self, client: TestClient, monkeypatch
+    ):
+        monkeypatch.setattr("api.brokers._get_fyers_credentials", lambda: ("cid", "sec"))
+
+        class FakeResponse:
+            status_code = 500
+            text = "upstream-secret-do-not-leak"
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def post(self, url, json=None):
+                return FakeResponse()
+
+        monkeypatch.setattr("api.brokers.httpx.AsyncClient", FakeClient)
+
+        response = client.get("/api/brokers/fyers/callback", params={"auth_code": "abc"})
+
+        assert response.status_code == 502
+        detail = response.json()["detail"]
+        assert detail["code"] == "fyers_token_exchange_failed"
+        assert "message" in detail and "detail" not in detail
+        assert "upstream-secret-do-not-leak" not in response.text
+
+    def test_refresh_failure_keeps_code_and_uses_message(
+        self, auth_client: TestClient, monkeypatch
+    ):
+        async def boom():
+            raise RuntimeError("upstream-secret-do-not-leak")
+
+        monkeypatch.setattr("api.fyers_refresh.ensure_fyers_access_token_async", boom)
+
+        response = auth_client.post("/api/brokers/fyers/refresh")
+
+        assert response.status_code == 400
+        detail = response.json()["detail"]
+        assert detail["code"] == "fyers_refresh_failed"
+        assert "message" in detail and "detail" not in detail
+        assert "upstream-secret-do-not-leak" not in response.text
+
+
 class TestBrokerConnectionModel:
     """The shared token DB helpers stay because Fyers still uses them."""
 

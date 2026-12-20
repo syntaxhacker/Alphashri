@@ -253,6 +253,21 @@ class TestAggregatedSharedSnapshot:
             "total_value": 1260.0,
         }
 
+    def test_trader_failure_surfaces_warning_not_zero_positions(self, mock_user):
+        db = _make_db([(1, [10])])
+
+        from api.paper import aggregated
+
+        with patch.object(aggregated, "SessionLocal", lambda: db), patch(
+            "trading.paper_trader.get_paper_trader", side_effect=Exception("boom")
+        ), patch.object(aggregated, "Path") as mock_path:
+            mock_path.return_value.exists.return_value = False
+            result = aggregated.get_aggregated_dashboard(user=mock_user)
+
+        assert result["warning"] == "Position data unavailable"
+        assert result["summary"]["total_positions"] == 0
+        assert result["summary"]["total_unrealized_pnl"] == 0.0
+
     def test_one_trader_snapshot_for_all_bots(self, mock_user):
         db = _make_db([(1, [10]), (2, [11]), (3, [12])])
 

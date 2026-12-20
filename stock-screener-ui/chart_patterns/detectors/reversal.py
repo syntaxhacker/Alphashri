@@ -22,12 +22,14 @@ low instead of floating off the recent overlap) and extends the pattern's
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
+
+import numpy as np
 import pandas as pd
 
 from .. import features as F
 from ..indicators import is_intraday_timeframe
 from .common import (
-    calendar_day_gap,
     curve_points,
     envelope_common_span,
     envelope_tolerance,
@@ -47,6 +49,9 @@ from .common import (
 )
 
 LOOKBACK = 150
+#: Lookback of the paired-pivot scanners (W / inverse W): a candidate pair and
+#: its decision bar must fit inside this many bars.
+PAIR_LOOKBACK = 180
 MIN_R2 = 0.45
 CONVERGE = 0.80  # end width must be < 80% of start width
 
@@ -132,6 +137,157 @@ def _breakout_pos(
     return line_breakout_pos(df, from_pos, slope, intercept, direction)
 
 
+_LOG2_TABLE = np.zeros(1, dtype=np.intp)
+
+
+def _log2_table(n: int) -> np.ndarray:
+    """floor(log2(i)) for ``i <= n``, grown once and shared by every table."""
+    global _LOG2_TABLE
+    if len(_LOG2_TABLE) <= n:
+        size = max(n + 1, 2 * len(_LOG2_TABLE), 64)
+        _LOG2_TABLE = np.fromiter(
+            (i.bit_length() - 1 for i in range(size)), dtype=np.intp, count=size
+        )
+    return _LOG2_TABLE
+
+
+class _RangeExtreme:
+    """O(1) range max/min over a frame, with a skipna fallback.
+
+    Sparse table: ``_tables[k][i]`` is the extreme over ``values[i:i+2**k]``.
+    Pandas ``Series.iloc[a:b+1].max()`` skips NaN, so windows containing NaN
+    fall back to the nan-aware reduction; NaN-free frames (the normal case)
+    answer in constant time.
+    """
+
+    __slots__ = ("values", "_tables", "_nan_prefix", "_is_max", "_log")
+
+    def __init__(self, values: np.ndarray, is_max: bool) -> None:
+        self.values = values
+        self._is_max = is_max
+        self._nan_prefix = np.concatenate(
+            ([0], np.cumsum(np.isnan(values), dtype=np.int64))
+        )
+        self._log = _log2_table(len(values))
+        op = np.maximum if is_max else np.minimum
+        tables = [values]
+        k = 1
+        while (1 << k) <= len(values):
+            prev = tables[-1]
+            step = 1 << (k - 1)
+            tables.append(op(prev[:-step], prev[step:]))
+            k += 1
+        self._tables = tables
+
+    def __call__(self, a: int, b: int) -> float:
+        if b < a:
+            return float("nan")
+        if self._nan_prefix[b + 1] != self._nan_prefix[a]:
+            seg = self.values[a : b + 1]
+            if np.isnan(seg).all():
+                return float("nan")
+            return float(np.nanmax(seg) if self._is_max else np.nanmin(seg))
+        k = int(self._log[b - a + 1])
+        table = self._tables[k]
+        x = table[a]
+        y = table[b - (1 << k) + 1]
+        if self._is_max:
+            return float(x if x >= y else y)
+        return float(x if x <= y else y)
+
+    def many(self, starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
+        """Vectorised range queries for equal-length ``starts``/``ends``."""
+        lengths = ends - starts + 1
+        out = np.empty(starts.size, dtype=float)
+        ks = self._log[lengths]
+        for k in np.unique(ks):
+            sel = ks == k
+            table = self._tables[int(k)]
+            x = table[starts[sel]]
+            y = table[ends[sel] - (1 << int(k)) + 1]
+            out[sel] = np.maximum(x, y) if self._is_max else np.minimum(x, y)
+        # NaN windows need the skipna reduction; rare, so handled one by one.
+        nan_counts = self._nan_prefix[ends + 1] - self._nan_prefix[starts]
+        for idx in np.flatnonzero(nan_counts):
+            out[idx] = self(int(starts[idx]), int(ends[idx]))
+        return out
+
+
+def _seg_max(values: np.ndarray, a: int, b: int) -> float:
+    """Max of ``values[a:b+1]``, matching ``Series.iloc[a:b+1].max()``.
+
+    Pandas skips NaN by default; the nan-aware branch keeps that contract for
+    frames with missing highs/lows while the common (no-NaN) case is one C
+    reduction instead of a pandas slice + reduce.
+    """
+    if b < a:
+        return float("nan")
+    seg = values[a : b + 1]
+    if seg.size == 0:
+        return float("nan")
+    if np.isnan(seg).any():
+        return float("nan") if np.isnan(seg).all() else float(np.nanmax(seg))
+    return float(seg.max())
+
+
+def _seg_min(values: np.ndarray, a: int, b: int) -> float:
+    """Min of ``values[a:b+1]``, matching ``Series.iloc[a:b+1].min()``."""
+    if b < a:
+        return float("nan")
+    seg = values[a : b + 1]
+    if seg.size == 0:
+        return float("nan")
+    if np.isnan(seg).any():
+        return float("nan") if np.isnan(seg).all() else float(np.nanmin(seg))
+    return float(seg.min())
+
+
+def _first_above(values: np.ndarray, lo: int, hi: int, level: float) -> int | None:
+    """First index in ``[lo, hi]`` whose value exceeds ``level`` (or None)."""
+    if hi < lo:
+        return None
+    seg = values[lo : hi + 1]
+    idx = int(np.argmax(seg > level))
+    return lo + idx if seg[idx] > level else None
+
+
+def _first_below(values: np.ndarray, lo: int, hi: int, level: float) -> int | None:
+    """First index in ``[lo, hi]`` whose value is below ``level`` (or None)."""
+    if hi < lo:
+        return None
+    seg = values[lo : hi + 1]
+    idx = int(np.argmax(seg < level))
+    return lo + idx if seg[idx] < level else None
+
+
+def _bounded_breakout(
+    values: np.ndarray,
+    suffix_extreme: np.ndarray,
+    lo: int,
+    hi: int,
+    level: float,
+    bullish: bool,
+) -> tuple[int | None, bool]:
+    """First close beyond ``level`` in ``[lo, hi]``, plus an expiry flag.
+
+    Returns ``(pos, False)`` when a cross is found inside the horizon,
+    ``(None, True)`` when the first cross lies beyond ``hi`` (the candidate is
+    expired, as the old unbounded scan then rejected it), and ``(None, False)``
+    when no cross exists at all. ``suffix_extreme`` is the suffix max (bullish)
+    or suffix min (bearish) of ``values`` so the beyond-horizon test is O(1).
+    """
+    if hi >= lo:
+        seg = values[lo : hi + 1]
+        cmp = seg > level if bullish else seg < level
+        idx = int(np.argmax(cmp))
+        if cmp[idx]:
+            return lo + idx, False
+    beyond = hi + 1 < values.size and (
+        suffix_extreme[hi + 1] > level if bullish else suffix_extreme[hi + 1] < level
+    )
+    return None, bool(beyond)
+
+
 def _bottom_line_points(
     df: pd.DataFrame,
     pivots: list[tuple[int, float]],
@@ -189,41 +345,47 @@ def _top_line_points(
     ]
 
 
-def _wedge_envelopes(df: pd.DataFrame, ctx: dict, start: int, falling: bool):
-    """One window's upper/lower envelope fits, or ``None``.
+def _wedge_envelopes(
+    df: pd.DataFrame, ctx: dict, end: int, atr_val: float, falling: bool
+):
+    """Upper/lower envelope fits for the window ending at ``end``, or ``None``.
 
-    The resistance envelope is built from the swing highs in the window. The
-    support envelope is built from the swing lows and, **for falling wedges
-    only**, from the latest bar's low as an extra anchor so the support can run
-    to the current price (e.g. from the early-Mar low to the latest low).
+    The window is ``[end - max(WEDGE_WINDOWS), end]`` so it is anchored on the
+    candidate's own end, never on the frame's last bar. The resistance envelope
+    is built from the swing highs in the window. The support envelope is built
+    from the swing lows and, **for falling wedges only**, from the window end's
+    low as an extra anchor so the support can run to the candidate's price.
 
     Rising wedges deliberately keep their real pivot span: anchoring the latest
     (post-breakdown) low drags the support slope down until it is shallower than
     the rising resistance, which flips the ``su < sl`` convergence sign and makes
     the wedge disappear.
     """
-    pair = fit_window_pair(df, ctx, start, max_pivots=None)
-    if pair is None:
-        return None
-    H, L, (_, _, r2u), (_, _, r2l) = pair
-    atr_val = F.atr_value(df)
     if atr_val <= 0:
         return None
+    start = max(0, int(end) - max(WEDGE_WINDOWS))
+    highs, lows = get_swings(df, ctx)
+    # Fit only on pivots inside the candidate window: a fit that also reads
+    # pivots after ``end`` would make r2 (and thus the hit) frame-dependent.
+    H = [p for p in highs if start <= p[0] <= end]
+    L = [p for p in lows if start <= p[0] <= end]
+    if len(H) < 2 or len(L) < 2:
+        return None
+    up = F.fit_pivot_line(H)
+    dn = F.fit_pivot_line(L)
+    if up is None or dn is None:
+        return None
+    r2u, r2l = up[2], dn[2]
     tol = envelope_tolerance(atr_val)
     if falling:
-        last = len(df) - 1
-        L = L + [(last, float(df["low"].iloc[last]))]
-    # Falling/rising wedge scans share the same swing highs for a window.
-    cache = ctx.setdefault("_wedge_env", {})
-    key = (id(df), int(start))
-    if key in cache:
-        cached = cache[key]
-        eu = dict(cached) if cached is not None else None
-    else:
-        eu = F.envelope_line(df, H, "upper", tol)
-        cache[key] = dict(eu) if eu is not None else None
+        L = L + [(int(end), float(df["low"].iloc[int(end)]))]
+    eu = F.envelope_line(df, H, "upper", tol)
     el = F.envelope_line(df, L, "lower", tol)
     if eu is None or el is None:
+        return None
+    # Only a candidate whose latest boundary pivot is ``end`` is new; earlier
+    # anchors are duplicates and could sit too close to the decision bar.
+    if max(eu["x1"], el["x1"]) != int(end):
         return None
     return {
         "eu": eu,
@@ -233,7 +395,8 @@ def _wedge_envelopes(df: pd.DataFrame, ctx: dict, start: int, falling: bool):
         "r2u": r2u,
         "r2l": r2l,
         "atr": atr_val,
-        "start": int(start),
+        "start": start,
+        "end": int(end),
     }
 
 
@@ -250,9 +413,8 @@ def _build_wedge_hit(
 ):
     """Validate a (resistance, support) envelope pair and build its hit.
 
-    The pair may come from a single window or from two different windows blended
-    by :func:`_wedge_impl`; every geometry rule is re-checked here so a blended
-    pair that does not form a real wedge is rejected rather than drawn.
+    Every geometry rule is checked here; the returned dict carries the hit plus
+    the pair-local ``r2``/``touches`` used to rank candidates.
     """
     if atr_val <= 0 or eu is None or el is None:
         return None
@@ -295,30 +457,31 @@ def _build_wedge_hit(
     su2, iu2 = _bound(df, eu["slope"], eu["intercept"], eu["x0"], eu["x1"], "upper")
     sl2, il2 = _bound(df, el["slope"], el["intercept"], el["x0"], el["x1"], "lower")
 
-    # Extend end_pos to the bar that breaks the *drawn* boundary (post-breakout
-    # candles stay inside the pattern span). If no breakout exists or the
-    # extrapolated boundary would overshoot the opposite extreme (breaking
-    # target/stop sides), fall back to the last drawn boundary bar so the drawn
-    # lines still end inside the span and levels stay well defined.
+    # End bar: the drawn boundary's breakout when one exists, else just past the
+    # last structural pivot (so both boundary pivots stay confirmable inside the
+    # hit's own prefix). If the extrapolated boundary would overshoot the
+    # opposite extreme, fall back to the confirmed boundary bar.
     held_end = max(eu["x1"], el["x1"])
+    min_end = min(held_end + 2, len(df) - 1)
     if falling:
         br = _breakout_pos(df, su2, iu2, "bullish", cx1)
-        end_pos = br if br is not None else held_end
+        end_pos = max(br, min_end) if br is not None else min_end
         breakout = F.line_value(su2, iu2, end_pos)
         if not (breakout > lo):
-            end_pos = held_end
+            end_pos = min_end
             breakout = F.line_value(su2, iu2, end_pos)
             if not (breakout > lo):
                 return None
     else:
         br = _breakout_pos(df, sl2, il2, "bearish", cx1)
-        end_pos = br if br is not None else held_end
+        end_pos = max(br, min_end) if br is not None else min_end
         breakout = F.line_value(sl2, il2, end_pos)
         if not (breakout < hi):
-            end_pos = held_end
+            end_pos = min_end
             breakout = F.line_value(sl2, il2, end_pos)
             if not (breakout < hi):
                 return None
+    end_pos = min(end_pos, len(df) - 1)
 
     trendlines = [
         segment_points(
@@ -328,19 +491,23 @@ def _build_wedge_hit(
             df, el["x0"], F.line_value(sl2, il2, el["x0"]), el["x1"], F.line_value(sl2, il2, el["x1"])
         ),
     ]
-    piv_x1 = max(end_pos, eu["x1"], el["x1"])
     piv_x0 = min(eu["x0"], el["x0"])
-    pivots = pivot_markers(df, H, L, piv_x0, piv_x1)
+    # The drawn boundaries start on their own earliest pivots, which can sit
+    # before the common overlap: the hit's start must cover every drawn point
+    # so nothing renders left of ``start_date``.
+    start_pos = min(cx0, piv_x0)
+    # Only pivots confirmable inside the decision prefix (two right bars).
+    pivots = pivot_markers(df, H, L, piv_x0, max(held_end, end_pos - 2))
     kind = "falling" if falling else "rising"
     pid = "falling_wedge" if falling else "rising_wedge"
     notes = (
         f"{kind} wedge; upper slope {su:.4g} vs lower {sl:.4g}, "
         f"width {w_start:.3g}->{w_end:.3g}, R2 {r2:.2f}"
     )
-    return make_hit(
+    hit = make_hit(
         pid,
         df,
-        start_pos=cx0,
+        start_pos=start_pos,
         end_pos=end_pos,
         breakout_level=breakout,
         opposite_extreme=lo if falling else hi,
@@ -351,34 +518,43 @@ def _build_wedge_hit(
         notes=notes,
         pivots=pivots,
     )
+    return {"hit": hit, "r2": r2, "touches": touches}
 
 
 def _wedge_impl(df: pd.DataFrame, ctx: dict, falling: bool) -> list:
     """Best falling/rising wedge across the wedge windows.
 
-    Each window contributes an independently-validated candidate. The winning
-    geometry is then *blended* across windows so both boundaries can reach their
-    true extreme pivots:
-
-    * the **support** comes from the candidate whose lower-boundary start is the
-      most recent valid one (a real recent low, not an early pivot that flattens
-      the line);
-    * the **resistance** comes from the candidate whose upper-boundary start is
-      closest to that support start (so the two boundaries cover a comparable
-      span and actually converge);
-    * the blended pair is fully re-validated; if it is not a real wedge the
-      highest-confidence single-window candidate is used instead.
+    Each candidate is anchored on its own end pivot ``q``: envelopes are fit
+    over ``[q - max(WEDGE_WINDOWS), q]`` and every gate reads at most up to the
+    hit's decision bar. Candidates are ranked by pair-local values only
+    (``r2``, touches, then the later ``q``), so appending bars cannot change an
+    already-decided hit. The old cross-window blend of a support from one window
+    and a resistance from another is gone: it was inherently tied to the frame
+    end and is not reproducible from a prefix.
     """
-    candidates = []
-    for lookback in WEDGE_WINDOWS:
-        win = window_slice(df, lookback, 30)
-        if win is None:
+    if len(df) < 30:
+        return []  # documented minimum window
+    highs, lows = get_swings(df, ctx)
+    if not highs or not lows:
+        return []
+    atr_frame = F.atr_value(df)
+    if atr_frame <= 0:
+        return []
+    atr_series = F.atr(df).to_numpy(dtype=float, copy=False)
+    ends = sorted({p[0] for p in highs} | {p[0] for p in lows})
+    best = None
+    for q in ends:
+        if q < 30:
             continue
-        start, _end = win
-        env = _wedge_envelopes(df, ctx, start, falling)
+        atr_val = (
+            float(atr_series[q])
+            if q < atr_series.size and np.isfinite(atr_series[q]) and atr_series[q] > 0
+            else atr_frame
+        )
+        env = _wedge_envelopes(df, ctx, q, atr_val, falling)
         if env is None:
             continue
-        hit = _build_wedge_hit(
+        got = _build_wedge_hit(
             df,
             env["eu"],
             env["el"],
@@ -389,46 +565,12 @@ def _wedge_impl(df: pd.DataFrame, ctx: dict, falling: bool) -> list:
             env["atr"],
             falling,
         )
-        if hit is not None:
-            candidates.append({"hit": hit, "env": env})
-    if not candidates:
-        return []
-    if len(candidates) == 1:
-        return [candidates[0]["hit"]]
-
-    # Support: most recent valid lower-boundary start (tie -> higher confidence).
-    support = max(
-        candidates,
-        key=lambda c: (c["env"]["el"]["x0"], c["hit"].confidence),
-    )
-    sup_x0 = int(support["env"]["el"]["x0"])
-    # Resistance: upper-boundary start closest in calendar time to the support
-    # start (bar counts mislead here — a holiday-heavy span can make an earlier
-    # date fewer bars away than a later one).
-    resistance = min(
-        candidates,
-        key=lambda c: (
-            calendar_day_gap(df, c["env"]["eu"]["x0"], sup_x0),
-            -c["hit"].confidence,
-        ),
-    )
-    if support is resistance:
-        return [support["hit"]]
-    blended = _build_wedge_hit(
-        df,
-        resistance["env"]["eu"],
-        support["env"]["el"],
-        resistance["env"]["H"],
-        support["env"]["L"],
-        resistance["env"]["r2u"],
-        support["env"]["r2l"],
-        support["env"]["atr"],
-        falling,
-    )
-    if blended is not None:
-        return [blended]
-    best = max(candidates, key=lambda c: c["hit"].confidence)
-    return [best["hit"]]
+        if got is None:
+            continue
+        key = (got["r2"], got["touches"], q)
+        if best is None or key > best["key"]:
+            best = {"key": key, **got}
+    return [best["hit"]] if best is not None else []
 
 
 def detect_falling_wedge(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -596,43 +738,72 @@ def _double_bottom_impl(df: pd.DataFrame, ctx: dict, tol_pct: float = 4.0) -> li
     win = window_slice(df, 130, 30)
     if win is None:
         return []
-    start, end = win
     highs, lows = get_swings(df, ctx)
-    H = pivots_in(highs, start)
-    L = pivots_in(lows, start)
+    H = pivots_in(highs, 0)
+    L = pivots_in(lows, 0)
     if len(L) < 2 or len(H) < 1:
         return []
-    two = sorted(sorted(L, key=lambda t: t[1])[:2], key=lambda t: t[0])
-    a, b = two
-    if b[0] - a[0] < 4:
-        return []
-    mean_price = mean_price_fn(df, start, end)
-    if mean_price <= 0:
-        return []
-    sim_pct = abs(a[1] - b[1]) / mean_price * 100.0
-    if sim_pct > tol_pct:
-        return []
-    # neckline = highest high across the two bottoms (a true upper envelope
-    # over the drawn span, not just the max *pivot* between them).
-    neck = float(df["high"].iloc[a[0] : b[0] + 1].max())
-    base = min(a[1], b[1])
-    depth = neck - base
     atr_val = F.atr_value(df)
-    if depth <= max(0.5 * atr_val, 0.5):
+    high_v = df["high"].to_numpy(dtype=float, copy=False)
+    low_v = df["low"].to_numpy(dtype=float, copy=False)
+    close = df["close"].to_numpy(dtype=float, copy=False)
+    n = len(df)
+    best = None
+    # Anchor each candidate on its own second bottom ``b`` (and its own
+    # lookback window) instead of the frame's trailing window, so a hit is
+    # identical when re-detected on data[:decision+1].
+    for b in L:
+        if b[0] < 4:
+            continue
+        lo = max(0, b[0] - 130)
+        left_hi = b[0] - 4
+        if left_hi < lo:
+            continue
+        a_pos = lo + int(np.argmin(low_v[lo : left_hi + 1]))
+        a = (a_pos, float(low_v[a_pos]))
+        neck = _seg_max(high_v, a_pos, b[0])
+        br = _breakout_pos(df, 0.0, neck, "bullish", b[0])
+        # B2 must stay confirmable inside the decision prefix.
+        decision = max(br, b[0] + 2) if br is not None else min(n - 1, b[0] + 2)
+        mean_price = mean_price_fn(df, max(0, b[0] + 2 - 130), b[0] + 2)
+        if mean_price <= 0:
+            continue
+        sim_pct = abs(a[1] - b[1]) / mean_price * 100.0
+        if sim_pct > tol_pct:
+            continue
+        base = min(a[1], b[1])
+        depth = neck - base
+        if depth <= max(0.5 * atr_val, 0.5):
+            continue
+        r2 = _similarity_r2(a[1], b[1], mean_price, tol_pct)
+        if r2 < 0.5:
+            continue
+        key = (r2, depth, b[0])
+        if best is None or key > best["key"]:
+            best = {
+                "key": key, "a": a, "b": b, "neck": neck, "base": base,
+                "depth": depth, "r2": r2, "sim_pct": sim_pct,
+                "decision": decision,
+            }
+    if best is None:
         return []
-    if float(df["close"].iloc[end]) < base + 0.35 * depth:
+    a, b, neck = best["a"], best["b"], best["neck"]
+    end_pos = best["decision"]
+    # Decision-bar gates apply only to the selected hit: candidate acceptance
+    # and ranking stay pair-local, so a prefix selects the same winner.
+    if float(close[end_pos]) < best["base"] + 0.35 * best["depth"]:
         return []
-    r2 = _similarity_r2(a[1], b[1], mean_price, tol_pct)
-    if r2 < 0.5:
-        return []
-    br = _breakout_pos(df, 0.0, neck, "bullish", b[0])
-    end_pos = br if br is not None else b[0]
     trendlines = [
         flat_line_points(df, neck, a[0], b[0]),
         _bottom_line_points(df, [a, b], bound=True),
     ]
-    pivots = pivot_markers(df, H, L, a[0], max(end_pos, b[0]))
-    notes = f"double bottom; lows {a[1]:.4g}/{b[1]:.4g} ({sim_pct:.2f}% apart), neckline {neck:.4g}"
+    # Markers must be confirmable inside the decision prefix: a pivot needs two
+    # right bars, so stop 2 bars before ``end_pos`` (never before B2).
+    pivots = pivot_markers(df, H, L, a[0], max(b[0], end_pos - 2))
+    notes = (
+        f"double bottom; lows {a[1]:.4g}/{b[1]:.4g} "
+        f"({best['sim_pct']:.2f}% apart), neckline {neck:.4g}"
+    )
     return [
         make_hit(
             "double_bottom",
@@ -640,10 +811,10 @@ def _double_bottom_impl(df: pd.DataFrame, ctx: dict, tol_pct: float = 4.0) -> li
             start_pos=a[0],
             end_pos=end_pos,
             breakout_level=neck,
-            opposite_extreme=base,
-            pattern_height=depth,
+            opposite_extreme=best["base"],
+            pattern_height=best["depth"],
             touches=2,
-            r2=r2,
+            r2=best["r2"],
             trendlines=trendlines,
             notes=notes,
             pivots=pivots,
@@ -673,9 +844,12 @@ def _w_leg_symmetry(left_leg: int, right_leg: int) -> float:
 def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
     """W Pattern (strict bullish double-bottom reversal).
 
-    Two swing lows B1/B2 separated by <=4% of the window mean price bracket an
-    intervening swing-high pivot P with at least 2 bars on each leg, so the
-    paired span B1->B2 has a 4-bar minimum (two 2-bar inner legs). B1/B2 must
+    Two swing lows B1/B2 separated by <=4% of the candidate window mean price
+    bracket an intervening swing-high pivot P with at least 2 bars on each leg,
+    so the paired span B1->B2 has a 4-bar minimum (two 2-bar inner legs). Each
+    pair carries its own window (its decision bar bounded by ``PAIR_LOOKBACK``),
+    so the hit is identical when the detector is re-run on data up to that bar.
+    B1/B2 must
     be the true bottoms of the span (no lower low between them) and support
     must hold after B2 until breakout. The neckline is P's high, and P must be
     the highest high across ``[B1, B2]`` (so the neckline is a true upper
@@ -689,8 +863,8 @@ def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
     A prior descent of ~45% of the pattern depth is
     required into B1, the depth must clear the timeframe-aware floor
     (``max(0.5*ATR, 1.5% of mean price)`` on daily frames, lower on intraday;
-    ``ctx['min_depth_pct']`` overrides), and the last close must hold above
-    ``base + 0.35*depth``. The lower support
+    ``ctx['min_depth_pct']`` overrides), and the close at the decision bar must
+    hold above ``base + 0.35*depth``. The lower support
     segment is shifted to a true lower envelope through B1/B2. Breakout is the
     first close above the neckline at/after B2; measured move = neckline - base.
     """
@@ -698,102 +872,132 @@ def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
     win = window_slice(df, 180, 40)
     if win is None:
         return []
-    start, end = win
+    _start, end = win
     highs, lows = get_swings(df, ctx)
-    H = pivots_in(highs, start, end)
-    L = pivots_in(lows, start, end)
+    # Candidate-local pivots: each pair is bounded by its own lookback below,
+    # so the swing list must not be clipped to the frame's trailing window.
+    H = pivots_in(highs, 0)
+    L = pivots_in(lows, 0)
     if len(L) < 2 or len(H) < 1:
         return []
-    mean_price = mean_price_fn(df, start, end)
-    if mean_price <= 0:
-        return []
     atr_val = F.atr_value(df)
-    high_s = df["high"]
-    low_s = df["low"]
+    high_v = df["high"].to_numpy(dtype=float, copy=False)
+    low_v = df["low"].to_numpy(dtype=float, copy=False)
     close = df["close"].to_numpy(dtype=float, copy=False)
-    close_end = float(close[end])
+    hi_max = _RangeExtreme(high_v, True)
+    lo_min = _RangeExtreme(low_v, False)
+
+    suffix_max = np.maximum.accumulate(close[::-1])[::-1]
+    close_cum = np.concatenate(([0.0], np.cumsum(close)))
+    H_pos = [p[0] for p in H]
 
     best = None
-    for i, b1 in enumerate(L):
-        if b1[0] < start + 2:
-            continue
-        for b2 in L[i + 1 :]:
-            # Two inner legs of >=2 bars each: 4 bars is the tightest valid W.
-            if b2[0] - b1[0] < 4:
+    # Enumerate every pair inside the pair lookback in one vectorised pass:
+    # the candidate set at a prefix of this frame is exactly the subset whose
+    # decision bar is inside that prefix, so nothing depends on the frame end.
+    Lpos = np.fromiter((p[0] for p in L), dtype=np.intp, count=len(L))
+    Lprice = np.fromiter((p[1] for p in L), dtype=float, count=len(L))
+    j0 = np.searchsorted(Lpos, Lpos + 4, side="left")
+    j1 = np.searchsorted(Lpos, Lpos + PAIR_LOOKBACK, side="left")
+    counts = np.maximum(j1 - j0, 0)
+    total = int(counts.sum())
+    if total:
+        first = np.repeat(np.arange(Lpos.size), counts)
+        offsets = np.arange(total) - np.repeat(np.cumsum(counts) - counts, counts)
+        second = np.repeat(j0, counts) + offsets
+        pos1 = Lpos[first]
+        q1 = Lprice[first]
+        pos2 = Lpos[second]
+        q2 = Lprice[second]
+        necks = hi_max.many(pos1, pos2)
+        span_lows = lo_min.many(pos1, pos2)
+        bases = np.minimum(q1, q2)
+        higher = np.maximum(q1, q2)
+        depths = necks - bases
+        # B1/B2 must be the true bottoms of the span (no intervening lower
+        # low) and both must reach 55% of the depth below the neckline.
+        keep = (span_lows >= bases * (1.0 - 1e-4)) & (depths > 0) & (
+            necks - higher >= PAIRED_MIN_FRAC * depths
+        )
+        for idx in np.flatnonzero(keep):
+            idx = int(idx)
+            b1 = (int(pos1[idx]), float(q1[idx]))
+            b2 = (int(pos2[idx]), float(q2[idx]))
+            span = b2[0] - b1[0]
+            base = float(bases[idx])
+            neck = float(necks[idx])
+            depth = float(depths[idx])
+            higher_bottom = float(higher[idx])
+            side_frac = (neck - higher_bottom) / depth
+            # Decision bar, anchored on the pair itself (never the frame end):
+            # the breakout when one exists, otherwise the first right-side high
+            # above the neckline (B2 must also be pivot-confirmed, +2 bars).
+            conf_bars = max(CONFIRM_MIN_BARS, CONFIRM_SPAN_MULT * span)
+            br_try, expired = _bounded_breakout(
+                close, suffix_max, b2[0], b2[0] + conf_bars, neck, True
+            )
+            # A breakout that arrives long after B2 confirms a different,
+            # later structure -- this candidate is expired, not confirmed.
+            if expired:
+                continue
+            if br_try is not None:
+                # B2 itself must stay confirmable inside the decision prefix.
+                decision = max(br_try, b2[0] + 2)
+            else:
+                right_peak = _first_above(
+                    high_v, b2[0] + 1, min(end, b2[0] + conf_bars), neck
+                )
+                if right_peak is None:
+                    continue
+                decision = max(right_peak, b2[0] + 2)
+            cand_start = max(0, decision - PAIR_LOOKBACK)
+            mean_price = (close_cum[decision + 1] - close_cum[cand_start]) / (
+                decision - cand_start + 1
+            )
+            if mean_price <= 0:
                 continue
             sim_pct = abs(b1[1] - b2[1]) / mean_price * 100.0
             if sim_pct > 4.0:
                 continue
-            base = min(b1[1], b2[1])
-            neck = float(high_s.iloc[b1[0] : b2[0] + 1].max())
-            # B1/B2 must be the true bottoms of the span: an intervening low
-            # below both invalidates the pair (it is a lower bottom, not a W).
-            span_low = float(low_s.iloc[b1[0] : b2[0] + 1].min())
-            if span_low < base * (1.0 - 1e-4):
+            if depth <= _min_depth_floor(ctx, atr_val, mean_price):
                 continue
             tolerance = max(SUPPORT_TOL_PCT * mean_price, 0.1 * atr_val)
             # Outer peaks bracket the middle one. The left anchor must be the
             # nearest local swing high above the neckline, near B1, and the
             # leg down to B1 must not undercut B1 (B1 is that leg's bottom).
-            outer_span = max(
-                OUTER_LEFT_MIN_BARS,
-                OUTER_LEFT_SPAN_MULT * (b2[0] - b1[0]),
-            )
-            left_peaks = [
-                p
-                for p in H
-                if p[0] < b1[0] and p[1] > neck and b1[0] - p[0] <= outer_span
-            ]
-            if not left_peaks:
+            outer_span = max(OUTER_LEFT_MIN_BARS, OUTER_LEFT_SPAN_MULT * span)
+            # Nearest swing high above the neckline to the left of B1.
+            left_peak = None
+            for p in reversed(
+                H[bisect_left(H_pos, b1[0] - outer_span) : bisect_left(H_pos, b1[0])]
+            ):
+                if p[1] > neck:
+                    left_peak = p
+                    break
+            if left_peak is None:
                 continue
-            left_peak = max(left_peaks, key=lambda p: p[0])
             if (
-                float(low_s.iloc[left_peak[0] : b1[0] + 1].min())
-                < float(low_s.iloc[b1[0]]) - tolerance
+                lo_min(left_peak[0], b1[0])
+                < low_v[b1[0]] - tolerance
             ):
                 continue
-            # A pair with no right side yet is incomplete, not a hit.
-            if b2[0] >= end:
-                continue
-            if float(high_s.iloc[b2[0] + 1 : end + 1].max()) <= neck:
-                continue
-            depth = neck - base
-            if depth <= _min_depth_floor(ctx, atr_val, mean_price):
-                continue
-            # Both bottoms must reach at least 55% of the depth below the
-            # neckline; a shallow second bottom is not a paired W.
-            higher_bottom = max(b1[1], b2[1])
-            if neck - higher_bottom < PAIRED_MIN_FRAC * depth:
-                continue
-            side_frac = (neck - higher_bottom) / depth
-            if b1[0] - start > 2:
-                prior_high = float(high_s.iloc[start : b1[0] + 1].max())
+            if b1[0] - cand_start > 2:
+                prior_high = hi_max(cand_start, b1[0])
                 if prior_high < base + 0.45 * depth:
                     continue
-            if close_end < base + 0.35 * depth:
+            if float(close[decision]) < base + 0.35 * depth:
                 continue
             r2 = _similarity_r2(b1[1], b2[1], mean_price, 4.0)
             if r2 < 0.5:
                 continue
-            br_try = _breakout_pos(df, 0.0, neck, "bullish", b2[0])
-            # A breakout that arrives long after B2 confirms a different,
-            # later structure -- this candidate is expired, not confirmed.
-            conf_bars = max(
-                CONFIRM_MIN_BARS,
-                CONFIRM_SPAN_MULT * (b2[0] - b1[0]),
-            )
-            if br_try is not None and br_try > b2[0] + conf_bars:
-                continue
-            hold_end = br_try if br_try is not None else end
-            # Support must hold at B2 itself until the neckline breakout (or
-            # the latest bar for a forming setup); any fresh lower low below
-            # the second bottom invalidates this W.
-            post_low = float(low_s.iloc[b2[0] : hold_end + 1].min())
+            # Support must hold at B2 itself until the decision bar; any fresh
+            # lower low below the second bottom invalidates this W.
+            post_low = lo_min(b2[0], decision)
             if post_low < b2[1] - tolerance:
                 continue
-            for p in H:
-                if p[0] - b1[0] < 2 or b2[0] - p[0] < 2:
-                    continue
+            for p in H[
+                bisect_left(H_pos, b1[0] + 2) : bisect_right(H_pos, b2[0] - 2)
+            ]:
                 # The neckline is the central peak itself. A higher high
                 # elsewhere in [B1, B2] is a spike, not the W's middle pivot,
                 # and would inflate the drawn neckline.
@@ -802,7 +1006,10 @@ def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
                 leg_l = p[0] - b1[0]
                 leg_r = b2[0] - p[0]
                 symmetry = _w_leg_symmetry(leg_l, leg_r)
-                recency = (b2[0] - start) / max(1, end - start)
+                # Absolute b2 is identical in a prefix of the same frame and
+                # is an affine image of the old window-relative recency, so
+                # the ranking is unchanged while no longer frame-dependent.
+                recency = float(b2[0])
                 # Rank by structural balance first (the shallower bottom's
                 # fraction of depth) so a clean paired W beats a marginal
                 # old pair; confidence still comes from make_hit on r2.
@@ -821,6 +1028,7 @@ def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
                         "sim_pct": sim_pct,
                         "leg_l": leg_l,
                         "leg_r": leg_r,
+                        "decision": decision,
                     }
     if best is None:
         return []
@@ -829,8 +1037,7 @@ def detect_w_pattern(df: pd.DataFrame, ctx: dict | None = None) -> list:
     neck = best["neck"]
     base = best["base"]
     depth = best["depth"]
-    br = _breakout_pos(df, 0.0, neck, "bullish", b2[0])
-    end_pos = br if br is not None else b2[0]
+    end_pos = best["decision"]
     trendlines = [
         flat_line_points(df, neck, b1[0], b2[0]),
         _bottom_line_points(df, [b1, b2], bound=True),
@@ -867,9 +1074,12 @@ def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
     """Inverse W (strict bearish double-top / M reversal).
 
     Mirror of the W pattern using swing highs T1/T2 separated by <=4% of the
-    window mean price, bracketing an intervening swing-low pivot P with at
-    least 2 bars on each leg, so the paired span T1->T2 has a 4-bar minimum
-    (two 2-bar inner legs). T1/T2 must be the true tops of the span (no
+    candidate window mean price, bracketing an intervening swing-low pivot P
+    with at least 2 bars on each leg, so the paired span T1->T2 has a 4-bar
+    minimum (two 2-bar inner legs). Each pair carries its own window (its
+    decision bar bounded by ``PAIR_LOOKBACK``), so the hit is identical when
+    the detector is re-run on data up to that bar.
+    T1/T2 must be the true tops of the span (no
     higher high between them) and resistance must hold after T2 until
     breakdown. The neckline is P's low, and P must be the lowest low across
     ``[T1, T2]`` (a true lower envelope and the breakout level, never a wick
@@ -882,7 +1092,7 @@ def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
     A prior rise of ~45% of the pattern depth is required into T1, the
     depth must clear the timeframe-aware floor (``max(0.5*ATR, 1.5% of mean
     price)`` on daily frames, lower on intraday; ``ctx['min_depth_pct']``
-    overrides), and the last close
+    overrides), and the close at the decision bar
     must stay below ``top - 0.35*depth``. The upper resistance segment through
     T1/T2 is shifted to a true upper envelope. Breakout is the first close
     below the neckline at/after T2; measured move = top - neckline.
@@ -891,101 +1101,128 @@ def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
     win = window_slice(df, 180, 40)
     if win is None:
         return []
-    start, end = win
+    _start, end = win
     highs, lows = get_swings(df, ctx)
-    H = pivots_in(highs, start, end)
-    L = pivots_in(lows, start, end)
+    # Candidate-local pivots: each pair is bounded by its own lookback below,
+    # so the swing list must not be clipped to the frame's trailing window.
+    H = pivots_in(highs, 0)
+    L = pivots_in(lows, 0)
     if len(H) < 2 or len(L) < 1:
         return []
-    mean_price = mean_price_fn(df, start, end)
-    if mean_price <= 0:
-        return []
     atr_val = F.atr_value(df)
-    high_s = df["high"]
-    low_s = df["low"]
+    high_v = df["high"].to_numpy(dtype=float, copy=False)
+    low_v = df["low"].to_numpy(dtype=float, copy=False)
     close = df["close"].to_numpy(dtype=float, copy=False)
-    close_end = float(close[end])
+    hi_max = _RangeExtreme(high_v, True)
+    lo_min = _RangeExtreme(low_v, False)
+    close_cum = np.concatenate(([0.0], np.cumsum(close)))
+
+    suffix_min = np.minimum.accumulate(close[::-1])[::-1]
+    L_pos = [p[0] for p in L]
 
     best = None
-    for i, t1 in enumerate(H):
-        if t1[0] < start + 2:
-            continue
-        for t2 in H[i + 1 :]:
-            # Two inner legs of >=2 bars each: 4 bars is the tightest valid M.
-            if t2[0] - t1[0] < 4:
+    # Vectorised pair enumeration bounded by the pair lookback (see W above).
+    Hpos = np.fromiter((p[0] for p in H), dtype=np.intp, count=len(H))
+    Hprice = np.fromiter((p[1] for p in H), dtype=float, count=len(H))
+    j0 = np.searchsorted(Hpos, Hpos + 4, side="left")
+    j1 = np.searchsorted(Hpos, Hpos + PAIR_LOOKBACK, side="left")
+    counts = np.maximum(j1 - j0, 0)
+    total = int(counts.sum())
+    if total:
+        first = np.repeat(np.arange(Hpos.size), counts)
+        offsets = np.arange(total) - np.repeat(np.cumsum(counts) - counts, counts)
+        second = np.repeat(j0, counts) + offsets
+        pos1 = Hpos[first]
+        q1 = Hprice[first]
+        pos2 = Hpos[second]
+        q2 = Hprice[second]
+        necks = lo_min.many(pos1, pos2)
+        span_highs = hi_max.many(pos1, pos2)
+        tops = np.maximum(q1, q2)
+        depths = tops - necks
+        # T1/T2 must be the true tops of the span (no intervening higher high)
+        # and both must reach 55% of the depth above the neckline.
+        keep = (span_highs <= tops * (1.0 + 1e-4)) & (depths > 0) & (
+            np.minimum(q1, q2) - necks >= PAIRED_MIN_FRAC * depths
+        )
+        for idx in np.flatnonzero(keep):
+            idx = int(idx)
+            t1 = (int(pos1[idx]), float(q1[idx]))
+            t2 = (int(pos2[idx]), float(q2[idx]))
+            span = t2[0] - t1[0]
+            top = float(tops[idx])
+            neck = float(necks[idx])
+            depth = float(depths[idx])
+            lower_top = min(t1[1], t2[1])
+            side_frac = (lower_top - neck) / depth
+            # Decision bar anchored on the pair: the breakdown when one
+            # exists, else the first right-side low below the neckline.
+            conf_bars = max(CONFIRM_MIN_BARS, CONFIRM_SPAN_MULT * span)
+            br_try, expired = _bounded_breakout(
+                close, suffix_min, t2[0], t2[0] + conf_bars, neck, False
+            )
+            # A breakdown that arrives long after T2 confirms a different,
+            # later structure -- this candidate is expired, not confirmed.
+            if expired:
+                continue
+            if br_try is not None:
+                # T2 itself must stay confirmable inside the decision prefix.
+                decision = max(br_try, t2[0] + 2)
+            else:
+                right_trough = _first_below(
+                    low_v, t2[0] + 1, min(end, t2[0] + conf_bars), neck
+                )
+                if right_trough is None:
+                    continue
+                decision = max(right_trough, t2[0] + 2)
+            cand_start = max(0, decision - PAIR_LOOKBACK)
+            mean_price = (close_cum[decision + 1] - close_cum[cand_start]) / (
+                decision - cand_start + 1
+            )
+            if mean_price <= 0:
                 continue
             sim_pct = abs(t1[1] - t2[1]) / mean_price * 100.0
             if sim_pct > 4.0:
                 continue
-            top = max(t1[1], t2[1])
-            neck = float(low_s.iloc[t1[0] : t2[0] + 1].min())
-            # T1/T2 must be the true tops of the span: an intervening higher
-            # high invalidates the pair (it is a higher top, not an M).
-            span_high = float(high_s.iloc[t1[0] : t2[0] + 1].max())
-            if span_high > top * (1.0 + 1e-4):
+            if depth <= _min_depth_floor(ctx, atr_val, mean_price):
                 continue
             tolerance = max(SUPPORT_TOL_PCT * mean_price, 0.1 * atr_val)
             # Mirror of the W outer-peak rule: the left anchor must be the
             # nearest local swing low below the neckline, near T1, and the
             # leg up to T1 must not exceed T1 (T1 is that leg's top).
-            outer_span = max(
-                OUTER_LEFT_MIN_BARS,
-                OUTER_LEFT_SPAN_MULT * (t2[0] - t1[0]),
-            )
-            left_troughs = [
-                p
-                for p in L
-                if p[0] < t1[0] and p[1] < neck and t1[0] - p[0] <= outer_span
-            ]
-            if not left_troughs:
+            outer_span = max(OUTER_LEFT_MIN_BARS, OUTER_LEFT_SPAN_MULT * span)
+            # Nearest swing low below the neckline to the left of T1.
+            left_trough = None
+            for p in reversed(
+                L[bisect_left(L_pos, t1[0] - outer_span) : bisect_left(L_pos, t1[0])]
+            ):
+                if p[1] < neck:
+                    left_trough = p
+                    break
+            if left_trough is None:
                 continue
-            left_trough = max(left_troughs, key=lambda p: p[0])
             if (
-                float(high_s.iloc[left_trough[0] : t1[0] + 1].max())
-                > float(high_s.iloc[t1[0]]) + tolerance
+                hi_max(left_trough[0], t1[0])
+                > high_v[t1[0]] + tolerance
             ):
                 continue
-            if t2[0] >= end:
-                continue
-            if float(low_s.iloc[t2[0] + 1 : end + 1].min()) >= neck:
-                continue
-            depth = top - neck
-            if depth <= _min_depth_floor(ctx, atr_val, mean_price):
-                continue
-            # Both tops must reach at least 55% of the depth above the
-            # neckline; a shallow second top is not a paired M.
-            lower_top = min(t1[1], t2[1])
-            if lower_top - neck < PAIRED_MIN_FRAC * depth:
-                continue
-            side_frac = (lower_top - neck) / depth
-            if t1[0] - start > 2:
-                prior_low = float(low_s.iloc[start : t1[0] + 1].min())
+            if t1[0] - cand_start > 2:
+                prior_low = lo_min(cand_start, t1[0])
                 if prior_low > top - 0.45 * depth:
                     continue
-            if close_end > top - 0.35 * depth:
+            if float(close[decision]) > top - 0.35 * depth:
                 continue
             r2 = _similarity_r2(t1[1], t2[1], mean_price, 4.0)
             if r2 < 0.5:
                 continue
-            br_try = _breakout_pos(df, 0.0, neck, "bearish", t2[0])
-            # A breakdown that arrives long after T2 confirms a different,
-            # later structure -- this candidate is expired, not confirmed.
-            conf_bars = max(
-                CONFIRM_MIN_BARS,
-                CONFIRM_SPAN_MULT * (t2[0] - t1[0]),
-            )
-            if br_try is not None and br_try > t2[0] + conf_bars:
-                continue
-            hold_end = br_try if br_try is not None else end
-            # Resistance must hold at T2 itself until the neckline breakdown
-            # (or the latest bar for a forming setup); any fresh higher high
-            # above the second top kills this M.
-            post_high = float(high_s.iloc[t2[0] : hold_end + 1].max())
+            # Resistance must hold at T2 itself until the decision bar; any
+            # fresh higher high above the second top kills this M.
+            post_high = hi_max(t2[0], decision)
             if post_high > t2[1] + tolerance:
                 continue
-            for p in L:
-                if p[0] - t1[0] < 2 or t2[0] - p[0] < 2:
-                    continue
+            for p in L[
+                bisect_left(L_pos, t1[0] + 2) : bisect_right(L_pos, t2[0] - 2)
+            ]:
                 # Mirror of the W rule: the central trough itself sets the
                 # neckline; a lower wick elsewhere is a spike, not the M.
                 if p[1] > neck:
@@ -993,7 +1230,9 @@ def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
                 leg_l = p[0] - t1[0]
                 leg_r = t2[0] - p[0]
                 symmetry = _w_leg_symmetry(leg_l, leg_r)
-                recency = (t2[0] - start) / max(1, end - start)
+                # Absolute t2: affine image of the old window-relative recency,
+                # so the ranking is unchanged but prefix-stable.
+                recency = float(t2[0])
                 # Rank by structural balance first (the shallower top's
                 # fraction of depth), as for W.
                 key = (side_frac, r2, depth, symmetry, recency, t2[0])
@@ -1011,6 +1250,7 @@ def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
                         "sim_pct": sim_pct,
                         "leg_l": leg_l,
                         "leg_r": leg_r,
+                        "decision": decision,
                     }
     if best is None:
         return []
@@ -1019,8 +1259,7 @@ def detect_inverse_w(df: pd.DataFrame, ctx: dict | None = None) -> list:
     neck = best["neck"]
     top = best["top"]
     depth = best["depth"]
-    br = _breakout_pos(df, 0.0, neck, "bearish", t2[0])
-    end_pos = br if br is not None else t2[0]
+    end_pos = best["decision"]
     trendlines = [
         flat_line_points(df, neck, t1[0], t2[0]),
         _top_line_points(df, [t1, t2], bound=True),
@@ -1066,43 +1305,80 @@ def detect_triple_bottom(df: pd.DataFrame, ctx: dict | None = None) -> list:
     win = window_slice(df, 150, 40)
     if win is None:
         return []
-    start, end = win
     highs, lows = get_swings(df, ctx)
-    H = pivots_in(highs, start)
-    L = pivots_in(lows, start)
-    if len(L) < 3 or len(H) < 2:
+    H = pivots_in(highs, 0)
+    L = pivots_in(lows, 0)
+    if len(L) < 3:
         return []
-    three = sorted(sorted(L, key=lambda t: t[1])[:3], key=lambda t: t[0])
-    (p1, v1), (p2, v2), (p3, v3) = three
-    if p2 - p1 < 4 or p3 - p2 < 4:
-        return []
-    mean_price = mean_price_fn(df, start, end)
-    if mean_price <= 0:
-        return []
-    vals = [v1, v2, v3]
-    sim_pct = (max(vals) - min(vals)) / mean_price * 100.0
-    if sim_pct > 4.5:
-        return []
-    # neckline = highest high across the full three-bottom span (upper envelope).
-    neck = float(df["high"].iloc[p1 : p3 + 1].max())
-    base = float(min(vals))
-    depth = neck - base
     atr_val = F.atr_value(df)
-    if depth <= max(0.5 * atr_val, 0.5):
+    high_v = df["high"].to_numpy(dtype=float, copy=False)
+    low_v = df["low"].to_numpy(dtype=float, copy=False)
+    close = df["close"].to_numpy(dtype=float, copy=False)
+    n = len(df)
+    Lpos = [p[0] for p in L]
+    best = None
+    # Anchor each triple on its own third bottom (and its own lookback window).
+    for p3, _v3 in L:
+        lo = max(0, p3 - 150)
+        j0 = bisect_left(Lpos, lo)
+        j1 = bisect_right(Lpos, p3)
+        if j1 - j0 < 3:
+            continue
+        three = sorted(
+            sorted(L[j0:j1], key=lambda t: t[1])[:3], key=lambda t: t[0]
+        )
+        if three[-1][0] != p3:
+            continue  # this triple is anchored on a later pivot
+        (p1, v1), (p2, v2), (p3, v3) = three
+        if p2 - p1 < 4 or p3 - p2 < 4:
+            continue
+        mean_price = mean_price_fn(df, lo, p3)
+        if mean_price <= 0:
+            continue
+        vals = [v1, v2, v3]
+        sim_pct = (max(vals) - min(vals)) / mean_price * 100.0
+        if sim_pct > 4.5:
+            continue
+        # neckline = highest high across the full three-bottom span.
+        neck = _seg_max(high_v, p1, p3)
+        base = float(min(vals))
+        depth = neck - base
+        if depth <= max(0.5 * atr_val, 0.5):
+            continue
+        r2 = min(
+            _similarity_r2(v1, v2, mean_price), _similarity_r2(v2, v3, mean_price)
+        )
+        if r2 < 0.5:
+            continue
+        br = _breakout_pos(df, 0.0, neck, "bullish", p3)
+        decision = max(br, p3 + 2) if br is not None else min(n - 1, p3 + 2)
+        key = (r2, depth, p3)
+        if best is None or key > best["key"]:
+            best = {
+                "key": key, "p1": p1, "p2": p2, "p3": p3,
+                "v1": v1, "v2": v2, "v3": v3, "vals": vals,
+                "neck": neck, "base": base, "depth": depth, "r2": r2,
+                "sim_pct": sim_pct, "decision": decision,
+            }
+    if best is None:
         return []
-    if float(df["close"].iloc[end]) < base + 0.35 * depth:
+    p1, p2, p3 = best["p1"], best["p2"], best["p3"]
+    neck = best["neck"]
+    end_pos = best["decision"]
+    # Decision-bar gate on the selected hit only (see double bottom).
+    if float(close[end_pos]) < best["base"] + 0.35 * best["depth"]:
         return []
-    r2 = min(_similarity_r2(v1, v2, mean_price), _similarity_r2(v2, v3, mean_price))
-    if r2 < 0.5:
-        return []
-    br = _breakout_pos(df, 0.0, neck, "bullish", p3)
-    end_pos = br if br is not None else p3
     trendlines = [
         flat_line_points(df, neck, p1, p3),
-        _bottom_line_points(df, [(p1, v1), (p2, v2), (p3, v3)], bound=False),
+        _bottom_line_points(
+            df, [(p1, best["v1"]), (p2, best["v2"]), (p3, best["v3"])], bound=False
+        ),
     ]
-    pivots = pivot_markers(df, H, L, p1, max(end_pos, p3))
-    notes = f"triple bottom; lows {vals}, neckline {neck:.4g}, spread {sim_pct:.2f}%"
+    pivots = pivot_markers(df, H, L, p1, max(p3, end_pos - 2))
+    notes = (
+        f"triple bottom; lows {best['vals']}, neckline {neck:.4g}, "
+        f"spread {best['sim_pct']:.2f}%"
+    )
     return [
         make_hit(
             "triple_bottom",
@@ -1110,10 +1386,10 @@ def detect_triple_bottom(df: pd.DataFrame, ctx: dict | None = None) -> list:
             start_pos=p1,
             end_pos=end_pos,
             breakout_level=neck,
-            opposite_extreme=base,
-            pattern_height=depth,
+            opposite_extreme=best["base"],
+            pattern_height=best["depth"],
             touches=3,
-            r2=r2,
+            r2=best["r2"],
             trendlines=trendlines,
             notes=notes,
             pivots=pivots,
@@ -1127,40 +1403,58 @@ def _hs_impl(df: pd.DataFrame, ctx: dict, inverse: bool) -> list:
     win = window_slice(df, 150, 40)
     if win is None:
         return []
-    start, end = win
+    _start, _end = win
     all_highs, all_lows = get_swings(df, ctx)
-    if inverse:
-        primary = pivots_in(all_lows, start)
-        secondary = pivots_in(all_highs, start)
-    else:
-        primary = pivots_in(all_highs, start)
-        secondary = pivots_in(all_lows, start)
+    primary = all_lows if inverse else all_highs
+    secondary = all_highs if inverse else all_lows
     if len(primary) < 3:
         return []
-    # pick the three most prominent pivots (extreme price first) that are
-    # position-separated; try each candidate left/right pair for the head.
-    cand = sorted(primary, key=lambda t: t[1], reverse=not inverse)[:6]
     best = None
-    mean_price = mean_price_fn(df, start, end)
-    for h in cand:
-        lefts = [p for p in cand if p[0] < h[0] - 3]
-        rights = [p for p in cand if p[0] > h[0] + 3]
-        if not lefts or not rights:
+    # Anchor each H&S on its own right shoulder: the window ends at ``pr``, so
+    # the same candidate exists (with the same window) in any longer frame.
+    for pr in primary:
+        lo = max(0, pr[0] - 150)
+        cand = [p for p in primary if lo <= p[0] <= pr[0]]
+        if len(cand) < 3:
             continue
-        left = max(lefts, key=lambda t: t[1]) if not inverse else min(lefts, key=lambda t: t[1])
-        right = max(rights, key=lambda t: t[1]) if not inverse else min(rights, key=lambda t: t[1])
+        mean_price = mean_price_fn(df, lo, pr[0])
         if mean_price <= 0:
             continue
-        shoulder_diff = abs(left[1] - right[1]) / mean_price
-        head_prom = (h[1] - max(left[1], right[1])) if not inverse else (
-            min(left[1], right[1]) - h[1]
-        )
-        score = head_prom / max(mean_price, 1e-9) - shoulder_diff
-        if best is None or score > best[0]:
-            best = (score, left, h, right, mean_price)
+        for h in cand:
+            lefts = [p for p in cand if p[0] < h[0] - 3]
+            rights = [p for p in cand if h[0] + 3 < p[0] <= pr[0]]
+            if not lefts or not rights:
+                continue
+            left = (
+                max(lefts, key=lambda t: t[1])
+                if not inverse
+                else min(lefts, key=lambda t: t[1])
+            )
+            right = (
+                max(rights, key=lambda t: t[1])
+                if not inverse
+                else min(rights, key=lambda t: t[1])
+            )
+            if right[0] != pr[0]:
+                continue  # this triple is anchored on a later right shoulder
+            shoulder_diff = abs(left[1] - right[1]) / mean_price
+            head_prom = (
+                (h[1] - max(left[1], right[1]))
+                if not inverse
+                else (min(left[1], right[1]) - h[1])
+            )
+            score = head_prom / max(mean_price, 1e-9) - shoulder_diff
+            key = (score, pr[0])
+            if best is None or key > best["key"]:
+                best = {
+                    "key": key, "score": score, "left": left, "head": h,
+                    "right": right, "mean": mean_price,
+                }
     if best is None:
         return []
-    score, (pl, vl), (ph, vh), (pr, vr), mean_price = best
+    score = best["score"]
+    (pl, vl), (ph, vh), (pr, vr) = best["left"], best["head"], best["right"]
+    mean_price = best["mean"]
     if score <= 0:
         return []
     if abs(vl - vr) / mean_price > 0.05:
@@ -1169,7 +1463,8 @@ def _hs_impl(df: pd.DataFrame, ctx: dict, inverse: bool) -> list:
     neck_pts = pivots_in(secondary, pl + 1, pr - 1)
     if len(neck_pts) < 2:
         return []
-    atr_val = F.atr_value(df)
+    # ATR as of the right shoulder: the tolerance must not move with later bars.
+    atr_val = F.atr_value(df.iloc[: int(pr) + 1])
     if atr_val <= 0:
         return []
     side = "upper" if inverse else "lower"
@@ -1182,13 +1477,20 @@ def _hs_impl(df: pd.DataFrame, ctx: dict, inverse: bool) -> list:
         return []
     ns, ni = _bound(df, env["slope"], env["intercept"], nx0, nx1, side)
 
-    breakout = F.line_value(ns, ni, nx1)
+    close = df["close"].to_numpy(dtype=float, copy=False)
+    # Decision bar anchored on the right shoulder: the neckline break if one
+    # exists, else the bar that confirms PR as a pivot.
+    br = _breakout_pos(df, ns, ni, "bullish" if inverse else "bearish", pr)
+    end_pos = max(br, pr + 2) if br is not None else min(len(df) - 1, pr + 2)
+    # The drawn neckline ends at PR; ``breakout_level`` is that same line at the
+    # hit's end so the boundary-level invariant holds for end_pos > PR.
+    breakout = F.line_value(ns, ni, end_pos)
     if inverse:
         base = min(vl, vh, vr)
         height = breakout - base
         if height <= max(0.4 * atr_val, 0.4):
             return []
-        if float(df["close"].iloc[end]) < base + 0.35 * height:
+        if float(close[end_pos]) < base + 0.35 * height:
             return []
         opposite = base
         r2 = max(0.0, 1.0 - (breakout - min(vl, vr)) / max(height, 1e-9))
@@ -1197,11 +1499,20 @@ def _hs_impl(df: pd.DataFrame, ctx: dict, inverse: bool) -> list:
         height = top - breakout
         if height <= max(0.4 * atr_val, 0.4):
             return []
-        if float(df["close"].iloc[end]) > top - 0.35 * height:
+        if float(close[end_pos]) > top - 0.35 * height:
             return []
         opposite = top
         r2 = max(0.0, 1.0 - (max(vl, vr) - breakout) / max(height, 1e-9))
     r2 = float(min(1.0, max(0.45, r2)))
+    # Bound the measured move to the traded range seen up to the decision bar
+    # (causal, and a subset of the frame range): a neckline-extrapolated target
+    # far outside the candles is not a plausible objective.
+    range_hi = float(df["high"].iloc[: end_pos + 1].max())
+    range_lo = float(df["low"].iloc[: end_pos + 1].min())
+    if inverse:
+        height = min(height, max(range_hi - breakout, 0.0))
+    else:
+        height = min(height, max(breakout - range_lo, 0.0))
     pid = "inverse_head_shoulders" if inverse else "head_shoulders"
     notes = (
         f"{'inverse ' if inverse else ''}H&S; shoulders {vl:.4g}/{vr:.4g}, "
@@ -1213,13 +1524,17 @@ def _hs_impl(df: pd.DataFrame, ctx: dict, inverse: bool) -> list:
             pid,
             df,
             start_pos=min(pl, ph, pr),
-            end_pos=pr,
+            end_pos=end_pos,
             breakout_level=breakout,
             opposite_extreme=opposite,
             pattern_height=height,
             touches=3,
             r2=r2,
-            trendlines=[segment_points(df, nx0, F.line_value(ns, ni, nx0), nx1, breakout)],
+            trendlines=[
+                segment_points(
+                    df, nx0, F.line_value(ns, ni, nx0), nx1, F.line_value(ns, ni, nx1)
+                )
+            ],
             notes=notes,
             pivots=pivots,
         )
@@ -1349,54 +1664,94 @@ def detect_triple_top(df: pd.DataFrame, ctx: dict | None = None) -> list:
     win = window_slice(df, 150, 40)
     if win is None:
         return []
-    start, end = win
     highs, lows = get_swings(df, ctx)
-    H = pivots_in(highs, start)
-    L = pivots_in(lows, start)
-    if len(H) < 3 or len(L) < 2:
+    H = pivots_in(highs, 0)
+    L = pivots_in(lows, 0)
+    if len(H) < 3:
         return []
-    three = sorted(
-        sorted(H, key=lambda t: t[1], reverse=True)[:3], key=lambda t: t[0]
-    )
-    (p1, v1), (p2, v2), (p3, v3) = three
-    if p2 - p1 < 4 or p3 - p2 < 4:
-        return []
-    mean_price = mean_price_fn(df, start, end)
-    if mean_price <= 0:
-        return []
-    vals = [v1, v2, v3]
-    sim_pct = (max(vals) - min(vals)) / mean_price * 100.0
-    if sim_pct > 4.5:
-        return []
-    top = float(max(vals))
-    # The three selected highs must be the true tops of the span; a higher
-    # intervening high invalidates the triple top instead of being ignored.
-    span_high = float(df["high"].iloc[p1 : p3 + 1].max())
-    if span_high > top * (1.0 + 1e-4):
-        return []
-    # Require one intervening trough pivot between each adjacent pair of tops.
-    if not any(p1 < lp[0] < p2 for lp in L):
-        return []
-    if not any(p2 < lp[0] < p3 for lp in L):
-        return []
-    neck = float(df["low"].iloc[p1 : p3 + 1].min())
-    depth = top - neck
     atr_val = F.atr_value(df)
-    if depth <= max(0.5 * atr_val, 0.5):
+    high_v = df["high"].to_numpy(dtype=float, copy=False)
+    low_v = df["low"].to_numpy(dtype=float, copy=False)
+    close = df["close"].to_numpy(dtype=float, copy=False)
+    n = len(df)
+    Hpos = [p[0] for p in H]
+    Lpos = [p[0] for p in L]
+    best = None
+    # Anchor each triple on its own third top (and its own lookback window).
+    for p3, _v3 in H:
+        lo = max(0, p3 - 150)
+        j0 = bisect_left(Hpos, lo)
+        j1 = bisect_right(Hpos, p3)
+        if j1 - j0 < 3:
+            continue
+        three = sorted(
+            sorted(H[j0:j1], key=lambda t: t[1], reverse=True)[:3],
+            key=lambda t: t[0],
+        )
+        if three[-1][0] != p3:
+            continue  # this triple is anchored on a later pivot
+        (p1, v1), (p2, v2), (p3, v3) = three
+        if p2 - p1 < 4 or p3 - p2 < 4:
+            continue
+        mean_price = mean_price_fn(df, lo, p3)
+        if mean_price <= 0:
+            continue
+        vals = [v1, v2, v3]
+        sim_pct = (max(vals) - min(vals)) / mean_price * 100.0
+        if sim_pct > 4.5:
+            continue
+        top = float(max(vals))
+        # The three selected highs must be the true tops of the span.
+        span_high = _seg_max(high_v, p1, p3)
+        if span_high > top * (1.0 + 1e-4):
+            continue
+        # Require one intervening trough pivot between each adjacent pair.
+        l0 = bisect_right(Lpos, p1)
+        l1 = bisect_left(Lpos, p2)
+        if l1 <= l0:
+            continue
+        l0 = bisect_right(Lpos, p2)
+        l1 = bisect_left(Lpos, p3)
+        if l1 <= l0:
+            continue
+        neck = _seg_min(low_v, p1, p3)
+        depth = top - neck
+        if depth <= max(0.5 * atr_val, 0.5):
+            continue
+        r2 = min(
+            _similarity_r2(v1, v2, mean_price), _similarity_r2(v2, v3, mean_price)
+        )
+        if r2 < 0.5:
+            continue
+        br = _breakout_pos(df, 0.0, neck, "bearish", p3)
+        decision = max(br, p3 + 2) if br is not None else min(n - 1, p3 + 2)
+        key = (r2, depth, p3)
+        if best is None or key > best["key"]:
+            best = {
+                "key": key, "p1": p1, "p2": p2, "p3": p3,
+                "v1": v1, "v2": v2, "v3": v3, "vals": vals,
+                "top": top, "neck": neck, "depth": depth, "r2": r2,
+                "sim_pct": sim_pct, "decision": decision,
+            }
+    if best is None:
         return []
-    if float(df["close"].iloc[end]) > top - 0.35 * depth:
+    p1, p2, p3 = best["p1"], best["p2"], best["p3"]
+    neck = best["neck"]
+    end_pos = best["decision"]
+    # Decision-bar gate on the selected hit only (see double bottom).
+    if float(close[end_pos]) > best["top"] - 0.35 * best["depth"]:
         return []
-    r2 = min(_similarity_r2(v1, v2, mean_price), _similarity_r2(v2, v3, mean_price))
-    if r2 < 0.5:
-        return []
-    br = _breakout_pos(df, 0.0, neck, "bearish", p3)
-    end_pos = br if br is not None else p3
     trendlines = [
         flat_line_points(df, neck, p1, p3),
-        _top_line_points(df, [(p1, v1), (p2, v2), (p3, v3)], bound=False),
+        _top_line_points(
+            df, [(p1, best["v1"]), (p2, best["v2"]), (p3, best["v3"])], bound=False
+        ),
     ]
-    pivots = pivot_markers(df, H, L, p1, max(end_pos, p3))
-    notes = f"triple top; highs {vals}, neckline {neck:.4g}, spread {sim_pct:.2f}%"
+    pivots = pivot_markers(df, H, L, p1, max(p3, end_pos - 2))
+    notes = (
+        f"triple top; highs {best['vals']}, neckline {neck:.4g}, "
+        f"spread {best['sim_pct']:.2f}%"
+    )
     return [
         make_hit(
             "triple_top",
@@ -1404,10 +1759,10 @@ def detect_triple_top(df: pd.DataFrame, ctx: dict | None = None) -> list:
             start_pos=p1,
             end_pos=end_pos,
             breakout_level=neck,
-            opposite_extreme=top,
-            pattern_height=depth,
+            opposite_extreme=best["top"],
+            pattern_height=best["depth"],
             touches=3,
-            r2=r2,
+            r2=best["r2"],
             trendlines=trendlines,
             notes=notes,
             pivots=pivots,
@@ -1557,29 +1912,32 @@ def _v_reversal_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
     win = window_slice(df, 120, 30)
     if win is None:
         return []
-    start, end = win
     highs, lows = get_swings(df, ctx)
-    H = pivots_in(highs, start, end)
-    L = pivots_in(lows, start, end)
+    H = pivots_in(highs, 0)
+    L = pivots_in(lows, 0)
     primary = L if bullish else H
     if not primary:
         return []
-    high_s = df["high"]
-    low_s = df["low"]
-    high_v = high_s.to_numpy(dtype=float, copy=False)
-    low_v = low_s.to_numpy(dtype=float, copy=False)
-    mean_price = mean_price_fn(df, start, end)
-    if mean_price <= 0:
+    high_v = df["high"].to_numpy(dtype=float, copy=False)
+    low_v = df["low"].to_numpy(dtype=float, copy=False)
+    atr_frame = F.atr_value(df)
+    if atr_frame <= 0:
         return []
-    atr_val = F.atr_value(df)
-    if atr_val <= 0:
-        return []
+    atr_series = F.atr(df).to_numpy(dtype=float, copy=False)
+    n = len(df)
+
+    def _atr_at(pos: int) -> float:
+        """ATR known at ``pos`` (causal), falling back to the frame value."""
+        if pos < atr_series.size and np.isfinite(atr_series[pos]) and atr_series[pos] > 0:
+            return float(atr_series[pos])
+        return atr_frame
 
     best = None
     for px, pq in primary:
-        if px <= start + 1:
+        if px < 2:
             continue
-        leg_lo = max(start, px - 20)
+        atr_val = _atr_at(px)
+        leg_lo = max(0, px - 20)
         if bullish:
             seg = high_v[leg_lo:px]
             if seg.size == 0:
@@ -1597,8 +1955,8 @@ def _v_reversal_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
             # reversal window (within a small ATR slack).
             if float(low_v[x_leg : px + 1].min()) < pq - 0.25 * atr_val:
                 continue
-            rev_end = min(end, px + 15)
-            if rev_end <= px:
+            rev_end = min(n - 1, px + 15)
+            if rev_end < px + 2:
                 continue
             post_extreme = float(high_v[px + 1 : rev_end + 1].max())
             if float(low_v[px + 1 : rev_end + 1].min()) < pq - 0.25 * atr_val:
@@ -1622,8 +1980,8 @@ def _v_reversal_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
             leg_height = pq - leg_extreme
             if float(high_v[x_leg : px + 1].max()) > pq + 0.25 * atr_val:
                 continue
-            rev_end = min(end, px + 15)
-            if rev_end <= px:
+            rev_end = min(n - 1, px + 15)
+            if rev_end < px + 2:
                 continue
             post_extreme = float(low_v[px + 1 : rev_end + 1].min())
             if float(high_v[px + 1 : rev_end + 1].max()) > pq + 0.25 * atr_val:
@@ -1634,7 +1992,7 @@ def _v_reversal_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
             overshoot = (pq - post_extreme) / max(leg_height, 1e-9)
         steep_score = min(1.0, max(0.0, (leg_pct - 8.0) / 7.0))
         retrace_score = min(1.0, overshoot)
-        recency = (px - start) / max(1, end - start)
+        recency = float(px)
         score = 0.45 * steep_score + 0.35 * retrace_score + 0.2 * recency
         key = (score, leg_pct, overshoot, px)
         if best is None or key > best["key"]:
@@ -1653,6 +2011,7 @@ def _v_reversal_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
                 "overshoot": float(overshoot),
                 "steep_score": steep_score,
                 "retrace_score": retrace_score,
+                "atr": float(atr_val),
             }
     if best is None:
         return []
@@ -1665,9 +2024,22 @@ def _v_reversal_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
     rev_end = best["rev_end"]
     direction = "bullish" if bullish else "bearish"
     br = _breakout_pos(df, 0.0, level, direction, px)
-    end_pos = br if br is not None else rev_end
+    # Decision bar: the breakout if one exists, else the fixed post-pivot
+    # horizon; always past the pivot's own confirmation. Every gate below reads
+    # at most up to this bar, so the hit is identical in a longer frame.
+    end_pos = max(br, px + 2) if br is not None else max(rev_end, px + 2)
+    end_pos = min(end_pos, n - 1)
+    # Recompute the retrace extreme over exactly [px+1, end_pos] (the in-loop
+    # value used the horizon, which a prefix may not reach).
+    if bullish:
+        post_final = float(high_v[px + 1 : end_pos + 1].max()) if end_pos > px else pq
+        overshoot = (post_final - pq) / max(leg_height, 1e-9)
+    else:
+        post_final = float(low_v[px + 1 : end_pos + 1].min()) if end_pos > px else pq
+        overshoot = (pq - post_final) / max(leg_height, 1e-9)
+    retrace_score = min(1.0, overshoot)
     draw_end = max(end_pos, px + 1)
-    draw_end = min(draw_end, len(df) - 1)
+    draw_end = min(draw_end, n - 1)
 
     if bullish:
         leg_line = _bounded_segment(df, x_leg, best["leg_extreme"], px, pq, "upper")
@@ -1677,11 +2049,11 @@ def _v_reversal_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
             {"t": iso_ts(df.index[x_leg]), "price": round(float(best["leg_extreme"]), 4), "kind": "high"},
             {"t": iso_ts(df.index[px]), "price": round(float(pq), 4), "kind": "low"},
         ]
-        opposite = pq - atr_val
+        opposite = pq - best["atr"]
         pid = "v_bottom"
         notes = (
             f"V bottom; leg -{best['leg_pct']:.2f}% over {best['leg_bars']} bars, "
-            f"50% retrace level {level:.4g}, overshoot {best['overshoot']:.2f}x"
+            f"50% retrace level {level:.4g}, overshoot {overshoot:.2f}x"
         )
     else:
         leg_line = _bounded_segment(df, x_leg, best["leg_extreme"], px, pq, "lower")
@@ -1691,17 +2063,17 @@ def _v_reversal_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
             {"t": iso_ts(df.index[x_leg]), "price": round(float(best["leg_extreme"]), 4), "kind": "low"},
             {"t": iso_ts(df.index[px]), "price": round(float(pq), 4), "kind": "high"},
         ]
-        opposite = pq + atr_val
+        opposite = pq + best["atr"]
         pid = "v_top"
         notes = (
             f"V top; leg +{best['leg_pct']:.2f}% over {best['leg_bars']} bars, "
-            f"50% retrace level {level:.4g}, overshoot {best['overshoot']:.2f}x"
+            f"50% retrace level {level:.4g}, overshoot {overshoot:.2f}x"
         )
 
     r2 = float(
         max(
             0.5,
-            min(1.0, 0.5 + 0.3 * best["retrace_score"] + 0.2 * best["steep_score"]),
+            min(1.0, 0.5 + 0.3 * retrace_score + 0.2 * best["steep_score"]),
         )
     )
     trendlines = [line for line in (leg_line, rev_line) if line]
@@ -1755,39 +2127,50 @@ def _one_two_three_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
     win = window_slice(df, 150, 40)
     if win is None:
         return []
-    start, end = win
     highs, lows = get_swings(df, ctx)
-    H = pivots_in(highs, start, end)
-    L = pivots_in(lows, start, end)
+    H = pivots_in(highs, 0)
+    L = pivots_in(lows, 0)
     primary = L if bullish else H
     secondary = H if bullish else L
     if len(primary) < 2 or len(secondary) < 1:
         return []
-    mean_price = mean_price_fn(df, start, end)
-    if mean_price <= 0:
-        return []
     atr_val = F.atr_value(df)
     if atr_val <= 0:
         return []
-    high_s = df["high"]
-    low_s = df["low"]
-    high_v = high_s.to_numpy(dtype=float, copy=False)
-    low_v = low_s.to_numpy(dtype=float, copy=False)
+    atr_series = F.atr(df).to_numpy(dtype=float, copy=False)
+    high_v = df["high"].to_numpy(dtype=float, copy=False)
+    low_v = df["low"].to_numpy(dtype=float, copy=False)
+    n = len(df)
+    hi_max = _RangeExtreme(high_v, True)
+    lo_min = _RangeExtreme(low_v, False)
+    close_cum = np.concatenate(([0.0], np.cumsum(df["close"].to_numpy(dtype=float, copy=False))))
+    primary_pos = [p[0] for p in primary]
+    secondary_pos = [p[0] for p in secondary]
+
+    def _atr_at(pos: int) -> float:
+        if pos < atr_series.size and np.isfinite(atr_series[pos]) and atr_series[pos] > 0:
+            return float(atr_series[pos])
+        return atr_val
+
     best = None
     for p1 in primary:
-        if p1[0] <= start + 1:
+        if p1[0] < 2:
             continue
+        prior_lo = max(0, p1[0] - 150)
         if bullish:
-            prior_extreme = float(high_v[start : p1[0] + 1].max())
+            prior_extreme = float(high_v[prior_lo : p1[0] + 1].max())
             if prior_extreme <= p1[1]:
                 continue
         else:
-            prior_extreme = float(low_v[start : p1[0] + 1].min())
+            prior_extreme = float(low_v[prior_lo : p1[0] + 1].min())
             if prior_extreme >= p1[1]:
                 continue
-        for p2 in secondary:
+        for p2 in secondary[bisect_left(secondary_pos, p1[0] + 3) :]:
             if p2[0] - p1[0] < 3:
                 continue
+            # No p3 can fit inside the lookback past this p2.
+            if p2[0] - p1[0] > 150:
+                break
             if bullish:
                 if p2[1] <= p1[1]:
                     continue
@@ -1796,35 +2179,44 @@ def _one_two_three_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
                 if p2[1] >= p1[1]:
                     continue
                 depth = p1[1] - p2[1]
-            if depth <= _min_depth_floor(ctx, atr_val, mean_price):
-                continue
             # Point 2 must be the true reaction extreme between points 1 and 3.
-            for p3 in primary:
+            for p3 in primary[bisect_left(primary_pos, p2[0] + 3) :]:
                 if p3[0] - p2[0] < 3:
                     continue
+                # Same span cap as the old trailing window: one candidate
+                # must fit inside the lookback.
+                if p3[0] - p1[0] > 150:
+                    break
                 if bullish:
                     # Point 3 is a higher low that does not undercut point 1,
-                    # and remains below point 2.
+                    # and remains below point 2. Each span check is monotone in
+                    # p3 (running min/max), so a violation breaks the loop.
                     if p3[1] <= p1[1] or p3[1] >= p2[1]:
                         continue
-                    if float(low_v[p1[0] : p3[0] + 1].min()) < p1[1] * (1.0 - 1e-4):
-                        continue
-                    if float(high_v[p1[0] : p3[0] + 1].max()) > p2[1] * (1.0 + 1e-4):
-                        continue
+                    if lo_min(p1[0], p3[0]) < p1[1] * (1.0 - 1e-4):
+                        break
+                    if hi_max(p1[0], p3[0]) > p2[1] * (1.0 + 1e-4):
+                        break
                     retrace = (p2[1] - p3[1]) / depth
                     level = float(p2[1])
                 else:
                     # Point 3 is a lower high that does not exceed point 1.
                     if p3[1] >= p1[1] or p3[1] <= p2[1]:
                         continue
-                    if float(high_v[p1[0] : p3[0] + 1].max()) > p1[1] * (1.0 + 1e-4):
-                        continue
-                    if float(low_v[p1[0] : p3[0] + 1].min()) < p2[1] * (1.0 - 1e-4):
-                        continue
+                    if hi_max(p1[0], p3[0]) > p1[1] * (1.0 + 1e-4):
+                        break
+                    if lo_min(p1[0], p3[0]) < p2[1] * (1.0 - 1e-4):
+                        break
                     retrace = (p3[1] - p2[1]) / depth
                     level = float(p2[1])
+                m0 = max(0, p3[0] - 150)
+                mean_price = (close_cum[p3[0] + 1] - close_cum[m0]) / (p3[0] - m0 + 1)
+                if mean_price <= 0:
+                    continue
+                if depth <= _min_depth_floor(ctx, _atr_at(p3[0]), mean_price):
+                    continue
                 symmetry = max(0.0, min(1.0, 1.0 - abs(retrace - 0.5) * 2.0))
-                recency = (p3[0] - start) / max(1, end - start)
+                recency = float(p3[0])
                 depth_score = min(1.0, depth / max(mean_price, 1e-9) / 0.06)
                 score = 0.45 * symmetry + 0.35 * depth_score + 0.2 * recency
                 key = (score, symmetry, depth, p3[0])
@@ -1848,7 +2240,8 @@ def _one_two_three_impl(df: pd.DataFrame, ctx: dict, bullish: bool) -> list:
     depth = best["depth"]
     direction = "bullish" if bullish else "bearish"
     br = _breakout_pos(df, 0.0, level, direction, p3[0])
-    end_pos = br if br is not None else p3[0]
+    # P3 must stay confirmable inside the decision prefix.
+    end_pos = max(br, p3[0] + 2) if br is not None else min(n - 1, p3[0] + 2)
     if bullish:
         trendlines = [
             flat_line_points(df, level, p2[0], p3[0]),

@@ -10,6 +10,13 @@ which this module reproduced exactly before the other lane overwrote it.
 
 The report directory is gitignored, so the module skips when the artifacts
 are not checked out.
+
+Causal contract: the enriched record is emitted at the confirmation close, so
+every field must be decidable from bars <= conf. The post-confirmation hold is
+therefore a quality flag on the confirmation close's clearance beyond the
+neckline (``post_confirm_close`` is that close), not a gate; ``events.csv`` was
+generated while the next-bar hold still gated ``chart_gate_pass``, so its
+``charted`` column is checked as the causal gate plus that next-bar hold.
 """
 
 from __future__ import annotations
@@ -46,7 +53,10 @@ LEGACY_COUNTS = {
     "30m": {"W": 12, "Inverse W": 11},
     "60m": {"W": 4, "Inverse W": 6},
 }
-LEGACY_CHARTED_GRADES = {"A+": 2, "A": 41, "B": 27, "C": 2, "D": 19}
+# Re-pinned for the causal gate (compact + envelope + Inverse-W outer
+# symmetry): the previous pin was the look-ahead gate that also required the
+# close of bar conf+1.
+LEGACY_CHARTED_GRADES = {"A+": 2, "A": 46, "B": 33, "C": 2, "D": 23}
 # min_span=4 with the legacy neckline/grace: totals and 4/5-bar paired spans.
 MIN4_LEGACY_TOTALS = {"5m": 141, "15m": 48, "30m": 26, "60m": 11}
 MIN4_SPAN45_COUNTS = {"5m": 30, "15m": 7, "30m": 5, "60m": 1}
@@ -59,7 +69,9 @@ IMPROVED_COUNTS = {
     "30m": {"W": 11, "Inverse W": 9},
     "60m": {"W": 5, "Inverse W": 5},
 }
-IMPROVED_CHARTED_GRADES = {"A+": 6, "A": 62, "B": 36, "C": 1, "D": 23}
+# The CSV's charted set still reflects the old next-bar hold; chart_gate_pass
+# is now the causal gate (compact + envelope + Inverse-W outer symmetry) and
+# the hold is reported as a quality flag only.
 
 
 @functools.lru_cache(maxsize=None)
@@ -125,6 +137,21 @@ def _csv_records(tf: str) -> dict[tuple, object]:
     return {_csv_key(row): row for _, row in ev[ev.tf == tf].iterrows()}
 
 
+def _assert_causal_hold(tf: str, r: dict) -> None:
+    """The reported hold uses only bars <= conf: the confirmation close's
+    clearance beyond the neckline, never the next bar's close."""
+    assert r["post_confirm_close"] == r["conf_close"]
+    df = _frame(tf)
+    conf = r["conf"]
+    tol = max(0.0005 * r["neck"], 0.1 * F.atr_value(df.iloc[: conf + 1]))
+    expected = (
+        r["conf_close"] - r["neck"] >= tol
+        if r["direction"] == 1
+        else r["neck"] - r["conf_close"] >= tol
+    )
+    assert r["post_hold_pass"] == bool(expected)
+
+
 def _find(records, *, variant: str, b1: str, p: str, b2: str, conf: str | None = None):
     return [
         r
@@ -145,8 +172,18 @@ def test_improved_policy_reproduces_current_events_csv(tf):
     assert Counter(k[0] for k in got) == Counter(IMPROVED_COUNTS[tf])
     for key, r in got.items():
         e = exp[key]
-        assert bool(r["chart_gate_pass"]) == bool(e.chart_gate_pass), key
-        assert bool(r["chart_gate_pass"]) == bool(e.charted), key
+        # events.csv was generated while the next-bar hold still gated the
+        # record. chart_gate_pass is now the causal gate: every input is a bar
+        # at or before the confirmation (no c[conf+1]).
+        _causal_gate = bool(
+            e.compact_gate_pass and e.envelope_pass
+            and (e.variant == "W" or e.outer_gate_pass)
+        )
+        assert bool(r["chart_gate_pass"]) == _causal_gate, key
+        # The oracle's charted column is the old look-ahead gate; it must be
+        # exactly the causal gate plus the next-bar hold.
+        assert bool(e.chart_gate_pass) == bool(_causal_gate and e.post_hold_pass), key
+        assert bool(e.charted) == bool(e.chart_gate_pass), key
         assert r["quality_grade"] == e.quality_grade, key
         for field in (
             "neck", "neck_overshoot", "depth", "depth_pct", "sim_pct",
@@ -159,14 +196,9 @@ def test_improved_policy_reproduces_current_events_csv(tf):
         ):
             assert r[field] == pytest.approx(float(e[field]), abs=1e-9), (key, field)
         for flag in ("outer_gate_pass", "compact_gate_pass", "envelope_pass",
-                     "post_hold_pass", "wick_dominated"):
+                     "wick_dominated"):
             assert bool(r[flag]) == bool(e[flag]), (key, flag)
-        if pd.isna(e.post_confirm_close):
-            assert r["post_confirm_close"] is None
-        else:
-            assert r["post_confirm_close"] == pytest.approx(
-                float(e.post_confirm_close), abs=1e-9
-            ), key
+        _assert_causal_hold(tf, r)
 
 
 def test_improved_policy_charted_quality_distribution():
@@ -176,7 +208,13 @@ def test_improved_policy_charted_quality_distribution():
         for r in _after_start(_scan(tf, **IMPROVED))
         if r["chart_gate_pass"]
     ]
-    assert Counter(r["quality_grade"] for r in charted) == Counter(IMPROVED_CHARTED_GRADES)
+    expected = Counter(
+        e.quality_grade
+        for _, e in _events().iterrows()
+        if e.compact_gate_pass and e.envelope_pass
+        and (e.variant == "W" or e.outer_gate_pass)
+    )
+    assert Counter(r["quality_grade"] for r in charted) == expected
 
 
 def test_legacy_settings_pinned_counts_and_quality():
@@ -198,10 +236,10 @@ def test_gate_flags_are_consistent(tf):
         expected = bool(
             r["compact_gate_pass"]
             and r["envelope_pass"]
-            and r["post_hold_pass"]
             and (r["direction"] == 1 or r["outer_gate_pass"])
         )
         assert r["chart_gate_pass"] == expected
+        _assert_causal_hold(tf, r)
         if r["wick_dominated"]:
             assert r["quality_grade"] == "D"
             assert r["quality_score"] <= 49
@@ -386,3 +424,27 @@ def test_quality_key_orders_by_geometry():
     worse = {"min_side_frac": 0.7, "sim_pct": 0.5, "leg_symmetry": 1.0, "depth": 20.0}
     assert _quality_key(better) == (0.8, -1.0, 0.5, 10.0)
     assert _quality_key(better) > _quality_key(worse)
+
+
+def test_pair_arrays_match_the_capped_enumeration():
+    import chart_patterns.local_wm as lw
+
+    pivots = [0, 3, 7, 50, 120, 180, 400]
+    assert list(zip(*lw._pair_arrays(pivots, 100))) == list(
+        lw._capped_pairs(pivots, 100)
+    )
+
+
+def test_pair_prefilter_never_drops_an_event(monkeypatch):
+    """The vectorised necessary-condition filter must be exactly transparent."""
+    import chart_patterns.local_wm as lw
+
+    df = _frame("60m")
+    fast = lw.scan_local_wm(df, "60m", min_span=6)
+    monkeypatch.setattr(
+        lw,
+        "_prefilter_pairs",
+        lambda pivots, mids, *a, **k: list(lw._capped_pairs(pivots, lw._PAIR_SPAN_CAP)),
+    )
+    slow = lw.scan_local_wm(df, "60m", min_span=6)
+    assert fast == slow

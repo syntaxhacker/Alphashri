@@ -211,7 +211,9 @@ def test_v_bottom_confirmed_geometry():
     assert hit.breakout_level == pytest.approx(level, rel=1e-6)
     assert hit.target == pytest.approx(level + leg_height, rel=1e-3)
     assert hit.target > hit.breakout_level > hit.stop
-    atr_val = F.atr_value(df)
+    # The stop cap uses the ATR as of the hit's end bar, not the frame end.
+    end_idx = len(df) - 1 - hit.bars_ago
+    atr_val = F.atr_value(df.iloc[: end_idx + 1])
     assert hit.stop == pytest.approx(level - 1.5 * atr_val, abs=1e-3)
 
     assert _pivot_at(df, hit, 10, leg_high, "high")
@@ -265,7 +267,9 @@ def test_v_top_confirmed_geometry():
     assert hit.breakout_level == pytest.approx(level, rel=1e-6)
     assert hit.target == pytest.approx(level - leg_height, rel=1e-3)
     assert hit.target < hit.breakout_level < hit.stop
-    atr_val = F.atr_value(df)
+    # The stop cap uses the ATR as of the hit's end bar, not the frame end.
+    end_idx = len(df) - 1 - hit.bars_ago
+    atr_val = F.atr_value(df.iloc[: end_idx + 1])
     assert hit.stop == pytest.approx(level + 1.5 * atr_val, abs=1e-3)
 
     assert _pivot_at(df, hit, 10, leg_low, "low")

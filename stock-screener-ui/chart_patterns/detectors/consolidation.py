@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from .. import features as F
+from ..indices import INDIAN_INDICES
 from .common import (
     calendar_day_gap,
     flat_line_points,
@@ -37,10 +38,23 @@ from .common import (
     window_slice,
 )
 
+# Trailing windows are BAR counts. ``base_days`` is CALENDAR days between the
+# base's first and last bar (see ``_calendar_days``), so a full 250-bar 1D
+# window reports ~367 days. The notes label both units: base_days is calendar
+# days, and must be read/filtered as such, never as bars.
 WINDOWS = (30, 60, 90, 120, 180, 250)
+MAX_WINDOW_BARS = max(WINDOWS)
 MIN_BARS = 20
 # Widest accepted base: a range wider than this is a trend, not a consolidation.
 RANGE_MAX = float(os.environ.get("PATTERN_CONSOLIDATION_MAX_RANGE_PCT", "20.0"))
+# Indices move far less than single stocks: a 20% box on a 1D index is a
+# year-long trend, not a base (SENSEX 1D Dec-2025..Dec-2026 was an 18.6%
+# V-swing). Cap index symbols tighter; stocks keep RANGE_MAX so this never
+# silently rejects a stock base.
+INDEX_RANGE_MAX = float(
+    os.environ.get("PATTERN_CONSOLIDATION_INDEX_MAX_RANGE_PCT", "10.0")
+)
+INDEX_SYMBOLS = frozenset(str(item.get("id") or "").upper() for item in INDIAN_INDICES)
 # A base needs real two-sided volatility; a dead-flat line is not a base and
 # would otherwise trip the engine's "flat line produces no patterns" invariant.
 MIN_RANGE_PCT = 1.5
@@ -48,6 +62,30 @@ MIN_RANGE_PCT = 1.5
 NEAR_FLAT_MAX = 0.12
 POS_MIN, POS_MAX = 15.0, 85.0
 TOUCH_TOL_ATR = 0.75
+# A touch band is never narrower than this fraction of the box height. On a
+# wide box the exact window extreme is often a single spike, so a pivot that
+# retests the edge zone can sit more than 0.75 ATR below it. Measured on real
+# 1D frames, this floor triples NIFTY's touch-gate recall while the SENSEX
+# V-swing still yields only two edge alternations (see below).
+TOUCH_TOL_BOX_FRAC = 0.15
+# A base retests both edges in **both halves** (recency + two-sidedness), and
+# those retests must alternate: a V-swing is one decline then one rally, so its
+# edge sequence has at most two alternations no matter how many pivots sit on
+# each edge (SENSEX 1D 180-bar window: H[1,1], L[1,2] at 0.75 ATR, 2
+# alternations at every tolerance up to 0.2 * box). A genuine base crosses the
+# box repeatedly. Requiring two touches per edge per half instead rejected
+# virtually every real base: on POWERGRID/IRFC/NIFTY 1D history only
+# 4/818, 33/599 and 2/2216 path-passing boxes cleared it.
+TOUCH_MIN_ALTERNATIONS = 3
+# Path shape: a base oscillates, so an excursion from a peak comes back
+# quickly. A V-shaped swing is one long decline then one long rally: its
+# drawdown from the running peak is nearly the whole box and stays
+# unrecovered for most of the window. Reject when a drawdown deeper than
+# PATH_DD_FRAC of the box persists (without recovering) for more than
+# PATH_DD_MAX_DUR_FRAC of the window. Measured on closes; SENSEX 1D 250-bar:
+# 97% of box, ~95% of the window; a genuine oscillating base: a few percent.
+PATH_DD_FRAC = 0.5
+PATH_DD_MAX_DUR_FRAC = 0.25
 # A trailing run of >= this many bars closing beyond the box (by more than
 # ``BREAKOUT_TOL_ATR * ATR``) is a breakout/breakdown leg, not part of the base.
 # Trimming it keeps the box edges on the base: a breakdown that runs to a new
@@ -66,6 +104,41 @@ def _calendar_days(df: pd.DataFrame, start: int, end: int) -> int:
     in bars; on intraday frames a 120-bar base is hours, not days.
     """
     return int(calendar_day_gap(df, end, start))
+
+
+def _range_max_for(ctx: dict | None) -> float:
+    """Widest accepted range for the symbol in ``ctx`` (index-aware).
+
+    Index symbols get ``INDEX_RANGE_MAX``; everything else (including the
+    direct detector calls used by tests, which pass no symbol) keeps
+    ``RANGE_MAX``.
+    """
+    symbol = str((ctx or {}).get("symbol") or "").strip().upper()
+    if symbol and symbol in INDEX_SYMBOLS:
+        return min(RANGE_MAX, INDEX_RANGE_MAX)
+    return RANGE_MAX
+
+
+def _path_is_base(close: np.ndarray, hi: float, lo: float) -> bool:
+    """True when no deep drawdown from a running peak persists too long.
+
+    A base oscillates: it may traverse the whole box, but each excursion
+    recovers within a fraction of the window. A V-swing's drawdown is almost
+    the whole box and stays open for most of the window, so the *duration*
+    (not the depth alone) is what separates a base from a round trip.
+    """
+    close = np.asarray(close, dtype=float)
+    n = int(close.size)
+    if n == 0 or hi <= lo:
+        return True
+    threshold = PATH_DD_FRAC * (float(hi) - float(lo))
+    deep = (np.maximum.accumulate(close) - close) > threshold
+    longest = run = 0
+    for flag in deep:
+        run = run + 1 if flag else 0
+        if run > longest:
+            longest = run
+    return longest <= PATH_DD_MAX_DUR_FRAC * n
 
 
 def _tightness(range_pct: float, range_max: float) -> float:
@@ -95,13 +168,16 @@ class _BaseScan:
     bit-identical to the pre-optimisation detector.
     """
 
-    __slots__ = ("high", "low", "close", "n", "_memo", "_xs", "_smin", "_smax")
+    __slots__ = ("high", "low", "close", "n", "range_max", "_memo", "_xs", "_smin", "_smax")
 
-    def __init__(self, df: pd.DataFrame):
+    def __init__(self, df: pd.DataFrame, range_max: float = RANGE_MAX):
         self.high = df["high"].to_numpy(dtype=float)
         self.low = df["low"].to_numpy(dtype=float)
         self.close = df["close"].to_numpy(dtype=float)
         self.n = len(df)
+        # Symbol-aware cap: a scan is always for one symbol, so it is fixed
+        # for the whole (memoized) scan.
+        self.range_max = float(range_max)
         self._memo: dict[tuple[int, int], dict | None] = {}
         self._xs = np.arange(self.n, dtype=float)
         # Suffix min/max of close let the trim loop test "every bar after cand
@@ -154,7 +230,7 @@ class _BaseScan:
         if hi <= lo or mp <= 0:
             return None
         range_pct = (hi - lo) / mp * 100.0
-        if range_pct > RANGE_MAX or range_pct < MIN_RANGE_PCT:
+        if range_pct > self.range_max or range_pct < MIN_RANGE_PCT:
             return None
         last = float(self.close[end])
         range_pos = (last - lo) / (hi - lo) * 100.0
@@ -257,7 +333,7 @@ class _BaseScan:
             # OLS slope on x = 0..m-1: sum((x-xbar)*y) / sum((x-xbar)^2).
             slope = (t0 - j * 0.5 * s0) / (m * (m * m - 1.0) / 12.0)
             ok = (hi > lo) & (mp > 0)
-            ok &= (range_pct <= RANGE_MAX) & (range_pct >= MIN_RANGE_PCT)
+            ok &= (range_pct <= self.range_max) & (range_pct >= MIN_RANGE_PCT)
             ok &= np.abs(slope * m / mp) <= NEAR_FLAT_MAX
         ok &= (self._smax[start + lo_m : start + hi_m + 1] < lo - tol) | (
             self._smin[start + lo_m : start + hi_m + 1] > hi + tol
@@ -266,8 +342,8 @@ class _BaseScan:
         return int(start + lo_m - 1 + hits[-1]) if hits.size else int(end)
 
 
-def _scan_of(df: pd.DataFrame) -> _BaseScan:
-    return _BaseScan(df)
+def _scan_of(df: pd.DataFrame, range_max: float = RANGE_MAX) -> _BaseScan:
+    return _BaseScan(df, range_max)
 
 
 def _swings_from(scan: _BaseScan, ctx: dict | None):
@@ -324,52 +400,58 @@ def _range_bound_swings(
 ) -> bool:
     """Two-sided oscillation check over pre-fetched swing lists.
 
-    Requires **at least two touches on each edge** and a retest of both edges in
-    the **second half** of the window. One touch per edge anywhere is too weak:
+    Requires a touch of each edge in **each half** of the window (recency +
+    two-sidedness) and ``TOUCH_MIN_ALTERNATIONS`` edge-to-edge alternations
+    overall (repeated oscillation, not one round trip).
 
-    * a slow uptrend whose low is months stale (KOTAKBANK 1D, Apr→Oct 2026: low
-      363 last touched May, lows then stepping 368→386→394 while highs ran
-      386→413→435) passed on a single old low + a late high — the recency check
-      rejects it;
-    * a V-shape (decline to a low, then a rally to the box top — DRREDDY 1D,
-      Aug→Oct 2026) touches each edge once, with the low at the midpoint —
-      requiring ≥2 touches per edge rejects it.
+    * A single touch per edge anywhere is too weak: a slow uptrend whose low
+      is months stale (KOTAKBANK 1D, Apr→Oct 2026) passes on one old low plus
+      one late high, so touches are required in both halves.
+    * Counting touches per edge per half is too strong: a real base rarely
+      retests each edge twice within each half (only 4/818 POWERGRID, 33/599
+      IRFC and 2/2216 NIFTY 1D path-passing boxes cleared that bar).
+    * Alternation rejects the V-shape the per-edge counts cannot: a decline to
+      a low then a rally to the box top (DRREDDY 1D; SENSEX 1D 250/180-bar
+      windows) touches both edges but only in the order H…L…H, giving two
+      alternations. A range crosses back and forth repeatedly.
 
-    A genuine base swings back and forth, testing each edge repeatedly.
+    Touches are measured from the box edges with an ATR band floored at
+    ``TOUCH_TOL_BOX_FRAC`` of the box height, so a wide box is not judged by a
+    band narrower than its own noise.
     """
     start, end = int(start), int(end)
     mid = start + (end - start) // 2
     # One pass over each pivot list replaces the per-window list filters and
     # ``count_touches`` walks. A negative tol reproduces ``count_touches``
     # returning 0 for a non-positive ATR.
-    tol = TOUCH_TOL_ATR * atr_val if atr_val > 0 else -1.0
-    near = [[0, 0], [0, 0]]
-    has_h = has_l = False
+    height = max(float(hi) - float(lo), 0.0)
+    tol = (
+        max(TOUCH_TOL_ATR * atr_val, TOUCH_TOL_BOX_FRAC * height)
+        if atr_val > 0
+        else -1.0
+    )
+    touches: list[tuple[int, int]] = []  # (bar, 0=high edge / 1=low edge)
     for p, q in highs:
-        if start <= p <= end:
-            has_h = True
-            half = 0 if p < mid else 1
-            if abs(q - hi) <= tol:
-                near[0][half] += 1
+        if start <= p <= end and abs(q - hi) <= tol:
+            touches.append((p, 0))
     for p, q in lows:
-        if start <= p <= end:
-            has_l = True
-            half = 0 if p < mid else 1
-            if abs(q - lo) <= tol:
-                near[1][half] += 1
-    if not has_h or not has_l:
+        if start <= p <= end and abs(q - lo) <= tol:
+            touches.append((p, 1))
+    if not any(side == 0 for _, side in touches) or not any(
+        side == 1 for _, side in touches
+    ):
         return False
-    # Two-sided oscillation in **both halves**: each half must touch both edges.
-    # A single touch per edge anywhere lets a V-shape or a drift masquerade as a
-    # range: a V tests one edge in the first half and the other in the second
-    # (KOTAKBANK 1D; DRREDDY 1D *and* 1h), so one half never touches both.
-    # Genuine bases swing back and forth throughout and pass easily.
-    for half, (seg_lo, seg_hi) in enumerate(((start, mid - 1), (mid, end))):
+    touches.sort()
+    # Both edges in both halves: one touch per edge anywhere lets a V-shape or
+    # a drift masquerade as a range because one half never tests both edges.
+    for seg_lo, seg_hi in ((start, mid - 1), (mid, end)):
         if seg_hi < seg_lo:
             continue
-        if near[0][half] < 1 or near[1][half] < 1:
+        sides = {side for p, side in touches if seg_lo <= p <= seg_hi}
+        if not {0, 1} <= sides:
             return False
-    return True
+    alternations = sum(1 for a, b in zip(touches, touches[1:]) if a[1] != b[1])
+    return alternations >= TOUCH_MIN_ALTERNATIONS
 
 
 def _is_range_bound(
@@ -393,11 +475,12 @@ def detect_consolidation(df: pd.DataFrame, ctx: dict | None = None) -> list:
 
     Scans trailing windows ``WINDOWS`` and reports the **longest** one that is a
     genuine base: range ``<= RANGE_MAX`` (default 20%, env
-    ``PATTERN_CONSOLIDATION_MAX_RANGE_PCT``), two-sided oscillation inside the
-    box (swing highs near the top *and* swing lows near the bottom, via
-    ``_is_range_bound``) and close near-flat over the window
-    (``|relative slope| <= 0.12``). A trailing breakout leg is then trimmed so
-    the box edges (and drawn box) stop at the base rather than at the breakout
+    ``PATTERN_CONSOLIDATION_MAX_RANGE_PCT``; ``INDEX_RANGE_MAX``, default 10%,
+    for index symbols), two-sided oscillation inside the box (swing highs near
+    the top *and* swing lows near the bottom, retested in both halves, via
+    ``_is_range_bound``), a non-V path (``_path_is_base``) and close near-flat
+    over the window (``|relative slope| <= 0.12``). A trailing breakout leg is
+    then trimmed so the box edges (and drawn box) stop at the base rather than at the breakout
     extreme. Metric tools tightly bound a horizontal base but let genuine
     multi-month bases through. Breakout is the box high with the box low as the
     measured-move / stop anchor (``direction="neutral"``, long geometry). Emits
@@ -409,10 +492,11 @@ def detect_consolidation(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
 
     atr_val = F.atr_value(df)
+    range_max = _range_max_for(ctx)
     # One array conversion + one memo for the whole scan: the 6 trailing
     # windows share ``end`` and the trim loop re-asks the same ``(start, cand)``
     # boxes (walk-back, final validation) instead of recomputing them.
-    scan = _scan_of(df)
+    scan = _scan_of(df, range_max)
     # Swing pivots are frame-level: fetch once (also warms the ``ctx`` cache
     # for the other detectors sharing this call's ``ctx``) and filter per
     # window, instead of re-fetching per window.
@@ -436,6 +520,11 @@ def detect_consolidation(df: pd.DataFrame, ctx: dict | None = None) -> list:
         box_end = scan.trailing_base_end(start, end, atr_val)
         base = scan.window_base(start, box_end, w, check_pos=False)
         if base is None:
+            continue
+        # Path shape: a V-swing's legs cancel in the OLS slope, so flatness
+        # alone accepts it; a deep drawdown held over most of the window is a
+        # round trip, not a base.
+        if not _path_is_base(scan.close[start : box_end + 1], base["hi"], base["lo"]):
             continue
         # Both cases (breakout leg or not) require the base to oscillate
         # (touch both edges) so a monotonic trend — whose last close also
@@ -470,7 +559,12 @@ def detect_consolidation(df: pd.DataFrame, ctx: dict | None = None) -> list:
             + F.count_touches(L, 0.0, lo, atr_val, tol_atr=TOUCH_TOL_ATR),
         )
 
-    notes = f"consolidation {base_days}d; range {range_pct:.1f}%, pos {range_pos:.0f}%"
+    # base_days is CALENDAR days while the scanned window is capped in bars;
+    # label both so a 367-day/250-bar base does not read as a contradiction.
+    notes = (
+        f"consolidation {base_days} calendar days ({end - start + 1} bars, "
+        f"cap {MAX_WINDOW_BARS}); range {range_pct:.1f}%, pos {range_pos:.0f}%"
+    )
     return [
         make_hit(
             "consolidation",
@@ -481,7 +575,7 @@ def detect_consolidation(df: pd.DataFrame, ctx: dict | None = None) -> list:
             opposite_extreme=lo,
             pattern_height=hi - lo,
             touches=touches,
-            r2=_tightness(range_pct, RANGE_MAX),
+            r2=_tightness(range_pct, range_max),
             trendlines=[
                 flat_line_points(df, hi, start, end),
                 flat_line_points(df, lo, start, end),

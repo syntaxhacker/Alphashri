@@ -230,11 +230,28 @@ def test_tail_failure_returns_200_with_cached_candles_and_warning(monkeypatch):
     assert body["market_open"] is True
     assert body["stale"] is True
     assert body["refreshing"] is True
-    assert "feed down" in body["warning"]
+    assert "feed down" not in body["warning"]
+    assert cp_api._TAIL_BRIDGE_FAILED_MESSAGE in body["warning"]
+    assert cp_api._TAIL_BRIDGE_FAILED_CODE in body["warning"]
     assert "refreshing in background" in body["note"]
     assert kicks == [(SYMBOL, "1D", cp_api.config.READ_LOOKBACK_BARS)]
     assert body["appended"] == 0 and body["updated"] == 0
     assert body["latest_bar"] is not None
+
+
+def test_missing_tail_module_fallback_carries_code_and_retryable(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "chart_patterns.tail_refresh", None)
+    base = _daily_frame()
+    out = cp_api.fetch_live_tail(SYMBOL, "1D", base)
+
+    assert out.error == cp_api._TAIL_BRIDGE_UNAVAILABLE_MESSAGE
+    assert out.error_code == cp_api._TAIL_BRIDGE_UNAVAILABLE_CODE
+    assert out.retryable is True
+    assert "No module named" not in (out.error or "")
+    assert out.provider_called is False
+    assert out.frame is base
 
 
 def test_tail_timeout_keeps_cache_and_kicks_refresh(monkeypatch):
@@ -532,7 +549,9 @@ def test_tail_failure_keeps_todays_synthetic_daily_bar(monkeypatch):
     assert body["candles"][-1]["is_partial"] is True
     assert body["as_of"] == LIVE_SESSION
     assert body["data_source"] == "cache+tail-failed"
-    assert "feed down" in body["warning"]
+    assert "feed down" not in body["warning"]
+    assert cp_api._TAIL_BRIDGE_FAILED_MESSAGE in body["warning"]
+    assert cp_api._TAIL_BRIDGE_FAILED_CODE in body["warning"]
     assert kicks
 
 
@@ -564,7 +583,9 @@ def test_first_tail_failure_then_cooldown_changes_the_label(monkeypatch):
 
     assert len(provider_calls) == 1, "a cooldown must suppress the immediate retry"
     assert first["data_source"] == "cache+tail-failed"
-    assert "provider down" in first["warning"]
+    assert tr.MARKET_DATA_UNAVAILABLE_MESSAGE in first["warning"]
+    assert "provider down" not in first["warning"]
+    assert "provider down" not in first["note"]
     assert second["data_source"] == "cache"
     assert "tail skipped (cooldown/kill switch/not open)" in second["note"]
     assert len(first["candles"]) == len(second["candles"]) == len(base)

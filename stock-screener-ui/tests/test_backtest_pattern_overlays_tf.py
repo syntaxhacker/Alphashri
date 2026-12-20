@@ -769,9 +769,44 @@ def test_chart_route_tf_1440_uses_native_candles_without_provider(monkeypatch):
 
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["total_candles"] == 5
+    # Native 5m bars are aggregated to one daily bar, never relabelled as 1D.
+    assert body["total_candles"] == 1
     assert body["timeframe"] == 1440
     assert body["candles"][0]["open"] == 100.0
+    assert body["date_range"] == {"start": "2024-01-15", "end": "2024-01-15"}
+
+
+def test_chart_route_tf_1440_aggregates_each_session(monkeypatch):
+    def forbidden_fallback(*args, **kwargs):
+        raise AssertionError("tf=1440 must not use timeframe fallback")
+
+    monkeypatch.setattr(routes, "_fallback_tf_candles", forbidden_fallback)
+    index = pd.to_datetime([
+        "2024-01-15 09:15:00", "2024-01-15 09:20:00",
+        "2024-01-16 09:15:00", "2024-01-16 09:20:00",
+    ])
+    candles = pd.DataFrame(
+        {
+            "open": [100.0, 101.0, 200.0, 201.0],
+            "high": [101.0, 102.0, 201.0, 202.0],
+            "low": [99.0, 100.0, 199.0, 200.0],
+            "close": [100.5, 101.5, 200.5, 201.5],
+            "volume": [10, 20, 30, 40],
+        },
+        index=index,
+    )
+    _seed_chart_cache(candles={"SYNTH": candles})
+
+    resp = _client().get("/api/backtest/chart/SYNTH", params={"tf": "1440"})
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["total_candles"] == 2
+    assert body["timeframe"] == 1440
+    assert [c["date"] for c in body["candles"]] == ["2024-01-15", "2024-01-16"]
+    assert [c["open"] for c in body["candles"]] == [100.0, 200.0]
+    assert [c["high"] for c in body["candles"]] == [102.0, 202.0]
+    assert [c["volume"] for c in body["candles"]] == [30, 70]
 
 
 def _daily_provider_frame() -> pd.DataFrame:

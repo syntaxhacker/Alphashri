@@ -252,7 +252,8 @@ class TestRecorder:
             with pytest.raises(RuntimeError, match="stop recorder test"):
                 await nifty.start_nifty_tape_task(poll_sec=1)
 
-        assert nifty._tape_last_error == "tick timed out after 1s"
+        assert nifty._tape_last_error == "Recorder tick timed out; retrying"
+        assert nifty._tape_last_error_code == nifty.TAPE_ERR_TIMEOUT
 
     async def test_null_flip_recorded(self, _tmp_tape):
         rep = _fake_report()
@@ -772,6 +773,20 @@ class TestGapJournal:
                           AsyncMock(return_value=rep)):
             assert await record_nifty_tape_tick(now=_ist(9, 20)) is None
         assert nifty.read_gap_reasons("2026-10-13") == {"empty-chain": 1}
+
+
+class TestTapeStatus:
+    def test_status_exposes_readable_error_fields(self, monkeypatch):
+        monkeypatch.setattr(nifty, "_ensure_tape_task", lambda: None)
+        monkeypatch.setattr(nifty, "_tape_last_error",
+                            "Chain data unavailable; retrying")
+        monkeypatch.setattr(nifty, "_tape_last_error_code", nifty.TAPE_ERR_CHAIN)
+
+        payload = nifty.get_nifty_tape_status()
+
+        assert payload["last_error"] == "Chain data unavailable; retrying"
+        assert payload["last_error_message"] == payload["last_error"]
+        assert payload["last_error_code"] == nifty.TAPE_ERR_CHAIN
 
 
 # ---------------------------------------------------------------------------

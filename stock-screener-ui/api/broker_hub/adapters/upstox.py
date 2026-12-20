@@ -1,6 +1,10 @@
 from typing import Optional
 
-from api.broker_hub.adapters.base import OrderFlowAdapter, register_adapter
+from api.broker_hub.adapters.base import (
+    OrderFlowAdapter,
+    register_adapter,
+    sanitize_adapter_error,
+)
 
 # Upstox full mode emits 5 depth levels per quote list.
 _DEPTH_LEVELS = 5
@@ -161,7 +165,7 @@ class UpstoxAdapter(OrderFlowAdapter):
                 streamer.subscribe(list(self._keys), "full")
             except Exception as exc:  # noqa: BLE001
                 if on_error is not None:
-                    on_error(exc)
+                    on_error(sanitize_adapter_error(self.name, exc))
 
         def on_message(data) -> None:
             for symbol, tick in self.normalize(data):
@@ -169,7 +173,7 @@ class UpstoxAdapter(OrderFlowAdapter):
 
         def on_error_cb(error) -> None:
             if on_error is not None:
-                on_error(error)
+                on_error(sanitize_adapter_error(self.name, error))
 
         streamer.on("message", on_message)
         streamer.on("error", on_error_cb)

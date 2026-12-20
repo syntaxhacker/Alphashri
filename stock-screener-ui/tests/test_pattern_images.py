@@ -15,6 +15,8 @@ from db.database import Base, get_db
 # Imported so the table is registered on Base.metadata before create_all.
 from db.models import PatternImage  # noqa: F401
 
+pytestmark = pytest.mark.unit
+
 _PNG = b"\x89PNG\r\n\x1a\n" + b"pixels" * 4
 _PATTERN = "falling_wedge"
 

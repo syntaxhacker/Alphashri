@@ -97,6 +97,32 @@ class TestComputeMetrics:
         assert m["max_dd"] == pytest.approx(0.0)
 
 
+class TestTradeCostSide:
+    """Explicit sides are honoured; side-less records default to LONG."""
+
+    @staticmethod
+    def _canonical(entry, exit_, qty, side):
+        from backtest.costs import calculate_trading_costs
+
+        return calculate_trading_costs(entry, exit_, qty, side=side)["total_costs"]
+
+    def test_no_side_defaults_to_long_even_when_exit_below_entry(self):
+        # Long-only reports: a losing long must not be costed as a SHORT.
+        assert pb._trade_cost(105.0, 100.0, 100) == self._canonical(
+            105.0, 100.0, 100, "LONG"
+        )
+
+    def test_explicit_short_side_is_honoured(self):
+        assert pb._trade_cost(105.0, 100.0, 100, side="SHORT") == self._canonical(
+            105.0, 100.0, 100, "SHORT"
+        )
+
+    def test_explicit_long_side_is_honoured(self):
+        assert pb._trade_cost(100.0, 105.0, 100, side="LONG") == self._canonical(
+            100.0, 105.0, 100, "LONG"
+        )
+
+
 class TestEndpoint:
     def test_shape_and_sort(self, client):
         r = client.get("/api/reports/profitability?weeks=4&universe=nifty500")

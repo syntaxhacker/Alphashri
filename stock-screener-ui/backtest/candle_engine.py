@@ -195,10 +195,12 @@ def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side
     Field-for-field compatible with
     ``NautilusBacktestMixin._build_common_trade_record`` /
     ``_calc_pnl_and_costs`` in ``backtest/strategies/base.py``, including
-    costs computed with no side argument. The one piece that cannot be
-    replicated without ``self`` is the fallback to a strategy instance's
-    ``_sl_price``/``_tp_price`` attributes; callers pass ``sl_price`` /
-    ``tp_price`` explicitly (or via ``extra``), which are honoured here.
+    side-aware costs (the trade ``side`` is threaded into
+    ``calculate_trading_costs`` so SHORT legs are not charged as LONG). The
+    one piece that cannot be replicated without ``self`` is the fallback to a
+    strategy instance's ``_sl_price``/``_tp_price`` attributes; callers pass
+    ``sl_price`` / ``tp_price`` explicitly (or via ``extra``), which are
+    honoured here.
     """
     if side == "SHORT":
         gross_pnl = (entry_price - exit_price) * abs(qty)
@@ -207,8 +209,9 @@ def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side
         gross_pnl = (exit_price - entry_price) * abs(qty)
         gross_pnl_pct = ((exit_price - entry_price) / entry_price) * 100 if entry_price > 0 else 0.0
 
-    # No side argument, exactly as the legacy mixin calls it.
-    costs = calculate_trading_costs(entry_price, exit_price, abs(qty))
+    # Thread the trade side so SHORT entries are charged STT on the sell
+    # (entry) leg and stamp duty on the buy (exit) leg.
+    costs = calculate_trading_costs(entry_price, exit_price, abs(qty), side=side)
 
     net_pnl = gross_pnl - costs["total_costs"]
     net_pnl_pct = (net_pnl / (entry_price * abs(qty))) * 100 if entry_price > 0 and qty != 0 else 0.0

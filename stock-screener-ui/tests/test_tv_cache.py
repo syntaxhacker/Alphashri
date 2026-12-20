@@ -12,6 +12,8 @@ import api.tv.cache as tv_cache
 from api.tv import status as tv_status
 from api.tv.cache import FrameDescriptor, clear, invalidate, scan_frame_cached
 
+pytestmark = pytest.mark.unit
+
 _CLOCK = {"t": 1000.0}
 
 

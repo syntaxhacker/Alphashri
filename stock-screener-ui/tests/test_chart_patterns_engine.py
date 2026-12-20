@@ -134,20 +134,44 @@ def test_engine_sorts_by_confidence_desc():
     assert confidences == sorted(confidences, reverse=True)
 
 
-def test_engine_dedupes_overlapping_same_family_direction():
+def test_engine_keeps_overlapping_distinct_patterns():
     hits = detect_patterns(triple_bottom_frame(), "1D", "TEST")
-    reversal_bullish = [h for h in hits if h.family == "reversal" and h.direction == "bullish"]
-    # double/triple bottom overlap; only the higher-confidence one survives.
-    assert len(reversal_bullish) == 1
+    by_id = {h.pattern_id: h for h in hits}
+    # double_bottom and triple_bottom share part of their span but are distinct
+    # patterns: overlapping dates alone must never drop one of them.
+    assert "triple_bottom" in by_id and "double_bottom" in by_id
+    assert by_id["double_bottom"].start_date <= by_id["triple_bottom"].end_date
 
 
-
-
-def test_dedupe_keeps_higher_confidence_overlap():
+def test_dedupe_keeps_distinct_overlapping_pattern_ids():
     low = make_hit(40, "reversal", "bullish", "2024-01-01", "2024-03-01", pid="double_bottom")
     high = make_hit(80, "reversal", "bullish", "2024-02-01", "2024-04-01", pid="triple_bottom")
     kept = _dedupe([high, low])  # sorted input, high first
+    assert kept == [high, low]
+
+
+def test_dedupe_removes_exact_duplicate_keeps_higher_confidence():
+    high = make_hit(80, "reversal", "bullish", "2024-01-01", "2024-03-01", pid="double_bottom")
+    dup = make_hit(40, "reversal", "bullish", "2024-01-01", "2024-03-01", pid="double_bottom")
+    kept = _dedupe([high, dup])  # sorted input, high first
     assert kept == [high]
+
+
+def test_detect_patterns_keeps_two_distinct_double_bottoms_and_drops_duplicate(monkeypatch):
+    """Regression: two distinct double_bottom spans survive; an exact duplicate does not."""
+    import chart_patterns.engine as E
+
+    first = make_hit(60, "reversal", "bullish", "2024-01-01", "2024-02-01", pid="double_bottom")
+    second = make_hit(55, "reversal", "bullish", "2024-03-01", "2024-04-01", pid="double_bottom")
+    duplicate = make_hit(50, "reversal", "bullish", "2024-01-01", "2024-02-01", pid="double_bottom")
+    monkeypatch.setattr(E, "DETECTORS", [("double_bottom", lambda df, ctx: [first, second, duplicate])])
+
+    hits = detect_patterns(triple_bottom_frame(), "1D", "TEST")
+
+    assert [(h.start_date, h.end_date) for h in hits] == [
+        ("2024-01-01", "2024-02-01"),
+        ("2024-03-01", "2024-04-01"),
+    ]
 
 
 def test_dedupe_keeps_different_family():
@@ -206,11 +230,16 @@ def test_detect_patterns_output_is_stable_on_multi_pattern_frame():
     hits = detect_patterns(triple_bottom_frame(), "1D", "TEST")
     expected = [
         ("triple_bottom", "reversal", "bullish", "confirmed", "strong", 75.0),
-        ("rectangle", "continuation", "neutral", "confirmed", "strong", 74.2),
-        ("v_top", "reversal", "bearish", "failed", "strong", 65.0),
+        ("rectangle", "continuation", "neutral", "failed", "strong", 74.2),
+        ("consolidation", "continuation", "neutral", "forming", "strong", 71.8),
+        ("double_bottom", "reversal", "bullish", "confirmed", "strong", 65.0),
+        ("v_top", "reversal", "bearish", "confirmed", "fair", 60.8),
+        ("v_bottom", "reversal", "bullish", "confirmed", "fair", 59.5),
         ("breakaway_gap", "continuation", "bullish", "confirmed", "fair", 51.0),
-        ("bullish_engulfing", "candlestick", "bullish", "confirmed", "fair", 47.5),
-        ("bearish_engulfing", "candlestick", "bearish", "failed", "fair", 47.5),
+        ("exhaustion_gap", "reversal", "bullish", "confirmed", "fair", 49.2),
+        ("bullish_engulfing", "candlestick", "bullish", "forming", "fair", 47.5),
+        ("bearish_engulfing", "candlestick", "bearish", "forming", "fair", 47.5),
+        ("bull_flag", "continuation", "bullish", "forming", "fair", 47.5),
     ]
     actual = [(h.pattern_id, h.family, h.direction, h.status, h.quality, h.confidence)
               for h in hits]

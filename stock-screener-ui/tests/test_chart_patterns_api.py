@@ -5456,8 +5456,16 @@ def test_finalize_item_display_status_transitions(last_close, expected, gap):
     assert out["pct_to_trigger"] == pytest.approx(gap, abs=1e-5)
 
 
-@pytest.mark.parametrize("last_close", [90.0, 120.0, 130.0, 140.0])
-def test_finalize_item_failed_raw_suppresses_display_status(last_close):
+@pytest.mark.parametrize(
+    "last_close,expected",
+    [
+        (90.0, None),      # below the box bottom: suppressed, raw FAILED shows
+        (120.0, "armed"),  # intact in-box base: geometry wins over raw failed
+        (130.0, "breakout"),
+        (140.0, "extended"),
+    ],
+)
+def test_finalize_item_failed_raw_base_uses_box_geometry(last_close, expected):
     cp_api._clear_chart_caches()
     item = {
         "symbol": "AAA", "timeframe": "1D", "pattern_id": "consolidation",
@@ -5472,7 +5480,7 @@ def test_finalize_item_failed_raw_suppresses_display_status(last_close):
         item, _frame_with_last_close(last_close),
         key=("AAA", "1D"), lookback_bars=None, max_bars=10,
     )
-    assert out["display_status"] is None
+    assert out["display_status"] == expected
     assert out["pct_to_trigger"] == pytest.approx(
         ((last_close - 130.0) / 130.0) * 100.0, abs=1e-5
     )

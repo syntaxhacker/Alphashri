@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import logging
 import os
 import threading
 import uuid
@@ -18,12 +19,67 @@ from typing import Any, Callable, Optional
 
 from chart_patterns import store
 
+logger = logging.getLogger(__name__)
+
 PATTERN_SCAN_MAX_QUEUE = int(os.environ.get("PATTERN_SCAN_MAX_QUEUE", "8"))
 PATTERN_SCAN_MAX_WORKERS = int(os.environ.get("PATTERN_SCAN_MAX_WORKERS", "3"))
 
 REDIS_TTL_SECONDS = 24 * 3600
 
 _UNSET = object()
+
+# Stable client-facing failure codes. The raw exception belongs in the log:
+# job DTOs, SSE frames and API responses carry a code plus short human prose so
+# a client never renders a provider/SDK traceback or a JSON-ish payload.
+ERROR_MARKET_DATA_UNAVAILABLE = "market_data_unavailable"
+ERROR_UNIVERSE_UNAVAILABLE = "universe_unavailable"
+ERROR_HIT_PERSIST_FAILED = "hit_persist_failed"
+ERROR_HIT_CLEANUP_FAILED = "hit_cleanup_failed"
+ERROR_SUPERSEDE_FAILED = "supersede_failed"
+ERROR_SCAN_FAILED = "scan_failed"
+
+MARKET_DATA_UNAVAILABLE_MESSAGE = (
+    "The scan could not finish because market data was unavailable. "
+    "Retry in a few minutes; if it keeps failing, contact support."
+)
+UNIVERSE_UNAVAILABLE_MESSAGE = (
+    "The scan could not start because its symbol list was unavailable. "
+    "Retry in a few minutes; if it keeps failing, contact support."
+)
+HIT_PERSIST_FAILED_MESSAGE = (
+    "The scan finished but its results could not be saved. "
+    "Retry in a few minutes; if it keeps failing, contact support."
+)
+HIT_CLEANUP_FAILED_MESSAGE = (
+    "The scan was cancelled but its partial results could not be cleaned up. "
+    "They are ignored; contact support if this keeps happening."
+)
+SUPERSEDE_FAILED_MESSAGE = (
+    "The scan finished but older results could not be replaced. "
+    "Retry in a few minutes; if it keeps failing, contact support."
+)
+SCAN_FAILED_MESSAGE = (
+    "The scan could not finish. Retry in a few minutes; "
+    "if it keeps failing, contact support."
+)
+
+
+def client_message(
+    value: Any = None,
+    *,
+    fallback: str = SCAN_FAILED_MESSAGE,
+    limit: int = 500,
+) -> str:
+    """Short human prose safe to return to a client.
+
+    Raw exception text and payload-looking strings (starting with ``{`` or
+    ``[``) are replaced with ``fallback``. Callers keep the raw value in the
+    log instead.
+    """
+    text = str(value or "").strip()
+    if not text or text[0] in "{[":
+        text = fallback
+    return text[:limit]
 
 
 class QueueFullError(Exception):
@@ -131,8 +187,24 @@ def _refresh_positions_locked() -> None:
 # DTO on read (which is what ``GET /jobs/{id}`` returns).
 _PERSISTED_EXTRA_FIELDS = (
     "reused", "reused_hits", "reused_from", "reused_age_sec", "reused_finished_at",
-    "reused_signature", "scan_signature", "provenance",
+    "reused_signature", "scan_signature", "provenance", "error_code", "retryable",
 )
+
+
+def _mirror_error_extras(job: dict) -> None:
+    """Keep ``error_code``/``retryable`` in the params mirror for DB reloads.
+
+    ``store.save_job`` persists only the fixed job columns plus ``params_json``;
+    without this mirror the code would be lost after a process restart even
+    though the human ``error`` survives in its own column.
+    """
+    params = job.get("params")
+    if not isinstance(params, dict):
+        params = {}
+        job["params"] = params
+    for key in ("error_code", "retryable"):
+        if job.get(key) is not None:
+            params[key] = job[key]
 
 
 def _overlay_persisted_extras(job: Optional[dict]) -> Optional[dict]:
@@ -284,12 +356,18 @@ def _maybe_start_locked() -> None:
 def _run_worker(job_id: str) -> None:
     try:
         _runner_fn()(job_id)
-    except Exception as exc:  # pragma: no cover - defensive
+    except Exception:  # pragma: no cover - defensive
+        # Raw exception (with traceback) stays in the log; the job DTO gets a
+        # stable code plus short human prose.
+        logger.exception("pattern job %s failed", job_id)
         with _lock:
             job = _jobs.get(job_id)
             if job is not None and job.get("status") not in ("cancelled", "completed"):
                 job["status"] = "failed"
-                job["error"] = str(exc)[:500]
+                job["error"] = SCAN_FAILED_MESSAGE
+                job["error_code"] = ERROR_SCAN_FAILED
+                job["retryable"] = True
+                _mirror_error_extras(job)
                 job["finished_at"] = _now_iso()
                 _persist(job)
                 _mirror(job)
@@ -322,6 +400,8 @@ def update_state(job_id: str, persist: bool = True, **fields: Any) -> Optional[d
         if job.get("status") == "cancelled" and "status" in fields and fields["status"] != "cancelled":
             return dict(job)
         job.update(fields)
+        if "error_code" in fields or "retryable" in fields:
+            _mirror_error_extras(job)
         _mirror(job)
         if persist:
             _persist(job)

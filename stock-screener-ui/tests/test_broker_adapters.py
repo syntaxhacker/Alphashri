@@ -177,6 +177,110 @@ class TestErrorSanitization:
         assert twice.count("session expired or rejected") == 1
         assert twice.count("Settings") == 1
 
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "Authorization: Bearer FAKEJWT123",
+            "handshake failed set-cookie: __cf_bm=SECRETCOOKIEVALUE",
+            "request headers {'authorization': 'Bearer FAKEJWT123'}",
+        ],
+    )
+    def test_sanitizer_redacts_tokens_without_blob_markers(self, raw):
+        from api.broker_hub.adapters.base import sanitize_adapter_error
+
+        out = sanitize_adapter_error("fyers", raw)
+        assert "FAKEJWT123" not in out
+        assert "SECRETCOOKIEVALUE" not in out
+        assert "[redacted]" in out
+
+    @pytest.mark.parametrize(
+        "raw", ["{'error': 'boom'}", "['error', 'boom']", "[redacted] boom"]
+    )
+    def test_sanitizer_never_starts_with_a_bare_repr(self, raw):
+        from api.broker_hub.adapters.base import sanitize_adapter_error
+
+        out = sanitize_adapter_error("fyers", raw)
+        assert not out.startswith(("{", "["))
+        assert out.startswith("Fyers")
+        assert out == sanitize_adapter_error("fyers", out), "must stay idempotent"
+
+
+class TestUpstoxErrorSanitization:
+    """The V3 streamer callbacks must not forward raw SDK exceptions."""
+
+    def _install_fake_sdk(self, monkeypatch, streamer_cls):
+        import sys
+        import types
+
+        class Config:
+            access_token = None
+
+        fake = types.ModuleType("upstox_client")
+        fake.ApiClient = lambda *a, **k: object()
+        fake.Configuration = Config
+        fake.MarketDataStreamerV3 = streamer_cls
+        monkeypatch.setitem(sys.modules, "upstox_client", fake)
+        monkeypatch.setattr("api.upstox_token.get_upstox_token", lambda: "tok")
+
+    def test_streamer_error_callback_is_sanitized(self, monkeypatch):
+        from api.broker_hub.adapters.upstox import UpstoxAdapter
+
+        handlers = {}
+
+        class Streamer:
+            def __init__(self, *a, **k):
+                pass
+
+            def on(self, event, callback):
+                handlers[event] = callback
+
+            def connect(self):
+                pass
+
+            def subscribe(self, *a, **k):
+                pass
+
+        self._install_fake_sdk(monkeypatch, Streamer)
+        errors = []
+        UpstoxAdapter(access_token="tok").connect(
+            ["NSE_EQ|INE0"], on_tick=lambda s, t: None, on_error=errors.append
+        )
+
+        handlers["error"](RuntimeError("Authorization: Bearer FAKEJWT123"))
+
+        assert len(errors) == 1
+        assert "FAKEJWT123" not in errors[0]
+        assert "[redacted]" in errors[0]
+
+    def test_subscribe_failure_in_on_open_is_sanitized(self, monkeypatch):
+        from api.broker_hub.adapters.upstox import UpstoxAdapter
+
+        handlers = {}
+
+        class Streamer:
+            def __init__(self, *a, **k):
+                pass
+
+            def on(self, event, callback):
+                handlers[event] = callback
+
+            def connect(self):
+                pass
+
+            def subscribe(self, *a, **k):
+                raise RuntimeError("access_token=FAKEJWT123 rejected")
+
+        self._install_fake_sdk(monkeypatch, Streamer)
+        errors = []
+        UpstoxAdapter(access_token="tok").connect(
+            ["NSE_EQ|INE0"], on_tick=lambda s, t: None, on_error=errors.append
+        )
+
+        handlers["open"]()
+
+        assert len(errors) == 1
+        assert "FAKEJWT123" not in errors[0]
+
 
 class TestRedactSensitiveBearer:
     """Direct base callers must not leak ``Bearer <token>`` either.

@@ -394,3 +394,168 @@ class TestGlobalCatchAll:
         assert resp.status_code == 500
         assert _code(resp) == "internal_error"
         assert SECRET not in resp.text
+
+
+# ---------------------------------------------------------------------------
+# Global exception-handler envelope (unit-level, real handlers)
+# ---------------------------------------------------------------------------
+
+def _request(origin=None):
+    from starlette.requests import Request
+
+    headers = [(b"origin", origin.encode())] if origin else []
+    return Request({
+        "type": "http",
+        "method": "GET",
+        "path": "/api/test",
+        "headers": headers,
+        "query_string": b"",
+        "server": ("testserver", 80),
+        "client": ("testclient", 123),
+        "scheme": "http",
+    })
+
+
+def _body(response):
+    import json
+
+    return json.loads(response.body)
+
+
+class TestGlobalErrorEnvelope:
+    async def test_legacy_dict_detail_is_normalized_to_message(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(),
+            HTTPException(status_code=400, detail={"code": "legacy", "detail": "text"}),
+        )
+        assert resp.status_code == 400
+        assert _body(resp) == {"detail": {"code": "legacy", "message": "text"}}
+
+    async def test_plain_string_detail_is_preserved_below_500(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(), HTTPException(status_code=404, detail="Not found")
+        )
+        assert resp.status_code == 404
+        assert _body(resp) == {"detail": "Not found"}
+
+    async def test_5xx_string_detail_never_echoes_exception_text(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(), HTTPException(status_code=500, detail=SECRET)
+        )
+        assert resp.status_code == 500
+        assert SECRET not in resp.body.decode()
+        assert _body(resp)["detail"]["code"] == "internal_error"
+
+    async def test_5xx_dict_detail_keeps_code_but_hides_text(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(),
+            HTTPException(status_code=500, detail={"code": "boom", "detail": SECRET}),
+        )
+        assert resp.status_code == 500
+        assert SECRET not in resp.body.decode()
+        assert _body(resp)["detail"]["code"] == "boom"
+
+    async def test_503_credential_string_keeps_structured_code(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(),
+            HTTPException(
+                status_code=503,
+                detail="Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN.",
+            ),
+        )
+        assert resp.status_code == 503
+        assert _body(resp)["detail"]["code"] == "upstox_credential_missing"
+
+    async def test_detail_without_message_never_renders_null(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(), HTTPException(status_code=400, detail={"code": "only_code"})
+        )
+        detail = _body(resp)["detail"]
+        assert detail["message"]
+        assert detail["message"] != "None"
+
+    async def test_unserializable_detail_falls_back_to_generic_body(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        class Unserializable:
+            def __str__(self):
+                raise ValueError("cannot render")
+
+        resp = await _structured_http_exception_handler(
+            _request(),
+            HTTPException(status_code=400, detail={"code": "x", "details": Unserializable()}),
+        )
+        assert resp.status_code == 400
+        assert _body(resp)["detail"]["code"] == "internal_error"
+
+    async def test_validation_error_strips_input_url_and_ctx(self):
+        from fastapi.exceptions import RequestValidationError
+
+        from api_server_fastapi import _request_validation_exception_handler
+
+        exc = RequestValidationError([{
+            "type": "string_type",
+            "loc": ("body", "password"),
+            "msg": "Input should be a valid string",
+            "input": "hunter2-secret",
+            "ctx": {"error": "hunter2-secret"},
+            "url": "https://internal.example/validate",
+        }])
+        resp = await _request_validation_exception_handler(_request(), exc)
+        assert resp.status_code == 422
+        text = resp.body.decode()
+        assert "hunter2-secret" not in text
+        assert "internal.example" not in text
+        detail = _body(resp)["detail"]
+        assert detail["code"] == "validation_error"
+        assert detail["message"]
+        assert detail["details"] == [
+            {"field": "body.password", "message": "Input should be a valid string"}
+        ]
+
+    async def test_timeout_is_504_with_retry_after(self):
+        from api_server_fastapi import _unhandled_exception_handler
+
+        resp = await _unhandled_exception_handler(_request(), TimeoutError(SECRET))
+        assert resp.status_code == 504
+        assert resp.headers["Retry-After"] == "5"
+        assert SECRET not in resp.body.decode()
+        detail = _body(resp)["detail"]
+        assert detail["code"] == "upstream_timeout"
+        assert detail["retryable"] is True
+        assert detail["hint"]
+
+    async def test_timeout_carries_cors_for_allowed_origin(self):
+        import config
+        from api_server_fastapi import _unhandled_exception_handler
+
+        origin = config.ALLOWED_ORIGINS[0]
+        resp = await _unhandled_exception_handler(_request(origin), TimeoutError())
+        assert resp.headers["Access-Control-Allow-Origin"] == origin
+
+    async def test_tv_cookies_unavailable_is_normalized(self):
+        from api.tv.client import TvCookiesUnavailable
+        from api_server_fastapi import _tv_cookies_unavailable_handler
+
+        resp = await _tv_cookies_unavailable_handler(
+            _request(), TvCookiesUnavailable(SECRET)
+        )
+        assert resp.status_code == 503
+        assert SECRET not in resp.body.decode()
+        detail = _body(resp)["detail"]
+        assert detail["code"] == "tradingview_unavailable"
+        assert detail["message"]
+        assert detail["hint"]
+        assert detail["retryable"] is True

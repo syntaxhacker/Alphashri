@@ -92,6 +92,26 @@ def _get(client, **params):
     return client.get("/api/options/contract-chart", params=merged)
 
 
+def test_error_details_keep_their_codes_and_carry_actionable_messages():
+    details = {
+        "upstox_auth_required": occ.AUTH_REQUIRED_DETAIL,
+        "options_contract_chart_unavailable": occ.UNAVAILABLE_DETAIL,
+        "options_contract_chart_timeout": occ.TIMEOUT_DETAIL,
+        "upstox_rate_limited": occ.RATE_LIMITED_DETAIL,
+        "invalid_instrument_key": occ.INVALID_INSTRUMENT_KEY_DETAIL,
+        "invalid_interval": occ.INVALID_INTERVAL_DETAIL,
+        "invalid_days": occ.INVALID_DAYS_DETAIL,
+        "invalid_underlying": occ.INVALID_UNDERLYING_DETAIL,
+        "invalid_expiry": occ.INVALID_EXPIRY_DETAIL,
+        "invalid_strike": occ.INVALID_STRIKE_DETAIL,
+        "invalid_side": occ.INVALID_SIDE_DETAIL,
+    }
+
+    for code, detail in details.items():
+        assert detail["code"] == code
+        assert detail["message"].strip()
+
+
 def _write_tape(root: Path, symbol: str, day: str, frames, *, expiry: str = EXPIRY, strike: float = STRIKE):
     """Write one recorded-chain file; ``frames`` are ``(offset_seconds, ce, pe)``."""
     path = root / "options_chain10s" / symbol / f"{day}.jsonl"

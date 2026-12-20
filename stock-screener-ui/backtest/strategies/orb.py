@@ -408,6 +408,11 @@ if _NAUTILUS_AVAILABLE:
             self._position_side = None
             self._last_exit_bar = None
             self._bar_number = 0
+            # Opening range frozen at entry: the trade record must report the
+            # entry session's OR, even when a carried position exits after the
+            # next session has recalculated self._or_levels.
+            self._entry_or_high = None
+            self._entry_or_low = None
 
             self.trades = []
             self._current_entry_time = None
@@ -503,6 +508,8 @@ if _NAUTILUS_AVAILABLE:
                 self._sl_price = close_f * (1 + self._sl_pct / 100)
                 self._tp_price = close_f * (1 - self._tp_pct / 100)
                 self._current_entry_time = bar_time_ist
+                self._entry_or_high = or_high
+                self._entry_or_low = or_low
                 self._position_peak = close_f
                 self._position_low = close_f
             elif long_entry:
@@ -512,6 +519,8 @@ if _NAUTILUS_AVAILABLE:
                 self._sl_price = close_f * (1 - self._sl_pct / 100)
                 self._tp_price = close_f * (1 + self._tp_pct / 100)
                 self._current_entry_time = bar_time_ist
+                self._entry_or_high = or_high
+                self._entry_or_low = or_low
                 self._position_peak = close_f
                 self._position_low = close_f
 
@@ -551,6 +560,12 @@ if _NAUTILUS_AVAILABLE:
                     _sl_price = _ep * (1 - self._sl_pct / 100) if _sl_price is None else _sl_price
                     _tp_price = _ep * (1 + self._tp_pct / 100) if _tp_price is None else _tp_price
 
+            # Store the opening range frozen at entry (not the exit session's,
+            # which may already have been recalculated for a carried position).
+            # getattr: _exit is also exercised on bare instances built via __new__.
+            entry_or_high = getattr(self, '_entry_or_high', None)
+            entry_or_low = getattr(self, '_entry_or_low', None)
+
             self.trades.append({
                 'entry_price': self._entry_price,
                 'exit_price': cur_price,
@@ -565,8 +580,8 @@ if _NAUTILUS_AVAILABLE:
                 'exit_reason': reason,
                 'hold_duration_minutes': hold_minutes,
                 'date': self._current_entry_time.strftime('%Y-%m-%d') if self._current_entry_time else None,
-                'or_high': self._or_levels['or_high'] if self._or_levels else None,
-                'or_low': self._or_levels['or_low'] if self._or_levels else None,
+                'or_high': entry_or_high,
+                'or_low': entry_or_low,
                 'side': self._position_side,
                 'peak_price': round(self._position_peak, 2) if self._position_peak else cur_price,
                 'low_price': round(self._position_low, 2) if self._position_low else cur_price,
@@ -577,6 +592,8 @@ if _NAUTILUS_AVAILABLE:
             self.close_all_positions(self._instrument_id)
             self._position_side = None
             self._entry_price = None
+            self._entry_or_high = None
+            self._entry_or_low = None
             self._sl_price = None
             self._tp_price = None
             self._current_entry_time = None
@@ -594,6 +611,8 @@ if _NAUTILUS_AVAILABLE:
             self._or_defined = False
             self._position_side = None
             self._entry_price = None
+            self._entry_or_high = None
+            self._entry_or_low = None
 else:
     ORBNautilusStrategy = None
 

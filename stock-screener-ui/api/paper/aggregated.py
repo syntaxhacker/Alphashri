@@ -1,5 +1,6 @@
 """Aggregated multi-bot dashboard endpoints."""
 
+import logging
 import threading
 import time
 from datetime import datetime
@@ -17,6 +18,9 @@ import config
 
 from .paper_api import router, _get_user_id
 from pathlib import Path
+
+
+logger = logging.getLogger(__name__)
 
 
 # The dashboard polls this endpoint and each bot has its own PID file, so
@@ -146,13 +150,17 @@ def get_aggregated_dashboard(user: "User" = Depends(get_current_user)):
     # to this user. Take one snapshot for the whole request instead of re-reading
     # the same positions once per bot.
     trader_positions = []
+    positions_warning = None
     if bot_ids:
         try:
             from trading.paper_trader import get_paper_trader
             trader = get_paper_trader(user_id)
             trader_positions = trader.get_positions()
         except Exception:
+            # An unavailable snapshot must not read as "0 positions / ₹0 unrealized".
+            logger.exception("failed to load paper trader positions for user %s", user_id)
             trader_positions = []
+            positions_warning = "Position data unavailable"
 
     # Index the shared snapshot once by strategy id so each bot walks only its
     # own positions instead of rescanning the whole list (was O(bots x positions)).
@@ -226,7 +234,7 @@ def get_aggregated_dashboard(user: "User" = Depends(get_current_user)):
             "positions": positions[:10],
         })
 
-    return {
+    payload = {
         "bots": bot_data,
         "summary": {
             "total_bots": len(bots),
@@ -237,3 +245,6 @@ def get_aggregated_dashboard(user: "User" = Depends(get_current_user)):
             "total_value": round(total_value, 2),
         },
     }
+    if positions_warning:
+        payload["warning"] = positions_warning
+    return payload

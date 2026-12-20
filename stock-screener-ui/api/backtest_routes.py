@@ -25,6 +25,7 @@ from backtest.api import (
 from backtest.walkforward_api import (
     handle_run_walkforward, build_walkforward_cache_key, build_walkforward_inmem_cache,
 )
+from backtest.monte_carlo import simulate_monte_carlo
 
 _backtest_handler = BacktestRequestHandler()
 
@@ -307,6 +308,86 @@ def _fallback_tf_candles(symbol: str, tf_id: str, tf_minutes: Optional[int] = No
     return _read_cached_tf_candles(symbol, tf_id)
 
 
+def _clip_frame_to_window(df, start, end):
+    """Keep only bars whose calendar date lies inside the backtest window.
+
+    The provider fetch deliberately pads the request by ±2 days so indicators
+    have warm-up context, but the padded sessions must not reach the chart:
+    they add ORB zones for days with no trades and widen ``date_range`` beyond
+    what the backtest covered. Date-level (not timestamp-level) clipping keeps
+    the full first/last session. Non-frames and unparseable indexes pass
+    through unchanged.
+    """
+    if df is None or getattr(df, "empty", True) or start is None or end is None:
+        return df
+    try:
+        import pandas as pd
+
+        index = df.index
+        if not isinstance(index, pd.DatetimeIndex):
+            index = pd.to_datetime(index)
+        start_date = pd.Timestamp(start).date()
+        end_date = pd.Timestamp(end).date()
+        keep = [
+            d is not None and start_date <= d <= end_date
+            for d in index.date
+        ]
+        return df.loc[keep]
+    except Exception:
+        return df
+
+
+def _daily_candles_from_native(candles):
+    """Aggregate native intraday candles to one bar per session date.
+
+    ``tf=1440`` used to hand the native frame (5m for ORB) to the builder while
+    labelling it daily. Grouping the formatted rows by date produces honest
+    daily OHLCV for both DataFrame and array-dict inputs; already-daily input
+    is returned unchanged. Returns None when there is nothing to aggregate.
+    """
+    try:
+        from backtest.chart_data import format_candle_data
+
+        rows = format_candle_data(candles)
+    except Exception:
+        return None
+    if not rows:
+        return None
+    by_date = OrderedDict()
+    for row in rows:
+        day = row.get('date')
+        if not day:
+            continue
+        bucket = by_date.get(day)
+        if bucket is None:
+            by_date[day] = {
+                'open': row['open'],
+                'high': row['high'],
+                'low': row['low'],
+                'close': row['close'],
+                'volume': row.get('volume', 0),
+            }
+        else:
+            bucket['high'] = max(bucket['high'], row['high'])
+            bucket['low'] = min(bucket['low'], row['low'])
+            bucket['close'] = row['close']
+            bucket['volume'] += row.get('volume', 0)
+    if not by_date:
+        return None
+    if len(by_date) == len(rows):
+        # One bar per session already: keep the original object untouched.
+        return candles
+    days = sorted(by_date)
+    return {
+        'index': [f'{day}T00:00:00' for day in days],
+        'open': [by_date[day]['open'] for day in days],
+        'high': [by_date[day]['high'] for day in days],
+        'low': [by_date[day]['low'] for day in days],
+        'close': [by_date[day]['close'] for day in days],
+        'volume': [by_date[day]['volume'] for day in days],
+    }
+
+
 class BacktestRunRequest(BaseModel):
     strategy: str = 'orb'
     variation_id: Optional[str] = None
@@ -341,6 +422,26 @@ class WalkForwardRequest(BaseModel):
     score_preset: Optional[str] = None
     save_to_history: bool = False
     log_to_journal: bool = False
+
+
+# Route-level caps for Monte Carlo: the engine owns semantic validation, these
+# keep one request from allocating an unbounded (sims x horizon) matrix.
+MAX_MONTE_CARLO_TRADES = 10_000
+MAX_MONTE_CARLO_HORIZON = 10_000
+MAX_MONTE_CARLO_SIMS = 10_000
+
+
+class MonteCarloRequest(BaseModel):
+    # Deliberately untyped elements: simulate_monte_carlo owns element
+    # validation (booleans/strings/non-finite values), so the route must not
+    # coerce them into floats first. Only the list length is bounded here.
+    trade_pnl: List[Any] = Field(..., min_length=1, max_length=MAX_MONTE_CARLO_TRADES)
+    n_sims: int = Field(default=1000, ge=1, le=MAX_MONTE_CARLO_SIMS)
+    method: str = 'bootstrap'
+    seed: int = Field(default=42, ge=0)
+    initial_equity: float = Field(default=100_000.0, gt=0)
+    ruin_threshold: float = Field(default=0.5, ge=0)
+    horizon: Optional[int] = Field(default=None, ge=1, le=MAX_MONTE_CARLO_HORIZON)
 
 
 # The STRATEGIES registry is static per process (strategy modules are
@@ -570,6 +671,27 @@ async def run_walkforward(
     return await asyncio.to_thread(_sanitize_for_json, result)
 
 
+@router.post("/montecarlo")
+async def run_monte_carlo(
+    request: MonteCarloRequest,
+    current_user=Depends(get_current_user),
+):
+    """Simulate per-trade P&L paths. Pure analytics: no market data needed."""
+    try:
+        return await asyncio.to_thread(
+            simulate_monte_carlo,
+            list(request.trade_pnl),
+            n_sims=request.n_sims,
+            method=request.method,
+            seed=request.seed,
+            initial_equity=request.initial_equity,
+            ruin_threshold=request.ruin_threshold,
+            horizon=request.horizon,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/chart/{symbol}")
 async def get_chart_data(
     symbol: str,
@@ -595,12 +717,15 @@ async def get_chart_data(
         cached_visuals = cache['chart_data'][symbol].get('visuals')
         bt_config = cache.get('config', {})
         or_minutes = bt_config.get('params', {}).get('or_minutes', 45)
-        strategy = bt_config.get('strategy', '')
+        # The standard run config is only {symbols, days, params}; the strategy
+        # lives at the cache root (same place /run reads it from).
+        strategy = cache.get('strategy', '')
 
         include_52w_line = strategy == '52w_chaser'
         chart_cache_key = None
         tf_minutes = None
         tf_id = None
+        chart_timeframe = (bt_config.get('params', {}) or {}).get('timeframe')
 
         if tf is not None:
             try:
@@ -634,18 +759,33 @@ async def get_chart_data(
                     date_range_start = pd.to_datetime(native_candles_df.index).min()
                     date_range_end = pd.to_datetime(native_candles_df.index).max()
 
+            # Run identity: a rerun with different trades inside the TTL must
+            # not replay the previous run's markers.
+            try:
+                trades_fp = hash(repr(trades))
+            except Exception:
+                trades_fp = id(trades)
             chart_cache_key = (
                 current_user.id, symbol.upper(), tf_minutes,
                 str(date_range_start), str(date_range_end),
-                or_minutes, include_52w_line, strategy,
+                or_minutes, include_52w_line, strategy, trades_fp,
             )
             cached_chart = _chart_tf_cache.get(chart_cache_key)
             if cached_chart is not None:
                 return _sanitize_for_json(cached_chart)
 
-            # 1D is the backtest's native frame — no network/provider needed.
+            # 1D may be coarser than the native frame (ORB runs on 5m):
+            # aggregate to one bar per session instead of relabelling 5m bars
+            # as daily. If aggregation is impossible, let the builder infer the
+            # honest native step (timeframe=None) rather than claim 1440.
             if tf_id == "1D":
-                candles_df = native_candles_df
+                daily_candles = _daily_candles_from_native(native_candles_df)
+                if daily_candles is not None:
+                    candles_df = daily_candles
+                    chart_timeframe = 1440
+                else:
+                    candles_df = native_candles_df
+                    chart_timeframe = None
             else:
                 df_tf = None
                 # Preferred live path (kept for environments with a working
@@ -694,7 +834,20 @@ async def get_chart_data(
                         status_code=503,
                         detail=f"No {tf_id} chart data available for {symbol.upper()}",
                     )
+                # The provider request is padded ±2 days for context; clip the
+                # frame back to the backtest window before building so ORB
+                # zones/date_range cover only sessions the run actually saw.
+                # Weekly/monthly bars are resampled labels that can sit outside
+                # the window, so they keep the provider's own range.
+                if tf_minutes < 10080:
+                    df_tf = _clip_frame_to_window(df_tf, date_range_start, date_range_end)
+                if df_tf is None or df_tf.empty:
+                    raise HTTPException(
+                        status_code=503,
+                        detail=f"No {tf_id} chart data available for {symbol.upper()}",
+                    )
                 candles_df = df_tf
+                chart_timeframe = tf_minutes
         else:
             candles_df = native_candles_df
 
@@ -702,15 +855,37 @@ async def get_chart_data(
             symbol, candles_df, trades, or_minutes,
             include_52w_line=include_52w_line,
             visuals=cached_visuals,
-            timeframe=(int(tf) if tf is not None else (bt_config.get('params', {}) or {}).get('timeframe')),
+            timeframe=chart_timeframe,
         )
         if chart_cache_key is not None:
             _chart_tf_cache.put(chart_cache_key, chart_data)
         return _sanitize_for_json(chart_data)
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        # Internal failure text stays server-side (logger.exception keeps the
+        # traceback, redacted by api.log_redaction where installed); the client
+        # gets a stable code plus retry guidance, never str(e).
+        import logging
+
+        try:
+            from api.log_redaction import redact_sensitive
+        except Exception:  # pragma: no cover - redaction is optional
+            redact_sensitive = str
+
+        logging.getLogger(__name__).exception(
+            "Chart data build failed for %s", redact_sensitive(symbol)
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "chart_data_build_failed",
+                "detail": (
+                    f"Chart data for {symbol} could not be built. "
+                    "Retry once; if it persists, choose another timeframe or symbol."
+                ),
+            },
+        ) from None
 
 
 @router.get("/results")

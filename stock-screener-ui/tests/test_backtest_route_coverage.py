@@ -33,6 +33,14 @@ _WFO_BODY = {
     "symbols": ["SYNTH"], "params": {},
     "train_bars": 100, "test_bars": 50, "step_bars": 50,
 }
+_MC_BODY = {
+    "trade_pnl": [120.0, -45.0, 80.0, -210.0, 35.0],
+    "n_sims": 40,
+    "method": "bootstrap",
+    "seed": 7,
+    "initial_equity": 100_000.0,
+    "ruin_threshold": 0.5,
+}
 _TRADE = {
     "entry_price": 100.0, "exit_price": 102.0,
     "entry_time": "2024-01-15T09:15:00", "exit_time": "2024-01-15T09:30:00",
@@ -469,15 +477,94 @@ class TestWalkForwardRouteBranches:
             resp = _client().post("/api/backtest/walkforward", json=_WFO_BODY)
 
         assert resp.status_code == 503, resp.text
-        assert "UPSTOX_ANALYTICS_TOKEN" in resp.json()["detail"]
+        detail = resp.json()["detail"]
+        assert detail["code"] == "upstox_credential_missing"
+        assert detail["message"]
+        assert "UPSTOX_ANALYTICS_TOKEN" not in resp.text
         assert handler_calls == []
+
+
+# ---------------------------------------------------------------------------
+# Monte Carlo route — pure analytics; engine validation stays authoritative
+# ---------------------------------------------------------------------------
+
+class TestMonteCarloRoute:
+    def test_happy_path_matches_engine_output(self):
+        from backtest.monte_carlo import simulate_monte_carlo
+
+        resp = _client().post("/api/backtest/montecarlo", json=_MC_BODY)
+
+        assert resp.status_code == 200, resp.text
+        expected = simulate_monte_carlo(
+            _MC_BODY["trade_pnl"],
+            n_sims=_MC_BODY["n_sims"],
+            method=_MC_BODY["method"],
+            seed=_MC_BODY["seed"],
+            initial_equity=_MC_BODY["initial_equity"],
+            ruin_threshold=_MC_BODY["ruin_threshold"],
+        )
+        assert resp.json() == expected
+
+    def test_trade_pnl_reaches_engine_as_plain_list(self):
+        seen = {}
+
+        def spy(trade_pnl, **kwargs):
+            seen["trade_pnl"] = trade_pnl
+            seen["kwargs"] = kwargs
+            return {"ok": True}
+
+        with mock.patch("api.backtest_routes.simulate_monte_carlo", side_effect=spy):
+            resp = _client().post("/api/backtest/montecarlo", json=_MC_BODY)
+
+        assert resp.status_code == 200, resp.text
+        assert isinstance(seen["trade_pnl"], list)
+        assert seen["trade_pnl"] == _MC_BODY["trade_pnl"]
+        assert seen["kwargs"]["n_sims"] == _MC_BODY["n_sims"]
+        assert seen["kwargs"]["horizon"] is None
+
+    def test_engine_value_error_becomes_readable_400(self):
+        resp = _client().post(
+            "/api/backtest/montecarlo",
+            json={
+                **_MC_BODY,
+                "method": "permutation",
+                "horizon": len(_MC_BODY["trade_pnl"]) + 1,
+            },
+        )
+
+        assert resp.status_code == 400, resp.text
+        assert "permutation horizon" in resp.json()["detail"]
+
+    @pytest.mark.parametrize(
+        "bad", [[True, 1.0], ["10"]], ids=["boolean", "string"])
+    def test_invalid_trade_values_reach_engine_validation(self, bad):
+        # The route must not coerce these into floats before the engine runs.
+        resp = _client().post(
+            "/api/backtest/montecarlo", json={**_MC_BODY, "trade_pnl": bad})
+
+        assert resp.status_code == 400, resp.text
+        assert "trade_pnl" in resp.json()["detail"]
+
+    def test_route_bounds_trade_list_sims_and_horizon(self):
+        import api.backtest_routes as routes
+
+        cases = [
+            ({"trade_pnl": []}, "trade_pnl"),
+            ({"trade_pnl": [0.0] * (routes.MAX_MONTE_CARLO_TRADES + 1)}, "trade_pnl"),
+            ({"n_sims": routes.MAX_MONTE_CARLO_SIMS + 1}, "n_sims"),
+            ({"horizon": routes.MAX_MONTE_CARLO_HORIZON + 1}, "horizon"),
+        ]
+        for over, field in cases:
+            resp = _client().post("/api/backtest/montecarlo", json={**_MC_BODY, **over})
+            assert resp.status_code == 422, (field, resp.text)
+            assert field in resp.text
 
 
 # ---------------------------------------------------------------------------
 # G12/G13 — /chart/{symbol} FastAPI route (incl. tf Upstox-fetch branch, mocked)
 # ---------------------------------------------------------------------------
 
-def _seed_chart_cache(user_id=7, candles=None, chart_data=None, config=None):
+def _seed_chart_cache(user_id=7, candles=None, chart_data=None, config=None, strategy=None):
     import api.backtest_routes as routes
 
     routes._backtest_handler.backtest_cache[user_id] = {
@@ -485,6 +572,7 @@ def _seed_chart_cache(user_id=7, candles=None, chart_data=None, config=None):
         "chart_data": chart_data if chart_data is not None else {"SYNTH": {"trades": [dict(_TRADE)]}},
         "config": config if config is not None else {"params": {"or_minutes": 15}, "strategy": "orb"},
         "results": [],
+        "strategy": strategy or "",
     }
 
 
@@ -514,6 +602,39 @@ class TestChartRoute:
         _seed_chart_cache(chart_data={"SYNTH": {"trades": [{}]}})
         resp = _client().get("/api/backtest/chart/SYNTH")
         assert resp.status_code == 500, resp.text
+        detail = resp.json()["detail"]
+        # Stable code + readable guidance; the internal exception text never
+        # reaches the client.
+        assert detail["code"] == "chart_data_build_failed"
+        assert detail["detail"] == (
+            "Chart data for SYNTH could not be built. "
+            "Retry once; if it persists, choose another timeframe or symbol."
+        )
+        assert not detail["detail"].startswith(("{", "["))
+
+    def test_g12_chart_route_reads_strategy_from_cache_root(self, monkeypatch):
+        import backtest.chart_data as chart_data_mod
+
+        seen = {}
+        real = chart_data_mod.build_chart_data_for_symbol
+
+        def capture(*args, **kwargs):
+            seen.update(kwargs)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(
+            chart_data_mod, "build_chart_data_for_symbol", capture)
+        # The config's strategy is stale/irrelevant; the cache root is
+        # authoritative (same source /run uses).
+        _seed_chart_cache(
+            config={"params": {"or_minutes": 15}, "strategy": "orb"},
+            strategy="52w_chaser",
+        )
+
+        resp = _client().get("/api/backtest/chart/SYNTH")
+
+        assert resp.status_code == 200, resp.text
+        assert seen["include_52w_line"] is True
 
 
 class TestChartTfRoute:
@@ -566,6 +687,60 @@ class TestChartTfRoute:
         assert kwargs["interval"] == 1
         assert kwargs["from_date"] == "2024-01-13"
         assert kwargs["to_date"] == "2024-01-17"
+
+    def test_g13_tf_fetch_is_clipped_to_backtest_window(self, monkeypatch):
+        index = pd.date_range(
+            "2024-01-13", "2024-01-17", freq="15min", tz="UTC")
+        values = [200.0 + i for i in range(len(index))]
+        padded = pd.DataFrame(
+            {"open": values,
+             "high": [v + 2.0 for v in values],
+             "low": [v - 1.0 for v in values],
+             "close": [v + 1.0 for v in values],
+             "volume": [5000] * len(index)},
+            index=index,
+        )
+        self._install_fake_upstox(monkeypatch, padded)
+        _seed_chart_cache(config={"params": {"or_minutes": 45}})
+
+        resp = _client().get("/api/backtest/chart/SYNTH", params={"tf": "15"})
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        # The ±2-day provider padding is dropped: only the backtest's
+        # session survives in candles, zones and the reported date range.
+        assert {c["date"] for c in body["candles"]} == {"2024-01-15"}
+        assert body["date_range"] == {"start": "2024-01-15", "end": "2024-01-15"}
+        assert {z["date"] for z in body["orb_zones"]} == {"2024-01-15"}
+
+    def test_g13_chart_tf_cache_is_keyed_by_trades(self):
+        import api.backtest_routes as routes
+
+        symbol = "TTLKEY"
+        candles = {
+            "index": ["2024-01-15T09:15:00", "2024-01-15T09:20:00"],
+            "open": [100.0, 101.0], "high": [101.0, 102.0],
+            "low": [99.0, 100.0], "close": [100.5, 101.5],
+            "volume": [10, 20],
+        }
+        _seed_chart_cache(
+            candles={symbol: candles},
+            chart_data={symbol: {"trades": [dict(_TRADE)]}},
+        )
+
+        first = _client().get(
+            f"/api/backtest/chart/{symbol}", params={"tf": "1440"}).json()
+
+        # Rerun with different trades inside the 60s TTL: the old markers
+        # must not be replayed from _chart_tf_cache.
+        routes._backtest_handler.backtest_cache[7]["chart_data"][symbol]["trades"] = [
+            dict(_TRADE, net_pnl=999.0)
+        ]
+        second = _client().get(
+            f"/api/backtest/chart/{symbol}", params={"tf": "1440"}).json()
+
+        assert first["trades"][0]["trade"]["net_pnl"] == 185.0
+        assert second["trades"][0]["trade"]["net_pnl"] == 999.0
 
     def test_g13_tf_empty_fetch_does_not_silently_serve_native_candles(self, monkeypatch):
         empty = pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
@@ -842,6 +1017,9 @@ _UNAUTH_OPS = [
     pytest.param(
         lambda c: c.post("/api/backtest/walkforward", json=_WFO_BODY),
         id="walkforward"),
+    pytest.param(
+        lambda c: c.post("/api/backtest/montecarlo", json=_MC_BODY),
+        id="montecarlo"),
     pytest.param(
         lambda c: c.get("/api/backtest/chart/SYNTH"),
         id="chart"),

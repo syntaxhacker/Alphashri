@@ -194,9 +194,22 @@ _last_chain10s: dict[str, dict] = {}
 #: ``(minute, reason)`` already journalled per chain10s gap file.
 _chain_gap_seen: dict[str, set[tuple[str, str]]] = {}
 
+#: Stable machine codes for the status endpoint's ``last_error_code``. These
+#: are a contract for the UI / history agent: add new codes, never rename an
+#: existing one. The human wording in ``last_error_message`` may change freely.
+ERR_NO_EXPIRY = "no_expiry"
+ERR_RATE_LIMITED = "rate_limited"
+ERR_EMPTY_CHAIN = "empty_chain"
+ERR_TIMEOUT = "timeout"
+ERR_UPSTREAM_HTTP = "upstream_http"
+ERR_UPSTREAM = "upstream_error"
+ERR_INTERNAL = "internal_error"
+
 _status: dict[str, Any] = {
     "last_tick": None,
     "last_error": None,
+    "last_error_code": None,
+    "last_error_message": None,
     "iterations": 0,
     "interval_sec": INTERVAL_SEC,
     "records": 0,
@@ -222,7 +235,9 @@ def _sym_state(symbol: str) -> dict:
     state = _per_symbol.get(symbol)
     if state is None:
         state = {"chain10s": 0, "greeks": 0, "tape": 0, "snapshots": 0,
-                 "last_tick": None, "last_error": None, "last_skip": None}
+                 "last_tick": None, "last_error": None,
+                 "last_error_code": None, "last_error_message": None,
+                 "last_skip": None}
         _per_symbol[symbol] = state
     return state
 
@@ -243,20 +258,29 @@ def _reset_state() -> None:
     _lot_maps = None
     reset_rate_limiter(RATE_CONSUMER)
     _failure_streak = 0
-    _status.update({"last_tick": None, "last_error": None, "iterations": 0,
-                    "interval_sec": INTERVAL_SEC, "records": 0})
+    _status.update({"last_tick": None, "last_error": None,
+                    "last_error_code": None, "last_error_message": None,
+                    "iterations": 0, "interval_sec": INTERVAL_SEC,
+                    "records": 0})
 
 
 def status() -> dict:
     """Recorder heartbeat — the contract the history agent polls.
 
-    ``{symbols, last_tick, last_error, iterations, interval_sec, records}``
-    plus an additive ``per_symbol`` breakdown (chain10s / tape / snapshots).
+    ``{symbols, last_tick, last_error, last_error_code, last_error_message,
+    iterations, interval_sec, records}`` plus an additive ``per_symbol``
+    breakdown (chain10s / tape / snapshots / structured error fields).
+
+    ``last_error`` is the readable message (a compatibility alias of
+    ``last_error_message``); raw exception text stays in the logs and the gap
+    journal, never in this payload.
     """
     return {
         "symbols": symbols(),
         "last_tick": _status.get("last_tick"),
         "last_error": _status.get("last_error"),
+        "last_error_code": _status.get("last_error_code"),
+        "last_error_message": _status.get("last_error_message"),
         "iterations": int(_status.get("iterations") or 0),
         "interval_sec": float(_status.get("interval_sec") or INTERVAL_SEC),
         "records": int(_status.get("records") or 0),
@@ -321,6 +345,45 @@ def _err_detail(exc: BaseException) -> str:
         return f"{type(exc).__name__}: {str(exc)[:180]}"
     except Exception:  # pragma: no cover - defensive
         return type(exc).__name__
+
+
+def _set_last_error(target: dict, code: Optional[str],
+                    message: Optional[str]) -> None:
+    """Set the structured error trio on a status/state dict.
+
+    ``last_error`` stays as a compatibility alias of the readable message, so
+    existing readers keep working without ever seeing raw exception text.
+    """
+    target["last_error"] = message
+    target["last_error_code"] = code
+    target["last_error_message"] = message
+
+
+def _error_fields(exc: BaseException) -> tuple[str, str]:
+    """``(stable code, human message)`` for an exception.
+
+    The raw exception text is deliberately kept out of the status payload; it
+    still reaches the logs and the gap journal via :func:`_err_detail`.
+    """
+    if isinstance(exc, asyncio.TimeoutError):
+        return ERR_TIMEOUT, "The upstream request timed out"
+    status_code = getattr(exc, "status_code", None)
+    try:
+        status_code = int(status_code) if status_code is not None else None
+    except (TypeError, ValueError):  # pragma: no cover - defensive
+        status_code = None
+    if status_code is not None:
+        if status_code in (401, 403):
+            return ERR_UPSTREAM_HTTP, (
+                f"Upstream rejected the request (HTTP {status_code}); "
+                "check the broker token")
+        if status_code == 429:
+            return ERR_UPSTREAM_HTTP, "Upstream rate limit hit (HTTP 429)"
+        if status_code >= 500:
+            return ERR_UPSTREAM_HTTP, (
+                f"Upstream service unavailable (HTTP {status_code})")
+        return ERR_UPSTREAM_HTTP, f"Upstream request failed (HTTP {status_code})"
+    return ERR_UPSTREAM, f"Recorder tick failed ({type(exc).__name__})"
 
 
 def _window_for(spot: float) -> float:
@@ -1097,13 +1160,15 @@ async def _record_symbol(symbol: str, ts: datetime) -> Optional[dict]:
     expiry = await _nearest_expiry(symbol)
     if not expiry:
         state["last_skip"] = "no-expiry"
-        state["last_error"] = "no expiry listed"
+        _set_last_error(state, ERR_NO_EXPIRY,
+                        "No option expiry is listed for this symbol")
         _append_gap(symbol, date_str, t_iso, "no-expiry")
         return None
 
     if not await _acquire_upstream():
         state["last_skip"] = "rate-limited"
-        state["last_error"] = "rate budget exhausted"
+        _set_last_error(state, ERR_RATE_LIMITED,
+                        "Upstream rate limit reached; the next tick will retry")
         _append_gap(symbol, date_str, t_iso, "rate-limited")
         return None
 
@@ -1117,7 +1182,8 @@ async def _record_symbol(symbol: str, ts: datetime) -> Optional[dict]:
     expiry = chain_expiry or expiry
     if not strikes:
         state["last_skip"] = "empty-chain"
-        state["last_error"] = "empty option chain"
+        _set_last_error(state, ERR_EMPTY_CHAIN,
+                        "The option chain came back empty")
         _append_gap(symbol, date_str, t_iso, "empty-chain")
         _append_chain_gap(symbol, date_str, t_iso, "empty-chain")
         return None
@@ -1148,7 +1214,7 @@ async def _record_symbol(symbol: str, ts: datetime) -> Optional[dict]:
 
     LAST[symbol] = base
     state["last_skip"] = None
-    state["last_error"] = None
+    _set_last_error(state, None, None)
 
     # 3. per-minute tape row + replay frame derived from the SAME report.
     minute = t_iso[:16]
@@ -1211,8 +1277,9 @@ async def record_tick(now: Optional[datetime] = None) -> dict:
             outcome[symbol] = "ok" if row is not None or LAST.get(symbol) else "skipped"
         except asyncio.TimeoutError:
             outcome[symbol] = "timeout"
-            _sym_state(symbol)["last_error"] = (
-                f"tick timed out after {SYMBOL_TIMEOUT_SEC:.0f}s")
+            _set_last_error(
+                _sym_state(symbol), ERR_TIMEOUT,
+                f"Recording timed out after {SYMBOL_TIMEOUT_SEC:.0f}s")
             _append_gap(symbol, t_iso[:10], t_iso, "timeout")
             logger.warning("options recorder: %s tick timed out after %.0fs",
                            symbol, SYMBOL_TIMEOUT_SEC)
@@ -1220,14 +1287,19 @@ async def record_tick(now: Optional[datetime] = None) -> dict:
             raise
         except Exception as exc:
             outcome[symbol] = type(exc).__name__
-            _sym_state(symbol)["last_error"] = _err_detail(exc)
+            code, message = _error_fields(exc)
+            _set_last_error(_sym_state(symbol), code, message)
             _append_gap(symbol, t_iso[:10], t_iso, "tick-failed", _err_detail(exc))
             logger.warning("options recorder: %s tick failed (%s): %s",
                            symbol, type(exc).__name__, exc)
     _status["iterations"] = int(_status.get("iterations") or 0) + 1
     _status["last_tick"] = t_iso
-    errors = [s.get("last_error") for s in _per_symbol.values() if s.get("last_error")]
-    _status["last_error"] = errors[0] if errors else None
+    failed = [s for s in _per_symbol.values() if s.get("last_error_code")]
+    if failed:
+        _set_last_error(_status, failed[0].get("last_error_code"),
+                        failed[0].get("last_error_message"))
+    else:
+        _set_last_error(_status, None, None)
     return {"t": t_iso, "symbols": outcome,
             "records": int(_status.get("records") or 0)}
 
@@ -1241,7 +1313,7 @@ async def _tick(interval_sec: float) -> dict:
         )
     except asyncio.TimeoutError:
         stamp, gdate = _tick_stamp()
-        _status["last_error"] = "tick timed out"
+        _set_last_error(_status, ERR_TIMEOUT, "The recorder tick timed out")
         for symbol in symbols():
             _append_gap(symbol, gdate, stamp, "timeout")
         logger.warning("options recorder: tick timed out")
@@ -1249,7 +1321,8 @@ async def _tick(interval_sec: float) -> dict:
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # pragma: no cover - defensive
-        _status["last_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+        code, message = _error_fields(exc)
+        _set_last_error(_status, code, message)
         logger.warning("options recorder: tick raised %s: %s",
                        type(exc).__name__, exc)
         return {}
@@ -1318,7 +1391,8 @@ async def _recorder_loop(interval_sec: float) -> None:
             else:
                 loop_err_sig = sig
                 loop_err_streak = 1
-            _status["last_error"] = f"{sig[0]}: {sig[1]}"
+            _set_last_error(_status, ERR_INTERNAL,
+                            f"Recorder loop failed ({sig[0]})")
             if loop_err_streak == 1:
                 logger.exception("options recorder: loop error (%s) — retrying",
                                  type(exc).__name__)

@@ -37,6 +37,8 @@ class PaperOrder:
     status: OrderStatus = OrderStatus.PENDING
     fill_price: Optional[float] = None
     fill_time: Optional[datetime] = None
+    reason_code: str | None = None
+    reason_message: str | None = None
 
 
 @dataclass

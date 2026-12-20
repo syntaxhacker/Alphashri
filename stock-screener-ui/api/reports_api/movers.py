@@ -336,7 +336,10 @@ async def get_index_movers(
         # Structured 503 — never a raw 500
         raise HTTPException(
             status_code=503,
-            detail={"code": "movers_unavailable", "message": "Upstox quotes unavailable or no token"},
+            detail={
+                "code": "movers_unavailable",
+                "message": "Index movers are unavailable right now. Retry shortly.",
+            },
         )
 
     all_rows = _build_rows(symbols, weights, quotes)

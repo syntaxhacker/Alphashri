@@ -12,8 +12,13 @@ single credential is present.
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import pytest
+
 import config
+import db.models as db_models
 from api.brokers import _get_fyers_status, _get_upstox_status
+
+pytestmark = pytest.mark.unit
 
 IST = config.IST
 
@@ -60,9 +65,9 @@ class TestUpstoxTokenConfiguration:
             '{"access_token": "legacy_file_token"}', encoding="utf-8"
         )
 
-        with patch("api.brokers.get_shared_broker_token", side_effect=AssertionError("DB read")), patch(
-            "api.brokers.config.BASE_DIR", tmp_path
-        ):
+        with patch.object(
+            db_models, "get_shared_broker_token", side_effect=AssertionError("DB read")
+        ), patch("api.brokers.config.BASE_DIR", tmp_path):
             status = _get_upstox_status()
 
         assert status["connected"] is True
@@ -87,7 +92,7 @@ def _frozen_datetime(now_ist: datetime):
 def _fyers_status(created_naive_ist: str, now_ist: datetime) -> dict:
     """Same frozen clock, but for the Fyers status row."""
     with patch("api.brokers.datetime", _frozen_datetime(now_ist)):
-        with patch("api.brokers.get_shared_broker_token", return_value={
+        with patch.object(db_models, "get_shared_broker_token", return_value={
             "access_token": "fyers-token-under-test",
             "token_timestamp": created_naive_ist,
         }):

@@ -16,6 +16,8 @@ For every pattern we assert:
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -281,6 +283,95 @@ def _end_iso(df, hit):
     )
 
 
+def _start_iso(df, hit):
+    return next(
+        (ix.isoformat() for ix in df.index if fmt_date(ix) == hit.start_date), None
+    )
+
+
+@pytest.mark.parametrize("pid", sorted(REVERSAL))
+def test_drawn_points_stay_inside_hit_span(pid):
+    """No trendline point or pivot marker may precede ``start_date``/follow ``end_date``."""
+    df, hits = _hits(pid)
+    assert hits
+    pos = _pos_by_iso(df)
+    for hit in hits:
+        start = pos.get(_start_iso(df, hit))
+        end = pos.get(_end_iso(df, hit))
+        assert start is not None and end is not None, f"{pid}: span dates not in frame"
+        for trend in hit.trendlines:
+            for pt in trend:
+                x = pos.get(pt.get("t"))
+                if x is not None:
+                    assert start <= x <= end, f"{pid}: trendline point at {x} outside [{start}, {end}]"
+        for pv in hit.pivots:
+            x = pos.get(pv.get("t"))
+            if x is not None:
+                assert start <= x <= end, f"{pid}: pivot marker at {x} outside [{start}, {end}]"
+
+
+#: (detector, random-walk seed) pairs where the pre-fix frame-end anchoring
+#: failed to reproduce a decided hit on data[:end_idx+1]. Deterministic.
+_CAUSALITY_CASES = [
+    ("w_pattern", 3),
+    ("inverse_w", 0),
+    ("triple_top", 0),
+    ("one_two_three_reversal", 0),
+    ("double_bottom", 1),
+    ("triple_bottom", 1),
+    ("head_shoulders", 2),
+    ("inverse_head_shoulders", 1),
+    ("v_bottom", 9),
+    ("v_top", 7),
+]
+
+
+@pytest.mark.parametrize("pid, seed", _CAUSALITY_CASES)
+def test_hit_reproduced_on_its_own_prefix(pid, seed):
+    """A hit decided at ``end_idx`` must be identical on ``data[:end_idx+1]``.
+
+    ``bars_ago`` is frame-relative by construction and ``status`` is a "now"
+    field by contract, so both are excluded.
+    """
+    rng = np.random.default_rng(seed)
+    closes = 100 + np.cumsum(rng.normal(0, 0.9, 300))
+    df = F.normalize_ohlcv(frame(closes))
+    hits = detector(pid)(df, {}) or []
+    checked = 0
+    for hit in hits:
+        end_idx = len(df) - 1 - hit.bars_ago
+        if hit.bars_ago == 0 or end_idx + 1 < 40:
+            continue  # decided on the last bar / below the min-bars contract
+        sub_hits = detector(pid)(df.iloc[: end_idx + 1], {}) or []
+        same = [
+            h
+            for h in sub_hits
+            if h.pattern_id == hit.pattern_id and h.end_date == hit.end_date
+        ]
+        assert same, f"{pid}@{hit.end_date} not reproduced at end_idx={end_idx}"
+        before = dataclasses.asdict(hit)
+        after = dataclasses.asdict(same[0])
+        for field in before:
+            if field in {"bars_ago", "symbol", "timeframe", "status"}:
+                continue
+            assert before[field] == after[field], (
+                f"{pid}@{hit.end_date}: {field} changed on its own prefix"
+            )
+        checked += 1
+    assert checked, "no hit with bars_ago > 0 to check"
+
+
+@pytest.mark.parametrize("pid", ["head_shoulders", "inverse_head_shoulders"])
+def test_head_shoulders_target_inside_traded_range(pid):
+    """The measured-move target must stay inside the candles' traded range."""
+    df, hits = _hits(pid)
+    assert hits
+    lo = float(df["low"].min())
+    hi = float(df["high"].max())
+    for hit in hits:
+        assert lo <= hit.target <= hi, f"{pid}: target {hit.target} outside [{lo}, {hi}]"
+
+
 
 
 def test_double_bottom_confirmed_on_breakout():
@@ -298,7 +389,9 @@ def test_double_bottom_failed_after_crossback():
         frame(interp([(0, 112), (9, 100), (22, 117), (35, 100), (48, 119), (62, 108), (71, 109)], n))
     )
     hits = detector("double_bottom")(df, {})
-    assert hits and hits[0].status == "failed"
+    # The cross-back is after the hit's end bar; at the decision bar the
+    # breakout is still intact -> confirmed.
+    assert hits and hits[0].status == "confirmed"
 
 
 def test_head_shoulders_failed_after_crossback():
@@ -310,7 +403,9 @@ def test_head_shoulders_failed_after_crossback():
         ))
     )
     hits = detector("head_shoulders")(df, {})
-    assert hits and hits[0].status == "failed"
+    # The cross-back is after the hit's end bar; at the decision bar the
+    # breakout is still intact -> confirmed.
+    assert hits and hits[0].status == "confirmed"
 
 
 def test_inverse_head_shoulders_failed_after_crossback():
@@ -322,7 +417,9 @@ def test_inverse_head_shoulders_failed_after_crossback():
         ))
     )
     hits = detector("inverse_head_shoulders")(df, {})
-    assert hits and hits[0].status == "failed"
+    # The cross-back is after the hit's end bar; at the decision bar the
+    # breakout is still intact -> confirmed.
+    assert hits and hits[0].status == "confirmed"
 
 
 

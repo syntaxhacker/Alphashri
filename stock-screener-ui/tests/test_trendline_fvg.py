@@ -15,6 +15,7 @@ import pytest
 from chart_patterns.features import atr as atr_series
 from backtest.trendline_fvg import (
     Trendline,
+    _DedupeIndex,
     _dedupe_trendlines,
     _htf_trend_by_bar,
     _infer_htf_rule,
@@ -428,6 +429,90 @@ def test_dedupe_collapses_near_identical_lines():
 
     assert len(kept) == 1
     assert kept[0].touches == [3, 8, 13]
+
+
+def test_dedupe_index_never_suppresses_an_already_kept_line():
+    atr = np.full(40, 1.0)
+    index = _DedupeIndex(atr, tol_atr=0.35)
+    early = Trendline("resistance", 2, 110.0, 10, 102.0, -1.0, [2, 6, 10])
+    assert index.add(early)
+
+    # Near-identical at the overlap midpoint and stronger on every priority
+    # key (more touches, longer span, later p2).  The batch dedupe would pick
+    # it and drop ``early``; the causal index must not let a line that is not
+    # yet confirmed rewrite an already-active one.
+    later = Trendline("resistance", 2, 110.0, 20, 92.0, -1.0, [2, 6, 10, 14, 20])
+    assert not index.add(later)
+    assert index.kept == [early]
+
+
+# Synthetic paths that used to disagree between the full run and a prefix run:
+# the global dedupe let a line whose p2 lies after the cut suppress an active
+# one (seed 20: full run invents a bar-121 signal; seed 37: prefix run keeps a
+# bar-110 signal the full run drops).  Values are rounded to 4 dp and fixed.
+SEED_20_CLOSES = [
+    109.8831, 109.7017, 108.3378, 106.3999, 104.0037, 101.1577, 99.0036,
+    95.8617, 93.6194, 91.5994, 90.3772, 89.9174, 90.1499, 91.1412,
+    91.4708, 91.8479, 92.4347, 92.3992, 93.9207, 93.5405, 94.9079,
+    96.9618, 96.6690, 98.9994, 101.2724, 103.5084, 104.3267, 105.8965,
+    106.2313, 105.7886, 103.5376, 102.9958, 101.3463, 98.8640, 96.6594,
+    95.4408, 93.9483, 95.0997, 95.8997, 96.2764, 95.6939, 97.5793,
+    98.4745, 98.9726, 100.1734, 99.7143, 100.9668, 102.6317, 104.2721,
+    105.7254, 108.0258, 109.7092, 110.6731, 112.6602, 112.2432, 111.2532,
+    110.7145, 109.2058, 106.3381, 103.6408, 100.7018, 97.3570, 96.8206,
+    95.3580, 93.4799, 93.8916, 93.6349, 94.3161, 93.8153, 93.7009,
+    93.4855, 92.7685, 92.6740, 94.0240, 94.8878, 96.4627, 98.2238,
+    100.0819, 102.4144, 103.8336, 104.4934, 104.2357, 103.4347, 102.6657,
+    101.4271, 99.8248, 97.2652, 95.9279, 94.7779, 94.4423, 93.2894,
+    93.8677, 93.7239, 93.6057, 93.6554, 95.0822, 95.6799, 96.7302,
+    96.0885, 97.5042, 98.6572, 99.6232, 102.9907, 105.2198, 107.3420,
+    110.7507, 111.5057, 112.8680, 112.6491, 111.7050, 110.4511, 108.8703,
+    106.0844, 103.5408, 103.0064, 100.9243, 99.2320, 98.7954, 97.6538,
+    97.7922, 97.6734, 95.9772, 96.4418, 95.7783, 94.8681, 94.8666,
+    95.0093, 95.8254, 96.6460, 99.8346, 100.8992, 103.1332, 104.5485,
+    105.7940, 106.0702, 104.8851, 104.1847, 102.1519, 99.8432, 98.6288,
+]
+SEED_37_CLOSES = [
+    91.9359, 91.9526, 91.7313, 90.4267, 90.7429, 91.5640, 92.0621,
+    91.3440, 93.2604, 94.7596, 96.2323, 97.9423, 100.5956, 102.9348,
+    105.1685, 106.4276, 106.0797, 106.0531, 105.0119, 103.3975, 102.0531,
+    99.8058, 98.3870, 96.7351, 96.7689, 96.1451, 97.4001, 96.9967,
+    97.3270, 97.5388, 97.1836, 97.5931, 98.0095, 98.7625, 99.2955,
+    99.9554, 102.1461, 104.2987, 105.9861, 109.1087, 111.0780, 111.6813,
+    113.4097, 112.2985, 110.7577, 109.9442, 106.6856, 104.5850, 101.5025,
+    99.7777, 99.2941, 96.9634, 96.1147, 95.6275, 94.7427, 93.8756,
+    93.2016, 92.7527, 92.7302, 91.9939, 92.5773, 91.8625, 93.4227,
+    95.1536, 97.3528, 99.7029, 100.8713, 103.9098, 104.4553, 104.6587,
+    104.5985, 103.2455, 101.4965, 100.1510, 97.8522, 96.7371, 96.3942,
+    95.6019, 94.5949, 94.0238, 94.9460, 94.9503, 94.6189, 94.0153,
+    94.2415, 94.0562, 94.6177, 95.6224, 96.8235, 98.7884, 101.5852,
+    104.2314, 106.5095, 109.2368, 111.3834, 112.4274, 112.3212, 111.8490,
+    110.3183, 109.2335, 107.7993, 105.8020, 103.9150, 103.0794, 101.8015,
+    101.1882, 99.6057, 99.0290, 98.4478, 97.3909, 95.3919, 94.3629,
+    94.4603, 93.5072, 93.5590, 94.7402, 95.8531, 97.3728, 100.2030,
+    102.1058, 103.6749, 104.9974, 104.9963, 104.7762, 103.2264, 103.0088,
+    101.4492, 98.7830, 97.1469, 96.7695, 96.0505, 94.8945, 94.0832,
+    94.6996, 93.0278, 92.6630, 91.7820, 91.0185, 90.8943, 90.8968,
+]
+
+
+def _first_prefix_mismatch(closes):
+    frame = _frame(closes)
+    full = detect_signals(frame)
+    for cut in range(20, len(frame)):
+        expected = [signal for signal in full if signal["entry_idx"] <= cut]
+        actual = detect_signals(frame.iloc[: cut + 1])
+        if actual != expected:
+            return cut
+    return None
+
+
+@pytest.mark.parametrize(
+    "closes", [SEED_20_CLOSES, SEED_37_CLOSES], ids=["full-extra", "prefix-extra"]
+)
+def test_signals_are_prefix_causal(closes):
+    mismatch = _first_prefix_mismatch(closes)
+    assert mismatch is None, f"full run and prefix disagree at cut={mismatch}"
 
 
 def test_one_signal_per_bar_direction_keeps_best_line(monkeypatch):

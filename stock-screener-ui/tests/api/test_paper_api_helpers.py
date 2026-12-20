@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent))
@@ -287,11 +288,14 @@ class TestGetSymbolTradesFromDb:
         mock_session.close.assert_called_once()
 
     @pytest.mark.unit
-    def test_returns_empty_on_exception(self):
+    def test_raises_structured_503_on_exception(self):
         with patch("db.database.SessionLocal", side_effect=Exception("db down")):
-            trades = _get_symbol_trades_from_db(1, "TCS", "2026-04-20")
+            with pytest.raises(HTTPException) as exc_info:
+                _get_symbol_trades_from_db(1, "TCS", "2026-04-20")
 
-        assert trades == []
+        assert exc_info.value.status_code == 503
+        assert exc_info.value.detail["code"] == "trade_history_unavailable"
+        assert "Retry shortly" in exc_info.value.detail["message"]
 
     @pytest.mark.unit
     def test_session_cleanup_in_finally_on_success(self):
@@ -309,7 +313,8 @@ class TestGetSymbolTradesFromDb:
         mock_session.query.side_effect = Exception("query fail")
 
         with patch("db.database.SessionLocal", return_value=mock_session):
-            _get_symbol_trades_from_db(1, "TCS", "2026-04-20")
+            with pytest.raises(HTTPException):
+                _get_symbol_trades_from_db(1, "TCS", "2026-04-20")
 
         mock_session.close.assert_called_once()
 

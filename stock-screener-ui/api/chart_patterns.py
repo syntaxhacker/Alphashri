@@ -764,6 +764,30 @@ _TAIL_TIMEOUT_DEFAULT_SEC = 2.0
 #: outside the main fetch timeout when the frame lacks today's bar).
 _PARTIAL_APPEND_TIMEOUT_SEC = 2.0
 
+# Stable codes/messages for failures of the local tail bridge itself (the tail
+# module owns provider-side codes). Raw exception text stays in the log; chart
+# warnings and fallback results carry short prose plus one of these codes.
+_TAIL_BRIDGE_UNAVAILABLE_CODE = "tail_refresh_unavailable"
+_TAIL_BRIDGE_UNAVAILABLE_MESSAGE = (
+    "Live updates are temporarily unavailable; the cached chart is shown."
+)
+_TAIL_BRIDGE_FAILED_CODE = "tail_refresh_failed"
+_TAIL_BRIDGE_FAILED_MESSAGE = (
+    "Live updates are temporarily unavailable; the cached chart is shown. "
+    "Retry in a few minutes."
+)
+
+
+def _tail_error_detail(message: str, error_code: Optional[str] = None) -> str:
+    """Client-safe tail prose, suffixed with its stable code when known.
+
+    ``jobs.client_message`` drops raw exception text and payload-looking
+    strings (leading ``{``/``[``) so a chart warning never renders a traceback
+    or a JSON blob.
+    """
+    text = jobs.client_message(message, fallback=_TAIL_BRIDGE_FAILED_MESSAGE)
+    return f"{text} ({error_code})" if error_code else text
+
 
 class _TailMergeFallback(NamedTuple):
     """Failure-shaped answer when the tail module is not importable yet."""
@@ -774,6 +798,8 @@ class _TailMergeFallback(NamedTuple):
     latest_bar: Optional[datetime] = None
     provider_called: bool = False
     error: Optional[str] = None
+    error_code: Optional[str] = None
+    retryable: Optional[bool] = None
 
 
 def _tail_timeout_sec() -> float:
@@ -796,7 +822,13 @@ def _last_bar_timestamp(df) -> Optional[pd.Timestamp]:
         return None
 
 
-def _tail_unavailable(cached, error: str) -> _TailMergeFallback:
+def _tail_unavailable(
+    cached,
+    error: str,
+    *,
+    error_code: Optional[str] = None,
+    retryable: Optional[bool] = None,
+) -> _TailMergeFallback:
     last_bar = _last_bar_timestamp(cached)
     return _TailMergeFallback(
         frame=cached,
@@ -805,7 +837,9 @@ def _tail_unavailable(cached, error: str) -> _TailMergeFallback:
         cache_through=last_bar,
         latest_bar=last_bar,
         provider_called=False,
-        error=str(error)[:200],
+        error=jobs.client_message(error, fallback=_TAIL_BRIDGE_FAILED_MESSAGE)[:200],
+        error_code=error_code,
+        retryable=retryable,
     )
 
 
@@ -824,7 +858,13 @@ def fetch_live_tail(
     try:
         from chart_patterns.tail_refresh import fetch_live_tail as _impl
     except Exception as exc:  # noqa: BLE001 - module still landing / import cycle
-        return _tail_unavailable(cached, f"tail_refresh unavailable: {exc}")
+        _chart_logger.warning("tail_refresh import failed: %s", exc)
+        return _tail_unavailable(
+            cached,
+            _TAIL_BRIDGE_UNAVAILABLE_MESSAGE,
+            error_code=_TAIL_BRIDGE_UNAVAILABLE_CODE,
+            retryable=True,
+        )
     kwargs = {"now": now}
     try:
         import inspect
@@ -4789,6 +4829,7 @@ async def get_symbol_chart(
         frame = cached_df
         tail = None
         tail_error: Optional[str] = None
+        tail_error_code: Optional[str] = None
         appended = 0
         updated = 0
         data_source = "cache"
@@ -4808,19 +4849,30 @@ async def get_symbol_chart(
                     f"live tail exceeded {_tail_timeout_sec():.1f}s"
                 )
             except Exception as exc:  # noqa: BLE001 - cache serve must never fail
-                tail_error = str(exc)[:200]
+                # The raw exception belongs in the log; the chart warning gets
+                # short prose plus a stable code.
+                _chart_logger.warning(
+                    "live tail failed symbol=%s timeframe=%s: %s",
+                    symbol_u, timeframe, exc,
+                )
+                tail_error = _TAIL_BRIDGE_FAILED_MESSAGE
+                tail_error_code = _TAIL_BRIDGE_FAILED_CODE
 
             provider_called = bool(
                 getattr(tail, "provider_called", False)
             ) if tail is not None else False
             if tail is not None:
                 merge_error = getattr(tail, "error", None)
+                merge_error_code = getattr(tail, "error_code", None)
                 merged_frame = getattr(tail, "frame", None)
                 # A guard result can carry a diagnostic error without ever
                 # calling the provider (e.g. a 1D frame with only today's bar):
                 # that is a skip, not a failed tail/refresh.
                 if merge_error and provider_called:
-                    tail_error = str(merge_error)[:200]
+                    tail_error = jobs.client_message(
+                        merge_error, fallback=_TAIL_BRIDGE_FAILED_MESSAGE,
+                    )[:200]
+                    tail_error_code = merge_error_code
                 elif merged_frame is None or getattr(merged_frame, "empty", True):
                     if provider_called:
                         tail_error = "live tail returned no frame"
@@ -4919,11 +4971,12 @@ async def get_symbol_chart(
                     except Exception:
                         pass
             if tail_error is not None:
+                tail_detail = _tail_error_detail(tail_error, tail_error_code)
                 payload["note"] = (
                     f"served cached frame (through {as_of}); live tail "
-                    f"unavailable ({tail_error}); refreshing in background"
+                    f"unavailable ({tail_detail}); refreshing in background"
                 )
-                payload["warning"] = f"live tail unavailable: {tail_error}"
+                payload["warning"] = f"live tail unavailable: {tail_detail}"
             elif tail_skipped:
                 payload["note"] = (
                     f"served cached frame (through {as_of}); "

@@ -143,7 +143,9 @@ def test_fetch_live_tail_write_failure_keeps_old_cache(monkeypatch):
 
     assert out.provider_called is True
     assert out.appended == 1
-    assert "cache write failed" in out.error
+    assert out.error == tr.CACHE_WRITE_FAILED_MESSAGE
+    assert out.error_code == tr.TAIL_ERROR_CACHE_WRITE_FAILED
+    assert out.retryable is True
     assert path.read_bytes() == old_bytes
     with open(path, "rb") as handle:
         assert len(pickle.load(handle)) == 1

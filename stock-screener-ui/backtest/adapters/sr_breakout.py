@@ -63,19 +63,22 @@ class SrBreakoutCandleAdapter:
         sl_price = None
         tp_price = None
         entry_time = None
+        # Pivots frozen at entry: a position carried past the session boundary
+        # must record its ENTRY-day levels, not the next day's.
+        entry_pivot_points = None
         last_exit_bar = None
         bar_number = 0
 
         def _exit(exit_price: float, exit_time, reason: str):
-            nonlocal position_side, entry_price, sl_price, tp_price, entry_time, last_exit_bar
+            nonlocal position_side, entry_price, sl_price, tp_price, entry_time, entry_pivot_points, last_exit_bar
             pp_data = {}
-            if pivot_points:
+            if entry_pivot_points:
                 pp_data = {
-                    "pp": round(pivot_points.pp, 2),
-                    "r1": round(pivot_points.r1, 2),
-                    "s1": round(pivot_points.s1, 2),
-                    "r2": round(pivot_points.r2, 2),
-                    "s2": round(pivot_points.s2, 2),
+                    "pp": round(entry_pivot_points.pp, 2),
+                    "r1": round(entry_pivot_points.r1, 2),
+                    "s1": round(entry_pivot_points.s1, 2),
+                    "r2": round(entry_pivot_points.r2, 2),
+                    "s2": round(entry_pivot_points.s2, 2),
                 }
             rec = build_trade_record(
                 entry_price,
@@ -111,6 +114,7 @@ class SrBreakoutCandleAdapter:
             sl_price = None
             tp_price = None
             entry_time = None
+            entry_pivot_points = None
             last_exit_bar = bar_number
 
         for i in range(n):
@@ -169,11 +173,13 @@ class SrBreakoutCandleAdapter:
                 sl_price = close_f * (1 + sl_pct / 100)
                 tp_price = close_f * (1 - tp_pct / 100)
                 entry_time = candles.ist_datetime(i)
+                entry_pivot_points = pivot_points
             elif long_entry:
                 position_side = "LONG"
                 entry_price = close_f
                 sl_price = close_f * (1 - sl_pct / 100)
                 tp_price = close_f * (1 + tp_pct / 100)
                 entry_time = candles.ist_datetime(i)
+                entry_pivot_points = pivot_points
 
         return trades

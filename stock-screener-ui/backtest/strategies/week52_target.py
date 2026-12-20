@@ -34,7 +34,7 @@ from .base_52w import (
 add_project_root_to_path(__file__)
 
 from trading.week52.defaults import TargetDefaults
-from trading.week52_utils import calculate_52w_high, get_date_from_ns
+from trading.week52_utils import get_date_from_ns
 
 from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
 from backtest.adapters.week52_target import Week52TargetCandleAdapter

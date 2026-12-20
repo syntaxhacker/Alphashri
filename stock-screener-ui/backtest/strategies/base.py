@@ -378,7 +378,7 @@ class NautilusBacktestMixin:
 
         # Local import to match prior pattern and avoid top-level issues
         from ..costs import calculate_trading_costs
-        costs = calculate_trading_costs(entry_price, exit_price, abs(qty))
+        costs = calculate_trading_costs(entry_price, exit_price, abs(qty), side=side)
 
         net_pnl = gross_pnl - costs['total_costs']
         net_pnl_pct = (net_pnl / (entry_price * abs(qty))) * 100 if entry_price > 0 and qty != 0 else 0.0
@@ -572,7 +572,7 @@ class Week52NautilusMixin(NautilusBacktestMixin):
 
         # Local import to avoid top-level backtest dep issues
         from ..costs import calculate_trading_costs
-        costs = calculate_trading_costs(entry_price, price_f, trade_size)
+        costs = calculate_trading_costs(entry_price, price_f, trade_size, side="LONG")
 
         net_pnl = gross_pnl - costs['total_costs']
         net_pnl_pct = (net_pnl / (entry_price * trade_size)) * 100 if entry_price > 0 else 0.0

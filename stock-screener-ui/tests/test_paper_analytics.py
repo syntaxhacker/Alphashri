@@ -6,6 +6,7 @@ from unittest.mock import patch, MagicMock
 from datetime import datetime, timedelta
 
 import pytest
+from fastapi import HTTPException
 
 import config
 
@@ -98,6 +99,15 @@ class TestAnalyticsEndpoint:
         assert isinstance(result["daily_pnl"], list)
         assert isinstance(result["equity_curve"], list)
         assert isinstance(result["drawdown"], list)
+
+    def test_analytics_db_failure_is_503_not_zero_dashboard(self, analytics_module):
+        with patch("db.database.SessionLocal", side_effect=Exception("db down")):
+            with pytest.raises(HTTPException) as exc_info:
+                analytics_module.get_analytics(days_back=30, user=MockUser())
+
+        assert exc_info.value.status_code == 503
+        assert exc_info.value.detail["code"] == "analytics_unavailable"
+        assert "Retry shortly" in exc_info.value.detail["message"]
 
     def test_analytics_summary_structure(self, analytics_module):
         result = analytics_module.get_analytics(days_back=30, user=MockUser())
@@ -248,6 +258,15 @@ class TestActivityFeedEndpoint:
     def test_activity_feed_with_trades(self, activity_module):
         result = activity_module.get_activity_feed(since=None, limit=50, user=MockUser())
         assert len(result["events"]) >= 0
+
+    def test_activity_feed_db_failure_is_degraded_not_empty(self, activity_module):
+        activity_module._in_memory_events.clear()
+        with patch("db.database.SessionLocal", side_effect=Exception("db down")):
+            result = activity_module.get_activity_feed(since=None, limit=50, user=MockUser())
+
+        assert result["events"] == []
+        assert result["degraded"] is True
+        assert "Retry shortly" in result["message"]
 
 
 class TestAggregatedEndpoint:

@@ -701,7 +701,12 @@ def test_consolidation_base_days_are_calendar_days_not_bars():
 
 
 def test_consolidation_hit_labels_days_from_index_span():
-    """A detected base reports the calendar span with a matching ``Nd`` note."""
+    """A detected base reports calendar days next to its bar span.
+
+    ``base_days`` is calendar days, not bars, and the notes label both next to
+    the bar-window cap so a 250-bar/367-day base does not read as a
+    contradiction.
+    """
     from chart_patterns.detectors.consolidation import detect_consolidation
 
     hits = detect_consolidation(F.normalize_ohlcv(_consolidation()), {})
@@ -712,7 +717,8 @@ def test_consolidation_hit_labels_days_from_index_span():
     span_days = abs((end - start).days)
     assert hit.base_days == span_days
     assert hit.base_days < 250, "days must not be the raw bar window"
-    assert hit.notes.startswith(f"consolidation {span_days}d;")
+    assert hit.notes.startswith(f"consolidation {span_days} calendar days (")
+    assert " bars, cap 250)" in hit.notes
 
 
 def test_consolidation_touches_use_only_window_pivots(monkeypatch):
@@ -753,6 +759,77 @@ def test_poly_curvature_sign():
     down = [130 - 0.02 * (i - 20) ** 2 for i in range(40)]
     _, coeffs_down = F.polyfit_values(down, degree=2)
     assert F.curvature_sign(coeffs_down) == -1
+
+
+def test_make_hit_levels_are_causal_at_pattern_end():
+    """A hit's levels must not change when bars after its end arrive.
+
+    The ATR that caps the stop used to be read at the frame's last bar, so the
+    stop of an already-decided hit mutated as the frame grew. The tail here is
+    deliberately violent: the frame-end ATR is far larger than the ATR at
+    ``end_pos``, which makes the 1.5*ATR stop cap bind on both sides.
+    """
+    end_pos = 60
+    n = 90
+    close = np.empty(n)
+    close[: end_pos + 1] = 100.0 + 2.0 * np.sin(np.arange(end_pos + 1) * 0.7)
+    close[end_pos + 1 :] = 100.0 + 25.0 * np.sin(np.arange(n - end_pos - 1) * 1.3)
+    full = frame(close)
+    truncated = full.iloc[: end_pos + 1]
+
+    kwargs = dict(
+        start_pos=5,
+        end_pos=end_pos,
+        breakout_level=110.0,
+        opposite_extreme=40.0,
+        pattern_height=10.0,
+        touches=2,
+        r2=0.9,
+        volume_confirmed=True,
+    )
+    long_hit = make_hit("double_bottom", full, **kwargs)
+    truncated_hit = make_hit("double_bottom", truncated, **kwargs)
+
+    # The violent tail really moves the frame-end ATR, so the stop cap differs
+    # if (and only if) the hit reads ATR at the frame end.
+    assert F.atr_value(full) != F.atr_value(truncated)
+    assert (long_hit.target, long_hit.stop) == (
+        truncated_hit.target,
+        truncated_hit.stop,
+    )
+
+
+def test_confirmed_status_is_decided_inside_pattern_span():
+    """A late close must not confirm a breakout the pattern never reached.
+
+    Rectangle-shaped frame: the span [20, 52] tops out at 115.5 while the
+    breakout level is 117.0, and only bars after ``end_pos`` clear it. The old
+    frame-end scan marked this hit confirmed with ``bars_ago > 0``.
+    """
+    n = 70
+    close = np.full(n, 100.0)
+    close[20:53] = np.linspace(101.0, 115.0, 33)
+    close[53:] = 120.0
+    df = frame(close)
+    kwargs = dict(
+        start_pos=20,
+        end_pos=52,
+        breakout_level=117.0,
+        opposite_extreme=95.0,
+        pattern_height=20.0,
+        touches=3,
+        r2=0.8,
+        volume_confirmed=True,
+    )
+    assert float(df["high"].iloc[20:53].max()) == pytest.approx(115.5)
+
+    hit = make_hit("rectangle", df, **kwargs)
+    assert hit.status == "forming"
+
+    # A caller-supplied confirmation is downgraded too when the breakout level
+    # lies outside the span the pattern actually covered.
+    forced = make_hit("rectangle", df, status="confirmed", **kwargs)
+    assert forced.status == "forming"
 
 
 def _make_hit_with_ranges(range_pct, range_pos):

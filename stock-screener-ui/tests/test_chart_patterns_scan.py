@@ -163,7 +163,10 @@ def test_run_job_universe_error_marks_failed(cp_store, monkeypatch):
 
     row = store.get_job(job_id)
     assert row["status"] == "failed"
-    assert "no universe" in (row["error"] or "")
+    assert row["error"] == jobs.UNIVERSE_UNAVAILABLE_MESSAGE
+    dto = jobs.get_job(job_id)
+    assert dto["error_code"] == jobs.ERROR_UNIVERSE_UNAVAILABLE
+    assert dto["retryable"] is True
 
 
 def test_run_job_per_symbol_detector_error_does_not_abort(cp_store, monkeypatch):
@@ -2758,10 +2761,15 @@ def test_final_flush_failure_fails_job_and_keeps_previous_hits(cp_store, monkeyp
 
     row = store.get_job("cpj_ff_new")
     assert row["status"] == "failed"
-    assert "flush" in (row["error"] or "")
+    assert row["error"] == jobs.HIT_PERSIST_FAILED_MESSAGE
     assert delete_calls == []
-    prov = (jobs.get_job("cpj_ff_new") or {}).get("provenance") or {}
+    dto = jobs.get_job("cpj_ff_new") or {}
+    assert dto.get("error_code") == jobs.ERROR_HIT_PERSIST_FAILED
+    assert dto.get("retryable") is True
+    prov = dto.get("provenance") or {}
     assert prov.get("hits_flush_failed") is True
+    assert prov.get("hits_flush_error") == jobs.HIT_PERSIST_FAILED_MESSAGE
+    assert prov.get("hits_flush_error_code") == jobs.ERROR_HIT_PERSIST_FAILED
     items, total, _ = store.query_results({})
     assert total == 1
     assert items[0]["job_id"] == "cpj_ff_prev"
@@ -2793,7 +2801,8 @@ def test_delete_failure_completes_with_provenance_flag(cp_store, monkeypatch):
     assert row["status"] == "completed"
     prov = (jobs.get_job("cpj_delfail") or {}).get("provenance") or {}
     assert prov.get("delete_failed") is True
-    assert "delete boom" in (prov.get("delete_error") or "")
+    assert prov.get("delete_error") == jobs.SUPERSEDE_FAILED_MESSAGE
+    assert prov.get("delete_error_code") == jobs.ERROR_SUPERSEDE_FAILED
     # The failed delete is also mirrored into persisted params provenance.
     assert row["params"]["provenance"]["delete_failed"] is True
 

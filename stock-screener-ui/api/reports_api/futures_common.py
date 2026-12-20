@@ -455,6 +455,30 @@ def get_token() -> str:
         return token
 
 
+class UpstoxRequestError(RuntimeError):
+    """Upstream HTTP failure whose text is safe for a status payload.
+
+    The response body is logged server-side by :func:`get_json`; it is
+    deliberately not carried on the exception, so it can never reach a
+    ``last_error`` field.
+    """
+
+    def __init__(self, status_code: int) -> None:
+        self.status_code = int(status_code)
+        self.user_message = (
+            f"Upstox request failed (HTTP {self.status_code}); retrying"
+        )
+        super().__init__(self.user_message)
+
+
+def _error_text(exc: BaseException, limit: int) -> str:
+    """Readable status text for ``exc``; raw upstream bodies are excluded."""
+    message = getattr(exc, "user_message", None)
+    if message:
+        return str(message)
+    return f"{type(exc).__name__}: {str(exc)[:limit]}"
+
+
 async def get_json(url: str, params: Optional[dict], token: str) -> Any:
     """One bounded GET; tests monkeypatch this instead of the network."""
     timeout = httpx.Timeout(REQUEST_TIMEOUT_SEC, connect=5.0)
@@ -463,7 +487,11 @@ async def get_json(url: str, params: Optional[dict], token: str) -> Any:
             url, params=params or {}, headers={"Authorization": f"Bearer {token}"}
         )
     if response.status_code >= 400:
-        raise RuntimeError(f"upstox {response.status_code}: {response.text[:160]}")
+        # The body is for operators' logs only; the status payload gets the
+        # readable message from UpstoxRequestError.
+        logger.warning("upstox %s: HTTP %s body=%s", url,
+                       response.status_code, response.text[:160])
+        raise UpstoxRequestError(response.status_code)
     return response.json()
 
 
@@ -641,7 +669,7 @@ async def record_tick(now: Optional[datetime], rt: Runtime) -> dict:
         raise
     except Exception as exc:
         contract = None
-        status["last_error"] = f"contract: {type(exc).__name__}: {str(exc)[:140]}"
+        status["last_error"] = f"contract: {_error_text(exc, 140)}"
     if not contract:
         outcome["status"] = "no-contract"
         status["last_error"] = (status.get("last_error")
@@ -657,7 +685,7 @@ async def record_tick(now: Optional[datetime], rt: Runtime) -> dict:
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        status["last_error"] = f"candles: {type(exc).__name__}: {str(exc)[:140]}"
+        status["last_error"] = f"candles: {_error_text(exc, 140)}"
         outcome["status"] = "candles-failed"
         return outcome
 
@@ -725,7 +753,7 @@ async def run_tick(rt: Runtime) -> dict:
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # pragma: no cover - defensive
-        rt.status["last_error"] = f"{type(exc).__name__}: {str(exc)[:180]}"
+        rt.status["last_error"] = _error_text(exc, 180)
         _log_failure_deduped(
             rt.logger, rt.status, "_tick_error",
             f"{rt.spec.label}: tick raised",

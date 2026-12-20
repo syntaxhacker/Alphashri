@@ -27,6 +27,8 @@ from api.reports_api.movers import (
     _select_index_constituents,
 )
 
+pytestmark = pytest.mark.unit
+
 IST = config.IST
 TODAY = "2026-12-18"
 PAST = "2026-12-17"

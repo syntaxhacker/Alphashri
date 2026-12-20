@@ -1,9 +1,11 @@
 """Focused tests for the 12 candlestick-pattern detectors.
 
 Hand-built OHLC bars (explicit open/high/low/close) after a boring flat lead-in.
-Every positive includes one confirmation bar after the pattern so the shared
-helper's close-beyond-breakout status resolves to ``confirmed`` while the hit's
-``end_date`` stays on the last candle of the pattern span.
+Every positive includes one confirmation bar after the pattern. The hit is
+decided at its own end bar (causal status), so that breakout close is *after*
+``end_pos`` and the status stays ``forming`` at the decision bar; the follow bar
+only confirms the right-side pivots. ``end_date`` stays on the last candle of
+the pattern span.
 """
 
 from __future__ import annotations
@@ -63,7 +65,9 @@ def assert_hit(
     assert hit.pattern_id == pid
     assert hit.family == "candlestick"
     assert hit.direction == direction
-    assert hit.status == "confirmed"
+    # Status is anchored at ``end_pos``: the confirmation bar sits after the
+    # pattern, so the breakout close is not visible yet -> still forming.
+    assert hit.status == "forming"
     assert hit.start_date == fmt_date(df.index[start])
     assert hit.end_date == fmt_date(df.index[end])
     assert hit.bars_ago == len(df) - 1 - end
@@ -147,7 +151,7 @@ def test_bullish_engulfing_confirmed_geometry():
 
 
 def test_bullish_engulfing_rejects_open_inside_prior_body():
-    bars = [
+    bars = trend_bars(96.0, 0.8) + [
         (100.0, 100.2, 97.8, 98.0),
         (98.4, 100.8, 98.2, 100.5),  # opens above prior close
     ]
@@ -165,7 +169,7 @@ def test_bearish_engulfing_confirmed_geometry():
 
 
 def test_bearish_engulfing_rejects_close_inside_prior_body():
-    bars = [
+    bars = trend_bars(95.0, 0.6) + [
         (98.0, 100.2, 97.8, 100.0),
         (100.8, 101.0, 98.2, 98.4),  # closes above prior open
     ]
@@ -231,7 +235,7 @@ def test_bullish_harami_confirmed_geometry():
 
 
 def test_bullish_harami_rejects_large_inside_body():
-    bars = [
+    bars = trend_bars(100.0, 0.8) + [
         (104.0, 104.2, 98.8, 99.0),
         (99.3, 103.8, 99.1, 103.5),  # contained but > 60% of mother body
     ]
@@ -249,7 +253,7 @@ def test_bearish_harami_confirmed_geometry():
 
 
 def test_bearish_harami_rejects_large_inside_body():
-    bars = [
+    bars = trend_bars(95.0, 0.8) + [
         (99.0, 104.2, 98.8, 104.0),
         (103.7, 103.9, 99.3, 99.6),  # contained but > 60% of mother body
     ]
@@ -271,7 +275,7 @@ def test_piercing_line_confirmed_geometry():
 
 
 def test_piercing_line_rejects_close_below_midpoint():
-    bars = [
+    bars = trend_bars(100.0, 0.8) + [
         (104.0, 104.2, 98.8, 99.0),
         (98.3, 101.2, 98.1, 101.0),  # close 101.0 < 101.5 midpoint
     ]
@@ -289,7 +293,7 @@ def test_dark_cloud_cover_confirmed_geometry():
 
 
 def test_dark_cloud_cover_rejects_close_above_midpoint():
-    bars = [
+    bars = trend_bars(95.0, 0.8) + [
         (99.0, 104.2, 98.8, 104.0),
         (104.6, 104.8, 102.3, 102.5),  # close 102.5 > 101.5 midpoint
     ]

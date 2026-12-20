@@ -99,8 +99,29 @@ def snapshot_frame(item: Mapping[str, Any]) -> str:
     )
 
 
+_RESYNC_MESSAGES = {
+    "slow_consumer": (
+        "This connection fell behind the live market stream. "
+        "Reconnecting to resync."
+    ),
+    "max_lifetime": (
+        "This live connection reached its maximum lifetime. "
+        "Reconnecting to continue receiving updates."
+    ),
+}
+
+
 def resync_frame(reason: str) -> str:
-    return format_sse_event("resync", {"reason": reason})
+    return format_sse_event(
+        "resync",
+        {
+            "reason": reason,
+            "message": _RESYNC_MESSAGES.get(
+                reason, "Reconnecting to resync live market updates."
+            ),
+            "reconnect": True,
+        },
+    )
 
 
 def current_version(universe: str) -> Optional[str]:
@@ -321,18 +342,28 @@ async def snapshot_stream(
     """Notify on each newly computed frame: ``connected`` first (current
     ``version``/``as_of``, possibly null), ``snapshot`` per new frame,
     ``heartbeat`` every 15s idle, ``resync`` before a deliberate close.
-    Pre-stream failures: 401 (auth), 404 ``market_snapshot_sse_disabled``
+    Pre-stream failures: 401 (auth), 404 ``market_stream_disabled``
     (gate off), 422 ``invalid_universe``.
     """
     if not sse_enabled():
-        raise HTTPException(status_code=404, detail="market_snapshot_sse_disabled")
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "code": "market_stream_disabled",
+                "message": (
+                    "Live market updates are turned off on this server. "
+                    "Poll the snapshot endpoint for fresh data, or ask an "
+                    "administrator to enable live updates."
+                ),
+            },
+        )
     wanted = _norm_universe(universe) or "all_equity"
     if wanted not in ALLOWED_UNIVERSES:
         raise HTTPException(
             status_code=422,
             detail={
                 "code": "invalid_universe",
-                "detail": (
+                "message": (
                     f"unknown universe '{wanted}'; expected one of "
                     + ", ".join(ALLOWED_UNIVERSES)
                 ),

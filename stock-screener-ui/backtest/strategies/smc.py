@@ -248,14 +248,21 @@ if _NAUTILUS_AVAILABLE:
             if self._current_date != date:
                 self._highs.clear(); self._lows.clear(); self._closes.clear(); self._candles.clear()
                 self._current_date = date
+                # Bar-based cooldown is intraday: do not let an exit near the
+                # previous close block entries at the next session's open.
+                self._bar_number = 0
+                self._last_exit_bar = None
             close_f = float(bar.close); high_f = float(bar.high); low_f = float(bar.low)
             self._highs.append(high_f); self._lows.append(low_f); self._closes.append(close_f)
             self._candles.append({"open": float(bar.open), "high": high_f, "low": low_f, "close": close_f})
-            if len(self._closes) < self._swing_lookback + 2:
-                return
+            # Manage an open position before the history gate: a position
+            # carried overnight must still be checked against its SL/TP on the
+            # first bars of the new session, before swing history is rebuilt.
             positions = self.cache.positions_open(instrument_id=self._instrument_id)
             if positions:
                 self._manage(bar, positions[0], datetime.fromtimestamp(bar.ts_event/1e9, tz=timezone.utc).astimezone(IST))
+                return
+            if len(self._closes) < self._swing_lookback + 2:
                 return
             if self._is_in_cooldown_bars(self._bar_number, self._last_exit_bar, 3):
                 return
@@ -354,7 +361,7 @@ if _NAUTILUS_AVAILABLE:
             hold = self._calc_hold_minutes(self._current_entry_time, bar_time)
             self.trades.append({'entry_price': self._entry_price, 'exit_price': cur, 'entry_time': self._current_entry_time.strftime('%Y-%m-%dT%H:%M') if self._current_entry_time else None, 'exit_time': bar_time.strftime('%Y-%m-%dT%H:%M') if bar_time else None, 'quantity': abs(qty), 'gross_pnl': pnl['gross_pnl'], 'gross_pnl_pct': pnl['gross_pnl_pct'], 'trading_costs': pnl['trading_costs'], 'net_pnl': pnl['net_pnl'], 'net_pnl_pct': pnl['net_pnl_pct'], 'exit_reason': reason, 'hold_duration_minutes': hold, 'date': self._current_entry_time.strftime('%Y-%m-%d') if self._current_entry_time else None, 'side': self._position_side, 'peak_price': round(self._position_peak,2) if self._position_peak else cur, 'low_price': round(self._position_low,2) if self._position_low else cur, 'sl_price': round(getattr(self, '_sl', getattr(self, '_sl_price', None)), 2) if isinstance(getattr(self, '_sl', getattr(self, '_sl_price', None)), (int, float)) else None, 'tp_price': round(getattr(self, '_tp', getattr(self, '_tp_price', None)), 2) if isinstance(getattr(self, '_tp', getattr(self, '_tp_price', None)), (int, float)) else None, 'note': getattr(self, '_note','')})
             self.close_all_positions(self._instrument_id)
-            self._position_side = None; self._entry_price = None; self._current_entry_time = None; self._last_exit_bar = self._bar_number; self._position_peak = None; self._position_low = None; self._sl = None; self._tp = None
+            self._position_side = None; self._entry_price = None; self._current_entry_time = None; self._last_exit_bar = self._bar_number; self._position_peak = None; self._position_low = None; self._sl = None; self._tp = None; self._note = ''
 
         def on_stop(self): pass
         def on_reset(self): self._highs.clear(); self._lows.clear(); self._closes.clear(); self._candles.clear(); self._current_date=None; self._position_side=None; self._entry_price=None

@@ -95,6 +95,12 @@ def detect_curve_bearish(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     if float(df["close"].iloc[end]) > neckline + 0.6 * depth:
         return []
+    # A bearish measured move must land on a real, positive price. When the
+    # dome is deeper than its own neckline (a poor fit on a wide zigzag), the
+    # full projection would put the target below zero; cap the height so the
+    # target keeps a small positive floor under the breakout instead.
+    floor = max(1e-2, 1e-3 * neckline)
+    measured = min(depth, max(neckline - floor, 0.0))
     highs, lows = get_swings(df, ctx)
     pivots = pivot_markers(df, highs, lows, start, end)
     upper_env = _outer_envelope_curve(
@@ -111,7 +117,7 @@ def detect_curve_bearish(df: pd.DataFrame, ctx: dict | None = None) -> list:
             end_pos=end,
             breakout_level=neckline,
             opposite_extreme=hi,
-            pattern_height=depth,
+            pattern_height=measured,
             touches=2,
             r2=r2,
             trendlines=[
@@ -161,6 +167,21 @@ def detect_cup_handle(df: pd.DataFrame, ctx: dict | None = None) -> list:
     depth = cup_high - trough
     atr_val = F.atr_value(df)
     if depth <= max(0.6 * atr_val, 0.6):
+        return []
+
+    # Roundness: a cup floor is a broad arc, not a point. R² alone cannot tell
+    # a rounded cup from a sharp V (the V's two straight legs straddle the
+    # parabola about as evenly), but the parabola cannot follow the V's kink,
+    # so the close pokes below the fit at the vertex. Require the residual
+    # there to stay small relative to the cup depth: an ideal V is ~0.19 of
+    # depth, rounded cups are <~0.13, and a straight trend is ~0 either way.
+    resid = y - fitted
+    vf = min(max(vertex, 0.0), m - 1.0)
+    i0 = int(vf)
+    i1 = min(m - 1, i0 + 1)
+    frac = vf - i0
+    vertex_resid = (1.0 - frac) * float(resid[i0]) + frac * float(resid[i1])
+    if abs(vertex_resid) > 0.15 * depth:
         return []
 
     h_low = float(df["low"].iloc[cup_end : end + 1].min())

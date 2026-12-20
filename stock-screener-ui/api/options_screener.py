@@ -567,7 +567,7 @@ def apply_preset(
     if side not in _SIDES:
         raise HTTPException(
             status_code=400,
-            detail=f"bad side {side!r}, want one of {list(_SIDES)}",
+            detail="Side must be 'call' or 'put'.",
         )
     cfg = PRESETS[preset]
     preset_side = cfg.get("side", "call")
@@ -639,6 +639,42 @@ def public_row(row: dict) -> dict:
     public["setup_label"] = SETUP_LABELS.get(setup, setup)
     public["setup_rank"] = SETUP_RANKS.get(setup, 6)
     return public
+
+
+_GENERIC_UPSTREAM_ERROR = "Market data request failed"
+
+
+def _human_error(value, *, fallback: str = _GENERIC_UPSTREAM_ERROR) -> str:
+    """Return a short human sentence for a user-facing error field.
+
+    ``value`` may be an exception, an ``HTTPException.detail`` (dict or
+    string) or any other detail. Dicts are mined for their message/detail/code;
+    exceptions and anything that would render as a Python repr are replaced by
+    ``fallback`` so a response never carries ``{'code': ...}``.
+    """
+    if isinstance(value, dict):
+        for key in ("message", "detail", "code"):
+            candidate = value.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                value = candidate
+                break
+        else:
+            return fallback
+    elif isinstance(value, BaseException):
+        detail = (
+            getattr(value, "detail", None)
+            if isinstance(value, HTTPException)
+            else None
+        )
+        if detail is None:
+            return fallback
+        return _human_error(detail, fallback=fallback)
+    if not isinstance(value, str):
+        return fallback
+    text = value.strip()
+    if not text or text.startswith(("{", "[")):
+        return fallback
+    return text
 
 
 def _empty_response(
@@ -757,9 +793,15 @@ async def _build_snapshot(
                 )
                 if exc.status_code in (401, 403) or _credential_missing:
                     _warning = (
-                        "Upstox credential not configured — set UPSTOX_ANALYTICS_TOKEN"
+                        "Upstox credential not configured — reconnect Upstox in Settings"
                         if _credential_missing
                         else "Upstox token expired or invalid — reconnect the broker"
+                    )
+                    logger.warning(
+                        "options screener: chain auth failed for %s: %s",
+                        first,
+                        exc.detail,
+                        exc_info=True,
                     )
                     return {
                         "as_of": datetime.now(config.IST).isoformat(),
@@ -769,7 +811,9 @@ async def _build_snapshot(
                             {
                                 "symbol": "",
                                 "stage": "auth",
-                                "error": str(exc.detail)[:160],
+                                "error": _human_error(
+                                    exc.detail, fallback=_warning
+                                )[:160],
                             }
                         ],
                         "warnings": [_warning],
@@ -789,12 +833,15 @@ async def _build_snapshot(
                 _get_momentum(symbol, instrument_key, force=force, sem=candle_sem),
             )
         except Exception as exc:  # noqa: BLE001 - one bad symbol must not kill the scan
+            logger.warning(
+                "options screener: fetch failed for %s", symbol, exc_info=True
+            )
             async with error_lock:
                 errors.append(
                     {
                         "symbol": symbol,
                         "stage": "fetch",
-                        "error": f"{type(exc).__name__}: {str(exc)[:160]}",
+                        "error": _human_error(exc)[:160],
                     }
                 )
             return []
@@ -846,7 +893,7 @@ async def get_options_screener(
     if side not in _SIDES:
         raise HTTPException(
             status_code=400,
-            detail=f"bad side {side!r}, want one of {list(_SIDES)}",
+            detail="Side must be 'call' or 'put'.",
         )
     # Only an omitted preset gets a side-aware default; an explicit one is
     # always validated below, so a cross-side pairing still fails loudly.
@@ -854,7 +901,7 @@ async def get_options_screener(
     if preset not in PRESETS:
         raise HTTPException(
             status_code=400,
-            detail=f"unknown preset {preset!r}, want one of {list(PRESETS)}",
+            detail="Unknown preset. Pick one from the preset menu.",
         )
     if otm_min > otm_max:
         raise HTTPException(
@@ -878,19 +925,27 @@ async def get_options_screener(
         except (TypeError, ValueError):
             raise HTTPException(
                 status_code=400,
-                detail=f"bad expiry: {expiry!r}, want YYYY-MM-DD",
+                detail="Expiry must be a date like 2026-03-27.",
             )
 
     try:
         contracts = await asyncio.to_thread(load_contracts)
     except Exception as exc:  # noqa: BLE001 - missing file must not 500
-        logger.warning("options screener: instruments unavailable: %s", exc)
+        logger.warning("options screener: instruments unavailable", exc_info=True)
         return _empty_response(
             side,
             expiry,
             [],
             preset,
-            [{"symbol": "", "stage": "instruments", "error": str(exc)[:160]}],
+            [
+                {
+                    "symbol": "",
+                    "stage": "instruments",
+                    "error": _human_error(
+                        exc, fallback="F&O instrument file unavailable"
+                    )[:160],
+                }
+            ],
             ["F&O instrument file unavailable"],
         )
 
@@ -912,7 +967,7 @@ async def get_options_screener(
     elif expiry not in expiry_dates:
         raise HTTPException(
             status_code=400,
-            detail=f"expiry {expiry} is not listed; available: {expiry_dates}",
+            detail="That expiry isn't listed. Choose one of the available expiries.",
         )
 
     requested_symbol = (symbol or "").strip().upper() or None
@@ -949,7 +1004,7 @@ async def get_options_screener(
                 force=refresh,
             )
         except Exception as exc:  # noqa: BLE001 - transient upstream failure
-            logger.warning("options screener: snapshot build failed: %s", exc)
+            logger.warning("options screener: snapshot build failed", exc_info=True)
             return _empty_response(
                 side,
                 expiry,
@@ -959,7 +1014,9 @@ async def get_options_screener(
                     {
                         "symbol": requested_symbol,
                         "stage": "snapshot",
-                        "error": str(exc)[:160],
+                        "error": _human_error(
+                            exc, fallback="Snapshot build failed"
+                        )[:160],
                     }
                 ],
                 ["snapshot build failed"],
@@ -976,13 +1033,13 @@ async def get_options_screener(
             snapshot = built
             _SNAPSHOT_CACHE[expiry] = (time.monotonic(), snapshot)
         except Exception as exc:  # noqa: BLE001 - transient upstream failure
-            logger.warning("options screener: snapshot build failed: %s", exc)
+            logger.warning("options screener: snapshot build failed", exc_info=True)
             if cached is not None:
                 snapshot = cached[1]
                 stale = True
                 warnings.append(
                     "refresh failed "
-                    f"({type(exc).__name__}: {str(exc)[:120]}); serving cached snapshot"
+                    f"({_human_error(exc)}); serving cached snapshot"
                 )
             else:
                 return _empty_response(
@@ -990,7 +1047,15 @@ async def get_options_screener(
                     expiry,
                     expiries,
                     preset,
-                    [{"symbol": "", "stage": "snapshot", "error": str(exc)[:160]}],
+                    [
+                        {
+                            "symbol": "",
+                            "stage": "snapshot",
+                            "error": _human_error(
+                                exc, fallback="Snapshot build failed"
+                            )[:160],
+                        }
+                    ],
                     ["snapshot build failed"],
                 )
 

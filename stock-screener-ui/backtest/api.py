@@ -183,6 +183,10 @@ def build_backtest_inmem_cache(result: Dict) -> Dict:
         'chart_data': result.get('chart_data', {}),
         'config': result.get('config', {}),
         'results': result.get('results', []),
+        # Chart consumers (/chart) read the strategy from the cache root, the
+        # same place /run's cache-hit path does; the standard config dict only
+        # carries {symbols, days, params}.
+        'strategy': result.get('strategy', ''),
     }
 
 
@@ -645,8 +649,21 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
                         total_logged += count
 
                 result['journal_logged'] = total_logged
-            except Exception as e:
-                result['journal_error'] = str(e)
+            except Exception:
+                # Journal failures are non-fatal for the run: log the detail
+                # server-side and keep a generic, user-facing note on the wire.
+                import logging
+
+                from api.log_redaction import redact_sensitive
+
+                logging.getLogger(__name__).exception(
+                    "Journal logging failed for backtest (strategy=%s)",
+                    redact_sensitive(strategy_id),
+                )
+                result['journal_error'] = (
+                    "Trades ran, but journal logging failed. "
+                    "Check the journal connection and retry."
+                )
 
         # Persist only when requested; the default is off so a run does not
         # silently grow the history table (and saved_uuid stays None).
@@ -675,9 +692,28 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
         return {'error': 'Backtest execution failed'}
 
 
+class BacktestResponse(dict):
+    """Legacy-handler payload that also carries the HTTP status.
+
+    ``BacktestRequestHandler`` predates the FastAPI router and returns plain
+    dicts, so an error body used to be indistinguishable from a 200. Keeping
+    the status on the payload lets an adapter send the right code (404 for a
+    missing chart, mirroring the FastAPI route) without changing the dict
+    contract existing callers rely on.
+    """
+
+    def __init__(self, payload: Optional[Dict] = None, status_code: int = 200):
+        super().__init__(payload or {})
+        self.status_code = status_code
+
+
 def handle_get_chart_data(symbol: str, backtest_cache: Dict) -> Dict:
     """
     Handle GET /api/backtest/chart/{symbol}
+
+    Mirrors the FastAPI route: missing data is a 404 (carried on the returned
+    ``BacktestResponse``), and the same chart flags (include_52w_line,
+    visuals, timeframe) reach the builder.
 
     Args:
         symbol: Stock symbol
@@ -687,24 +723,43 @@ def handle_get_chart_data(symbol: str, backtest_cache: Dict) -> Dict:
         Chart data for the symbol
     """
     if symbol not in backtest_cache.get('candles', {}):
-        return {'error': f'No chart data for {symbol}. Run backtest first.'}
+        return BacktestResponse(
+            {'error': f'No chart data for {symbol}. Run backtest first.'}, 404)
 
     if symbol not in backtest_cache.get('chart_data', {}):
-        return {'error': f'No trade data for {symbol}'}
+        return BacktestResponse({'error': f'No trade data for {symbol}'}, 404)
 
     try:
         candles_df = backtest_cache['candles'][symbol]
-        trades = backtest_cache['chart_data'][symbol]['trades']
+        symbol_chart_data = backtest_cache['chart_data'][symbol]
+        trades = symbol_chart_data['trades']
+        visuals = symbol_chart_data.get('visuals')
         _cfg_params = backtest_cache.get('config', {}).get('params', {}) or {}
         or_minutes = _cfg_params.get('or_minutes', 45)
         _tf = _cfg_params.get('timeframe')
-        if _tf is not None:
-            chart_data = build_chart_data_for_symbol(symbol, candles_df, trades, or_minutes, timeframe=_tf)
-        else:
-            chart_data = build_chart_data_for_symbol(symbol, candles_df, trades, or_minutes)
+        # Same source as the FastAPI route and /run: the cache root.
+        include_52w_line = backtest_cache.get('strategy') == '52w_chaser'
+        chart_data = build_chart_data_for_symbol(
+            symbol, candles_df, trades, or_minutes,
+            include_52w_line=include_52w_line,
+            visuals=visuals,
+            timeframe=_tf,
+        )
         return _sanitize_for_json(chart_data)
-    except Exception as e:
-        return {'error': str(e)}
+    except Exception:
+        # Never echo str(e) to the caller: log the traceback server-side and
+        # return a generic, actionable message.
+        import logging
+
+        from api.log_redaction import redact_sensitive
+
+        logging.getLogger(__name__).exception(
+            "Chart data build failed for %s", redact_sensitive(symbol)
+        )
+        return BacktestResponse({'error': (
+            f"Chart data for {symbol} could not be built. "
+            "Retry once; if it persists, choose another timeframe or symbol."
+        )}, 500)
 
 
 def register_backtest_routes(handler_class, backtest_cache: Dict, progress_state: Dict):

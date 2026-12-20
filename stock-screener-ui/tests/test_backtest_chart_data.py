@@ -319,6 +319,45 @@ class TestFormatOrbZones:
         assert result[0]['or_high'] == round(result[0]['or_high'], 2)
         assert result[0]['or_low'] == round(result[0]['or_low'], 2)
 
+    def test_daily_bars_do_not_form_opening_range(self):
+        """Daily bars report 00:00; they are not opening-range candles."""
+        candles = [
+            {'date': '2024-01-15', 'time_str': '00:00', 'high': 110.0, 'low': 90.0},
+            {'date': '2024-01-16', 'time_str': '00:00', 'high': 112.0, 'low': 92.0},
+        ]
+        assert chart_data.format_orb_zones(candles, or_minutes=45) == []
+
+    def test_skips_when_bar_spacing_covers_or_window(self):
+        """A 60m bar spans the 45m opening range, so no zone is derived."""
+        candles = [
+            {'date': '2024-01-15', 'time_str': '09:15', 'high': 110.0, 'low': 90.0},
+            {'date': '2024-01-15', 'time_str': '10:15', 'high': 120.0, 'low': 80.0},
+        ]
+        assert chart_data.format_orb_zones(candles, or_minutes=45) == []
+
+    def test_pre_market_bars_are_ignored(self):
+        """A 09:00 bar is outside the session and must not widen the OR."""
+        candles = [
+            {'date': '2024-01-15', 'time_str': '09:00', 'high': 500.0, 'low': 1.0},
+            {'date': '2024-01-15', 'time_str': '09:15', 'high': 101.0, 'low': 99.0},
+            {'date': '2024-01-15', 'time_str': '09:30', 'high': 102.0, 'low': 98.5},
+        ]
+        result = chart_data.format_orb_zones(candles, or_minutes=45)
+        assert len(result) == 1
+        assert result[0]['or_high'] == 102.0
+        assert result[0]['or_low'] == 98.5
+
+    def test_trade_recorded_or_wins_over_derived(self):
+        """The strategy's OR is preferred to one re-derived from candles."""
+        candles = [
+            {'date': '2024-01-15', 'time_str': '09:15', 'high': 101.0, 'low': 99.0},
+            {'date': '2024-01-15', 'time_str': '09:30', 'high': 102.0, 'low': 98.5},
+        ]
+        trades = [{'date': '2024-01-15', 'or_high': 105.0, 'or_low': 95.0}]
+        sessions = chart_data.build_session_or_map(trades, candles, or_minutes=45)
+        assert sessions['2024-01-15']['or_high'] == 105.0
+        assert sessions['2024-01-15']['or_low'] == 95.0
+
 
 class TestFormatTradeMarkers:
     """Tests for format_trade_markers function."""
@@ -496,6 +535,31 @@ class TestFormatTradeMarkers:
         assert result[0]['trade']['52w_high'] == 105.0
         assert result[0]['trade']['trailing_active'] is True
 
+    def test_marker_forwards_gross_pnl_pct(self):
+        """gross_pnl_pct reaches both the entry and exit payloads."""
+        trades = [{
+            'entry_price': 100.0, 'exit_price': 102.0, 'exit_reason': 'TP',
+            'quantity': 100, 'gross_pnl': 200.0, 'gross_pnl_pct': 2.0,
+            'trading_costs': 15.0, 'net_pnl': 185.0, 'net_pnl_pct': 1.85,
+        }]
+        result = chart_data.format_trade_markers(trades)
+        assert [m['trade']['gross_pnl_pct'] for m in result] == [2.0, 2.0]
+
+    def test_marker_uses_session_or_map(self):
+        """A shared session map overrides both payloads' or_* values."""
+        trades = [{
+            'entry_price': 100.0, 'exit_price': 102.0, 'exit_reason': 'TP',
+            'quantity': 100, 'gross_pnl': 200.0, 'trading_costs': 15.0,
+            'net_pnl': 185.0, 'net_pnl_pct': 1.85, 'date': '2024-01-15',
+            'or_high': 101.0, 'or_low': 99.0,
+        }]
+        session_or = {'2024-01-15': {'date': '2024-01-15', 'or_high': 105.0,
+                                     'or_low': 95.0, 'or_end_time': '10:00'}}
+        result = chart_data.format_trade_markers(trades, or_by_date=session_or)
+        for marker in result:
+            assert marker['trade']['or_high'] == 105.0
+            assert marker['trade']['or_low'] == 95.0
+
     def test_empty_trades(self):
         """Test handling of empty trades list."""
         result = chart_data.format_trade_markers([])
@@ -608,7 +672,28 @@ class TestExtract52wLevels:
         result = chart_data.extract_52w_levels(trades)
         assert len(result) == 1
         assert result[0]['52w_high'] == 105.0
-        assert result[0]['trailing_active'] is True
+
+    def test_extracts_52w_high_entry_for_target_trades(self):
+        """Target-shaped trades carry only 52w_high_entry; still yield a level."""
+        trades = [{
+            'date': '2024-01-15',
+            'entry_date': '2024-01-15',
+            '52w_high_entry': 108.456,
+        }]
+        result = chart_data.extract_52w_levels(trades)
+        assert len(result) == 1
+        assert result[0]['date'] == '2024-01-15'
+        assert result[0]['52w_high'] == 108.46
+
+    def test_52w_high_wins_over_entry(self):
+        """52w_high takes precedence over 52w_high_entry, matching markers."""
+        trades = [{
+            'date': '2024-01-15',
+            '52w_high': 105.0,
+            '52w_high_entry': 108.0,
+        }]
+        result = chart_data.extract_52w_levels(trades)
+        assert result[0]['52w_high'] == 105.0
 
     def test_multiple_trades(self):
         """Test handling of multiple trades."""
@@ -618,6 +703,17 @@ class TestExtract52wLevels:
         ]
         result = chart_data.extract_52w_levels(trades)
         assert len(result) == 2
+
+    def test_same_date_trades_dedupe_to_one_level(self):
+        """Two trades on the same date produce a single level entry."""
+        trades = [
+            {'date': '2024-01-15', '52w_high': 105.0, 'trailing_active': False},
+            {'date': '2024-01-15', '52w_high': 105.0, 'trailing_active': True},
+        ]
+        result = chart_data.extract_52w_levels(trades)
+        assert len(result) == 1
+        assert result[0]['date'] == '2024-01-15'
+        assert result[0]['52w_high'] == 105.0
 
     def test_skips_trades_without_52w_high(self):
         """Test trades without 52W high are skipped."""
@@ -634,11 +730,11 @@ class TestExtract52wLevels:
         result = chart_data.extract_52w_levels(trades)
         assert result[0]['52w_high'] == 105.12
 
-    def test_default_trailing_active(self):
-        """Test default value for trailing_active."""
-        trades = [{'date': '2024-01-15', '52w_high': 105.0}]
+    def test_trailing_active_not_promoted_to_level(self):
+        """Per-trade exit state stays out of the day-level structure."""
+        trades = [{'date': '2024-01-15', '52w_high': 105.0, 'trailing_active': True}]
         result = chart_data.extract_52w_levels(trades)
-        assert result[0]['trailing_active'] is False
+        assert 'trailing_active' not in result[0]
 
     def test_empty_trades(self):
         """Test handling of empty trades list."""
@@ -655,18 +751,21 @@ class TestExtract52wLevels:
 class TestCalculate52wHighSeries:
     """Tests for the rolling 52-week high series."""
 
-    def _frame(self):
+    def _frame(self, highs=None):
+        highs = highs if highs is not None else [101.0, 102.0, 103.0, 101.5, 100.5]
+        n = len(highs)
         return pd.DataFrame({
-            'open': [100.0] * 5,
-            'high': [101.0, 102.0, 103.0, 101.5, 100.5],
-            'low': [99.0] * 5,
-            'close': [100.5] * 5,
-            'volume': [1000] * 5,
-        }, index=pd.date_range('2024-01-15 09:15:00', periods=5, freq='5min'))
+            'open': [100.0] * n,
+            'high': highs,
+            'low': [99.0] * n,
+            'close': [100.5] * n,
+            'volume': [1000] * n,
+        }, index=pd.date_range('2024-01-15 09:15:00', periods=n, freq='5min'))
 
     def test_dataframe_branch_returns_rolling_high(self):
         result = chart_data.calculate_52w_high_series(self._frame(), period=3)
-        assert [level['52w_high'] for level in result] == [101.0, 102.0, 103.0, 103.0, 103.0]
+        # Bar 0 has no prior bar; each value only reflects earlier candles.
+        assert [level['52w_high'] for level in result] == [None, 101.0, 102.0, 103.0, 103.0]
         assert [level['date'] for level in result] == ['2024-01-15'] * 5
         assert [level['date_raw'] for level in result] == ['2024-01-15'] * 5
 
@@ -683,8 +782,34 @@ class TestCalculate52wHighSeries:
         frame = self._frame()
         frame.index = frame.index.tz_localize('UTC')
         result = chart_data.calculate_52w_high_series(frame, period=2)
-        assert [level['52w_high'] for level in result] == [101.0, 102.0, 103.0, 103.0, 101.5]
+        assert [level['52w_high'] for level in result] == [None, 101.0, 102.0, 103.0, 103.0]
         assert [level['date'] for level in result] == ['2024-01-15'] * 5
+
+    def test_current_candle_new_high_applies_from_next_bar(self):
+        """A new high on bar i leaves bar i's level unchanged (causal)."""
+        highs = [100.0, 101.0, 102.0, 150.0, 103.0]
+        result = chart_data.calculate_52w_high_series(self._frame(highs), period=3)
+        assert [level['52w_high'] for level in result] == [None, 100.0, 101.0, 102.0, 150.0]
+
+    def test_matches_week52_high_tracker(self):
+        """Chart parity with the tracker the 52W strategies actually use."""
+        from trading.week52_utils import Week52HighTracker
+
+        # Spike inside the warm-up window: current bar must be excluded.
+        highs = [100.0, 101.0, 102.0, 150.0, 103.0, 104.0, 99.0, 105.0]
+        period = 10
+        tracker = Week52HighTracker(period=period, min_periods=1)
+        expected = [tracker.update(h) for h in highs]
+
+        frame = self._frame(highs)
+        assert [level['52w_high'] for level in
+                chart_data.calculate_52w_high_series(frame, period=period)] == expected
+        as_dict = {
+            'index': [str(idx) for idx in frame.index],
+            'high': highs,
+        }
+        assert [level['52w_high'] for level in
+                chart_data.calculate_52w_high_series(as_dict, period=period)] == expected
 
 
 class TestBuildChartDataForSymbol:
@@ -773,6 +898,43 @@ class TestBuildChartDataForSymbol:
         candles_df, _ = sample_data
         result = chart_data.build_chart_data_for_symbol('TEST', candles_df, [])
         assert result['total_trades'] == 0
+
+    def _or_trade(self, **extra):
+        trade = {
+            'entry_price': 100.0, 'exit_price': 102.0, 'exit_reason': 'TP',
+            'entry_time': '2024-01-15T09:20:00', 'exit_time': '2024-01-15T09:40:00',
+            'date': '2024-01-15', 'quantity': 100, 'gross_pnl': 200.0,
+            'gross_pnl_pct': 2.0, 'trading_costs': 15.0, 'net_pnl': 185.0,
+            'net_pnl_pct': 1.85,
+        }
+        trade.update(extra)
+        return trade
+
+    def test_orb_zones_and_trade_or_share_one_source(self, sample_data):
+        """Derived zone and marker payload carry the same OR values."""
+        candles_df, _ = sample_data
+        result = chart_data.build_chart_data_for_symbol(
+            'TEST', candles_df, [self._or_trade()], or_minutes=45)
+        zone = result['orb_zones'][0]
+        entry = [m for m in result['trades'] if m['type'] == 'entry'][0]
+        assert zone['or_high'] == entry['trade']['or_high']
+        assert zone['or_low'] == entry['trade']['or_low']
+        assert zone['or_high'] == max(c['high'] for c in result['candles'])
+        assert entry['trade']['gross_pnl_pct'] == 2.0
+
+    def test_recorded_or_wins_in_both_outputs(self, sample_data):
+        """Strategy-recorded OR overrides the derived zone everywhere."""
+        candles_df, _ = sample_data
+        trade = self._or_trade(or_high=105.0, or_low=95.0)
+        result = chart_data.build_chart_data_for_symbol(
+            'TEST', candles_df, [trade], or_minutes=45)
+        assert result['orb_zones'] == [{
+            'date': '2024-01-15', 'or_high': 105.0, 'or_low': 95.0,
+            'or_end_time': '10:00',
+        }]
+        for marker in result['trades']:
+            assert marker['trade']['or_high'] == 105.0
+            assert marker['trade']['or_low'] == 95.0
 
 
 class TestBuildEchartsSeries:
@@ -967,7 +1129,8 @@ class TestIntegration:
         }, index=pd.date_range('2024-01-15 09:15:00', periods=260, freq='min'))
         result = chart_data.build_chart_data_for_symbol('TEST', df, [], include_52w_line=True)
         assert len(result['week52_levels']) == 260
-        assert result['week52_levels'][-1]['52w_high'] == round(max(highs[-252:]), 2)
+        # Causal: the last bar's own high is not part of its level.
+        assert result['week52_levels'][-1]['52w_high'] == round(max(highs[-253:-1]), 2)
 
     def test_dict_and_dataframe_produce_same_output(self):
         """Test that dict and DataFrame inputs produce equivalent output."""

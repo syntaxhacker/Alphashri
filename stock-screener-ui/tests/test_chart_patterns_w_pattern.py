@@ -7,6 +7,8 @@ bearish M / double-top mirror with a horizontal lower neckline.
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -296,6 +298,44 @@ def _horizontal(line) -> bool:
     )
 
 
+@pytest.mark.parametrize("pattern_id, seed", [("w_pattern", 3), ("inverse_w", 0)])
+def test_hit_reproduced_on_its_own_prefix(pattern_id, seed):
+    """Causality: a hit decided at end_idx must be identical on data[:end_idx+1].
+
+    Candidate windows and gates are anchored on the pair's own decision bar, so
+    appending later bars cannot change a decided hit. Deterministic random-walk
+    fixture chosen because the old frame-end anchoring fails it.
+    """
+    rng = np.random.default_rng(seed)
+    closes = 100 + np.cumsum(rng.normal(0, 0.9, 300))
+    df = F.normalize_ohlcv(frame(closes))
+    hits = detector(pattern_id)(df, {}) or []
+    checked = 0
+    for hit in hits:
+        end_idx = len(df) - 1 - hit.bars_ago
+        if hit.bars_ago == 0 or end_idx + 1 < 40:
+            continue  # decided on the last bar / below the min-bars contract
+        sub_hits = detector(pattern_id)(df.iloc[: end_idx + 1], {}) or []
+        same = [
+            h
+            for h in sub_hits
+            if h.pattern_id == hit.pattern_id and h.end_date == hit.end_date
+        ]
+        assert same, (
+            f"{pattern_id}@{hit.end_date} not reproduced at end_idx={end_idx}"
+        )
+        before = dataclasses.asdict(hit)
+        after = dataclasses.asdict(same[0])
+        for field in before:
+            if field in {"bars_ago", "symbol", "timeframe", "status"}:
+                continue
+            assert before[field] == after[field], (
+                f"{pattern_id}@{hit.end_date}: {field} changed on its own prefix"
+            )
+        checked += 1
+    assert checked, "no hit with bars_ago > 0 to check"
+
+
 def test_w_pattern_confirmed_geometry():
     df, hits = _detect("w_pattern", _w_pattern())
     assert hits, "W pattern did not fire on its synthetic geometry"
@@ -352,7 +392,9 @@ def test_w_pattern_failed_after_crossback():
     df, hits = _detect("w_pattern", frame(interp(anchors, n)))
     assert hits
     hit = hits[0]
-    assert hit.status == "failed"
+    # The cross-back is after the hit's end bar, so the causal status at the
+    # decision bar is the breakout that already happened -> confirmed.
+    assert hit.status == "confirmed"
     assert float(df["close"].iloc[-1]) < hit.breakout_level
 
 
@@ -745,7 +787,9 @@ def test_inverse_w_failed_after_crossback():
     df, hits = _detect("inverse_w", frame(interp(anchors, n)))
     assert hits
     hit = hits[0]
-    assert hit.status == "failed"
+    # The cross-back is after the hit's end bar, so the causal status at the
+    # decision bar is the breakdown that already happened -> confirmed.
+    assert hit.status == "confirmed"
     assert float(df["close"].iloc[-1]) > hit.breakout_level
 
 

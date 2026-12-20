@@ -163,7 +163,10 @@ class Test52wCacheEndpoint:
             response = client.get("/api/paper/52w/ERROR", headers=auth_headers)
 
         assert response.status_code == 500
-        assert "Failed to fetch 52W data" in response.json()["detail"]
+        detail = response.json()["detail"]
+        assert detail["code"] == "week52_unavailable"
+        # The raw exception text stays in the server log, never the response.
+        assert "Connection error" not in response.text
 
     def test_endpoint_computes_correct_52w(self, client, auth_headers):
         highs = [105.0 + i * 0.5 for i in range(252)]

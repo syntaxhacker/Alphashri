@@ -555,6 +555,7 @@ class TestBacktestChartEndpoint:
 
         assert 'error' in result
         assert 'No chart data' in result['error']
+        assert result.status_code == 404
 
     def test_get_chart_no_candles(self, backtest_handler, mock_candles_df):
         """Test getting chart data when candles missing for symbol."""
@@ -567,6 +568,7 @@ class TestBacktestChartEndpoint:
 
         assert 'error' in result
         assert 'No chart data' in result['error']
+        assert result.status_code == 404
 
     def test_get_chart_no_trades(self, backtest_handler, mock_candles_df):
         """Test getting chart data when trades missing for symbol."""
@@ -579,6 +581,7 @@ class TestBacktestChartEndpoint:
 
         assert 'error' in result
         assert 'No trade data' in result['error']
+        assert result.status_code == 404
 
     @patch('backtest.api.build_chart_data_for_symbol')
     def test_get_chart_success(self, mock_build, backtest_handler, mock_candles_df):
@@ -631,7 +634,15 @@ class TestBacktestChartEndpoint:
         result = handle_get_chart_data('RELIANCE', backtest_handler.backtest_cache)
 
         assert 'error' in result
-        assert 'Chart building error' in result['error']
+        # Internal exception text stays server-side; the caller gets a
+        # generic, actionable message that is safe to render.
+        assert 'Chart building error' not in result['error']
+        assert result['error'] == (
+            'Chart data for RELIANCE could not be built. '
+            'Retry once; if it persists, choose another timeframe or symbol.'
+        )
+        assert not result['error'].startswith(('{', '['))
+        assert result.status_code == 500
 
 
 class TestBacktestResultsEndpoint:
@@ -901,8 +912,11 @@ class TestBacktestRunCredentialCheck:
         )
 
         assert response.status_code == 503
-        assert response.json()['detail']['code'] == 'upstox_credential_missing'
-        assert 'UPSTOX_ANALYTICS_TOKEN' in response.json()['detail']['detail']
+        detail = response.json()['detail']
+        assert detail['code'] == 'upstox_credential_missing'
+        assert detail['message']
+        assert detail['hint']
+        assert 'UPSTOX_ANALYTICS_TOKEN' not in response.text
 
     def test_run_allows_without_key_or_secret(self, client, auth_headers):
         """API key/secret are constructor details, not a credential gate."""

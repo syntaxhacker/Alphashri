@@ -95,7 +95,7 @@ class _FakeAPI:
 
 EXPECTED_RESULT = {
     "symbol": "TESTSYM", "trades": 6, "wins": 4, "losses": 2, "win_rate": 66.7,
-    "gross_pnl": 340.0, "total_costs": 65.0, "net_pnl": 275.0, "pf": 2.36,
+    "gross_pnl": 340.0, "total_costs": 65.01, "net_pnl": 274.99, "pf": 2.36,
     "profit_factor": 2.36, "tp_exits": 1, "sl_exits": 2, "eod_exits": 3,
 }
 
@@ -111,13 +111,13 @@ EXPECTED_TRADES = [
      "hold_duration_minutes": 5, "date": "2026-10-27", "side": "LONG", "sl_price": 103.48, "tp_price": 105.56,
      "pp": 100.0, "r1": 101.0, "s1": 99.0, "r2": 102.0, "s2": 98.0},
     {"entry_price": 101.5, "exit_price": 102.5, "entry_time": "2026-10-28T14:45", "exit_time": "2026-10-28T14:50",
-     "quantity": 100, "gross_pnl": -100.0, "gross_pnl_pct": -0.9852216748768473, "trading_costs": 10.83,
-     "net_pnl": -110.83, "net_pnl_pct": -1.0919211822660098, "exit_reason": "SL",
+     "quantity": 100, "gross_pnl": -100.0, "gross_pnl_pct": -0.9852216748768473, "trading_costs": 10.81,
+     "net_pnl": -110.81, "net_pnl_pct": -1.0917241379310345, "exit_reason": "SL",
      "hold_duration_minutes": 5, "date": "2026-10-28", "side": "SHORT", "sl_price": 102.01, "tp_price": 99.98,
      "pp": 106.0, "r1": 110.3, "s1": 103.7, "r2": 112.6, "s2": 99.4},
     {"entry_price": 100.0, "exit_price": 98.5, "entry_time": "2026-10-28T15:05", "exit_time": "2026-10-28T15:15",
-     "quantity": 100, "gross_pnl": 150.0, "gross_pnl_pct": 1.5, "trading_costs": 10.51,
-     "net_pnl": 139.49, "net_pnl_pct": 1.3949, "exit_reason": "EOD",
+     "quantity": 100, "gross_pnl": 150.0, "gross_pnl_pct": 1.5, "trading_costs": 10.54,
+     "net_pnl": 139.46, "net_pnl_pct": 1.3946, "exit_reason": "EOD",
      "hold_duration_minutes": 10, "date": "2026-10-28", "side": "SHORT", "sl_price": 100.5, "tp_price": 98.5,
      "pp": 106.0, "r1": 110.3, "s1": 103.7, "r2": 112.6, "s2": 99.4},
     {"entry_price": 101.0, "exit_price": 100.2, "entry_time": "2026-10-29T14:45", "exit_time": "2026-10-29T14:50",
@@ -165,6 +165,55 @@ def test_sr_adapter_registered():
 
     assert "sr_breakout" in registered_ids()
     assert isinstance(get_adapter("sr_breakout"), SrBreakoutCandleAdapter)
+
+
+def test_carried_position_records_entry_day_pivots():
+    """A position held past the session boundary records ENTRY-day pivots.
+
+    Regression: the adapter recalculates ``pivot_points`` on the first bar of a
+    new session before exit handling, so an EOD exit the next day used to key
+    that day's pivots under the entry date.
+    """
+    from backtest.adapters.sr_breakout import SrBreakoutCandleAdapter
+    from backtest.candle_engine import CandleData
+
+    bars = [
+        # Prior session defines day-1 pivots: H110 L90 C100
+        # -> PP 100, R1 110, S1 90, R2 120, S2 80.
+        ("2026-10-27 09:15", 100.0, 110.0, 90.0, 100.0),
+        # Day-1 entry (close 111 > R1 + buffer). No 15:15 bar that day, so the
+        # position is carried into the next session.
+        ("2026-10-28 09:15", 111.0, 111.2, 110.8, 111.0),
+        ("2026-10-28 15:10", 111.0, 111.2, 110.8, 111.0),
+        # Day-2 pivots differ: H111.2 L110.8 C111
+        # -> PP 111, R1 111.2, S1 110.8, R2 111.4, S2 110.6. The 15:15 EOD exit
+        # happens after those are installed.
+        ("2026-10-29 15:15", 111.0, 111.2, 110.8, 111.0),
+    ]
+    idx = pd.DatetimeIndex([pd.Timestamp(t).tz_localize("Asia/Kolkata") for t, *_ in bars])
+    df = pd.DataFrame(
+        [(o, h, l, c, 1000.0) for _, o, h, l, c in bars],
+        columns=["open", "high", "low", "close", "volume"],
+        index=idx,
+    ).sort_index()
+
+    trades = SrBreakoutCandleAdapter().run_on_candles(
+        CandleData.from_frame(df),
+        dict(PARAMS, enable_shorts=False),
+        "TESTSYM",
+    )
+
+    assert len(trades) == 1
+    trade = trades[0]
+    assert trade["exit_reason"] == "EOD"
+    assert trade["date"] == "2026-10-28"
+    assert (trade["pp"], trade["r1"], trade["s1"], trade["r2"], trade["s2"]) == (
+        100.0,
+        110.0,
+        90.0,
+        120.0,
+        80.0,
+    )
 
 
 def test_midnight_straddling_frame_utc_pivot_parity(monkeypatch):

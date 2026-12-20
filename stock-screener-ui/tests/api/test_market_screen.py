@@ -34,7 +34,7 @@ pytestmark = pytest.mark.unit
 from api_server_fastapi import app  # noqa: E402
 from api.auth import get_current_user  # noqa: E402
 from api.market_screen import snapshot as snapshot_mod  # noqa: E402
-from api.market_screen.router import _MARKET_SOURCE_UNAVAILABLE_DETAIL, _reset_encoded_cache  # noqa: E402
+from api.market_screen.router import _reset_encoded_cache  # noqa: E402
 from api.market_screen.config import (  # noqa: E402
     ALL_CAP_TIERS,
     TYPE_STOCK_FILTER,
@@ -411,8 +411,10 @@ def test_other_universes_route_to_tickers(client, mock_tv, universe):
 def test_invalid_universe_400(client, mock_tv):
     resp = client.get("/api/market/snapshot?universe=forex")
     assert resp.status_code == 400
-    assert resp.json()["detail"]["code"] == "invalid_universe"
-    assert "unknown universe" in resp.json()["detail"]["detail"]
+    detail = resp.json()["detail"]
+    assert detail["code"] == "invalid_universe"
+    assert "unknown universe" in detail["message"]
+    assert "detail" not in detail  # one normalized envelope, no nested legacy field
 
 
 def _frontend_descriptor_ids() -> set[str]:
@@ -1046,8 +1048,10 @@ def test_symbols_filter_more_than_20_is_400(client, mock_tv):
     symbols = ",".join(f"S{i}" for i in range(21))
     resp = client.get(f"/api/market/snapshot?symbols={symbols}")
     assert resp.status_code == 400
-    assert resp.json()["detail"]["code"] == "too_many_symbols"
-    assert "at most 20" in resp.json()["detail"]["detail"]
+    detail = resp.json()["detail"]
+    assert detail["code"] == "too_many_symbols"
+    assert "at most 20" in detail["message"]
+    assert "detail" not in detail  # one normalized envelope, no nested legacy field
     assert mock_tv.call_count == 0
 
 
@@ -1134,8 +1138,10 @@ def test_upstream_failure_502_without_cache(client, mock_tv, caplog):
     with caplog.at_level("ERROR", logger="api.market_screen.router"):
         resp = client.get("/api/market/snapshot?limit=123")
     assert resp.status_code == 502
-    assert resp.json()["detail"] == _MARKET_SOURCE_UNAVAILABLE_DETAIL
-    assert resp.json()["detail"]["code"] == "market_source_unavailable"
+    detail = resp.json()["detail"]
+    assert detail["code"] == "market_source_unavailable"
+    assert detail["message"]
+    assert "detail" not in detail  # one normalized envelope, no nested legacy field
     # Fixed client detail; upstream text only in the server-side log.
     assert "TV scanner blew up secret" not in resp.text
     assert "market snapshot upstream failure" in caplog.text

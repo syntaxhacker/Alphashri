@@ -474,6 +474,7 @@ class TestEMASeries:
         with patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", return_value=mock_api), \
              patch("api.paper.endpoints.get_cached_candles", return_value=(None, False)), \
              patch("api.paper.endpoints.save_cached_candles"), \
+             patch("api.paper.endpoints._get_symbol_trades_from_db", return_value=[]), \
              patch("db.database.SessionLocal", side_effect=Exception("DB error")), \
              patch("api.paper.endpoints.SessionLocal", side_effect=Exception("DB error")), \
              patch("api.paper.endpoints.get_paper_trader", return_value=mock_trader), \
@@ -687,16 +688,23 @@ class TestChartErrors:
                 "/api/paper/chart/INVALID?timeframe=5min&date=2026-03-28",
                 headers=auth_headers,
             )
-        assert response.status_code == 200
-        data = response.json()
-        assert "error" in data
+        # The no-data branch is a structured 404, matching the surrounding
+        # chart error contract (see the generic 500 branch below).
+        assert response.status_code == 404
+        detail = response.json()["detail"]
+        assert detail["code"] == "no_candles"
+        assert detail["details"] == {"symbol": "INVALID", "date": "2026-03-28"}
+        assert "No price data for INVALID on 2026-03-28" in detail["message"]
+        assert "error" not in response.json()
 
     def test_api_exception_handled(self, client, auth_headers):
         with patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", side_effect=Exception("API down")):
             response = client.get("/api/paper/chart/ONGC?timeframe=5min", headers=auth_headers)
-        assert response.status_code == 200
-        data = response.json()
-        assert "error" in data
+        assert response.status_code == 500
+        detail = response.json()["detail"]
+        assert detail["code"] == "chart_data_unavailable"
+        # The raw exception text stays in the server log, never the response.
+        assert "API down" not in response.text
 
 
 

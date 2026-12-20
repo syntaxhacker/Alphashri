@@ -63,17 +63,20 @@ def _tmp_tape(tmp_path, monkeypatch):
 def _reset_recorder_state():
     """The recorder's module state is global — snapshot and restore it."""
     saved = (nifty._tape_task, nifty._tape_loop, nifty._tape_last_error,
-             nifty._tape_last_skip, nifty._tape_failure_streak)
+             nifty._tape_last_error_code, nifty._tape_last_skip,
+             nifty._tape_failure_streak)
     nifty._tape_task = None
     nifty._tape_loop = None
     nifty._tape_last_error = None
+    nifty._tape_last_error_code = None
     nifty._tape_last_skip = None
     nifty._tape_failure_streak = 0
     yield
-    task, loop, err, skip, streak = saved
+    task, loop, err, err_code, skip, streak = saved
     nifty._tape_task = task
     nifty._tape_loop = loop
     nifty._tape_last_error = err
+    nifty._tape_last_error_code = err_code
     nifty._tape_last_skip = skip
     nifty._tape_failure_streak = streak
 
@@ -99,8 +102,10 @@ class TestTickFailureIsSurvivable:
         assert entries, "the failed minute was not journalled"
         assert entries[-1]["reason"] == "chain-failed"
         assert "401" in entries[-1].get("detail", "")
-        # The status endpoint must be able to explain the hole.
-        assert "401" in (nifty._tape_last_error or "")
+        # The status endpoint must be able to explain the hole without
+        # echoing the raw upstream text (which stays in the log/journal).
+        assert nifty._tape_last_error_code == nifty.TAPE_ERR_CHAIN
+        assert nifty._tape_last_error == "Chain data unavailable; retrying"
 
     async def test_a_failing_fetch_recovers_inside_the_same_minute(
             self, _tmp_tape):

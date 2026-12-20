@@ -21,6 +21,8 @@ from nautilus_trader.model.data import BarType
 
 from strategy_test_helpers import MockableStrategyMixin, make_mock_instrument, make_bar, mock_instrument
 
+pytestmark = pytest.mark.unit
+
 
 class _MockableSimMixin(MockableStrategyMixin):
     """Keep MagicMock cache/order_factory when the sim shim seeds real ones in Strategy.__init__."""

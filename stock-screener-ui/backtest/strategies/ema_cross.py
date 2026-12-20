@@ -6,7 +6,7 @@ Backtest behavior:
 - Enter long when fast EMA crosses above slow EMA
 - Enter short when fast EMA crosses below slow EMA (if enabled)
 - Manage with fixed SL/TP
-- Exit at EOD
+- Exit at EOD; force flat when the IST date changes (EMA history resets there)
 """
 
 import sys
@@ -115,6 +115,100 @@ def _max_eligible_bars_per_session(df: pd.DataFrame) -> int:
         return 0
     per_session = pd.Series(1, index=ist.date[eligible]).groupby(level=0).sum()
     return int(per_session.max())
+
+
+_CHART_MKT_OPEN_MIN = 9 * 60 + 15
+_CHART_EOD_MIN = 14 * 60 + 45
+
+
+def _chart_inputs(candles_df):
+    """Normalise a chart candle payload to ``(closes, IST DatetimeIndex)``.
+
+    Accepts the shapes ``get_visuals`` has always accepted: a DataFrame, the
+    ``candle_data`` dict built by ``run_single_stock_backtest`` or a list of
+    candle dicts. Naive dict/DataFrame timestamps are treated as UTC, matching
+    ``CandleData.from_frame`` and the frame normalisation above; offset-aware
+    stamps keep their zone, and the documented IST list payload is tagged IST.
+    """
+    naive_is_ist = False
+    if isinstance(candles_df, dict):
+        closes = list(candles_df.get('close') or [])
+        raw_index = candles_df.get('index')
+        if raw_index is None:
+            raw_index = candles_df.get('time')
+    elif isinstance(candles_df, list):
+        rows = [c for c in candles_df if isinstance(c, dict)]
+        closes = [c.get('close') for c in rows]
+        # format_candle_data emits IST wall times split into date/time_str.
+        if rows and all(c.get('date') and c.get('time_str') for c in rows):
+            naive_is_ist = True
+            raw_index = [f"{c['date']}T{c['time_str']}:00" for c in rows]
+        else:
+            raw_index = [
+                c.get('index', c.get('timestamp', c.get('time', c.get('date'))))
+                for c in rows
+            ]
+    elif isinstance(candles_df, pd.DataFrame):
+        closes = candles_df['close'].tolist()
+        raw_index = candles_df.index
+    else:
+        # CandleData-like object: .close array + UTC .index.
+        closes = [float(c) for c in candles_df.close]
+        raw_index = candles_df.index
+
+    raw_index = list(raw_index) if raw_index is not None else []
+    if len(raw_index) != len(closes):
+        raw_index = (raw_index + [None] * len(closes))[:len(closes)]
+
+    index = pd.to_datetime(pd.Index(raw_index), errors='coerce')
+    if isinstance(index, pd.DatetimeIndex) and index.tz is None:
+        # Naive stamps are UTC by the frame normalisation above, except the
+        # documented IST list payload. Aware stamps (offsets preserved by the
+        # run payload) keep their own zone.
+        index = index.tz_localize(IST if naive_is_ist else 'UTC')
+    else:
+        index = pd.to_datetime(pd.Index(raw_index), errors='coerce', utc=True)
+    return closes, index.tz_convert(IST)
+
+
+def _chart_eligible(ts) -> bool:
+    if pd.isna(ts):
+        return False
+    minutes = ts.hour * 60 + ts.minute
+    return _CHART_MKT_OPEN_MIN <= minutes < _CHART_EOD_MIN
+
+
+def _session_ema_values(closes, ist_index, period: int):
+    """EMA per consecutive IST-date run over eligible bars, null elsewhere.
+
+    Mirrors the signal path: history resets on every IST date and only
+    09:15-14:45 bars enter it, so the chart has no cross-session warm-up and no
+    pre-open/post-EOD points. When the payload has no intraday timestamps at
+    all (e.g. date-only candle data) there is no session information to use and
+    the previous continuous series is kept.
+    """
+    n = len(closes)
+    out = [None] * n
+    any_eligible = False
+    run_start = 0
+    while run_start < n:
+        day = None if pd.isna(ist_index[run_start]) else ist_index[run_start].date()
+        run_end = run_start + 1
+        while run_end < n:
+            next_day = None if pd.isna(ist_index[run_end]) else ist_index[run_end].date()
+            if next_day != day:
+                break
+            run_end += 1
+        members = [i for i in range(run_start, run_end) if _chart_eligible(ist_index[i])]
+        if members:
+            any_eligible = True
+            segment = _calculate_ema([closes[i] for i in members], period, full=True)
+            for pos, i in enumerate(members):
+                out[i] = segment[pos]
+        run_start = run_end
+    if not any_eligible:
+        return _calculate_ema(closes, period, full=True)
+    return out
 
 
 def _legacy_trades_on_frame(df_copy, symbol, ema_fast_period, ema_slow_period, sl_pct, tp_pct, trade_size, timeframe, enable_shorts, cooldown_bars):
@@ -277,7 +371,15 @@ def run_single_stock_backtest(args):
                 return {'symbol': symbol, 'success': False, 'error': 'No bars'}
 
         candle_data = {
-            'index': [idx.strftime('%Y-%m-%dT%H:%M:%S') if hasattr(idx, 'strftime') else str(idx)[:19] for idx in df.index],
+            # Keep a tz-aware index's offset: get_visuals needs it to know the
+            # true IST session, and format_candle_data converts it to IST.
+            # Naive stamps keep the historical format (run normalisation treats
+            # them as UTC).
+            'index': [
+                idx.isoformat() if getattr(idx, 'tzinfo', None) is not None
+                else (idx.strftime('%Y-%m-%dT%H:%M:%S') if hasattr(idx, 'strftime') else str(idx)[:19])
+                for idx in df.index
+            ],
             'open': df['open'].tolist(),
             'high': df['high'].tolist(),
             'low': df['low'].tolist(),
@@ -364,10 +466,24 @@ if _NAUTILUS_AVAILABLE:
 
             self.trades = []
             self._current_entry_time = None
+            self._sl_price = None
+            self._tp_price = None
+            self._entry_ema_fast = None
+            self._entry_ema_slow = None
 
             self._close_prices: List[float] = []
             self._prev_ema_fast = None
             self._prev_ema_slow = None
+
+        def _clear_position_state(self):
+            """Drop every per-position field (entry, SL/TP, entry EMAs)."""
+            self._position_side = None
+            self._entry_price = None
+            self._current_entry_time = None
+            self._sl_price = None
+            self._tp_price = None
+            self._entry_ema_fast = None
+            self._entry_ema_slow = None
 
         def on_start(self):
             self.subscribe_bars(self._bar_type)
@@ -382,6 +498,16 @@ if _NAUTILUS_AVAILABLE:
             self._bar_number += 1
 
             if self._current_date != date:
+                if self._position_side is not None:
+                    # No EOD bar on the previous session used to carry the
+                    # position into a day whose EMA history restarts. Close it
+                    # on the first bar we see, then force flat.
+                    positions = self.cache.positions_open(instrument_id=self._instrument_id)
+                    if positions:
+                        ema_fast = calculate_ema(self._close_prices, self._ema_fast_period) if self._close_prices else 0.0
+                        ema_slow = calculate_ema(self._close_prices, self._ema_slow_period) if self._close_prices else 0.0
+                        self._exit(bar, positions[0], "EOD", bar_time_ist, ema_fast, ema_slow)
+                self._clear_position_state()
                 self._current_date = date
                 self._last_exit_bar = None
                 self._close_prices = []
@@ -474,7 +600,9 @@ if _NAUTILUS_AVAILABLE:
                 gross_pnl = (cur_price - self._entry_price) * abs(pos_qty)
                 gross_pnl_pct = ((cur_price - self._entry_price) / self._entry_price) * 100
 
-            costs = calculate_trading_costs(self._entry_price, cur_price, abs(pos_qty))
+            costs = calculate_trading_costs(
+                self._entry_price, cur_price, abs(pos_qty), side=self._position_side or "LONG"
+            )
             net_pnl = gross_pnl - costs['total_costs']
             net_pnl_pct = (net_pnl / (self._entry_price * abs(pos_qty))) * 100 if pos_qty != 0 else 0
 
@@ -482,8 +610,12 @@ if _NAUTILUS_AVAILABLE:
             if self._current_entry_time and bar_time_ist:
                 hold_minutes = int((bar_time_ist - self._current_entry_time).total_seconds() / 60)
 
-            entry_ema_fast = getattr(self, '_entry_ema_fast', ema_fast)
-            entry_ema_slow = getattr(self, '_entry_ema_slow', ema_slow)
+            entry_ema_fast = getattr(self, '_entry_ema_fast', None)
+            entry_ema_slow = getattr(self, '_entry_ema_slow', None)
+            if entry_ema_fast is None:
+                entry_ema_fast = ema_fast
+            if entry_ema_slow is None:
+                entry_ema_slow = ema_slow
             _sl_price = getattr(self, '_sl_price', None)
             _tp_price = getattr(self, '_tp_price', None)
             if (_sl_price is None or _tp_price is None) and self._entry_price:
@@ -517,11 +649,7 @@ if _NAUTILUS_AVAILABLE:
             })
 
             self.close_all_positions(self._instrument_id)
-            self._position_side = None
-            self._entry_price = None
-            self._sl_price = None
-            self._tp_price = None
-            self._current_entry_time = None
+            self._clear_position_state()
             self._last_exit_bar = self._bar_number
 
         def on_stop(self):
@@ -529,8 +657,9 @@ if _NAUTILUS_AVAILABLE:
 
         def on_reset(self):
             self._current_date = None
-            self._position_side = None
-            self._entry_price = None
+            self._last_exit_bar = None
+            self._bar_number = 0
+            self._clear_position_state()
             self._close_prices = []
             self._prev_ema_fast = None
             self._prev_ema_slow = None
@@ -788,20 +917,18 @@ class EMACrossStrategy(BaseStrategy):
             return {}
 
         # candles_df may be a DataFrame, the build_candle_data dict, or a list of
-        # candle dicts depending on the caller. Normalise to a list of closes.
-        if isinstance(candles_df, dict):
-            closes = list(candles_df.get('close') or [])
-        elif isinstance(candles_df, list):
-            closes = [c.get('close') for c in candles_df if isinstance(c, dict)]
-        else:
-            closes = candles_df['close'].tolist()
+        # candle dicts depending on the caller.
+        closes, ist_index = _chart_inputs(candles_df)
         if not closes:
             return {}
 
         ema_fast_period = int(params.get('ema_fast_period', 9))
         ema_slow_period = int(params.get('ema_slow_period', 21))
-        ema_fast = [None if v is None else round(v, 2) for v in _calculate_ema(closes, ema_fast_period, full=True)]
-        ema_slow = [None if v is None else round(v, 2) for v in _calculate_ema(closes, ema_slow_period, full=True)]
+        # Same session reset and 09:15-14:45 eligibility as the signal path:
+        # a continuous whole-frame EMA would leak warm-up across days and draw
+        # pre-open/post-EOD bars the strategy never evaluates.
+        ema_fast = [None if v is None else round(v, 2) for v in _session_ema_values(closes, ist_index, ema_fast_period)]
+        ema_slow = [None if v is None else round(v, 2) for v in _session_ema_values(closes, ist_index, ema_slow_period)]
 
         return {
             'ema_series': [

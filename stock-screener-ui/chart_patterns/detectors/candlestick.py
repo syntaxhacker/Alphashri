@@ -136,6 +136,17 @@ def _scan_bounds(n: int) -> range:
     return range(max(0, n - LOOKBACK), n)
 
 
+def _latest(df: pd.DataFrame, match: tuple | None) -> list:
+    """Build the hit for the most recent match only, or ``[]`` if none.
+
+    Detectors keep just the latest match's ``_emit`` arguments while scanning so
+    earlier occurrences never construct a full :class:`PatternHit`.
+    """
+    if match is None:
+        return []
+    return [_emit(df, *match)]
+
+
 def detect_hammer(df: pd.DataFrame, ctx: dict | None = None) -> list:
     """Hammer (bullish reversal).
 
@@ -148,7 +159,7 @@ def detect_hammer(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     o, h, l, c = _arrays(df)
     n = len(df)
-    hits = []
+    latest = None
     for i in _scan_bounds(n):
         if i < 6:
             continue
@@ -166,9 +177,8 @@ def detect_hammer(df: pd.DataFrame, ctx: dict | None = None) -> list:
             f"hammer; tail {lower / body:.1f}x body after "
             f"5-bar decline ({move * 100:.1f}%)"
         )
-        hits.append(_emit(df, "hammer", i, i, h[i], "bullish", notes))
-    hits.reverse()
-    return hits[:1]
+        latest = ("hammer", i, i, h[i], "bullish", notes)
+    return _latest(df, latest)
 
 
 def detect_shooting_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -182,7 +192,7 @@ def detect_shooting_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     o, h, l, c = _arrays(df)
     n = len(df)
-    hits = []
+    latest = None
     for i in _scan_bounds(n):
         if i < 6:
             continue
@@ -200,9 +210,8 @@ def detect_shooting_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
             f"shooting star; upper tail {upper / body:.1f}x body after "
             f"5-bar advance ({move * 100:.1f}%)"
         )
-        hits.append(_emit(df, "shooting_star", i, i, l[i], "bearish", notes))
-    hits.reverse()
-    return hits[:1]
+        latest = ("shooting_star", i, i, l[i], "bearish", notes)
+    return _latest(df, latest)
 
 
 def detect_bullish_engulfing(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -216,7 +225,7 @@ def detect_bullish_engulfing(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     o, h, l, c = _arrays(df)
     n = len(df)
-    hits = []
+    latest = None
     for i in _scan_bounds(n):
         if i < 1:
             continue
@@ -234,9 +243,8 @@ def detect_bullish_engulfing(df: pd.DataFrame, ctx: dict | None = None) -> list:
             f"bullish engulfing; up body {body_i:.4g} engulfs prior "
             f"down body {body_j:.4g}"
         )
-        hits.append(_emit(df, "bullish_engulfing", j, i, h[i], "bullish", notes))
-    hits.reverse()
-    return hits[:1]
+        latest = ("bullish_engulfing", j, i, h[i], "bullish", notes)
+    return _latest(df, latest)
 
 
 def detect_bearish_engulfing(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -250,7 +258,7 @@ def detect_bearish_engulfing(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     o, h, l, c = _arrays(df)
     n = len(df)
-    hits = []
+    latest = None
     for i in _scan_bounds(n):
         if i < 1:
             continue
@@ -268,9 +276,8 @@ def detect_bearish_engulfing(df: pd.DataFrame, ctx: dict | None = None) -> list:
             f"bearish engulfing; down body {body_i:.4g} engulfs prior "
             f"up body {body_j:.4g}"
         )
-        hits.append(_emit(df, "bearish_engulfing", j, i, l[i], "bearish", notes))
-    hits.reverse()
-    return hits[:1]
+        latest = ("bearish_engulfing", j, i, l[i], "bearish", notes)
+    return _latest(df, latest)
 
 
 def detect_morning_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -285,7 +292,7 @@ def detect_morning_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     o, h, l, c = _arrays(df)
     n = len(df)
-    hits = []
+    latest = None
     for i in _scan_bounds(n):
         if i < 2:
             continue
@@ -313,9 +320,8 @@ def detect_morning_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
             f"morning star; star body {b2:.4g} vs first body {b1:.4g}, "
             f"third close recovers {retrace:.0f}% of first body"
         )
-        hits.append(_emit(df, "morning_star", a, b, h[b], "bullish", notes))
-    hits.reverse()
-    return hits[:1]
+        latest = ("morning_star", a, b, h[b], "bullish", notes)
+    return _latest(df, latest)
 
 
 def detect_evening_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -330,7 +336,7 @@ def detect_evening_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     o, h, l, c = _arrays(df)
     n = len(df)
-    hits = []
+    latest = None
     for i in _scan_bounds(n):
         if i < 2:
             continue
@@ -358,9 +364,8 @@ def detect_evening_star(df: pd.DataFrame, ctx: dict | None = None) -> list:
             f"evening star; star body {b2:.4g} vs first body {b1:.4g}, "
             f"third close retraces {retrace:.0f}% of first body"
         )
-        hits.append(_emit(df, "evening_star", a, b, l[b], "bearish", notes))
-    hits.reverse()
-    return hits[:1]
+        latest = ("evening_star", a, b, l[b], "bearish", notes)
+    return _latest(df, latest)
 
 
 def detect_bullish_harami(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -374,7 +379,7 @@ def detect_bullish_harami(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     o, h, l, c = _arrays(df)
     n = len(df)
-    hits = []
+    latest = None
     for i in _scan_bounds(n):
         if i < 1:
             continue
@@ -394,9 +399,8 @@ def detect_bullish_harami(df: pd.DataFrame, ctx: dict | None = None) -> list:
             f"bullish harami; inside up body {body_i:.4g} within prior "
             f"down body {body_j:.4g}"
         )
-        hits.append(_emit(df, "bullish_harami", j, i, h[i], "bullish", notes))
-    hits.reverse()
-    return hits[:1]
+        latest = ("bullish_harami", j, i, h[i], "bullish", notes)
+    return _latest(df, latest)
 
 
 def detect_bearish_harami(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -410,7 +414,7 @@ def detect_bearish_harami(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     o, h, l, c = _arrays(df)
     n = len(df)
-    hits = []
+    latest = None
     for i in _scan_bounds(n):
         if i < 1:
             continue
@@ -430,9 +434,8 @@ def detect_bearish_harami(df: pd.DataFrame, ctx: dict | None = None) -> list:
             f"bearish harami; inside down body {body_i:.4g} within prior "
             f"up body {body_j:.4g}"
         )
-        hits.append(_emit(df, "bearish_harami", j, i, l[i], "bearish", notes))
-    hits.reverse()
-    return hits[:1]
+        latest = ("bearish_harami", j, i, l[i], "bearish", notes)
+    return _latest(df, latest)
 
 
 def detect_piercing_line(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -446,7 +449,7 @@ def detect_piercing_line(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     o, h, l, c = _arrays(df)
     n = len(df)
-    hits = []
+    latest = None
     for i in _scan_bounds(n):
         if i < 1:
             continue
@@ -467,9 +470,8 @@ def detect_piercing_line(df: pd.DataFrame, ctx: dict | None = None) -> list:
             f"piercing line; gap-down open {o[i]:.4g} closes "
             f"{penetration:.0f}% into prior down body"
         )
-        hits.append(_emit(df, "piercing_line", j, i, h[i], "bullish", notes))
-    hits.reverse()
-    return hits[:1]
+        latest = ("piercing_line", j, i, h[i], "bullish", notes)
+    return _latest(df, latest)
 
 
 def detect_dark_cloud_cover(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -483,7 +485,7 @@ def detect_dark_cloud_cover(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     o, h, l, c = _arrays(df)
     n = len(df)
-    hits = []
+    latest = None
     for i in _scan_bounds(n):
         if i < 1:
             continue
@@ -504,9 +506,8 @@ def detect_dark_cloud_cover(df: pd.DataFrame, ctx: dict | None = None) -> list:
             f"dark cloud cover; gap-up open {o[i]:.4g} closes "
             f"{penetration:.0f}% into prior up body"
         )
-        hits.append(_emit(df, "dark_cloud_cover", j, i, l[i], "bearish", notes))
-    hits.reverse()
-    return hits[:1]
+        latest = ("dark_cloud_cover", j, i, l[i], "bearish", notes)
+    return _latest(df, latest)
 
 
 def detect_three_white_soldiers(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -521,7 +522,7 @@ def detect_three_white_soldiers(df: pd.DataFrame, ctx: dict | None = None) -> li
         return []
     o, h, l, c = _arrays(df)
     n = len(df)
-    hits = []
+    latest = None
     for i in _scan_bounds(n):
         if i < 2:
             continue
@@ -559,9 +560,8 @@ def detect_three_white_soldiers(df: pd.DataFrame, ctx: dict | None = None) -> li
             f"three white soldiers; 3 strong up bars, progressive highs "
             f"{h[a]:.4g}->{h[b]:.4g}->{h[d]:.4g}"
         )
-        hits.append(_emit(df, "three_white_soldiers", a, d, h[d], "bullish", notes))
-    hits.reverse()
-    return hits[:1]
+        latest = ("three_white_soldiers", a, d, h[d], "bullish", notes)
+    return _latest(df, latest)
 
 
 def detect_black_crows(df: pd.DataFrame, ctx: dict | None = None) -> list:
@@ -576,7 +576,7 @@ def detect_black_crows(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     o, h, l, c = _arrays(df)
     n = len(df)
-    hits = []
+    latest = None
     for i in _scan_bounds(n):
         if i < 2:
             continue
@@ -614,9 +614,8 @@ def detect_black_crows(df: pd.DataFrame, ctx: dict | None = None) -> list:
             f"three black crows; 3 strong down bars, progressive lows "
             f"{l[a]:.4g}->{l[b]:.4g}->{l[d]:.4g}"
         )
-        hits.append(_emit(df, "black_crows", a, d, l[d], "bearish", notes))
-    hits.reverse()
-    return hits[:1]
+        latest = ("black_crows", a, d, l[d], "bearish", notes)
+    return _latest(df, latest)
 
 
 register("hammer", detect_hammer)

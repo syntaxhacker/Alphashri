@@ -262,6 +262,37 @@ def calculate_rsi_series(candles: List[Dict], period: int = 14) -> Dict:
     return {"period": period, "data": rsi(closes, period, full=True)}
 
 
+MARKET_OPEN_MINUTES = 9 * 60 + 15  # 9:15 AM IST
+
+
+def _time_str_minutes(candle: Dict) -> Optional[int]:
+    """Minutes since midnight for a candle's ``time_str`` (None if invalid)."""
+    try:
+        hh, mm = candle['time_str'].split(':')[:2]
+        return int(hh) * 60 + int(mm)
+    except (KeyError, ValueError, AttributeError, TypeError):
+        return None
+
+
+def _infer_bar_spacing_minutes(candles: List[Dict]) -> Optional[int]:
+    """Smallest positive gap between consecutive candles on the same day."""
+    spacing = None
+    prev_date = None
+    prev_minutes = None
+    for candle in candles:
+        date = candle.get('date')
+        minutes = _time_str_minutes(candle)
+        if minutes is None:
+            prev_date, prev_minutes = date, None
+            continue
+        if date == prev_date and prev_minutes is not None:
+            gap = minutes - prev_minutes
+            if gap > 0 and (spacing is None or gap < spacing):
+                spacing = gap
+        prev_date, prev_minutes = date, minutes
+    return spacing
+
+
 def format_orb_zones(candles: List[Dict], or_minutes: int = 45) -> List[Dict]:
     """
     Calculate ORB zones for each trading day.
@@ -274,16 +305,23 @@ def format_orb_zones(candles: List[Dict], or_minutes: int = 45) -> List[Dict]:
         List of ORB zone dicts per day
     """
     zones = []
+    if not candles:
+        return zones
+
+    # A bar that spans the whole opening range cannot be split into
+    # "inside OR" / "after OR" price action, so no honest zone can be derived.
+    spacing = _infer_bar_spacing_minutes(candles)
+    if spacing is not None and spacing >= or_minutes:
+        return zones
+
     current_date = None
     or_candles = []
 
-    market_open_minutes = 9 * 60 + 15  # 9:15 AM
-    or_end_minutes = market_open_minutes + or_minutes
+    or_end_minutes = MARKET_OPEN_MINUTES + or_minutes
 
     for candle in candles:
         candle_date = candle['date']
-        time_parts = candle['time_str'].split(':')
-        candle_minutes = int(time_parts[0]) * 60 + int(time_parts[1])
+        candle_minutes = _time_str_minutes(candle)
 
         # New day
         if candle_date != current_date:
@@ -302,8 +340,9 @@ def format_orb_zones(candles: List[Dict], or_minutes: int = 45) -> List[Dict]:
             current_date = candle_date
             or_candles = []
 
-        # Collect OR candles
-        if candle_minutes < or_end_minutes:
+        # Collect OR candles: real session bars only. Daily bars report
+        # time_str "00:00" and must not be treated as an opening-range bar.
+        if candle_minutes is not None and MARKET_OPEN_MINUTES <= candle_minutes < or_end_minutes:
             or_candles.append(candle)
 
     # Process last day
@@ -320,7 +359,44 @@ def format_orb_zones(candles: List[Dict], or_minutes: int = 45) -> List[Dict]:
     return zones
 
 
-def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = None) -> List[Dict]:
+def _session_date(trade: Dict) -> Optional[str]:
+    """Best-effort session date for a trade record."""
+    return (
+        trade.get('date')
+        or trade.get('entry_date')
+        or ((trade.get('entry_time') or '')[:10] or None)
+    )
+
+
+def build_session_or_map(trades: List[Dict], candles: List[Dict],
+                         or_minutes: int = 45) -> Dict[str, Dict]:
+    """One opening range per session, shared by ORB zones and trade markers.
+
+    The strategy's recorded ``or_high``/``or_low`` win over values re-derived
+    from the display candles, so the zone does not drift with timeframe or
+    candle trimming.
+    """
+    sessions = {z['date']: z for z in format_orb_zones(candles, or_minutes)}
+    or_end = MARKET_OPEN_MINUTES + or_minutes
+    or_end_time = f"{or_end // 60:02d}:{or_end % 60:02d}"
+
+    for trade in trades or []:
+        date = _session_date(trade)
+        or_high = trade.get('or_high')
+        or_low = trade.get('or_low')
+        if not date or or_high is None or or_low is None:
+            continue
+        sessions[date] = {
+            'date': date,
+            'or_high': round(float(or_high), 2),
+            'or_low': round(float(or_low), 2),
+            'or_end_time': or_end_time,
+        }
+    return sessions
+
+
+def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = None,
+                         or_by_date: Optional[Dict[str, Dict]] = None) -> List[Dict]:
     markers = []
 
     candle_time_map: Dict[str, int] = {}
@@ -447,6 +523,9 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
         )
         net_pnl_pct = _resolve_net_pnl_pct(trade)
         hold_minutes = _resolve_hold_minutes(trade)
+        session_or = (or_by_date or {}).get(entry_date) or {}
+        or_high = session_or.get('or_high', trade.get('or_high'))
+        or_low = session_or.get('or_low', trade.get('or_low'))
 
         markers.append({
             'trade_id': idx + 1,
@@ -467,13 +546,14 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
                 'exit_time': exit_time,
                 'quantity': trade['quantity'],
                 'gross_pnl': trade['gross_pnl'],
+                'gross_pnl_pct': trade.get('gross_pnl_pct'),
                 'trading_costs': trade['trading_costs'],
                 'net_pnl': trade['net_pnl'],
                 'net_pnl_pct': net_pnl_pct,
                 'exit_reason': trade['exit_reason'],
                 'hold_duration_minutes': hold_minutes,
-                'or_high': trade.get('or_high'),
-                'or_low': trade.get('or_low'),
+                'or_high': or_high,
+                'or_low': or_low,
                 'pp': trade.get('pp'),
                 'r1': trade.get('r1'),
                 's1': trade.get('s1'),
@@ -524,13 +604,14 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
                 'exit_time': exit_time,
                 'quantity': trade['quantity'],
                 'gross_pnl': trade['gross_pnl'],
+                'gross_pnl_pct': trade.get('gross_pnl_pct'),
                 'trading_costs': trade['trading_costs'],
                 'net_pnl': trade['net_pnl'],
                 'net_pnl_pct': net_pnl_pct,
                 'exit_reason': trade['exit_reason'],
                 'hold_duration_minutes': hold_minutes,
-                'or_high': trade.get('or_high'),
-                'or_low': trade.get('or_low'),
+                'or_high': or_high,
+                'or_low': or_low,
                 'pp': trade.get('pp'),
                 'r1': trade.get('r1'),
                 's1': trade.get('s1'),
@@ -691,32 +772,59 @@ def extract_52w_levels(trades: List[Dict]) -> List[Dict]:
     """
     Extract 52W high levels from trades (for 52W Chaser strategy).
 
+    The 52W level is a day-level structure, so trades sharing a date collapse
+    into a single entry (the first trade's entry-time level wins, matching
+    ``extract_pivot_levels``). ``trailing_active`` is per-trade exit state and
+    is deliberately not promoted into the level entry.
+
     Args:
         trades: List of trade dicts from backtest
 
     Returns:
-        List of 52W level dicts per trade
+        List of 52W level dicts, one per date
     """
-    levels = []
+    levels_by_date = {}
 
     for trade in trades:
         date = trade.get('date')
-        high_52w = trade.get('52w_high')
+        high_52w = trade.get('52w_high') or trade.get('52w_high_entry')
 
-        if date and high_52w is not None:
-            levels.append({
+        if date and high_52w is not None and date not in levels_by_date:
+            levels_by_date[date] = {
                 'date': date,
                 'date_raw': date,
                 '52w_high': round(high_52w, 2),
-                'trailing_active': trade.get('trailing_active', False),
-            })
+            }
 
-    return levels
+    return list(levels_by_date.values())
+
+
+def _causal_rolling_high(highs, period: int) -> pd.Series:
+    """Rolling max over the *prior* bars only (current bar excluded).
+
+    Mirrors ``trading.week52_utils.calculate_52w_high(exclude_current=True)``,
+    the level the 52W strategies actually see when bar ``i`` opens. Including
+    the current candle would let the chart line sit above the level that
+    triggered entry.
+    """
+    return pd.Series(highs).shift(1).rolling(window=period, min_periods=1).max()
+
+
+def _round_level(value) -> Optional[float]:
+    """Round a level for the chart, mapping missing warm-up values to None."""
+    if value is None or pd.isna(value):
+        return None
+    return round(float(value), 2)
 
 
 def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> List[Dict]:
     """
     Calculate rolling 52-week high for each candle.
+
+    Causal by construction: the value on bar ``i`` is the max of the prior
+    ``period`` bars only (bar ``i`` excluded), matching
+    ``trading.week52_utils.Week52HighTracker``. The first bar has no prior
+    history and yields ``52w_high: None``.
 
     Args:
         candles_df: DataFrame with OHLCV data (indexed by time) or dict format
@@ -735,8 +843,8 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
         if not highs or not indices:
             return []
 
-        # Convert to series for rolling calculation
-        rolling_high = pd.Series(highs).rolling(window=period, min_periods=1).max().to_numpy()
+        # Convert to series for rolling calculation (current bar excluded)
+        rolling_high = _causal_rolling_high(highs, period).to_numpy()
 
         n = len(indices)
         parsed = None
@@ -753,7 +861,7 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
                 {
                     'date': dates[i],
                     'date_raw': dates[i],
-                    '52w_high': round(float(rolling_high[i]), 2),
+                    '52w_high': _round_level(rolling_high[i]),
                 }
                 for i in range(n)
             ]
@@ -769,7 +877,7 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
                 levels.append({
                     'date': date_str,
                     'date_raw': date_str,
-                    '52w_high': round(float(rolling_high[i]), 2),
+                    '52w_high': _round_level(rolling_high[i]),
                 })
             except:
                 continue
@@ -779,7 +887,7 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
     if candles_df.empty:
         return []
 
-    rolling_high = candles_df['high'].rolling(window=period, min_periods=1).max().to_numpy()
+    rolling_high = _causal_rolling_high(candles_df['high'], period).to_numpy()
     index = candles_df.index
 
     if isinstance(index, pd.DatetimeIndex):
@@ -798,7 +906,7 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
         {
             'date': dates[i],
             'date_raw': dates[i],
-            '52w_high': round(float(rolling_high[i]), 2),
+            '52w_high': _round_level(rolling_high[i]),
         }
         for i in range(len(dates))
     ]
@@ -949,8 +1057,11 @@ def build_chart_data_for_symbol(
     # The candle window is the chart's x-axis; a trade outside it cannot be
     # drawn, so markers/overlays/levels all come from the same clipped list.
     trades = clip_trades_to_window(trades, [c['time'] for c in candles])
-    orb_zones = format_orb_zones(candles, or_minutes)
-    trade_markers = format_trade_markers(trades, candles)
+    # One OR per session feeds both the drawn zones and the trade payloads, so
+    # the two can never disagree (trade-recorded OR wins over derived).
+    or_sessions = build_session_or_map(trades, candles, or_minutes)
+    orb_zones = [or_sessions[date] for date in sorted(or_sessions)]
+    trade_markers = format_trade_markers(trades, candles, or_sessions)
     pattern_overlays = extract_pattern_overlays(trades)
     pivot_levels = extract_pivot_levels(trades)
 

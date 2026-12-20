@@ -4,6 +4,7 @@ Bot control endpoints for Paper Trading API.
 
 import sys
 import asyncio
+import logging
 import subprocess
 import time
 from pathlib import Path
@@ -25,11 +26,27 @@ from .paper_api import (
     _clear_runner_pid_file,
 )
 
+logger = logging.getLogger(__name__)
+
+
+def _public_bot_status(status: dict) -> dict:
+    """Strip server filesystem paths from runner status before returning it.
+
+    ``_get_bot_status`` reports absolute log/pid paths. The UI only needs to
+    know whether a log exists, so expose the log file name (not its directory)
+    and drop the pid file path entirely.
+    """
+    public = dict(status)
+    log_file = public.pop("log_file", None)
+    public.pop("pid_file", None)
+    public["log_file"] = Path(log_file).name if log_file else None
+    return public
+
 
 @router.get("/bot/status")
 async def get_paper_bot_status(user: "User" = Depends(get_current_user)):
     """Get background paper trading runner status."""
-    return _get_bot_status()
+    return _public_bot_status(_get_bot_status())
 
 
 @router.post("/bot/start")
@@ -37,17 +54,22 @@ async def start_paper_bot(user: "User" = Depends(get_current_user)):
     """Start background paper trading runner process."""
     global _paper_bot_process, _paper_bot_log_handle
 
-    status = _get_bot_status()
-    if status["running"]:
+    raw_status = _get_bot_status()
+    status = _public_bot_status(raw_status)
+    if raw_status["running"]:
         return {
             "status": "already_running",
-            "message": f"Paper trading runner is already running (pids={status.get('runner_pids', [])})",
+            "message": f"Paper trading runner is already running (pids={raw_status.get('runner_pids', [])})",
             **status,
         }
 
     script_path = Path(__file__).parent.parent.parent / "run_daily_trading.py"
     if not script_path.exists():
-        raise HTTPException(status_code=500, detail=f"Runner script not found: {script_path}")
+        logger.error("Runner script not found: %s", script_path)
+        raise HTTPException(
+            status_code=500,
+            detail="The trading runner isn't available on this server. Contact the administrator.",
+        )
 
     _paper_bot_log_file.parent.mkdir(parents=True, exist_ok=True)
     _paper_bot_log_handle = open(_paper_bot_log_file, "a", buffering=1)
@@ -71,7 +93,7 @@ async def start_paper_bot(user: "User" = Depends(get_current_user)):
     return {
         "status": "started",
         "message": "Paper trading runner started",
-        **new_status,
+        **_public_bot_status(new_status),
     }
 
 
@@ -91,7 +113,7 @@ async def stop_paper_bot(user: "User" = Depends(get_current_user)):
         return {
             "status": "not_running",
             "message": "Paper trading runner is not running",
-            **status,
+            **_public_bot_status(status),
         }
 
     stopped = []
@@ -134,5 +156,5 @@ async def stop_paper_bot(user: "User" = Depends(get_current_user)):
         "message": f"Stopped runner(s): {stopped}" + (f"; still running: {still_running}" if still_running else ""),
         "stopped_pids": stopped,
         "still_running_pids": still_running,
-        **new_status,
+        **_public_bot_status(new_status),
     }

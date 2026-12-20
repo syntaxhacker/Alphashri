@@ -8,6 +8,7 @@ LTP updates for open positions to the frontend.
 import sys
 import json
 import asyncio
+import logging
 import threading
 from pathlib import Path
 
@@ -20,6 +21,36 @@ from api.auth import get_current_user
 from db.models import User
 
 router = APIRouter(prefix="/api/paper/live", tags=["Paper Trading Live"])
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_STREAM_ERROR = "Live price stream error. Retry shortly."
+
+
+def _human_message(value, fallback: str = _DEFAULT_STREAM_ERROR) -> str:
+    """Short human sentence for an SSE error event.
+
+    ``value`` may be an ``HTTPException.detail`` (dict or string) or any other
+    detail. Dicts are mined for their message/detail/code; anything that would
+    render as a Python repr is replaced by ``fallback`` so the event never
+    carries ``{'code': ...}``.
+    """
+    if isinstance(value, dict):
+        for key in ("message", "detail", "code"):
+            candidate = value.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                value = candidate
+                break
+        else:
+            return fallback
+    text = str(value).strip() if value is not None else ""
+    if not text or text.startswith(("{", "[")):
+        return fallback
+    return text
+
+
+def _error_event(code: str, message: str) -> dict:
+    return {"type": "error", "code": code, "message": message}
 
 
 # Cache for nse_instruments.json: avoids re-reading/parsing the 43MB file on
@@ -214,9 +245,26 @@ async def live_price_stream(user: User = Depends(get_current_user)):
         try:
             token = _get_upstox_token()
         except HTTPException as exc:
+            detail = exc.detail
+            raw_code = detail.get("code") if isinstance(detail, dict) else None
+            if (
+                isinstance(raw_code, str)
+                and raw_code.strip()
+                and not raw_code.strip().startswith(("{", "["))
+            ):
+                code = raw_code.strip()
+            else:
+                code = (
+                    "upstox_credential_missing"
+                    if exc.status_code == 503
+                    else "live_stream_unavailable"
+                )
+            message = _human_message(
+                detail, "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment."
+            )
             yield (
                 "event: error\ndata: "
-                f"{json.dumps({'type': 'error', 'message': str(exc.detail)})}\n\n"
+                f"{json.dumps(_error_event(code, message))}\n\n"
             )
             return
 
@@ -288,8 +336,13 @@ async def live_price_stream(user: User = Depends(get_current_user)):
                 def on_error(err):
                     if closed.is_set():
                         return
+                    # Raw upstream exception text stays in the server log.
+                    logger.warning("Upstox live price feed error: %r", err)
                     try:
-                        q.put_nowait({"type": "error", "message": str(err)})
+                        q.put_nowait(_error_event(
+                            "upstox_stream_error",
+                            "Live price feed error. Retry shortly.",
+                        ))
                     except thr_queue.Full:
                         pass
 
@@ -304,10 +357,15 @@ async def live_price_stream(user: User = Depends(get_current_user)):
                 while not closed.is_set():
                     closed.wait(timeout=1)
 
-            except Exception as e:
+            except Exception:
+                # Full traceback (raw exception) goes to the server log only.
+                logger.exception("live price streamer failed")
                 if not closed.is_set():
                     try:
-                        q.put_nowait({"type": "error", "message": str(e)})
+                        q.put_nowait(_error_event(
+                            "live_stream_failed",
+                            "Live price stream unavailable. Retry shortly.",
+                        ))
                     except thr_queue.Full:
                         pass
             finally:

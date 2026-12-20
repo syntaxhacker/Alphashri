@@ -125,21 +125,37 @@ def broker_display_name(broker: object) -> str:
 _ACTIONABLE_RE = re.compile(r"session expired or rejected.*?Reconnect .*? in Settings", re.S)
 
 
+def _readable(broker: str, text: str) -> str:
+    """Keep dict/list reprs from being the first thing the UI renders.
+
+    A bare ``{'code': ...}`` or ``['...']`` reads as noise (and can look like a
+    broken payload), so name the broker in front of it.
+    """
+    text = (text or "").strip()
+    if text[:1] in "{[":
+        return f"{broker_display_name(broker)}: {text}"
+    return text
+
+
 def sanitize_adapter_error(broker: str, error: object, limit: int = 200) -> str:
     """One safe, actionable line for any adapter error.
 
     Auth failures get an instruction instead of a status code, because the
     status code alone left the UI showing a dead feed with no way forward.
+    Credential-adjacent values (Bearer tokens, cookies, header dumps) are
+    redacted here too: truncating at the blob markers alone missed tokens that
+    arrived without the ``-+-+-`` wrapper.
 
     Idempotent: adapters sanitize before the hub/bridge sees the text, and
     re-wrapping that output produced a nested "session expired (...) Reconnect
     ..." inside another copy of itself.
     """
-    if _ACTIONABLE_RE.search(str(error or "")):
-        return strip_error_noise(error, limit=400)
+    raw = str(error or "")
+    if _ACTIONABLE_RE.search(raw):
+        return _readable(broker, redact_sensitive(strip_error_noise(error, limit=400)))
 
-    detail = strip_error_noise(error, limit)
-    if is_auth_error(f"{error} {detail}"):
+    detail = _readable(broker, redact_sensitive(strip_error_noise(error, limit)))
+    if is_auth_error(f"{raw} {detail}"):
         name = broker_display_name(broker)
         return (
             f"{name} session expired or rejected"
