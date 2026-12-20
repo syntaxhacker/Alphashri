@@ -31,6 +31,8 @@ from backtest.strategies.sr_breakout import (
 )
 from backtest.strategies.base import StrategyParam
 
+pytestmark = pytest.mark.unit
+
 
 class TestPivotPointsDataclass:
     """Tests for PivotPoints dataclass."""

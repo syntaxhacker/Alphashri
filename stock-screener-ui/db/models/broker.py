@@ -77,6 +77,12 @@ class Instrument(Base):
             "ix_instruments_segment_symbol_key",
             "segment", "trading_symbol", "instrument_key",
         ),
+        # The symbols cache cold load projects exactly these four columns for a
+        # segment; ix_instruments_segment still forced one table lookup per row.
+        Index(
+            "ix_instruments_segment_symbol_name_isin",
+            "segment", "trading_symbol", "name", "isin",
+        ),
     )
 
     def __repr__(self):

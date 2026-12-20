@@ -312,6 +312,7 @@ def test_drawn_points_stay_inside_hit_span(pid):
 
 #: (detector, random-walk seed) pairs where the pre-fix frame-end anchoring
 #: failed to reproduce a decided hit on data[:end_idx+1]. Deterministic.
+#: ``None`` selects the detector's existing synthetic geometry fixture.
 _CAUSALITY_CASES = [
     ("w_pattern", 3),
     ("inverse_w", 0),
@@ -323,6 +324,9 @@ _CAUSALITY_CASES = [
     ("inverse_head_shoulders", 1),
     ("v_bottom", 9),
     ("v_top", 7),
+    ("falling_wedge", 1),
+    ("rising_wedge", 4),
+    ("diamond_bottom", None),
 ]
 
 
@@ -333,9 +337,12 @@ def test_hit_reproduced_on_its_own_prefix(pid, seed):
     ``bars_ago`` is frame-relative by construction and ``status`` is a "now"
     field by contract, so both are excluded.
     """
-    rng = np.random.default_rng(seed)
-    closes = 100 + np.cumsum(rng.normal(0, 0.9, 300))
-    df = F.normalize_ohlcv(frame(closes))
+    if seed is None:
+        df = F.normalize_ohlcv(GEOMETRIES[pid]())
+    else:
+        rng = np.random.default_rng(seed)
+        closes = 100 + np.cumsum(rng.normal(0, 0.9, 300))
+        df = F.normalize_ohlcv(frame(closes))
     hits = detector(pid)(df, {}) or []
     checked = 0
     for hit in hits:

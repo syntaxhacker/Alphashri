@@ -99,7 +99,8 @@ def build_queries() -> tuple[QuerySpec, ...]:
             "SELECT * FROM trades WHERE user_id = ? AND is_test = 0 "
             "AND exit_time IS NOT NULL AND exit_time >= ?",
             (1, cutoff30),
-            "Unbounded read: every matching row is fetched and aggregated in Python.",
+            "Unbounded range, but the call site now aggregates in SQL "
+            "(GROUP BY strategy) so the result is bounded by strategy count.",
         ),
         QuerySpec(
             "dashboard_analytics_range",

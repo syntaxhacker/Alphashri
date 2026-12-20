@@ -300,13 +300,50 @@ def test_w_pattern_trades_end_to_end_through_adapter(monkeypatch):
         ),
     ],
 )
-def test_crossed_back_pattern_never_reaches_the_backtest(pattern_id, anchors):
+def test_crossed_back_pattern_keeps_its_causal_confirmation(pattern_id, anchors):
+    """A later cross-back must not retroactively invalidate the decision bar.
+
+    Status is decided at ``end_pos`` (the breakout bar) from data up to that
+    bar only.  The frame then closes back through the neckline, but that is
+    future information: the historical hit stays ``confirmed`` and is
+    identical to the one produced on the prefix ending at the decision bar.
+    """
     df = _w_pattern_frame(anchors=anchors)
-    for status_filter in ("confirmed", "forming", "any"):
-        assert (
-            pt.detect_pattern_signal(df, pattern_id, status_filter=status_filter)
-            is None
-        ), status_filter
+    assert pt.detect_pattern_signal(df, pattern_id, status_filter="forming") is None
+
+    for status_filter in ("confirmed", "any"):
+        hit = pt.detect_pattern_signal(df, pattern_id, status_filter=status_filter)
+        assert hit is not None, status_filter
+        assert pt._hit_value(hit, "status") == "confirmed"
+
+        end_date = str(pt._hit_value(hit, "end_date"))
+        decision_pos = int(
+            df.index.get_indexer([pd.Timestamp(end_date).tz_localize(df.index.tz)])[0]
+        )
+        assert decision_pos >= 0
+        level = float(pt._hit_value(hit, "breakout_level"))
+        closes = df["close"]
+
+        # Confirmed at the decision bar, on the correct side of the level.
+        if pattern_id == "w_pattern":
+            assert closes.iloc[decision_pos] > level
+            crossed_back = closes.iloc[decision_pos + 1 :] < level
+        else:
+            assert closes.iloc[decision_pos] < level
+            crossed_back = closes.iloc[decision_pos + 1 :] > level
+        # The premise of this test still holds: the frame does cross back.
+        assert crossed_back.any()
+        cross_pos = int(crossed_back.to_numpy().argmax()) + decision_pos + 1
+
+        # Re-running on the decision prefix -- and even on the prefix that
+        # contains the cross-back bar -- reproduces the same historical hit.
+        for prefix_end in (decision_pos, cross_pos):
+            same = pt.detect_pattern_signal(
+                df.iloc[: prefix_end + 1], pattern_id, status_filter=status_filter
+            )
+            assert same is not None, (status_filter, prefix_end)
+            for field in ("status", "start_date", "end_date", "breakout_level"):
+                assert pt._hit_value(same, field) == pt._hit_value(hit, field)
 
 
 def _fake_combo(monkeypatch, hits_by_pattern, *, confidence=70.0):

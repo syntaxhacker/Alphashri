@@ -89,6 +89,9 @@ class Position(PaperTradingMixin, PythonUpdatedAtMixin, Base):
         UniqueConstraint("bot_id", "strategy_id", "symbol", name="uq_bot_strategy_symbol"),
         # Position lookup by user + symbol (optional strategy_id filter).
         Index("ix_positions_user_symbol", "user_id", "symbol"),
+        # Bot-state open positions filter bot_id + is_test together; the plain
+        # bot_id index still fetched every paper row before discarding test ones.
+        Index("ix_positions_bot_test", "bot_id", "is_test"),
     )
 
     def to_dict(self):

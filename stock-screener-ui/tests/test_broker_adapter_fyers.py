@@ -12,6 +12,8 @@ from api.broker_hub.adapters.fyers import (
     _default_socket_factory,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def _dp_payload(**overrides):
     payload = {

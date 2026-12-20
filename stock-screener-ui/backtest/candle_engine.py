@@ -196,11 +196,14 @@ def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side
     ``NautilusBacktestMixin._build_common_trade_record`` /
     ``_calc_pnl_and_costs`` in ``backtest/strategies/base.py``, including
     side-aware costs (the trade ``side`` is threaded into
-    ``calculate_trading_costs`` so SHORT legs are not charged as LONG). The
-    one piece that cannot be replicated without ``self`` is the fallback to a
-    strategy instance's ``_sl_price``/``_tp_price`` attributes; callers pass
-    ``sl_price`` / ``tp_price`` explicitly (or via ``extra``), which are
-    honoured here.
+    ``calculate_trading_costs`` so SHORT legs are not charged as LONG), for
+    every field a free function can know. The one exception is the legacy
+    builder's fallback to a strategy instance's ``_sl_price``/``_tp_price``
+    attributes when neither an argument nor ``extra`` supplies them; without
+    ``self`` there is nothing to fall back to, so callers pass ``sl_price`` /
+    ``tp_price`` explicitly (or via ``extra``), which are honoured here.
+    ``_common_exit_long`` in the legacy mixin routes through
+    ``_build_common_trade_record``, so the 52W path uses that builder.
     """
     if side == "SHORT":
         gross_pnl = (entry_price - exit_price) * abs(qty)

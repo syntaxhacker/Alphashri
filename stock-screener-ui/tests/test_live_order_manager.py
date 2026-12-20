@@ -6,6 +6,8 @@ import pytest
 
 from trading.live_order_manager import LiveOrderError, LiveOrderManager
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def mock_api():

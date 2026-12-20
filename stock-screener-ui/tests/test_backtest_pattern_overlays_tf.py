@@ -341,6 +341,38 @@ def test_simulate_pattern_trades_carries_json_safe_geometry(monkeypatch):
     assert json.loads(json.dumps(trade, allow_nan=False)) == trade
 
 
+def test_simulate_pattern_trades_copies_signal_geometry_containers(monkeypatch):
+    """The trade record owns its geometry; it must not alias signal state.
+
+    Both chart markers (entry/exit) are built from the same trade record, so a
+    shared nested container would let one mutation leak into the other.
+    """
+    df = _daily_frame()
+    hit = _full_geometry_hit()
+    sentinel = {
+        "pattern_id": "bear_flag",
+        "pattern_name": "Bear Flag",
+        "trendlines": [[{"t": "2026-02-01", "price": 120.0}]],
+        "pivots": [],
+    }
+
+    def fake_signal(norm_df, pattern_id, *, status_filter="confirmed", symbol="", ctx=None):
+        return dict(hit) if len(norm_df) - 1 == 70 and pattern_id == "bear_flag" else None
+
+    monkeypatch.setattr(pt, "detect_pattern_signal", fake_signal)
+    monkeypatch.setattr(pt, "_serialize_pattern_geometry", lambda h, pid: sentinel)
+
+    trades = pt.simulate_pattern_trades(df, _pattern_params(), "TEST", days=None)
+
+    assert len(trades) == 1
+    geometry = trades[0]["pattern_geometry"]
+    assert geometry == [sentinel]
+    assert geometry[0] is not sentinel
+    assert geometry[0]["trendlines"] is not sentinel["trendlines"]
+    sentinel["trendlines"][0][0]["price"] = 999.0
+    assert geometry[0]["trendlines"][0][0]["price"] == 120.0
+
+
 def test_simulate_pattern_trades_legacy_hit_without_geometry_still_works(monkeypatch):
     df = _daily_frame()
     legacy_hit = {

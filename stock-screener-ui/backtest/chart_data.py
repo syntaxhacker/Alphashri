@@ -500,9 +500,9 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
         return 0
 
     for idx, trade in enumerate(trades):
-        # Week-42 trades are date-only (entry_date/exit_date) with hold_days
-        # instead of intraday timestamps and hold_duration_minutes. Resolve
-        # them against the daily candles so markers land on the right bars.
+        # Week-42 trades are date-only (entry_date/exit_date); legacy records
+        # carry hold_days instead of hold_duration_minutes. Resolve them
+        # against the daily candles so markers land on the right bars.
         entry_time = _resolve_trade_time(
             trade.get('entry_time') or trade.get('entry_date')
         )

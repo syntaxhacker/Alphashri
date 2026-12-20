@@ -26,6 +26,8 @@ from trading.config_loader import (
     get_strategies_by_type,
 )
 
+pytestmark = pytest.mark.unit
+
 
 
 @pytest.mark.unit

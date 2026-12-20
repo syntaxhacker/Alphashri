@@ -20,6 +20,8 @@ from unittest.mock import patch, MagicMock, mock_open
 import pytest
 from fastapi import HTTPException
 
+pytestmark = pytest.mark.unit
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 

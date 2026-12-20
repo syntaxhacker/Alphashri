@@ -10,7 +10,6 @@ import {
   mockBacktestHistory,
   selectSymbolFromMultiselect,
   withTradeHistoryPanel,
-  ensureResultsPanelOpen,
 } from "./helpers/backtestHelpers";
 import {
   runBacktest,
@@ -192,6 +191,22 @@ async function expectChartIntact(page: Page) {
   await expect(page.locator('[data-testid="tradingview-chart"]')).toBeVisible({
     timeout: 15000,
   });
+}
+
+/**
+ * Open the Results panel in the backtest right rail. Results starts collapsed
+ * (useBacktestLayout DEFAULT_PANELS has `results: false`) and only auto-opens
+ * once a run produces results, so an empty-state check must expand it first.
+ * Address the header toggle by its stable data-testid: its accessible name is
+ * the panel title ("Results"), not an "Expand Results" label. Idempotent.
+ */
+async function ensureResultsPanelOpen(page: Page) {
+  const panel = page.locator('[data-testid="panel-results"]');
+  await expect(panel).toBeVisible({ timeout: 10000 });
+  if ((await panel.getAttribute("data-open")) !== "true") {
+    await page.locator('[data-testid="panel-toggle-results"]').click();
+    await expect(panel).toHaveAttribute("data-open", "true");
+  }
 }
 
 async function openTradeHistoryForReliance(page: Page) {
@@ -383,17 +398,23 @@ test.describe("Backtest Features", () => {
       await expect(
         page.locator('[data-testid="results-table"] tbody tr').first(),
       ).toHaveAttribute("data-testid", "result-row-NETWEB");
-      // Click 2: TanStackTable cycles desc -> asc -> cleared, so the sort indicator is
-      // removed and rows fall back to the parent's default (desc) ordering
+      // Click 2: the table sets enableSortingRemoval={false} and the page owns
+      // the sort pair, so the direction toggles asc -> desc (never cleared).
       await netPnlHeader.click();
       await expect(page.locator('[data-testid="results-table"]')).toBeVisible({
         timeout: 5000,
       });
       await expect(netPnlHeader).not.toContainText("▲");
-      await expect(netPnlHeader).not.toContainText("▼");
+      await expect(netPnlHeader).toContainText("▼");
       await expect(
         page.locator('[data-testid="results-table"] tbody tr').first(),
       ).toHaveAttribute("data-testid", "result-row-RELIANCE");
+      // Click 3: desc -> asc again, proving the direction toggles both ways.
+      await netPnlHeader.click();
+      await expect(netPnlHeader).toContainText("▲");
+      await expect(
+        page.locator('[data-testid="results-table"] tbody tr').first(),
+      ).toHaveAttribute("data-testid", "result-row-NETWEB");
     });
   });
 
@@ -615,7 +636,11 @@ test.describe("Backtest Features", () => {
     test("should show clear all symbols button when symbols are selected", async ({ page }) => {
       await gotoBacktest(page);
       await selectSymbolFromMultiselect(page, "RELIANCE");
-      const clearBtn = page.locator('[data-testid="clear-symbols-btn"]');
+      // The standalone clear button is gone; the MultiSelect's `clearable`
+      // adornment is the clear affordance now (SymbolChips.tsx).
+      const clearBtn = page
+        .locator('[data-testid="symbol-multiselect"]')
+        .getByRole("button", { name: "Clear selection" });
       await expect(clearBtn).toBeVisible({ timeout: 5000 });
     });
 
@@ -624,7 +649,9 @@ test.describe("Backtest Features", () => {
       await selectSymbolFromMultiselect(page, "RELIANCE");
       const tag = page.locator('[data-part="multiselect-tag"]', { hasText: "RELIANCE" }).first();
       await expect(tag).toBeVisible({ timeout: 5000 });
-      const clearBtn = page.locator('[data-testid="clear-symbols-btn"]');
+      const clearBtn = page
+        .locator('[data-testid="symbol-multiselect"]')
+        .getByRole("button", { name: "Clear selection" });
       await clearBtn.click();
       await expect(tag).not.toBeVisible({
         timeout: 5000,
@@ -661,7 +688,9 @@ test.describe("Backtest Features", () => {
       await expect(runMenuBtn).toBeEnabled({ timeout: 5000 });
       await runMenuBtn.click();
       await expect(page.getByRole("menu")).toBeVisible({ timeout: 5000 });
-      await expect(page.getByTestId("menu-run-backtest")).toBeVisible();
+      // The menu now offers the history toggle and Run & save; the plain Run
+      // action is the primary run-backtest-btn, so menu-run-backtest is gone.
+      await expect(page.getByTestId("save-history-chip")).toBeVisible();
       await expect(page.getByTestId("menu-run-save")).toBeVisible();
       await expect(page.getByTestId("reset-btn")).toBeVisible();
     });

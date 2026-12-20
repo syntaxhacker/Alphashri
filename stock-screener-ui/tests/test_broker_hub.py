@@ -12,6 +12,8 @@ import pytest
 from api.broker_hub.hub import AdapterHub
 from tests.helpers.broker_hub import FakeAdapter
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def harness():

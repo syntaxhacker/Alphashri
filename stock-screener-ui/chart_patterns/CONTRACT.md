@@ -918,7 +918,7 @@ a hint/action, never as the displayed message.
 ### Required data-testids (visual/E2E contract — must exist)
 `patterns-page`, `patterns-universe-bar`, `patterns-universe-<id>`,
 `patterns-scan-again`, `patterns-job-status`, `patterns-stats`,
-`patterns-stat-<key>` (keys: `scanned|patterns|in_view|confirmed|bull_bear|data_through`),
+`patterns-stat-<key>` (keys: `scanned|confirmed|bull_bear|data_through|last_scan`; `patterns`/`in_view` are deliberately absent because the active surface's Showing/TF headers own row counts; `patterns-stat-meta` wraps the two freshness values, and `patterns-stat-bullish`/`patterns-stat-bearish` exist when the counters are filterable),
 `patterns-timeframe-select`, `patterns-filter-rail`,
 `patterns-card`, `patterns-card-<symbol>-<pattern_id>`,
 `patterns-card-provisional-<symbol>` (only when `hit.provisional === true`),

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import hashlib
 import json
 import logging
 import numbers
@@ -16,6 +17,7 @@ import queue as _queue
 import re
 import threading
 import time as _time
+from collections import OrderedDict
 from concurrent.futures import (
     ThreadPoolExecutor,
     TimeoutError as FuturesTimeoutError,
@@ -1383,6 +1385,7 @@ def _clear_chart_caches() -> None:
         _chart_neg_cache.clear()
     _clear_pattern_hit_cache()
     _clear_all_enrichment()
+    _clear_extras_cache()
     with _refresh_inflight_lock:
         _refresh_inflight.clear()
     # Test fixtures call this between cases; without a reset the per-IP bucket
@@ -4279,6 +4282,60 @@ def _infer_partial_last(candles_list: list, timeframe: str, market: str, now=Non
     return False
 
 
+#: Bounded memo for the chart extras. Repeated polls of an unchanged chart
+#: returned the same candle list and recomputed every indicator and S/R zone
+#: from scratch; the key hashes the exact wire content (plus the inputs the
+#: math also depends on), so a refreshed frame is a miss and the "math runs on
+#: the exact candle list being returned" invariant still holds.
+_EXTRAS_CACHE_MAX = 32
+_extras_cache: "OrderedDict[tuple, tuple[object, list]]" = OrderedDict()
+_extras_cache_lock = threading.Lock()
+
+
+def _clear_extras_cache() -> None:
+    """Drop the chart-extras memo (tests + operator resets)."""
+    with _extras_cache_lock:
+        _extras_cache.clear()
+
+
+def _extras_cache_key(
+    market: str, timeframe: str, candles_list: list,
+    warmup: Optional[list], partial_last: bool,
+) -> tuple:
+    """Content key for one extras computation.
+
+    ``repr`` of each wire candle is deterministic for the same values and only
+    ever produces a miss (never a wrong hit) when two equal payloads are
+    formatted differently. The digest keeps the key small while covering every
+    input of ``compute_indicators``/``compute_sr_zones``: market session,
+    timeframe, candle content, warmup bars and the partial-last flag.
+    """
+    digest = hashlib.blake2b(digest_size=16)
+    digest.update(f"{market}|{timeframe}|{partial_last}|".encode())
+    for group in (warmup or (), candles_list):
+        digest.update(b"|")
+        for candle in group:
+            digest.update(repr(candle).encode())
+            digest.update(b";")
+    return (digest.digest(),)
+
+
+def _extras_cache_get(key: tuple):
+    with _extras_cache_lock:
+        cached = _extras_cache.get(key)
+        if cached is not None:
+            _extras_cache.move_to_end(key)
+        return cached
+
+
+def _extras_cache_put(key: tuple, value: tuple) -> None:
+    with _extras_cache_lock:
+        _extras_cache[key] = value
+        _extras_cache.move_to_end(key)
+        while len(_extras_cache) > _EXTRAS_CACHE_MAX:
+            _extras_cache.popitem(last=False)
+
+
 def _with_chart_extras(
     payload: dict, market: str, timeframe: str, *,
     warmup: Optional[list] = None, now=None,
@@ -4295,6 +4352,11 @@ def _with_chart_extras(
     it the partial first session stays ``None``. Empty/error payloads carry
     ``indicators: None`` + ``sr_zones: []``. Never raises — a math failure
     degrades to the same empty shape instead of an HTTP 500.
+
+    The extras are pure functions of (market, timeframe, candles, warmup,
+    partial-last), so they are memoized per exact content: a poll of an
+    unchanged chart reuses them, while any new bar changes the key. Cached
+    values are read-only; the response sanitizer builds fresh containers.
     """
     if not isinstance(payload, dict):
         return payload
@@ -4310,12 +4372,20 @@ def _with_chart_extras(
         if last and _infer_partial_last(candles_list, tf, market, now):
             last["is_partial"] = True
         partial_last = bool(last.get("is_partial"))
-        payload["indicators"] = indicators_mod.compute_indicators(
+        key = _extras_cache_key(market, tf, candles_list, warmup, partial_last)
+        cached = _extras_cache_get(key)
+        if cached is not None:
+            payload["indicators"], payload["sr_zones"] = cached
+            return payload
+        indicators = indicators_mod.compute_indicators(
             candles_list, tf, session, warmup=warmup, partial_last=partial_last
         )
-        payload["sr_zones"] = levels_mod.compute_sr_zones(
+        sr_zones = levels_mod.compute_sr_zones(
             candles_list, session=session, timeframe=tf
         )
+        payload["indicators"] = indicators
+        payload["sr_zones"] = sr_zones
+        _extras_cache_put(key, (indicators, sr_zones))
     except Exception:  # noqa: BLE001 - extras must never break a chart
         _chart_logger.warning(
             "chart_extras_failed symbol=%s timeframe=%s market=%s",

@@ -414,7 +414,9 @@ async function selectOnlySymbolAndRun(page: Page, symbol: string) {
   const input = page.locator('[data-testid="symbol-multiselect"] input');
   await input.click();
   await expect(page.locator('[data-part="multiselect-listbox"]')).toBeVisible({ timeout: 5000 });
-  const clearBtn = page.locator('[data-testid="clear-symbols-btn"]');
+  const clearBtn = page
+    .locator('[data-testid="symbol-multiselect"]')
+    .getByRole("button", { name: "Clear selection" });
   if (await clearBtn.isVisible().catch(() => false)) {
     await clearBtn.click({ force: true });
     await expect(clearBtn).toBeHidden({ timeout: 5000 });
@@ -499,8 +501,11 @@ async function expectPickerSettledAfterSelect(
   const tags = page.locator('[data-testid="symbol-multiselect"] [data-part="multiselect-tag"]');
   await expect(tags).toHaveCount(expectedTagCount);
   await expect(tags.filter({ hasText: symbol })).toBeVisible();
-  await expect(page.locator('[data-testid="backtest-empty-setup"]')).toContainText(
-    `${expectedTagCount} selected`,
+  // The setup summary lives on backtest-empty-card and counts the selected
+  // symbols as "N symbol(s)" (the old backtest-empty-setup "N selected" copy
+  // was removed in the rail redesign).
+  await expect(page.locator('[data-testid="backtest-empty-card"]')).toContainText(
+    new RegExp(`\\b${expectedTagCount} symbol${expectedTagCount === 1 ? "" : "s"}\\b`),
   );
 }
 
@@ -570,7 +575,9 @@ test.describe("Backtest symbol multi-search", () => {
     const input = page.locator('[data-testid="symbol-multiselect"] input');
     // The store starts with NETWEB + SBILIFE; clear them so the tags below
     // show only the symbols added through the sequential searches.
-    const clearBtn = page.locator('[data-testid="clear-symbols-btn"]');
+    const clearBtn = page
+      .locator('[data-testid="symbol-multiselect"]')
+      .getByRole("button", { name: "Clear selection" });
     if (await clearBtn.isVisible().catch(() => false)) {
       await clearBtn.click();
       await expect(clearBtn).toBeHidden();
@@ -597,7 +604,11 @@ test.describe("Backtest symbol multi-search", () => {
     await expectPickerSettledAfterSelect(page, "RELIANCE", 3);
 
     expect(searches).toEqual(["WAA", "TATA", "RELI"]);
-    await expect(page.locator('[data-testid="clear-symbols-btn"]')).toBeVisible();
+    await expect(
+      page
+        .locator('[data-testid="symbol-multiselect"]')
+        .getByRole("button", { name: "Clear selection" }),
+    ).toBeVisible();
 
     const runRequestPromise = page.waitForRequest(
       (request) =>

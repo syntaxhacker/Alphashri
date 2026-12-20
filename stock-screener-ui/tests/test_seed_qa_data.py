@@ -8,7 +8,11 @@ db/alphashri.db.
 import ast
 from pathlib import Path
 
+import pytest
+
 SEED_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "seed_qa_data.py"
+
+pytestmark = pytest.mark.unit
 
 
 def _module_list(name: str):

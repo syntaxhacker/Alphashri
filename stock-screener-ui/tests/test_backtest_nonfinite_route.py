@@ -5,8 +5,10 @@ The Pydantic models in ``api/backtest_routes.py`` correctly reject
 default 422 handler echoes the offending input; ``JSONResponse``'s strict
 encoder then raises on the non-finite float and the generic exception
 handler turns the validation error into an HTTP 500. ``api_server_fastapi``
-registers a sanitizing ``RequestValidationError`` handler; these tests pin
-it through the real app with FastAPI ``TestClient``.
+registers a sanitizing ``RequestValidationError`` handler that returns a
+``validation_error`` envelope with per-field ``field``/``message`` entries
+and never echoes the submitted input; these tests pin it through the real
+app with FastAPI ``TestClient``.
 
 In-process only: the request is rejected before any endpoint body runs, so
 no network, DB or Upstox token is touched. ``get_current_user`` is overridden
@@ -95,6 +97,25 @@ def _assert_strict_json(body):
     assert json.loads(json.dumps(body, allow_nan=False)) == body
 
 
+def _validation_details(body):
+    """Return the per-field entries of the stable validation_error envelope."""
+    detail = body["detail"]
+    assert isinstance(detail, dict), detail
+    assert detail["code"] == "validation_error"
+    assert isinstance(detail["message"], str) and detail["message"]
+    details = detail["details"]
+    assert isinstance(details, list) and details
+    return details
+
+
+def _assert_field_entry(entry, field):
+    # Only the field location and human message survive; FastAPI's echoed
+    # input/url/ctx must never be part of the envelope.
+    assert set(entry) == {"field", "message"}, entry
+    assert entry["field"] == field
+    assert isinstance(entry["message"], str) and entry["message"]
+
+
 class TestNonFiniteRouteInputs:
     @pytest.mark.parametrize("token,expected_input", NONFINITE_TOKENS)
     @pytest.mark.parametrize(
@@ -116,11 +137,13 @@ class TestNonFiniteRouteInputs:
         assert resp.status_code == 422, resp.text
         body = resp.json()
         _assert_strict_json(body)
-        entry = body["detail"][0]
-        assert entry["type"] == "finite_number"
-        assert entry["loc"] == ["body", field]
-        assert "finite" in entry["msg"].lower()
-        assert entry["input"] == expected_input
+        details = _validation_details(body)
+        assert len(details) == 1, details
+        entry = details[0]
+        _assert_field_entry(entry, f"body.{field}")
+        assert "finite" in entry["message"].lower()
+        # The offending token is not echoed back, in any form.
+        assert expected_input not in str(entry)
 
     def test_nonfinite_body_without_auth_is_401_not_500(self, app):
         # Auth is resolved before body validation, so the 422 path needs a
@@ -173,11 +196,15 @@ class TestNonFiniteRouteInputs:
         resp = _post_raw(authed_client, path, payload)
 
         assert resp.status_code == 422, resp.text
-        entry = resp.json()["detail"][0]
-        assert {"type", "loc", "msg", "input"} <= set(entry)
-        assert entry["loc"] == ["body", field]
-        assert msg_fragment in entry["msg"]
-        assert entry["input"] == input_value
+        body = resp.json()
+        _assert_strict_json(body)
+        details = _validation_details(body)
+        assert len(details) == 1, details
+        entry = details[0]
+        _assert_field_entry(entry, f"body.{field}")
+        assert msg_fragment in entry["message"]
+        # The rejected value is not echoed back, in any form.
+        assert str(input_value) not in str(entry)
 
 
 class TestRegisteredValidationHandler:
@@ -217,11 +244,20 @@ class TestRegisteredValidationHandler:
         assert response.status_code == 422
         body = json.loads(response.body)
         _assert_strict_json(body)
-        detail = body["detail"]
-        assert detail[0]["loc"] == ["body", "days"]
-        assert detail[0]["input"] == "Infinity"
-        assert detail[1]["input"] == "NaN"
-        assert detail[1]["ctx"]["error"] == "bad param"
-        assert detail[1]["ctx"]["values"] == [1, 2]
-        assert detail[2]["input"] == "\ufffdraw"
-        assert detail[2]["ctx"]["pair"] == [1, "-Infinity"]
+        details = _validation_details(body)
+        assert [entry["field"] for entry in details] == [
+            "body.days",
+            "body.params.or_minutes",
+            "body.raw",
+        ]
+        for entry in details:
+            assert set(entry) == {"field", "message"}
+        assert details[0]["message"] == "Input should be a finite number"
+        assert details[1]["message"] == "Value error, bad param"
+        assert details[2]["message"] == "bad"
+        text = response.body.decode()
+        # Neither the raw inputs nor the arbitrary ctx objects are echoed.
+        assert "Infinity" not in text
+        assert "NaN" not in text
+        assert '"ctx"' not in text
+        assert '"input"' not in text

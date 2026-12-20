@@ -23,6 +23,8 @@ import config
 import api.reports_api.nifty as nifty
 from api.reports_api import options_recorder as rec
 
+pytestmark = pytest.mark.unit
+
 SYMBOLS = ["SENSEX", "RELIANCE"]
 
 #: Fields the NIFTY tape writes; the generic tape row must carry all of them

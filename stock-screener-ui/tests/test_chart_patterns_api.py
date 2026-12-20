@@ -943,6 +943,69 @@ def test_chart_extras_partial_last_flag_suppresses_tail_cross_unit():
     assert payload["indicators"]["partial_last"] is True
 
 
+def test_chart_extras_reuse_math_for_unchanged_candles(monkeypatch):
+    """An unchanged poll must not recompute indicators/S-R zones (work shape)."""
+    cp_api._clear_extras_cache()
+    candles = cp_api._fast_candle_series(_make_df(40), 40)
+    calls = {"indicators": 0, "zones": 0}
+    real_indicators = cp_api.indicators_mod.compute_indicators
+    real_zones = cp_api.levels_mod.compute_sr_zones
+
+    def counting_indicators(*args, **kwargs):
+        calls["indicators"] += 1
+        return real_indicators(*args, **kwargs)
+
+    def counting_zones(*args, **kwargs):
+        calls["zones"] += 1
+        return real_zones(*args, **kwargs)
+
+    monkeypatch.setattr(cp_api.indicators_mod, "compute_indicators", counting_indicators)
+    monkeypatch.setattr(cp_api.levels_mod, "compute_sr_zones", counting_zones)
+
+    def render(rows, **kwargs):
+        return cp_api._with_chart_extras(
+            {"symbol": "IRCON", "timeframe": "1D", "candles": [dict(c) for c in rows]},
+            "india", "1D", **kwargs,
+        )
+
+    first = render(candles)
+    second = render(candles)
+    assert calls == {"indicators": 1, "zones": 1}
+    assert second["indicators"] == first["indicators"]
+    assert second["sr_zones"] == first["sr_zones"]
+
+    changed = [dict(c) for c in candles]
+    changed[-1]["c"] = float(changed[-1]["c"]) + 5.0
+    render(changed)
+    assert calls == {"indicators": 2, "zones": 2}
+
+
+def test_chart_extras_cache_key_covers_every_math_input():
+    candles = [{"t": "2026-01-01", "o": 1.0, "h": 2.0, "l": 0.5, "c": 1.5, "v": 10.0}]
+    base = cp_api._extras_cache_key("india", "1D", candles, None, False)
+    assert base == cp_api._extras_cache_key("india", "1D", [dict(candles[0])], None, False)
+    assert base != cp_api._extras_cache_key("usa", "1D", candles, None, False)
+    assert base != cp_api._extras_cache_key("india", "5m", candles, None, False)
+    assert base != cp_api._extras_cache_key("india", "1D", candles, None, True)
+    assert base != cp_api._extras_cache_key(
+        "india", "1D", candles, [{"t": "2025-12-31", "c": 1.0}], False
+    )
+    assert base != cp_api._extras_cache_key("india", "1D", candles[:-1], None, False)
+
+
+def test_chart_extras_cache_is_lru_bounded():
+    cp_api._clear_extras_cache()
+    for i in range(cp_api._EXTRAS_CACHE_MAX):
+        cp_api._extras_cache_put((i,), (i, []))
+    assert len(cp_api._extras_cache) == cp_api._EXTRAS_CACHE_MAX
+    assert cp_api._extras_cache_get((0,)) == (0, [])  # touch the oldest
+    cp_api._extras_cache_put(("new",), ("new", []))
+    assert len(cp_api._extras_cache) == cp_api._EXTRAS_CACHE_MAX
+    assert cp_api._extras_cache_get((0,)) is not None  # recently used survives
+    assert cp_api._extras_cache_get((1,)) is None  # least recent was evicted
+    cp_api._clear_extras_cache()
+
+
 def _wire_candles_from_times(times) -> list:
     """201 flat bars then a jump on the tail, so the last bar forms a cross."""
     out = []

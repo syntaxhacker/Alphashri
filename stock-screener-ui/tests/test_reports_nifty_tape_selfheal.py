@@ -30,6 +30,8 @@ from api.reports_api.nifty import (
     record_nifty_tape_tick,
 )
 
+pytestmark = pytest.mark.unit
+
 DATE = "2026-10-13"
 
 

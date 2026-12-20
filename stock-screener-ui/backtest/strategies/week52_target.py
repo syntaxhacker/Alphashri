@@ -214,7 +214,7 @@ if _NAUTILUS_AVAILABLE:
             """Exit the long position. Delegates to shared (uses reset_cooldown_to=1 to preserve target's prior cooldown timing)."""
             if not self._in_position:
                 return
-            # Delegate handles P&L, append (with both 52w_high keys), close, most resets.
+            # Delegate handles P&L, append (canonical 52w_high), close, most resets.
             # We pass reset=1 to match target's original "self._bars_since_exit = 1"
             self._common_exit_long(price, reason, bar_time, reset_cooldown_to=1)
             # Note: mixin already did the close_all_positions; original did it after append but order of side-effects preserved for practical purposes.

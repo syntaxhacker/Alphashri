@@ -110,6 +110,15 @@ def _min_depth_floor(ctx: dict, atr_val: float, mean_price: float) -> float:
 # a falling wedge on a daily chart can span many months, so a short trailing
 # window clips the true resistance anchor and starts the boundary mid-air.
 WEDGE_WINDOWS = (90, 150, 200)
+#: Bounded per-end search for wedge/diamond fits. Both bounds are functions of
+#: the candidate window only (never the frame end), so they stay causal:
+#: ``*_ANCHOR_STRIDE`` samples candidate end pivots by their index in the
+#: (prefix-stable) pivot list, ``*_FIT_PIVOTS`` keeps the most recent pivots fed
+#: to the envelope fit (the OLS/envelope cost is quadratic in that count).
+WEDGE_ANCHOR_STRIDE = 4
+WEDGE_FIT_PIVOTS = 12
+DIAMOND_ANCHOR_STRIDE = 8
+DIAMOND_FIT_PIVOTS = 10
 
 
 
@@ -369,18 +378,20 @@ def _wedge_envelopes(
     # pivots after ``end`` would make r2 (and thus the hit) frame-dependent.
     H = [p for p in highs if start <= p[0] <= end]
     L = [p for p in lows if start <= p[0] <= end]
-    if len(H) < 2 or len(L) < 2:
+    Hf = H[-WEDGE_FIT_PIVOTS:]
+    Lf = L[-WEDGE_FIT_PIVOTS:]
+    if len(Hf) < 2 or len(Lf) < 2:
         return None
-    up = F.fit_pivot_line(H)
-    dn = F.fit_pivot_line(L)
+    up = F.fit_pivot_line(Hf)
+    dn = F.fit_pivot_line(Lf)
     if up is None or dn is None:
         return None
     r2u, r2l = up[2], dn[2]
     tol = envelope_tolerance(atr_val)
     if falling:
-        L = L + [(int(end), float(df["low"].iloc[int(end)]))]
-    eu = F.envelope_line(df, H, "upper", tol)
-    el = F.envelope_line(df, L, "lower", tol)
+        Lf = Lf + [(int(end), float(df["low"].iloc[int(end)]))]
+    eu = F.envelope_line(df, Hf, "upper", tol)
+    el = F.envelope_line(df, Lf, "lower", tol)
     if eu is None or el is None:
         return None
     # Only a candidate whose latest boundary pivot is ``end`` is new; earlier
@@ -541,7 +552,7 @@ def _wedge_impl(df: pd.DataFrame, ctx: dict, falling: bool) -> list:
     if atr_frame <= 0:
         return []
     atr_series = F.atr(df).to_numpy(dtype=float, copy=False)
-    ends = sorted({p[0] for p in highs} | {p[0] for p in lows})
+    ends = sorted({p[0] for p in highs} | {p[0] for p in lows})[::WEDGE_ANCHOR_STRIDE]
     best = None
     for q in ends:
         if q < 30:
@@ -601,6 +612,148 @@ def detect_rising_wedge(df: pd.DataFrame, ctx: dict | None = None) -> list:
 
 
 
+def _diamond_impl(df: pd.DataFrame, ctx: dict, top: bool) -> list:
+    """Diamond bottom/top anchored on each candidate's own end pivot.
+
+    The two envelope halves are fit over ``[q - 130, q]`` split at its midpoint,
+    so appending bars cannot change a decided hit. Candidates are ranked by the
+    pair-local ``(r2, q)``.
+    """
+    if len(df) < 40:
+        return []
+    highs, lows = get_swings(df, ctx)
+    if not highs or not lows:
+        return []
+    atr_frame = F.atr_value(df)
+    if atr_frame <= 0:
+        return []
+    atr_series = F.atr(df).to_numpy(dtype=float, copy=False)
+    ends = sorted({p[0] for p in highs} | {p[0] for p in lows})[::DIAMOND_ANCHOR_STRIDE]
+    best = None
+    for q in ends:
+        if q < 39:
+            continue
+        atr_val = (
+            float(atr_series[q])
+            if q < atr_series.size and np.isfinite(atr_series[q]) and atr_series[q] > 0
+            else atr_frame
+        )
+        start = max(0, q - 130)
+        mid = (start + q) // 2
+        H1 = [p for p in highs if start <= p[0] < mid][-DIAMOND_FIT_PIVOTS:]
+        L1 = [p for p in lows if start <= p[0] < mid][-DIAMOND_FIT_PIVOTS:]
+        H2 = [p for p in highs if mid <= p[0] <= q][-DIAMOND_FIT_PIVOTS:]
+        L2 = [p for p in lows if mid <= p[0] <= q][-DIAMOND_FIT_PIVOTS:]
+        if len(H1) < 2 or len(L1) < 2 or len(H2) < 2 or len(L2) < 2:
+            continue
+        tol = envelope_tolerance(atr_val)
+        eu1 = F.envelope_line(df, H1, "upper", tol)
+        el1 = F.envelope_line(df, L1, "lower", tol)
+        eu2 = F.envelope_line(df, H2, "upper", tol)
+        el2 = F.envelope_line(df, L2, "lower", tol)
+        if not all([eu1, el1, eu2, el2]):
+            continue
+        left_span = envelope_common_span(eu1, el1, 4)
+        right_span = envelope_common_span(eu2, el2, 4)
+        if left_span is None or right_span is None:
+            continue
+        lx0, lx1 = left_span
+        rx0, rx1 = right_span
+        if rx1 <= lx1:
+            continue
+        su1, iu1 = _bound(df, eu1["slope"], eu1["intercept"], lx0, lx1, "upper")
+        sl1, il1 = _bound(df, el1["slope"], el1["intercept"], lx0, lx1, "lower")
+        su2, iu2 = _bound(df, eu2["slope"], eu2["intercept"], rx0, rx1, "upper")
+        sl2, il2 = _bound(df, el2["slope"], el2["intercept"], rx0, rx1, "lower")
+
+        # left half: expanding (upper rises, lower falls).
+        if not (su1 > 0 and sl1 < 0):
+            continue
+        w1_start = F.line_value(su1, iu1, lx0) - F.line_value(sl1, il1, lx0)
+        w1_end = F.line_value(su1, iu1, lx1) - F.line_value(sl1, il1, lx1)
+        if not (w1_end > w1_start):
+            continue
+        # right half: contracting (lines converge).
+        w2_start = F.line_value(su2, iu2, rx0) - F.line_value(sl2, il2, rx0)
+        w2_end = F.line_value(su2, iu2, rx1) - F.line_value(sl2, il2, rx1)
+        if not (w2_start > 0 and w2_end > 0 and w2_end < w2_start * 0.85):
+            continue
+        if not (su2 < sl2):
+            continue
+
+        fits = [
+            F.fit_pivot_line(H1),
+            F.fit_pivot_line(L1),
+            F.fit_pivot_line(H2),
+            F.fit_pivot_line(L2),
+        ]
+        r2 = min(f[2] for f in fits)
+        if r2 < MIN_R2:
+            continue
+
+        left0 = min(eu1["x0"], el1["x0"])
+        right1 = max(eu2["x1"], el2["x1"])
+        lu_s, lu_i = _bound(df, eu1["slope"], eu1["intercept"], left0, mid, "upper")
+        ll_s, ll_i = _bound(df, el1["slope"], el1["intercept"], left0, mid, "lower")
+        ru_s, ru_i = _bound(df, eu2["slope"], eu2["intercept"], mid, right1, "upper")
+        rl_s, rl_i = _bound(df, el2["slope"], el2["intercept"], mid, right1, "lower")
+
+        hi, lo, _, _ = F.swing_extremes(df, start, right1)
+        min_end = min(right1 + 2, len(df) - 1)
+        if top:
+            br = _breakout_pos(df, rl_s, rl_i, "bearish", rx1)
+            end_pos = max(br, min_end) if br is not None else min_end
+            breakout = F.line_value(rl_s, rl_i, end_pos)
+            if not (breakout < hi):
+                end_pos = min_end
+                breakout = F.line_value(rl_s, rl_i, end_pos)
+                if not (breakout < hi):
+                    continue
+        else:
+            br = _breakout_pos(df, ru_s, ru_i, "bullish", rx1)
+            end_pos = max(br, min_end) if br is not None else min_end
+            breakout = F.line_value(ru_s, ru_i, end_pos)
+            if not (breakout > lo):
+                end_pos = min_end
+                breakout = F.line_value(ru_s, ru_i, end_pos)
+                if not (breakout > lo):
+                    continue
+        height = max(w1_end - w1_start, w2_start - w2_end, hi - lo)
+        touches = F.count_touches(H2, ru_s, ru_i, atr_val) + F.count_touches(
+            L2, rl_s, rl_i, atr_val
+        )
+        trendlines = [
+            segment_points(df, left0, F.line_value(lu_s, lu_i, left0), mid, F.line_value(lu_s, lu_i, mid)),
+            segment_points(df, left0, F.line_value(ll_s, ll_i, left0), mid, F.line_value(ll_s, ll_i, mid)),
+            segment_points(df, mid, F.line_value(ru_s, ru_i, mid), right1, F.line_value(ru_s, ru_i, right1)),
+            segment_points(df, mid, F.line_value(rl_s, rl_i, mid), right1, F.line_value(rl_s, rl_i, right1)),
+        ]
+        pivots = pivot_markers(df, highs, lows, left0, max(right1, end_pos - 2))
+        kind = "top" if top else "bottom"
+        notes = (
+            f"diamond {kind}; expand {w1_start:.3g}->{w1_end:.3g}, "
+            f"contract {w2_start:.3g}->{w2_end:.3g}"
+        )
+        hit = make_hit(
+            "diamond_top" if top else "diamond_bottom",
+            df,
+            start_pos=left0,
+            end_pos=end_pos,
+            breakout_level=breakout,
+            opposite_extreme=hi if top else lo,
+            pattern_height=height,
+            touches=touches,
+            r2=r2,
+            trendlines=trendlines,
+            notes=notes,
+            pivots=pivots,
+        )
+        key = (r2, q)
+        if best is None or key > best["key"]:
+            best = {"key": key, "hit": hit}
+    return [best["hit"]] if best is not None else []
+
+
 def detect_diamond_bottom(df: pd.DataFrame, ctx: dict | None = None) -> list:
     """Diamond Bottom (bullish reversal).
 
@@ -610,120 +763,7 @@ def detect_diamond_bottom(df: pd.DataFrame, ctx: dict | None = None) -> list:
     visible and form the lens). Breakout is upward through the right-hand
     descending upper envelope; measured move = widest envelope width.
     """
-    ctx = ctx or {}
-    win = window_slice(df, 130, 40)
-    if win is None:
-        return []
-    start, end = win
-    highs, lows = get_swings(df, ctx)
-    H = pivots_in(highs, start)
-    L = pivots_in(lows, start)
-    if len(H) < 3 or len(L) < 3:
-        return []
-    mid = (start + end) // 2
-
-    H1 = pivots_in(H, 0, mid - 1)
-    L1 = pivots_in(L, 0, mid - 1)
-    H2 = pivots_in(H, mid)
-    L2 = pivots_in(L, mid)
-    if len(H1) < 2 or len(L1) < 2 or len(H2) < 2 or len(L2) < 2:
-        return []
-    atr_val = F.atr_value(df)
-    if atr_val <= 0:
-        return []
-    tol = envelope_tolerance(atr_val)
-    eu1 = F.envelope_line(df, H1, "upper", tol)
-    el1 = F.envelope_line(df, L1, "lower", tol)
-    eu2 = F.envelope_line(df, H2, "upper", tol)
-    el2 = F.envelope_line(df, L2, "lower", tol)
-    if not all([eu1, el1, eu2, el2]):
-        return []
-    left_span = envelope_common_span(eu1, el1, 4)
-    right_span = envelope_common_span(eu2, el2, 4)
-    if left_span is None or right_span is None:
-        return []
-    lx0, lx1 = left_span
-    rx0, rx1 = right_span
-    if rx1 <= lx1:
-        return []
-    su1, iu1 = _bound(df, eu1["slope"], eu1["intercept"], lx0, lx1, "upper")
-    sl1, il1 = _bound(df, el1["slope"], el1["intercept"], lx0, lx1, "lower")
-    su2, iu2 = _bound(df, eu2["slope"], eu2["intercept"], rx0, rx1, "upper")
-    sl2, il2 = _bound(df, el2["slope"], el2["intercept"], rx0, rx1, "lower")
-
-    # left half: expanding (upper rises, lower falls).
-    if not (su1 > 0 and sl1 < 0):
-        return []
-    w1_start = F.line_value(su1, iu1, lx0) - F.line_value(sl1, il1, lx0)
-    w1_end = F.line_value(su1, iu1, lx1) - F.line_value(sl1, il1, lx1)
-    if not (w1_end > w1_start):
-        return []
-    # right half: contracting (lines converge).
-    w2_start = F.line_value(su2, iu2, rx0) - F.line_value(sl2, il2, rx0)
-    w2_end = F.line_value(su2, iu2, rx1) - F.line_value(sl2, il2, rx1)
-    if not (w2_start > 0 and w2_end > 0 and w2_end < w2_start * 0.85):
-        return []
-    if not (su2 < sl2):
-        return []
-
-    r2 = min(
-        F.fit_pivot_line(H1)[2],
-        F.fit_pivot_line(L1)[2],
-        F.fit_pivot_line(H2)[2],
-        F.fit_pivot_line(L2)[2],
-    )
-    if r2 < MIN_R2:
-        return []
-
-    left0 = min(eu1["x0"], el1["x0"])
-    right1 = max(eu2["x1"], el2["x1"])
-    lu_s, lu_i = _bound(df, eu1["slope"], eu1["intercept"], left0, mid, "upper")
-    ll_s, ll_i = _bound(df, el1["slope"], el1["intercept"], left0, mid, "lower")
-    ru_s, ru_i = _bound(df, eu2["slope"], eu2["intercept"], mid, right1, "upper")
-    rl_s, rl_i = _bound(df, el2["slope"], el2["intercept"], mid, right1, "lower")
-
-    br = _breakout_pos(df, ru_s, ru_i, "bullish", rx1)
-    end_pos = br if br is not None else right1
-    breakout = F.line_value(ru_s, ru_i, end_pos)
-    hi, lo, _, _ = F.swing_extremes(df, start, right1)
-    if not (breakout > lo):
-        end_pos = right1
-        breakout = F.line_value(ru_s, ru_i, end_pos)
-        if not (breakout > lo):
-            return []
-    height = max(w1_end - w1_start, w2_start - w2_end, hi - lo)
-    touches = F.count_touches(H2, ru_s, ru_i, atr_val) + F.count_touches(
-        L2, rl_s, rl_i, atr_val
-    )
-    trendlines = [
-        segment_points(df, left0, F.line_value(lu_s, lu_i, left0), mid, F.line_value(lu_s, lu_i, mid)),
-        segment_points(df, left0, F.line_value(ll_s, ll_i, left0), mid, F.line_value(ll_s, ll_i, mid)),
-        segment_points(df, mid, F.line_value(ru_s, ru_i, mid), right1, F.line_value(ru_s, ru_i, right1)),
-        segment_points(df, mid, F.line_value(rl_s, rl_i, mid), right1, F.line_value(rl_s, rl_i, right1)),
-    ]
-    pivots = pivot_markers(df, H, L, left0, max(end_pos, right1))
-    notes = (
-        f"diamond bottom; expand {w1_start:.3g}->{w1_end:.3g}, "
-        f"contract {w2_start:.3g}->{w2_end:.3g}"
-    )
-    return [
-        make_hit(
-            "diamond_bottom",
-            df,
-            start_pos=left0,
-            end_pos=end_pos,
-            breakout_level=breakout,
-            opposite_extreme=lo,
-            pattern_height=height,
-            touches=touches,
-            r2=r2,
-            trendlines=trendlines,
-            notes=notes,
-            pivots=pivots,
-        )
-    ]
-
-
+    return _diamond_impl(df, ctx or {}, top=False)
 
 
 def _similarity_r2(a: float, b: float, mean_price: float, tol_pct: float = 4.0) -> float:
@@ -1672,7 +1712,6 @@ def detect_triple_top(df: pd.DataFrame, ctx: dict | None = None) -> list:
     atr_val = F.atr_value(df)
     high_v = df["high"].to_numpy(dtype=float, copy=False)
     low_v = df["low"].to_numpy(dtype=float, copy=False)
-    close = df["close"].to_numpy(dtype=float, copy=False)
     n = len(df)
     Hpos = [p[0] for p in H]
     Lpos = [p[0] for p in L]
@@ -1738,9 +1777,9 @@ def detect_triple_top(df: pd.DataFrame, ctx: dict | None = None) -> list:
     p1, p2, p3 = best["p1"], best["p2"], best["p3"]
     neck = best["neck"]
     end_pos = best["decision"]
-    # Decision-bar gate on the selected hit only (see double bottom).
-    if float(close[end_pos]) > best["top"] - 0.35 * best["depth"]:
-        return []
+    # No separate "price has come off the top" gate here: the causal ``status``
+    # (decided at end_pos) already says whether the setup is live, forming or
+    # stale, and a decision-bar gate would reject every not-yet-broken top.
     trendlines = [
         flat_line_points(df, neck, p1, p3),
         _top_line_points(
@@ -1780,118 +1819,7 @@ def detect_diamond_top(df: pd.DataFrame, ctx: dict | None = None) -> list:
     (the neckline / ``breakout_level``); measured move = the widest lens width
     (at least the full high-low range), and the stop is capped above the high.
     """
-    ctx = ctx or {}
-    win = window_slice(df, 130, 40)
-    if win is None:
-        return []
-    start, end = win
-    highs, lows = get_swings(df, ctx)
-    H = pivots_in(highs, start)
-    L = pivots_in(lows, start)
-    if len(H) < 3 or len(L) < 3:
-        return []
-    mid = (start + end) // 2
-    H1 = pivots_in(H, 0, mid - 1)
-    L1 = pivots_in(L, 0, mid - 1)
-    H2 = pivots_in(H, mid)
-    L2 = pivots_in(L, mid)
-    if len(H1) < 2 or len(L1) < 2 or len(H2) < 2 or len(L2) < 2:
-        return []
-    atr_val = F.atr_value(df)
-    if atr_val <= 0:
-        return []
-    tol = envelope_tolerance(atr_val)
-    eu1 = F.envelope_line(df, H1, "upper", tol)
-    el1 = F.envelope_line(df, L1, "lower", tol)
-    eu2 = F.envelope_line(df, H2, "upper", tol)
-    el2 = F.envelope_line(df, L2, "lower", tol)
-    if not all([eu1, el1, eu2, el2]):
-        return []
-    left_span = envelope_common_span(eu1, el1, 4)
-    right_span = envelope_common_span(eu2, el2, 4)
-    if left_span is None or right_span is None:
-        return []
-    lx0, lx1 = left_span
-    rx0, rx1 = right_span
-    if rx1 <= lx1:
-        return []
-    su1, iu1 = _bound(df, eu1["slope"], eu1["intercept"], lx0, lx1, "upper")
-    sl1, il1 = _bound(df, el1["slope"], el1["intercept"], lx0, lx1, "lower")
-    su2, iu2 = _bound(df, eu2["slope"], eu2["intercept"], rx0, rx1, "upper")
-    sl2, il2 = _bound(df, el2["slope"], el2["intercept"], rx0, rx1, "lower")
-
-    # left half: expanding (upper rises, lower falls).
-    if not (su1 > 0 and sl1 < 0):
-        return []
-    w1_start = F.line_value(su1, iu1, lx0) - F.line_value(sl1, il1, lx0)
-    w1_end = F.line_value(su1, iu1, lx1) - F.line_value(sl1, il1, lx1)
-    if not (w1_end > w1_start):
-        return []
-    # right half: contracting (lines converge).
-    w2_start = F.line_value(su2, iu2, rx0) - F.line_value(sl2, il2, rx0)
-    w2_end = F.line_value(su2, iu2, rx1) - F.line_value(sl2, il2, rx1)
-    if not (w2_start > 0 and w2_end > 0 and w2_end < w2_start * 0.85):
-        return []
-    if not (su2 < sl2):
-        return []
-
-    r2 = min(
-        F.fit_pivot_line(H1)[2],
-        F.fit_pivot_line(L1)[2],
-        F.fit_pivot_line(H2)[2],
-        F.fit_pivot_line(L2)[2],
-    )
-    if r2 < MIN_R2:
-        return []
-
-    left0 = min(eu1["x0"], el1["x0"])
-    right1 = max(eu2["x1"], el2["x1"])
-    lu_s, lu_i = _bound(df, eu1["slope"], eu1["intercept"], left0, mid, "upper")
-    ll_s, ll_i = _bound(df, el1["slope"], el1["intercept"], left0, mid, "lower")
-    ru_s, ru_i = _bound(df, eu2["slope"], eu2["intercept"], mid, right1, "upper")
-    rl_s, rl_i = _bound(df, el2["slope"], el2["intercept"], mid, right1, "lower")
-
-    # Breakdown is below the right-hand lower envelope (the neckline).
-    br = _breakout_pos(df, rl_s, rl_i, "bearish", rx1)
-    end_pos = br if br is not None else right1
-    breakout = F.line_value(rl_s, rl_i, end_pos)
-    hi, lo, _, _ = F.swing_extremes(df, start, right1)
-    if not (breakout < hi):
-        end_pos = right1
-        breakout = F.line_value(rl_s, rl_i, end_pos)
-        if not (breakout < hi):
-            return []
-    height = max(w1_end - w1_start, w2_start - w2_end, hi - lo)
-    touches = F.count_touches(H2, ru_s, ru_i, atr_val) + F.count_touches(
-        L2, rl_s, rl_i, atr_val
-    )
-    trendlines = [
-        segment_points(df, left0, F.line_value(lu_s, lu_i, left0), mid, F.line_value(lu_s, lu_i, mid)),
-        segment_points(df, left0, F.line_value(ll_s, ll_i, left0), mid, F.line_value(ll_s, ll_i, mid)),
-        segment_points(df, mid, F.line_value(ru_s, ru_i, mid), right1, F.line_value(ru_s, ru_i, right1)),
-        segment_points(df, mid, F.line_value(rl_s, rl_i, mid), right1, F.line_value(rl_s, rl_i, right1)),
-    ]
-    pivots = pivot_markers(df, H, L, left0, max(end_pos, right1))
-    notes = (
-        f"diamond top; expand {w1_start:.3g}->{w1_end:.3g}, "
-        f"contract {w2_start:.3g}->{w2_end:.3g}"
-    )
-    return [
-        make_hit(
-            "diamond_top",
-            df,
-            start_pos=left0,
-            end_pos=end_pos,
-            breakout_level=breakout,
-            opposite_extreme=hi,
-            pattern_height=height,
-            touches=touches,
-            r2=r2,
-            trendlines=trendlines,
-            notes=notes,
-            pivots=pivots,
-        )
-    ]
+    return _diamond_impl(df, ctx or {}, top=True)
 
 
 def _bounded_segment(

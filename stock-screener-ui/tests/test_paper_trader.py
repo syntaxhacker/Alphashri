@@ -36,6 +36,8 @@ from trading.paper_trader import (
 )
 from backtest import costs
 
+pytestmark = pytest.mark.unit
+
 
 class TestEnumsAndDataclasses:
     """Tests for enums and dataclasses."""

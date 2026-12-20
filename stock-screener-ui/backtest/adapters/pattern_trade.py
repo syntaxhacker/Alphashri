@@ -34,6 +34,7 @@ Execution model
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -1196,10 +1197,16 @@ def simulate_pattern_trades(
             "signal_status": sig.get("status"),
             "signal_confidence": sig.get("confidence"),
             "breakout_level": sig.get("breakout_level"),
-            "matched_patterns": sig.get("matched_patterns") or [sig.get("pattern_id")],
-            "matched_pattern_names": sig.get("matched_pattern_names") or [sig.get("pattern_name")],
+            # Copy the signal's mutable containers: the trade record must not
+            # alias state that both chart markers (entry/exit) then share.
+            "matched_patterns": list(
+                sig.get("matched_patterns") or [sig.get("pattern_id")]
+            ),
+            "matched_pattern_names": list(
+                sig.get("matched_pattern_names") or [sig.get("pattern_name")]
+            ),
             "match_mode": sig.get("match_mode"),
-            "pattern_geometry": sig.get("geometry") or [],
+            "pattern_geometry": copy.deepcopy(sig.get("geometry") or []),
             "entry_mode": "next_open",
         }
         if position.get("exit_mode") == "bracket":

@@ -98,6 +98,62 @@ def _add_indicators(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def _trade_record(
+    *,
+    symbol: str,
+    signal_date: str,
+    entry_date: str,
+    exit_date: str,
+    entry_price: float,
+    exit_price: float,
+    quantity: int,
+    side: str,
+    risk_r: float,
+    sl_price: float,
+    tp_price: float,
+    gross_pnl: float,
+    trading_costs: float,
+    exit_reason: str,
+    hold_bars: int,
+    detail: dict,
+) -> dict:
+    """Canonical week-42 trade record (documented date-only profile).
+
+    ``entry_date``/``exit_date`` are the time keys -- these trades have no
+    intraday ``entry_time``/``exit_time`` -- and ``date`` mirrors
+    ``entry_date``. ``sl_price``/``tp_price`` are the only level keys (no
+    ``stop``/``target`` aliases). ``hold_duration_minutes`` is the only hold
+    key: session count as equivalent minutes (no ``hold_days`` alias), since
+    a date-only record cannot recover intraday elapsed time.
+    """
+    notional = float(entry_price) * int(quantity)
+    gross = float(gross_pnl)
+    costs = float(trading_costs)
+    net = gross - costs
+    return {
+        "symbol": symbol,
+        "signal_date": signal_date,
+        "entry_date": entry_date,
+        "exit_date": exit_date,
+        "date": entry_date,
+        "entry_price": round(float(entry_price), 2),
+        "exit_price": round(float(exit_price), 2),
+        "quantity": quantity,
+        "side": side,
+        "risk_R": round(float(risk_r), 2),
+        "sl_price": round(float(sl_price), 2),
+        "tp_price": round(float(tp_price), 2),
+        "gross_pnl": round(gross, 2),
+        "gross_pnl_pct": round(gross / notional * 100, 2) if notional > 0 else 0.0,
+        "trading_costs": round(costs, 2),
+        "net_pnl": round(net, 2),
+        "net_pnl_pct": round(net / notional * 100, 2) if notional > 0 else 0.0,
+        "exit_reason": exit_reason,
+        "hold_duration_minutes": int(hold_bars) * 1440,
+        "detail": detail,
+    }
+
+
 def _adx_latest(high, low, close) -> dict:
     """Live-semantics ADX via trading.adx_trend_signals.compute_adx (reused)."""
     from trading.adx_trend_signals import compute_adx
@@ -297,26 +353,24 @@ class _DailyBreakoutBase(BaseStrategy):
             gross = (exit_price - entry) * qty
             costs = calculate_trading_costs(
                 entry, exit_price, qty, side=self.trade_side)["total_costs"]
-            trades.append({
-                "symbol": sym,
-                "signal_date": holding["signal_date"],
-                "entry_date": holding["entry_date"],
-                "exit_date": str(exit_date),
-                "entry_price": round(entry, 2),
-                "exit_price": round(exit_price, 2),
-                "quantity": qty,
-                "risk_R": round(holding["R"], 2),
-                "stop": round(holding["sl"], 2),
-                "target": round(holding["tgt"], 2),
-                "sl_price": round(holding["sl"], 2),
-                "tp_price": round(holding["tgt"], 2),
-                "gross_pnl": round(gross, 2),
-                "trading_costs": round(costs, 2),
-                "net_pnl": round(gross - costs, 2),
-                "exit_reason": reason,
-                "hold_days": holding["hold"],
-                "detail": holding["detail"],
-            })
+            trades.append(_trade_record(
+                symbol=sym,
+                signal_date=holding["signal_date"],
+                entry_date=holding["entry_date"],
+                exit_date=str(exit_date),
+                entry_price=entry,
+                exit_price=exit_price,
+                quantity=qty,
+                side=self.trade_side,
+                risk_r=holding["R"],
+                sl_price=holding["sl"],
+                tp_price=holding["tgt"],
+                gross_pnl=gross,
+                trading_costs=costs,
+                exit_reason=reason,
+                hold_bars=holding["hold"],
+                detail=holding["detail"],
+            ))
 
         # sessions present in frame for entry lookup
         n = len(df)
@@ -655,16 +709,12 @@ class GapAndGoStrategy(_DailyBreakoutBase):
         gross = (exitp - entry) * qty
         costs = calculate_trading_costs(
             entry, exitp, qty, side=cls.trade_side)["total_costs"]
-        trades.append({"symbol": sym, "signal_date": sdate, "entry_date": sdate,
-                       "exit_date": edate, "entry_price": round(entry, 2),
-                       "exit_price": round(exitp, 2), "quantity": qty,
-                       "risk_R": round(R, 2), "stop": round(sl, 2),
-                       "target": round(tgt, 2), "sl_price": round(sl, 2),
-                       "tp_price": round(tgt, 2), "gross_pnl": round(gross, 2),
-                       "trading_costs": round(costs, 2),
-                       "net_pnl": round(gross - costs, 2),
-                       "exit_reason": reason, "hold_days": hold,
-                       "detail": detail})
+        trades.append(_trade_record(
+            symbol=sym, signal_date=sdate, entry_date=sdate, exit_date=edate,
+            entry_price=entry, exit_price=exitp, quantity=qty,
+            side=cls.trade_side, risk_r=R, sl_price=sl, tp_price=tgt,
+            gross_pnl=gross, trading_costs=costs, exit_reason=reason,
+            hold_bars=hold, detail=detail))
 
 
 class High52WVolStrategy(_DailyBreakoutBase):

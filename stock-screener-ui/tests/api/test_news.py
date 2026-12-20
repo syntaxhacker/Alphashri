@@ -28,6 +28,23 @@ sys.path.insert(0, str(ROOT))
 pytestmark = pytest.mark.unit
 
 
+def assert_error_envelope(response, expected_status, expected_code="internal_error"):
+    """Assert the normalized global error envelope and return its detail dict.
+
+    Every HTTPException is rendered as
+    ``{"detail": {"code", "message", ...}}``; 5xx text from the handler or the
+    upstream is never echoed back to the client.
+    """
+    assert response.status_code == expected_status
+    data = response.json()
+    assert isinstance(data.get("detail"), dict)
+    detail = data["detail"]
+    assert detail.get("code") == expected_code
+    message = detail.get("message")
+    assert isinstance(message, str) and message.strip()
+    return detail
+
+
 @pytest.fixture(autouse=True)
 def _news_auth_override():
     """Authenticated caller for the gated article endpoint."""
@@ -153,11 +170,9 @@ class TestNewsAPI:
         """
         with patch('api_server_fastapi._news_available', False):
             response = client.get("/api/news")
-            assert response.status_code == 503
-            data = response.json()
-
-            assert 'detail' in data
-            assert 'not available' in data['detail'].lower()
+            assert_error_envelope(response, 503)
+            # The handler's raw text stays server-side.
+            assert 'not available' not in response.text.lower()
 
     def test_get_news_api_error(self, client):
         """
@@ -170,11 +185,10 @@ class TestNewsAPI:
         with patch('api_server_fastapi._news_available', True):
             with patch('api_server_fastapi.fetch_news', mock_fetch):
                 response = client.get("/api/news?source=moneycontrol")
-                assert response.status_code == 500
-                data = response.json()
-
-                assert 'detail' in data
-                assert 'Network error' in data['detail']
+                assert_error_envelope(response, 500)
+                # Exception text must not leak into the client-visible body.
+                assert 'Network error' not in response.text
+                assert 'Traceback' not in response.text
 
     def test_news_item_structure(self, client, sample_news_items):
         """
@@ -288,7 +302,8 @@ class TestNewsAPI:
         with patch('api_server_fastapi._news_available', True):
             with patch('api_server_fastapi.fetch_article_content', mock_fetch):
                 response = client.get("/api/news/article?url=invalid-url")
-                assert response.status_code == 500
+                assert_error_envelope(response, 500)
+                assert 'Invalid URL' not in response.text
 
     def test_get_article_unavailable(self, client):
         """
@@ -299,7 +314,8 @@ class TestNewsAPI:
         with patch('api_server_fastapi._news_available', False):
             url = "https://example.com/news/test"
             response = client.get(f"/api/news/article?url={url}")
-            assert response.status_code == 503
+            assert_error_envelope(response, 503)
+            assert 'not available' not in response.text.lower()
 
     def test_get_article_api_error(self, client):
         """
@@ -314,7 +330,8 @@ class TestNewsAPI:
                 with patch('cache.redis_client.cache_get', return_value=None):
                     url = "https://example.com/news/test"
                     response = client.get(f"/api/news/article?url={url}")
-                    assert response.status_code == 500
+                    assert_error_envelope(response, 500)
+                    assert 'Network timeout' not in response.text
 
     def test_get_article_content_format(self, client, sample_article_content):
         """

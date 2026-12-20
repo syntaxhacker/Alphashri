@@ -266,9 +266,9 @@ class Week52ChaserCandleAdapter:
                     sl_price=None,
                     tp_price=None,
                 )
-                # Legacy 52W records used bars-in-trade * 24h; the shared
-                # builder computes calendar minutes. Restore the legacy value.
-                rec["hold_duration_minutes"] = bars_in_trade * 24 * 60
+                # Bar-count hold under an explicit name; hold_duration_minutes
+                # is the real elapsed time the shared builder computes.
+                rec["hold_bars_equivalent_minutes"] = bars_in_trade * 24 * 60
                 trades.append(rec)
                 entry_price = None
                 entry_52w_high = None

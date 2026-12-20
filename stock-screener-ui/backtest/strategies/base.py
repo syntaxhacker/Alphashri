@@ -567,51 +567,31 @@ class Week52NautilusMixin(NautilusBacktestMixin):
         # Close first (matches both impls order)
         self.close_all_positions(self._instrument_id)
 
-        gross_pnl = (price_f - entry_price) * trade_size
-        pnl_pct = ((price_f - entry_price) / entry_price) * 100 if entry_price > 0 else 0.0
-
-        # Local import to avoid top-level backtest dep issues
-        from ..costs import calculate_trading_costs
-        costs = calculate_trading_costs(entry_price, price_f, trade_size, side="LONG")
-
-        net_pnl = gross_pnl - costs['total_costs']
-        net_pnl_pct = (net_pnl / (entry_price * trade_size)) * 100 if entry_price > 0 else 0.0
-
-        hold_days = getattr(self, '_bars_in_trade', 0)
-
         entry_time = getattr(self, '_current_entry_time', None) or getattr(self, '_entry_time', None)
-        entry_date_str = entry_time.strftime('%Y-%m-%dT%H:%M') if entry_time else bar_time.strftime('%Y-%m-%dT%H:%M')
-        entry_date_only = entry_time.strftime('%Y-%m-%d') if entry_time else bar_time.strftime('%Y-%m-%d')
 
-        trade_record: Dict[str, Any] = {
-            'entry_price': round(entry_price, 2),
-            'exit_price': round(price_f, 2),
-            'entry_time': entry_date_str,
-            'exit_time': bar_time.strftime('%Y-%m-%dT%H:%M'),
-            'quantity': trade_size,
-            'gross_pnl': round(gross_pnl, 2),
-            'gross_pnl_pct': round(pnl_pct, 2),
-            'trading_costs': round(costs['total_costs'], 2),
-            'net_pnl': round(net_pnl, 2),
-            'net_pnl_pct': round(net_pnl_pct, 2),
-            'exit_reason': reason,
-            'hold_duration_minutes': hold_days * 24 * 60,
-            'date': entry_date_only,
-            'side': 'LONG',
-            'sl_price': round(getattr(self, '_sl_price'), 2) if isinstance(getattr(self, '_sl_price', None), (int, float)) else None,
-            'tp_price': round(getattr(self, '_tp_price'), 2) if isinstance(getattr(self, '_tp_price', None), (int, float)) else None,
-        }
-
-        # Strategy-specific extra fields (preserve exact output shape and key names)
-        # Chaser declares _trailing_stop_active -> gets '52w_high' + 'trailing_active'
-        # Target does not -> gets '52w_high_entry' (exact prior shape)
+        # Strategy-specific extra fields (preserve exact output shape and key names).
+        # '52w_high' is canonical for both variants; '52w_high_entry' is a
+        # deprecated alias consumers still read for one release.
         entry_52w = getattr(self, '_entry_52w_high', None)
-        val = round(entry_52w, 2) if entry_52w is not None else None
+        extra: Dict[str, Any] = {
+            '52w_high': round(entry_52w, 2) if entry_52w is not None else None,
+        }
         if hasattr(self, '_trailing_stop_active'):
-            trade_record['52w_high'] = val
-            trade_record['trailing_active'] = bool(getattr(self, '_trailing_stop_active', False))
-        else:
-            trade_record['52w_high_entry'] = val
+            extra['trailing_active'] = bool(getattr(self, '_trailing_stop_active', False))
+        # Bar-count hold under an explicit name; hold_duration_minutes is the
+        # real elapsed time the shared builder computes.
+        extra['hold_bars_equivalent_minutes'] = getattr(self, '_bars_in_trade', 0) * 24 * 60
+
+        trade_record = self._build_common_trade_record(
+            entry_price=entry_price,
+            exit_price=price_f,
+            entry_time=entry_time or bar_time,
+            exit_time=bar_time,
+            qty=trade_size,
+            side="LONG",
+            exit_reason=reason,
+            extra=extra,
+        )
 
         if not hasattr(self, 'trades') or self.trades is None:
             self.trades = []

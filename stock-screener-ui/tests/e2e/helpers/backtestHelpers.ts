@@ -208,7 +208,9 @@ export async function selectSymbolAndRun(page: Page, symbol: string = "RELIANCE"
   await searchInput.click();
   await expect(page.locator('[data-part="multiselect-listbox"]')).toBeVisible({ timeout: 5000 });
 
-  const clearBtn = page.locator('[data-testid="clear-symbols-btn"]');
+  const clearBtn = page
+    .locator('[data-testid="symbol-multiselect"]')
+    .getByRole("button", { name: "Clear selection" });
   const clearBtnVisible = await clearBtn.isVisible().catch(() => false);
   if (clearBtnVisible) {
     await clearBtn.click({ force: true });
@@ -273,7 +275,7 @@ export async function ensureResultsPanelOpen(page: Page) {
   const panel = page.locator('[data-testid="panel-results"]');
   await expect(panel).toBeVisible({ timeout: 10000 });
   if ((await panel.getAttribute("data-open")) !== "true") {
-    await page.getByRole("button", { name: /Expand Results/i }).click();
+    await page.locator('[data-testid="panel-toggle-results"]').click();
     await expect(panel).toHaveAttribute("data-open", "true");
   }
 }

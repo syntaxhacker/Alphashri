@@ -22,6 +22,7 @@ leg verified equal in the same capture run) -- see VALIDATION.md.
 """
 
 import logging
+from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -51,7 +52,8 @@ PARAMS = {
     "include_costs": True,
 }
 
-# (entry_time, exit_time, entry_price, exit_price, exit_reason, hold_minutes, 52w_high, trailing_active)
+# (entry_time, exit_time, entry_price, exit_price, exit_reason,
+#  hold_bars_equivalent_minutes, 52w_high, trailing_active)
 EXPECTED_TRADE_TUPLES = [
     ('2023-02-17T00:00', '2023-02-24T00:00', 106.98, 110.89, 'TP', 8640, 111.62, False),
     ('2023-02-28T00:00', '2023-03-02T00:00', 108.36, 105.04, 'SL', 4320, 111.77, False),
@@ -793,10 +795,21 @@ def _tuples(trades):
     return [
         (
             t["entry_time"], t["exit_time"], t["entry_price"], t["exit_price"],
-            t["exit_reason"], t["hold_duration_minutes"], t["52w_high"], t["trailing_active"],
+            t["exit_reason"], t["hold_bars_equivalent_minutes"], t["52w_high"],
+            t["trailing_active"],
         )
         for t in trades
     ]
+
+
+def _assert_real_hold_minutes(trades):
+    """hold_duration_minutes is elapsed wall time, not bars x 24h."""
+    for t in trades:
+        entry = datetime.fromisoformat(t["entry_time"])
+        exit_ = datetime.fromisoformat(t["exit_time"])
+        assert t["hold_duration_minutes"] == int(
+            (exit_ - entry).total_seconds() // 60
+        ), t
 
 
 def test_52w_array_matches_tracker_on_golden_frame():
@@ -821,6 +834,7 @@ def test_candle_matches_embedded_golden(fake_fetch, monkeypatch):
     assert out["trades"] == 33
     assert out["result"] == EXPECTED_RESULT
     assert _tuples(out["trade_list"]) == EXPECTED_TRADE_TUPLES
+    _assert_real_hold_minutes(out["trade_list"])
     assert {t["exit_reason"] for t in out["trade_list"]} == {"TP", "SL", "TRAILING_STOP", "MAX_HOLDING"}
     # Dropped sub-assert (was candle["candles"] == legacy["candles"] in
     # the deleted sim-vs-candle test): candle echo data is built by
@@ -844,6 +858,7 @@ def test_candle_matches_variant_goldens(fake_fetch, monkeypatch, case_id, overri
     assert candle["trades"] == expected_result["trades"]
     assert candle["result"] == expected_result
     assert _tuples(candle["trade_list"]) == expected_tuples
+    _assert_real_hold_minutes(candle["trade_list"])
 
 
 def test_adapter_direct_matches_golden(fake_fetch, monkeypatch):
@@ -857,6 +872,7 @@ def test_adapter_direct_matches_golden(fake_fetch, monkeypatch):
     # Via the wrapper the same trades are pinned to EXPECTED_TRADE_TUPLES
     # in test_candle_matches_embedded_golden; direct==wrapper transitively.
     assert _tuples(trades) == EXPECTED_TRADE_TUPLES
+    _assert_real_hold_minutes(trades)
     assert len(trades) == 33
 
 

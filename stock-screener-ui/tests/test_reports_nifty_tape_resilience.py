@@ -21,6 +21,8 @@ import pytest
 import config
 import api.reports_api.nifty as nifty
 
+pytestmark = pytest.mark.unit
+
 
 def _fake_report() -> dict:
     return {

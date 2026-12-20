@@ -233,6 +233,7 @@ def test_detect_patterns_output_is_stable_on_multi_pattern_frame():
         ("rectangle", "continuation", "neutral", "failed", "strong", 74.2),
         ("consolidation", "continuation", "neutral", "forming", "strong", 71.8),
         ("double_bottom", "reversal", "bullish", "confirmed", "strong", 65.0),
+        ("triple_top", "reversal", "bearish", "failed", "fair", 62.8),
         ("v_top", "reversal", "bearish", "confirmed", "fair", 60.8),
         ("v_bottom", "reversal", "bullish", "confirmed", "fair", 59.5),
         ("breakaway_gap", "continuation", "bullish", "confirmed", "fair", 51.0),
