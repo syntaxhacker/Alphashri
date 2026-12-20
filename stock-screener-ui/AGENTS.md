@@ -602,6 +602,15 @@ ORBSignalGenerator (orb_signals.py)  ← extends BaseSignalGenerator (no longer 
 - **Why**: OAuth access tokens expire daily at 03:30 IST with no refresh token, so they cannot power unattended jobs; Upstox validation hits a User-category endpoint needing a whitelisted static IP. The Analytics Token covers candles, quotes and option-chain GETs but **cannot place or modify orders**.
 - **Migration waves**: Wave 1 defines the resolver, config, CI/script and test contract. Later waves migrate read-only consumers (`api/options.py`, `api/paper/live_stream.py`, `chart_patterns/watch.py`, reports and broker-hub callers), remove the OAuth/DB/file fallbacks, and finally delete the deprecated shims and aliases. `upstox_auth.py`'s DB→file loader is legacy plumbing until those waves — no app read path may use it. Never call `UpstoxAuthHandler.validate_token()` on the Analytics Token.
 
+## Market Data Sources (provider order + honesty)
+- **Upstox is preferred** for Indian market data (candles, quotes, option chain, futures, reports) and now for global indices/indicators via the **Global Instruments file** (`market_data/global_instruments.py` → `market_data/providers/upstox_global.py`). The per-surface map is `docs/MARKET_DATA_SOURCES.md`.
+- **Yahoo/yfinance is a fallback only** (US stocks when Alpaca is unconfigured, US futures, the global commodity ticker, India sector-index history, the Nifty 15 m report chart). Never present a fallback as the primary feed; label it.
+- **Every response/UI must label its source and delay** (`source`, `feed`, `delay_label`, `latency_seconds`, `delayed`, `quotes_live`, `update_mode`, `as_of`).
+- **Never claim live when `latency_seconds > 30`** (30 s matches `CHAIN_STALE_AFTER_MS`). Unknown delay is not zero: emit null plus an explicit delayed/unknown label. Use the feed's declared delay, not HTTP round-trip time, to decide.
+- **Never silently return empty on provider failure**: return a typed error, `available: false`, `stale: true` with a reason, or a warning code. An empty list is only honest when the source really has no rows.
+- Fallbacks are per row/field and labelled; never merge providers into one unlabelled series.
+- Missing credentials fail loudly (Upstox `503` from `get_upstox_token()`, TradingView cookies required); no anonymous or delayed fallback without saying so.
+
 ## Upstox Data Debugging
 - `scripts/test_upstox_data.py` — quick V3 API health check: tests LTP + intraday for 5 symbols, detects Cloudflare 1015 blocks and token expiry
 - Run with: `python scripts/test_upstox_data.py` (no venv needed, uses only `requests`)
