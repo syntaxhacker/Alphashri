@@ -641,21 +641,17 @@ test.describe("Backtest Features", () => {
       await expect(runBtn).toBeDisabled();
     });
 
-    test("should remove individual symbol chip on close", async ({ page }) => {
+    test("should remove individual symbol chip with the keyboard", async ({ page }) => {
       await gotoBacktest(page);
       await clearSymbols(page);
       await selectSymbolFromMultiselect(page, "RELIANCE");
-      // At ≤5 selected symbols the removable representation is the MultiSelect
-      // tag (D08/R10), whose × button is aria-labelled "Remove RELIANCE".
+      // The shared field no longer renders per-tag × buttons (clearable=false);
+      // SymbolChips owns removal: ArrowLeft focuses the last tag, Delete drops it.
       const tag = page.locator('[data-part="multiselect-tag"]', { hasText: "RELIANCE" }).first();
       await expect(tag).toBeVisible({ timeout: 5000 });
-      // The search listbox stays open over the field after selecting, so a
-      // pointer click is intercepted and never reaches the button. Dismiss it
-      // the way the component expects — a mousedown outside the field — then
-      // the remove button is reachable.
-      await page.locator("body").click({ position: { x: 5, y: 5 } });
-      await expect(page.locator('[data-part="multiselect-listbox"]')).toHaveCount(0, { timeout: 5000 });
-      await tag.getByRole("button", { name: /remove/i }).click();
+      await page.locator('[data-testid="symbol-multiselect"] input').focus();
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("Delete");
       await expect(tag).not.toBeVisible({
         timeout: 5000,
       });

@@ -631,8 +631,21 @@ def test_chart_chain_accepts_upstox_global_candles(monkeypatch, client) -> None:
     assert isinstance(result.frame, pd.DataFrame)
     assert not result.frame.empty
     assert result.feed == "upstox"
-    assert result.delay_label == "delayed (Upstox global)"
-    assert isinstance(result.latency_seconds, float)
+    # Current consumer fields: vendor delay + diagnostic request time. The
+    # delay is the instrument's advertised 20 s, never our round-trip time.
+    assert result.latency_seconds == 20.0
+    assert result.request_ms is not None
+    assert result.request_ms >= 0
+    assert (
+        chart_patterns._us_latency_label("Upstox", result.latency_seconds)
+        == "Upstox · 20s delayed"
+    )
+    # Older consumer revisions carried delay_label on the result; keep the
+    # assertion when the field exists so both shapes stay covered.
+    if hasattr(result, "delay_label"):
+        assert result.delay_label == "delayed (Upstox global)"
+    # The provider itself always publishes an honest, non-live label.
+    assert mod.UpstoxGlobalProvider.delay_label == "delayed (Upstox global)"
 
 
 def test_market_screen_reads_per_key_quote_envelopes(monkeypatch, client) -> None:

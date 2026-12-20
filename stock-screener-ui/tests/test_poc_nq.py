@@ -16,6 +16,8 @@ from api.poc_nq import get_tick_replay, get_smc_ifvg, get_smc_trades, get_nq
 from scripts.smc_tick_eval import build_1m_bars as real_build_1m_bars
 from trading.vwap_orb import compute_or_window
 
+pytestmark = pytest.mark.unit
+
 BASE_SEC = 1750000000 // 60 * 60  # minute-aligned unix sec
 BASIS = {"median": 46.0, "method": "1m"}
 
