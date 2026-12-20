@@ -4,7 +4,7 @@ One file per day: `changelog/YYYY-MM-DD.md`. Newest day first.
 
 ## Index
 
-- [2026-12-20](./2026-12-20.md) — CI/test fixes: EOD movers-band tests, broker-token patch seam, paper breakeven SQL case, MAX_SYMBOLS path, shallow-checkout base fetch
+- [2026-12-20](./2026-12-20.md) — backtest/right-rail UX pass, client-readable API errors, CI/test fixes: EOD movers-band tests, broker-token patch seam, paper breakeven SQL case, MAX_SYMBOLS path, shallow-checkout base fetch, tier markers; later: pattern-stack audits/fixes, rail densification, app-wide slop sweep, unified chart inks, readable backend/UI errors
 - [2026-12-19](./2026-12-19.md) — backtest right-rail layouts, zero-trade state, 3650-day windows, Week-42 chart fix
 - [2026-12-16](./2026-12-16.md) — sweep fixes, rail UX rework, NIFTY open/close EDA, v0.7.0 syncs
 - [2026-12-15](./2026-12-15.md)
