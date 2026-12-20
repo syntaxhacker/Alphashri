@@ -3,7 +3,7 @@ import { homeMarketDescriptor, normalizeHomeMarket } from "@/config/homeMarket";
 import type { DockPanelContext, DockPanelSpec } from "../../dock/types";
 import { CatalystRadarPanel } from "../../catalyst/CatalystRadarPanel";
 
-/** The catalyst list is market-wide; only the header LIVE clock follows the Home market timezone. */
+/** The catalyst list is market-wide; only the header freshness clock follows the Home market timezone. */
 function CatalystRadarWindow(props: { context: Accessor<DockPanelContext> }) {
   const descriptor = createMemo(() =>
     homeMarketDescriptor(normalizeHomeMarket(props.context().market ?? "india")),

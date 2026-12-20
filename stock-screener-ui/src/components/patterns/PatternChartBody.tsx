@@ -375,10 +375,11 @@ export function markerLegendEntries(
 export const COMPACT_CHIP_LIMIT = 3;
 
 /**
- * Latency ceiling for the "live" claim. At or below this many seconds the feed
- * is live; above it the chip must say delayed, never live.
+ * Latency tolerance for the "live" claim: only a genuinely real-time feed is
+ * live. 0s is exact; 1s absorbs clock/rounding slack. Anything above this must
+ * say delayed, never live.
  */
-export const LIVE_MAX_LATENCY_SECONDS = 30;
+export const LIVE_MAX_LATENCY_SECONDS = 1;
 
 /** Payload feed id → chip name: "upstox" → "Upstox", "alpaca-iex" → "Alpaca IEX". */
 export function sourceDisplayName(source: string): string {
@@ -405,8 +406,9 @@ export function formatLatency(seconds: number): string {
 /**
  * Compact source chip: `Upstox · 2m delayed` / `Yahoo · delayed` /
  * `Upstox · live`. Null when the payload carries no source (older payloads),
- * so the caller renders nothing. A missing latency reads delayed, and a
- * latency above `LIVE_MAX_LATENCY_SECONDS` can never read live.
+ * so the caller renders nothing. A missing latency reads delayed, and only a
+ * latency within `LIVE_MAX_LATENCY_SECONDS` (a genuine real-time feed) reads
+ * live; anything above renders `{name} · {n}s delayed`.
  */
 export function sourceChipLabel(
   source?: string | null,
@@ -1362,10 +1364,10 @@ export function PatternChartBody(props: PatternChartBodyProps) {
     const im = impliedMove.data();
     if (!im) return null;
     const [, month, day] = im.expiry.split("-");
-    const monthName = (shortMonthName(Number(month)) || month).toUpperCase();
-    const expiryLabel = `${day} ${monthName}`;
+    const monthName = shortMonthName(Number(month)) || month;
+    const expiryLabel = `${day} ${monthName} expiry`;
     const staleLabel = im.stale ? " · STALE" : "";
-    return `IM ±${formatPercentage(Math.abs(im.pct), 1, false)} · ±${formatCurrency(Math.abs(im.pts), 1)} · ${expiryLabel}${staleLabel}`;
+    return `Implied move (${expiryLabel}) ±${formatPercentage(Math.abs(im.pct), 1, false)} · ±${formatCurrency(Math.abs(im.pts), 1)}${staleLabel}`;
   };
 
   const oiLevelsReadout = () => {

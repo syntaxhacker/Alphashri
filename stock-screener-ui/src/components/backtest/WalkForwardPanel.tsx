@@ -12,7 +12,7 @@ import type {
 } from "../../types/walkforward";
 import { runWalkForward } from "../../api/walkforward";
 import { DEFAULT_DAYS } from "../../state/backtest";
-import { getStrategyDefaults } from "../../config/backtestDefaults";
+import { getStrategyDefaults, strategyParamKeys } from "../../config/backtestDefaults";
 import { formatPnl } from "../../utils/ui-helpers";
 import { TanStackTable } from "../common/TanStackTable";
 import {
@@ -141,6 +141,24 @@ function describeWalkForwardError(message: string): WalkForwardErrorInfo {
   return { title: "Walk-forward failed", text: message, retryable: false };
 }
 
+/**
+ * Only strategy-declared keys may reach params/param_grid. The Config store
+ * also carries run-level fields (days, include_costs, symbols, …); history
+ * restores them into `params`, and the backend rejects them as unknown
+ * strategy parameters.
+ */
+function sanitizeStrategyParams(
+  strategyId: string,
+  params: Record<string, unknown>,
+): Record<string, unknown> {
+  const declared =
+    strategyParamKeys[strategyId] ?? strategyParamKeys[strategyId.toLowerCase()] ?? [];
+  const allowed = new Set(declared);
+  return Object.fromEntries(
+    Object.entries(params).filter(([key]) => allowed.has(key)),
+  );
+}
+
 function parseSymbols(text: string): string[] {
   const seen = new Set<string>();
   const symbols: string[] = [];
@@ -227,7 +245,9 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
   // different strategy (week42 ids are excluded here), use that one's defaults
   // instead of sending another strategy's parameter keys.
   const requestParams = () =>
-    strategyMatchesConfig() ? { ...params() } : getStrategyDefaults(effectiveStrategyId());
+    strategyMatchesConfig()
+      ? sanitizeStrategyParams(effectiveStrategyId(), params())
+      : getStrategyDefaults(effectiveStrategyId());
   const requestVariationId = () => (strategyMatchesConfig() ? variationId() : null);
 
   const parsedSymbols = createMemo(() => parseSymbols(symbolsText()));
@@ -399,7 +419,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
     <Box className="@container flex flex-col gap-1 p-2" data-testid="walkforward-panel">
       <Box className="flex h-6 min-w-0 items-center gap-1">
         <span
-          className="shrink-0"
+          className="min-w-0 flex-[1.6]"
           title="Strategy from Config; week42 strategies are excluded from walk-forward."
         >
           <Select
@@ -411,7 +431,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
             data={strategyOptions()}
             size="xs"
             searchable
-            w={120}
+            w="100%"
           />
         </span>
         <label for={symbolsId} className="sr-only">

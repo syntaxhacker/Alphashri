@@ -239,8 +239,11 @@ const HEADER_JUSTIFY: Record<HeaderAlign, string> = {
 
 function header(label: string, align: HeaderAlign, title?: string) {
   return () => (
-    <div class={`flex items-center ${HEADER_JUSTIFY[align]}`}>
-      <span title={title}>{label}</span>
+    <div class={`flex min-w-0 items-center ${HEADER_JUSTIFY[align]}`}>
+      {/* The th owns a fixed width; without this clip a long label paints over
+          its neighbours ("QTY" + "ENTRY PRICE"). The full text stays in the
+          title, so an ellipsized header is never ambiguous. */}
+      <span class="min-w-0 truncate" title={title ?? label}>{label}</span>
     </div>
   );
 }

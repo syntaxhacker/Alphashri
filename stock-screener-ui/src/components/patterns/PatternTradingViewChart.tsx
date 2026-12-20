@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   onCleanup,
   onMount,
@@ -47,6 +48,7 @@ import {
 import { ZONE_BORDER_ALPHA, ZoneBandPrimitive } from "./ZoneBandPrimitive";
 import { CROSSES_LEGEND_NAME } from "./patternIndicatorData";
 import { chartPriceLocale, formatChartPrice } from "./chartFormat";
+import { formatIstDateStamp } from "./datetime";
 import { KEY_POINTS_LEGEND_NAME, PIVOT_LEGEND_NAME } from "@/config/patterns";
 import { MARKET_TIME_ZONE, toEpochSeconds, type ChartMarket } from "@/utils/chart/time";
 import { tvDateBadgeLabel, tvTickMarkFormatter, tvTimeFormatter } from "@/utils/tvTimeFormat";
@@ -916,6 +918,20 @@ function mergeVisibleMarkers(
   return merged;
 }
 
+/**
+ * One straight edge per pattern boundary. The backend can emit a boundary as a
+ * multi-point polyline (a channel carries start/mid/end); painting every point
+ * as one polyline turns two boundaries into a self-crossing fan. Keeping the
+ * first and last point preserves the boundary's direction and extent.
+ */
+export function straightenBoundaryLine(points: TVLine["points"]): TVLine["points"] {
+  if (points.length <= 2) return points;
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  if (first.time === last.time) return [first];
+  return [first, last];
+}
+
 function lineStyleOf(line: TVLine): LineStyle {
   if (line.lineStyle === "dashed") return LineStyle.Dashed;
   if (line.lineStyle === "dotted") return LineStyle.Dotted;
@@ -1337,6 +1353,81 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       .flatMap((line) => (line.id ? [line.id] : []))
       .join(","),
   );
+
+  // Accessible name/description for the canvas (role="img"), mirroring
+  // PatternMiniChart: the label identifies instrument, timeframe, pattern and
+  // window; the sr-only summary carries the values a sighted user reads off
+  // the chart. Target/Stop are deliberately absent (not drawn).
+  const a11ySummaryId = `patterns-tv-summary-${createUniqueId()}`;
+  const formatHitDate = (value: string | null | undefined): string | null => {
+    if (!value) return null;
+    try {
+      return formatIstDateStamp(value);
+    } catch {
+      return value;
+    }
+  };
+  const chartRangeLabel = createMemo(() => {
+    const hit = props.hit;
+    if (hit) {
+      const start = formatHitDate(hit.start_date);
+      const end = formatHitDate(hit.end_date);
+      if (start && end) return `${start} to ${end}`;
+      if (start) return `from ${start}`;
+      if (end) return `to ${end}`;
+    }
+    const count = data().candles.length;
+    return count > 0 ? `${count} bars` : "";
+  });
+  const chartA11yLabel = createMemo(() => {
+    const hit = props.hit;
+    const symbol = hit?.symbol ?? props.symbol ?? "Symbol";
+    const timeframe = props.timeframe ?? hit?.timeframe ?? "";
+    const range = chartRangeLabel();
+    const head = hit
+      ? `${symbol} ${timeframe} ${hit.pattern_name} chart`
+      : `${symbol} ${timeframe} price chart`;
+    return `${head}${range ? `, ${range}` : ""}`.replace(/\s+/g, " ").trim();
+  });
+  const chartA11ySummary = createMemo(() => {
+    const hit = props.hit;
+    const parts: string[] = [];
+    if (hit) {
+      parts.push(`${hit.pattern_name} on ${hit.symbol}, ${hit.timeframe}`);
+      const range = chartRangeLabel();
+      if (range) parts.push(range);
+      parts.push(`${hit.direction}, ${hit.status}`);
+      if (hit.start_price != null && hit.end_price != null) {
+        parts.push(
+          `price ${formatChartPrice(hit.start_price, props.market)} to ${formatChartPrice(hit.end_price, props.market)}`,
+        );
+      }
+      if (hit.breakout_level != null) {
+        parts.push(`breakout ${formatChartPrice(hit.breakout_level, props.market)}`);
+      }
+      const keyPoints = hit.key_points ?? [];
+      if (keyPoints.length > 0) {
+        parts.push(
+          `key points ${keyPoints
+            .map(
+              (point, index) =>
+                `${keyPointDisplayLabel(hit, point, index, keyPoints.length)} ${formatChartPrice(point.price, props.market)}`,
+            )
+            .join(", ")}`,
+        );
+      }
+    } else {
+      parts.push(chartA11yLabel());
+    }
+    const levels = data()
+      .levels.filter((level) => !hidden().has(level.title))
+      .slice(0, 4)
+      .map((level) => `${level.title} ${formatChartPrice(level.price, props.market)}`);
+    if (levels.length > 0) parts.push(`levels ${levels.join(", ")}`);
+    const candleCount = data().candles.length;
+    if (candleCount > 0) parts.push(`${candleCount} candles`);
+    return `${parts.join(". ")}.`;
+  });
   const identityKey = (d: BuildPatternTVDataResult): string => {
     const first = d.candles[0]?.time ?? 0;
     const last = d.candles[d.candles.length - 1]?.time ?? 0;
@@ -2178,10 +2269,11 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         });
       }
       series.applyOptions({ visible: !hiddenRef.has(line.name) });
-      const points = pointsSignature(line.points);
+      const drawn = straightenBoundaryLine(line.points);
+      const points = pointsSignature(drawn);
       if (linePointSignatures.get(key) !== points) {
         linePointSignatures.set(key, points);
-        series.setData(line.points as never);
+        series.setData(drawn as never);
       }
       nextByKey.set(key, series);
     });
@@ -3100,7 +3192,20 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
           {overlayStatus()?.label ?? "Forming"}
         </span>
       </Show>
-      <div ref={(el) => (containerEl = el)} className="relative min-h-0 w-full flex-1" />
+      <div
+        ref={(el) => (containerEl = el)}
+        role="img"
+        aria-label={chartA11yLabel()}
+        aria-describedby={a11ySummaryId}
+        className="relative min-h-0 w-full flex-1"
+      />
+      <span
+        id={a11ySummaryId}
+        data-testid="patterns-tv-chart-summary"
+        class="sr-only"
+      >
+        {chartA11ySummary()}
+      </span>
       <canvas
         ref={(el) => (overlayEl = el)}
         aria-hidden="true"

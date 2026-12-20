@@ -9,11 +9,13 @@ import type { BacktestHistoryItem } from "../../types/backtest";
 const fetchBacktestHistory = vi.fn();
 const deleteBacktest = vi.fn();
 const fetchBacktestDetails = vi.fn();
+const fetchChartData = vi.fn();
 
 vi.mock("../../api/backtest", () => ({
   fetchBacktestHistory: (...a: unknown[]) => fetchBacktestHistory(...a),
   deleteBacktest: (...a: unknown[]) => deleteBacktest(...a),
   fetchBacktestDetails: (...a: unknown[]) => fetchBacktestDetails(...a),
+  fetchChartData: (...a: unknown[]) => fetchChartData(...a),
 }));
 
 const setResults = vi.fn();
@@ -74,6 +76,7 @@ beforeEach(() => {
   fetchBacktestHistory.mockReset();
   deleteBacktest.mockReset();
   fetchBacktestDetails.mockReset();
+  fetchChartData.mockReset();
   fetchBacktestHistory.mockResolvedValue([item]);
   deleteBacktest.mockResolvedValue(true);
 });
@@ -146,7 +149,7 @@ describe("BacktestHistory", () => {
     // R50 values render in the expandable detail line (null -> dash covered above).
     await fireEvent.click(screen.getByTestId("history-expand-btn-bt-1"));
     expect(screen.getByText("1.25")).toBeInTheDocument();
-    expect(screen.getByText("-12.3%")).toBeInTheDocument();
+    expect(screen.getByText("-12.3% of peak P&L")).toBeInTheDocument();
   });
 
   it("aligns meta + cell wrappers: text left, badge/actions centre, numbers right (R16)", async () => {
@@ -229,13 +232,25 @@ describe("BacktestHistory", () => {
     await waitFor(() => expect(onLoad).toHaveBeenCalledWith(null));
   });
 
-  it("seeds every history chart_data entry (built and raw) and selects the first symbol", async () => {
+  it("fetches missing candles for history entries, merges them with the saved trades and selects the first symbol", async () => {
     // History stores the producer payload verbatim: a mix of built chart data
-    // and raw {trades, visuals} entries. Both must reach the chart store.
+    // and raw {trades, visuals} entries - often without candles. Both must get
+    // candles before they reach the chart store, or the canvas stays blank.
     const chartData = {
       RELIANCE: { symbol: "RELIANCE", candles: [], trades: [] },
       TCS: { trades: [{ entry_price: 100, exit_price: 110 }], visuals: [] },
     };
+    const relianceCandles = [
+      { time: "2026-11-10T09:15:00", open: 100, high: 105, low: 99, close: 103, volume: 10 },
+    ];
+    const tcsCandles = [
+      { time: "2026-11-10T09:15:00", open: 200, high: 205, low: 199, close: 203, volume: 20 },
+    ];
+    fetchChartData.mockImplementation(async (symbol: string) => ({
+      symbol,
+      candles: symbol === "RELIANCE" ? relianceCandles : tcsCandles,
+      trades: [],
+    }));
     fetchBacktestDetails.mockResolvedValue({
       ...item,
       results: [],
@@ -250,8 +265,44 @@ describe("BacktestHistory", () => {
     ));
     expect(await screen.findByTestId("history-load-btn-bt-1")).toBeInTheDocument();
     await fireEvent.click(screen.getByTestId("history-load-btn-bt-1"));
-    await waitFor(() => expect(setChartDataBatch).toHaveBeenCalledWith(chartData));
+    await waitFor(() => expect(fetchChartData).toHaveBeenCalledWith("RELIANCE"));
+    expect(fetchChartData).toHaveBeenCalledWith("TCS");
+    await waitFor(() =>
+      expect(setChartDataBatch).toHaveBeenCalledWith({
+        RELIANCE: { symbol: "RELIANCE", candles: relianceCandles, trades: [] },
+        TCS: {
+          trades: [{ entry_price: 100, exit_price: 110 }],
+          visuals: [],
+          candles: tcsCandles,
+        },
+      }),
+    );
     expect(setSelectedChartSymbol).toHaveBeenCalledWith("RELIANCE");
+  });
+
+  it("does not seed a history symbol without candles when the chart fetch fails, and says why", async () => {
+    fetchChartData.mockResolvedValue(null);
+    fetchBacktestDetails.mockResolvedValue({
+      ...item,
+      results: [],
+      totals: { net_pnl: 0 },
+      variation_id: null,
+      chart_data: { RELIANCE: { trades: [{ entry_price: 100, exit_price: 110 }] } },
+    });
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    expect(await screen.findByTestId("history-load-btn-bt-1")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("history-load-btn-bt-1"));
+    await waitFor(() => expect(fetchChartData).toHaveBeenCalledWith("RELIANCE"));
+    // No candle-less entry reaches the store: the chart shows its explicit
+    // empty state instead of a blank canvas.
+    expect(setChartDataBatch).not.toHaveBeenCalled();
+    expect(await screen.findByTestId("history-action-error")).toHaveTextContent(
+      /Chart data wasn't saved for RELIANCE/,
+    );
   });
 
   it("delete removes the row after a named confirm and hands focus to Refresh when empty", async () => {
@@ -438,15 +489,45 @@ describe("BacktestHistory", () => {
     await waitFor(() => expect(fetchBacktestHistory).toHaveBeenCalledTimes(2));
   });
 
-  it("compacts P&L so it cannot spill into neighbouring columns, exact value in the title", async () => {
+  it("compacts P&L to the amount so it fits 96px, with the exact value in the title and return in the detail", async () => {
     render(() => (
       <Wrapper>
         <BacktestHistory active />
       </Wrapper>
     ));
     await screen.findByText("ORB Best");
-    const pnl = screen.getByText("+₹12.5K (8.4%)");
+    const pnl = screen.getByText("+₹12.5K");
     expect(pnl).toHaveAttribute("title", "₹12,500 (8.40%)");
+    await fireEvent.click(screen.getByTestId("history-expand-btn-bt-1"));
+    expect(screen.getByTestId("history-detail-bt-1")).toHaveTextContent(/Return:\s*8\.4%/);
+  });
+
+  it("renders a compact date in the 80px column and keeps the full stamp in the title", async () => {
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    const fullStamp = new Date(item.created_at!).toLocaleString();
+    const dateCell = await screen.findByTitle(fullStamp);
+    expect(dateCell.textContent).toMatch(/^\d{2} [A-Za-z]{3} \d{2}$/);
+    expect(dateCell.textContent).not.toBe(fullStamp);
+  });
+
+  it("labels the expanded MaxDD as a share of peak P&L", async () => {
+    fetchBacktestHistory.mockResolvedValue([
+      { ...item, metrics: { ...item.metrics, max_drawdown_pct: 439.9 } },
+    ]);
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    await screen.findByText("ORB Best");
+    await fireEvent.click(screen.getByTestId("history-expand-btn-bt-1"));
+    const detail = screen.getByTestId("history-detail-bt-1");
+    expect(detail).toHaveTextContent("MaxDD:");
+    expect(detail).toHaveTextContent("439.9% of peak P&L");
   });
 
   it("clips a long strategy name inside its column and keeps the full name in the title", async () => {

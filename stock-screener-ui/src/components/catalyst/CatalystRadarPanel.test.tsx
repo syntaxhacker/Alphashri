@@ -181,6 +181,103 @@ describe("CatalystRadarPanel states", () => {
     expect(screen.getByTestId("catalyst-row-MARUTI")).toBeInTheDocument();
   });
 
+  test("never stamps LIVE over market quotes that are days old", () => {
+    // The envelope is assembled now, but the quotes it carries are two days old.
+    store.data = payload({
+      as_of: AS_OF,
+      market: {
+        as_of: "2026-11-17T10:32:00+05:30",
+        delayed: true,
+        indices: [
+          {
+            id: "spx",
+            label: "S&P 500",
+            last: 5900,
+            change_pct: -0.2,
+            as_of: "2026-11-17T10:32:00+05:30",
+            delayed: true,
+          },
+        ],
+      },
+    });
+    renderPanel(Date.parse(AS_OF));
+
+    const badge = screen.getByTestId("catalyst-asof");
+    expect(badge).toHaveTextContent("DELAYED 10:32 IST");
+    expect(badge).not.toHaveTextContent("LIVE");
+  });
+
+  test("a delayed quote never reads LIVE even when its timestamp is fresh", () => {
+    store.data = payload({
+      as_of: AS_OF,
+      market: {
+        as_of: AS_OF,
+        delayed: true,
+        indices: [
+          {
+            id: "spx",
+            label: "S&P 500",
+            last: 6000,
+            change_pct: 0.5,
+            as_of: AS_OF,
+            delayed: true,
+          },
+        ],
+      },
+    });
+    renderPanel(Date.parse(AS_OF));
+
+    const badge = screen.getByTestId("catalyst-asof");
+    expect(badge).toHaveTextContent("DELAYED 10:32 IST");
+    expect(badge).not.toHaveTextContent("LIVE");
+  });
+
+  test("derives the header stamp from the oldest index row when the strip has no as_of", () => {
+    store.data = payload({
+      as_of: AS_OF,
+      market: {
+        indices: [
+          {
+            id: "spx",
+            label: "S&P 500",
+            last: 6000,
+            change_pct: 0.5,
+            as_of: "2026-11-18T10:00:00+05:30",
+            delayed: true,
+          },
+          {
+            id: "ndx",
+            label: "NASDAQ 100",
+            last: 21000,
+            change_pct: -0.2,
+            as_of: "2026-11-17T10:00:00+05:30",
+            delayed: true,
+          },
+        ],
+      },
+    });
+    renderPanel(Date.parse(AS_OF));
+
+    const badge = screen.getByTestId("catalyst-asof");
+    expect(badge).toHaveTextContent("DELAYED 10:00 IST");
+    expect(badge).not.toHaveTextContent("LIVE");
+  });
+
+  test("a fresh quote with an unpublished delay flag reads UPDATED, not LIVE", () => {
+    store.data = payload({
+      as_of: AS_OF,
+      market: {
+        as_of: AS_OF,
+        indices: [{ id: "spx", label: "S&P 500", last: 6000, change_pct: 0.5 }],
+      },
+    });
+    renderPanel(Date.parse(AS_OF));
+
+    const badge = screen.getByTestId("catalyst-asof");
+    expect(badge).toHaveTextContent("UPDATED 10:32 IST");
+    expect(badge).not.toHaveTextContent("LIVE");
+  });
+
   test("copies the display symbol from a symbol cell without expanding the row", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { clipboard: { writeText } });

@@ -4,6 +4,7 @@ import { CloseButton } from "../misc/CloseButton";
 import * as palette from "../palette";
 import { alpha } from "../alpha";
 import { containBackground } from "./backgroundContainment";
+import { pushModalLayer } from "./layerStack";
 import type { UIModalProps, UISize } from "../types";
 
 type ModalProps = UIModalProps & {
@@ -69,7 +70,12 @@ const releases = new WeakMap<HTMLElement, () => void>();
 function registerDialog(dialog: HTMLElement) {
   if (openDialogs.includes(dialog)) return;
   openDialogs.push(dialog);
-  releases.set(dialog, containBackground(dialog));
+  const releaseBackground = containBackground(dialog);
+  const releaseLayer = pushModalLayer();
+  releases.set(dialog, () => {
+    releaseBackground();
+    releaseLayer();
+  });
 }
 
 function unregisterDialog(dialog: HTMLElement) {

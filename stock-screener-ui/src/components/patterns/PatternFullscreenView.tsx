@@ -90,6 +90,14 @@ export interface PatternFullscreenViewProps {
   /** Chart endpoint failure code (`no_data`, `fetch_timeout`, …). */
   chartError?: string | null;
   chartNote?: string | null;
+  /** Candle feed id from the chart payload (`source`), e.g. "upstox". */
+  source?: string;
+  /** Vendor-advertised feed delay in seconds (`latency_seconds`). */
+  latencySeconds?: number;
+  /** Source badge text from the chart payload (`feed`). */
+  feedLabel?: string;
+  /** Delay badge text from the chart payload (`delay_label`). */
+  delayLabel?: string;
   /** Live quote from the market snapshot; the LTP line is omitted when null. */
   livePrice?: number | null;
   liveChange?: number | null;
@@ -99,6 +107,54 @@ export interface PatternFullscreenViewProps {
   market?: ChartMarket;
   /** Re-fetch the symbol chart, bypassing the in-memory chart cache. */
   onRefresh?: () => void;
+}
+
+interface SourceChipParts {
+  source?: string;
+  latencySeconds?: number;
+  feedLabel?: string;
+  delayLabel?: string;
+}
+
+/**
+ * Source chip parts that never claim "live" for a nonzero vendor delay.
+ * PatternChartBody's `sourceChipLabel` calls anything at or below 30s live, so
+ * a 20s global feed would render "Upstox · live"; only 0s is genuinely
+ * real-time. Fold this back into PatternChartBody once its
+ * LIVE_MAX_LATENCY_SECONDS threshold is fixed.
+ */
+function honestSourceChip(
+  source: string | null | undefined,
+  latencySeconds: number | null | undefined,
+): SourceChipParts {
+  if (!source) return {};
+  const name = source
+    .trim()
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) =>
+      part.toLowerCase() === "iex"
+        ? "IEX"
+        : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase(),
+    )
+    .join(" ");
+  if (!name) return {};
+  const latency =
+    typeof latencySeconds === "number" &&
+    Number.isFinite(latencySeconds) &&
+    latencySeconds >= 0
+      ? latencySeconds
+      : null;
+  if (latency == null) return { source };
+  if (latency <= 0) return { source, latencySeconds: latency };
+  const rounded = Math.max(0, Math.ceil(latency));
+  const delay =
+    rounded < 60
+      ? `${rounded}s`
+      : rounded < 3600
+        ? `${Math.ceil(rounded / 60)}m`
+        : `${Math.ceil(rounded / 3600)}h`;
+  return { feedLabel: name, delayLabel: `${delay} delayed` };
 }
 
 export function PatternFullscreenView(props: PatternFullscreenViewProps) {
@@ -172,34 +228,48 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
     />
   );
 
-  const renderBody = () => (
-    <PatternChartBody
-      hit={props.hit}
-      candles={props.candles}
-      hits={props.hits}
-      onSelectHit={props.onSelectHit}
-      overlays={props.overlays}
-      timeframe={props.timeframe ?? null}
-      indicators={props.indicators ?? null}
-      srZones={props.srZones ?? []}
-      levelBook={levelBook()}
-      asOf={props.asOf ?? null}
-      appliedAsOf={props.appliedAsOf}
-      docked={props.docked ?? false}
-      fill={props.docked ?? false}
-      chartError={props.chartError ?? null}
-      chartNote={props.chartNote ?? null}
-      onRetry={props.onRefresh}
-      loading={props.loading ?? false}
-      patternsLoading={props.patternsLoading ?? false}
-      livePrice={props.livePrice}
-      liveChange={props.liveChange}
-      marketOpen={props.marketOpen}
-      market={props.market}
-      symbol={fallbackSymbol()}
-      impliedMoveRefreshKey={impliedMoveRefreshKey()}
-    />
-  );
+  const renderBody = () => {
+    // PatternChartBody treats every latency at or below 30s as live, so a
+    // nonzero vendor delay must never reach it as a structured source (20s
+    // would read "Upstox · live"). Only a genuinely real-time feed (0s) keeps
+    // source/latency; delayed feeds render the honest name + delay label.
+    const sourceChip = () =>
+      props.source
+        ? honestSourceChip(props.source, props.latencySeconds)
+        : { feedLabel: props.feedLabel, delayLabel: props.delayLabel };
+    return (
+      <PatternChartBody
+        hit={props.hit}
+        candles={props.candles}
+        hits={props.hits}
+        onSelectHit={props.onSelectHit}
+        overlays={props.overlays}
+        timeframe={props.timeframe ?? null}
+        indicators={props.indicators ?? null}
+        srZones={props.srZones ?? []}
+        levelBook={levelBook()}
+        asOf={props.asOf ?? null}
+        appliedAsOf={props.appliedAsOf}
+        docked={props.docked ?? false}
+        fill={props.docked ?? false}
+        chartError={props.chartError ?? null}
+        chartNote={props.chartNote ?? null}
+        onRetry={props.onRefresh}
+        loading={props.loading ?? false}
+        patternsLoading={props.patternsLoading ?? false}
+        livePrice={props.livePrice}
+        liveChange={props.liveChange}
+        marketOpen={props.marketOpen}
+        market={props.market}
+        symbol={fallbackSymbol()}
+        impliedMoveRefreshKey={impliedMoveRefreshKey()}
+        source={sourceChip().source}
+        latencySeconds={sourceChip().latencySeconds}
+        feedLabel={sourceChip().feedLabel}
+        delayLabel={sourceChip().delayLabel}
+      />
+    );
+  };
 
   const renderStepper = () =>
     props.onPrev || props.onNext ? (

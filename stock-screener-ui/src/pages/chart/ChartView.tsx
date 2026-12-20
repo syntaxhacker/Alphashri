@@ -237,6 +237,8 @@ type SourcedPayload = ChartPayload & { source?: unknown };
 type MarketChartPayload = ChartPayload & {
   market?: unknown;
   feed?: unknown;
+  source?: unknown;
+  latency_seconds?: unknown;
   delay_label?: unknown;
   session_date?: unknown;
 };
@@ -296,6 +298,10 @@ interface ChartLoaderState {
   /** Active feed; US payloads additionally carry source/delay/session metadata. */
   market: ChartMarket;
   feed: string | null;
+  /** Candle feed id from the payload (`source`), distinct from hit provenance. */
+  feedSource: string | null;
+  /** Vendor-advertised feed delay in seconds (`latency_seconds`). */
+  latencySeconds: number | null;
   delayLabel: string | null;
   sessionDate: string | null;
   /** Candle provenance reported by the live-edge chart endpoint. */
@@ -323,6 +329,8 @@ const EMPTY_LISTS = {
   source: null as HitSource | null,
   market: "india" as ChartMarket,
   feed: null as string | null,
+  feedSource: null as string | null,
+  latencySeconds: null as number | null,
   delayLabel: null as string | null,
   sessionDate: null as string | null,
   warning: null as string | null,
@@ -360,6 +368,60 @@ function readBarCount(raw: unknown): number {
 
 function readCacheAge(raw: unknown): number | null {
   return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : null;
+}
+
+/** Vendor latency: non-negative finite seconds; anything else stays unknown. */
+function readLatencySeconds(raw: unknown): number | null {
+  return typeof raw === "number" && Number.isFinite(raw) && raw >= 0 ? raw : null;
+}
+
+interface SourceChipParts {
+  source?: string;
+  latencySeconds?: number;
+  feedLabel?: string;
+  delayLabel?: string;
+  name?: string;
+}
+
+/**
+ * Source chip parts that never claim "live" for a nonzero vendor delay.
+ * PatternChartBody's `sourceChipLabel` calls anything at or below 30s live, so
+ * a 20s global feed would render "Upstox · live"; only 0s is genuinely
+ * real-time. Fold this back into PatternChartBody once its
+ * LIVE_MAX_LATENCY_SECONDS threshold is fixed.
+ */
+function honestSourceChip(
+  source: string | null | undefined,
+  latencySeconds: number | null | undefined,
+): SourceChipParts {
+  if (!source) return {};
+  const name = source
+    .trim()
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) =>
+      part.toLowerCase() === "iex"
+        ? "IEX"
+        : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase(),
+    )
+    .join(" ");
+  if (!name) return {};
+  const latency =
+    typeof latencySeconds === "number" &&
+    Number.isFinite(latencySeconds) &&
+    latencySeconds >= 0
+      ? latencySeconds
+      : null;
+  if (latency == null) return { source, name };
+  if (latency <= 0) return { source, latencySeconds: latency, name };
+  const rounded = Math.max(0, Math.ceil(latency));
+  const delay =
+    rounded < 60
+      ? `${rounded}s`
+      : rounded < 3600
+        ? `${Math.ceil(rounded / 60)}m`
+        : `${Math.ceil(rounded / 3600)}h`;
+  return { name, feedLabel: name, delayLabel: `${delay} delayed` };
 }
 
 /** A note can report a degraded frame even when the backend omits `error`. */
@@ -510,6 +572,8 @@ function useSymbolPatternChartSolid(args: {
         source: readHitSource(hit, chart),
         market,
         feed: isUS ? readMetaString(meta.feed) : null,
+        feedSource: isUS ? readMetaString(meta.source) : null,
+        latencySeconds: isUS ? readLatencySeconds(meta.latency_seconds) : null,
         delayLabel: isUS ? readMetaString(meta.delay_label) : null,
         sessionDate: isUS ? readMetaString(meta.session_date) : null,
         dataSource,
@@ -562,6 +626,8 @@ function useSymbolPatternChartSolid(args: {
           indicators: null,
           srZones: [],
           source: null,
+          feedSource: null,
+          latencySeconds: null,
           appliedAsOf: null,
         };
       });
@@ -705,7 +771,18 @@ const ChartView = () => {
     onCleanup(() => document.removeEventListener("keydown", onKeyDown));
   });
 
-  const symbol = () => params.symbol ?? "";
+  // Route params arrive percent-encoded (`/chart/%5EGSPC`). Decode once so the
+  // API request does not double-encode `%5E` into `%255E`; a malformed escape
+  // keeps the raw value rather than throwing inside the render.
+  const symbol = () => {
+    const raw = params.symbol ?? "";
+    if (!raw) return "";
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  };
   const timeframe = createMemo(() => firstParam(searchParams.tf) || DEFAULT_TIMEFRAME);
   const asOf = createMemo(() => firstParam(searchParams.asof));
   const fromDate = createMemo(() => firstParam(searchParams.from));
@@ -824,9 +901,27 @@ const ChartView = () => {
       ? [ladder[index], ...ladder.slice(0, index), ...ladder.slice(index + 1)]
       : ladder;
   });
-  const usFeedLabel = createMemo(() =>
-    [chart.state().feed, chart.state().delayLabel].filter(Boolean).join(" · "),
-  );
+  // PatternChartBody treats every latency at or below 30s as live, so a
+  // nonzero vendor delay must never be handed to it as a structured source:
+  // Upstox at 20s would otherwise read "Upstox · live". Only a genuinely
+  // real-time feed (0s) keeps the source chip; a delayed feed renders the
+  // honest "<name> · <delay> delayed" label instead.
+  const sourceChip = createMemo<SourceChipParts>(() => {
+    const source = chart.state().feedSource;
+    if (!source) {
+      return {
+        feedLabel: chart.state().feed ?? undefined,
+        delayLabel: chart.state().delayLabel ?? undefined,
+      };
+    }
+    return honestSourceChip(source, chart.state().latencySeconds);
+  });
+  const usFeedLabel = createMemo(() => {
+    const chip = sourceChip();
+    const name = chip.name ?? chip.feedLabel ?? null;
+    const delay = chip.delayLabel ?? (chip.latencySeconds === 0 ? "live" : null);
+    return [name, delay].filter(Boolean).join(" · ");
+  });
 
   const setTimeframe = (next: string) => {
     if (next === timeframe()) return;
@@ -1171,6 +1266,10 @@ const ChartView = () => {
               loading={chart.state().loading}
               appliedAsOf={chart.state().appliedAsOf}
               asOf={isUS() ? null : asOf()}
+              feedLabel={sourceChip().feedLabel}
+              delayLabel={sourceChip().delayLabel}
+              source={sourceChip().source}
+              latencySeconds={sourceChip().latencySeconds}
               emptyState={
                 isUS() ? undefined : (
                   <NoPatternsPanel

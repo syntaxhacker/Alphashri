@@ -1051,6 +1051,76 @@ describe("PatternTradingViewChart", () => {
     expect(volumeData[1]?.color).toBe(withAlpha(palette.SCALE_BLUE[6]!, 0.55));
   });
 
+  it("names the chart canvas and exposes a summary without target/stop", () => {
+    render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
+    const root = screen.getByTestId("patterns-tv-chart");
+    const canvasHost = root.querySelector('[role="img"]');
+    expect(canvasHost).not.toBeNull();
+    const label = canvasHost?.getAttribute("aria-label") ?? "";
+    expect(label).toContain("IRCON");
+    expect(label).toContain("Falling Wedge");
+    const summary = screen.getByTestId("patterns-tv-chart-summary");
+    expect(summary).toHaveClass("sr-only");
+    expect(canvasHost?.getAttribute("aria-describedby")).toBe(summary.id);
+    expect(summary.textContent).toContain("IRCON");
+    expect(summary.textContent).toContain("breakout");
+    expect(summary.textContent).not.toMatch(/Target|Stop/);
+  });
+
+  it("renders a 2×3-point channel as exactly two non-crossing straight boundaries", () => {
+    const base = buildPatternTVData({ candles: CANDLES, hit: null });
+    const [t0, t1, t2] = base.candles.map((bar) => bar.time);
+    const channel = {
+      ...base,
+      lines: [
+        {
+          points: [
+            { time: t0!, value: 10 },
+            { time: t1!, value: 9 },
+            { time: t2!, value: 14 },
+          ],
+          color: "#C9A227",
+          dashed: false,
+          width: 2,
+          name: "Ascending Channel",
+        },
+        {
+          points: [
+            { time: t0!, value: 8 },
+            { time: t1!, value: 11 },
+            { time: t2!, value: 12 },
+          ],
+          color: "#C9A227",
+          dashed: false,
+          width: 2,
+          name: "Ascending Channel",
+        },
+      ],
+    };
+    render(() => <PatternTradingViewChart hit={null} candles={CANDLES} data={channel} />);
+
+    // Candle + volume are the first two series; the boundaries follow.
+    const boundaries = mocks.createdSeries.slice(2);
+    expect(boundaries).toHaveLength(2);
+    const drawn = boundaries.map(
+      (series) => series.setData.mock.calls.at(-1)?.[0] as Array<{ time: number; value: number }>,
+    );
+    expect(drawn.every((points) => points.length === 2)).toBe(true);
+    const [upper, lower] = drawn as [
+      Array<{ time: number; value: number }>,
+      Array<{ time: number; value: number }>,
+    ];
+    const orient = (
+      p: { time: number; value: number },
+      q: { time: number; value: number },
+      r: { time: number; value: number },
+    ) => Math.sign((q.time - p.time) * (r.value - p.value) - (q.value - p.value) * (r.time - p.time));
+    const crossing =
+      orient(upper[0]!, upper[1]!, lower[0]!) !== orient(upper[0]!, upper[1]!, lower[1]!) &&
+      orient(lower[0]!, lower[1]!, upper[0]!) !== orient(lower[0]!, lower[1]!, upper[1]!);
+    expect(crossing).toBe(false);
+  });
+
   it("re-runs the identity fit at real width when the mount fit ran at a tiny pane width", async () => {
     // Host not laid out at mount: the time scale reports ~0 width, so the
     // padded range is null and only the fallback fitContent runs — at

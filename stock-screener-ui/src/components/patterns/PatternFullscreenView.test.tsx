@@ -163,6 +163,47 @@ describe("PatternFullscreenView", () => {
     
   });
 
+  test("source chip: a 20s Upstox latency reads delayed, never live", () => {
+    render(() => (
+      <PatternFullscreenView
+        opened
+        onClose={vi.fn()}
+        hit={HIT}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={20}
+        feedLabel="upstox"
+        delayLabel="Upstox · 20s delayed"
+      />
+    ));
+    const chip = screen.getByTestId("patterns-feed-badge");
+    expect(chip).toHaveTextContent("Upstox · 20s delayed");
+    expect(chip).not.toHaveTextContent("live");
+  });
+
+  test("source chip: a genuinely real-time (0s) feed still reads live", () => {
+    render(() => (
+      <PatternFullscreenView
+        opened
+        onClose={vi.fn()}
+        hit={HIT}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={0}
+      />
+    ));
+    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Upstox · live");
+  });
+
+  test("source chip: absent source/feed fields render no chip", () => {
+    render(() => (
+      <PatternFullscreenView opened onClose={vi.fn()} hit={HIT} candles={[]} market="usa" />
+    ));
+    expect(screen.queryByTestId("patterns-feed-badge")).toBeNull();
+  });
+
   test("loads the LevelBook when the parent does not pass one", async () => {
     vi.mocked(fetchLevelBook).mockResolvedValueOnce({
       schema_version: 1,

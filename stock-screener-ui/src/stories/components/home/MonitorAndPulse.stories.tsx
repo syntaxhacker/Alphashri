@@ -381,20 +381,20 @@ export const MonitorError: Story = {
 };
 
 export const PulseLoadedIndia: Story = {
-  name: "SessionPulseBar · loaded (india, LIVE)",
+  name: "SessionPulseBar · loaded (india, CONNECTED)",
   parameters: {
     docs: {
       description: {
         story:
           "The frozen india snapshot renders the full strip: IST clock from as_of, NIFTY/SENSEX quotes from the legacy fields, " +
-          "breadth 12 / 3 of 15, INDIA VIX, NIFTY AUTO change + RS, catalyst counts 2H 1M 0L, 2 HIGH alerts, and FEED LIVE. " +
+          "breadth 12 / 3 of 15, INDIA VIX, NIFTY AUTO change + RS, catalyst counts 2H 1M 0L, 2 HIGH alerts, and FEED CONNECTED. " +
           "Only ALERTS and FEED are aria-live; the store's 30s re-poll re-answers the same payload.",
       },
     },
   },
   render: () => pulseStory("loaded-india", "india"),
   play: async ({ canvasElement }) => {
-    await waitForText(canvasElement, '[data-testid="pulse-refresh"]', "LIVE");
+    await waitForText(canvasElement, '[data-testid="pulse-refresh"]', "CONNECTED");
     await waitForText(canvasElement, '[data-testid="pulse-nifty"]', "25,304.20");
   },
 };

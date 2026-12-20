@@ -581,7 +581,7 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
       <div
         ref={(el) => (chartEl = el)}
         data-testid={`patterns-mini-chart-${props.hit.symbol}-${props.hit.pattern_id}`}
-        class="h-full w-full"
+        class="h-full min-h-24 w-full"
         role="img"
         aria-label={chartLabel()}
       />

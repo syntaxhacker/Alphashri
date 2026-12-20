@@ -84,8 +84,8 @@ describe("ChartIndicatorsMenu", () => {
     ));
     const trigger = screen.getByTestId("patterns-chart-indicators-trigger");
     expect(trigger).toHaveTextContent("Indicators");
-    // Default: sma20=true only = 1 active
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    // Default: every indicator, including sma20, is off = 0 active
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("0");
     expect(trigger).toHaveStyle({ height: "28px" });
     wide.unmount();
 
@@ -102,11 +102,11 @@ describe("ChartIndicatorsMenu", () => {
     expect(compact).not.toHaveTextContent("Indicators");
     // Compact pose shows only the count, so its visible text stays a single
     // token contained in the accessible name (axe WCAG 2.5.3).
-    expect(compact.textContent).toBe("1");
-    expect(compact).toHaveAttribute("aria-label", "Indicators 1 active");
+    expect(compact.textContent).toBe("0");
+    expect(compact).toHaveAttribute("aria-label", "Indicators 0 active");
     // Icon+count pose: native title carries the same count as the accessible name.
-    expect(compact).toHaveAttribute("title", "Indicators 1 active");
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    expect(compact).toHaveAttribute("title", "Indicators 0 active");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("0");
   });
 
   test("trigger accessible name contains the visible word and count without parentheticals", () => {
@@ -119,18 +119,20 @@ describe("ChartIndicatorsMenu", () => {
       />
     ));
     const trigger = screen.getByTestId("patterns-chart-indicators-trigger");
-    // Default: sma20=true only = 1 active. The visible text is
-    // "Indicators 1"; axe strips parentheticals from accessible names, so
-    // "Indicators (1 active)" could never contain it.
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    // Default: every indicator is off = 0 active. The visible text is
+    // "Indicators 0"; axe strips parentheticals from accessible names, so
+    // "Indicators (0 active)" could never contain it.
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("0");
     expect(trigger).toHaveTextContent("Indicators");
     // Visible text must be one spaced run: axe tokenises DOM textContent, so
-    // "Indicators1" is a single word absent from the accessible name.
-    expect(trigger.textContent).toBe("Indicators 1");
-    expect(trigger).toHaveAttribute("aria-label", "Indicators 1 active");
+    // "Indicators0" is a single word absent from the accessible name.
+    expect(trigger.textContent).toBe("Indicators 0");
+    expect(trigger).toHaveAttribute("aria-label", "Indicators 0 active");
   });
 
   test("compact trigger exposes visible 1 / 6 / 0 active states", () => {
+    // SMA20 is off by default now; enable it to exercise the 1-active state.
+    setChartIndicator("sma20", true);
     render(() => (
       <ChartIndicatorsMenu
         compact
@@ -143,7 +145,7 @@ describe("ChartIndicatorsMenu", () => {
     ));
     const count = () => screen.getByTestId("patterns-chart-indicators-count");
 
-    // Default: sma20=true only = 1 active (VWAP disabled on 1D)
+    // sma20 enabled explicitly = 1 active (VWAP disabled on 1D)
     expect(count()).toHaveTextContent("1");
 
     for (const id of ["sma50", "sma200", "vwap", "bb", "crosses", "srZones"] as const) {
@@ -226,6 +228,8 @@ describe("ChartIndicatorsMenu", () => {
     for (const id of ["sma20", "sma50", "sma200", "vwap", "bb", "crosses", "srZones"]) {
       expect(screen.getByTestId(`chart-indicator-${id}`)).toHaveAttribute("type", "checkbox");
     }
+    // SMA20 is hidden by default on the pattern chart.
+    expect(screen.getByTestId("chart-indicator-sma20")).not.toBeChecked();
     expect(screen.queryByTestId("chart-indicator-pdh")).toBeNull();
     expect(screen.queryByTestId("chart-indicator-pdl")).toBeNull();
     expect(screen.getByText("BB 20,2")).toBeInTheDocument();
@@ -328,8 +332,8 @@ describe("ChartIndicatorsMenu", () => {
         drawableZoneCount={0}
       />
     ));
-    // Only sma20 is in the present set, so 1 active.
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    // sma20 is drawable but off by default, so 0 active.
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("0");
 
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
     expect(screen.getByTestId("chart-indicator-srZones-reason")).toHaveTextContent("No zones");
@@ -365,16 +369,16 @@ describe("ChartIndicatorsMenu", () => {
 
     fireEvent.click(screen.getByTestId("chart-indicator-sma50"));
     expect(chartIndicatorPrefs().sma50).toBe(true);
-    // Default 1 (sma20) + sma50 = 2
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("2");
+    // Defaults are all off, so sma50 alone = 1
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
 
     fireEvent.click(screen.getByTestId("chart-indicators-reset"));
     expect(chartIndicatorPrefs()).toEqual(
-      expect.objectContaining({ sma20: true, sma50: false, sma200: false, vwap: false }),
+      expect.objectContaining({ sma20: false, sma50: false, sma200: false, vwap: false }),
     );
     expect(screen.queryByTestId("chart-indicators-reset")).toBeNull();
-    // Reset restores defaults: sma20 = 1
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    // Reset restores defaults: nothing active
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("0");
   });
 
   test("disabled rows cannot be toggled", () => {

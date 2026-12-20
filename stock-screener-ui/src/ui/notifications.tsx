@@ -1,6 +1,7 @@
 import { dismissToast, showToast, ToastProvider, Toaster } from "solid-notifications";
 import type { Toast, ToastContent } from "solid-notifications";
 import type { JSX } from "solid-js";
+import { Portal } from "solid-js/web";
 import type { UIThemeNotifyProps } from "./types";
 import { useColorScheme } from "./hooks";
 
@@ -118,12 +119,23 @@ export function showError(title: string, message: string, action?: NotifyAction)
 /**
  * Toast host. Mounted once at the app root — `ToastProvider` carries the
  * queue, `Toaster` renders it.
+ *
+ * The Toaster is portalled to `<body>` instead of rendering inline in the app
+ * tree. The app shell (`#app-shell`) sets `contain: paint` plus
+ * `overflow-x-clip overflow-y-hidden`, which makes it a containing block and
+ * clipping ancestor for fixed/absolute descendants as well as a stacking
+ * context. A toast host under such an ancestor loses to app panels no matter
+ * how large its numeric z-index is (9999), and is clipped at the shell edge.
+ * Portalling keeps the host in the root stacking context, above every in-app
+ * panel, with no clipping ancestor.
  */
 export function Notifications(props: { children?: JSX.Element }) {
   const { colorScheme } = useColorScheme();
   return (
     <ToastProvider>
-      <Toaster {...POSITION} theme={colorScheme()} limit={4} />
+      <Portal>
+        <Toaster {...POSITION} theme={colorScheme()} limit={4} />
+      </Portal>
       {props.children}
     </ToastProvider>
   );

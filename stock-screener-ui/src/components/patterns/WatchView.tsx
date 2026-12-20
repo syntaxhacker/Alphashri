@@ -176,9 +176,20 @@ function stateCell(ctx: { column?: { accessorKey?: unknown }; row: { original: W
   const state = ctxGet(ctx) as WatchRow["state"];
   const row = ctx.row.original as WatchRow;
   const lastTouch = lastTouchDateOf(row);
+  // The two badges are different axes: watch state (armed/triggered/invalidated)
+  // vs pattern status (forming/confirmed/failed). Say so when they diverge.
+  const stateTitle =
+    row.status === "failed" && state !== "invalidated"
+      ? `Watch state: ${state} · pattern failed (see Pattern status)`
+      : `Watch state: ${state}`;
   return (
     <Box className="inline-flex items-center gap-1">
-      <Badge color={stateColor(state)} size="xs" data-testid={`watch-state-${state}`}>
+      <Badge
+        color={stateColor(state)}
+        size="xs"
+        data-testid={`watch-state-${state}`}
+        title={stateTitle}
+      >
         {state}
       </Badge>
       {row.fresh ? (
@@ -353,7 +364,7 @@ const SYMBOL_COLUMN: TableColumnDef<WatchRow> = {
 
 const STATE_COLUMN: TableColumnDef<WatchRow> = {
   id: "state",
-  header: "State",
+  header: "Watch state",
   accessorKey: "state",
   meta: { align: "center" },
   cell: (ctx) => stateCell({ column: ctx.column, row: { original: ctx.row.original as WatchRow } }),
@@ -422,7 +433,7 @@ const BREAKOUT_COLUMNS: TableColumnDef<WatchRow>[] = [
   },
   {
     id: "status",
-    header: "Status",
+    header: "Pattern status",
     accessorKey: "status",
     meta: { align: "center" },
     cell: (ctx) => {
@@ -436,7 +447,14 @@ const BREAKOUT_COLUMNS: TableColumnDef<WatchRow>[] = [
           </Badge>
         );
       }
-      return <StatusBadge status={status} size="xs" data-testid={`watch-status-${status}`} />;
+      return (
+        <StatusBadge
+          status={status}
+          size="xs"
+          data-testid={`watch-status-${status}`}
+          tooltip={`Pattern status: ${status} · independent of watch state`}
+        />
+      );
     },
   },
 ];
@@ -891,7 +909,8 @@ export function WatchView(props: WatchViewProps) {
           .includes(q)
       )
         return false;
-      if (hideInvalidated() && row.state === "invalidated") return false;
+      if (hideInvalidated() && (row.state === "invalidated" || row.status === "failed"))
+        return false;
       if (stateFilter() !== "all" && row.state !== stateFilter()) return false;
       if (maxAbs != null) {
         const pct = distanceOf(row);

@@ -607,7 +607,7 @@ describe("WalkForwardPanel Config seeding", () => {
     mountPanel({
       selectedStrategy: "ema_cross",
       selectedVariation: "ema-fast",
-      params: { fast: 9, slow: 21 },
+      params: { ema_fast_period: 9, ema_slow_period: 21 },
       days: 180,
       includeCosts: false,
     });
@@ -626,11 +626,37 @@ describe("WalkForwardPanel Config seeding", () => {
       expect.objectContaining({
         strategy_id: "ema_cross",
         variation_id: "ema-fast",
-        params: { fast: 9, slow: 21 },
+        params: { ema_fast_period: 9, ema_slow_period: 21 },
         days: 180,
         include_costs: false,
       }),
     );
+  });
+
+  it("strips non-strategy store keys like days from Config params", async () => {
+    mockedRun.mockResolvedValue(successResponse());
+    mountPanel({
+      selectedStrategy: "orb",
+      params: {
+        or_minutes: 45,
+        days: 90,
+        include_costs: true,
+        start: "2026-01-01",
+        timeframe: "5",
+      },
+      days: 180,
+    });
+
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+    await waitFor(() => screen.getByTestId("wfo-results"));
+    const request = mockedRun.mock.calls[0][0];
+    expect(request.days).toBe(180);
+    expect(request.params).toHaveProperty("or_minutes", 45);
+    expect(request.params).not.toHaveProperty("days");
+    expect(request.params).not.toHaveProperty("include_costs");
+    expect(request.params).not.toHaveProperty("start");
+    // timeframe is declared by the orb schema, so sanitizing keeps it.
+    expect(request.params).toHaveProperty("timeframe", "5");
   });
 
   it("re-seeds every control from Config after local edits", async () => {
@@ -638,7 +664,7 @@ describe("WalkForwardPanel Config seeding", () => {
     mountPanel({
       selectedStrategy: "ema_cross",
       selectedVariation: "ema-fast",
-      params: { fast: 9 },
+      params: { ema_fast_period: 9 },
       days: 180,
       includeCosts: false,
       initialSymbols: ["NETWEB"],
@@ -666,7 +692,7 @@ describe("WalkForwardPanel Config seeding", () => {
       expect.objectContaining({
         strategy_id: "ema_cross",
         variation_id: "ema-fast",
-        params: { fast: 9 },
+        params: { ema_fast_period: 9 },
         days: 180,
         include_costs: false,
         symbols: ["NETWEB"],

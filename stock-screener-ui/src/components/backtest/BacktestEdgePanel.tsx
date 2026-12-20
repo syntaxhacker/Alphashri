@@ -60,14 +60,19 @@ const TRACK_EDGE = {
 const sameTradeSlice = (a: readonly Trade[], b: readonly Trade[]): boolean =>
   a === b || (a.length === b.length && a.every((t, i) => t === b[i]));
 
-/** Exit-family colours for the stacked mix bar (unknown families fall back). */
+/**
+ * Categorical exit-family inks, taken from the visualisation ramp so they stay
+ * disjoint from the POSITIVE/NEGATIVE pair the mean-P&L bars use: a TP segment
+ * must not read as "profit colour" or an SL segment as "loss colour".
+ */
 const MIX_COLORS: Record<string, string> = {
-  TP: palette.POSITIVE,
-  SL: palette.NEGATIVE,
-  EOD: palette.NEUTRAL,
-  "Trailing stop": palette.WARNING,
-  "Max hold": palette.INFO,
+  TP: palette.VIZ_CATEGORICAL[0],
+  SL: palette.VIZ_CATEGORICAL[1],
+  EOD: palette.VIZ_CATEGORICAL[9],
+  "Trailing stop": palette.VIZ_CATEGORICAL[6],
+  "Max hold": palette.VIZ_CATEGORICAL[3],
 };
+const MIX_FALLBACK = palette.VIZ_CATEGORICAL[4];
 
 /** Signed ₹ amount: `+₹10`, `₹-10`, and a neutral `₹0` (no fake plus sign). */
 const fmtInr = (n: number): string => `${n > 0 ? "+" : ""}₹${n.toFixed(0)}`;
@@ -196,7 +201,14 @@ function Section(props: { title: string; buckets: EdgeBucket[]; note?: string; b
           }}
         >
           {props.title}{" "}
-          <Text span size="xs" c="dimmed" fw={400} style={TABULAR}>{`max ±₹${maxAbs().toFixed(0)}`}</Text>
+          <Text
+            span
+            size="xs"
+            c="dimmed"
+            fw={400}
+            title="Bar scale: the largest absolute bucket P&L"
+            style={TABULAR}
+          >{`scale ±₹${maxAbs().toFixed(0)}`}</Text>
           <Show when={props.best}>
             {(b) => (
               <Text span size="xs" c="dimmed" fw={400} data-testid="edge-insight-best" style={TABULAR}>
@@ -220,7 +232,10 @@ function Section(props: { title: string; buckets: EdgeBucket[]; note?: string; b
             data-testid={`edge-section-more-${slug()}`}
             class="text-ui-micro"
             style={{
-              height: "12px",
+              height: "24px",
+              "min-height": "24px",
+              display: "inline-flex",
+              "align-items": "center",
               padding: "0",
               border: "none",
               background: "none",
@@ -373,7 +388,7 @@ export function BacktestEdgePanel(props: {
   // Exit reason is one stacked mix bar. Unfiltered it is the canonical stats mix;
   // under filters it falls back to the filtered buckets so the data stays visible.
   const exitsLabel = () =>
-    props.statsScope === "run" ? "Exits (run)" : props.statsScope === "symbol" ? "Exits (symbol)" : "Exits (stats)";
+    props.statsScope === "run" ? "Exits (run)" : props.statsScope === "symbol" ? "Exits (symbol)" : "Exits";
   const exitMix = createMemo<ExitMixEntry[] | null>(() => {
     if (unfiltered()) {
       return exitMixFromStats((props.stats ?? undefined) as { exits?: unknown } | undefined);
@@ -388,7 +403,7 @@ export function BacktestEdgePanel(props: {
   const mixCounts = () => (exitMix() ?? []).map((m) => `${m.label} ${m.count}`).join(" · ");
   const mixScope = () => (unfiltered() ? exitsLabel() : "Exits (filtered)");
   const mixText = () => `${mixScope()}: ${mixCounts()}`;
-  const mixColor = (label: string) => MIX_COLORS[label] ?? palette.TV_EXIT_OTHER;
+  const mixColor = (label: string) => MIX_COLORS[label] ?? MIX_FALLBACK;
 
   return (
     <Switch>
@@ -438,6 +453,8 @@ export function BacktestEdgePanel(props: {
               <Box
                 style={{ "margin-left": "auto", display: "flex", "align-items": "center", gap: "2px", flex: "0 0 auto" }}
                 data-testid="edge-side-chips"
+                role="group"
+                aria-label={`Side counts: ${sideChips().map((c) => `${c.label} ${c.count ?? "?"}`).join(", ")}`}
                 title={sideChipsTitle()}
               >
                 <For each={sideChips()}>
@@ -447,6 +464,7 @@ export function BacktestEdgePanel(props: {
                         <Text span size="xs" c="dimmed" style={{ "line-height": ROW_HEIGHT }}>·</Text>
                       </Show>
                       <span
+                        title={`${c.label}: ${c.count ?? "?"} trades · ${fmtInr(c.netPnl)} net`}
                         style={{
                           display: "inline-flex",
                           "align-items": "center",
@@ -474,8 +492,8 @@ export function BacktestEdgePanel(props: {
               data-testid="edge-scope-pooled"
             >
               {scopeNotice() === "run"
-                ? `Pooled across symbols: the summary above counts ${props.symbol ?? "the selected symbol"} only.`
-                : `Stats cover ${statsCount()} trades; the summary above counts ${active().length} for ${props.symbol ?? "the selected symbol"}.`}
+                ? `Pooled run stats: header counts ${props.symbol ?? "the selected symbol"} only.`
+                : `Stats cover ${statsCount()} trades; header counts ${active().length}.`}
             </Text>
           </Show>
 

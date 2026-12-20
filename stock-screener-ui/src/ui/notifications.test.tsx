@@ -23,9 +23,35 @@ describe("notifications", () => {
       </Notifications>
     ));
 
-    expect(container.querySelector(".sn-toaster")).not.toBeNull();
+    expect(document.querySelector(".sn-toaster")).not.toBeNull();
     expect(screen.getByTestId("app-child")).toHaveTextContent("app");
     expect(toasts()).toHaveLength(0);
+    expect(container.querySelector('[data-testid="app-child"]')).not.toBeNull();
+  });
+
+  it("portals the toast host to <body>, outside any clipping or stacking ancestor", () => {
+    const { container } = render(() => (
+      <div
+        data-testid="app-shell-clip"
+        style={{ contain: "paint", overflow: "hidden", transform: "translateZ(0)" }}
+      >
+        <Notifications />
+      </div>
+    ));
+
+    const toaster = document.querySelector(".sn-toaster");
+    expect(toaster).not.toBeNull();
+    // Portalled out of the app shell: no shell ancestor can clip the host or
+    // trap its z-index in a lower stacking context.
+    expect(document.body.contains(toaster)).toBe(true);
+    expect(container.contains(toaster)).toBe(false);
+    expect(toaster!.closest('[data-testid="app-shell-clip"]')).toBeNull();
+    // Every ancestor between the host and <body> is clip- and transform-free.
+    for (let node = toaster!.parentElement; node && node !== document.body; node = node.parentElement) {
+      expect(node.style.contain).not.toContain("paint");
+      expect(node.style.overflow).not.toBe("hidden");
+      expect(node.style.transform).toBe("");
+    }
   });
 
   it("showNotification opens a real toast with the message and a live region", () => {

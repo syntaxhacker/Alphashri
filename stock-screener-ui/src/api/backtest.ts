@@ -26,12 +26,7 @@ import {
 } from "../state/backtest";
 import { buildChartData } from "./chartBuilder";
 import { fetchWithAuth } from "../state/auth";
-import { showError } from "@/ui";
 import { API_BASE } from "@/api/config";
-
-function showBacktestError(message: string) {
-  showError("Backtest Error", message);
-}
 
 /**
  * Absent totals, not zero totals. Totals are canonical backend stats and are
@@ -231,7 +226,6 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
         msg = formatErrorDetail(errBody?.detail) ?? formatErrorDetail(errBody?.error) ?? msg;
       } catch {}
       setError(msg);
-      showBacktestError(msg);
       return null;
     }
 
@@ -239,7 +233,6 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
 
     if (data.error) {
       setError(data.error);
-      showBacktestError(data.error);
       return null;
     }
 
@@ -311,7 +304,6 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
     // instead of leaving the UI stuck in the running state.
     const msg = data.error || "Backtest returned no results";
     setError(msg);
-    showBacktestError(msg);
     return null;
   } catch (error) {
     console.error("Failed to run backtest:", error);

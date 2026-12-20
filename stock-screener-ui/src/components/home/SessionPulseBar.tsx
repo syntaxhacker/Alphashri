@@ -256,14 +256,16 @@ export function SessionPulseBar(props: { market: HomeMarketDescriptor }) {
     if (store.error() && data()) return "LAST GOOD";
     if (store.loading() && data()) return "REFRESHING";
     if (!data()) return "NO DATA";
-    return (data()?.warnings.length ?? 0) > 0 ? "PARTIAL" : "LIVE";
+    // Connectivity is not liveness: the delayed index feeds never earn a LIVE
+    // label just because the request succeeded.
+    return (data()?.warnings.length ?? 0) > 0 ? "PARTIAL" : "CONNECTED";
   };
 
   const refreshTone = (): "success" | "error" | "warning" | "dimmed" => {
     const status = refreshStatus();
     if (status === "FAILED" || status === "LAST GOOD") return "error";
     if (status === "PARTIAL") return "warning";
-    if (status === "LIVE") return "success";
+    if (status === "CONNECTED") return "success";
     return "dimmed";
   };
 

@@ -101,11 +101,24 @@ describe("PatternCard", () => {
     expect(card.className).toContain("border-fin-border");
   });
 
-  test("keeps the full pattern name available when the label truncates", () => {
+  test("identity row keeps the symbol unshrunk and the pattern name available", () => {
     render(() => <PatternCard hit={HIT} />);
     const name = screen.getByText("Falling Wedge");
     expect(name).toHaveAttribute("title", "Falling Wedge");
     expect(name.className).toContain("min-w-0");
+    expect(name.className).toContain("flex-1");
+
+    const symbol = screen.getByTestId("patterns-card-tv-IRCON-falling_wedge-wrap");
+    expect(symbol.className).toContain("shrink-0");
+    expect(symbol.style.minWidth).toBe("72px");
+
+    // Status/score/Details live on the next line, not in the identity row.
+    const identityRow = symbol.parentElement!;
+    expect(identityRow).toContainElement(name);
+    expect(identityRow).not.toContainElement(screen.getByTestId("patterns-status-confirmed"));
+    expect(identityRow).not.toContainElement(
+      screen.getByTestId("patterns-card-details-toggle-IRCON-falling_wedge"),
+    );
   });
 
   test("no flag when candles are present", () => {

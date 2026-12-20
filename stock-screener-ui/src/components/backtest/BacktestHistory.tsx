@@ -9,7 +9,12 @@ import {
   IconChevronDown,
   IconChevronUp,
 } from "@/components/common/Icons";
-import { fetchBacktestHistory, deleteBacktest, fetchBacktestDetails } from "../../api/backtest";
+import {
+  fetchBacktestHistory,
+  deleteBacktest,
+  fetchBacktestDetails,
+  fetchChartData,
+} from "../../api/backtest";
 import type {
   BacktestHistoryItem,
   RawChartPayload,
@@ -45,6 +50,54 @@ import * as palette from "@/ui/palette";
 const seedChartDataBatch = setChartDataBatch as unknown as (
   dataMap: Record<string, SymbolChartData | RawChartPayload>,
 ) => void;
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Compact, width-stable date for the 80px column; the title keeps the full locale stamp. */
+function formatCompactDate(date: Date): string {
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = MONTHS[date.getMonth()] ?? "";
+  const year = String(date.getFullYear()).slice(-2);
+  return `${day} ${month} ${year}`;
+}
+
+function hasChartCandles(entry: SymbolChartData | RawChartPayload): boolean {
+  const candles = (entry as { candles?: unknown }).candles;
+  return Array.isArray(candles) && candles.length > 0;
+}
+
+/**
+ * History stores trades but often no candles, so seeding it verbatim leaves the
+ * chart canvas blank. Fetch candles from the same endpoint a normal chart uses
+ * (fetchChartData) and merge them back into the stored payload, which keeps the
+ * saved trades while giving the chart something to draw. A symbol whose candles
+ * cannot be fetched is deliberately not seeded: the chart then shows its
+ * explicit "No chart data" state instead of an empty canvas.
+ */
+async function seedHistoryChartData(
+  chartData: Record<string, SymbolChartData | RawChartPayload>,
+): Promise<Record<string, SymbolChartData | RawChartPayload>> {
+  const ready: Record<string, SymbolChartData | RawChartPayload> = {};
+  const missing: Array<[string, SymbolChartData | RawChartPayload]> = [];
+  for (const [symbol, entry] of Object.entries(chartData)) {
+    if (hasChartCandles(entry)) ready[symbol] = entry;
+    else missing.push([symbol, entry]);
+  }
+  if (missing.length > 0) {
+    const fetched = await Promise.all(
+      missing.map(async ([symbol, entry]) => {
+        const data = await fetchChartData(symbol);
+        if (!data || !Array.isArray(data.candles) || data.candles.length === 0) return null;
+        return [symbol, { ...entry, candles: data.candles }] as const;
+      }),
+    );
+    for (const pair of fetched) {
+      if (pair) ready[pair[0]] = pair[1];
+    }
+  }
+  if (Object.keys(ready).length > 0) seedChartDataBatch(ready);
+  return ready;
+}
 
 interface BacktestHistoryProps {
   /**
@@ -196,10 +249,16 @@ export function BacktestHistory(props: BacktestHistoryProps) {
         setResults(details.results, details.totals);
 
         if (details.chart_data) {
-          seedChartDataBatch(details.chart_data);
           const symbols = Object.keys(details.chart_data);
           if (symbols.length > 0) {
             setSelectedChartSymbol(symbols[0]);
+          }
+          const seeded = await seedHistoryChartData(details.chart_data);
+          const withoutChart = symbols.filter((symbol) => !(symbol in seeded));
+          if (withoutChart.length > 0) {
+            setRowError(
+              `Chart data wasn't saved for ${withoutChart.join(", ")}. Re-run the backtest to see the chart.`,
+            );
           }
         }
 
@@ -230,9 +289,11 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       meta: { align: "left" },
       cell: ({ row }) => {
         const created = row.original.created_at ? new Date(row.original.created_at) : null;
-        const label = created && !Number.isNaN(created.getTime()) ? created.toLocaleString() : "—";
+        const valid = created && !Number.isNaN(created.getTime()) ? created : null;
+        const title = valid ? valid.toLocaleString() : "—";
+        const label = valid ? formatCompactDate(valid) : "—";
         return (
-          <div class="flex items-center justify-start"><Text size="sm" ta="left" truncate title={label} className="min-w-0">{label}</Text></div>
+          <div class="flex min-w-0 items-center justify-start"><Text size="sm" ta="left" truncate title={title} className="min-w-0">{label}</Text></div>
         );
       },
     },
@@ -264,7 +325,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
         const item = row.original;
         const exact = `₹${item.metrics.total_pnl.toLocaleString()} (${item.metrics.total_pnl_pct.toFixed(2)}%)`;
         return (
-          <div class="flex items-center justify-end">
+          <div class="flex min-w-0 items-center justify-end">
             <Text
               size="sm"
               fw={700}
@@ -272,9 +333,9 @@ export function BacktestHistory(props: BacktestHistoryProps) {
               ta="right"
               truncate
               title={exact}
-              className="font-mono tabular-nums"
+              className="min-w-0 font-mono tabular-nums"
             >
-              {formatSignedPnl(item.metrics.total_pnl)} ({item.metrics.total_pnl_pct.toFixed(1)}%)
+              {formatSignedPnl(item.metrics.total_pnl)}
             </Text>
           </div>
         );
@@ -339,10 +400,16 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       { label: "Trades", value: String(metrics.total_trades) },
       { label: "Symbols", value: symbols.length === 0 ? "No symbols" : symbols.join(", ") },
       { label: "Win rate", value: `${metrics.win_rate.toFixed(1)}%` },
+      { label: "Return", value: `${metrics.total_pnl_pct.toFixed(1)}%` },
       { label: "Sharpe", value: metrics.sharpe_ratio != null ? metrics.sharpe_ratio.toFixed(2) : "—" },
       {
         label: "MaxDD",
-        value: metrics.max_drawdown_pct != null ? `${metrics.max_drawdown_pct.toFixed(1)}%` : "—",
+        // The stored pct is relative to peak P&L, not capital; an unqualified
+        // 439.9% reads like a loss larger than the account.
+        value:
+          metrics.max_drawdown_pct != null
+            ? `${metrics.max_drawdown_pct.toFixed(1)}% of peak P&L`
+            : "—",
       },
     ];
     return (

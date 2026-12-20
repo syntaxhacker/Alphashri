@@ -92,7 +92,7 @@ describe("BacktestEdgePanel", () => {
     render(() => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} />, { wrapper: Wrapper });
     // Scale and best/worst windows are printed once, in the section title.
     const title = screen.getByTestId("edge-section-time-of-day").querySelector("p")!;
-    expect(title).toHaveTextContent("max ±₹500");
+    expect(title).toHaveTextContent("scale ±₹500");
     expect(title).toHaveAttribute("title", expect.stringContaining("Best 10–11"));
     expect(title).toHaveAttribute("title", expect.stringContaining("Worst 14–15"));
     // Backend PF/expectancy are preserved in the row title, not a second line.
@@ -134,13 +134,22 @@ describe("BacktestEdgePanel", () => {
     expect(chips).toHaveTextContent("L 12");
     expect(chips).toHaveTextContent("S 3");
     expect(chips).toHaveAttribute("title", "Long +₹1234 (12 trades) · Short ₹-456 (3 trades)");
+    expect(chips).toHaveAttribute("aria-label", expect.stringContaining("Long 12"));
     const mix = screen.getByTestId("edge-exits-mix");
     expect(mix).toHaveTextContent("TP 3 · SL 4 · EOD 20 · Trailing stop 1");
     expect(mix).toHaveAttribute(
       "title",
-      "Exits (stats): TP 3 · SL 4 · EOD 20 · Trailing stop 1",
+      "Exits: TP 3 · SL 4 · EOD 20 · Trailing stop 1",
     );
-    expect(screen.getByTestId("edge-exits-bar").children).toHaveLength(4);
+    const segments = [...screen.getByTestId("edge-exits-bar").children] as HTMLElement[];
+    expect(segments).toHaveLength(4);
+    // Exit-family inks must not reuse the P&L fill used by the mean bars.
+    const pnlFill = [...screen.getByTestId("edge-row-09").querySelectorAll<HTMLElement>("div")].find(
+      (d) => d.style.position === "absolute" && d.style.width.endsWith("%"),
+    );
+    expect(pnlFill?.style.backgroundColor).toBeTruthy();
+    expect(segments[0].style.backgroundColor).not.toBe(pnlFill!.style.backgroundColor);
+    expect(segments[1].style.backgroundColor).not.toBe(segments[0].style.backgroundColor);
   });
 
   test("under filters the mix falls back to the filtered exit buckets", () => {
@@ -164,7 +173,7 @@ describe("BacktestEdgePanel", () => {
       { wrapper: Wrapper },
     );
     expect(screen.getByTestId("edge-exits-mix")).toHaveAttribute("title", expect.stringContaining("Exits (run): TP 3"));
-    expect(screen.getByTestId("edge-scope-pooled")).toHaveTextContent("Pooled across symbols");
+    expect(screen.getByTestId("edge-scope-pooled")).toHaveTextContent("Pooled run stats");
     cleanup();
     render(
       () => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} statsScope="symbol" />,
@@ -292,6 +301,8 @@ describe("BacktestEdgePanel", () => {
     expect(section.querySelectorAll('[data-testid^="edge-row-"]')).toHaveLength(4);
     const more = screen.getByTestId("edge-section-more-time-of-day");
     expect(more).toHaveTextContent("1 more");
+    // A+ regrade: the disclosure keeps a >=24px hit target while its text stays 12px.
+    expect(parseInt(more.style.height, 10)).toBeGreaterThanOrEqual(24);
     fireEvent.click(more);
     expect(section.querySelectorAll('[data-testid^="edge-row-"]')).toHaveLength(5);
     expect(more).toHaveTextContent("less");

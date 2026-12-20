@@ -467,6 +467,37 @@ describe("WatchView", () => {
     await waitFor(() => expect(screen.queryByTestId("watch-row-INFY")).not.toBeInTheDocument());
   });
 
+  test("labels the two status systems and hides failed patterns under Hide inval.", async () => {
+    const base = makePayload().items;
+    mockFetchWatch.mockResolvedValue({
+      ...makePayload(),
+      items: [
+        { ...base[0], symbol: "ARMEDFAIL", state: "armed", status: "failed", pct_to_trigger: 1 },
+        { ...base[1], symbol: "ARMEDOK", state: "armed", status: "forming", pct_to_trigger: 1 },
+      ],
+    });
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    await waitFor(() => expect(screen.getByTestId("watch-row-ARMEDOK")).toBeInTheDocument());
+
+    expect(screen.getByText("Watch state")).toBeInTheDocument();
+    expect(screen.getByText("Pattern status")).toBeInTheDocument();
+    // HIDE INVAL is on by default: a failed pattern is hidden even while armed.
+    expect(screen.queryByTestId("watch-row-ARMEDFAIL")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("watch-hide-invalidated"));
+    await waitFor(() => expect(screen.getByTestId("watch-row-ARMEDFAIL")).toBeInTheDocument());
+
+    expect(screen.getByTestId("watch-status-failed")).toBeInTheDocument();
+    expect(
+      screen.getByTitle("Pattern status: failed · independent of watch state"),
+    ).toBeInTheDocument();
+    const armedTitles = screen
+      .getAllByTestId("watch-state-armed")
+      .map((el) => el.getAttribute("title"));
+    expect(armedTitles).toContain("Watch state: armed · pattern failed (see Pattern status)");
+    expect(armedTitles).toContain("Watch state: armed");
+  });
+
   test("renders a fresh marker for fresh rows", async () => {
     mockFetchWatch.mockResolvedValueOnce({
       ...makePayload(),
@@ -764,7 +795,7 @@ describe("WatchView near_52w", () => {
     render(() => <WatchView universe="nifty500" timeframe="1D" />);
     await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
 
-    for (const header of ["Trigger", "Rel vol", "Vol (adj)", "Base (d)", "Status"]) {
+    for (const header of ["Watch state", "Pattern status", "Trigger", "Rel vol", "Vol (adj)", "Base (d)"]) {
       expect(screen.getByText(header)).toBeInTheDocument();
     }
     expect(screen.getByText(/% to trigger/)).toBeInTheDocument();

@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import { createSignal } from "solid-js";
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { describe, expect, test, vi } from "vitest";
+import { Modal } from "./Modal";
 import { Tooltip } from "./Tooltip";
 import * as palette from "../palette";
 
@@ -336,5 +338,97 @@ describe("Tooltip surface and motion tokens", () => {
       expect(arrow.style.borderTopColor).toBeTruthy();
       expect(arrow.style.borderBottomColor).toBeFalsy();
     }
+  });
+});
+
+function rect(top: number, left: number, width: number, height: number): DOMRect {
+  return {
+    top,
+    left,
+    width,
+    height,
+    bottom: top + height,
+    right: left + width,
+    x: left,
+    y: top,
+    toJSON: () => ({}),
+  } as DOMRect;
+}
+
+describe("Tooltip placement and dismissal", () => {
+  test("flips to the opposite slot when the requested one would cover another control", async () => {
+    render(() => (
+      <>
+        <button type="button" data-testid="scan-again">Scan again</button>
+        <Tooltip label="Filters hint" position="top" data-testid="tip">
+          <button type="button">Filters</button>
+        </Tooltip>
+      </>
+    ));
+    const wrapper = screen.getByTestId("tip-wrapper");
+    const trigger = screen.getByRole("button", { name: "Filters" });
+    trigger.focus();
+    await waitFor(() => expect(screen.getByRole("tooltip")).toBeInTheDocument());
+
+    const tip = screen.getByRole("tooltip");
+    const scan = screen.getByTestId("scan-again");
+    vi.spyOn(wrapper, "getBoundingClientRect").mockReturnValue(rect(100, 100, 80, 20));
+    vi.spyOn(tip, "getBoundingClientRect").mockReturnValue(rect(0, 0, 200, 40));
+    vi.spyOn(scan, "getBoundingClientRect").mockReturnValue(rect(50, 80, 180, 30));
+
+    // The requested top slot (y 54–94) overlaps Scan again (y 50–80).
+    window.dispatchEvent(new Event("resize"));
+
+    await waitFor(() => {
+      // Flipped below the trigger: 100 + 20 + 6.
+      expect(Number.parseFloat(tip.style.top)).toBe(126);
+    });
+  });
+
+  test("stacks above app chrome instead of under a toolbar", async () => {
+    const { trigger, tooltip } = setup();
+    trigger().focus();
+    await waitFor(() => expect(tooltip()).toBeInTheDocument());
+
+    const z = tooltip()!.className.match(/\bz-\[(\d+)\]/);
+    expect(z).not.toBeNull();
+    expect(Number(z![1])).toBeGreaterThan(1400);
+  });
+
+  test("pointerdown outside closes immediately instead of waiting out closeDelay", async () => {
+    const { trigger, tooltip } = setup({ closeDelay: 1000 });
+    trigger().focus();
+    await waitFor(() => expect(tooltip()).toBeInTheDocument());
+
+    fireEvent.pointerDown(document.body);
+
+    expect(tooltip()).toBeNull();
+  });
+
+  test("a modal opening closes an open tooltip", async () => {
+    const [opened, setOpened] = createSignal(false);
+    render(() => (
+      <>
+        <Tooltip label="Helpful hint" data-testid="tip" closeDelay={1000}>
+          <button type="button">Trigger</button>
+        </Tooltip>
+        <Modal opened={opened()} onClose={() => setOpened(false)} title="Filters">
+          <button type="button">Apply</button>
+        </Modal>
+      </>
+    ));
+    screen.getByRole("button", { name: "Trigger" }).focus();
+    await waitFor(() => expect(screen.getByRole("tooltip")).toBeInTheDocument());
+
+    setOpened(true);
+
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+
+    // Closing restores focus to the trigger; that restore must not resurrect
+    // the tooltip the modal just dismissed.
+    setOpened(false);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Apply" })).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 });

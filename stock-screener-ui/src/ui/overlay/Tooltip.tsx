@@ -4,6 +4,7 @@ import { cn } from "../cn";
 import { FOCUS_RING } from "../selection";
 import * as palette from "../palette";
 import type { UITooltipProps } from "../types";
+import { modalLayerCount } from "./layerStack";
 
 type TooltipProps = UITooltipProps & {
   onFocus?: (e: FocusEvent) => void;
@@ -51,6 +52,61 @@ const ARROW_POS: Record<TooltipPosition, ArrowPos> = {
 const GAP = 6;
 /** Minimum distance from any viewport edge. */
 const PAD = 8;
+
+/**
+ * Above every app surface a tooltip can be triggered from (toolbar z-5, app
+ * chrome z-1299, dialogs z-1300, market panel z-1400) and below toasts.
+ */
+const TOOLTIP_Z_CLASS = "z-[2000]";
+
+/** The slot on the other side of the trigger. */
+const OPPOSITE: Record<TooltipPosition, TooltipPosition> = {
+  top: "bottom",
+  bottom: "top",
+  left: "right",
+  right: "left",
+  "top-start": "bottom-start",
+  "top-end": "bottom-end",
+  "bottom-start": "top-start",
+  "bottom-end": "top-end",
+  "left-start": "right-start",
+  "left-end": "right-end",
+  "right-start": "left-start",
+  "right-end": "left-end",
+};
+
+/**
+ * Real controls a tooltip must never cover. The trigger's own subtree and its
+ * ancestors are excluded at runtime, so a button wrapped by a tooltip is not
+ * an obstacle to itself.
+ */
+const INTERACTIVE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "summary",
+  "[contenteditable='true']",
+  "[role='button']",
+  "[role='link']",
+  "[role='tab']",
+  "[role='menuitem']",
+  "[role='option']",
+  "[role='switch']",
+  "[role='checkbox']",
+  "[role='combobox']",
+  "[role='radio']",
+].join(",");
+
+const clampPx = (v: number, min: number, max: number) => Math.max(min, Math.min(v, max));
+
+/** Intersection area; 0 means the boxes are clear of each other. */
+function overlapArea(a: Pick<DOMRect, "top" | "left" | "width" | "height">, b: DOMRect): number {
+  const x = Math.max(0, Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left));
+  const y = Math.max(0, Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top));
+  return x * y;
+}
 
 export function Tooltip(props: TooltipProps) {
   const [known, rest] = splitProps(props as typeof props & Record<string, unknown>, [
@@ -121,30 +177,80 @@ export function Tooltip(props: TooltipProps) {
   let wrapEl: HTMLSpanElement | undefined;
   let tipEl: HTMLSpanElement | undefined;
 
+  const candidateBox = (p: TooltipPosition, w: DOMRect, t: DOMRect): { top: number; left: number } => {
+    let top: number;
+    let left: number;
+    if (p.startsWith("top")) top = w.top - t.height - GAP;
+    else if (p.startsWith("bottom")) top = w.bottom + GAP;
+    else top = w.top + w.height / 2 - t.height / 2;
+
+    if (p.startsWith("left")) left = w.left - t.width - GAP;
+    else if (p.startsWith("right")) left = w.right + GAP;
+    else left = w.left + w.width / 2 - t.width / 2;
+
+    if (p.startsWith("top") || p.startsWith("bottom")) {
+      left = p.endsWith("start") ? w.left : p.endsWith("end") ? w.right - t.width : left;
+    } else {
+      top = p.endsWith("start") ? w.top : p.endsWith("end") ? w.bottom - t.height : top;
+    }
+
+    return {
+      top: clampPx(top, PAD, Math.max(PAD, window.innerHeight - t.height - PAD)),
+      left: clampPx(left, PAD, Math.max(PAD, window.innerWidth - t.width - PAD)),
+    };
+  };
+
+  const placementCandidates = (requested: TooltipPosition): TooltipPosition[] => {
+    const out: TooltipPosition[] = [];
+    const add = (p: TooltipPosition) => {
+      if (!out.includes(p)) out.push(p);
+    };
+    add(requested);
+    add(OPPOSITE[requested]);
+    // Both vertical slots blocked: try the horizontal ones (and vice versa).
+    if (requested.startsWith("top") || requested.startsWith("bottom")) {
+      add("left");
+      add("right");
+    } else {
+      add("top");
+      add("bottom");
+    }
+    return out;
+  };
+
+  const interactiveBoxes = (): DOMRect[] => {
+    const out: DOMRect[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)) {
+      if (wrapEl && (wrapEl.contains(el) || el.contains(wrapEl))) continue;
+      if (el.closest("[role='tooltip']")) continue;
+      if (el.getAttribute("aria-hidden") === "true" || el.hasAttribute("inert")) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) out.push(r);
+    }
+    return out;
+  };
+
   const place = () => {
     if (!wrapEl || !tipEl) return;
     const w = wrapEl.getBoundingClientRect();
     const t = tipEl.getBoundingClientRect();
-    const need = t.height + GAP;
+    // The trigger itself is an obstacle too: a clamped box must not cover the
+    // control it describes just because no other control is nearby.
+    const obstacles = [w, ...interactiveBoxes()];
 
-    // Flip to the side that has room; the requested side wins otherwise.
-    let p = placement;
-    if (p.startsWith("top") && w.top < need && window.innerHeight - w.bottom >= need) {
-      p = p.replace("top", "bottom") as TooltipPosition;
-    } else if (p.startsWith("bottom") && window.innerHeight - w.bottom < need && w.top >= need) {
-      p = p.replace("bottom", "top") as TooltipPosition;
+    // The requested slot wins when it is clear; otherwise flip sides (then
+    // axis) and take the first clear slot, or the least-covered one.
+    let best: { top: number; left: number; placement: TooltipPosition; score: number } | null = null;
+    for (const p of placementCandidates(placement)) {
+      const box = candidateBox(p, w, t);
+      const score = obstacles.reduce(
+        (sum, o) => sum + overlapArea({ ...box, width: t.width, height: t.height }, o),
+        0,
+      );
+      if (!best || score < best.score) best = { ...box, placement: p, score };
+      if (score === 0) break;
     }
-
-    let top = p.startsWith("top") ? w.top - t.height - GAP : w.bottom + GAP;
-    let left = p.endsWith("start")
-      ? w.left
-      : p.endsWith("end")
-        ? w.right - t.width
-        : w.left + w.width / 2 - t.width / 2;
-
-    left = Math.max(PAD, Math.min(left, window.innerWidth - t.width - PAD));
-    top = Math.max(PAD, Math.min(top, window.innerHeight - t.height - PAD));
-    setPos({ top, left, placement: p });
+    if (best) setPos({ top: best.top, left: best.left, placement: best.placement });
   };
 
   createEffect(() => {
@@ -163,14 +269,54 @@ export function Tooltip(props: TooltipProps) {
 
   createEffect(() => {
     if (!open()) return;
-    const onMove = () => place();
+    // Coalesce scroll/resize/observer bursts into one layout read per frame:
+    // collision checking walks the document's controls.
+    let frame = 0;
+    const onMove = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        place();
+      });
+    };
     window.addEventListener("resize", onMove);
     // Capture so nested scroll containers (the table) reposition too.
     window.addEventListener("scroll", onMove, true);
+    // A toolbar can reflow without a window resize (a sibling gains a label,
+    // a row wraps): observe the trigger, the floating box and their container.
+    const observer =
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(onMove);
+    if (observer) {
+      if (wrapEl) observer.observe(wrapEl);
+      if (tipEl) observer.observe(tipEl);
+      const container = wrapEl?.offsetParent;
+      if (container) observer.observe(container);
+    }
     onCleanup(() => {
+      if (frame) cancelAnimationFrame(frame);
       window.removeEventListener("resize", onMove);
       window.removeEventListener("scroll", onMove, true);
+      observer?.disconnect();
     });
+  });
+
+  // A tooltip is transient: a modal opening above it retires it immediately,
+  // rather than leaving it painted over the dialog's controls.
+  createEffect(() => {
+    if (open() && modalLayerCount() > 0) hideNow();
+  });
+
+  // Pointer-down anywhere outside the trigger (or the floating copy) dismisses
+  // it now; a hover-only close would leave it covering the next control.
+  createEffect(() => {
+    if (!open()) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && (wrapEl?.contains(target) || tipEl?.contains(target))) return;
+      hideNow();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    onCleanup(() => document.removeEventListener("pointerdown", onPointerDown, true));
   });
 
   if (known.disabled) return <>{known.children}</>;
@@ -304,7 +450,8 @@ export function Tooltip(props: TooltipProps) {
             data-testid={known["data-testid"]}
             role="tooltip"
             className={cn(
-              "fixed z-[1300]",
+              "fixed",
+              TOOLTIP_Z_CLASS,
               "bg-fin-surface-alt border border-fin-border text-fin-text rounded-md text-ui-micro px-2 py-1",
               "transition-opacity duration-[var(--motion-duration-fast)] ease-[var(--motion-easing-standard)] motion-reduce:transition-none",
               known.color ? "text-white" : undefined,

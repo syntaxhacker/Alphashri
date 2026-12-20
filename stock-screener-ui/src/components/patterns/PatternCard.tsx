@@ -148,8 +148,10 @@ export function PatternCard(props: PatternCardProps) {
         data-selected={selected() ? "true" : undefined}
         className="flex min-w-0 flex-1 flex-col"
       >
-        {/* Compact identity line: symbol · pattern · status/confidence. */}
-        <Box className="flex min-w-0 items-center gap-1 px-1.5 pb-0.5 pt-1">
+        {/* Identity line: symbol + pattern name always get this row. Status,
+            score and Details moved to the line below so they cannot squeeze
+            either one out at four grid columns. */}
+        <Box className="flex min-w-0 items-center gap-1.5 px-1.5 pb-0.5 pt-1">
           <SymbolAvatar symbol={hit().symbol} name={hit().name ?? undefined} logo={symbolLogoUrl(hit().symbol)} size={16} />
           <SymbolLink
             symbol={hit().symbol}
@@ -160,15 +162,9 @@ export function PatternCard(props: PatternCardProps) {
             onChartPrefetch={props.onChartPrefetch}
             size="xs"
             weight={700}
-            className="max-w-full"
+            className="max-w-full shrink-0"
+            style={{ "min-width": "72px" }}
           />
-          <DirectionGlyph
-            direction={hit().direction}
-            data-testid={`patterns-card-direction-${hit().symbol}`}
-            className="shrink-0 font-bold"
-            style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
-          />
-          <PatternFreshnessDot hit={hit()} testId={`patterns-card-freshness-${hit().symbol}`} />
           <Text
             size="xs"
             c="dimmed"
@@ -179,6 +175,18 @@ export function PatternCard(props: PatternCardProps) {
           >
             {hit().pattern_name}
           </Text>
+        </Box>
+
+        {/* Status line: status/score/Details can truncate here, never the
+            identity row above. */}
+        <Box className="flex min-w-0 items-center gap-1 overflow-hidden px-1.5 pb-0.5">
+          <DirectionGlyph
+            direction={hit().direction}
+            data-testid={`patterns-card-direction-${hit().symbol}`}
+            className="shrink-0 font-bold"
+            style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
+          />
+          <PatternFreshnessDot hit={hit()} testId={`patterns-card-freshness-${hit().symbol}`} />
           <StatusBadge
             status={hit().status}
             display={display()}
@@ -206,7 +214,7 @@ export function PatternCard(props: PatternCardProps) {
               event.stopPropagation();
               setDetailsOpen((open) => !open);
             }}
-            className="inline-flex h-4 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded border-0 bg-transparent px-0.5 text-fin-text-muted hover:text-fin-text"
+            className="ml-auto inline-flex h-4 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded border-0 bg-transparent px-0.5 text-fin-text-muted hover:text-fin-text"
           >
             <span
               aria-hidden="true"

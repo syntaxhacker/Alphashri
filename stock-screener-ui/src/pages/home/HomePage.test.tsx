@@ -755,7 +755,9 @@ describe("HOME monitor", () => {
     expect(monitor).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
     expect(monitor).toHaveAttribute("role", "region");
 
-    await waitFor(() => expect(screen.getByTestId("pulse-refresh")).toHaveTextContent("LIVE"));
+    await waitFor(() =>
+      expect(screen.getByTestId("pulse-refresh")).toHaveTextContent("CONNECTED"),
+    );
   });
 
   it("(toggle) Desk mounts the window manager and Monitor unmounts it", async () => {

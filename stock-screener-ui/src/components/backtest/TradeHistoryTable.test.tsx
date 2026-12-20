@@ -1393,3 +1393,67 @@ describe("trade detail expansion", () => {
     expect(document.activeElement).toBe(row);
   });
 });
+
+describe("trade history header layout", () => {
+  const defaultProps = {
+    sortColumn: "entry_time",
+    sortDirection: "asc" as const,
+    onSort: () => {},
+    onRowClick: () => {},
+    onClose: () => {},
+  };
+
+  /**
+   * happy-dom has no layout engine, so each header box is modelled from the
+   * width the fixed-layout table declares (the same widths the browser lays
+   * out). The table's own width is `max(rail, minTableWidth)` with
+   * minTableWidth 1354/1430, so 320/440/560 share this geometry - the rail
+   * only changes how much of it is scrolled into view.
+   */
+  function headerBoxes(table: HTMLElement): { id: string; rect: DOMRect }[] {
+    let left = 0;
+    return Array.from(table.querySelectorAll<HTMLElement>("thead th")).map((th) => {
+      const width = parseFloat(th.style.width);
+      expect(Number.isFinite(width), `${th.id} declares a width`).toBe(true);
+      const rect = {
+        x: left, y: 0, left, right: left + width, top: 0, bottom: 18,
+        width, height: 18, toJSON: () => ({}),
+      } as DOMRect;
+      th.getBoundingClientRect = () => rect;
+      left += width;
+      return { id: th.id.replace("paper-tanstack-header-", ""), rect };
+    });
+  }
+
+  const intersects = (a: DOMRect, b: DOMRect) =>
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+  test("default column set: adjacent header cells never intersect and every label clips with its full text in a title", () => {
+    // or_low present so the conditional Level Lo column is part of the set.
+    render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade({ or_low: 90, or_high: 110 })]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const table = screen.getByTestId("trade-history-table");
+    const ths = Array.from(table.querySelectorAll<HTMLElement>("thead th"));
+    expect(ths.length).toBeGreaterThanOrEqual(TRADE_HISTORY_COLUMN_IDS.length);
+
+    const boxes = headerBoxes(table);
+    for (let i = 1; i < boxes.length; i++) {
+      expect(
+        intersects(boxes[i - 1].rect, boxes[i].rect),
+        `${boxes[i - 1].id} / ${boxes[i].id} overlap`,
+      ).toBe(false);
+    }
+
+    // Cell boxes cannot overlap in a fixed table; the reported bleed was the
+    // LABEL painting outside its cell. Every label must therefore ellipsize
+    // inside the column and keep its readable text in a title.
+    for (const th of ths) {
+      const label = th.querySelector<HTMLElement>("span[title]");
+      expect(label, `${th.id} label`).not.toBeNull();
+      expect(label!.className).toContain("truncate");
+      expect(label!.getAttribute("title")).toBeTruthy();
+      expect(th.textContent).toContain(label!.textContent!.trim());
+    }
+  });
+});

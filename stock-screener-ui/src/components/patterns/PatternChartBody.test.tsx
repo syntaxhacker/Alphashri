@@ -671,7 +671,7 @@ describe("PatternChartBody", () => {
     expect(bar.className).toContain("w-full");
 
     const im = screen.getByTestId("patterns-implied-move");
-    expect(im).toHaveTextContent("IM ±5.0% · ±₹67.3 · 29 DEC");
+    expect(im).toHaveTextContent("Implied move (29 Dec expiry) ±5.0% · ±₹67.3");
     expect(im.className).toContain("min-w-0");
     const oi = screen.getByTestId("patterns-oi-levels");
     expect(oi).toHaveTextContent("OI · S 1,350 · R 1,400 · MP 1,350");
@@ -1158,7 +1158,20 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Yahoo · delayed");
   });
 
-  test("source chip: Upstox at or below 30s reads live", () => {
+  test("source chip: 0s latency reads live", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={0}
+      />
+    ));
+    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Upstox · live");
+  });
+
+  test("source chip: 30s latency reads delayed, never live", () => {
     render(() => (
       <PatternChartBody
         hit={null}
@@ -1168,10 +1181,12 @@ describe("PatternChartBody", () => {
         latencySeconds={30}
       />
     ));
-    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Upstox · live");
+    const chip = screen.getByTestId("patterns-feed-badge");
+    expect(chip).toHaveTextContent("Upstox · 30s delayed");
+    expect(chip).not.toHaveTextContent("live");
   });
 
-  test("source chip: latency above 30s can never read live", () => {
+  test("source chip: latency above the 1s tolerance can never read live", () => {
     const plain = render(() => (
       <PatternChartBody
         hit={null}
@@ -1205,7 +1220,7 @@ describe("PatternChartBody", () => {
         candles={[]}
         market="usa"
         source="upstox"
-        latencySeconds={5}
+        latencySeconds={0}
         feedLabel="Yahoo"
         delayLabel="~15 min"
       />
@@ -1222,6 +1237,9 @@ describe("PatternChartBody", () => {
     expect(sourceChipLabel("upstox", undefined)).toBe("Upstox · delayed");
     expect(sourceChipLabel("upstox", Number.NaN)).toBe("Upstox · delayed");
     expect(sourceChipLabel("upstox", -1)).toBe("Upstox · delayed");
+    expect(sourceChipLabel("upstox", 0)).toBe("Upstox · live");
+    expect(sourceChipLabel("upstox", 1)).toBe("Upstox · live");
+    expect(sourceChipLabel("upstox", 2)).toBe("Upstox · 2s delayed");
   });
 
   test("market=usa: close and LTP render in USD with no rupee symbol", () => {
@@ -1305,6 +1323,9 @@ describe("PatternChartBody", () => {
 
   test("raw zones that cannot be drawn show 'No zones' without a count badge", () => {
     setChartIndicator("srZones", true);
+    // SMA20 is off by default; enable it so the count proves the stale zones
+    // and the book's PDH/PDL session levels are not counted.
+    setChartIndicator("sma20", true);
     const stale: SRZone[] = Array.from({ length: 4 }, (_, index) => ({
       kind: "support",
       top: 110 + index,
@@ -1544,7 +1565,7 @@ describe("PatternChartBody", () => {
     ));
     // Every optional study is off on open; the menu still offers SMA20.
     expect(screen.queryByTestId("chart-active-indicators")).toBeNull();
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("0");
   });
 
   test("a PDH-only LevelBook does not make pdh drawable (session levels are not drawn)", () => {
@@ -1559,7 +1580,7 @@ describe("PatternChartBody", () => {
     ));
     // No optional study is drawn on open, so there is no chip row.
     expect(screen.queryByTestId("chart-active-indicators")).toBeNull();
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("0");
 
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
     expect(screen.queryByTestId("chart-indicator-pdh")).toBeNull();

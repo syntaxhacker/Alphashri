@@ -17,6 +17,7 @@ import { useCatalystToday } from "@/state/catalystStore";
 import { buildRadarColumns, joinOrDash, upper } from "./CatalystRadarPanel.columns";
 import {
   CATALYST_FILTERS,
+  catalystHeaderStamp,
   confirmationText,
   confirmedCount,
   filterCatalystRows,
@@ -158,7 +159,14 @@ export function CatalystRadarPanel(props: CatalystRadarPanelProps) {
 
   const confirmed = createMemo(() => confirmedCount(rows()));
   const total = createMemo(() => rows().length);
-  const asOfLabel = createMemo(() => formatIstClock(view()?.as_of, timezone()));
+  // The envelope says when the response was assembled; the market block says
+  // when its quotes were read. The header follows the quotes, the stale banner
+  // follows the envelope.
+  const headerStamp = createMemo(() => catalystHeaderStamp(view(), now()));
+  const headerAsOfLabel = createMemo(() =>
+    formatIstClock(headerStamp().asOf, timezone()),
+  );
+  const feedAsOfLabel = createMemo(() => formatIstClock(view()?.as_of, timezone()));
   const stale = createMemo(() => isStale(view()?.as_of, now()));
   const warnings = createMemo(() => warningLabels(view()?.warnings));
 
@@ -183,8 +191,11 @@ export function CatalystRadarPanel(props: CatalystRadarPanelProps) {
   });
 
   const asOfText = () => {
-    if (asOfLabel() === "—") return "AS OF —";
-    return `${stale() ? "STALE" : "LIVE"} ${asOfLabel()} ${clockLabel()}`;
+    const stamp = headerStamp();
+    if (headerAsOfLabel() === "—") {
+      return stamp.fromEnvelope ? "AS OF —" : `${stamp.label} —`;
+    }
+    return `${stamp.label} ${headerAsOfLabel()} ${clockLabel()}`;
   };
 
   const emptyCopy = () => {
@@ -242,7 +253,7 @@ export function CatalystRadarPanel(props: CatalystRadarPanelProps) {
         <Badge
           size="xs"
           variant="dot"
-          color={stale() ? "warning" : "primary"}
+          color={headerStamp().label === "LIVE" ? "primary" : "warning"}
           data-testid="catalyst-asof"
         >
           {asOfText()}
@@ -312,7 +323,7 @@ export function CatalystRadarPanel(props: CatalystRadarPanelProps) {
           className="shrink-0 border-b border-fin-border bg-fin-surface-alt px-2 py-1"
         >
           <Text component="span" c="warning" className="text-ui-micro">
-            {`STALE — no update since ${asOfLabel()} ${clockLabel()}. Showing the last good read.`}
+            {`STALE — no update since ${feedAsOfLabel()} ${clockLabel()}. Showing the last good read.`}
           </Text>
         </Box>
       </Show>

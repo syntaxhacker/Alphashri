@@ -81,7 +81,7 @@ describe("SessionPulseBar", () => {
     expect(screen.getByTestId("pulse-breadth")).toHaveTextContent("12 / 3 of 15");
     expect(screen.getByTestId("pulse-catalysts")).toHaveTextContent("2H 1M 0L");
     expect(screen.getByTestId("pulse-alerts")).toHaveTextContent("2 HIGH");
-    expect(screen.getByTestId("pulse-refresh")).toHaveTextContent("LIVE");
+    expect(screen.getByTestId("pulse-refresh")).toHaveTextContent("CONNECTED");
   });
 
   it("(alerts) zero high-priority catalysts reads Quiet instead of a zero", () => {
@@ -129,7 +129,7 @@ describe("SessionPulseBar", () => {
     expect(screen.getByTestId("pulse-nifty")).toHaveTextContent("25,304.20");
   });
 
-  it("(warnings) partial sources are surfaced, not hidden behind LIVE", () => {
+  it("(warnings) partial sources are surfaced, not hidden behind CONNECTED", () => {
     store.data = snapshot({ warnings: ["event_source_unavailable", "wire_timeout"] });
     render(() => <SessionPulseBar market={homeMarketDescriptor("india")} />);
 
@@ -312,6 +312,35 @@ describe("SessionPulseBar", () => {
     expect(screen.getByTestId("pulse-index-spx-source")).toHaveTextContent(
       "Yahoo · delayed",
     );
+  });
+
+  it("(usa) the feed status never says LIVE beside delayed index quotes", () => {
+    store.data = snapshot({
+      market_id: "america",
+      market: {
+        nifty: null,
+        sensex: null,
+        vix: 15.2,
+        indices: [
+          {
+            id: "spx",
+            label: "S&P 500",
+            last: 6000,
+            change_pct: 0.5,
+            source: "upstox_global",
+            delayed: true,
+          },
+        ],
+        source: "upstox_global",
+        delayed: true,
+      },
+    });
+    render(() => <SessionPulseBar market={homeMarketDescriptor("usa")} />);
+
+    const feed = screen.getByTestId("pulse-refresh");
+    expect(feed).toHaveTextContent("CONNECTED");
+    expect(feed).not.toHaveTextContent("LIVE");
+    expect(pulse()).not.toHaveTextContent("LIVE");
   });
 
   it("(india) no provenance means no source chip", () => {
