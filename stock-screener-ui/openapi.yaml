@@ -1766,17 +1766,33 @@ components:
       title: IndexMembership
       type: object
     IndexQuote:
+      description: One index level plus the provenance of the feed behind it.
       properties:
+        as_of:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: As Of
         change_pct:
           anyOf:
           - type: number
           - type: 'null'
           title: Change Pct
+        delayed:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Delayed
         last:
           anyOf:
           - type: number
           - type: 'null'
           title: Last
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source
       title: IndexQuote
       type: object
     IndicatorCross:
@@ -1874,6 +1890,16 @@ components:
       type: object
     MarketIndices:
       properties:
+        as_of:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: As Of
+        delayed:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Delayed
         indices:
           items:
             $ref: '#/components/schemas/NamedIndexQuote'
@@ -1887,6 +1913,11 @@ components:
           anyOf:
           - $ref: '#/components/schemas/IndexQuote'
           - type: 'null'
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source
         vix:
           anyOf:
           - type: number
@@ -1940,11 +1971,21 @@ components:
       type: object
     NamedIndexQuote:
       properties:
+        as_of:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: As Of
         change_pct:
           anyOf:
           - type: number
           - type: 'null'
           title: Change Pct
+        delayed:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Delayed
         id:
           title: Id
           type: string
@@ -1956,6 +1997,11 @@ components:
           - type: number
           - type: 'null'
           title: Last
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source
       required:
       - id
       - label
@@ -4816,7 +4862,7 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-          description: 'US price feed: ''yahoo'', ''alpaca-iex'' or ''alpaca-sip''.'
+          description: 'US price feed: ''upstox'' (global indices), ''yahoo'', ''alpaca-iex'' or ''alpaca-sip''.'
           title: Feed
         hits:
           items: {}
@@ -4827,6 +4873,12 @@ components:
           - $ref: '#/components/schemas/ChartIndicators'
           - type: 'null'
           description: Backend-computed indicator series aligned to `candles` (SMA/BB/VWAP + golden/death crosses); null on empty/error.
+        latency_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Vendor-advertised feed delay in seconds (from the global instruments record); null when unknown or served from the disk cache. Never wall-clock request time.
+          title: Latency Seconds
         latest_bar:
           anyOf:
           - type: string
@@ -4860,12 +4912,24 @@ components:
           - type: 'null'
           description: True when a background cache refresh was kicked for this response.
           title: Refreshing
+        request_ms:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Wall-clock upstream call time in milliseconds (diagnostic only; never drives the delay chip).
+          title: Request Ms
         session_date:
           anyOf:
           - type: string
           - type: 'null'
           description: US session date in ET (YYYY-MM-DD).
           title: Session Date
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Candle source for US/global charts: ''upstox'' when the global feed served the frame, else ''yahoo''. Distinct from the per-pattern-hit `source`.'
+          title: Source
         sr_zones:
           description: Backend-computed support/resistance zones (max 4, no rightward extension past the last candle).
           items:
