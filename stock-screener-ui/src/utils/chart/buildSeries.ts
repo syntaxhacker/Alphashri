@@ -1,5 +1,5 @@
 import { typeSize } from "@/ui/typography";
-import { CANDLESTICK_ITEM_STYLE } from "../chartUtils";
+import { MARKER_BORDER, SCALE_BLUE } from "@/ui/palette";
 import { VOLUME_BULLISH, VOLUME_BEARISH } from "../../config/colors";
 import type { ChartColors, MarkLineData, MarkAreaItem } from "./types";
 
@@ -46,7 +46,12 @@ export function buildSeries(
     name: "Price",
     type: "candlestick",
     data: ohlcData,
-    itemStyle: CANDLESTICK_ITEM_STYLE,
+    itemStyle: {
+      color: MARKER_BORDER, // Bullish: white
+      color0: SCALE_BLUE[6], // Bearish: deep steel blue
+      borderColor: MARKER_BORDER,
+      borderColor0: SCALE_BLUE[6],
+    },
     z: 2,
   };
 

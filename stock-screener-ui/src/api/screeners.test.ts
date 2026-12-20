@@ -40,14 +40,27 @@ describe("createScreener", () => {
     await expect(createScreener({ name: "" })).rejects.toThrow("Name required");
   });
 
-  it("throws with status when no detail", async () => {
+  it("throws the fallback when no detail", async () => {
     mockedFetch.mockResolvedValue({
       ok: false,
       status: 500,
       json: async () => ({}),
     } as Response);
 
-    await expect(createScreener({ name: "" })).rejects.toThrow("HTTP 500");
+    await expect(createScreener({ name: "" })).rejects.toThrow("Failed to create screener");
+  });
+
+  it("never renders an object detail as [object Object]", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 422,
+      json: async () => ({ detail: { code: "not_fno", message: "Not an F&O underlying: SBIN" } }),
+    } as Response);
+
+    const err = await createScreener({ name: "x" }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toBe("Not an F&O underlying: SBIN");
+    expect((err as Error).message).not.toContain("[object Object]");
   });
 });
 

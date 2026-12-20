@@ -1,5 +1,6 @@
 import { createEffect, createSignal, createUniqueId, onCleanup, Show, splitProps } from "solid-js";
 import { cn } from "../cn";
+import { CloseButton } from "../misc/CloseButton";
 import * as palette from "../palette";
 import { alpha } from "../alpha";
 import { containBackground } from "./backgroundContainment";
@@ -160,6 +161,15 @@ export function Modal(props: ModalProps) {
       return true;
     }
     if (active?.closest('[role="listbox"],[role="menu"]')) return true;
+    // A nested popover (role=dialog) or an open tooltip owns Escape first: it
+    // closes itself and restores focus to its trigger instead of dismissing
+    // the whole chart dialog. The outer dialog is excluded from the first
+    // check; tooltips portal outside the dialog, so containment is not judged.
+    const nestedDialog = active?.closest('[role="dialog"]');
+    if (nestedDialog && nestedDialog !== dialogRef && dialogRef?.contains(nestedDialog)) {
+      return true;
+    }
+    if (active?.closest('[role="tooltip"]:not([hidden]):not([aria-hidden="true"])')) return true;
     if (dialogRef?.querySelector('[role="combobox"][aria-expanded="true"]')) return true;
     return Boolean(dialogRef?.querySelector('[role="menu"]'));
   };
@@ -298,15 +308,14 @@ export function Modal(props: ModalProps) {
                 </div>
               )}
               {showCloseButton() && (
-                <button
-                  type="button"
+                <CloseButton
                   aria-label="close"
                   data-testid={testId ? `${testId}-close` : undefined}
                   onClick={() => known.onClose?.()}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 flex size-7 items-center justify-center rounded text-fin-text-muted hover:text-fin-text hover:bg-fin-state-hover transition-colors duration-[var(--motion-duration-fast)] ease-[var(--motion-easing-standard)] motion-reduce:transition-none"
-                >
-                  <span aria-hidden="true">×</span>
-                </button>
+                  size="md"
+                  variant="subtle"
+                  className="absolute right-3 top-1/2 -translate-y-1/2"
+                />
               )}
             </div>
           </Show>

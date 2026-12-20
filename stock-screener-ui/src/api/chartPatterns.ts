@@ -29,7 +29,13 @@ import type {
 } from "../types/chartPatterns";
 import { fetchWithAuth } from "../state/auth";
 import type { ChartMarket } from "../utils/chart/time";
-import { ApiError, apiErrorFromResponse, isAbortError } from "./apiError";
+import {
+  ApiError,
+  apiErrorFromResponse,
+  humanMessageForApiCode,
+  isAbortError,
+  parseErrorBody,
+} from "./apiError";
 import { API_BASE } from "./config";
 import { readSseStream } from "./sse";
 import { appendParams, buildQueryString } from "./queryParams";
@@ -167,25 +173,6 @@ interface ErrorBody {
   error?: unknown;
   queue_size?: number;
   max_queue?: number;
-}
-
-async function readError(
-  response: Response,
-  fallback: string,
-): Promise<{ detail: string; body: ErrorBody | null }> {
-  try {
-    const body = (await response.json()) as ErrorBody;
-    const raw = body?.detail ?? body?.error;
-    let detail = fallback;
-    if (typeof raw === "string" && raw) {
-      detail = raw;
-    } else if (raw != null) {
-      detail = JSON.stringify(raw);
-    }
-    return { detail, body };
-  } catch {
-    return { detail: fallback, body: null };
-  }
 }
 
 async function getJson<T>(
@@ -331,8 +318,13 @@ export async function startScan(req: ScanRequest): Promise<ScanResponse> {
   });
 
   if (response.status === 429) {
-    const { detail, body } = await readError(response, "Pattern scan queue is full");
-    throw new QueueFullError(detail, body?.queue_size ?? null, body?.max_queue ?? null);
+    const body = (await response.json().catch(() => null)) as ErrorBody | null;
+    const { code, detail } = parseErrorBody(body);
+    throw new QueueFullError(
+      humanMessageForApiCode(code, detail, response.status, "Pattern scan queue is full"),
+      body?.queue_size ?? null,
+      body?.max_queue ?? null,
+    );
   }
   if (!response.ok) {
     throw await apiErrorFromResponse(response, `Failed to start scan (${response.status})`);
@@ -551,6 +543,23 @@ export interface StreamHandlers<TMeta, TItem> {
   signal?: AbortSignal;
 }
 
+/**
+ * Plain-words message for an SSE `error` frame. The frame may be a JSON
+ * object, a JSON string or plain text; an object detail is never rendered as
+ * `[object Object]`.
+ */
+function streamErrorMessage(data: string, fallback: string): string {
+  if (!data) return fallback;
+  let parsed: unknown = data;
+  try {
+    parsed = JSON.parse(data);
+  } catch {
+    // Not JSON: the frame is already plain text.
+  }
+  const { code, detail } = parseErrorBody(parsed);
+  return humanMessageForApiCode(code, detail, null, fallback);
+}
+
 function dispatchSse<TMeta, TItem>(
   event: string,
   data: string,
@@ -564,17 +573,7 @@ function dispatchSse<TMeta, TItem>(
     } else if (event === "done") {
       handlers.onDone?.();
     } else if (event === "error") {
-      let message = "Stream failed";
-      if (data) {
-        try {
-          const parsed = JSON.parse(data) as { message?: unknown; detail?: unknown };
-          const raw = parsed.message ?? parsed.detail;
-          if (typeof raw === "string" && raw) message = raw;
-        } catch {
-          message = data;
-        }
-      }
-      handlers.onError?.(new Error(message));
+      handlers.onError?.(new Error(streamErrorMessage(data, "Stream failed")));
     }
   } catch (err) {
     handlers.onError?.(err instanceof Error ? err : new Error("Malformed stream event"));
@@ -605,8 +604,7 @@ async function streamSse<TMeta, TItem>(
   }
   if (signal?.aborted) return;
   if (!response.ok) {
-    const { detail } = await readError(response, fallbackDetail);
-    onError?.(new Error(detail));
+    onError?.(await apiErrorFromResponse(response, fallbackDetail));
     return;
   }
   let finished = false;
@@ -733,8 +731,7 @@ export async function streamJobStatus(
   }
   if (signal?.aborted) return;
   if (!response.ok) {
-    const { detail } = await readError(response, "Failed to stream scan job");
-    onError?.(new Error(detail));
+    onError?.(await apiErrorFromResponse(response, "Failed to stream scan job"));
     return;
   }
   if (!response.body) {
@@ -760,7 +757,7 @@ export async function streamJobStatus(
           } else if (frame.event === "resync") {
             onResync?.();
           } else if (frame.event === "error") {
-            fail(new Error(frame.data || "Stream failed"));
+            fail(new Error(streamErrorMessage(frame.data, "Stream failed")));
           }
         } catch (err) {
           fail(err);

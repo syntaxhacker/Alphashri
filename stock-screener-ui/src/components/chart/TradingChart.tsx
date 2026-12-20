@@ -21,6 +21,9 @@ interface TradingChartProps {
   ref?: (handle: TradingChartHandle) => void;
 }
 
+/** Host height while the loading spinner is the only content. */
+const LOADING_HOST_HEIGHT = "400px";
+
 function computeZoomRange(
   startIdx: number,
   endIdx: number,
@@ -96,6 +99,8 @@ export function TradingChart(props: TradingChartProps) {
       if (props.onTradeClick) instance.on("click", onChartClick);
       setReady(true);
     })();
+
+    props.ref?.(handle);
   });
 
   // Push the option whenever input/loading changes — after the chart exists.
@@ -158,19 +163,11 @@ export function TradingChart(props: TradingChartProps) {
     },
   };
 
-  onMount(() => {
-    props.ref?.(handle);
-  });
-
   return (
     <div
       ref={(el) => (chartRef = el)}
-      className={
-        props.isLoading
-          ? "flex items-center justify-center gap-2 p-2 w-full"
-          : "flex items-center justify-center gap-2 p-2 flex-1 min-h-0 w-full"
-      }
-      style={props.isLoading ? { height: "400px", ...props.style } : props.style}
+      className={`flex items-center justify-center gap-2 p-2 w-full${props.isLoading ? "" : " flex-1 min-h-0"}`}
+      style={props.isLoading ? { height: LOADING_HOST_HEIGHT, ...props.style } : props.style}
     >
       <Show when={props.isLoading}>
         <Loader size="lg" />

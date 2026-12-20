@@ -13,6 +13,30 @@ export type FieldA11yOptions = {
   externalDescribedBy?: Accessor<string | undefined>;
 };
 
+/** Values Solid can actually render as a child (node, array, function or text). */
+function isRenderable(value: unknown): boolean {
+  if (typeof value === "function") return true;
+  if (Array.isArray(value)) return true;
+  return typeof value === "object" && value !== null && "nodeType" in value;
+}
+
+/**
+ * Narrow an `error`/`description` value to renderable copy. Boolean flags carry
+ * no text, and an `Error` or plain object cast into the prop is not valid JSX:
+ * surface its `message` (or a safe fallback) instead of `[object Object]`.
+ */
+export function toFieldMessage(value: unknown): string | JSX.Element | undefined {
+  if (value == null || value === false || value === true || value === "") return undefined;
+  if (typeof value === "string") return value;
+  if (isRenderable(value)) return value as JSX.Element;
+  if (value instanceof Error) return value.message || "Something went wrong";
+  if (typeof value === "object") {
+    const message = (value as { message?: unknown }).message;
+    return typeof message === "string" && message ? message : "Something went wrong";
+  }
+  return value as JSX.Element;
+}
+
 /**
  * One wiring rule for every input family: the helper span owns an id, and the
  * real control (never the wrapper) points at it and advertises invalid state.
@@ -26,11 +50,12 @@ export function createFieldA11y(options: FieldA11yOptions) {
 
   /**
    * `error={true}` is a flag with no copy, so it has no message node to point
-   * at. Every other value (string or JSX) is handed to the DOM as-is.
+   * at. Every other value goes through `toFieldMessage`: strings and JSX pass
+   * through, while an Error or plain object contributes its message.
    */
   const message = createMemo<JSX.Element | undefined>(() => {
     const error = options.error();
-    if (isError()) return error === true ? undefined : (error as JSX.Element | undefined);
+    if (isError()) return error === true ? undefined : toFieldMessage(error);
     const description = options.description();
     if (description == null || description === false) return undefined;
     return description as JSX.Element;

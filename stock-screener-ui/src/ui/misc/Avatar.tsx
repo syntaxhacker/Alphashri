@@ -1,5 +1,6 @@
 import { splitProps } from "solid-js";
 import { cn } from "../cn";
+import { containerRadius } from "../layout/Paper";
 import { TYPE_SCALE, typeSize } from "../typography";
 import type { UIAvatarProps } from "../types";
 
@@ -49,23 +50,6 @@ const BG_BY_COLOR: Record<string, string> = {
   danger: "bg-fin-negative text-fin-bg",
 };
 
-function radiusClass(radius: UIAvatarProps["radius"]): string {
-  if (radius == null) return "";
-  if (typeof radius === "number") return `rounded-[${radius}px]`;
-  if (radius === "xs") return "rounded-[4px]";
-  if (radius === "xl") return "rounded-[16px]";
-  return "rounded-sm";
-}
-
-/** Inline mirror of the radius: runtime-built Tailwind classes are purged in a
- *  production build, so the class alone would paint nothing outside tests. */
-function radiusValue(radius: UIAvatarProps["radius"]): string | undefined {
-  if (radius == null) return undefined;
-  if (typeof radius === "number") return `${radius}px`;
-  const m: Record<string, string> = { xs: "4px", sm: "6px", md: "6px", lg: "10px", xl: "16px" };
-  return m[radius];
-}
-
 export function Avatar(props: UIAvatarProps) {
   const [known, _rest] = splitProps(props, [
     "src",
@@ -95,10 +79,9 @@ export function Avatar(props: UIAvatarProps) {
       className={cn(
         "inline-flex items-center justify-center overflow-hidden border border-fin-border shrink-0",
         colorCls,
-        radiusClass(known.radius),
         known.className,
       )}
-      style={{ ...dims, "border-radius": radiusValue(known.radius), ...known.style }}
+      style={{ ...dims, "border-radius": containerRadius(known.radius), ...known.style }}
       id={known.id}
       data-testid={known["data-testid"]}
     >

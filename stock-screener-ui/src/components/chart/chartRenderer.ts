@@ -9,7 +9,7 @@ import type { PreviewCandle, PivotLevel } from "../../api/chartPreview";
 import type { ORBZone } from "../../types/backtest";
 import { theme } from "../../config/theme";
 import { typeSize } from "@/ui";
-import { VIZ_PANEL, VIZ_TEXT } from "@/ui/palette";
+import { MARKER_BORDER, SCALE_BLUE, VIZ_PANEL, VIZ_TEXT } from "@/ui/palette";
 import { contrastRatio } from "@/utils/contrast";
 import { buildPivotSeries } from "../../utils/chartLineBuilders";
 import { formatTimeLabel } from "@/utils/chart/time";
@@ -31,7 +31,6 @@ import {
   CHART_CROSSHAIR,
   DATAZOOM_FILLER,
   BULLISH,
-  BEARISH,
   PIVOT_OR_HIGH,
   PIVOT_OR_LOW,
   PIVOT_52W_HIGH,
@@ -213,7 +212,7 @@ export function buildChartOption(options: ChartRenderOptions): any {
         // Skip overlapping ticks rather than paint illegible text at 390px.
         hideOverlap: true,
         fontSize: fontSizes.sm,
-        formatter: (value: string) => formatTimeLabel(value),
+        formatter: formatTimeLabel,
       },
     },
     yAxis: {
@@ -224,7 +223,7 @@ export function buildChartOption(options: ChartRenderOptions): any {
       axisLine: { lineStyle: { color: borderColor } },
       axisLabel: {
         color: mutedColor,
-        fontSize: isSmall ? fontSizes.sm : fontSizes.sm,
+        fontSize: fontSizes.sm,
         formatter: (value: number) => "₹" + value.toFixed(0),
       },
     },
@@ -235,10 +234,10 @@ export function buildChartOption(options: ChartRenderOptions): any {
         type: "candlestick",
         data: candleData,
         itemStyle: {
-          color: BULLISH, // Bullish
-          color0: BEARISH, // Bearish
-          borderColor: BULLISH,
-          borderColor0: BEARISH,
+          color: MARKER_BORDER, // Bullish: white
+          color0: SCALE_BLUE[6], // Bearish: deep steel blue
+          borderColor: MARKER_BORDER,
+          borderColor0: SCALE_BLUE[6],
         },
         ...(referenceLevels.length > 0
           ? {
@@ -367,9 +366,7 @@ export function buildChartOption(options: ChartRenderOptions): any {
       left: "center",
       textStyle: { fontSize: isFull ? fontSizes.xl : fontSizes.lg, color: textColor },
     };
-  }
 
-  if (!isSmall) {
     chartOption.legend = {
       data: [
         "Price",
@@ -383,9 +380,7 @@ export function buildChartOption(options: ChartRenderOptions): any {
       itemGap: 8,
       textStyle: { color: mutedColor, fontSize: fontSizes.sm },
     };
-  }
 
-  if (!isSmall) {
     chartOption.dataZoom = [
       {
         type: "inside",

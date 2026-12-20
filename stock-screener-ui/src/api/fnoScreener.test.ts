@@ -4,11 +4,14 @@ import { describe, expect, test, vi, beforeEach } from "vitest";
 import {
   buildFnoScreenerUrl,
   fetchFnoScreener,
+  fnoIssueCode,
+  fnoIssueMessage,
   FNO_PRESETS,
   FNO_PUT_PRESETS,
   type FnoScreenerCallPreset,
   type FnoScreenerPreset,
 } from "./fnoScreener";
+import { CREDENTIAL_MISSING_MESSAGE } from "./apiError";
 import { fetchWithAuth } from "../state/auth";
 
 vi.mock("../state/auth", () => ({
@@ -219,5 +222,66 @@ describe("fetchFnoScreener", () => {
     const controller = new AbortController();
     await fetchFnoScreener({}, { signal: controller.signal });
     expect(mockFetchWithAuth.mock.calls[0][1]).toMatchObject({ signal: controller.signal });
+  });
+
+  test("normalizes a single-quoted serialized error and keeps the backend code", async () => {
+    mockFetchWithAuth.mockResolvedValueOnce(
+      mockResponse(true, {
+        ...baseBody,
+        errors: [
+          {
+            symbol: "",
+            stage: "auth",
+            error:
+              "{'code': 'upstox_credential_missing', 'detail': 'Upstox credential not configured'}",
+          },
+        ],
+      }),
+    );
+
+    const result = await fetchFnoScreener({});
+    expect(fnoIssueCode(result.errors[0])).toBe("upstox_credential_missing");
+    expect(fnoIssueMessage(result.errors[0])).toBe(CREDENTIAL_MISSING_MESSAGE);
+    expect(fnoIssueMessage(result.errors[0]).startsWith("{")).toBe(false);
+  });
+
+  test("normalizes JSON-serialized warnings and object entries to prose", async () => {
+    mockFetchWithAuth.mockResolvedValueOnce(
+      mockResponse(true, {
+        ...baseBody,
+        warnings: [
+          '{"code": "not_fno", "detail": "Unknown underlying: XYZ"}',
+          { code: "rate_limited", message: "Slow down" },
+        ],
+      }),
+    );
+
+    const result = await fetchFnoScreener({});
+    expect(fnoIssueCode(result.warnings[0])).toBe("not_fno");
+    expect(fnoIssueMessage(result.warnings[0])).toBe("Not an F&O underlying: XYZ");
+    expect(fnoIssueMessage(result.warnings[1])).toBe("Slow down");
+    for (const warning of result.warnings) {
+      expect(fnoIssueMessage(warning).startsWith("{")).toBe(false);
+    }
+  });
+
+  test("never surfaces a raw serialized object when parsing fails", async () => {
+    mockFetchWithAuth.mockResolvedValueOnce(
+      mockResponse(true, { ...baseBody, errors: ["{not really an object"] }),
+    );
+
+    const result = await fetchFnoScreener({});
+    expect(fnoIssueMessage(result.errors[0]).startsWith("{")).toBe(false);
+  });
+
+  test("extracts a structured detail object safely on !ok", async () => {
+    mockFetchWithAuth.mockResolvedValueOnce(
+      mockResponse(
+        false,
+        { detail: { code: "upstox_credential_missing", detail: "Upstox credential not configured" } },
+        401,
+      ),
+    );
+    await expect(fetchFnoScreener({})).rejects.toThrow(CREDENTIAL_MISSING_MESSAGE);
   });
 });

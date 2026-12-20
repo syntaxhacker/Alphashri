@@ -5,6 +5,7 @@
 
 import { fetchWithAuth } from "../state/auth";
 import { API_BASE } from "@/api/config";
+import { apiErrorFromResponse, humanMessageForApiCode } from "./apiError";
 
 const FNO_SCREENER_API = `${API_BASE}/api/options/screener`;
 
@@ -80,8 +81,17 @@ export interface FnoScreenerRow {
 export interface FnoScreenerError {
   symbol?: string;
   stage?: string;
+  /** Human-readable message; never a raw serialized backend object. */
   error?: string;
+  /**
+   * Backend error code (`upstox_credential_missing`, `not_fno`, …), preserved
+   * through normalization so callers can still branch on it.
+   */
+  code?: string;
 }
+
+/** The wire accepts bare strings or `{symbol, stage, error}` objects. */
+export type FnoScreenerIssue = string | FnoScreenerError;
 
 export interface FnoScreenerResponse {
   status: "ok";
@@ -93,12 +103,12 @@ export interface FnoScreenerResponse {
   scanned: number;
   matched: number;
   stale: boolean;
-  warnings: string[];
+  warnings: FnoScreenerIssue[];
   /**
    * The route emits `{symbol, stage, error}` objects (`api/options_screener.py`);
    * an older shape used bare strings, so both are accepted.
    */
-  errors: Array<string | FnoScreenerError>;
+  errors: FnoScreenerIssue[];
   rows: FnoScreenerRow[];
 }
 
@@ -116,6 +126,133 @@ export interface FnoScreenerParams {
   otm_min?: number;
   otm_max?: number;
   refresh?: boolean;
+}
+
+const FNO_ISSUE_FALLBACK = "Upstream options data unavailable";
+
+interface IssueFields {
+  code: string | null;
+  detail: string;
+}
+
+/** Scrape `code`/`detail`/`message` out of a Python-dict-style repr. */
+function looseFields(text: string): IssueFields {
+  const field = (key: string): string => {
+    const pattern = new RegExp(
+      `['"]?${key}['"]?\\s*:\\s*(['"])([\\s\\S]*?)\\1\\s*(?:[,}]|$)`,
+    );
+    return pattern.exec(text)?.[2]?.trim() ?? "";
+  };
+  return {
+    code: field("code") || null,
+    detail: field("detail") || field("message") || field("error"),
+  };
+}
+
+/** Read code + prose from an already-decoded object, following nested `detail`. */
+function fieldsFromObject(row: Record<string, unknown>): IssueFields {
+  let code = typeof row.code === "string" && row.code.trim() ? row.code.trim() : null;
+  let detail = "";
+
+  for (const key of ["detail", "message", "error"]) {
+    const value = row[key];
+    if (typeof value === "string" && value.trim()) {
+      detail = value.trim();
+      break;
+    }
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      const nested = fieldsFromObject(value as Record<string, unknown>);
+      code = code ?? nested.code;
+      if (nested.detail) {
+        detail = nested.detail;
+        break;
+      }
+    }
+  }
+
+  return { code, detail };
+}
+
+/**
+ * Pull code + prose out of one issue entry. A string that looks serialized
+ * (`{…}` / `[…]`) is decoded as JSON first, then with a tolerant key scraper so
+ * Python's single-quoted dict repr is handled too.
+ */
+function readIssue(raw: string): IssueFields {
+  const text = raw.trim();
+  if (!text) return { code: null, detail: "" };
+  if (!text.startsWith("{") && !text.startsWith("[")) return { code: null, detail: text };
+
+  let fields: IssueFields | null = null;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const row = Array.isArray(parsed) ? parsed[0] : parsed;
+    if (row && typeof row === "object" && !Array.isArray(row)) {
+      fields = fieldsFromObject(row as Record<string, unknown>);
+    }
+  } catch {
+    // Not JSON (e.g. `{'code': 'upstox_credential_missing'}`): scrape below.
+  }
+  fields ??= looseFields(text);
+
+  // A `detail` that is itself serialized must not leak through either.
+  if (fields.detail.startsWith("{") || fields.detail.startsWith("[")) {
+    const nested = readIssue(fields.detail);
+    return {
+      code: fields.code ?? nested.code,
+      detail: nested.detail === fields.detail ? "" : nested.detail,
+    };
+  }
+  return fields;
+}
+
+function entryFields(entry: FnoScreenerIssue | null | undefined): IssueFields {
+  if (entry == null) return { code: null, detail: "" };
+  if (typeof entry === "string") return readIssue(entry);
+  if (typeof entry !== "object") return { code: null, detail: "" };
+  const fields = fieldsFromObject(entry as Record<string, unknown>);
+  if (!fields.detail) return fields;
+  // `error`/`message` may itself be a serialized object (the auth stage stores
+  // `str(exc.detail)`), so decode it and let its code win when none was set.
+  const nested = readIssue(fields.detail);
+  return { code: fields.code ?? nested.code, detail: nested.detail };
+}
+
+/**
+ * Human prose for one `errors[]`/`warnings[]` entry. Known backend codes go
+ * through `humanMessageForApiCode`; raw serialized objects never come back.
+ */
+export function fnoIssueMessage(entry: FnoScreenerIssue | null | undefined): string {
+  const { code, detail } = entryFields(entry);
+  if (!code && !detail) return FNO_ISSUE_FALLBACK;
+  const message = humanMessageForApiCode(code, detail, null, FNO_ISSUE_FALLBACK).trim();
+  return !message || message.startsWith("{") || message.startsWith("[")
+    ? FNO_ISSUE_FALLBACK
+    : message;
+}
+
+/** Backend code for one entry, preserved so credential/auth paths stay detectable. */
+export function fnoIssueCode(entry: FnoScreenerIssue | null | undefined): string | null {
+  return entryFields(entry).code;
+}
+
+function normalizeIssue(entry: unknown): FnoScreenerError | null {
+  if (typeof entry !== "string" && (entry == null || typeof entry !== "object")) return null;
+  const issue = entry as FnoScreenerIssue;
+  const fields = entryFields(issue);
+  const row = typeof issue === "object" ? (issue as Record<string, unknown>) : {};
+  return {
+    ...(typeof row.symbol === "string" && row.symbol ? { symbol: row.symbol } : {}),
+    ...(typeof row.stage === "string" && row.stage ? { stage: row.stage } : {}),
+    ...(fields.code ? { code: fields.code } : {}),
+    error: fnoIssueMessage(issue),
+  };
+}
+
+function normalizeIssues(list: unknown): FnoScreenerError[] {
+  return Array.isArray(list)
+    ? list.map(normalizeIssue).filter((issue): issue is FnoScreenerError => issue !== null)
+    : [];
 }
 
 export const FNO_PRESETS: Record<FnoScreenerCallPreset, { label: string; description: string }> = {
@@ -164,8 +301,12 @@ export async function fetchFnoScreener(
 ): Promise<FnoScreenerResponse> {
   const response = await fetchWithAuth(buildFnoScreenerUrl(params), init);
   if (!response.ok) {
-    const err = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(err?.detail || `F&O screener failed (HTTP ${response.status})`);
+    throw await apiErrorFromResponse(response, `F&O screener failed (HTTP ${response.status})`);
   }
-  return (await response.json()) as FnoScreenerResponse;
+  const payload = (await response.json()) as FnoScreenerResponse;
+  return {
+    ...payload,
+    errors: normalizeIssues(payload.errors),
+    warnings: normalizeIssues(payload.warnings),
+  };
 }

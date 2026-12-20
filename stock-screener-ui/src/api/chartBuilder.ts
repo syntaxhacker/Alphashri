@@ -10,6 +10,7 @@ import type {
   SymbolChartData,
   CandleData,
   ChartTrade,
+  ExitReason,
   ORBZone,
   PivotLevels,
   Trade,
@@ -35,9 +36,12 @@ interface RawTrade {
   trading_costs: number;
   net_pnl: number;
   net_pnl_pct: number;
-  exit_reason: "TP" | "SL" | "EOD";
+  exit_reason: ExitReason;
   hold_duration_minutes: number;
   date: string; // YYYY-MM-DD
+  /** EMA Cross entry EMAs (ema_cross.py emits both per trade). */
+  ema_fast?: number;
+  ema_slow?: number;
   or_high?: number;
   or_low?: number;
   pp?: number; // Pivot Point
@@ -73,7 +77,9 @@ export function buildChartData(
 
   const week52Levels = extractWeek52Levels(rawTrades);
   const trades = formatTradeMarkers(rawTrades, candles);
-  const startDates = candles.map((c) => c.date_raw).filter((d) => d);
+  // `date` is always populated by formatCandleData (date_raw is optional and
+  // never set there), so the range was previously always {null, null}.
+  const startDates = candles.map((c) => c.date).filter((d) => d);
   const startDate = startDates[0] || null;
   const endDate = startDates[startDates.length - 1] || null;
   return {
@@ -138,46 +144,60 @@ function formatCandleData(raw: RawCandle): CandleData[] {
 
 /**
  * Extract pivot levels from trades (for S/R Breakout strategy).
- * Pivot levels are the same for all trades on the same day.
+ * Pivot levels are day-level: the first trade on a date with pp/r1/s1 seeds the
+ * entry (0 is a legitimate level, so only null/undefined is rejected), and
+ * later trades on the same date only fill in r2/s2 the seed lacked.
  */
 function extractPivotLevels(trades: RawTrade[]): PivotLevels[] {
   const levelsByDate = new Map<string, PivotLevels>();
   for (const trade of trades) {
-    if (trade.pp && trade.r1 && trade.s1) {
-      if (!levelsByDate.has(trade.date)) {
-        levelsByDate.set(trade.date, {
-          date: trade.date,
-          date_raw: trade.date,
-          pp: trade.pp,
-          r1: trade.r1,
-          s1: trade.s1,
-          r2: trade.r2,
-          s2: trade.s2,
-        });
-      }
+    if (trade.pp == null || trade.r1 == null || trade.s1 == null) continue;
+    const existing = levelsByDate.get(trade.date);
+    if (!existing) {
+      levelsByDate.set(trade.date, {
+        date: trade.date,
+        date_raw: trade.date,
+        pp: trade.pp,
+        r1: trade.r1,
+        s1: trade.s1,
+        r2: trade.r2,
+        s2: trade.s2,
+      });
+      continue;
     }
+    if (existing.r2 == null && trade.r2 != null) existing.r2 = trade.r2;
+    if (existing.s2 == null && trade.s2 != null) existing.s2 = trade.s2;
   }
   return Array.from(levelsByDate.values());
 }
 
 /**
  * Extract 52W high levels from trades (for 52W Chaser strategy).
- * 52W high is the same for all trades on the same day.
+ *
+ * Rule: one entry per date, and the LATEST trade on that date with a level
+ * wins (the backend can emit a level per trade/candle, while the chart draws a
+ * single day-level line and looks levels up by date). `trailing_active` keeps
+ * the latest defined flag so a later trade without it cannot erase a true one.
  */
 function extractWeek52Levels(trades: RawTrade[]): Week52Levels[] {
   const levelsByDate = new Map<string, Week52Levels>();
   for (const trade of trades) {
     // Support both 52w_chaser (52w_high) and 52w_target (52w_high_entry)
     const week52High = trade["52w_high_entry"] ?? trade["52w_high"];
-    if (week52High !== undefined && week52High !== null) {
-      if (!levelsByDate.has(trade.date)) {
-        levelsByDate.set(trade.date, {
-          date: trade.date,
-          date_raw: trade.date,
-          "52w_high": week52High,
-          trailing_active: trade.trailing_active,
-        });
-      }
+    if (week52High === undefined || week52High === null) continue;
+    const existing = levelsByDate.get(trade.date);
+    if (!existing) {
+      levelsByDate.set(trade.date, {
+        date: trade.date,
+        date_raw: trade.date,
+        "52w_high": week52High,
+        trailing_active: trade.trailing_active,
+      });
+      continue;
+    }
+    existing["52w_high"] = week52High;
+    if (trade.trailing_active !== undefined) {
+      existing.trailing_active = trade.trailing_active;
     }
   }
   return Array.from(levelsByDate.values());
@@ -213,11 +233,14 @@ function formatTradeMarkers(trades: RawTrade[], candles: CandleData[]): ChartTra
       exit_time: trade.exit_time,
       quantity: trade.quantity,
       gross_pnl: trade.gross_pnl,
+      gross_pnl_pct: trade.gross_pnl_pct,
       trading_costs: trade.trading_costs,
       net_pnl: trade.net_pnl,
       net_pnl_pct: trade.net_pnl_pct,
       exit_reason: trade.exit_reason,
       hold_duration_minutes: trade.hold_duration_minutes,
+      ema_fast: trade.ema_fast,
+      ema_slow: trade.ema_slow,
       or_high: trade.or_high,
       or_low: trade.or_low,
       pp: trade.pp,
@@ -315,13 +338,16 @@ export function chartTradesToTrades(chartTrades: ChartTrade[]): Trade[] {
         exit_time: ct.trade.exit_time ?? ct.time,
         quantity: ct.trade.quantity,
         gross_pnl: ct.trade.gross_pnl,
-        gross_pnl_pct: ct.trade.gross_pnl_pct || 0,
+        // Only null/undefined fall back to 0; `||` would also clobber NaN/"".
+        gross_pnl_pct: ct.trade.gross_pnl_pct ?? 0,
         trading_costs: ct.trade.trading_costs,
         net_pnl: ct.trade.net_pnl,
         net_pnl_pct: ct.trade.net_pnl_pct,
         exit_reason: ct.trade.exit_reason,
         hold_duration_minutes: ct.trade.hold_duration_minutes,
         date: ct.date,
+        ema_fast: ct.trade.ema_fast,
+        ema_slow: ct.trade.ema_slow,
         or_high: ct.trade.or_high,
         or_low: ct.trade.or_low,
         pp: ct.trade.pp,

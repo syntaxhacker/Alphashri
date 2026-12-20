@@ -2,6 +2,7 @@ import { fetchWithAuth } from "../state/auth";
 import { API_BASE } from "@/api/config";
 import { VALUE_ROW_CAP } from "../config/apiLimits";
 import type { ValuePresetName } from "./valuePresets.generated";
+import { apiErrorFromResponse } from "./apiError";
 
 export { VALUE_PRESETS, PRESET_IDS, type ValuePresetName } from "./valuePresets.generated";
 
@@ -157,8 +158,7 @@ export async function valueScan(
 ): Promise<ValueScanResponse> {
   const response = await fetchWithAuth(buildValueScanUrl(filters), init);
   if (!response.ok) {
-    const err = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(err?.detail || `Value scan failed (HTTP ${response.status})`);
+    throw await apiErrorFromResponse(response, `Value scan failed (HTTP ${response.status})`);
   }
   return (await response.json()) as ValueScanResponse;
 }

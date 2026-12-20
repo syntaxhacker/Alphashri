@@ -106,7 +106,7 @@ export function AppShellNavbar(props: UIAppShellNavbarProps) {
     : undefined;
   return (
     <nav
-      className={cn("fixed inset-y-0 left-0 z-40 flex-shrink-0 w-[280px]", known.className)}
+      className={cn("fixed inset-y-0 left-0 z-40 flex-shrink-0", known.className)}
       style={{ width: "280px", padding: pad, ...known.style }}
       id={known.id}
       data-testid={known["data-testid"]}

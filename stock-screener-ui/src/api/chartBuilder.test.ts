@@ -32,7 +32,26 @@ describe("buildChartData", () => {
     expect(result.trades).toHaveLength(2); // entry + exit markers
     expect(result.total_candles).toBe(4);
     expect(result.total_trades).toBe(1);
-    expect(result.date_range).toEqual({ start: null, end: null });
+    expect(result.date_range).toEqual({ start: "2025-10-24", end: "2025-10-24" });
+  });
+
+  test("date_range spans the first and last candle dates", () => {
+    const candles = makeRawCandle({
+      index: [
+        "2025-10-24T09:15:00",
+        "2025-10-27T09:15:00",
+        "2025-10-28T15:15:00",
+      ],
+      open: [100, 101, 102],
+      high: [102, 104, 106],
+      low: [99, 100, 102],
+      close: [101, 103, 105],
+      volume: [1000, 2000, 3000],
+    });
+
+    const result = buildChartData("TEST", candles, []);
+
+    expect(result.date_range).toEqual({ start: "2025-10-24", end: "2025-10-28" });
   });
 
   test("formats candle data correctly", () => {
@@ -116,6 +135,29 @@ describe("buildChartData", () => {
     expect(trade.tp_price).toBe(105);
   });
 
+  test("copies gross_pnl_pct through markers into Trade rows", () => {
+    const result = buildChartData("TEST", makeRawCandle(), [
+      makeRawTrade({ gross_pnl_pct: 3.88 }),
+    ]);
+
+    const markerTrade = result.trades[0].trade as unknown as Record<string, unknown>;
+    expect(markerTrade.gross_pnl_pct).toBe(3.88);
+    expect(chartTradesToTrades(result.trades)[0].gross_pnl_pct).toBe(3.88);
+  });
+
+  test("copies ema_fast/ema_slow through markers into Trade rows", () => {
+    const result = buildChartData("TEST", makeRawCandle(), [
+      makeRawTrade({ ema_fast: 101.25, ema_slow: 99.5 }),
+    ]);
+
+    const markerTrade = result.trades[0].trade as unknown as Record<string, unknown>;
+    expect(markerTrade.ema_fast).toBe(101.25);
+    expect(markerTrade.ema_slow).toBe(99.5);
+    const rows = chartTradesToTrades(result.trades);
+    expect(rows[0].ema_fast).toBe(101.25);
+    expect(rows[0].ema_slow).toBe(99.5);
+  });
+
   test("extracts pivot levels from trades with pp/r1/s1", () => {
     const result = buildChartData("TEST", makeRawCandle(), [
       makeRawTrade({
@@ -150,6 +192,28 @@ describe("buildChartData", () => {
     expect(result.pivot_levels).toHaveLength(1);
   });
 
+  test("accepts zero pivot levels (truthiness used to reject them)", () => {
+    const result = buildChartData("TEST", makeRawCandle(), [
+      makeRawTrade({ pp: 0, r1: 0, s1: 0 }),
+    ]);
+
+    expect(result.pivot_levels).toHaveLength(1);
+    expect(result.pivot_levels[0].pp).toBe(0);
+    expect(result.pivot_levels[0].r1).toBe(0);
+    expect(result.pivot_levels[0].s1).toBe(0);
+  });
+
+  test("merges r2/s2 from later trades on the same date", () => {
+    const result = buildChartData("TEST", makeRawCandle(), [
+      makeRawTrade({ pp: 100, r1: 105, s1: 95 }),
+      makeRawTrade({ pp: 100, r1: 105, s1: 95, r2: 110, s2: 90 }),
+    ]);
+
+    expect(result.pivot_levels).toHaveLength(1);
+    expect(result.pivot_levels[0].r2).toBe(110);
+    expect(result.pivot_levels[0].s2).toBe(90);
+  });
+
   test("extracts 52W levels from 52w_high field", () => {
     const result = buildChartData("TEST", makeRawCandle(), [makeRawTrade({ "52w_high": 500 })]);
 
@@ -163,6 +227,16 @@ describe("buildChartData", () => {
     ]);
 
     expect(result.week52_levels[0]["52w_high"]).toBe(600);
+  });
+
+  test("keeps one 52W level per date using the latest trade's value", () => {
+    const result = buildChartData("TEST", makeRawCandle(), [
+      makeRawTrade({ "52w_high": 500 }),
+      makeRawTrade({ "52w_high": 510 }),
+    ]);
+
+    expect(result.week52_levels).toHaveLength(1);
+    expect(result.week52_levels[0]["52w_high"]).toBe(510);
   });
 
   test("creates entry and exit trade markers", () => {

@@ -208,7 +208,7 @@ describe("Checkbox — derived box class stays reactive", () => {
 
     setIndeterminate(true);
     expect(box.className).toContain("border-fin-primary");
-    expect(box.textContent).toBe("—");
+    expect(box.querySelector("[data-part='checkbox-mark']")).not.toBeNull();
   });
 });
 

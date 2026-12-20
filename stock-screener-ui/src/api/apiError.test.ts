@@ -1,10 +1,13 @@
 import { describe, expect, test } from "vitest";
 import {
   ApiError,
+  CREDENTIAL_MISSING_MESSAGE,
   apiErrorFromResponse,
   asApiError,
+  humanMessageForApiCode,
   isAbortError,
   kindFromStatus,
+  parseErrorBody,
 } from "./apiError";
 import { OptionDockError } from "./optionsDock";
 import { PositioningApiError } from "./upstoxOptions";
@@ -122,6 +125,107 @@ describe("apiErrorFromResponse", () => {
     expect(err.message).toContain("Request failed");
     expect(err.message).toContain("502");
     expect(err.message).not.toContain("weird_upstream_code");
+  });
+});
+
+describe("dict-shaped error payloads", () => {
+  test("unwraps detail nested three levels deep", async () => {
+    const response = new Response(
+      JSON.stringify({
+        detail: {
+          detail: {
+            code: "upstox_credential_missing",
+            detail: "Upstox analytics token is not configured.",
+          },
+        },
+      }),
+      { status: 503 },
+    );
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.code).toBe("upstox_credential_missing");
+    expect(err.message).toBe(CREDENTIAL_MISSING_MESSAGE);
+    expect(err.message).not.toContain("{");
+  });
+
+  test("unwraps a single-quoted stringified detail", async () => {
+    const response = new Response(
+      JSON.stringify({
+        detail: "{'code': 'upstox_credential_missing', 'detail': 'token missing'}",
+      }),
+      { status: 503 },
+    );
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.code).toBe("upstox_credential_missing");
+    expect(err.message).toBe(CREDENTIAL_MISSING_MESSAGE);
+    expect(err.message).not.toContain("upstox_credential_missing");
+  });
+
+  test("unwraps a JSON stringified detail and keeps the server sentence", async () => {
+    const response = new Response(
+      JSON.stringify({
+        detail: '{"code": "weird_upstream_code", "detail": "Something broke upstream"}',
+      }),
+      { status: 502 },
+    );
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.code).toBe("weird_upstream_code");
+    expect(err.message).toBe("Something broke upstream");
+    expect(err.message).not.toContain("weird_upstream_code");
+    expect(err.message).not.toContain("{");
+  });
+
+  test("keeps FastAPI validation messages and drops msg/loc JSON", async () => {
+    const response = new Response(
+      JSON.stringify({
+        detail: [
+          { msg: "field required", loc: ["body", "symbol"] },
+          { msg: "bad value", loc: ["body", "limit"] },
+        ],
+      }),
+      { status: 422 },
+    );
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.message).toBe("field required; bad value");
+    expect(err.message).not.toContain("loc");
+  });
+
+  test("an HTML 502 body falls back instead of rendering markup", async () => {
+    const response = new Response("<html><body><h1>502 Bad Gateway</h1></body></html>", {
+      status: 502,
+    });
+    const err = await apiErrorFromResponse(response, "Market data unavailable");
+    expect(err.status).toBe(502);
+    expect(err.kind).toBe("server");
+    expect(err.message).toBe("Market data unavailable");
+    expect(err.message).not.toContain("<html>");
+  });
+
+  test("accepts a bare string body", async () => {
+    const response = new Response(JSON.stringify("Upstream timed out"), { status: 504 });
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.message).toBe("Upstream timed out");
+  });
+
+  test("a 200 envelope's stringified error is unwrapped before the helper", () => {
+    const envelope = {
+      errors: [{ error: "{'code': 'upstox_credential_missing', 'detail': 'token missing'}" }],
+    };
+    const parsed = parseErrorBody(envelope);
+    expect(parsed.code).toBe("upstox_credential_missing");
+    expect(humanMessageForApiCode(parsed.code, parsed.detail, 200, "Request failed")).toBe(
+      CREDENTIAL_MISSING_MESSAGE,
+    );
+  });
+
+  test("a malformed dict string never leaks braces", () => {
+    const message = humanMessageForApiCode(
+      "weird_upstream_code",
+      "{broken: [1, 2}",
+      502,
+      "Request failed",
+    );
+    expect(message).toBe("Request failed (HTTP 502)");
+    expect(message).not.toMatch(/[{}[\]]/);
   });
 });
 

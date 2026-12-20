@@ -23,6 +23,7 @@ import type {
   ReplayLegCandle,
   ReplaySession,
 } from "../types/optionsPaper";
+import { apiErrorFromResponse } from "./apiError";
 import { API_BASE } from "./config";
 
 const BASE = `${API_BASE}/api/options-paper`;
@@ -547,17 +548,6 @@ function normalizeChainSnapshot(raw: unknown): ChainSnapshot {
   };
 }
 
-async function bodySlice(response: Response, limit = 200): Promise<string> {
-  const text = await response.text().catch(() => "");
-  const trimmed = text.trim();
-  return trimmed.length > limit ? `${trimmed.slice(0, limit)}…` : trimmed;
-}
-
-async function throwHttpError(response: Response, label: string): Promise<never> {
-  const slice = await bodySlice(response);
-  throw new Error(`${label} (HTTP ${response.status})${slice ? `: ${slice}` : ""}`);
-}
-
 async function jsonBody(response: Response, label: string): Promise<unknown> {
   try {
     return await response.json();
@@ -579,7 +569,7 @@ async function post<T>(
     body: JSON.stringify(body),
     signal,
   });
-  if (!response.ok) await throwHttpError(response, label);
+  if (!response.ok) throw await apiErrorFromResponse(response, label);
   return normalize(await jsonBody(response, label));
 }
 
@@ -590,7 +580,7 @@ async function get<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetchWithAuth(`${BASE}${path}`, { signal });
-  if (!response.ok) await throwHttpError(response, label);
+  if (!response.ok) throw await apiErrorFromResponse(response, label);
   return normalize(await jsonBody(response, label));
 }
 

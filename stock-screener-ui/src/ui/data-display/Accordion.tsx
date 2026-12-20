@@ -1,5 +1,6 @@
 import { createContext, createMemo, createSignal, createUniqueId, Show, splitProps, useContext } from "solid-js";
 import { cn } from "../cn";
+import { IconChevronDown } from "../icons";
 import { FOCUS_RING_INSET } from "../selection";
 import type { UIAccordionProps, UIAccordionItemProps, UIAccordionControlProps, UIAccordionPanelProps } from "../types";
 
@@ -42,18 +43,14 @@ function isExpanded(accordionValue: string | string[] | null | undefined, itemVa
 
 function Chevron(props: { expanded: () => boolean; disableRotation?: () => boolean | undefined }) {
   return (
-    <svg
-      className="w-[16px] h-[16px] shrink-0 text-fin-text-muted transition-transform duration-200"
+    <IconChevronDown
+      size={16}
+      aria-hidden="true"
+      className="shrink-0 text-fin-text-muted transition-transform duration-200"
       style={{
         transform: props.expanded() && !props.disableRotation?.() ? "rotate(180deg)" : undefined,
       }}
-      fill="none"
-      stroke="currentColor"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 10l5 5 5-5" />
-    </svg>
+    />
   );
 }
 

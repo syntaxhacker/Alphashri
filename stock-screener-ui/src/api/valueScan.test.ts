@@ -92,7 +92,16 @@ describe("valueScan", () => {
 
   test("throws HTTP status when no detail is present", async () => {
     mockFetchWithAuth.mockResolvedValueOnce(mockResponse(false, {}, 500));
-    await expect(valueScan({})).rejects.toThrow("500");
+    await expect(valueScan({})).rejects.toThrow("Value scan failed (HTTP 500)");
+  });
+
+  test("never renders an object detail as [object Object]", async () => {
+    mockFetchWithAuth.mockResolvedValueOnce(
+      mockResponse(false, { detail: { code: "not_fno", message: "Not an F&O underlying: SBIN" } }, 422),
+    );
+    const err = await valueScan({}).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not an F&O underlying: SBIN");
+    expect((err as Error).message).not.toContain("[object Object]");
   });
 
   test("forwards AbortSignal via init", async () => {

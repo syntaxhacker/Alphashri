@@ -9,11 +9,11 @@ import {
   splitProps,
 } from "solid-js";
 import { cn } from "../cn";
+import { IconChevronLeft, IconChevronRight } from "../icons";
 import { alpha, SURFACE } from "../palette";
 import { FOCUS_RING_INSET, selectedState } from "../selection";
 import { typeSize, type TypeRole } from "../typography";
 import type { UISegmentedControlProps } from "../types";
-import { IconChevronLeft, IconChevronRight } from "@/components/common/Icons";
 
 /**
  * SegmentedControl = a view switch, not a filter row. One shared bordered

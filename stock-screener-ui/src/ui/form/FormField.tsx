@@ -1,6 +1,6 @@
 import { createMemo, createUniqueId } from "solid-js";
-import type { JSX } from "solid-js";
 import { cn } from "../cn";
+import { toFieldMessage } from "../inputs/fieldError";
 import { Stack } from "../layout/Stack";
 import { Text } from "../typography/Text";
 import type { UIFormFieldControlProps, UIFormFieldIds, UIFormFieldProps } from "../types";
@@ -108,7 +108,7 @@ export function FormField(props: UIFormFieldProps) {
 
       {isError() && hasCopy(props.error) && (
         <Text id={errorId} span size="xs" aria-live="polite" className="text-fin-negative">
-          {props.error as JSX.Element}
+          {toFieldMessage(props.error)}
         </Text>
       )}
     </Stack>

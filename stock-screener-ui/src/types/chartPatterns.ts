@@ -65,6 +65,21 @@ export interface ScanProvenance {
   detector_version: number;
   /** Data cutoff timestamp (null when unknown). */
   data_through: string | null;
+  /**
+   * Hit-persist failure markers (`chart_patterns/scan.py`). The human message
+   * is safe to show; the code is for actions/hints, never for display alone.
+   */
+  hits_flush_failed?: boolean;
+  hits_flush_error?: string;
+  hits_flush_error_code?: string;
+  /** Cancelled-job partial-hit cleanup failure markers. */
+  hits_cleanup_failed?: boolean;
+  hits_cleanup_error?: string;
+  hits_cleanup_error_code?: string;
+  /** Supersede (stale-hit delete) failure markers after a completed scan. */
+  delete_failed?: boolean;
+  delete_error?: string;
+  delete_error_code?: string;
 }
 
 /** Compute job state (`JobDTO`, `GET /jobs/{id}`). */
@@ -82,6 +97,14 @@ export interface JobDTO {
   finished_at: string | null;
   data_through: string | null;
   error: string | null;
+  /**
+   * Stable machine-readable failure code (`market_data_unavailable`,
+   * `hit_persist_failed`, …). Use it to pick a hint/action; never render the
+   * raw code in place of `error`.
+   */
+  error_code?: string;
+  /** True when retrying the scan can plausibly clear the failure. */
+  retryable?: boolean;
   /**
    * True when a non-forced scan reused a previous scan without re-detecting
    * (data unchanged). Absent/false = freshly computed.

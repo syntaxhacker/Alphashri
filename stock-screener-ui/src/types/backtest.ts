@@ -5,11 +5,12 @@
  * Shared shapes live in ./shared and are re-exported here so existing imports keep working.
  */
 
-import type { BaseChartData, StrategyParam } from "./shared";
+import type { BaseChartData, ExitReason, StrategyParam } from "./shared";
 
 export type {
   CandleData,
   ChartTrade,
+  ExitReason,
   ORBZone,
   PatternBoundaryPoint,
   PatternOverlayGeometry,
@@ -77,6 +78,34 @@ export interface SkippedStock {
  */
 export interface PooledRawTrade {
   symbol: string;
+  [key: string]: unknown;
+}
+
+/**
+ * Raw candle arrays as emitted by the backend (`backtest/chart_data.py`
+ * format_candle_data input): parallel OHLCV arrays keyed by `index` timestamps
+ * (IST, no timezone).
+ */
+export interface RawCandlePayload {
+  index: string[];
+  open: number[];
+  high: number[];
+  low: number[];
+  close: number[];
+  volume: number[];
+}
+
+/**
+ * Raw per-symbol producer payload (backtest/strategies/base.py chart_data):
+ * unwrapped trade records plus optional strategy visuals. Unlike
+ * SymbolChartData this is NOT chart-ready - no candle formatting, markers,
+ * levels or date_range have run yet. History stores this shape; /run responses
+ * carry the built SymbolChartData instead.
+ */
+export interface RawChartPayload {
+  /** Raw per-trade records (not entry/exit marker envelopes). */
+  trades?: unknown[];
+  visuals?: unknown[] | null;
   [key: string]: unknown;
 }
 
@@ -183,6 +212,13 @@ export interface BacktestResponse {
    * of which symbols had chart levels.
    */
   pooled_trades?: PooledRawTrade[];
+  /**
+   * Per-symbol chart payload. Built data from /run; raw producer payloads on
+   * legacy/history responses (the FE falls back to buildChartData for those).
+   */
+  chart_data?: Record<string, SymbolChartData | RawChartPayload>;
+  /** Raw OHLCV per symbol, sent alongside chart_data for the legacy builder path. */
+  candles?: Record<string, RawCandlePayload>;
   /** Null unless the run was saved to history. */
   saved_uuid?: string | null;
 }
@@ -228,7 +264,12 @@ export interface BacktestHistoryDetails extends BacktestHistoryItem {
   results: BacktestResult[];
   totals: BacktestTotals;
   variation_id?: string | null;
-  chart_data?: Record<string, SymbolChartData>;
+  /**
+   * Stored producer payloads (RawChartPayload, backtest/api.py
+   * save_backtest_result writes result['chart_data']); SymbolChartData kept in
+   * the union for rows saved after a chart build.
+   */
+  chart_data?: Record<string, SymbolChartData | RawChartPayload>;
 }
 
 // Trading costs
@@ -263,9 +304,12 @@ export interface Trade {
   trading_costs: number;
   net_pnl: number;
   net_pnl_pct: number;
-  exit_reason: "TP" | "SL" | "EOD" | "TRAILING_STOP" | "MAX_HOLDING" | "NEW_52W_HIGH";
+  exit_reason: ExitReason;
   hold_duration_minutes: number;
   date: string;
+  // EMA Cross strategy fields (ema_cross.py emits the entry EMAs per trade)
+  ema_fast?: number;
+  ema_slow?: number;
   // ORB strategy fields
   or_high?: number;
   or_low?: number;

@@ -1,5 +1,6 @@
 import type { AdminPatternTimeframe } from "../types/admin";
 
+import { apiErrorFromResponse } from "./apiError";
 import { API_BASE } from "@/api/config";
 const ADMIN_PATTERN_TIMEFRAMES_BASE = `${API_BASE}/api/admin/pattern-timeframes`;
 
@@ -7,15 +8,7 @@ export type FetchWithAuth = (url: string, options?: RequestInit) => Promise<Resp
 
 async function ensureOk(response: Response): Promise<Response> {
   if (response.ok) return response;
-  const body = (await response.json().catch(() => ({}))) as { detail?: unknown };
-  const detail = body?.detail;
-  const message =
-    typeof detail === "string" && detail
-      ? detail
-      : detail != null
-        ? JSON.stringify(detail)
-        : `HTTP ${response.status}`;
-  throw new Error(message);
+  throw await apiErrorFromResponse(response, `HTTP ${response.status}`);
 }
 
 export async function fetchAdminPatternTimeframes(

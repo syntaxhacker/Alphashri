@@ -671,6 +671,20 @@ describe("startScan extended body + 429 fallbacks", () => {
     expect((err as QueueFullError).maxQueue).toBeNull();
   });
 
+  it("renders an object 429 detail as prose and keeps queue metadata", async () => {
+    mockedFetch.mockResolvedValue(
+      errorResponse(429, {
+        detail: { code: "rate_limited", message: "Too many scans" },
+        queue_size: 5,
+      }),
+    );
+    const err = await startScan({ universe: "nifty500", timeframe: "1D" }).catch((e) => e);
+    expect(err).toBeInstanceOf(QueueFullError);
+    expect((err as QueueFullError).message).toBe("Too many scans");
+    expect((err as QueueFullError).message).not.toContain("[object Object]");
+    expect((err as QueueFullError).queueSize).toBe(5);
+  });
+
   it("maps 429 with non-JSON body to the fallback detail", async () => {
     mockedFetch.mockResolvedValue({
       ok: false,

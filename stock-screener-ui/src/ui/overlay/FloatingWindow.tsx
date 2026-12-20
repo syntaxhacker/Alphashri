@@ -1,6 +1,7 @@
 import { createEffect, For, onCleanup, splitProps } from "solid-js";
 import type { JSX } from "solid-js";
 import { cn } from "../cn";
+import { IconMinus, IconX } from "../icons";
 import * as palette from "../palette";
 import { containBackground } from "./backgroundContainment";
 
@@ -344,7 +345,7 @@ export function FloatingWindow(props: FloatingWindowProps) {
           className="grid place-items-center rounded text-fin-text-muted cursor-pointer leading-none hover:bg-fin-border"
           style={{ width: "18px", height: "18px" }}
         >
-          –
+          <IconMinus size={12} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -354,7 +355,7 @@ export function FloatingWindow(props: FloatingWindowProps) {
           className="grid place-items-center rounded text-fin-text-muted cursor-pointer leading-none hover:bg-fin-negative hover:text-fin-text"
           style={{ width: "18px", height: "18px" }}
         >
-          ✕
+          <IconX size={12} aria-hidden="true" />
         </button>
       </div>
 

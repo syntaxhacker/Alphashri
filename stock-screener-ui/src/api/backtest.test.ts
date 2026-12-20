@@ -35,6 +35,7 @@ vi.mock("../state/auth", () => ({
 }));
 
 import { fetchWithAuth } from "../state/auth";
+import { buildChartData } from "./chartBuilder";
 import {
   runBacktest,
   extractPooledTrades,
@@ -74,7 +75,7 @@ describe("runBacktest totals (backend canonical, never recomputed)", () => {
     expect(setResults).toHaveBeenCalledWith([{ symbol: "TCS" }], { ...totals, skipped_stocks: [] });
   });
 
-  it("uses a zero totals object when backend omits totals (no recompute from results)", async () => {
+  it("leaves totals unknown when backend omits totals (no fabricated zero-PnL run)", async () => {
     const { setResults } = await import("../state/backtest");
     mockedFetch.mockResolvedValue({
       ok: true,
@@ -85,15 +86,54 @@ describe("runBacktest totals (backend canonical, never recomputed)", () => {
 
     await runBacktest();
 
-    expect(setResults).toHaveBeenCalledWith(
-      [{ trades: 10, wins: 6, gross_pnl: 5000, total_costs: 500 }],
-      {
-        trades: 0, gross_pnl: 0, total_costs: 0, net_pnl: 0, win_rate: 0,
-        // pf 0 = canonical no-profits PF (stats.py), not null (null renders ∞)
-        pf: 0, expectancy: null, max_drawdown: null, sharpe_ratio: null,
-        skipped_stocks: [],
-      },
-    );
+    const totals = vi.mocked(setResults).mock.calls[0][1];
+    // Unknown, not zero: zeros would render as a real flat run, `pf: 0` is the
+    // backend "no profits" sentinel and `pf: null` means infinite PF.
+    expect(totals.trades).toBeUndefined();
+    expect(totals.gross_pnl).toBeUndefined();
+    expect(totals.total_costs).toBeUndefined();
+    expect(totals.net_pnl).toBeUndefined();
+    expect(totals.win_rate).toBeUndefined();
+    expect(totals.pf).toBeUndefined();
+    expect(totals.expectancy).toBeUndefined();
+    expect(totals.max_drawdown).toBeUndefined();
+    expect(totals.sharpe_ratio).toBeUndefined();
+    expect(totals.skipped_stocks).toEqual([]);
+  });
+
+  it("treats a partial totals object exactly like a missing one (no zero defaults)", async () => {
+    const { setResults } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        results: [{ symbol: "TCS" }],
+        totals: {
+          trades: 4,
+          gross_pnl: 800,
+          total_costs: 80,
+          net_pnl: 720,
+          win_rate: 50,
+          pf: null,
+        },
+      }),
+    } as Response);
+
+    await runBacktest();
+
+    const totals = vi.mocked(setResults).mock.calls[0][1];
+    expect(totals).toMatchObject({
+      trades: 4,
+      gross_pnl: 800,
+      total_costs: 80,
+      net_pnl: 720,
+      win_rate: 50,
+      // Present null is meaningful (infinite PF) and must survive the spread.
+      pf: null,
+    });
+    // Fields the backend did not send stay unknown, same as when totals is absent.
+    expect(totals.expectancy).toBeUndefined();
+    expect(totals.max_drawdown).toBeUndefined();
+    expect(totals.sharpe_ratio).toBeUndefined();
   });
 });
 
@@ -210,6 +250,7 @@ describe("runBacktest normaliser preservation (skipped / pooled / provenance)", 
         chart_data: {
           AAA: { trades: [], pivot_levels: [{ price: 100 }] },
           BBB: { trades: [], orb_zones: [{ high: 110 }] },
+          DDD: { trades: [], week52_levels: [{ high: 52 }] },
           CCC: { trades: [] },
         },
       }),
@@ -222,7 +263,72 @@ describe("runBacktest normaliser preservation (skipped / pooled / provenance)", 
     expect(setChartDataBatch).toHaveBeenCalledWith({
       AAA: { trades: [], pivot_levels: [{ price: 100 }] },
       BBB: { trades: [], orb_zones: [{ high: 110 }] },
+      DDD: { trades: [], week52_levels: [{ high: 52 }] },
     });
+  });
+
+  it("treats empty level arrays as no levels and never drops a trade-only symbol", async () => {
+    const { setChartDataBatch } = await import("../state/backtest");
+    const candles = {
+      index: ["2025-10-24T09:15:00"],
+      open: [100],
+      high: [102],
+      low: [99],
+      close: [101],
+      volume: [500],
+    };
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        results: [{ symbol: "AAA" }, { symbol: "BBB" }],
+        totals: { trades: 2, gross_pnl: 0, total_costs: 0, net_pnl: 0, win_rate: 0, pf: 0 },
+        chart_data: {
+          // Empty level arrays are truthy but carry nothing: this must fall
+          // through to the legacy builder with its candles/trades.
+          AAA: {
+            trades: [{ entry_price: 100 }],
+            pivot_levels: [],
+            orb_zones: [],
+            week52_levels: [],
+          },
+          // Trade-only, no levels and no candle payload: still seeded, not skipped.
+          BBB: { trades: [{ entry_price: 50 }] },
+        },
+        candles: { AAA: candles },
+      }),
+    } as Response);
+
+    await runBacktest();
+
+    expect(buildChartData).toHaveBeenCalledWith("AAA", candles, [{ entry_price: 100 }], undefined);
+    expect(setChartDataBatch).toHaveBeenCalledWith({
+      AAA: { candles: [], orb_zones: [], pivot_levels: [], trades: [] },
+      BBB: { trades: [{ entry_price: 50 }] },
+    });
+  });
+
+  it("builds legacy raw chart_data entries from the separate candles payload", async () => {
+    const candles = {
+      index: ["2025-10-24T09:15:00"],
+      open: [100],
+      high: [102],
+      low: [99],
+      close: [101],
+      volume: [500],
+    };
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        results: [{ symbol: "AAA" }],
+        totals: { trades: 1, gross_pnl: 0, total_costs: 0, net_pnl: 0, win_rate: 0, pf: 0 },
+        chart_data: { AAA: { trades: [{ entry_price: 100 }], visuals: [] } },
+        candles: { AAA: candles },
+      }),
+    } as Response);
+
+    await runBacktest();
+
+    expect(buildChartData).toHaveBeenCalledWith("AAA", candles, [{ entry_price: 100 }], undefined);
   });
 
   it("extractPooledTrades tolerates missing/non-array payloads", () => {
@@ -710,6 +816,34 @@ describe("fetchBacktestDetails", () => {
     const result = await fetchBacktestDetails("abc-123");
 
     expect(result).toBeNull();
+  });
+
+  it("clears the captured provenance when history is loaded", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        results: [{ symbol: "TCS" }],
+        totals: { trades: 1, gross_pnl: 0, total_costs: 0, net_pnl: 0, win_rate: 0, pf: 0 },
+        run_time: "1.23s",
+        skipped_stocks: [{ symbol: "BAD", error: "No data" }],
+      }),
+    } as Response);
+    await runBacktest();
+    expect(getLastBacktestRunCapture()).not.toBeNull();
+
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        uuid: "abc-123",
+        strategy: "orb",
+        results: [],
+        created_at: "2024-01-01T00:00:00Z",
+      }),
+    } as Response);
+    const details = await fetchBacktestDetails("abc-123");
+
+    expect(details).not.toBeNull();
+    expect(getLastBacktestRunCapture()).toBeNull();
   });
 });
 

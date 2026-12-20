@@ -1,6 +1,7 @@
 import { Show, splitProps } from "solid-js";
 import { alertTone, componentTokenVar, isCustomColor, TONE_ANCHORS } from "../componentTokens";
 import { cn } from "../cn";
+import { CloseButton } from "../misc/CloseButton";
 import * as palette from "../palette";
 import { pickTextColor } from "@/utils/contrast";
 import type { UIAlertProps } from "../types";
@@ -128,15 +129,14 @@ export function Alert(props: UIAlertProps) {
         </div>
       </Show>
       <Show when={known.withCloseButton}>
-        <button
-          type="button"
+        <CloseButton
           aria-label="Close"
+          size="sm"
+          variant="subtle"
           onClick={() => known.onClose?.()}
-          className="ml-auto inline-flex shrink-0 items-center justify-center rounded p-1 leading-none text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text"
+          className={cn("ml-auto", known.children != null ? "self-start" : "self-center")}
           style={{ color: textColor }}
-        >
-          <span aria-hidden="true">×</span>
-        </button>
+        />
       </Show>
     </div>
   );

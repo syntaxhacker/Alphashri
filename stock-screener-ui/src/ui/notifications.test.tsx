@@ -74,6 +74,58 @@ describe("notifications", () => {
     expect(toasts()).toHaveLength(2);
   });
 
+  it("renders the title as a bold first line instead of dropping it", () => {
+    render(() => <Notifications />);
+
+    showNotification({ title: "Rejected", message: "Margin check failed" });
+
+    const toast = toasts()[0];
+    expect(toast).toHaveTextContent("Rejected: Margin check failed");
+    expect(toast.querySelector('[data-part="toast-title"]')?.tagName).toBe("STRONG");
+  });
+
+  it("renders one optional action on an error toast and invokes it", () => {
+    render(() => <Notifications />);
+    const onClick = vi.fn();
+
+    showNotification({
+      title: "Rejected",
+      message: "Margin check failed",
+      color: "error",
+      action: { label: "Open Settings", onClick },
+    });
+
+    expect(typeFor("Margin check failed")).toBe("sn-type-error");
+    fireEvent.click(screen.getByText("Open Settings"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders an href action as a real link", () => {
+    render(() => <Notifications />);
+
+    showNotification({
+      message: "Needs settings",
+      color: "error",
+      action: { label: "Open Settings", href: "#settings" },
+    });
+
+    const link = screen.getByText("Open Settings");
+    expect(link.tagName).toBe("A");
+    expect(link).toHaveAttribute("href", "#settings");
+  });
+
+  it("showError keeps the title when a message is present", () => {
+    render(() => <Notifications />);
+
+    showError("Failed", "Details");
+    showError("Only title", "");
+
+    const toastWith = (text: string) =>
+      toasts().find((node) => node.textContent?.includes(text));
+    expect(toastWith("Failed: Details")).toBeDefined();
+    expect(toastWith("Only title")).toBeDefined();
+  });
+
   it("auto-closes only once the configured duration elapses", () => {
     vi.useFakeTimers();
     render(() => <Notifications />);

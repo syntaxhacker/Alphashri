@@ -48,6 +48,12 @@ export interface BacktestState {
   chartLoading: boolean;
   chartOptions: ChartOptions;
 
+  /**
+   * Per-symbol trade rows, the source of truth for the trades panel. The flat
+   * tradeHistory/tradeHistorySymbol pair below is its projection onto the
+   * chart symbol, kept for existing consumers.
+   */
+  tradeHistoryBySymbol: Map<string, Trade[]>;
   tradeHistory: Trade[] | null;
   tradeHistorySymbol: string | null;
 
@@ -92,6 +98,7 @@ const initialBacktestState: BacktestState = {
     date_range: "all",
   },
 
+  tradeHistoryBySymbol: new Map(),
   tradeHistory: null,
   tradeHistorySymbol: null,
 
@@ -121,6 +128,7 @@ export const {
   setChartData,
   setChartLoading,
   setChartOptions,
+  setTradeHistory,
 } = chart;
 
 export function setCurrentView(view: AppView) {
@@ -275,6 +283,7 @@ export function setResults(results: BacktestResult[], totals: BacktestTotals) {
     progress: { current: 0, total: 0, message: "", running: false },
     chartData: new Map(),
     selectedChartSymbol: null,
+    tradeHistoryBySymbol: new Map(),
     tradeHistory: null,
     tradeHistorySymbol: null,
   };
@@ -297,11 +306,6 @@ export function setProgress(progress: Partial<BacktestProgress>) {
 
 export function setError(error: string | null) {
   state = { ...state, error, isRunning: false };
-  notify();
-}
-
-export function setTradeHistory(trades: Trade[] | null, symbol: string | null) {
-  state = { ...state, tradeHistory: trades, tradeHistorySymbol: symbol };
   notify();
 }
 

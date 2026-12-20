@@ -239,24 +239,39 @@ describe("formatDateTimeHuman year disambiguation", () => {
 
   test("omits the year for a timestamp in the current year", () => {
     pinNow(2026, 5, 15);
-    expect(formatDateTimeHuman("2026-06-14T09:30:00Z")).toBe("14th Sun Jun 09:30");
+    expect(formatDateTimeHuman("2026-06-14T09:30:00Z")).toBe("14th Sun Jun 15:00");
   });
 
   test("includes the year for a timestamp from another year", () => {
     pinNow(2026, 5, 15);
-    expect(formatDateTimeHuman("2025-06-15T09:30:00Z")).toBe("15th Sun Jun 2025 09:30");
+    expect(formatDateTimeHuman("2025-06-15T09:30:00Z")).toBe("15th Sun Jun 2025 15:00");
   });
 
   test("disambiguates timestamps on either side of a year boundary", () => {
     pinNow(2026, 0, 1);
-    expect(formatDateTimeHuman("2025-12-31T23:59:00Z")).toBe("31st Wed Dec 2025 23:59");
-    expect(formatDateTimeHuman("2026-01-01T00:10:00Z")).toBe("1st Thu Jan 00:10");
+    expect(formatDateTimeHuman("2025-12-31T23:59:00Z")).toBe("1st Thu Jan 05:29");
+    expect(formatDateTimeHuman("2026-01-01T00:10:00Z")).toBe("1st Thu Jan 05:40");
   });
 
-  test("names the weekday from the timestamp's own year", () => {
+  test("names the weekday from the timestamp's own IST date", () => {
     pinNow(2026, 5, 15);
-    // 31 Dec 2025 is a Wednesday; the same month/day in 2026 is a Thursday.
-    expect(formatDateTimeHuman("2025-12-31T23:59:00Z")).toContain("Wed");
+    // 31 Dec 2025 23:59Z is already 1 Jan 2026 in IST, a Thursday.
+    expect(formatDateTimeHuman("2025-12-31T23:59:00Z")).toContain("Thu");
+  });
+
+  test("converts an explicit offset to IST instead of stripping it", () => {
+    pinNow(2026, 5, 15);
+    expect(formatDateTimeHuman("2026-06-14T09:30Z")).toBe("14th Sun Jun 15:00");
+    expect(formatDateTimeHuman("2026-06-14T09:30:00+00:00")).toBe("14th Sun Jun 15:00");
+    // An IST stamp is already the wall clock the desk reads.
+    expect(formatDateTimeHuman("2026-06-14T09:30:00+05:30")).toBe("14th Sun Jun 09:30");
+    // A west-of-UTC offset can roll over to the next IST day.
+    expect(formatDateTimeHuman("2026-06-14T20:00:00-04:00")).toBe("15th Mon Jun 05:30");
+  });
+
+  test("keeps a naive stamp verbatim (it is already IST wall clock)", () => {
+    pinNow(2026, 5, 15);
+    expect(formatDateTimeHuman("2026-06-14T09:30")).toBe("14th Sun Jun 09:30");
   });
 });
 
@@ -314,9 +329,15 @@ describe("formatDuration", () => {
     expect(formatDuration(60)).toBe("1h");
   });
 
-  test("handles zero and negative", () => {
+  test("handles zero", () => {
     expect(formatDuration(0)).toBe("0m");
-    expect(formatDuration(-5)).toBe("0m");
+  });
+
+  test("renders -- for negative and non-finite input", () => {
+    expect(formatDuration(-5)).toBe("--");
+    expect(formatDuration(-0.5)).toBe("--");
+    expect(formatDuration(NaN)).toBe("--");
+    expect(formatDuration(Infinity)).toBe("--");
   });
 });
 
@@ -453,8 +474,10 @@ describe("formatElapsed", () => {
     expect(result).toBe("5m");
   });
 
-  test("returns 0m for invalid date string (non-throwing)", () => {
-    expect(formatElapsed("not-a-date")).toBe("0m");
+  test("does not throw on an invalid date string", () => {
+    // An unparseable stamp yields a non-finite minute count, which
+    // formatDuration renders as "--" rather than a fake "0m".
+    expect(formatElapsed("not-a-date")).toBe("--");
   });
 });
 
@@ -555,6 +578,13 @@ describe("getPnLTextColor", () => {
     expect(getPnLTextColor(1240.5, { neutralZero: true })).toBe("success");
     expect(getPnLTextColor(-318.25, { neutralZero: true })).toBe("error");
   });
+
+  test("returns neutral for non-finite values in both forms", () => {
+    expect(getPnLTextColor(NaN)).toBe("neutral");
+    expect(getPnLTextColor(Infinity)).toBe("neutral");
+    expect(getPnLTextColor(-Infinity)).toBe("neutral");
+    expect(getPnLTextColor(NaN, { neutralZero: true })).toBe("neutral");
+  });
 });
 
 describe("getValueColor", () => {
@@ -591,6 +621,11 @@ describe("getWinRateColor", () => {
   test("returns red for < 40", () => {
     expect(getWinRateColor(39)).toBe("error");
     expect(getWinRateColor(0)).toBe("error");
+  });
+
+  test("returns the neutral (dimmed) bucket for non-finite values", () => {
+    expect(getWinRateColor(NaN)).toBe("dimmed");
+    expect(getWinRateColor(Infinity)).toBe("dimmed");
   });
 });
 

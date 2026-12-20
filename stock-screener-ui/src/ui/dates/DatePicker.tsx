@@ -1,5 +1,6 @@
 import { Show, createEffect, createMemo, createSignal, createUniqueId, on, splitProps } from "solid-js";
 import { cn } from "../cn";
+import { IconX } from "../icons";
 import { FOCUS_RING } from "../selection";
 import type { UIDatePickerProps } from "../types";
 
@@ -141,7 +142,7 @@ export function DatePicker(props: UIDatePickerProps) {
               FOCUS_RING,
             )}
           >
-            <span aria-hidden="true">×</span>
+            <IconX size={12} aria-hidden="true" />
           </button>
         </Show>
       </div>

@@ -23,6 +23,8 @@ import {
   NEGATIVE,
   BULLISH,
   BEARISH,
+  MARKER_BORDER,
+  SCALE_BLUE,
   CHART_DARK_BG,
   CHART_DARK_TEXT,
   CHART_DARK_SPLIT,
@@ -379,14 +381,14 @@ describe("insertHolidayGaps", () => {
 });
 
 describe("CANDLESTICK_ITEM_STYLE", () => {
-  it("has bullish color as color and color0", () => {
-    expect(CANDLESTICK_ITEM_STYLE.color).toBe(BULLISH);
-    expect(CANDLESTICK_ITEM_STYLE.color0).toBe(BEARISH);
+  it("uses the unified candle pair: white up, scale blue down", () => {
+    expect(CANDLESTICK_ITEM_STYLE.color).toBe(MARKER_BORDER);
+    expect(CANDLESTICK_ITEM_STYLE.color0).toBe(SCALE_BLUE[6]);
   });
 
-  it("has bullish borderColor", () => {
-    expect(CANDLESTICK_ITEM_STYLE.borderColor).toBe(BULLISH);
-    expect(CANDLESTICK_ITEM_STYLE.borderColor0).toBe(BEARISH);
+  it("uses the same unified pair for borders", () => {
+    expect(CANDLESTICK_ITEM_STYLE.borderColor).toBe(MARKER_BORDER);
+    expect(CANDLESTICK_ITEM_STYLE.borderColor0).toBe(SCALE_BLUE[6]);
   });
 });
 

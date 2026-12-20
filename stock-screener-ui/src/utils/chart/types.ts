@@ -24,6 +24,14 @@ export interface UnifiedTrade {
   take_profit?: number;
   candle_idx?: number;
   exit_candle_idx?: number;
+  /** Per-trade level annotations carried by the raw payload (ORB / pivots). */
+  or_high?: number;
+  or_low?: number;
+  pp?: number;
+  r1?: number;
+  s1?: number;
+  r2?: number;
+  s2?: number;
 }
 
 export interface UnifiedOverlay {
@@ -52,6 +60,11 @@ export interface MarkLineData {
   yAxis: number;
   lineStyle: { color: string; type: string; width: number };
   label: { position: string; formatter: string };
+  /** Optional segment bounds (candle time strings). A day-scoped level sets
+   *  these to that day's first/last candle time so consumers can clip the line
+   *  instead of stretching it across the whole chart; omitted = full width. */
+  from?: string;
+  to?: string;
   /** Opt-in: when the chart sets `fitMarkLines`, only lines with this flag
    *  widen the price scale. Keeps far-away reference walls from squashing the
    *  candles while still making actionable levels (e.g. GEX) visible. */

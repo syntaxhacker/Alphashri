@@ -782,6 +782,8 @@ export interface UICloseButtonProps extends UIBaseProps {
   size?: UISize | number | string;
   variant?: "filled" | "light" | "outline" | "subtle" | "transparent";
   disabled?: boolean;
+  /** Accessible name; defaults to "close". */
+  "aria-label"?: string;
 }
 
 /** Copy shown by the date control. Override every string to localise the primitive. */

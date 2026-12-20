@@ -8,6 +8,7 @@ import type {
   BacktestHistoryDetails,
   BacktestTotals,
   PooledRawTrade,
+  RawChartPayload,
   SkippedStock,
 } from "../types/backtest";
 import {
@@ -32,19 +33,20 @@ function showBacktestError(message: string) {
   showError("Backtest Error", message);
 }
 
-/** Shown when the backend omits totals — totals are canonical backend stats, never recomputed client-side.
- *  pf is 0.0 (canonical no-profits PF per stats.py), not null — null means infinite PF. */
-const EMPTY_TOTALS: BacktestTotals = {
-  trades: 0,
-  gross_pnl: 0,
-  total_costs: 0,
-  net_pnl: 0,
-  win_rate: 0,
-  pf: 0,
-  expectancy: null,
-  max_drawdown: null,
-  sharpe_ratio: null,
-};
+/**
+ * Absent totals, not zero totals. Totals are canonical backend stats and are
+ * never recomputed client-side, so a field the backend omitted is unknown and
+ * stays undefined (consumers render "—"). Defaulting to 0 fabricates a real
+ * zero-PnL run; `pf` is absent for the same reason: 0 is the backend
+ * "no profits" sentinel (stats.py) and null means infinite PF, so neither can
+ * stand in for "unknown".
+ *
+ * BacktestTotals declares its core scalars required, but the wire payload may
+ * omit them; the cast records that absent case. Consumers already treat a
+ * missing value as unknown (BacktestSummary.finiteNumber → null → "—"), and
+ * metrics derived from counts are gated on those counts there.
+ */
+const UNKNOWN_TOTALS = {} as BacktestTotals;
 
 /**
  * Pool raw trades from every symbol's chart payload, unwrapping marker
@@ -172,6 +174,30 @@ function formatErrorDetail(detail: unknown, depth = 0): string | null {
   return null;
 }
 
+/** A source is present only when it has entries: an empty array is "none", not "some". */
+function hasEntries(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0;
+}
+
+/**
+ * `/run` sends built SymbolChartData for symbols with chart levels; legacy and
+ * history payloads instead carry raw producer entries ({trades, visuals}).
+ * Non-empty levels are the discriminator: an empty level array is truthy but
+ * carries nothing, so it must fall through to the trade-building branches
+ * instead of being seeded as an already-built chart.
+ */
+function isBuiltChartData(
+  entry: SymbolChartData | RawChartPayload | undefined,
+): entry is SymbolChartData {
+  if (!entry) return false;
+  const candidate = entry as Partial<SymbolChartData>;
+  return (
+    hasEntries(candidate.pivot_levels) ||
+    hasEntries(candidate.orb_zones) ||
+    hasEntries(candidate.week52_levels)
+  );
+}
+
 export async function runBacktest(saveToHistory = false): Promise<BacktestResponse | null> {
   const state = getBacktestState();
 
@@ -209,8 +235,7 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
       return null;
     }
 
-    const data: BacktestResponse & { chart_data?: any; candles?: any; saved_uuid?: string } =
-      await response.json();
+    const data: BacktestResponse = await response.json();
 
     if (data.error) {
       setError(data.error);
@@ -234,9 +259,12 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
         saved_uuid: data.saved_uuid,
       };
       // Totals values stay backend-canonical (never recomputed); skipped_stocks
-      // rides along so BacktestSummary (totals-only prop) can surface it.
+      // rides along so BacktestSummary (totals-only prop) can surface it. The
+      // spread is identical for a missing and a partial totals object, so a
+      // field is unknown either way instead of zero-filled only when null.
       const totals: BacktestTotals = {
-        ...(data.totals ?? { ...EMPTY_TOTALS }),
+        ...UNKNOWN_TOTALS,
+        ...data.totals,
         skipped_stocks: skippedStocks,
       };
       setResults(data.results, totals);
@@ -244,23 +272,27 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
       if (data.chart_data) {
         const batch: Record<string, SymbolChartData> = {};
         for (const symbol of Object.keys(data.chart_data)) {
-          const symbolChartData = data.chart_data[symbol];
+          const chartEntry = data.chart_data[symbol];
+          if (!chartEntry) continue;
+          const rawTrades = Array.isArray(chartEntry.trades) ? chartEntry.trades : [];
+          const rawCandles = data.candles?.[symbol];
 
-          if (
-            symbolChartData.pivot_levels ||
-            symbolChartData.orb_zones ||
-            symbolChartData.week52_levels
-          ) {
-            batch[symbol] = symbolChartData;
-          } else if (data.candles && symbolChartData.trades) {
+          if (isBuiltChartData(chartEntry)) {
+            batch[symbol] = chartEntry;
+          } else if (rawCandles) {
             // Legacy: API returned raw trades, build chart data on frontend.
             // ORB zones come from the backend payload only — never recomputed here.
             batch[symbol] = buildChartData(
               symbol,
-              data.candles[symbol],
-              symbolChartData.trades,
-              symbolChartData.orb_zones ?? undefined,
+              rawCandles,
+              rawTrades as Parameters<typeof buildChartData>[2],
+              undefined,
             );
+          } else if (rawTrades.length > 0) {
+            // Trade-only symbol (no levels, no candle payload): seed the raw
+            // entry rather than dropping it; setChartDataBatch converts raw
+            // payloads when they enter the store.
+            batch[symbol] = chartEntry as unknown as SymbolChartData;
           }
         }
         if (Object.keys(batch).length > 0) setChartDataBatch(batch);
@@ -357,11 +389,27 @@ export async function fetchBacktestHistory(): Promise<BacktestHistoryItem[]> {
   return data.history || [];
 }
 
-export async function fetchBacktestDetails(uuid: string): Promise<BacktestHistoryDetails | null> {
+/**
+ * Consumer-facing details shape: BacktestHistoryDetails.chart_data is the
+ * honest union (history stores raw producer payloads), but its only consumer
+ * setChartDataBatch is still typed to SymbolChartData even though it converts
+ * raw payloads at runtime (chartActions.toSymbolChartData). Narrow here until
+ * that action's signature is widened; the stored payload type stays intact on
+ * BacktestHistoryDetails.
+ */
+export type BacktestDetailsResponse = Omit<BacktestHistoryDetails, "chart_data"> & {
+  chart_data?: Record<string, SymbolChartData>;
+};
+
+export async function fetchBacktestDetails(uuid: string): Promise<BacktestDetailsResponse | null> {
   try {
     const response = await fetchWithAuth(`${API_BASE}/api/backtest/history/${uuid}`);
     if (!response.ok) return null;
-    return await response.json();
+    const details: BacktestDetailsResponse = await response.json();
+    // Loading saved history replaces the displayed results, so provenance
+    // captured from an earlier in-page run must not survive over it.
+    lastRunCapture = null;
+    return details;
   } catch (error) {
     console.error("Failed to fetch backtest details:", error);
     return null;

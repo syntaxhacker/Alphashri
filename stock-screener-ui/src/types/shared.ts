@@ -34,7 +34,8 @@ export interface CandleData {
 
 export interface ORBZone {
   date: string;
-  date_raw: string;
+  /** Optional: the backend emits only `date` (chart_data.py format_orb_zones). */
+  date_raw?: string;
   or_high: number;
   or_low: number;
   or_end_time: string;
@@ -58,6 +59,21 @@ export interface Week52Levels {
   "52w_high": number;
   trailing_active?: boolean;
 }
+
+/**
+ * Exit reason codes emitted by the backend across strategy families
+ * (backtest/chart_data.py exit colours; stats.py exit counts).
+ */
+export type ExitReason =
+  | "TP"
+  | "SL"
+  | "EOD"
+  | "TARGET"
+  | "WEEK_END"
+  | "VOL_FAIL"
+  | "TRAILING_STOP"
+  | "MAX_HOLDING"
+  | "NEW_52W_HIGH";
 
 export interface ChartTrade {
   trade_id: number;
@@ -83,8 +99,11 @@ export interface ChartTrade {
     trading_costs: number;
     net_pnl: number;
     net_pnl_pct: number;
-    exit_reason: "TP" | "SL" | "EOD" | "TRAILING_STOP" | "MAX_HOLDING" | "NEW_52W_HIGH";
+    exit_reason: ExitReason;
     hold_duration_minutes: number;
+    // EMA Cross strategy fields (ema_cross.py emits the entry EMAs per trade)
+    ema_fast?: number;
+    ema_slow?: number;
     // ORB strategy fields
     or_high?: number;
     or_low?: number;

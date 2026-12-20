@@ -88,12 +88,14 @@ describe("Avatar", () => {
     ));
 
     const primary = screen.getByTestId("primary");
-    expect(primary).toHaveClass("bg-fin-primary", "text-fin-bg", "rounded-[4px]");
+    expect(primary).toHaveClass("bg-fin-primary", "text-fin-bg");
+    expect(primary.style.borderRadius).toBe("2px");
     expect(screen.getByTestId("success")).toHaveClass("bg-fin-positive");
     expect(screen.getByTestId("unknown")).toHaveClass("bg-fin-surface", "text-fin-text");
-    expect(screen.getByTestId("xl")).toHaveClass("rounded-[16px]");
+    expect(screen.getByTestId("xl").style.borderRadius).toBe("14px");
     const custom = screen.getByTestId("custom");
-    expect(custom).toHaveClass("rounded-[8px]", "custom");
+    expect(custom).toHaveClass("custom");
+    expect(custom.style.borderRadius).toBe("8px");
   });
 
   test("a fallback avatar is one named image, not a reading of its initials", () => {
