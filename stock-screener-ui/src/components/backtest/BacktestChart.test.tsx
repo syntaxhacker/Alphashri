@@ -517,6 +517,9 @@ describe("BacktestChart day-scoped levels", () => {
       wrapper: Wrapper,
     });
     expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+    // ORB is opt-in now: the chart opens without level overlays.
+    expect(lastLines().some((l) => l.label === "OR-H")).toBe(false);
+    fireEvent.click(screen.getByTestId("level-toggle-orb"));
     await waitFor(() => expect(lastLines().some((l) => l.label === "OR-H")).toBe(true));
 
     const lines = lastLines();
@@ -531,12 +534,20 @@ describe("BacktestChart day-scoped levels", () => {
     expect(lines.filter((l) => l.label.startsWith("OR-"))).toHaveLength(2);
   });
 
-  test("52W stays one aligned series and pivots are off by default", async () => {
+  test("opens with every level family off; 52W is one aligned series once enabled", async () => {
     tvMock.capturedEmaData.length = 0;
     render(() => <BacktestChart symbol="NETWEB" chartData={multiDayChartData()} />, {
       wrapper: Wrapper,
     });
     expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+    for (const key of ["orb", "pivots", "week52"]) {
+      expect(screen.getByTestId(`level-toggle-${key}`)).toHaveAttribute("aria-pressed", "false");
+    }
+    // Bare candles + trade markers only: no ORB/pivot/52W overlay yet.
+    expect(lastLines().some((l) => ["OR-H", "OR-L", "PP", "R1", "S1", "R2", "S2"].includes(l.label))).toBe(false);
+    expect(lastLines().some((l) => l.label.startsWith("52W"))).toBe(false);
+
+    fireEvent.click(screen.getByTestId("level-toggle-week52"));
     await waitFor(() => expect(lastLines().some((l) => l.label === "52W High")).toBe(true));
 
     const lines = lastLines();
@@ -568,13 +579,16 @@ describe("BacktestChart day-scoped levels", () => {
     expect(lines.filter((l) => ["PP", "R1", "S1", "R2", "S2"].includes(l.label))).toHaveLength(3);
   });
 
-  test("ORB still renders when pivots and 52W are present", async () => {
+  test("ORB still renders when pivots and 52W are enabled", async () => {
     tvMock.capturedEmaData.length = 0;
     const cd = multiDayChartData();
     expect(cd.pivot_levels.length).toBeGreaterThan(0);
     expect(cd.week52_levels.length).toBeGreaterThan(0);
     render(() => <BacktestChart symbol="NETWEB" chartData={cd} />, { wrapper: Wrapper });
     expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+    for (const key of ["orb", "pivots", "week52"]) {
+      fireEvent.click(screen.getByTestId(`level-toggle-${key}`));
+    }
     await waitFor(() => expect(lastLines().some((l) => l.label === "OR-H")).toBe(true));
     const labels = lastLines().map((l) => l.label);
     expect(labels).toContain("OR-H");
@@ -582,7 +596,7 @@ describe("BacktestChart day-scoped levels", () => {
     expect(labels).toContain("52W High");
   });
 
-  test("a 30-day run stays at 3 series by default (61 before the merge)", () => {
+  test("a 30-day run opens with no level series; 3 with ORB+52W (61 before the merge)", () => {
     const month = Array.from(
       { length: 30 },
       (_, d) => `2026-05-${String(d + 1).padStart(2, "0")}`,
@@ -615,7 +629,8 @@ describe("BacktestChart day-scoped levels", () => {
     } as unknown as SymbolChartData;
 
     // Before: one series per ORB edge per day + one 52W series = 30*2 + 1 = 61.
-    expect(buildDayScopedLevelSeries(cd)).toHaveLength(3);
+    expect(buildDayScopedLevelSeries(cd)).toHaveLength(0);
+    expect(buildDayScopedLevelSeries(cd, { orb: true, pivots: false, week52: true })).toHaveLength(3);
 
     const withPivots = {
       ...cd,

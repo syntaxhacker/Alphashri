@@ -199,11 +199,11 @@ export interface LevelSourceSelection {
   week52: boolean;
 }
 
-/** Default: ORB + 52W on, pivots off (the densest family). */
+/** Default: every optional family off; the compact toggle enables them. */
 export const DEFAULT_LEVEL_SOURCES: LevelSourceSelection = {
-  orb: true,
+  orb: false,
   pivots: false,
-  week52: true,
+  week52: false,
 };
 
 /** Paint `value` over one day's candle range, leaving every other bar null. */
@@ -223,8 +223,8 @@ function fillSegment(
  * elsewhere, so it never stretches past its day. Earlier revisions emitted a
  * separate series per level *per day* (2 ORB + 5 pivots + 52W × days ≈ 61
  * series for a 30-day run, 600+ for 120 days); merging by level keeps the
- * count constant. `sources` lets the chart toggle the families (pivots are
- * off by default).
+ * count constant. `sources` lets the chart toggle the families (all off by
+ * default).
  */
 export function buildDayScopedLevelSeries(
   chartData: SymbolChartData,
@@ -482,8 +482,9 @@ export function BacktestChart(props: BacktestChartProps) {
   // first-displayed symbol never registered for zoomToTrade and the zoom
   // preset timer could fire before any handle existed.
   const [chartHandle, setChartHandle] = createSignal<TradingViewChartHandle | undefined>(undefined);
-  // Level families shown as line overlays. Dense multi-day runs default to
-  // ORB + 52W; pivots (5 series) are one click away.
+  // Level families shown as line overlays. The chart opens as bare candles +
+  // trade markers: every family is off until the compact toggle turns it on
+  // for this session (the signal is component-local, never persisted).
   const [levelSources, setLevelSources] = createSignal<LevelSourceSelection>({
     ...DEFAULT_LEVEL_SOURCES,
   });

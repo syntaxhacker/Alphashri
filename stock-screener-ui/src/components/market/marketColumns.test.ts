@@ -1,11 +1,18 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { buildMarketColumns } from "./marketColumns";
+import { resetValueFlash } from "./useValueFlash";
 import { MARKET_EXTRA_COLUMNS } from "../../config/marketExtraColumns";
 import type { PatternSummaryItem } from "./usePatternSummary";
 import type { MarketRow } from "../../types/marketScreener";
+
+const animeMocks = vi.hoisted(() => ({
+  animate: vi.fn(() => ({ cancel: vi.fn() })),
+  stagger: vi.fn((value: number) => value),
+}));
+vi.mock("animejs", () => ({ animate: animeMocks.animate, stagger: animeMocks.stagger }));
 
 const ROW: MarketRow = {
   symbol: "RELIANCE",
@@ -647,6 +654,15 @@ describe("live value flash on polled market cells", () => {
     symbol: "FLASHTEST",
     ...patch,
   });
+  const flush = () => Promise.resolve();
+  const directionOf = (cell: HTMLElement) =>
+    cell.querySelector("[data-flash-direction]")?.getAttribute("data-flash-direction");
+
+  beforeEach(() => {
+    resetValueFlash();
+    animeMocks.animate.mockClear();
+    animeMocks.stagger.mockClear();
+  });
 
   function renderLiveCell(id: "close" | "day_change", row: MarketRow): HTMLElement {
     const column = buildMarketColumns().find((candidate) => candidate.id === id);
@@ -657,35 +673,35 @@ describe("live value flash on polled market cells", () => {
     );
   }
 
-  test("LTP flashes up when a poll tick raises the price", () => {
+  test("LTP flashes up when a poll tick raises the price", async () => {
     renderLiveCell("close", flashRow({ close: 100 }));
     cleanup();
 
     const flashed = renderLiveCell("close", flashRow({ close: 101 }));
+    await flush();
     expect(flashed).toHaveTextContent("₹101.00");
-    expect(flashed).toHaveClass("value-flash-up");
-    expect(flashed).toHaveAttribute("data-flash-key", "1");
-    expect(flashed).toHaveAttribute("data-flash-direction", "up");
+    expect(directionOf(flashed)).toBe("up");
+    expect(animeMocks.animate).toHaveBeenCalledTimes(1);
   });
 
-  test("DAY % flashes down when a poll tick lowers the change", () => {
+  test("DAY % flashes down when a poll tick lowers the change", async () => {
     renderLiveCell("day_change", flashRow({ change: 1.5 }));
     cleanup();
 
     const flashed = renderLiveCell("day_change", flashRow({ change: -0.5 }));
+    await flush();
     expect(flashed).toHaveTextContent("-0.50%");
-    expect(flashed).toHaveClass("value-flash-down");
-    expect(flashed).toHaveAttribute("data-flash-key", "1");
-    expect(flashed).toHaveAttribute("data-flash-direction", "down");
+    expect(directionOf(flashed)).toBe("down");
+    expect(animeMocks.animate).toHaveBeenCalledTimes(1);
   });
 
-  test("an unchanged poll tick does not flash", () => {
+  test("an unchanged poll tick does not flash", async () => {
     renderLiveCell("close", flashRow({ close: 200 }));
     cleanup();
 
     const steady = renderLiveCell("close", flashRow({ close: 200 }));
-    expect(steady.className).not.toContain("value-flash-");
-    expect(steady).toHaveAttribute("data-flash-key", "0");
-    expect(steady).toHaveAttribute("data-flash-direction", "flat");
+    await flush();
+    expect(directionOf(steady)).toBe("flat");
+    expect(animeMocks.animate).not.toHaveBeenCalled();
   });
 });

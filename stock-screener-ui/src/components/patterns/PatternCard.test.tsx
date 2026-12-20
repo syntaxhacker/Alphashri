@@ -662,6 +662,12 @@ describe("PatternCard single-border shell", () => {
     const toggle = screen.getByTestId("patterns-card-details-toggle-IRCON-falling_wedge");
     expect(panel.className).toContain("hidden");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // axe label-content-name-mismatch: the accessible name must contain the
+    // visible label ("Details"), and the chevron stays decorative.
+    expect(toggle).toHaveTextContent("Details");
+    expect(toggle).toHaveAccessibleName(/Show pattern details/i);
+    expect(toggle.getAttribute("aria-label")?.toLowerCase()).toContain("details");
+    expect(toggle.querySelector('[aria-hidden="true"]')).not.toBeNull();
     // Metadata stays mounted (test ids intact) while collapsed.
     expect(screen.getByTestId("patterns-card-base-IRCON-falling_wedge")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-card-range-IRCON")).toBeInTheDocument();
@@ -669,6 +675,7 @@ describe("PatternCard single-border shell", () => {
     fireEvent.click(toggle);
     expect(panel.className).not.toContain("hidden");
     expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAccessibleName(/Hide pattern details/i);
   });
 });
 

@@ -2624,14 +2624,10 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             variant="subtle"
             style={{ height: "28px" }}
             onClick={() => setPaletteOpen(true)}
-            aria-label="Spotlight search"
             data-testid="spotlight-trigger"
           >
             Spotlight
-            <span
-              aria-hidden="true"
-              className="ml-1 inline-flex h-[18px] items-center rounded-[3px] border border-fin-border px-1 text-ui-micro leading-none"
-            >
+            <span className="ml-1 inline-flex h-[18px] items-center rounded-[3px] border border-fin-border px-1 text-ui-micro leading-none">
               ⌘K
             </span>
           </Button>

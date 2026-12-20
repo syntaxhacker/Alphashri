@@ -206,13 +206,16 @@ export function PatternCard(props: PatternCardProps) {
               event.stopPropagation();
               setDetailsOpen((open) => !open);
             }}
-            className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-text"
+            className="inline-flex h-4 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded border-0 bg-transparent px-0.5 text-fin-text-muted hover:text-fin-text"
           >
             <span
               aria-hidden="true"
               style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
             >
               {detailsOpen() ? "▴" : "▾"}
+            </span>
+            <span style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}>
+              Details
             </span>
           </button>
         </Box>

@@ -164,6 +164,19 @@ describe("CloseAttributionPanel", () => {
     expect(strip()).toHaveTextContent("+14.20");
   });
 
+  it("degrades gracefully when the payload omits its rows", async () => {
+    mockFetch.mockResolvedValue(createMockResponse({ rows: undefined }));
+
+    render(() => <CloseAttributionPanel index="NIFTY" date="2026-12-18" />);
+
+    await waitFor(() => expect(strip()).toHaveAttribute("data-state", "loaded"));
+    expect(strip()).toHaveTextContent("CLOSE ATTRIBUTION · NIFTY 50");
+    expect(strip()).toHaveTextContent("no attribution rows");
+
+    fireEvent.click(screen.getByTestId("close-attribution-expand"));
+    expect(await screen.findByTestId("close-attribution-empty")).toBeInTheDocument();
+  });
+
   it("shows unavailable with a working Retry when the request fails", async () => {
     mockFetch
       .mockRejectedValueOnce(new Error("network down"))

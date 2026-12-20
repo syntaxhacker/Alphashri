@@ -86,6 +86,15 @@ function clampWidth(w?: number): LineWidth {
 /** Stable empty set so the visibility effect never sees a new reference. */
 const EMPTY_HIDDEN: ReadonlySet<string> = new Set<string>();
 
+/**
+ * Legend names for the optional implied-move and open-interest layers. The
+ * band/cone and every OI line are opt-in: a host hides them by putting these
+ * names in `hiddenNames`, and the pattern legend toggles them like any other
+ * overlay.
+ */
+export const IMPLIED_MOVE_LEGEND_NAME = "IM";
+export const OI_LEVELS_LEGEND_NAME = "OI";
+
 /** True when both sets hold exactly the same names (order is irrelevant). */
 function sameStringSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   if (a === b) return true;
@@ -1222,6 +1231,8 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   }
   const [visibleCrossCount, setVisibleCrossCount] = createSignal(0);
   const [offscreenLevels, setOffscreenLevels] = createSignal<OffscreenLevel[]>([]);
+  /** Bumped when the hidden set changes so the IM/OI paint rebuilds. */
+  const [impliedRevision, setImpliedRevision] = createSignal(0);
   /** Painted width of the fitted pattern window (null before a fit). */
   const [patternFitPx, setPatternFitPx] = createSignal<number | null>(null);
 
@@ -2311,6 +2322,8 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
   // Implied move band (price lines) and cone (projected curves)
   createEffect(() => {
+    // Rebuild when the hidden set flips an IM/OI legend entry.
+    void impliedRevision();
     const im = props.impliedMove;
     const candle = candleSeries;
     const chartInstance = chart;
@@ -2325,32 +2338,36 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
     const { upper, lower, spot, pts, dte, oiLevels } = im;
     const candles = data().candles;
+    const imHidden = hiddenRef.has(IMPLIED_MOVE_LEGEND_NAME);
+    const oiHidden = hiddenRef.has(OI_LEVELS_LEGEND_NAME);
 
-    // Band: upper/lower dashed price lines
-    const upperLine = candle.createPriceLine({
-      price: upper,
-      color: palette.WARNING,
-      lineWidth: 1,
-      lineStyle: LineStyle.Dashed,
-      axisLabelVisible: false,
-      title: "IM +",
-    });
-    const lowerLine = candle.createPriceLine({
-      price: lower,
-      color: palette.WARNING,
-      lineWidth: 1,
-      lineStyle: LineStyle.Dashed,
-      axisLabelVisible: false,
-      title: "IM -",
-    });
-    impliedMovePriceLines = [
-      { name: "IM +", line: upperLine },
-      { name: "IM -", line: lowerLine },
-    ];
-    imLabelEntries = [
-      { name: "IM +", price: upper, color: palette.WARNING },
-      { name: "IM -", price: lower, color: palette.WARNING },
-    ];
+    if (!imHidden) {
+      // Band: upper/lower dashed price lines
+      const upperLine = candle.createPriceLine({
+        price: upper,
+        color: palette.WARNING,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: false,
+        title: "IM +",
+      });
+      const lowerLine = candle.createPriceLine({
+        price: lower,
+        color: palette.WARNING,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: false,
+        title: "IM -",
+      });
+      impliedMovePriceLines = [
+        { name: "IM +", line: upperLine },
+        { name: "IM -", line: lowerLine },
+      ];
+      imLabelEntries = [
+        { name: "IM +", price: upper, color: palette.WARNING },
+        { name: "IM -", price: lower, color: palette.WARNING },
+      ];
+    }
 
     // OI Levels: support, resistance, max pain, flip — deduplicate by price
     // If multiple levels share the same price, keep one line with a combined title.
@@ -2427,31 +2444,32 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       }
     }
 
-    const oiLines: Array<{ name: string; line: IPriceLine }> = [];
-    for (const [, candidate] of priceToCandidate) {
-      const line = candle.createPriceLine({
-        price: candidate.price,
-        color: candidate.color,
-        lineWidth: 1,
-        lineStyle: candidate.lineStyle,
-        axisLabelVisible: false,
-        title: candidate.title,
-      });
-      oiLines.push({ name: candidate.title, line });
-      imLabelEntries.push({
-        name: candidate.title,
-        price: candidate.price,
-        color: candidate.color,
-      });
+    if (!oiHidden) {
+      const oiLines: Array<{ name: string; line: IPriceLine }> = [];
+      for (const [, candidate] of priceToCandidate) {
+        const line = candle.createPriceLine({
+          price: candidate.price,
+          color: candidate.color,
+          lineWidth: 1,
+          lineStyle: candidate.lineStyle,
+          axisLabelVisible: false,
+          title: candidate.title,
+        });
+        oiLines.push({ name: candidate.title, line });
+        imLabelEntries.push({
+          name: candidate.title,
+          price: candidate.price,
+          color: candidate.color,
+        });
+      }
+      oiLevelPriceLines = oiLines;
     }
-
-    oiLevelPriceLines = oiLines;
 
     // Cone: two LineSeries from last candle to expiry. A selected pattern owns
     // the viewport, and future-dated cone points shift the time scale to the
     // right (shiftVisibleRangeOnNewBar), so the cone is only drawn when no
-    // pattern is framed.
-    if (dte > 0 && candles.length > 0 && !props.hit) {
+    // pattern is framed and the IM layer is on.
+    if (!imHidden && dte > 0 && candles.length > 0 && !props.hit) {
       const lastCandle = candles[candles.length - 1];
       const lastTime = lastCandle.time;
 
@@ -3015,6 +3033,9 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     const next = props.hiddenNames ?? EMPTY_HIDDEN;
     if (sameStringSet(next, hiddenRef)) return;
     hiddenRef = next;
+    // IM/OI price lines and the cone are created imperatively; rebuild them
+    // so their legend entries can actually switch them on and off.
+    setImpliedRevision((revision) => revision + 1);
     // Everything below reads data/signals; keep it untracked so only the
     // hidden set can re-run this effect.
     untrack(() => {

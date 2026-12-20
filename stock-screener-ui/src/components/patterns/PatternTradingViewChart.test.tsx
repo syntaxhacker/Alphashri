@@ -300,11 +300,11 @@ describe("PatternTradingViewChart", () => {
       scaleMargins: { top: 0.85, bottom: 0 },
     });
 
-    expect(candleSeries?.createPriceLine).toHaveBeenCalledTimes(3);
+    expect(candleSeries?.createPriceLine).toHaveBeenCalledTimes(1);
     const guideTitles = (candleSeries?.createPriceLine.mock.calls ?? []).map(
       (call) => (call[0] as { title?: string }).title,
     );
-    expect(guideTitles).toEqual(["Breakout", "Target", "Stop"]);
+    expect(guideTitles).toEqual(["Breakout"]);
     expect(mocks.setMarkers).toHaveBeenCalledWith([]);
 
     expect(mocks.fitContent).toHaveBeenCalled();
@@ -394,6 +394,53 @@ describe("PatternTradingViewChart", () => {
     expect(candleSeries.removePriceLine).toHaveBeenCalledTimes(createdLines);
     // The cone's two line series are removed explicitly, not just by remove().
     expect(mocks.chartApi.removeSeries).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not create IM/OI overlays when their legend names are hidden", () => {
+    const impliedMove: ImpliedMove = {
+      ...makeViewportImpliedMove(),
+      oiLevels: { support: 100, resistance: 116, maxPain: 110, flip: 105 },
+    };
+    render(() => (
+      <PatternTradingViewChart
+        hit={null}
+        candles={CANDLES}
+        impliedMove={impliedMove}
+        hiddenNames={new Set(["IM", "OI"])}
+      />
+    ));
+    const candleSeries = mocks.createdSeries[0]!;
+    expect(candleSeries.createPriceLine).not.toHaveBeenCalled();
+    // Candle + volume only: the cone's two line series are skipped too.
+    expect(mocks.createdSeries).toHaveLength(2);
+  });
+
+  it("keeps the pattern lines when IM/OI are hidden", () => {
+    const impliedMove: ImpliedMove = {
+      ...makeViewportImpliedMove(),
+      oiLevels: { support: 100, resistance: 116, maxPain: 110, flip: 105 },
+    };
+    render(() => (
+      <PatternTradingViewChart
+        hit={makeHit()}
+        candles={CANDLES}
+        impliedMove={impliedMove}
+        hiddenNames={new Set(["IM", "OI"])}
+      />
+    ));
+    const candleSeries = mocks.createdSeries[0]!;
+    const titles = candleSeries.createPriceLine.mock.calls.map(
+      (call) => (call[0] as { title?: string }).title,
+    );
+    // Only the hit's risk guide remains; no IM band or OI levels.
+    expect(titles).toEqual(["Breakout"]);
+    // Both pattern boundaries are still drawn (visible line series).
+    const visibleLines = mocks.createdSeries.filter((series) =>
+      series.applyOptions.mock.calls.some(
+        (call) => (call[0] as { visible?: boolean })?.visible === true,
+      ),
+    );
+    expect(visibleLines.length).toBeGreaterThanOrEqual(2);
   });
 
   it("does not throw on unmount when chart.remove() reports the chart already disposed", () => {
@@ -583,7 +630,7 @@ describe("PatternTradingViewChart", () => {
     expect(hiddenSeries).toHaveLength(0);
   });
 
-  it("draws labelled risk guides (breakout solid, target dashed, stop dotted)", () => {
+  it("draws the breakout guide as a solid white line and no target/stop labels", () => {
     render(() => (
       <PatternTradingViewChart
         hit={makeHit()}
@@ -595,10 +642,9 @@ describe("PatternTradingViewChart", () => {
     const calls = (mocks.createdSeries[0]?.createPriceLine.mock.calls ?? []).map(
       (call) => call[0] as { title: string; lineStyle: number; price: number },
     );
-    expect(calls.map((call) => call.title)).toEqual(["Breakout", "Target", "Stop"]);
+    expect(calls.map((call) => call.title)).toEqual(["Breakout"]);
+    expect(calls.some((call) => call.title === "Target" || call.title === "Stop")).toBe(false);
     expect(calls[0]).toMatchObject({ price: 109, lineStyle: 0 });
-    expect(calls[1]).toMatchObject({ price: 120, lineStyle: 2 });
-    expect(calls[2]).toMatchObject({ price: 99, lineStyle: 1 });
 
     const markerCalls = mocks.setMarkers.mock.calls;
     const shown = markerCalls[markerCalls.length - 1]?.[0] as TVMarker[];
@@ -790,7 +836,7 @@ describe("PatternTradingViewChart", () => {
     const volumeSeries = mocks.createdSeries[1]!;
     const candleSetData = candleSeries.setData.mock.calls.length;
     const volumeSetData = volumeSeries.setData.mock.calls.length;
-    expect(candleSeries.createPriceLine).toHaveBeenCalledTimes(3);
+    expect(candleSeries.createPriceLine).toHaveBeenCalledTimes(1);
 
     setPayload({
       ...base,
@@ -802,7 +848,7 @@ describe("PatternTradingViewChart", () => {
 
     expect(candleSeries.setData).toHaveBeenCalledTimes(candleSetData);
     expect(volumeSeries.setData).toHaveBeenCalledTimes(volumeSetData);
-    expect(candleSeries.createPriceLine).toHaveBeenCalledTimes(4);
+    expect(candleSeries.createPriceLine).toHaveBeenCalledTimes(2);
   });
 
   it("does not call setData on an indicator whose points are unchanged", () => {
@@ -1766,12 +1812,12 @@ describe("initialBarBudget", () => {
 });
 
 describe("patternGuidesFor", () => {
-  it("maps breakout/target/stop to distinct styles and blue/white colors", () => {
+  it("maps breakout to a solid white line and never emits target/stop", () => {
     const guides = patternGuidesFor(makeHit());
-    expect(guides.map((guide) => guide.name)).toEqual(["Breakout", "Target", "Stop"]);
-    expect(guides.map((guide) => guide.lineStyle)).toEqual(["solid", "dashed", "dotted"]);
+    expect(guides.map((guide) => guide.name)).toEqual(["Breakout"]);
+    expect(guides.map((guide) => guide.lineStyle)).toEqual(["solid"]);
     expect(guides[0]?.color).toBe(palette.MARKER_BORDER);
-    expect(guides[1]?.color).toBe(palette.SCALE_BLUE[4]);
+    expect(guides.some((guide) => guide.name === "Target" || guide.name === "Stop")).toBe(false);
   });
 
   it("adds a distinct trigger/neckline and collapses duplicate prices", () => {
@@ -1780,21 +1826,12 @@ describe("patternGuidesFor", () => {
       breakout_level: 1064,
       trigger_upper: 1112.9,
       trigger_lower: 1064,
-      target: 1015.1,
-      stop: 1106.65,
     });
-    expect(guides.map((guide) => guide.name)).toEqual([
-      "Breakout",
-      "Target",
-      "Stop",
-      "Trigger",
-    ]);
+    expect(guides.map((guide) => guide.name)).toEqual(["Breakout", "Trigger"]);
     const deduped = patternGuidesFor({
       ...makeHit(),
       breakout_level: 100,
-      target: 100,
-      stop: 100,
-      trigger_upper: null,
+      trigger_upper: 100,
       trigger_lower: null,
     });
     expect(deduped).toHaveLength(1);

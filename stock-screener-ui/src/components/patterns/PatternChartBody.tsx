@@ -89,6 +89,14 @@ const EMPTY_CANDLES: ChartCandle[] = [];
 const EMPTY_HITS: PatternHitDTO[] = [];
 
 /**
+ * Legend names shared with `PatternTradingViewChart`'s optional IM/OI layers.
+ * Declared locally (not imported) so test doubles that mock only the chart
+ * component keep resolving this module.
+ */
+const IMPLIED_MOVE_LEGEND_NAME = "IM";
+const OI_LEVELS_LEGEND_NAME = "OI";
+
+/**
  * Reuse `prev` when `next` holds exactly the same values. Effects downstream
  * key off set identity, so an equal rebuild must not cascade into a repaint.
  */
@@ -877,27 +885,63 @@ function FullscreenTV(props: {
       value: formatChartPrice(zone.top, props.market).replace(/\.\d+$/, ""),
     }));
   });
-  const guideLegendEntries = createMemo(() => [...levelEntries(), ...zoneEntries()]);
+  // IM/OI are opt-in overlays: one legend entry each (the chart groups the
+  // band + cone and every OI line under these names) so they can be toggled
+  // without crowding the legend with one entry per price line.
+  const impliedLegendEntries = createMemo(() => {
+    const im = props.impliedMove;
+    if (!im) return [];
+    const entries = [{ name: IMPLIED_MOVE_LEGEND_NAME, color: WARNING }];
+    const oi = im.oiLevels;
+    if ([oi.support, oi.resistance, oi.maxPain, oi.flip].some((value) => value != null)) {
+      entries.push({ name: OI_LEVELS_LEGEND_NAME, color: TEXT_MUTED });
+    }
+    return entries;
+  });
+  const guideLegendEntries = createMemo(() => [
+    ...levelEntries(),
+    ...zoneEntries(),
+    ...impliedLegendEntries(),
+  ]);
   const markerEntries = createMemo(() =>
     markerLegendEntries(data().markers, {
       crossesEnabled: chartIndicatorPrefs().crosses,
     }),
   );
 
-  // Per-series show/hide via the legend. Reset whenever the inspected pattern
-  // (or symbol) or the chart's timeframe changes so toggles don't leak between
-  // frames — a stored hit keeps its id across a timeframe switch.
-  const [hidden, setHidden] = createSignal<ReadonlySet<string>>(
-    new Set<string>([PIVOT_LEGEND_NAME]),
+  // Optional layers open hidden: the pattern's own geometry (trendlines, key
+  // points, risk guides) is the hit; LevelBook levels, IM/OI and default-on
+  // studies are opt-in. Legend toggles are stored as overrides rather than a
+  // snapshot so a layer that arrives after first paint still starts hidden.
+  const [hiddenOverrides, setHiddenOverrides] = createSignal<ReadonlyMap<string, boolean>>(
+    new Map(),
   );
+  const defaultHidden = createMemo(() => {
+    const names = new Set<string>([
+      PIVOT_LEGEND_NAME,
+      IMPLIED_MOVE_LEGEND_NAME,
+      OI_LEVELS_LEGEND_NAME,
+    ]);
+    for (const level of data().levels) names.add(level.title);
+    return names;
+  });
+  const hidden = createMemo<ReadonlySet<string>>(() => {
+    const overrides = hiddenOverrides();
+    const next = new Set<string>();
+    for (const name of defaultHidden()) {
+      if (overrides.get(name) !== false) next.add(name);
+    }
+    for (const [name, hide] of overrides) {
+      if (hide) next.add(name);
+    }
+    return next;
+  });
   const chartHitKey = () => (props.hit ? fullscreenHitKey(props.hit) : "");
   createEffect(() => {
     // Track the inspected pattern identity and timeframe so toggles reset.
     void chartHitKey();
     void props.timeframe;
-    // Keep the previous set when the reset produces the same content: a new
-    // identity would cascade through every hidden-name consumer.
-    setHidden((prev) => stableSet(prev, new Set<string>([PIVOT_LEGEND_NAME])));
+    setHiddenOverrides((prev) => (prev.size === 0 ? prev : new Map()));
   });
   const toggle = (name: string) => {
     // Crosses are an indicator signal: route the marker-group legend toggle
@@ -906,10 +950,10 @@ function FullscreenTV(props: {
       setChartIndicator("crosses", !chartIndicatorPrefs().crosses);
       return;
     }
-    setHidden((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
+    const currentlyHidden = hidden().has(name);
+    setHiddenOverrides((prev) => {
+      const next = new Map(prev);
+      next.set(name, !currentlyHidden);
       return next;
     });
   };
@@ -980,6 +1024,39 @@ function FullscreenTV(props: {
     ...indicatorCtx(),
     presentIndicatorIds: drawablePresence(),
   }));
+  // Optional studies open hidden too, with the indicator menu as the switch.
+  // A row that ships enabled (SMA20) is only revealed once the user flips it
+  // in this session; preferences already customised before mount are honoured.
+  const initialEnabledIndicators = (): ReadonlySet<ChartIndicatorId> => {
+    const prefs = chartIndicatorPrefs();
+    const customised = CHART_INDICATOR_SPECS.some(
+      (spec) => prefs[spec.id] !== spec.defaultEnabled,
+    );
+    if (!customised) return new Set();
+    return new Set(
+      CHART_INDICATOR_SPECS.filter((spec) => prefs[spec.id]).map((spec) => spec.id),
+    );
+  };
+  const [userEnabledIndicators, setUserEnabledIndicators] = createSignal<
+    ReadonlySet<ChartIndicatorId>
+  >(initialEnabledIndicators());
+  let lastIndicatorPrefs = chartIndicatorPrefs();
+  createEffect(() => {
+    const prefs = chartIndicatorPrefs();
+    const changed = CHART_INDICATOR_SPECS.filter(
+      (spec) => prefs[spec.id] !== lastIndicatorPrefs[spec.id],
+    );
+    lastIndicatorPrefs = prefs;
+    if (changed.length === 0) return;
+    setUserEnabledIndicators((prev) => {
+      const next = new Set(prev);
+      for (const spec of changed) {
+        if (prefs[spec.id]) next.add(spec.id);
+        else next.delete(spec.id);
+      }
+      return next;
+    });
+  });
   // Pattern visibility (legend toggles) resets per inspected hit; indicator
   // preferences are session-scoped and persist across pattern navigation.
   // Inactive/unavailable indicators join the same hidden-name set the chart
@@ -989,8 +1066,13 @@ function FullscreenTV(props: {
     const next = new Set(hidden());
     const prefs = chartIndicatorPrefs();
     const ctx = drawableCtx();
+    const enabled = userEnabledIndicators();
     for (const spec of CHART_INDICATOR_SPECS) {
-      if (prefs[spec.id] && chartIndicatorAvailability(spec.id, ctx).enabled) continue;
+      if (prefs[spec.id] && chartIndicatorAvailability(spec.id, ctx).enabled) {
+        // A row that is on by default still counts as optional: only an
+        // explicit switch-on in the menu reveals it.
+        if (!spec.defaultEnabled || enabled.has(spec.id)) continue;
+      }
       for (const name of spec.visibilityNames) next.add(name);
     }
     const stable = stableSet(lastCanvasHidden, next);
@@ -1005,9 +1087,12 @@ function FullscreenTV(props: {
 
   // DOM chip rail: the lightweight-charts end tags are drawn on canvas and can
   // collide/clip, so active lines also get a stable text label inside the strip.
-  const activeSpecs = createMemo(() =>
-    activeChartIndicatorSpecs(chartIndicatorPrefs(), drawableCtx()),
-  );
+  const activeSpecs = createMemo(() => {
+    const hiddenNow = canvasHidden();
+    return activeChartIndicatorSpecs(chartIndicatorPrefs(), drawableCtx()).filter(
+      (spec) => !spec.visibilityNames.every((name) => hiddenNow.has(name)),
+    );
+  });
   // Crosses already have an interactive legend entry when enabled; the chip
   // rail stays non-interactive and labels only the remaining drawable rows.
   const chipSpecs = createMemo(() => activeSpecs().filter((spec) => spec.id !== "crosses"));

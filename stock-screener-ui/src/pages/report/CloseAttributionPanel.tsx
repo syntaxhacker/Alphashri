@@ -55,6 +55,13 @@ function formatMaybeFixed(value: number | null | undefined): string {
   return value == null || !Number.isFinite(value) ? "—" : formatAttributionFixed(value);
 }
 
+/** The payload's row list is optional in practice: a pending/empty response can
+ *  omit it, and every derived read (strip, title, table) must degrade to empty
+ *  instead of throwing on `undefined.slice()`. */
+function rowsOf(data: CloseAttributionResponse | null): CloseAttributionRow[] {
+  return data?.rows ?? [];
+}
+
 /** As-of timestamps are backend IST instants; render them in IST with the date. */
 function formatIstDateTime(iso: string): string {
   const parsed = new Date(iso);
@@ -251,7 +258,7 @@ export function CloseAttributionPanel(props: {
     if (!current) return [];
     const metric = (row: CloseAttributionRow) =>
       weightsAvailable() ? (row.contribution_points ?? 0) : row.change_pct;
-    let rows = current.rows.slice();
+    let rows = rowsOf(current).slice();
     if (direction === "drags") rows = rows.filter((row) => metric(row) < 0);
     else if (direction === "offsets") rows = rows.filter((row) => metric(row) > 0);
     return rows.sort((a, b) => metric(a) - metric(b));
@@ -270,7 +277,7 @@ export function CloseAttributionPanel(props: {
       weightsAvailable()
         ? `${row.symbol} ${formatAttributionPoints(row.contribution_points)}`
         : `${row.symbol} ${formatAttributionPct(row.change_pct)}`;
-    return [`CLOSE ATTRIBUTION · ${props.index} ${INDEX_SIZE[props.index]}`, ...current.rows.map(format)].join(
+    return [`CLOSE ATTRIBUTION · ${props.index} ${INDEX_SIZE[props.index]}`, ...rowsOf(current).map(format)].join(
       "  ",
     );
   };
@@ -287,7 +294,7 @@ export function CloseAttributionPanel(props: {
     const weights = current.weights_available;
     const metric = (row: CloseAttributionRow) =>
       weights ? (row.contribution_points ?? 0) : row.change_pct;
-    let rows = current.rows.slice();
+    let rows = rowsOf(current).slice();
     if (filter() === "drags") rows = rows.filter((row) => metric(row) < 0);
     else if (filter() === "offsets") rows = rows.filter((row) => metric(row) > 0);
     return rows
@@ -415,7 +422,7 @@ export function CloseAttributionPanel(props: {
             />
           </Show>
 
-          <Show when={(data()?.rows.length ?? 0) === 0}>
+          <Show when={rowsOf(data()).length === 0}>
             <span data-report-text="value" class="text-ui-micro text-fin-text-muted shrink-0">
               no attribution rows
             </span>

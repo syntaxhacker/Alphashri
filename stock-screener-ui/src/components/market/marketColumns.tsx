@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { For, Show, type JSX } from "solid-js";
 import type { TableColumnDef as ColumnDef } from "../common/TanStackTable";
 import { Badge, Box, Text, Tooltip } from "@/ui";
 import { SymbolLink } from "../common/SymbolLink";
@@ -18,8 +18,9 @@ import type { PatternSummaryItem } from "./usePatternSummary";
 import { MARKET_INTRADAY_CHANGES, type MarketIntradayChange } from "../../config/marketIntraday";
 import { MARKET_EXTRA_COLUMNS, type MarketExtraColumn } from "../../config/marketExtraColumns";
 import { formatCurrencyCompact, formatNumber } from "../../utils/ui-helpers";
-import { DashCell, FlashValue } from "../common/tableCells";
+import { DashCell } from "../common/tableCells";
 import { formatScore } from "../patterns/patternFormat";
+import { useValueFlash } from "./useValueFlash";
 
 const DASH = "–";
 
@@ -47,6 +48,34 @@ function fmtNum(value: number | null | undefined, digits = 1): string {
 function pctColor(value: number | null | undefined): "success" | "error" | undefined {
   if (!finite(value)) return undefined;
   return value >= 0 ? "success" : "error";
+}
+
+/**
+ * Numeric text cell that flashes when its value changes. The outer Text keeps
+ * the column's formatting/ink contract and test id; only the inner text node is
+ * handed to Anime.js, so badges and actions stay static.
+ */
+function LiveText(props: {
+  symbol: string;
+  columnId: string;
+  value: number | null | undefined;
+  tone?: "success" | "error";
+  fw?: number;
+  testId?: string;
+  children: JSX.Element;
+}): JSX.Element {
+  const flash = useValueFlash({
+    cellKey: `${props.symbol}|${props.columnId}`,
+    columnId: props.columnId,
+    value: () => props.value,
+  });
+  return (
+    <Text size="xs" fw={props.fw} c={props.tone} data-testid={props.testId}>
+      <span ref={flash.ref} class="inline-block" data-flash-direction={flash.direction()}>
+        {props.children}
+      </span>
+    </Text>
+  );
 }
 
 const NAME_TEXT_CLASS = "block max-w-[110px]";
@@ -197,14 +226,16 @@ function intradayChangeColumn(spec: MarketIntradayChange): ColumnDef<MarketRow> 
       return !finite(value) ? (
         <DashCell testId={`market-dash-${row.original.symbol}-${spec.dash}`} />
       ) : (
-        <Text
-          size="xs"
+        <LiveText
+          symbol={row.original.symbol}
+          columnId={spec.id}
+          value={value}
+          tone={pctColor(value)}
           fw={600}
-          c={pctColor(value)}
-          data-testid={`market-${spec.dash}-${row.original.symbol}`}
+          testId={`market-${spec.dash}-${row.original.symbol}`}
         >
           {fmtPct(value)}
-        </Text>
+        </LiveText>
       );
     },
   };
@@ -242,9 +273,15 @@ function extraColumn(spec: MarketExtraColumn): ColumnDef<MarketRow> {
           ? pctColor(value)
           : undefined;
       return (
-        <Text size="xs" c={tone} data-testid={`market-${spec.id}-${row.original.symbol}`}>
+        <LiveText
+          symbol={row.original.symbol}
+          columnId={spec.id}
+          value={value}
+          tone={tone}
+          testId={`market-${spec.id}-${row.original.symbol}`}
+        >
           {text}
-        </Text>
+        </LiveText>
       );
     },
   };
@@ -378,17 +415,16 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
         return !finite(r.close) ? (
           <DashCell testId={`market-dash-${r.symbol}-close`} />
         ) : (
-          <FlashValue
+          <LiveText
+            symbol={r.symbol}
+            columnId="close"
             value={r.close}
-            flashKey={`market-ltp-${r.symbol}`}
+            fw={600}
             testId={`market-close-${r.symbol}`}
-            align="right"
           >
-            <Text size="xs" fw={600}>
-              {rowDescriptor(r).currencySymbol}
-              {formatPrice(r.close, rowDescriptor(r))}
-            </Text>
-          </FlashValue>
+            {rowDescriptor(r).currencySymbol}
+            {formatPrice(r.close, rowDescriptor(r))}
+          </LiveText>
         );
       },
     },
@@ -403,16 +439,16 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
         return !finite(r.change) ? (
           <DashCell testId={`market-dash-${r.symbol}-change`} />
         ) : (
-          <FlashValue
+          <LiveText
+            symbol={r.symbol}
+            columnId="day_change"
             value={r.change}
-            flashKey={`market-change-${r.symbol}`}
+            tone={pctColor(r.change)}
+            fw={600}
             testId={`market-change-${r.symbol}`}
-            align="right"
           >
-            <Text size="xs" fw={600} c={pctColor(r.change)}>
-              {fmtPct(r.change)}
-            </Text>
-          </FlashValue>
+            {fmtPct(r.change)}
+          </LiveText>
         );
       },
     },
@@ -435,9 +471,15 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
         return !finite(r.perfW) ? (
           <DashCell testId={`market-dash-${r.symbol}-perf-w`} />
         ) : (
-          <Text size="xs" c={pctColor(r.perfW)} data-testid={`market-perfw-${r.symbol}`}>
+          <LiveText
+            symbol={r.symbol}
+            columnId="perf_w"
+            value={r.perfW}
+            tone={pctColor(r.perfW)}
+            testId={`market-perfw-${r.symbol}`}
+          >
             {fmtPct(r.perfW)}
-          </Text>
+          </LiveText>
         );
       },
     },
@@ -452,9 +494,15 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
         return !finite(r.perf1m) ? (
           <DashCell testId={`market-dash-${r.symbol}-perf-1m`} />
         ) : (
-          <Text size="xs" c={pctColor(r.perf1m)} data-testid={`market-perf1m-${r.symbol}`}>
+          <LiveText
+            symbol={r.symbol}
+            columnId="perf_1m"
+            value={r.perf1m}
+            tone={pctColor(r.perf1m)}
+            testId={`market-perf1m-${r.symbol}`}
+          >
             {fmtPct(r.perf1m)}
-          </Text>
+          </LiveText>
         );
       },
     },
@@ -477,9 +525,9 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
         return !finite(r.rsi) ? (
           <DashCell testId={`market-dash-${r.symbol}-rsi`} />
         ) : (
-          <Text size="xs" data-testid={`market-rsi-${r.symbol}`}>
+          <LiveText symbol={r.symbol} columnId="rsi" value={r.rsi} testId={`market-rsi-${r.symbol}`}>
             {fmtNum(r.rsi)}
-          </Text>
+          </LiveText>
         );
       },
     },
@@ -494,9 +542,9 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
         return !finite(r.adx) ? (
           <DashCell testId={`market-dash-${r.symbol}-adx`} />
         ) : (
-          <Text size="xs" data-testid={`market-adx-${r.symbol}`}>
+          <LiveText symbol={r.symbol} columnId="adx" value={r.adx} testId={`market-adx-${r.symbol}`}>
             {fmtNum(r.adx)}
-          </Text>
+          </LiveText>
         );
       },
     },
@@ -511,9 +559,14 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
         return !finite(r.relativeVolume) ? (
           <DashCell testId={`market-dash-${r.symbol}-relvol`} />
         ) : (
-          <Text size="xs" data-testid={`market-relvol-${r.symbol}`}>
+          <LiveText
+            symbol={r.symbol}
+            columnId="relative_volume"
+            value={r.relativeVolume}
+            testId={`market-relvol-${r.symbol}`}
+          >
             {fmtNum(r.relativeVolume, 2)}x
-          </Text>
+          </LiveText>
         );
       },
     },
@@ -531,9 +584,14 @@ export function buildMarketColumns(handlers: MarketColumnHandlers = {}): ColumnD
           <DashCell testId={`market-dash-${r.symbol}-mcap`} />
         ) : (
           <Tooltip label={marketCapLabel(cap, descriptor)} position="top">
-            <Text size="xs" data-testid={`market-mcap-${r.symbol}`}>
+            <LiveText
+              symbol={r.symbol}
+              columnId="market_cap_cr"
+              value={cap}
+              testId={`market-mcap-${r.symbol}`}
+            >
               {formatMarketCap(cap, descriptor)}
-            </Text>
+            </LiveText>
           </Tooltip>
         );
       },
