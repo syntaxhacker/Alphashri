@@ -106,8 +106,8 @@ export function ResultsView(props: { model: ResultsViewModel }) {
     return current.length === values.length && values.every((value) => current.includes(value));
   };
   // Persistent polite announcement of the *displayed* count for the active
-  // surface: the scan-progress region unmounts when idle and ScanStats'
-  // "In view" cell is static text, so filter/view/TF changes would
+  // surface: the scan-progress region unmounts when idle and ScanStats no
+  // longer carries an "In view" counter, so filter/view/TF changes would
   // otherwise be silent. Each branch counts exactly what its surface
   // paints — TF-columns paints the union of section symbols (Σ hit_count
   // double-counts a symbol present on several timeframes and keeps
@@ -336,8 +336,9 @@ export function ResultsView(props: { model: ResultsViewModel }) {
       <Show when={dockOpen()}>
         <Box
           data-testid="patterns-chart-dock-shell"
+          role="region"
+          aria-label="Pattern chart"
           tabIndex={-1}
-          onMouseDown={m.pinFullscreen}
           className="flex h-full min-h-0 min-w-0 shrink-0 flex-col self-stretch overflow-hidden lg:w-[460px] xl:w-[620px] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
         >
           {/* The chart's LevelBook resource suspends on every symbol change;

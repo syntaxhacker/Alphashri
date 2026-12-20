@@ -639,6 +639,69 @@ describe("PatternListView", () => {
     expect(badge.parentElement?.className).toContain("[&>span>span]:truncate");
   });
 
+  test("micro symbol cell opens the in-app chart from the symbol text and keeps TradingView on the ↗ icon", () => {
+    stubListResizeObserver();
+    const onSymbolOpen = vi.fn();
+    render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} onSymbolOpen={onSymbolOpen} />);
+    emitListWidth(500);
+
+    const text = screen.getByTestId("patterns-list-tv-IRCON");
+    // The symbol body is the in-app action, not an external TradingView link.
+    expect(text.tagName).toBe("BUTTON");
+    expect(text).not.toHaveAttribute("href");
+    expect(text).toHaveAccessibleName("Open IRCON chart");
+    // A truncated symbol still names itself on hover.
+    const label = within(text).getByTitle("IRCON");
+    expect(label).toHaveAttribute("title", "IRCON");
+    // The text keeps a width floor instead of collapsing to 0px.
+    expect(text.parentElement?.parentElement?.style.minWidth).toBe("3.5ch");
+
+    fireEvent.click(text);
+    expect(onSymbolOpen).toHaveBeenCalledWith("IRCON");
+
+    const tv = screen.getByTestId("symbol-tv-IRCON");
+    expect(tv.tagName).toBe("A");
+    expect(tv).toHaveAttribute("href", "https://www.tradingview.com/chart/?symbol=NSE%3AIRCON");
+  });
+
+  test("micro symbol cell caps trailing badges and secondary actions into one +N menu", () => {
+    stubListResizeObserver();
+    const onShowMembers = vi.fn();
+    const onSymbolOpen = vi.fn();
+    const onChartPrefetch = vi.fn();
+    render(() => (
+      <PatternListView
+        hits={[makeHit({ symbol: "NIFTY", tags: ["F&O"] } as unknown as Partial<PatternHitDTO>)]}
+        onSelect={vi.fn()}
+        onShowMembers={onShowMembers}
+        onSymbolOpen={onSymbolOpen}
+        onChartPrefetch={onChartPrefetch}
+      />
+    ));
+    emitListWidth(500);
+
+    // One tag stays in the cell; everything secondary collapses into +N.
+    expect(screen.getByTestId("patterns-list-tag-fno-NIFTY")).toHaveTextContent("F&O");
+    const more = screen.getByTestId("patterns-list-symbol-more-NIFTY");
+    // copy + chart + options + no candles + members
+    expect(more).toHaveTextContent("+5");
+    const details = more.closest("details") as HTMLElement;
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute("open");
+    expect(within(details).getByTestId("patterns-list-no-chart-NIFTY")).toBeInTheDocument();
+    expect(within(details).getByTestId("patterns-list-members-NIFTY")).toBeInTheDocument();
+    expect(within(details).getByTestId("symbol-copy-NIFTY")).toBeInTheDocument();
+    expect(within(details).getByTestId("symbol-options-NIFTY")).toBeInTheDocument();
+
+    const chart = within(details).getByTestId("patterns-list-chart-NIFTY");
+    fireEvent.mouseEnter(chart);
+    expect(onChartPrefetch).toHaveBeenCalledWith("NIFTY");
+    fireEvent.click(chart);
+    expect(onSymbolOpen).toHaveBeenCalledWith("NIFTY");
+    fireEvent.click(within(details).getByTestId("patterns-list-members-NIFTY"));
+    expect(onShowMembers).toHaveBeenCalledWith("NIFTY");
+  });
+
   test("crafted row: every cell shows the formatted payload value, TF label and IST age tooltip", () => {
     const probe = makeHit({
       id: 987654,

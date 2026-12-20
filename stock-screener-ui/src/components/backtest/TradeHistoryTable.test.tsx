@@ -475,18 +475,28 @@ describe("TradeHistoryTable rendering", () => {
     vi.clearAllMocks();
   });
 
-  test("renders nothing when trades empty", () => {
-    render(() => <TradeHistoryTable symbol="TCS" trades={[]} {...defaultProps} />,
+  test("empty ledger renders a focusable empty body with the symbol action", async () => {
+    const onPickSymbol = vi.fn();
+    render(() => <TradeHistoryTable symbol="TCS" trades={[]} {...defaultProps} onPickSymbol={onPickSymbol} />,
       { wrapper: Wrapper },
     );
+    // No ledger panel, but the stage body is not a keyboard dead end.
     expect(screen.queryByTestId("trade-history-panel")).toBeNull();
+    const empty = screen.getByTestId("trade-history-empty");
+    expect(empty).toHaveAttribute("tabindex", "-1");
+    // Mounting the stage body is activation: the message container owns focus.
+    expect(document.activeElement).toBe(empty);
+    await fireEvent.click(screen.getByTestId("trade-history-pick-symbol"));
+    expect(onPickSymbol).toHaveBeenCalledTimes(1);
   });
 
-  test("renders nothing when trades null", () => {
+  test("empty ledger without a symbol picker still exposes the focus target", () => {
     render(() => <TradeHistoryTable symbol="TCS" trades={null as unknown as Trade[]} {...defaultProps} />,
       { wrapper: Wrapper },
     );
     expect(screen.queryByTestId("trade-history-panel")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("trade-history-empty"));
+    expect(screen.queryByTestId("trade-history-pick-symbol")).toBeNull();
   });
 
   test("header shows symbol name and trade count", () => {
@@ -857,13 +867,18 @@ describe("TradeHistoryTable rendering", () => {
     expect(table.getByText("EOD")).toBeInTheDocument();
   });
 
-  test("row click calls onRowClick", async () => {
+  test("row click expands the detail; the detail action zooms the chart", async () => {
     const trades = [makeTrade()];
     render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
       wrapper: Wrapper,
     });
     const row = screen.getByTestId("trade-history-row-0");
     await fireEvent.click(row);
+    // The row is no longer a zoom shortcut: it opens the trade detail.
+    expect(screen.getByTestId("trade-detail-1")).toBeInTheDocument();
+    expect(onRowClick).not.toHaveBeenCalled();
+    // The chart zoom stays one action away, inside the detail.
+    await fireEvent.click(screen.getByTestId("trade-detail-zoom-1"));
     expect(onRowClick).toHaveBeenCalledWith(1);
   });
 
@@ -1241,7 +1256,7 @@ describe("canonical net, exit type and hold (includeCosts)", () => {
   });
 });
 
-describe("virtualized trade ledger (rail perf)", () => {
+describe("windowed trade ledger (rail perf)", () => {
   const defaultProps = {
     sortColumn: "entry_time",
     sortDirection: "asc" as const,
@@ -1251,9 +1266,6 @@ describe("virtualized trade ledger (rail perf)", () => {
   };
   // Mounted-row budget passed to the shared table by TradeHistoryTable.
   const ROW_WINDOW = 60;
-  // TABLE_METRICS.dense row height: the table passes both dense and the paper
-  // preset, and dense wins in TanStackTable.
-  const ROW_HEIGHT = 18;
 
   /** 500 distinct trades: unique entry times so the sorted order is 1..500. */
   function bigLedger(count = 500): Trade[] {
@@ -1288,12 +1300,96 @@ describe("virtualized trade ledger (rail perf)", () => {
     expect(screen.getByTestId(`trade-history-row-${ROW_WINDOW - 1}`)).toBeInTheDocument();
     expect(screen.queryByTestId(`trade-history-row-${ROW_WINDOW}`)).toBeNull();
     expect(screen.queryByTestId("trade-history-row-499")).toBeNull();
-    // Unmounted rows are spacer height: the full scroll range is preserved.
-    const bottom = table.querySelector<HTMLElement>('[data-testid="table-spacer-bottom"]');
-    expect(bottom).not.toBeNull();
-    expect(bottom?.querySelector("td")?.style.height).toBe(
-      `${(trades.length - ROW_WINDOW) * ROW_HEIGHT}px`,
+    // The rest of the ledger is disclosed by the window footer, not mounted.
+    // (True `virtualize` is incompatible with the expandable sub-rows in the
+    // shared table, so the row window is the append window.)
+    expect(screen.getByTestId("table-window-footer")).toHaveTextContent(
+      `showing ${ROW_WINDOW} of ${trades.length}`,
     );
-    expect(table.querySelector('[data-testid="table-spacer-top"]')).toBeNull();
+  });
+});
+
+describe("trade detail expansion", () => {
+  const defaultProps = {
+    sortColumn: "entry_time",
+    sortDirection: "asc" as const,
+    onSort: () => {},
+    onRowClick: () => {},
+    onClose: () => {},
+  };
+
+  const fieldOf = (detail: HTMLElement, field: string) =>
+    detail.querySelector<HTMLElement>(`[data-field="${field}"]`);
+
+  test("clicking a row expands its detail and clicking again collapses it", async () => {
+    render(() => <TradeHistoryTable symbol="TCS" trades={[makeTrade()]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.queryByTestId("trade-detail-1")).toBeNull();
+    const row = screen.getByTestId("trade-history-row-0");
+
+    await fireEvent.click(row);
+    expect(screen.getByTestId("trade-detail-1")).toBeInTheDocument();
+    expect(row).toHaveAttribute("aria-expanded", "true");
+
+    await fireEvent.click(row);
+    expect(screen.queryByTestId("trade-detail-1")).toBeNull();
+    expect(row).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("the detail row carries every field, including the ones no column shows", async () => {
+    const trade = {
+      ...makeTrade({
+        or_high: 110,
+        or_low: 90,
+        sl_price: 90,
+        tp_price: 130,
+        trading_costs: 7.5,
+        exit_reason: "TRAILING_STOP",
+        r2: 450,
+        ema_fast: 12,
+      }),
+      notes: "Watch the gap",
+    } as Trade;
+    render(() => <TradeHistoryTable symbol="TCS" trades={[trade]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    await fireEvent.click(screen.getByTestId("trade-history-row-0"));
+
+    const detail = screen.getByTestId("trade-detail-1");
+    // Fields outside the compact columns (or not columned at all).
+    expect(fieldOf(detail, "sl_price")).toHaveTextContent("₹90.00");
+    expect(fieldOf(detail, "tp_price")).toHaveTextContent("₹130.00");
+    expect(fieldOf(detail, "trading_costs")).toHaveTextContent("₹7.50");
+    expect(fieldOf(detail, "exit_reason")).toHaveTextContent("TRAILING_STOP");
+    expect(fieldOf(detail, "notes")).toHaveTextContent("Watch the gap");
+    expect(fieldOf(detail, "exit_price")).toHaveTextContent("₹110.00");
+    expect(fieldOf(detail, "quantity")).toHaveTextContent("10");
+    // Level sources travel with their values.
+    expect(fieldOf(detail, "level_high")).toHaveTextContent("₹110.00 (Opening range high)");
+    expect(fieldOf(detail, "level_low")).toHaveTextContent("₹90.00 (Opening range low)");
+    // Strategy extras the payload carries render generically.
+    expect(fieldOf(detail, "r2")).toHaveTextContent("450");
+    expect(fieldOf(detail, "ema_fast")).toHaveTextContent("12");
+    // Full timestamps, not the ellipsized cell text.
+    expect(fieldOf(detail, "entry_time")).toHaveTextContent(formatDateTimeHuman("2025-06-15T09:30:00Z"));
+  });
+
+  test("Enter expands, Escape collapses and focus stays on the row", async () => {
+    const trades = [makeTrade(), makeTrade({ net_pnl: 200 })];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const row = screen.getByTestId("trade-history-row-0");
+    row.focus();
+    expect(document.activeElement).toBe(row);
+
+    await fireEvent.keyDown(row, { key: "Enter" });
+    expect(screen.getByTestId("trade-detail-1")).toBeInTheDocument();
+    expect(document.activeElement).toBe(row);
+
+    await fireEvent.keyDown(row, { key: "Escape" });
+    expect(screen.queryByTestId("trade-detail-1")).toBeNull();
+    expect(document.activeElement).toBe(row);
   });
 });

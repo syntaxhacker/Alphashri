@@ -457,6 +457,17 @@ describe("WatchlistPanel", () => {
     expect(onOpenSymbol).toHaveBeenCalledWith(reliance);
   });
 
+  it("renders a flat change as neutral instead of green", async () => {
+    hubCtl.rows.all_equity = [makeRow({ change: 0 })];
+    const handle = makeHandle({ items: [makeItem({})] });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    const change = await screen.findByTestId("watchlist-change-RELIANCE");
+    expect(change).toHaveTextContent("0.00%");
+    expect(change.className).not.toContain("text-fin-positive");
+    expect(change.className).not.toContain("text-fin-negative");
+  });
+
   it("shows honest dashes when a symbol has no quote in the hub frame", async () => {
     const handle = makeHandle({
       items: [makeItem({ id: "item-delisted", symbol: "DELISTED" })],
@@ -618,6 +629,34 @@ describe("WatchlistPanel", () => {
     mount(() => <WatchlistPanel store={handle} />);
 
     expect(await screen.findByTestId("watchlist-delayed")).toHaveTextContent("Delayed");
+  });
+
+  it("USA picker is a combobox whose arrow keys move the active option", async () => {
+    hubCtl.rows.us = [
+      makeRow({ symbol: "APP", name: "AppLovin Corp", exchange: "NASDAQ", currency: "USD" }),
+      makeRow({ symbol: "APLE", name: "Apple Hospitality", exchange: "NYSE", currency: "USD" }),
+    ];
+    const handle = makeHandle({ items: [] });
+    mount(() => <WatchlistPanel store={handle} />);
+
+    fireEvent.click(screen.getByText("USA"));
+    const input = screen.getByTestId("watchlist-add-symbol");
+    await fireEvent.input(input, { target: { value: "AP" } });
+
+    const list = await screen.findByTestId("watchlist-add-symbol-list");
+    expect(input).toHaveAttribute("role", "combobox");
+    expect(input).toHaveAttribute("aria-expanded", "true");
+    expect(input).toHaveAttribute("aria-controls", list.id);
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input).toHaveAttribute("aria-activedescendant", "watchlist-add-symbol-option-0");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input).toHaveAttribute("aria-activedescendant", "watchlist-add-symbol-option-1");
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.queryByTestId("watchlist-add-symbol-list")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("watchlist-add-button"));
+    await waitFor(() => expect(handle.addSymbol).toHaveBeenCalledWith("APLE", "usa"));
   });
 
   it("adds a USA symbol via hub-row search after switching the segmented toggle", async () => {
@@ -1888,6 +1927,10 @@ describe("WatchlistPanel canonical symbol cell + density (V897)", () => {
     fireEvent.click(screen.getByTestId("watchlist-alerts-count-RELIANCE"));
 
     expect(await screen.findByTestId("watchlist-alerts-popover-RELIANCE")).toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "Show all alerts for RELIANCE" });
+    expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("watchlist-alerts-popover-RELIANCE")).toHaveAttribute("role", "dialog");
     expect(screen.getByTestId("watchlist-alert-edit-RELIANCE-rule-2")).toBeInTheDocument();
     expect(screen.queryByTestId("watchlist-alert-edit-RELIANCE-rule-1")).toBeInTheDocument();
 

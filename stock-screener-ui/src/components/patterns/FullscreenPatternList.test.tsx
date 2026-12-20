@@ -68,6 +68,17 @@ describe("sortHitsNewest", () => {
     expect(newestHit([])).toBeNull();
   });
 
+  test("newestHit scans the payload without sorting it", () => {
+    const sortSpy = vi.spyOn(Array.prototype, "sort");
+    try {
+      expect(newestHit([OLD, NEW, MID])?.id).toBe(33);
+      expect(newestHit([MID, OLD, NEW])?.id).toBe(33);
+      expect(sortSpy).not.toHaveBeenCalled();
+    } finally {
+      sortSpy.mockRestore();
+    }
+  });
+
   test("does not mutate the input array", () => {
     const input = [OLD, NEW, MID];
     const original = [...input];

@@ -10,6 +10,11 @@ export interface SectorAlertsListProps {
   onSectorClick?: (sector: string) => void;
 }
 
+/** The wire enum in sentence case: SURGING reads as "Surging", not an all-caps code. */
+function directionLabel(direction: SectorAlert["direction"]): string {
+  return direction === "SURGING" ? "Surging" : "Dropping";
+}
+
 export function SectorAlertsList(props: SectorAlertsListProps) {
   const alerts = () => props.alerts ?? [];
 
@@ -66,7 +71,7 @@ export function SectorAlertsList(props: SectorAlertsListProps) {
                 <Box className="inline-flex items-center gap-1">
                   <Box className="size-[5px] rounded-full shrink-0" style={{ "background-color": color }} />
                   <Text className="text-ui-micro font-bold whitespace-nowrap font-mono tabular-nums" style={{ color }}>
-                    {alert.direction} ({formatPercentage(alert.delta, 2, false)})
+                    {directionLabel(alert.direction)} ({formatPercentage(alert.delta, 2, false)})
                   </Text>
                 </Box>
               </Box>

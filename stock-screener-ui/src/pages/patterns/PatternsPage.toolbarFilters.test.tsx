@@ -25,12 +25,18 @@ describe("PatternsPage toolbar filter count", () => {
     expect(screen.getByTestId("patterns-open-filters")).toHaveTextContent("Filters (2)");
   });
 
-  test("results toolbar drops the redundant count label (stats strip owns the count)", () => {
+  test("results toolbar drops the redundant count label (surface headers own the count)", () => {
     r(() => <PatternsPage {...makeProps({ results: [makeHit()], total: 1 })} />);
     const toolbar = screen.getByTestId("patterns-results-toolbar");
     expect(within(toolbar).queryByText("1 patterns")).not.toBeInTheDocument();
     expect(within(toolbar).queryByText("Patterns")).not.toBeInTheDocument();
-    expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("1");
+    // The strip no longer duplicates the row count; the active surface's own
+    // count (the polite live region in list view) is the single source.
+    expect(screen.queryByTestId("patterns-stat-patterns")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-stat-in_view")).not.toBeInTheDocument();
+    expect(screen.getByTestId("patterns-result-count-live")).toHaveTextContent(
+      "1 pattern in view",
+    );
   });
 
   test("Filters button counts a non-default 10d avg volume filter", () => {

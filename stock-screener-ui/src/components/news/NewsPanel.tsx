@@ -320,25 +320,34 @@ function NewsPanelBody(props: {
 
 function NewsPanelContainer(props: { isOpen: boolean; children?: JSX.Element }) {
   return (
+    // Viewport-sized clipping frame: the closed panel slides fully outside it
+    // (translateX(100%)) but its box can no longer widen the app shell. The old
+    // `right: -400px` box sat at x viewport..viewport+400 and made the shell
+    // horizontally scrollable, so opening a dropdown could shift the whole app.
     <Box
-      className={`news-panel fixed top-0 z-[200] flex h-screen w-[400px] max-w-[100vw] flex-col border-l border-fin-border bg-fin-surface ${props.isOpen ? "open" : ""}`}
-      id="news-panel"
-      // The panel stays mounted for the slide animation. Once closed it must
-      // leave the tab order and hit-testing; visibility is delayed so the
-      // slide-out is still painted, then the off-screen box is hidden.
-      attr:inert={props.isOpen ? undefined : ""}
-      aria-hidden={props.isOpen ? undefined : "true"}
-      style={{
-        right: props.isOpen ? 0 : "-400px",
-        transition: props.isOpen
-          ? "right 0.3s ease, visibility 0s"
-          : "right 0.3s ease, visibility 0s linear 0.3s",
-        visibility: props.isOpen ? "visible" : "hidden",
-        "pointer-events": props.isOpen ? "auto" : "none",
-      }}
-      data-testid="news-panel"
+      className="pointer-events-none fixed inset-0 z-[200] overflow-clip"
+      data-testid="news-panel-clip"
     >
-      {props.children}
+      <Box
+        className={`news-panel absolute inset-y-0 right-0 flex w-[400px] max-w-[100vw] flex-col border-l border-fin-border bg-fin-surface ${props.isOpen ? "open" : ""}`}
+        id="news-panel"
+        // The panel stays mounted for the slide animation. Once closed it must
+        // leave the tab order and hit-testing; visibility is delayed so the
+        // slide-out is still painted, then the off-screen box is hidden.
+        attr:inert={props.isOpen ? undefined : ""}
+        aria-hidden={props.isOpen ? undefined : "true"}
+        style={{
+          transform: props.isOpen ? "translateX(0)" : "translateX(100%)",
+          transition: props.isOpen
+            ? "transform 0.3s ease, visibility 0s"
+            : "transform 0.3s ease, visibility 0s linear 0.3s",
+          visibility: props.isOpen ? "visible" : "hidden",
+          "pointer-events": props.isOpen ? "auto" : "none",
+        }}
+        data-testid="news-panel"
+      >
+        {props.children}
+      </Box>
     </Box>
   );
 }

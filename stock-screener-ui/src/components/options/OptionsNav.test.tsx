@@ -49,10 +49,18 @@ describe("OptionsNav", () => {
     }
   });
 
-  it("shows a narrow-only overflow cue that does not block the last tab", () => {
+  it("shows a narrow-only overflow cue only while the strip overflows", () => {
     render(() => <OptionsNav activeTab="chain" onTabChange={vi.fn()} />);
-    const cue = screen.getByTestId("options-nav-overflow-cue");
+    const list = screen.getByTestId("options-nav-list");
 
+    // Nothing has been laid out yet, so there is no overflow to hint at.
+    expect(screen.queryByTestId("options-nav-overflow-cue")).not.toBeInTheDocument();
+
+    Object.defineProperty(list, "scrollWidth", { configurable: true, value: 640 });
+    Object.defineProperty(list, "clientWidth", { configurable: true, value: 320 });
+    window.dispatchEvent(new Event("resize"));
+
+    const cue = screen.getByTestId("options-nav-overflow-cue");
     expect(cue).toHaveTextContent("→");
     expect(cue).toHaveClass("bg-gradient-to-l", "from-fin-surface", "lg:hidden");
     // The cue is decorative: it must never steal clicks from the last tab.
@@ -61,9 +69,13 @@ describe("OptionsNav", () => {
 
     // The strip keeps scrolling on one line, with scroll padding so the last
     // tab can clear the overlay cue.
-    const list = screen.getByTestId("options-nav-list");
     expect(list).toHaveClass("flex-nowrap", "overflow-x-auto", "pr-8");
     expect(screen.getByTestId("nav-tab-positioning")).toHaveClass("whitespace-nowrap");
+
+    // Once everything fits, the affordance must disappear.
+    Object.defineProperty(list, "clientWidth", { configurable: true, value: 640 });
+    window.dispatchEvent(new Event("resize"));
+    expect(screen.queryByTestId("options-nav-overflow-cue")).not.toBeInTheDocument();
   });
 
   it("has clickable tabs", async () => {

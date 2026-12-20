@@ -93,6 +93,54 @@ function describeRunConfig(cfg: WalkForwardConfig, variationId: string | null): 
   return parts.filter((part): part is string => Boolean(part)).join(" · ");
 }
 
+interface WalkForwardErrorInfo {
+  title: string;
+  text: string;
+  hint?: string;
+  retryable: boolean;
+}
+
+/**
+ * Same shape as describeBacktestError in BacktestPage, kept local so this
+ * panel does not import the page that lazily imports it. Network failures get
+ * a readable sentence instead of the raw "Failed to fetch".
+ */
+function describeWalkForwardError(message: string): WalkForwardErrorInfo {
+  if (/failed to fetch|network\s*error|load failed|network request failed|fetch failed/i.test(message)) {
+    return {
+      title: "Could not reach the backtest API",
+      text: "Check your connection and try again.",
+      hint: "The walk-forward request never reached the server.",
+      retryable: true,
+    };
+  }
+  if (/\b5\d{2}\b|internal server error|bad gateway|service unavailable|gateway time-?out|server error/i.test(message)) {
+    return {
+      title: "Walk-forward failed",
+      text: message,
+      hint: "The server hit an error; retrying usually works.",
+      retryable: true,
+    };
+  }
+  if (/invalid parameters|must be|required|validation/i.test(message)) {
+    return {
+      title: "Invalid walk-forward settings",
+      text: message,
+      hint: "Adjust the settings and run again.",
+      retryable: false,
+    };
+  }
+  if (/could not load .*candles/i.test(message)) {
+    return {
+      title: "Walk-forward failed",
+      text: message,
+      hint: "Pick another timeframe or symbol.",
+      retryable: false,
+    };
+  }
+  return { title: "Walk-forward failed", text: message, retryable: false };
+}
+
 function parseSymbols(text: string): string[] {
   const seen = new Set<string>();
   const symbols: string[] = [];
@@ -392,12 +440,19 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
         </span>
       </Box>
 
-      <Box className="flex h-6 min-w-0 items-center gap-1">
+      <Box className="flex min-w-0 items-end gap-1">
         <span
-          className="shrink-0"
+          className="flex shrink-0 flex-col gap-0.5"
           title="Day windows use IST sessions; bar windows use bar counts."
         >
+          <label
+            for={`${symbolsId}-mode`}
+            className="text-ui-micro leading-none text-fin-text-muted"
+          >
+            Mode
+          </label>
           <Select
+            id={`${symbolsId}-mode`}
             data-testid="wfo-window-mode-select"
             aria-label="Window mode"
             value={windowMode()}
@@ -415,10 +470,17 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
           />
         </span>
         <span
-          className="shrink-0"
+          className="flex shrink-0 flex-col gap-0.5"
           title={`Train ${unit()}: history used to score the fixed parameter set (in-sample).`}
         >
+          <label
+            for={`${symbolsId}-train`}
+            className="text-ui-micro leading-none text-fin-text-muted"
+          >
+            Train
+          </label>
           <NumberInput
+            id={`${symbolsId}-train`}
             data-testid="wfo-train-input"
             aria-label={`Train ${unit()}`}
             value={trainValue()}
@@ -430,8 +492,18 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
             hideControls
           />
         </span>
-        <span className="shrink-0" title={`Test ${unit()}: out-of-sample window.`}>
+        <span
+          className="flex shrink-0 flex-col gap-0.5"
+          title={`Test ${unit()}: out-of-sample window.`}
+        >
+          <label
+            for={`${symbolsId}-test`}
+            className="text-ui-micro leading-none text-fin-text-muted"
+          >
+            Test
+          </label>
           <NumberInput
+            id={`${symbolsId}-test`}
             data-testid="wfo-test-input"
             aria-label={`Test ${unit()}`}
             value={testValue()}
@@ -444,10 +516,17 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
           />
         </span>
         <span
-          className="shrink-0"
+          className="flex shrink-0 flex-col gap-0.5"
           title={`Step ${unit()}: shift per window; windows may overlap.`}
         >
+          <label
+            for={`${symbolsId}-step`}
+            className="text-ui-micro leading-none text-fin-text-muted"
+          >
+            Step
+          </label>
           <NumberInput
+            id={`${symbolsId}-step`}
             data-testid="wfo-step-input"
             aria-label={`Step ${unit()}`}
             value={stepValue()}
@@ -495,11 +574,41 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
       </Show>
 
       <Show when={error()}>
-        {(message) => (
-          <Alert color="error" variant="filled" data-testid="wfo-error">
-            {message()}
-          </Alert>
-        )}
+        {(message) => {
+          const info = () => describeWalkForwardError(message());
+          return (
+            <Alert
+              color="error"
+              variant="light"
+              radius="xs"
+              title={info().title}
+              data-testid="wfo-error"
+              className="p-2"
+            >
+              <Box className="flex items-center justify-between gap-2">
+                <Text size="xs" className="min-w-0">
+                  {info().text}
+                </Text>
+                <Show when={info().retryable}>
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    onClick={() => void handleRun()}
+                    disabled={isRunning()}
+                    data-testid="wfo-error-retry"
+                  >
+                    Retry
+                  </Button>
+                </Show>
+              </Box>
+              <Show when={info().hint}>
+                <Text size="xs" c="dimmed" className="mt-0.5">
+                  {info().hint}
+                </Text>
+              </Show>
+            </Alert>
+          );
+        }}
       </Show>
 
       <Show when={result()}>
@@ -509,6 +618,10 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
           const netTone = (): "dimmed" | "success" | "error" | "default" => {
             const value = netPnl();
             return value == null ? "dimmed" : value > 0 ? "success" : value < 0 ? "error" : "default";
+          };
+          const netText = () => {
+            const value = netPnl();
+            return value == null ? "—" : value === 0 ? "₹0" : formatPnl(value);
           };
           const symbolsTone = (): "warning" | "success" =>
             totals().symbols_succeeded < totals().symbols_tested ? "warning" : "success";
@@ -525,7 +638,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
                 data-testid="wfo-net-pnl"
                 className="whitespace-nowrap"
               >
-                Net {netPnl() != null ? formatPnl(netPnl()!) : "—"}
+                Net {netText()}
               </Text>
               <Text size="xs" c="dimmed" className="whitespace-nowrap">
                 · {totals().windows} windows

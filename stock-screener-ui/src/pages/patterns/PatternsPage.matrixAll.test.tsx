@@ -829,13 +829,18 @@ describe("PatternsPage matrix All timeframes", () => {
     // Three symbol×TF incidences (Σ TF headers) over a two-symbol union.
     expect(screen.getAllByTestId(/^patterns-tfcol-row-/)).toHaveLength(2);
 
-    // Header derivation (success path, summary present): Patterns/In view =
-    // union symbols (IRCON, GRASIM); Confirmed = symbols with any
-    // raw-confirmed hit (IRCON only — GRASIM is forming); Bull/Bear by each
-    // symbol's best hit (IRCON bullish, GRASIM bearish). None of these is
-    // the primary-feed SUMMARY value.
-    expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("2");
-    expect(screen.getByTestId("patterns-stat-in_view")).toHaveTextContent("2");
+    // Header derivation (success path, summary present): the TF-columns
+    // union is the one row-count source (IRCON, GRASIM) and is announced by
+    // the surface's live region; the strip keeps the derived decision
+    // counters. Confirmed = symbols with any raw-confirmed hit (IRCON only —
+    // GRASIM is forming); Bull/Bear by each symbol's best hit (IRCON
+    // bullish, GRASIM bearish). None of these is the primary-feed SUMMARY
+    // value.
+    expect(screen.getByTestId("patterns-result-count-live")).toHaveTextContent(
+      "2 symbols with patterns across all timeframes",
+    );
+    expect(screen.queryByTestId("patterns-stat-patterns")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-stat-in_view")).not.toBeInTheDocument();
     expect(screen.getByTestId("patterns-stat-confirmed")).toHaveTextContent("1");
     expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("1 / 1");
     // Scan-level facts are preserved from the base summary.

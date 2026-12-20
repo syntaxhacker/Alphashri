@@ -523,17 +523,13 @@ export function SimulatorPanel(props: SimulatorPanelProps) {
               <Button data-testid="simulator-reset" variant="outline" size="sm" onClick={reset}>
                 Reset
               </Button>
-              {/* Native button: the shared @/ui test double drops `disabled`,
-                  so a Button would never be disabled in tests. */}
-              <button
-                type="button"
+              <Button
                 data-testid="simulator-save"
                 disabled={legs().length === 0}
                 onClick={save}
-                className="inline-flex h-[30px] items-center justify-center rounded-fin bg-fin-primary px-3 text-sm text-fin-bg transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Save
-              </button>
+              </Button>
               <Show when={saved().length > 0}>
                 <Text size="xs" className="text-fin-text-muted">Load:</Text>
                 <Select

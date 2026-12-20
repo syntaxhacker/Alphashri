@@ -1,9 +1,9 @@
 import { createSignal, createEffect, Show } from "solid-js";
-import { Text, Loader, Center, SegmentedControl, Flex, Paper, typeSize } from "@/ui";
+import { Text, Loader, Center, SegmentedControl, Flex, typeSize } from "@/ui";
 import { useStoreSnapshot } from "./storeSnapshot";
 import { getPaperTradingState, subscribe } from "../../state/paperTrading";
 import { fetchAnalytics } from "../../api/paperTrading";
-import { CompactStat } from "../common/compact";
+import { CompactPanel, CompactStat } from "../common/compact";
 import { EChartSolid } from "./EChartSolid";
 import type { AnalyticsData, DailyPnLPoint, EquityCurvePoint } from "../../types/paperTrading";
 import { PERF_POSITIVE, PERF_NEGATIVE, POSITIVE, NEGATIVE, TEXT_MUTED } from "../../config/colors";
@@ -206,27 +206,23 @@ export function PerformanceAnalytics() {
                 />
               </Flex>
 
-              <Paper p="xs" radius="md">
+              <CompactPanel title="Summary">
                 <SummaryCards summary={summary()} />
-              </Paper>
+              </CompactPanel>
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
-                <Paper p="xs" radius="md">
-                  <Text fw={600} size="xs" mb={2}>Equity Curve</Text>
+                <CompactPanel title="Equity Curve">
                   <EquityCurveChart data={equityCurve()} />
-                </Paper>
-                <Paper p="xs" radius="md">
-                  <Text fw={600} size="xs" mb={2}>Daily P&L</Text>
+                </CompactPanel>
+                <CompactPanel title="Daily P&L">
                   <DailyPnLChart data={dailyPnl()} />
-                </Paper>
-                <Paper p="xs" radius="md">
-                  <Text fw={600} size="xs" mb={2}>Drawdown</Text>
+                </CompactPanel>
+                <CompactPanel title="Drawdown">
                   <DrawdownChart data={drawdown()} />
-                </Paper>
-                <Paper p="xs" radius="md">
-                  <Text fw={600} size="xs" mb={2}>Monthly P&L</Text>
+                </CompactPanel>
+                <CompactPanel title="Monthly P&L">
                   <MonthlyChart data={monthlyPnl()} />
-                </Paper>
+                </CompactPanel>
               </div>
             </Flex>
           );

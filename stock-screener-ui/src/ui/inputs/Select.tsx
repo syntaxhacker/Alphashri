@@ -617,8 +617,15 @@ function SearchableSelect(props: {
       return;
     }
     if (!open()) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") setOpen(true);
-      else if (e.key === "Enter") {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setOpen(true);
+        setHighlighted(filtered().length > 0 ? 0 : -1);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setOpen(true);
+        setHighlighted(Math.max(filtered().length - 1, 0));
+      } else if (e.key === "Enter") {
         e.preventDefault();
         setOpen(true);
       }
@@ -751,7 +758,10 @@ function SearchableSelect(props: {
                 setQuery(e.currentTarget.value);
                 setOpen(true);
               }}
-              onFocus={() => setOpen(true)}
+              // Opening is explicit: a click, Enter/ArrowDown, or typing. Focus
+              // alone (e.g. Tab into the field) must not cover the page with
+              // an empty listbox.
+              onClick={() => setOpen(true)}
               onBlur={(e) => {
                 // Focus moving into the portalled listbox (or the field's own
                 // controls) is not leaving: closing here unmounts the row

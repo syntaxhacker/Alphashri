@@ -1,7 +1,8 @@
 import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import type { JSX } from "solid-js";
-// BacktestRightRail — fixed right column holding the collapsible panels.
-// Width resizes on the DOM node during the gesture (rAF) and commits on release.
+// BacktestRightRail - fixed right column of the backtest console
+// (Run card / Config / Run index). Width resizes on the DOM node during the
+// gesture (rAF) and commits on release; 320 / 360 / 560 are the clamp points.
 
 import * as palette from "@/ui/palette";
 import { RAIL_DEFAULT_WIDTH, RAIL_MAX_WIDTH, RAIL_MIN_WIDTH } from "./useBacktestLayout";
@@ -14,10 +15,10 @@ interface BacktestRightRailProps {
 
 const KEYBOARD_RESIZE_STEP = 16;
 const KEYBOARD_RESIZE_LARGE_STEP = 64;
-/** Hit area: the 12px gutter reserved by the scrollport plus a 12px extension. */
+/** Hit area: a 12px gutter plus a 12px extension. */
 const RESIZER_WIDTH = 24;
-/** Width the scrollport reserves so panel chrome never sits under the gutter. */
-const RESIZER_GUTTER = 12;
+/** Reserve the full hit area so the focused fill never covers the first glyph. */
+const RESIZER_GUTTER = RESIZER_WIDTH;
 const VIEWPORT_SHARE = 0.45;
 
 export function clampRailWidth(width: number, maxWidth: number = RAIL_MAX_WIDTH): number {

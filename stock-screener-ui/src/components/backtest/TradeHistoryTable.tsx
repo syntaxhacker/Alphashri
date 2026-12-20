@@ -1,6 +1,6 @@
-import { createSignal, createMemo, Show } from "solid-js";
+import { createSignal, createMemo, For, onMount, Show } from "solid-js";
 import { Text, ActionIcon, Button, Select, SegmentedControl, Stack } from "@/ui";
-import { IconX, IconDownload, IconFilterOff } from "@/components/common/Icons";
+import { IconX, IconDownload, IconFilterOff, IconChartCandle } from "@/components/common/Icons";
 import { BadgeCell, NumCell, TextCell } from "@/components/common/tableCells";
 import type { TableColumnDef } from "../common/TanStackTable";
 import type { Trade } from "../../types/backtest";
@@ -264,6 +264,148 @@ function Stat(props: { label: string; value: string; testId: string; title?: str
   );
 }
 
+/** Display string for an arbitrary extra trade field; objects are not dumped. */
+function detailValue(value: unknown): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : null;
+  if (typeof value === "string") return value;
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (Array.isArray(value)) {
+    const parts = value.map(detailValue).filter((v): v is string => v !== null);
+    return parts.length ? parts.join(", ") : null;
+  }
+  return null;
+}
+
+// Keys rendered by the explicit detail fields below; everything else the trade
+// carries (strategy extras, backend additions) follows generically.
+const DETAIL_CONSUMED_KEYS = new Set([
+  "side", "entry_time", "exit_time", "date", "quantity", "entry_price", "exit_price",
+  "net_pnl", "net_pnl_pct", "gross_pnl", "gross_pnl_pct", "trading_costs",
+  "sl_price", "tp_price", "hold_duration_minutes", "exit_reason",
+  "pattern_id", "pattern_name", "matched_patterns", "matched_pattern_names", "match_mode",
+  "or_high", "or_low", "r1", "s1", "52w_high", "52w_high_entry", "notes",
+]);
+
+/**
+ * The expanded trade: every field the compact columns cannot fit (full
+ * timestamps, SL/TP, costs, reason, notes, level sources) plus whatever else
+ * the payload carries. The chart zoom stays reachable from here, one action
+ * away from the row it belongs to.
+ */
+function TradeDetail(props: {
+  trade: Trade;
+  number: number;
+  net: number | null;
+  cum: number;
+  onZoom: () => void;
+}) {
+  const fields = createMemo(() => {
+    const t = props.trade as Trade & Record<string, unknown>;
+    const rows: { field: string; label: string; value: string }[] = [];
+    const add = (field: string, label: string, value: string | null | undefined) => {
+      if (value === null || value === undefined || value === "") return;
+      rows.push({ field, label, value });
+    };
+    const money = (v: unknown, format: (n: number) => string = formatPrice) =>
+      typeof v === "number" && Number.isFinite(v) ? format(v) : null;
+    add("number", "#", String(props.number));
+    add("side", "Side", canonicalSide(t.side));
+    add("pattern", "Pattern", tradePatternLabel(t));
+    add("entry_time", "Entry", formatDateTimeHuman(t.entry_time));
+    add("exit_time", "Exit", formatDateTimeHuman(t.exit_time));
+    add("date", "Date", detailValue(t.date));
+    add("quantity", "Qty", detailValue(t.quantity));
+    add("entry_price", "Entry ₹", money(t.entry_price));
+    add("exit_price", "Exit ₹", money(t.exit_price));
+    add("net_pnl", "P&L", props.net != null ? formatInr(props.net) : null);
+    add("net_pnl_pct", "P&L %", money(tradePnlPct(t), formatPct));
+    add("gross_pnl", "Gross", money(t.gross_pnl, formatInr));
+    add("gross_pnl_pct", "Gross %", money(t.gross_pnl_pct, formatPct));
+    add("trading_costs", "Costs", money(t.trading_costs));
+    add("cumulative_pnl", "Cum.", formatInr(props.cum));
+    add("sl_price", "SL ₹", money(t.sl_price));
+    add("tp_price", "TP ₹", money(t.tp_price));
+    add("hold_duration_minutes", "Hold", (() => {
+      const hold = holdMinutes(t);
+      return hold != null ? `${formatDuration(hold)} (${hold}m)` : null;
+    })());
+    add("exit_reason", "Reason", tradeExitReason(t));
+    const hi = levelHigh(t);
+    add("level_high", "Level Hi", hi ? `${formatPrice(hi.value)} (${hi.label})` : null);
+    const lo = levelLow(t);
+    add("level_low", "Level Lo", lo ? `${formatPrice(lo.value)} (${lo.label})` : null);
+    add("notes", "Notes", detailValue(t.notes));
+    for (const key of Object.keys(t)) {
+      if (DETAIL_CONSUMED_KEYS.has(key)) continue;
+      add(key, key, detailValue(t[key]));
+    }
+    return rows;
+  });
+
+  return (
+    <div
+      class="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-2 py-1"
+      data-testid={`trade-detail-${props.number}`}
+    >
+      <For each={fields()}>
+        {(f) => (
+          <span class="inline-flex items-baseline gap-1 whitespace-nowrap" data-field={f.field}>
+            <Text size="xs" c="dimmed">{f.label}</Text>
+            <Text size="xs" class="font-mono tabular-nums">{f.value}</Text>
+          </span>
+        )}
+      </For>
+      <Button
+        size="xs"
+        variant="subtle"
+        color="secondary"
+        className="shrink-0"
+        onClick={props.onZoom}
+        leftSection={<IconChartCandle size={12} />}
+        data-testid={`trade-detail-zoom-${props.number}`}
+        title="Show this trade on the chart"
+      >
+        Chart
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Empty ledger body for the stage layout. A stage mounts its body only when it
+ * activates, so mounting IS activation: the message container takes focus
+ * (tabIndex -1) and the next Tab reaches the optional symbol action instead of
+ * leaving the stage for the rail.
+ */
+function TradeHistoryEmpty(props: { symbol: string; onPickSymbol?: () => void }) {
+  let container: HTMLDivElement | undefined;
+  onMount(() => container?.focus());
+  return (
+    <div
+      ref={(el: HTMLDivElement | undefined) => {
+        container = el;
+      }}
+      tabIndex={-1}
+      class="flex flex-col items-start gap-2 p-4 outline-none"
+      data-testid="trade-history-empty"
+    >
+      <Text size="xs" c="dimmed">No trades for {props.symbol}.</Text>
+      <Show when={props.onPickSymbol}>
+        <Button
+          size="xs"
+          variant="subtle"
+          color="secondary"
+          onClick={() => props.onPickSymbol?.()}
+          data-testid="trade-history-pick-symbol"
+        >
+          Pick another symbol
+        </Button>
+      </Show>
+    </div>
+  );
+}
+
 interface TradeHistoryTableProps {
   symbol: string;
   trades: Trade[];
@@ -273,6 +415,12 @@ interface TradeHistoryTableProps {
   /** Called with the 1-based trade number (stable across sorting). */
   onRowClick: (tradeNumber: number) => void;
   onClose: () => void;
+  /**
+   * Optional next action for the empty body (no trades): a symbol picker is
+   * only reachable when the host can navigate to it, so the action renders
+   * only when this is provided.
+   */
+  onPickSymbol?: () => void;
   /** Optional controlled filter state — when omitted the table manages its own. */
   filters?: TradeFilters;
   onFiltersChange?: (filters: TradeFilters) => void;
@@ -401,8 +549,53 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
   const cumOf = (trade: Trade) => tradeLedger().cumByTrade.get(trade) ?? 0;
 
   // Row keyboard navigation (Arrow/Home/End, roving tab stop, Enter/Space
-  // activation) is owned by the shared table renderer; this component adds no
-  // container-level row shortcuts of its own.
+  // activation) is owned by the shared table renderer. This component only
+  // expands a trade's detail: Enter/Space/click activate the row, Escape
+  // collapses it again.
+  //
+  // Expansion is this component's own state, keyed by the stable trade number,
+  // so Escape can collapse and refocus deterministically. The shared table
+  // reads it through `initialState.expanded` (its only prop-level expansion
+  // input - the toggle itself lives in cell context).
+  const [expandedTrades, setExpandedTrades] = createSignal<ReadonlySet<number>>(new Set<number>());
+  const isTradeExpanded = (trade: Trade) => expandedTrades().has(numberOf(trade));
+  const toggleTradeExpanded = (trade: Trade) => {
+    const n = numberOf(trade);
+    setExpandedTrades((prev) => {
+      const next = new Set(prev);
+      if (next.has(n)) next.delete(n);
+      else next.add(n);
+      return next;
+    });
+  };
+  const expandedState = createMemo(() => {
+    const record: Record<string, boolean> = {};
+    for (const n of expandedTrades()) record[String(n)] = true;
+    return record;
+  });
+
+  /**
+   * Escape collapses every expanded trade detail and returns focus to the row
+   * it belonged to (the detail's own action may have held focus). No other
+   * shortcut is handled here - the shared table owns row navigation.
+   */
+  const onPanelKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    const expanded = expandedTrades();
+    if (expanded.size === 0) return;
+    event.preventDefault();
+    const focusedRow = (document.activeElement as HTMLElement | null)?.closest?.<HTMLElement>(
+      "tr[data-trade-number]",
+    );
+    const focusedNumber = focusedRow ? Number(focusedRow.getAttribute("data-trade-number")) : NaN;
+    const target = Number.isFinite(focusedNumber) && expanded.has(focusedNumber)
+      ? focusedNumber
+      : (expanded.values().next().value as number);
+    setExpandedTrades(new Set<number>());
+    (event.currentTarget as HTMLElement)
+      .querySelector<HTMLElement>(`tr[data-trade-number="${target}"]`)
+      ?.focus();
+  };
 
   /**
    * Closing unmounts the focused button (and this table), which would drop
@@ -787,13 +980,17 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
   });
 
   return (
-    <Show when={(props.trades?.length ?? 0) > 0}>
+    <Show
+      when={(props.trades?.length ?? 0) > 0}
+      fallback={<TradeHistoryEmpty symbol={props.symbol} onPickSymbol={props.onPickSymbol} />}
+    >
       <Stack
         id="trade-history-table"
         className="trade-history-panel min-h-0 overflow-hidden p-0"
         data-testid="trade-history-panel"
         h="100%"
         style={{ "min-height": 0, gap: 0 }}
+        onKeyDown={onPanelKeyDown}
       >
         {/* Zoom/selection highlight: the global 18% wash leaves NEGATIVE at
             4.03:1 and POSITIVE at 4.26:1. 8% (hover 10%) keeps every P&L ink
@@ -988,10 +1185,10 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
             fillContainer
             stickyHeader
             remountChangedRows
-            // True windowing: the ledger can hold hundreds of trades, but only
-            // the slice around the scrollport is mounted (spacers keep the full
-            // scroll height). Fixed 18px dense rows make the slice maths exact.
-            virtualize
+            // Windowing: the ledger can hold hundreds of trades, but only one
+            // page is mounted at first paint. True `virtualize` is not passed:
+            // the shared table disables it whenever sub-rows exist, and the
+            // expanded trade detail below needs `renderSubComponent`.
             rowWindowSize={60}
             // The shared table has no `manualSorting` prop (and it is outside
             // this file's ownership), so there is exactly one sort owner:
@@ -1006,6 +1203,10 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
             enableSorting
             enableSortingRemoval={false}
             sorting={[{ id: props.sortColumn, desc: props.sortDirection === "desc" }]}
+            // The expansion state above is the single owner; the shared table
+            // reads it as its initial expanded map (props are getters, so this
+            // stays reactive).
+            initialState={{ expanded: expandedState() }}
             onSortingChange={(next) => {
               const first = next[0];
               if (first) props.onSort(first.id);
@@ -1026,8 +1227,25 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
             // Slot identity is the stable trade number, not the row index: a
             // sort or filter must not turn every row into a new key.
             getRowKey={(trade) => String(numberOf(trade))}
-            getRowAttributes={(trade) => ({ "data-trade-number": numberOf(trade) })}
-            onRowClick={(row) => props.onRowClick(numberOf(row))}
+            getRowAttributes={(trade) => ({
+              "data-trade-number": numberOf(trade),
+              "aria-expanded": isTradeExpanded(trade) ? "true" : "false",
+            })}
+            // Expansion runs through the shared sub-row slot: the expanded
+            // state is read from `initialState` above, the detail from here.
+            getRowCanExpand={isTradeExpanded}
+            renderSubComponent={(trade) => (
+              <TradeDetail
+                trade={trade}
+                number={numberOf(trade)}
+                net={netOf(trade)}
+                cum={cumOf(trade)}
+                onZoom={() => props.onRowClick(numberOf(trade))}
+              />
+            )}
+            // One activation for click, Enter and Space: expand/collapse.
+            // The chart zoom moved to the detail's own action.
+            onRowClick={toggleTradeExpanded}
           />
         </Show>
       </Stack>

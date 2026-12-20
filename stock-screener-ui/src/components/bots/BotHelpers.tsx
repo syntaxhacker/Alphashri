@@ -99,7 +99,6 @@ function StatLine(props: { label: string; value: JSX.Element; tone?: string }) {
 export function PortfolioSummaryCard(props: { portfolio: PortfolioSummary }) {
   const pnlColor = () => getPnLTextColor(props.portfolio.total_pnl);
   const pnlBg = () => (props.portfolio.total_pnl >= 0 ? TINT_POSITIVE : TINT_NEGATIVE);
-  const isGreen = () => props.portfolio.total_pnl >= 0;
 
   return (
     <Card
@@ -111,9 +110,6 @@ export function PortfolioSummaryCard(props: { portfolio: PortfolioSummary }) {
         <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={SECTION_LABEL}>
           Portfolio Summary
         </Text>
-        <Badge className="ml-auto" color={isGreen() ? "success" : "error"} variant="light" size="xs">
-          {isGreen() ? "PROFIT" : "LOSS"}
-        </Badge>
       </ToolbarRow>
       <Box className="grid grid-cols-2 gap-x-4 px-2 pb-1">
         <StatLine label="Capital" value={`₹${formatNumberShared(props.portfolio.initial_capital)}`} />

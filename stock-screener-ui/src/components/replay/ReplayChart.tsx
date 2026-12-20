@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { Text, Badge, Button, Switch, useColorScheme, Box, Group } from "@/ui";
+import { Text, Button, Switch, useColorScheme, Box, Group } from "@/ui";
 import * as palette from "@/ui/palette";
 import type {
   ReplayCandle,
@@ -235,16 +235,16 @@ export function ReplayChart(props: ReplayChartProps) {
       <Box data-testid="replay-chart" h="100%" style={{ display: "flex", "flex-direction": "column" }}>
         <Group gap="xs" align="center" pb={4} px="sm" style={{ flex: "0 0 auto" }}>
           <For each={symbols()}>{(sym) => (
-            <Badge
-              variant={sym === props.selectedSymbol ? "filled" : "light"}
+            <Button
+              size="xs"
+              variant={sym === props.selectedSymbol ? "filled" : "subtle"}
               color={sym === props.selectedSymbol ? "info" : "secondary"}
-              size="sm"
-              style={{ cursor: "pointer" }}
+              aria-pressed={sym === props.selectedSymbol}
               onClick={() => props.setSelectedSymbol(sym)}
               data-testid={`symbol-badge-${sym}`}
             >
               {sym}
-            </Badge>
+            </Button>
           )}</For>
           <Box ml="auto">
             <Group gap="sm" align="center">

@@ -36,7 +36,7 @@ describe("BacktestRightRail width contract", () => {
     expect(rail).toBeTruthy();
     expect(rail.style.width).toBe("440px");
     expect(rail.style.minWidth).toBe("320px");
-    expect(rail.style.maxWidth).toBe("760px");
+    expect(rail.style.maxWidth).toBe("560px");
   });
 
   test("clamps out-of-range widths for both the box and the separator", () => {
@@ -48,13 +48,13 @@ describe("BacktestRightRail width contract", () => {
 
     const second = mount(900);
     const wideRail = second.container.querySelector('[data-testid="backtest-rail"]') as HTMLElement;
-    expect(wideRail.style.width).toBe("760px");
-    expect(screen.getByTestId("backtest-rail-resizer")).toHaveAttribute("aria-valuenow", "760");
+    expect(wideRail.style.width).toBe("560px");
+    expect(screen.getByTestId("backtest-rail-resizer")).toHaveAttribute("aria-valuenow", "560");
   });
 
   test("caps the restored width at 45vw on narrow viewports", () => {
     window.innerWidth = 1000;
-    const { container } = mount(740);
+    const { container } = mount(540);
     const rail = container.querySelector('[data-testid="backtest-rail"]') as HTMLElement;
     expect(rail.style.width).toBe("450px");
     expect(screen.getByTestId("backtest-rail-resizer")).toHaveAttribute("aria-valuemax", "450");
@@ -62,7 +62,7 @@ describe("BacktestRightRail width contract", () => {
 });
 
 describe("BacktestRightRail scroll architecture", () => {
-  test("the shell never scrolls and the scrollport reserves the resizer gutter", () => {
+  test("the shell never scrolls and the scrollport reserves the full resizer hit area", () => {
     const { container } = mount(440);
     const rail = container.querySelector('[data-testid="backtest-rail"]') as HTMLElement;
     const scroll = container.querySelector('[data-testid="backtest-rail-scroll"]') as HTMLElement;
@@ -70,8 +70,15 @@ describe("BacktestRightRail scroll architecture", () => {
     expect(scroll).toHaveClass("overflow-hidden");
     expect(scroll.style.overflow).toBe("hidden");
     expect(scroll.style.flex).toBe("1 1 auto");
-    expect(scroll.style.paddingLeft).toBe("12px");
+    expect(scroll.style.paddingLeft).toBe("24px");
     expect(scroll.textContent).toContain("child");
+    cleanup();
+    // The gutter is width-independent, so the minimum rail keeps labels clear too.
+    const narrow = mount(320);
+    const narrowScroll = narrow.container.querySelector(
+      '[data-testid="backtest-rail-scroll"]',
+    ) as HTMLElement;
+    expect(narrowScroll.style.paddingLeft).toBe("24px");
   });
 
   test("the rail region is never a tab stop and only names itself while overflowing", async () => {
@@ -88,6 +95,7 @@ describe("BacktestRightRail scroll architecture", () => {
     expect(sep).toHaveClass("cursor-ew-resize");
     expect(sep.className).toContain("focus-visible:outline");
     expect(sep.style.outlineColor).toBe(palette.BORDER_FOCUS);
+    expect(scroll.style.paddingLeft).toBe("24px");
     // The resizer follows the body in DOM order, so it is the last tab stop.
     expect(scroll.nextElementSibling).toBe(sep);
 
@@ -199,7 +207,7 @@ describe("BacktestRightRail pointer resizing", () => {
     fireEvent.pointerDown(sep, { button: 0, clientX: 500 });
     window.dispatchEvent(new MouseEvent("pointermove", { clientX: -500 }));
     window.dispatchEvent(new Event("pointerup"));
-    expect(onWidthChange).toHaveBeenLastCalledWith(760);
+    expect(onWidthChange).toHaveBeenLastCalledWith(560);
 
     fireEvent.pointerDown(sep, { button: 0, clientX: 500 });
     window.dispatchEvent(new MouseEvent("pointermove", { clientX: 1500 }));
@@ -215,7 +223,7 @@ describe("BacktestRightRail keyboard resizing", () => {
     expect(sep).toHaveAttribute("role", "separator");
     expect(sep).toHaveAttribute("aria-orientation", "vertical");
     expect(sep).toHaveAttribute("aria-valuemin", "320");
-    expect(sep).toHaveAttribute("aria-valuemax", "760");
+    expect(sep).toHaveAttribute("aria-valuemax", "560");
     expect(sep).toHaveAttribute("aria-valuenow", "440");
     expect(Number(sep.getAttribute("tabindex"))).toBe(0);
   });
@@ -240,11 +248,11 @@ describe("BacktestRightRail keyboard resizing", () => {
     fireEvent.keyDown(sep, { key: "ArrowLeft", shiftKey: true });
     expect(onWidthChange).toHaveBeenLastCalledWith(504);
     fireEvent.keyDown(sep, { key: "Home" });
-    expect(onWidthChange).toHaveBeenLastCalledWith(760);
+    expect(onWidthChange).toHaveBeenLastCalledWith(560);
     fireEvent.keyDown(sep, { key: "End" });
     expect(onWidthChange).toHaveBeenLastCalledWith(320);
     expect(clampRailWidth(100)).toBe(320);
-    expect(clampRailWidth(900)).toBe(760);
+    expect(clampRailWidth(900)).toBe(560);
   });
 
   test("keyboard resize previews the width pill and live aria value", () => {
@@ -269,8 +277,8 @@ describe("BacktestRightRail keyboard resizing", () => {
     );
     const sep = screen.getByTestId("backtest-rail-resizer");
     fireEvent.dblClick(sep);
-    expect(onWidthChange).toHaveBeenLastCalledWith(440);
+    expect(onWidthChange).toHaveBeenLastCalledWith(360);
     fireEvent.keyDown(sep, { key: "Enter" });
-    expect(onWidthChange).toHaveBeenLastCalledWith(440);
+    expect(onWidthChange).toHaveBeenLastCalledWith(360);
   });
 });

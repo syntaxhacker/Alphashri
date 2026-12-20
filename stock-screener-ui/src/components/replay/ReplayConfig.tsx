@@ -1,5 +1,5 @@
 import { createSignal, createMemo, createEffect, For, Show, onMount, onCleanup } from "solid-js";
-import { Text, Select, Button, Switch, MultiSelect, Tooltip, ActionIcon, Badge, TextInput, Modal, Group, Box, Stack } from "@/ui";
+import { Text, Select, Button, Switch, MultiSelect, Tooltip, ActionIcon, TextInput, Modal, Group, Box, Stack } from "@/ui";
 import { IconPlayerPlay, IconPlayerStop, IconX, IconDeviceFloppy, IconFolderOpen, IconTrash } from "@/components/common/Icons";
 import { ScreenerSymbolPicker } from "./ScreenerSymbolPicker";
 import { listBots } from "../../api/bots";
@@ -311,35 +311,6 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
             </Show>
           </div>
         </div>
-
-        {/* Symbols already live in the multi-select; this one-line readout replaces the
-            stacked chip block that used to push the config row to its own band. */}
-        <Show when={props.config.symbols.length > 0}>
-          <div
-            data-testid="symbol-chips"
-            className="flex items-center overflow-hidden min-w-0"
-            style={{ gap: "8px", "flex-wrap": "nowrap", "max-height": "18px" }}
-          >
-            <For each={props.config.symbols}>{(symbol) => (
-              <Badge
-                variant="outline"
-                size="xs"
-                style={{ "white-space": "nowrap" }}
-                rightSection={
-                  <IconX
-                    size={12}
-                    style={{ cursor: "pointer" }}
-                    onClick={() =>
-                      props.setConfig({ symbols: props.config.symbols.filter((s) => s !== symbol) })
-                    }
-                  />
-                }
-              >
-                {symbol}
-              </Badge>
-            )}</For>
-          </div>
-        </Show>
       </Box>
 
       {/* Save Config Modal */}

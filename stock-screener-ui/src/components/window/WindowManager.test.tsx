@@ -9,6 +9,11 @@ import { DEFAULT_MIN_SIZE, MIN_VISIBLE_X, type CanvasSize } from "./layout";
 import { WindowManager, type WindowManagerProps } from "./WindowManager";
 import type { WindowLayout, WindowState } from "./types";
 
+// The registry defers panel bodies behind Suspense: preload the real panels
+// these tests mount so the boundary settles on the first flush.
+await import("./panels/sectorMovers");
+await import("./panels/sectorTable");
+
 const CANVAS: CanvasSize = { w: 1280, h: 800 };
 const CONTEXT: () => DockPanelContext = () => ({
   symbol: "NIFTY",
@@ -220,9 +225,11 @@ describe("WindowManager — resize", () => {
 });
 
 describe("WindowManager — minimize / maximize / close", () => {
-  it("(d) minimize collapses to the title bar and restore returns the exact rect", () => {
+  it("(d) minimize collapses to the title bar and restore returns the exact rect", async () => {
     const { rect } = renderDesk([win({ x: 33, y: 77, w: 321, h: 199 })]);
-    expect(screen.getByTestId("sector-table-panel")).toBeInTheDocument();
+    // The panel body crosses the registry's Suspense boundary: await the real
+    // content before asserting, so the unmount check below is meaningful.
+    expect(await screen.findByTestId("sector-table-panel")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("window-minimize-a"));
     expect(screen.queryByTestId("sector-table-panel")).not.toBeInTheDocument();
@@ -231,7 +238,7 @@ describe("WindowManager — minimize / maximize / close", () => {
     expect(screen.getByLabelText(/Restore CHART/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("window-minimize-a"));
-    expect(screen.getByTestId("sector-table-panel")).toBeInTheDocument();
+    expect(await screen.findByTestId("sector-table-panel")).toBeInTheDocument();
     expect(rect("a")).toEqual({ x: 33, y: 77, w: 321, h: 199 });
   });
 
@@ -529,9 +536,13 @@ describe("WindowManager — stacked canvas scroll cue (390px desk)", () => {
     expect(screen.queryByTestId("window-manager-stack-scroll-cue")).not.toBeInTheDocument();
   });
 
-  it("desk toolbar controls are at least 24px tall", () => {
+  it("desk toolbar controls use the shared Button at the 24px xs step", () => {
     renderDesk([win()]);
-    expect(screen.getByTestId("window-fit-all").className).toContain("min-h-6");
-    expect(screen.getByTestId("window-lock-toggle").className).toContain("min-h-6");
+    for (const id of ["window-fit-all", "window-lock-toggle"]) {
+      const control = screen.getByTestId(id);
+      expect(control.tagName).toBe("BUTTON");
+      // The @/ui Button owns the box now: xs is the 24px dense-toolbar step.
+      expect(control.className).toContain("h-[24px]");
+    }
   });
 });

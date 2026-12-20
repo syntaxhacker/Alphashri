@@ -323,9 +323,19 @@ export default function OptionsAnalyticsPage(): JSX.Element {
               when={isLoading()}
               fallback={
                 <Center className="h-full" data-testid="analytics-empty">
-                  <Text c="dimmed" size="sm">
-                    No options analytics available for {symbol() || "this symbol"}.
-                  </Text>
+                  <div className="flex flex-col items-center gap-2">
+                    <Text c="dimmed" size="sm">
+                      No options analytics available for {symbol() || "this symbol"}.
+                    </Text>
+                    <Button
+                      size="xs"
+                      variant="light"
+                      data-testid="analytics-empty-retry"
+                      onClick={() => void refreshDashboard()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
                 </Center>
               }
             >
@@ -338,9 +348,9 @@ export default function OptionsAnalyticsPage(): JSX.Element {
           <Show
             when={(optionsDashboardState.data?.expiries.length ?? 0) > 0}
             fallback={
-              <Center className="h-full" data-testid="analytics-empty">
+              <Center className="h-full" data-testid="analytics-empty-expiries">
                 <Text c="dimmed" size="sm">
-                  No expiries available for {symbol()}.
+                  No expiries listed for {symbol()}. Try another symbol.
                 </Text>
               </Center>
             }

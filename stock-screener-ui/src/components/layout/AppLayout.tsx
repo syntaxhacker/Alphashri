@@ -93,7 +93,10 @@ export function AppLayout(props: AppLayoutProps) {
 
   return (
     <Box
-      className="flex h-screen overflow-hidden bg-fin-bg"
+      // `overflow-x: clip` (not hidden) keeps the shell from ever becoming a
+      // horizontal scroll container: a fixed, closed overlay parked off-screen
+      // must not be reachable by a focus/scrollIntoView shift.
+      className="flex h-screen overflow-x-clip overflow-y-hidden bg-fin-bg"
       style={{
         // Paint containment stops nested scrollers' overflow from inflating
         // the document scrollHeight (viewport containment contract): every

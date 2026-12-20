@@ -238,6 +238,17 @@ describe("OrderFlowPage", () => {
     await waitFor(() => expect(screen.queryByTestId("orderflow-error")).not.toBeInTheDocument());
   });
 
+  test("legend distinguishes buy prints from sell prints", async () => {
+    mockedSession.mockResolvedValue(sampleOrderFlowPayload() as never);
+    render(() => <OrderFlowPage />);
+    await screen.findByTestId("orderflow-footprint-canvas");
+
+    expect(screen.getByText("Buy print")).toBeInTheDocument();
+    expect(screen.getByText("Sell print")).toBeInTheDocument();
+    // The old single swatch only showed the buy ink.
+    expect(screen.queryByText("Print")).not.toBeInTheDocument();
+  });
+
   test("shows candle legend only in candles view", async () => {
     mockedSession.mockResolvedValue(sampleOrderFlowPayload() as never);
     render(() => <OrderFlowPage />);
@@ -342,7 +353,7 @@ describe("OrderFlowPage", () => {
     expect(readout).toHaveTextContent("");
   });
 
-  test("disconnected Fyers health produces one friendly toast, stale hint and alert", async () => {
+  test("disconnected Fyers health shows the primary alert and inline hint, without a toast", async () => {
     mockFetchBrokerHealth.mockResolvedValue({
       connected: false,
       broker: "fyers",
@@ -352,23 +363,19 @@ describe("OrderFlowPage", () => {
     });
     render(() => <OrderFlowPage />);
 
-    await waitFor(() => expect(mockAddNotification).toHaveBeenCalledTimes(1));
-    expect(mockAddNotification).toHaveBeenCalledWith({
-      type: "error",
-      message:
+    await waitFor(() =>
+      expect(screen.getByTestId("orderflow-broker-alert")).toHaveTextContent(
         "Fyers token expired or missing. Reconnect Fyers in Settings → Brokers, then start the recorder.",
-      duration: 15000,
-    });
-
+      ),
+    );
     expect(screen.getByTestId("orderflow-stat-feed")).toHaveTextContent(
       "token expired/missing · reconnect",
     );
-    expect(screen.getByTestId("orderflow-broker-alert")).toHaveTextContent(
-      "Fyers token expired or missing. Reconnect Fyers in Settings → Brokers, then start the recorder.",
-    );
+    // Two surfaces only: the primary alert and the inline feed hint.
+    expect(mockAddNotification).not.toHaveBeenCalled();
   });
 
-  test("repeated broker-health polls do not duplicate the disconnect toast", async () => {
+  test("repeated broker-health polls keep one alert and never toast", async () => {
     vi.useFakeTimers();
     mockFetchBrokerHealth.mockResolvedValue({
       connected: false,
@@ -379,13 +386,15 @@ describe("OrderFlowPage", () => {
     });
     render(() => <OrderFlowPage />);
     await vi.advanceTimersByTimeAsync(0);
-    expect(mockAddNotification).toHaveBeenCalledTimes(1);
     expect(mockFetchBrokerHealth).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByTestId("orderflow-broker-alert")).toHaveLength(1);
+    expect(mockAddNotification).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(60_000);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(mockFetchBrokerHealth).toHaveBeenCalledTimes(3);
-    expect(mockAddNotification).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByTestId("orderflow-broker-alert")).toHaveLength(1);
+    expect(mockAddNotification).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 

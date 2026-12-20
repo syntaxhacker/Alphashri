@@ -150,7 +150,7 @@ async function setNumber(testId: string, value: string) {
 
 async function openStrategyOptions() {
   const combo = within(screen.getByTestId("wfo-strategy-select")).getByRole("combobox");
-  await fireEvent.focus(combo);
+  await fireEvent.click(combo);
   await screen.findByRole("listbox");
   return [...document.querySelectorAll<HTMLElement>('li[role="option"]')].map(
     (li) => li.textContent?.trim() ?? "",
@@ -219,12 +219,15 @@ describe("WalkForwardPanel controls", () => {
       "aria-label",
       "Window mode",
     );
-    for (const [testId, name] of [
-      ["wfo-train-input", "Train days"],
-      ["wfo-test-input", "Test days"],
-      ["wfo-step-input", "Step days"],
+    for (const [testId, name, label] of [
+      ["wfo-train-input", "Train days", "Train"],
+      ["wfo-test-input", "Test days", "Test"],
+      ["wfo-step-input", "Step days", "Step"],
     ] as const) {
-      expect(spinbutton(testId)).toHaveAttribute("aria-label", name);
+      const input = spinbutton(testId);
+      expect(input).toHaveAttribute("aria-label", name);
+      // The compact row still carries a visible, associated label.
+      expect(document.querySelector(`label[for="${input.id}"]`)).toHaveTextContent(label);
     }
     const textarea = symbolsInput();
     expect(textarea.id).not.toBe("");
@@ -391,10 +394,17 @@ describe("WalkForwardPanel results", () => {
     expect(skipped).toHaveTextContent("BADXYZ: no bars fetched");
 
     expect(screen.getByTestId("wfo-windows-table")).toBeInTheDocument();
-    expect(screen.getByText("OOS")).toBeInTheDocument();
+    expect(screen.getByText("OOS").getAttribute("title")).toBe("OOS trades");
+    expect(screen.getByText("Win").getAttribute("title")).toBe("Window");
     const firstRow = screen.getByTestId("wfo-window-row-NETWEB-0");
     expect(firstRow).toHaveTextContent("NETWEB");
     expect(firstRow).toHaveTextContent("2026-01-19 09:15");
+    // The full 16-char timestamp is both visible and in the title.
+    const testStartCell = firstRow.querySelectorAll("td")[2];
+    expect(testStartCell.textContent?.trim()).toBe("2026-01-19 09:15");
+    expect(testStartCell.querySelector("[title]")?.getAttribute("title")).toBe(
+      "2026-01-19 09:15",
+    );
     expect(screen.getByTestId("wfo-window-row-NETWEB-1")).toBeInTheDocument();
     // Cell wrappers match meta alignment (D14 pattern): text/dates left, numerics right.
     const cellWrappers = [...firstRow.querySelectorAll("td")].map(
@@ -409,7 +419,7 @@ describe("WalkForwardPanel results", () => {
     // The five columns are the audit's exact widths; the 380px table floor
     // leaves breathing room over their 344px sum.
     const cols = buildWalkForwardColumns();
-    expect(cols.map((c) => c.size)).toEqual([80, 40, 96, 56, 72]);
+    expect(cols.map((c) => c.size)).toEqual([80, 40, 122, 56, 72]);
     expect(WFO_WINDOWS_TABLE_MIN_WIDTH).toBe(380);
 
     mockedRun.mockResolvedValue(successResponse());
@@ -458,6 +468,23 @@ describe("WalkForwardPanel results", () => {
     );
     expect(screen.queryByTestId("wfo-results")).not.toBeInTheDocument();
     expect(screen.getByTestId("wfo-run-btn")).not.toBeDisabled();
+  });
+
+  it("maps a network failure to readable copy and retries the run", async () => {
+    mockedRun
+      .mockRejectedValueOnce(new Error("Failed to fetch"))
+      .mockResolvedValueOnce(successResponse());
+    mountPanel();
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+
+    const alert = await screen.findByTestId("wfo-error");
+    expect(alert).toHaveTextContent("Could not reach the backtest API");
+    expect(alert).toHaveTextContent("Check your connection and try again.");
+    expect(alert).not.toHaveTextContent("Failed to fetch");
+
+    await fireEvent.click(screen.getByTestId("wfo-error-retry"));
+    await waitFor(() => screen.getByTestId("wfo-results"));
+    expect(mockedRun).toHaveBeenCalledTimes(2);
   });
 
   it("renders an em-dash placeholder when totals.oos_net_pnl is null (sanitised non-finite)", async () => {
@@ -535,6 +562,9 @@ describe("WalkForwardPanel results", () => {
     await waitFor(() =>
       expect(screen.getByTestId("wfo-windows-empty")).toHaveTextContent("No windows."),
     );
+    const totals = screen.getByTestId("wfo-totals");
+    expect(totals).toHaveTextContent("Net ₹0");
+    expect(totals.textContent).not.toContain("+₹0.0K");
     expect(screen.queryByTestId("wfo-skipped")).not.toBeInTheDocument();
   });
 

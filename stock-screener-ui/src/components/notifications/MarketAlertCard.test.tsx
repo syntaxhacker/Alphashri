@@ -108,13 +108,21 @@ describe("MarketAlertRow", () => {
     expect(within(row).getByTestId("market-alert-severity")).toHaveTextContent("Critical");
   });
 
-  test("clicking selects/opens; dismiss stops propagation", () => {
+  test("the row is a list item with separate open and dismiss controls", () => {
     const onOpen = vi.fn();
     const onDismiss = vi.fn();
     r(<MarketAlertRow alert={alert()} onOpen={onOpen} onDismiss={onDismiss} />);
-    fireEvent.click(screen.getByTestId("market-alert-oi_burst"));
+    const row = screen.getByTestId("market-alert-oi_burst");
+    expect(row).toHaveAttribute("role", "listitem");
+    expect(row).not.toHaveAttribute("tabindex");
+
+    fireEvent.click(screen.getByTestId("market-alert-open"));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "a1" }));
-    fireEvent.click(screen.getByTestId("market-alert-dismiss"));
+
+    const dismiss = screen.getByTestId("market-alert-dismiss");
+    expect(dismiss.tagName).toBe("BUTTON");
+    expect(dismiss).toHaveAccessibleName("Dismiss NIFTY alert");
+    fireEvent.click(dismiss);
     expect(onDismiss).toHaveBeenCalledWith("a1");
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
@@ -149,7 +157,7 @@ describe("canonical alert symbols", () => {
       expect(row.getAttribute("title") ?? "").not.toContain("NSE:");
       expect(row.getAttribute("aria-label") ?? "").not.toContain("NSE:");
     }
-    fireEvent.click(rows[0]);
+    fireEvent.click(within(rows[0]).getByTestId("market-alert-open"));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ symbol: "NSE:RELIANCE" }));
   });
 });
@@ -220,7 +228,7 @@ describe("MarketAlertStack", () => {
     );
     r(<MarketAlertStack alerts={alerts} max={3} />);
     const stack = screen.getByTestId("market-alert-stack");
-    expect(within(stack).getAllByRole("alert")).toHaveLength(3);
+    expect(within(stack).getAllByRole("listitem")).toHaveLength(3);
     expect(screen.getByTestId("market-alert-overflow")).toHaveTextContent("+4 more alerts");
   });
 
@@ -249,7 +257,7 @@ describe("MarketAlertLog", () => {
     r(<MarketAlertLog alerts={rows} />);
     const log = screen.getByTestId("market-alert-log");
     expect(within(log).getByTestId("market-alert-log-head")).toHaveTextContent("SYMBOL");
-    expect(within(log).getAllByRole("alert")).toHaveLength(3);
+    expect(within(log).getAllByRole("listitem")).toHaveLength(3);
     expect(within(log).getByText("3 rows")).toBeInTheDocument();
   });
 
@@ -261,7 +269,7 @@ describe("MarketAlertLog", () => {
   test("first row is active and keyboard moves the selection", () => {
     r(<MarketAlertLog alerts={rows} />);
     const log = screen.getByTestId("market-alert-log");
-    const getRows = () => within(log).getAllByRole("alert");
+    const getRows = () => within(log).getAllByRole("listitem");
     expect(getRows()[0].getAttribute("data-active")).toBe("1");
     fireEvent.keyDown(log, { key: "ArrowDown" });
     expect(getRows()[1].getAttribute("data-active")).toBe("1");
@@ -287,7 +295,7 @@ describe("MarketAlertLog", () => {
   test("selection is clamped at the ends", () => {
     r(<MarketAlertLog alerts={rows} />);
     const log = screen.getByTestId("market-alert-log");
-    const getRows = () => within(log).getAllByRole("alert");
+    const getRows = () => within(log).getAllByRole("listitem");
     fireEvent.keyDown(log, { key: "ArrowUp" });
     expect(getRows()[0].getAttribute("data-active")).toBe("1");
     fireEvent.keyDown(log, { key: "End" });
@@ -372,7 +380,7 @@ describe("MarketAlertLog geometry at narrow viewports", () => {
       expect(screen.queryByTestId("market-alert-log-scroll-cue")).toBeNull();
       expect(log).toHaveAttribute("tabindex", "0");
       fireEvent.keyDown(log, { key: "ArrowDown" });
-      expect(within(log).getAllByRole("alert")[0].getAttribute("data-active")).toBe("1");
+      expect(within(log).getAllByRole("listitem")[0].getAttribute("data-active")).toBe("1");
     });
   });
 

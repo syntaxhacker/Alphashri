@@ -87,14 +87,7 @@ export function BotStatusPanel(props: BotStatusPanelProps) {
                 statusUnknown={status()?.status === "unknown"}
                 data-testid="bot-running-badge"
               />
-              <Show
-                when={props.bot.live_trading}
-                fallback={
-                  <Badge color="success" variant="filled" size="xs" data-testid="paper-trading-badge">
-                    PAPER
-                  </Badge>
-                }
-              >
+              <Show when={props.bot.live_trading}>
                 <Badge color="error" variant="filled" size="xs" data-testid="live-trading-badge">
                   LIVE
                 </Badge>
@@ -172,7 +165,6 @@ export function BotStatusPanel(props: BotStatusPanelProps) {
         <Show when={status()?.strategies}>
           <Box data-testid="strategies-status" className="shrink-0">
             <ToolbarRow gap={8} wrap={false} className="px-2" style={{ height: "24px" }}>
-              <Box w={4} h={14} className="rounded-sm bg-fin-text-muted" />
               <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ "letter-spacing": "0.06em" }}>
                 Strategy Status
               </Text>

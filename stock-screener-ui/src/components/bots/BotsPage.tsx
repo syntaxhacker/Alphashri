@@ -261,7 +261,7 @@ function BotsTable(props: {
             getRowTestId={(row) => `bot-row-${row.id}`}
             getRowClassName={() => "bot-row"}
             getRowStyle={(row) => ({
-              backgroundColor: state().selectedBot?.id === row.id ? "rgba(88 166 255 / 0.15)" : undefined,
+              backgroundColor: state().selectedBot?.id === row.id ? palette.BOT_SELECTED_BG : undefined,
             })}
           />
         </Show>

@@ -351,6 +351,52 @@ describe("BacktestConfig", () => {
     expect(within(row).getByTestId("param-enable_shorts")).not.toBeChecked();
   });
 
+  it("gives a multi-boolean group one roving tab stop", async () => {
+    render(() => <BacktestConfig
+        {...defaultProps({
+          selectedStrategy: "52w_chaser",
+          selectedVariation: null,
+          strategies: [mockStrategy({ id: "52w_chaser", name: "52W Chaser" })],
+          variations: [],
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    const row = screen.getByTestId("boolean-params-row");
+    const chips = Array.from(row.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]'));
+    expect(chips.length).toBeGreaterThan(1);
+    await waitFor(() => {
+      expect(chips[0]).toHaveAttribute("tabindex", "0");
+      expect(chips[1]).toHaveAttribute("tabindex", "-1");
+    });
+    chips[0].focus();
+    await fireEvent.keyDown(chips[0], { key: "ArrowRight" });
+    expect(chips[1]).toHaveAttribute("tabindex", "0");
+    expect(chips[0]).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(chips[1]);
+  });
+
+  it("renders a single Advanced trigger instead of nested buttons", () => {
+    render(() => <BacktestConfig
+        {...defaultProps({
+          selectedStrategy: "orb",
+          selectedVariation: "var-1",
+          strategies: [mockStrategy({ id: "orb", name: "ORB" })],
+          variations: [mockVariation({ strategy_type: "orb" })],
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    const trigger = screen.getByTestId("advanced-params-btn");
+    expect(trigger.tagName).toBe("BUTTON");
+    expect(trigger.closest("button")).toBe(trigger);
+  });
+
+  it("gives the days field room for four digits plus its unit", () => {
+    render(() => <BacktestConfig {...defaultProps()} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("days-input")).toHaveStyle({ width: "80px" });
+  });
+
   it("renders orb schema inputs when strategies fetch failed (strategies empty)", () => {
     render(() => <BacktestConfig
         {...defaultProps({
@@ -596,7 +642,7 @@ describe("BacktestConfig", () => {
   // outside the params scroller, so neither end can scroll or clip away
   // when post-run panels squeeze the Config panel (the old single grid
   // buried Days/Run below the fold behind the panel's Scroll cue).
-  it("pins Strategy+Symbols top and Days+Include+Run bottom around a scrolling params middle", () => {
+  it("groups the form into Universe / Window / Parameters / Risk sections", () => {
     render(() => <BacktestConfig
         {...defaultProps({
           selectedStrategy: "orb",
@@ -611,18 +657,31 @@ describe("BacktestConfig", () => {
     const root = screen.getByTestId("strategy-config");
     expect(root).toHaveClass("flex", "h-full", "min-h-0", "flex-col");
 
-    const top = screen.getByTestId("config-pinned-top");
-    expect(top).toHaveClass("shrink-0", "border-b", "bg-fin-surface", "px-2");
-    expect(top.contains(screen.getByTestId("variation-select"))).toBe(true);
-    expect(top.contains(screen.getByTestId("symbol-multiselect"))).toBe(true);
-
     const scroll = screen.getByTestId("config-params-scroll");
     expect(scroll).toHaveClass("@container", "flex-1", "min-h-0", "overflow-auto", "px-2");
-    expect(scroll.contains(screen.getByTestId("param-or_minutes"))).toBe(true);
-    expect(scroll.contains(screen.getByTestId("days-input"))).toBe(false);
-    // The old heading and gradient cue are gone; params flow in the body.
-    expect(screen.queryByText("Parameters")).not.toBeInTheDocument();
+    expect(scroll.contains(screen.getByTestId("days-input"))).toBe(true);
+    // The old standalone heading + gradient cue are gone; Parameters is now a
+    // section label alongside Universe / Window / Risk.
+    expect(
+      within(screen.getByTestId("config-section-parameters")).getByText("Parameters"),
+    ).toBeInTheDocument();
     expect(screen.queryByTestId("config-params-fade")).not.toBeInTheDocument();
+
+    expect(screen.getByTestId("config-section-universe")).toContainElement(
+      screen.getByTestId("variation-select"),
+    );
+    expect(screen.getByTestId("config-section-universe")).toContainElement(
+      screen.getByTestId("symbol-multiselect"),
+    );
+    expect(screen.getByTestId("config-section-window")).toContainElement(
+      screen.getByTestId("days-input"),
+    );
+    expect(screen.getByTestId("config-section-parameters")).toContainElement(
+      screen.getByTestId("param-or_minutes"),
+    );
+    expect(screen.getByTestId("config-section-risk")).toContainElement(
+      screen.getByTestId("include-costs-checkbox"),
+    );
 
     // Responsive 2-column grid once the rail reaches 400px, one below.
     const grid = screen.getByTestId("param-or_minutes").closest(".grid");
@@ -635,11 +694,57 @@ describe("BacktestConfig", () => {
 
     const footer = screen.getByTestId("config-pinned-footer");
     expect(footer).toHaveClass("shrink-0", "border-t", "bg-fin-surface", "px-2", "py-1");
-    expect(footer.contains(screen.getByTestId("days-input"))).toBe(true);
-    expect(footer.contains(screen.getByTestId("include-costs-checkbox"))).toBe(true);
     expect(footer.contains(screen.getByTestId("run-backtest-btn"))).toBe(true);
     expect(footer.contains(screen.getByTestId("run-menu-btn"))).toBe(true);
     expect(footer.contains(screen.getByTestId("reset-btn"))).toBe(true);
+  });
+
+  it("keeps the Config tab budget at 12 stops before Run", async () => {
+    render(() => <BacktestConfig
+        {...defaultProps({
+          selectedStrategy: "orb",
+          selectedVariation: "var-1",
+          strategies: [mockStrategy({ id: "orb", name: "ORB" })],
+          variations: [mockVariation({ strategy_type: "orb" })],
+          selectedSymbols: ["TCS", "INFY"],
+        })}
+      />,
+      { wrapper: Wrapper },
+    );
+    const root = screen.getByTestId("strategy-config");
+    const tabbables = () =>
+      Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter(
+        (el) =>
+          !el.hasAttribute("disabled") &&
+          el.getAttribute("aria-hidden") !== "true" &&
+          !el.closest("[inert]") &&
+          el.tabIndex >= 0,
+      );
+    await waitFor(() => {
+      const stops = tabbables();
+      const runIndex = stops.findIndex((el) => el.getAttribute("data-testid") === "run-backtest-btn");
+      expect(runIndex).toBeGreaterThan(0);
+      expect(runIndex).toBeLessThanOrEqual(12);
+    });
+  });
+
+  it("hides only the run actions when hideRunActions is set", () => {
+    render(() => <BacktestConfig
+        {...defaultProps({ hideRunActions: true, selectedSymbols: ["TCS"] })}
+      />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.queryByTestId("config-pinned-footer")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("run-backtest-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("run-menu-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("reset-btn")).not.toBeInTheDocument();
+    // Days and Costs stay editable in their sections.
+    expect(within(screen.getByTestId("days-input")).getByRole("spinbutton")).toBeEnabled();
+    expect(screen.getByTestId("include-costs-checkbox")).toBeEnabled();
   });
 
   // The params middle is the only scrollport: the fade and the conditional

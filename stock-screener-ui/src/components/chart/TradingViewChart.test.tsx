@@ -94,7 +94,7 @@ import {
   clampPillOrigin,
 } from "./TradingViewChart";
 import { createChart, LineStyle } from "lightweight-charts";
-import { CHART_BG, MARKER_BORDER, NEGATIVE, POSITIVE, PRIMARY, SCALE_BLUE, TV_ENTRY_BUY, TV_ENTRY_SELL, TV_EXIT_SL, TV_EXIT_TP } from "@/ui/palette";
+import { CHART_BG, MARKER_BORDER, PRIMARY, RSI_OVERBOUGHT, RSI_OVERSOLD, SCALE_BLUE, TV_ENTRY_BUY, TV_ENTRY_SELL, TV_EXIT_SL, TV_EXIT_TP } from "@/ui/palette";
 import { toEpochSeconds } from "@/utils/chart/time";
 import { withAlpha } from "@/utils/color";
 import { contrastRatio } from "@/utils/contrast";
@@ -1248,10 +1248,10 @@ describe("trade markers by side", () => {
       price: 25710, title: "Entry 25710", color: PRIMARY, lineWidth: 1, lineStyle: LineStyle.Solid,
     }));
     expect(calls).toContainEqual(expect.objectContaining({
-      price: 25690, title: "SL 25690", color: NEGATIVE, lineWidth: 1, lineStyle: LineStyle.Dashed,
+      price: 25690, title: "SL 25690", color: TV_EXIT_SL, lineWidth: 1, lineStyle: LineStyle.Dashed,
     }));
     expect(calls).toContainEqual(expect.objectContaining({
-      price: 25740, title: "TP 25740", color: POSITIVE, lineWidth: 1, lineStyle: LineStyle.Dashed,
+      price: 25740, title: "TP 25740", color: TV_EXIT_TP, lineWidth: 1, lineStyle: LineStyle.Dashed,
     }));
   });
 
@@ -1288,18 +1288,57 @@ describe("chart host text alternative (A5)", () => {
 });
 
 describe("RSI pane", () => {
-  test("guides carry one label per value (axis label, no duplicate title)", () => {
-    render(() => <TradingViewChart candles={CANDLES} rsiData={{ period: 14, data: [55, 60] }} />);
+  /** Guide price-line options from a fresh render (default or NT theme). */
+  const guideOptions = (theme?: "nt") => {
+    render(() => (
+      <TradingViewChart candles={CANDLES} rsiData={{ period: 14, data: [55, 60] }} theme={theme} />
+    ));
     const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
     const paneOne = chart.addSeries.mock.calls
       .map((call: any[], i: number) => (call[2] === 1 ? chart.addSeries.mock.results[i].value : null))
       .filter(Boolean);
     expect(paneOne.length).toBeGreaterThan(0);
     const guides = paneOne.flatMap((s: any) => s.createPriceLine.mock.calls.map(([o]: any[]) => o));
+    cleanup();
+    return guides;
+  };
+
+  test("guides carry one label per value (axis label, no duplicate title)", () => {
+    const guides = guideOptions();
     expect(guides.map((g: any) => g.price)).toEqual([70, 30]);
     for (const guide of guides) {
       expect(guide.axisLabelVisible).toBe(true);
       expect(guide.title).toBeUndefined();
+    }
+  });
+
+  test("the 70/30 guide pair is the dedicated RSI ink in both themes", () => {
+    for (const theme of [undefined, "nt"] as const) {
+      expect(guideOptions(theme).map((g: any) => g.color)).toEqual([RSI_OVERBOUGHT, RSI_OVERSOLD]);
+    }
+  });
+
+  test("pane title names both guide levels so red/green is not colour-only", () => {
+    const drawn: string[] = [];
+    const ctx = {
+      setTransform: vi.fn(),
+      clearRect: vi.fn(),
+      measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
+      fillRect: vi.fn(),
+      fillText: vi.fn((text: string) => drawn.push(text)),
+    };
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 400, height: 300, x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 300,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const ctxSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+    try {
+      render(() => <TradingViewChart candles={CANDLES} rsiData={{ period: 14, data: [55, 60] }} />);
+      expect(drawn.some((text) => text.includes("OB 70"))).toBe(true);
+      expect(drawn.some((text) => text.includes("OS 30"))).toBe(true);
+    } finally {
+      rectSpy.mockRestore();
+      ctxSpy.mockRestore();
     }
   });
 });

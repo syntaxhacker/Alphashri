@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Box, Divider, Text } from "@/ui";
 import { cn } from "@/ui/cn";
+import { IconChevronDown } from "@/ui/icons";
 import type { JobDTO, PatternSummary } from "@/types/chartPatterns";
 import { fetchLiveStatus, isLiveUniverse, type LiveLoopStatus } from "@/state/chartPatterns";
 import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
@@ -20,10 +21,19 @@ export interface ScanStatsProps {
 }
 
 interface StatCell {
-  key: "scanned" | "patterns" | "in_view" | "confirmed" | "bull_bear" | "data_through" | "last_scan";
+  key: "scanned" | "confirmed" | "bull_bear";
   label: string;
   value: string;
   tone?: string;
+  /** Unit / action spelled out for the tooltip (the strip has no room for it). */
+  hint: string;
+}
+
+interface ScanStatsModel {
+  cells: StatCell[];
+  dataThrough: string;
+  dataThroughIsIst: boolean;
+  lastScan: string;
 }
 
 function num(value: number | null | undefined): string {
@@ -42,11 +52,20 @@ function resolveUniverse(value: ScanStatsProps["universe"]): string | null | und
   return typeof value === "function" ? value() : value;
 }
 
-function buildCells(
+/**
+ * Three decision counters plus one muted freshness line.
+ *
+ * `In view` / `Patterns` were two equal counters fed by the same displayed-row
+ * count, and they could disagree with the results toolbar's "Showing X of Y"
+ * and the per-TF matrix headers. The active surface's own headers are the one
+ * source of truth for rows, so the strip keeps only scan scope and the two
+ * filterable counts, and labels what each number means via `hint`/`title`.
+ */
+function buildModel(
   summary: PatternSummary | null,
   job?: JobDTO | null,
   seeded: string | null = null,
-): StatCell[] {
+): ScanStatsModel {
   const activeJob =
     job && (job.status === "queued" || job.status === "running") ? job : null;
   const scanned =
@@ -60,29 +79,42 @@ function buildCells(
         : "queued"
       : "running…"
     : relativeAge(summary?.last_scan_at);
-  const dataThrough = activeJob?.data_through ?? summary?.data_through;
-  return [
-    // Live scope: summary.scanned is distinct hit symbols, so the Seeded
-    // cell (live-loop coverage) replaces it once the status lands.
-    { key: "scanned", label: seeded ? "Seeded" : "Scanned", value: seeded ?? scanned },
-    { key: "patterns", label: "Patterns", value: num(summary?.patterns) },
-    { key: "in_view", label: "In view", value: num(summary?.in_view) },
-    { key: "confirmed", label: "Confirmed", value: num(summary?.confirmed), tone: "success" },
-    {
-      key: "bull_bear",
-      label: "Bull / Bear",
-      value: `${num(summary?.bullish)} / ${num(summary?.bearish)}`,
-      tone: "primary",
-    },
-    {
-      key: "data_through",
-      label: "Last candle",
-      // Canonical IST date for parseable stamps; backend display strings
-      // (e.g. a "(delayed)" suffix) pass through unchanged.
-      value: dataThrough ? formatIstDateStamp(dataThrough) : "—",
-    },
-    { key: "last_scan", label: "Last scan", value: lastScan },
-  ];
+  const dataThroughRaw = activeJob?.data_through ?? summary?.data_through;
+  // Canonical IST date for parseable stamps; backend display strings
+  // (e.g. a "(delayed)" suffix) pass through unchanged.
+  const dataThrough = dataThroughRaw ? formatIstDateStamp(dataThroughRaw) : "—";
+  const dataThroughIsIst = dataThroughRaw != null && dataThrough !== dataThroughRaw;
+  return {
+    cells: [
+      // Live scope: summary.scanned is distinct hit symbols, so the Seeded
+      // cell (live-loop coverage) replaces it once the status lands.
+      {
+        key: "scanned",
+        label: seeded ? "Seeded" : "Scanned",
+        value: seeded ?? scanned,
+        hint: seeded
+          ? "Seeded symbols / universe symbols (live loop coverage)"
+          : "Symbols scanned in this universe",
+      },
+      {
+        key: "confirmed",
+        label: "Confirmed",
+        value: num(summary?.confirmed),
+        tone: "success",
+        hint: "Confirmed pattern rows",
+      },
+      {
+        key: "bull_bear",
+        label: "Bull / Bear",
+        value: `${num(summary?.bullish)} / ${num(summary?.bearish)}`,
+        tone: "primary",
+        hint: "Bullish / bearish pattern rows",
+      },
+    ],
+    dataThrough,
+    dataThroughIsIst,
+    lastScan,
+  };
 }
 
 export function ScanStats(props: ScanStatsProps) {
@@ -128,25 +160,27 @@ export function ScanStats(props: ScanStatsProps) {
     return `${num(status.seeded_symbols)} / ${num(status.total_symbols)}`;
   };
 
-  const cells = createMemo(() => {
+  const model = createMemo(() => {
     // Subscribe to the minute tick so `relativeAge` recomputes from Date.now().
     tick();
-    return buildCells(props.summary, props.job, seededValue());
+    return buildModel(props.summary, props.job, seededValue());
   });
-  const clickable = (key: StatCell["key"]): boolean =>
-    !!props.onSelect && (key === "confirmed" || key === "bull_bear");
+  // Only Confirmed is a single button cell; Bull/Bear is two inline buttons
+  // inside a plain container, so it must not get the cell-level affordance.
+  const cellClickable = (key: StatCell["key"]): boolean =>
+    !!props.onSelect && key === "confirmed";
 
   return (
     <Box
       data-testid="patterns-stats"
       className={cn(
         "flex min-w-0 items-center gap-0",
-        // Wrapping keeps the as-of/last-candle stats legible on a phone instead
-        // of parking them past the end of a clipped strip.
+        // Wrapping keeps the freshness line legible on a phone instead of
+        // parking it past the end of a clipped strip.
         narrow() ? "h-auto flex-wrap gap-x-3 gap-y-1 py-1" : "h-[30px] overflow-x-auto",
       )}
     >
-      <For each={cells()}>
+      <For each={model().cells}>
         {(cell, index) => (
           <Box className="flex shrink-0 items-baseline">
             <Show when={index() > 0 && !narrow()}>
@@ -157,22 +191,22 @@ export function ScanStats(props: ScanStatsProps) {
               type={cell.key === "confirmed" && props.onSelect ? "button" : undefined}
               data-testid={`patterns-stat-${cell.key}`}
               title={
-                cell.key === "confirmed"
-                  ? "Click to filter: confirmed only"
-                  : undefined
+                cell.key === "confirmed" && props.onSelect
+                  ? "Filter results: confirmed pattern rows"
+                  : cell.hint
               }
               onClick={
                 cell.key === "confirmed" && props.onSelect
                   ? () => props.onSelect?.("confirmed")
                   : undefined
               }
-              // Clickable stat cells are ~11px tall at text-ui-micro; at narrow
-              // widths they get the 24px touch floor (desktop strip unchanged).
+              // Clickable stat cells are one micro line tall; at narrow widths
+              // they get the 24px touch floor (desktop strip unchanged).
               className={cn(
                 "flex items-baseline gap-1 whitespace-nowrap leading-none",
-                narrow() && clickable(cell.key) ? "min-h-6 items-center" : undefined,
-                clickable(cell.key)
-                  ? "cursor-pointer appearance-none rounded-[4px] border-0 bg-transparent px-[2px] font-[inherit] text-inherit transition-colors hover:bg-fin-surface-alt"
+                narrow() && cellClickable(cell.key) ? "min-h-6 items-center" : undefined,
+                cellClickable(cell.key)
+                  ? "cursor-pointer appearance-none rounded-[4px] border border-fin-border bg-transparent px-[3px] font-[inherit] text-inherit transition-colors hover:border-fin-primary hover:bg-fin-surface-alt"
                   : undefined,
               )}
             >
@@ -189,9 +223,10 @@ export function ScanStats(props: ScanStatsProps) {
                     <button
                       type="button"
                       data-testid="patterns-stat-bullish"
+                      title="Filter results: bullish patterns"
                       aria-label={`${num(props.summary?.bullish)} bullish — filter to bullish patterns`}
                       className={cn(
-                        "hover:underline focus-visible:outline-2 focus-visible:outline-fin-primary",
+                        "underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-fin-primary",
                         narrow() ? "inline-flex min-h-6 min-w-6 items-center justify-center" : undefined,
                       )}
                       onClick={(event) => {
@@ -205,9 +240,10 @@ export function ScanStats(props: ScanStatsProps) {
                     <button
                       type="button"
                       data-testid="patterns-stat-bearish"
+                      title="Filter results: bearish patterns"
                       aria-label={`${num(props.summary?.bearish)} bearish — filter to bearish patterns`}
                       className={cn(
-                        "hover:underline focus-visible:outline-2 focus-visible:outline-fin-primary",
+                        "underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-fin-primary",
                         narrow() ? "inline-flex min-h-6 min-w-6 items-center justify-center" : undefined,
                       )}
                       onClick={(event) => {
@@ -220,10 +256,38 @@ export function ScanStats(props: ScanStatsProps) {
                   </>
                 </Show>
               </Text>
+              <Show when={cell.key === "confirmed" && props.onSelect}>
+                <IconChevronDown size={12} className="self-center opacity-60" aria-hidden="true" />
+              </Show>
             </Box>
           </Box>
         )}
       </For>
+      <Show when={!narrow()}>
+        <Divider orientation="vertical" style={{ height: "12px" }} className="mx-2 self-center" />
+      </Show>
+      <Box
+        data-testid="patterns-stat-meta"
+        className="flex shrink-0 items-baseline gap-1 whitespace-nowrap"
+        title="Last candle date is IST; last scan is relative to now"
+      >
+        <Text c="dimmed" className="text-ui-micro">
+          Last candle{" "}
+          <span data-testid="patterns-stat-data_through" className="font-mono tabular-nums">
+            {model().dataThrough}
+            {model().dataThroughIsIst ? " IST" : ""}
+          </span>
+        </Text>
+        <Text c="dimmed" aria-hidden="true" className="text-ui-micro">
+          ·
+        </Text>
+        <Text c="dimmed" className="text-ui-micro">
+          Last scan{" "}
+          <span data-testid="patterns-stat-last_scan" className="font-mono tabular-nums">
+            {model().lastScan}
+          </span>
+        </Text>
+      </Box>
     </Box>
   );
 }

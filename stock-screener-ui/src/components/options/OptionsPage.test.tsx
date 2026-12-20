@@ -123,6 +123,13 @@ describe("OptionsPage", () => {
   it("keeps the narrow-only overflow cue inside the fixed nav bar", () => {
     render(() => <OptionsPage {...defaultProps} />);
     const bar = document.querySelector("#options-nav-bar")!;
+    const list = screen.getByTestId("options-nav-list");
+    expect(screen.queryByTestId("options-nav-overflow-cue")).not.toBeInTheDocument();
+
+    Object.defineProperty(list, "scrollWidth", { configurable: true, value: 640 });
+    Object.defineProperty(list, "clientWidth", { configurable: true, value: 320 });
+    window.dispatchEvent(new Event("resize"));
+
     const cue = screen.getByTestId("options-nav-overflow-cue");
     expect(bar).toContainElement(cue);
     expect(cue).toHaveTextContent("→");

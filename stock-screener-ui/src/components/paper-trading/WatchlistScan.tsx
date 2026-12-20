@@ -12,6 +12,7 @@ import { formatTimeAgo } from "../../utils/ui-helpers";
 import type { PaperScanItem, PaperBotSnapshot } from "../../types/paperTrading";
 import { formatNear } from "./PositionsHelpers";
 import { WatchlistNarrowCards } from "./WatchlistNarrowCards";
+import { statusBorderColor } from "./watchlistStatus";
 import * as palette from "@/ui/palette";
 interface WatchlistScan2Props {
   snapshot: PaperBotSnapshot | null;
@@ -25,13 +26,6 @@ const STATUS_ORDER: Record<string, number> = {
   watching: 1,
   rejected: 2,
   skipped: 3,
-};
-
-const STATUS_BORDER_COLOR: Record<string, string> = {
-  signal: palette.POSITIVE,
-  watching: palette.WARNING,
-  rejected: palette.NEGATIVE,
-  skipped: palette.BORDER,
 };
 
 function isNewSignal(item: PaperScanItem, snapshotTs: string | null) {
@@ -351,7 +345,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
                       : undefined,
                   borderLeftWidth: "3px",
                   borderLeftStyle: "solid",
-                  borderLeftColor: STATUS_BORDER_COLOR[row.status] ?? STATUS_BORDER_COLOR.skipped,
+                  borderLeftColor: statusBorderColor(row.status),
                 };
               }}
               getRowTestId={(row) => `scan-row-${row.symbol}`}

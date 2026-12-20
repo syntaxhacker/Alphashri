@@ -1,6 +1,7 @@
 import { Show, splitProps } from "solid-js";
 import { alertTone, componentTokenVar, isCustomColor, TONE_ANCHORS } from "../componentTokens";
 import { cn } from "../cn";
+import { containerRadius } from "../layout/Paper";
 import { CloseButton } from "../misc/CloseButton";
 import * as palette from "../palette";
 import { pickTextColor } from "@/utils/contrast";
@@ -22,13 +23,6 @@ function hexRgb(hex: string): string {
   let h = hex.replace("#", "");
   if (h.length === 3) h = h.split("").map((ch) => ch + ch).join("");
   return `${parseInt(h.slice(0, 2), 16)}, ${parseInt(h.slice(2, 4), 16)}, ${parseInt(h.slice(4, 6), 16)}`;
-}
-
-function radiusValue(radius: UIAlertProps["radius"] | undefined): string | undefined {
-  if (radius == null) return undefined;
-  if (typeof radius === "number") return `${radius}px`;
-  const m: Record<string, string> = { xs: "4px", sm: "6px", md: "8px", lg: "12px", xl: "16px" };
-  return m[radius] ?? undefined;
 }
 
 export function Alert(props: UIAlertProps) {
@@ -57,7 +51,7 @@ export function Alert(props: UIAlertProps) {
   const isFilled = known.variant === "filled";
   const isOutline = known.variant === "outline";
   const isTransparent = known.variant === "transparent";
-  const br = radiusValue(known.radius);
+  const br = containerRadius(known.radius);
   const rgb = custom ? hexRgb(main) : undefined;
 
   let bg: string | undefined;

@@ -1,4 +1,4 @@
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Box, Text, Title, ToolbarRow } from "@/ui";
 import { StrategyRunnerConfig as StrategyRunnerConfigComp } from "./StrategyRunnerConfig";
 import { StrategyRunnerStats } from "./StrategyRunnerStats";
@@ -12,6 +12,10 @@ import * as palette from "@/ui/palette";
 function botConfigToBotInfo(bot: BotConfig): BotInfo {
   const s = bot.strategies?.[0];
   return { uuid: bot.uuid, name: bot.name, strategy_name: s?.name || "", strategy_type: s?.strategy_type || "", sl_pct: s?.sl_pct || 0, tp_pct: s?.tp_pct || 0, watchlist: [] };
+}
+
+function isAbortError(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { name?: string }).name === "AbortError";
 }
 
 function readConfigFromURL(): Partial<StrategyRunnerConfig> {
@@ -54,8 +58,10 @@ export function StrategyRunnerPage() {
   const [error, setError] = createSignal<string | null>(null);
   const [progress] = createSignal({ currentBot: 0, totalBots: 0, currentBotName: "" });
   // A stopped run must not repopulate the panel when its in-flight request
-  // eventually resolves; the token is bumped by Stop and Reset.
+  // eventually resolves; the token is bumped by Stop and Reset. The controller
+  // also cancels the HTTP request itself instead of merely hiding its result.
   let runToken = 0;
+  let runAbort: AbortController | null = null;
 
   const setConfig = (partial: Partial<StrategyRunnerConfig>) => {
     const next = { ...config(), ...partial };
@@ -69,17 +75,27 @@ export function StrategyRunnerPage() {
       .catch(() => {}); // auth-dependent, ignore silently
   });
 
+  const cancelRun = () => {
+    runToken++;
+    runAbort?.abort();
+    runAbort = null;
+  };
+
+  onCleanup(cancelRun);
+
   const startRunner = async () => {
     if (isRunning()) return;
     const cfg = config();
     const token = ++runToken;
+    const controller = new AbortController();
+    runAbort = controller;
     setIsRunning(true);
     setTrades([]);
     setSummary(null);
     setError(null);
 
     try {
-      const result = await runStrategyRunner(cfg);
+      const result = await runStrategyRunner(cfg, controller.signal);
       if (token !== runToken) return;
       const resultTrades = (result.trades || []) as StrategyRunnerTrade[];
       setTrades(resultTrades);
@@ -87,19 +103,22 @@ export function StrategyRunnerPage() {
         setSummary(result.summary as StrategyRunnerSummary);
       }
     } catch (err: any) {
+      // An abort is a cancelled run, not a failure: no error toast.
+      if (isAbortError(err)) return;
       if (token === runToken) setError(err.message || "Unknown error");
     } finally {
+      if (runAbort === controller) runAbort = null;
       if (token === runToken) setIsRunning(false);
     }
   };
 
   const stopRunner = () => {
-    runToken++;
+    cancelRun();
     setIsRunning(false);
   };
 
   const reset = () => {
-    runToken++;
+    cancelRun();
     setTrades([]);
     setSummary(null);
     setError(null);

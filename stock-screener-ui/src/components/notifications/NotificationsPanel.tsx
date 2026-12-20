@@ -46,7 +46,9 @@ export function NotificationsPanel(props: { opened: boolean; onClose: () => void
       setEvents((prev) => (pageNum === 0 ? incoming : mergeSurgeEvents(prev, incoming)));
       setTotal(Number.isFinite(data.total) ? data.total : 0);
       // Viewing the first page acknowledges today's alerts — the bell label
-      // drops back to "Notifications" until new ones arrive.
+      // drops back to "Notifications" until new ones arrive. The title's
+      // `total()` is all-time, so it is labelled as such rather than being
+      // conflated with the today-scoped acknowledgement.
       if (pageNum === 0) acknowledgeFromResponse(data);
     } catch {
       setLoadError("Could not load surge alerts.");
@@ -68,7 +70,7 @@ export function NotificationsPanel(props: { opened: boolean; onClose: () => void
     <Modal
       opened={props.opened}
       onClose={props.onClose}
-      title={`Surge Alerts (${total()})`}
+      title={`Surge Alerts (${total()} all-time)`}
       size="sm"
     >
       <Stack gap="xs">

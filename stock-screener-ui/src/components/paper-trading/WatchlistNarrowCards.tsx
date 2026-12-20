@@ -7,13 +7,7 @@ import { ClickableSymbolSolid } from "./ClickableSymbolSolid";
 import { formatTimeAgo } from "../../utils/ui-helpers";
 import type { PaperScanItem } from "../../types/paperTrading";
 import { formatNear } from "./PositionsHelpers";
-
-const STATUS_BORDER_COLOR: Record<string, string> = {
-  signal: palette.POSITIVE,
-  watching: palette.WARNING,
-  rejected: palette.NEGATIVE,
-  skipped: palette.BORDER,
-};
+import { statusBorderColor } from "./watchlistStatus";
 
 function Field(props: { label: string; value: string; testId: string; tone?: string }) {
   return (
@@ -50,7 +44,7 @@ export function WatchlistNarrowCards(props: {
               style={{
                 "border-left-width": "3px",
                 "border-left-style": "solid",
-                "border-left-color": STATUS_BORDER_COLOR[item.status] ?? STATUS_BORDER_COLOR.skipped,
+                "border-left-color": statusBorderColor(item.status),
                 "background-color": item.symbol === props.selectedSymbol ? alpha(palette.PRIMARY, 0.08) : undefined,
               }}
             >

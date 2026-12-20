@@ -49,9 +49,10 @@ export function walkForwardRowTitle(row: WalkForwardWindowRow): string {
 /**
  * Column budget (R19): each `size` is content-based at paper's micro type,
  * plus cell padding (6px × 2). Symbol 80 (≤10-char ticker), Win 40,
- * Test start 96 (16-char "2026-01-05 09:15" mono), OOS 56, Test net 72
- * ("+₹1234.5K"). The table's 380px floor leaves a little breathing room over
- * the 344px column sum so a narrow rail never squeezes the mono dates.
+ * Test start 122 (16-char "2026-01-05 09:15" mono measured at 122px),
+ * OOS 56, Test net 72 ("+₹1234.5K"). The table's 380px floor leaves a little
+ * breathing room over the 370px column sum so a narrow rail never squeezes
+ * the mono dates.
  */
 export const WFO_WINDOWS_TABLE_MIN_WIDTH = 380;
 
@@ -73,7 +74,7 @@ export function buildWalkForwardColumns(): TableColumnDef<WalkForwardWindowRow>[
     },
     {
       id: "window_idx",
-      header: "Win",
+      header: <span title="Window">Win</span>,
       accessorKey: "window_idx",
       size: 40,
       meta: { align: "right" },
@@ -89,19 +90,24 @@ export function buildWalkForwardColumns(): TableColumnDef<WalkForwardWindowRow>[
       id: "test_start_time",
       header: "Test start",
       accessorKey: "test_start_time",
-      size: 96,
+      size: 122,
       meta: { align: "left" },
-      cell: ({ row }) => (
-        <div class="flex items-center justify-start">
-          <Text ta="left" className="font-mono tabular-nums">
-            {row.original.test_start_time ? fmtWindowTime(row.original.test_start_time) : ""}
-          </Text>
-        </div>
-      ),
+      cell: ({ row }) => {
+        const text = row.original.test_start_time
+          ? fmtWindowTime(row.original.test_start_time)
+          : "";
+        return (
+          <div class="flex min-w-0 items-center justify-start">
+            <Text ta="left" truncate title={text} className="min-w-0 font-mono tabular-nums">
+              {text}
+            </Text>
+          </div>
+        );
+      },
     },
     {
       id: "test_trade_count",
-      header: "OOS",
+      header: <span title="OOS trades">OOS</span>,
       accessorKey: "test_trade_count",
       size: 56,
       meta: { align: "right" },
@@ -132,7 +138,7 @@ export function buildWalkForwardColumns(): TableColumnDef<WalkForwardWindowRow>[
               fw={pnl != null && pnl !== 0 ? 700 : undefined}
               className="font-mono tabular-nums"
             >
-              {pnl == null ? "—" : formatPnl(pnl)}
+              {pnl == null ? "—" : pnl === 0 ? "₹0" : formatPnl(pnl)}
             </Text>
           </div>
         );

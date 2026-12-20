@@ -114,6 +114,26 @@ export function roundWinRate(winRate: number | null | undefined): number | null 
   return Math.round(Math.min(100, Math.max(0, winRate)));
 }
 
+/**
+ * Drawdown as a share of peak equity. The backend `pct` has an undocumented
+ * denominator (439.9%-of-peak reads are not decodable); the amounts are.
+ * Returns null when there is no positive peak, and never claims more than the
+ * whole peak.
+ */
+export function formatDrawdownPct(
+  maxDD: { abs_inr?: number | null; pct?: number | null; peak_inr?: number | null } | null | undefined,
+): string | null {
+  // An explicitly broken pct (NaN/Infinity) means the drawdown payload is not
+  // trustworthy; a merely missing one can still be derived from the amounts.
+  if (typeof maxDD?.pct === "number" && !Number.isFinite(maxDD.pct)) return null;
+  const abs = finiteNumber(maxDD?.abs_inr);
+  const peak = finiteNumber(maxDD?.peak_inr);
+  if (abs == null || peak == null || peak <= 0) return null;
+  const pct = (abs / peak) * 100;
+  if (!Number.isFinite(pct)) return null;
+  return pct > 100 ? ">100% of peak" : `${pct.toFixed(1)}% of peak`;
+}
+
 export function formatWinRate(winRate: number): string {
   if (!Number.isFinite(winRate)) return "—";
   const rounded = roundWinRate(winRate)!;
@@ -292,8 +312,10 @@ export function BacktestSummary(props: BacktestSummaryProps) {
         // The denominator is gross P&L after losing trades, not gross profit:
         // label it so the ratio cannot be misread. Only meaningful against a
         // positive gross P&L (costs ÷ |≈0 or negative gross| was absurd).
+        // A ratio against a ₹0.1K-rounded base is noise (5613.8% of gross).
+        // Below one displayed K unit the denominator is not trustworthy.
         const costDrag =
-          grossPnl != null && grossPnl > 0 && totalCosts != null
+          grossPnl != null && grossPnl >= 1000 && totalCosts != null
             ? `${((totalCosts / grossPnl) * 100).toFixed(1)}% of gross P&L`
             : undefined;
         const sharpeText =
@@ -336,7 +358,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               </div>
             </Show>
             <div
-              className="grid min-w-0 w-full grid-cols-2 border-b border-fin-border bg-fin-surface @sm:grid-cols-4"
+              className="grid min-w-0 w-full grid-cols-2 gap-1 border-b border-fin-border bg-fin-surface @sm:grid-cols-4"
               data-testid="summary-primary-grid"
             >
               <Metric
@@ -428,13 +450,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 value={showMaxDD ? formatInrK(maxDD!.abs_inr) : "—"}
                 tone={showMaxDD ? "error" : undefined}
                 subtext={
-                  showMaxDD
-                    ? maxDD!.pct != null &&
-                      Number.isFinite(maxDD!.pct) &&
-                      (maxDD!.pct > 0 || maxDD!.abs_inr === 0)
-                      ? `${maxDD!.pct.toFixed(1)}% of peak`
-                      : "— of peak"
-                    : undefined
+                  showMaxDD ? formatDrawdownPct(maxDD) ?? "— of peak" : undefined
                 }
                 title="Max drawdown vs running peak cumulative profit — % is of peak profit, not of capital (no capital base)"
                 testid="summary-maxdd"

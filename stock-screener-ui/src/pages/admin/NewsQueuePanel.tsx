@@ -9,7 +9,7 @@ import type { NewsAnalysisQueueStatus, NewsAnalysisQueueStatusResponse } from ".
 
 import { API_BASE } from "@/api/config";
 
-const MONO = "font-mono tabular-nums text-ui-micro";
+const MONO = "font-mono tabular-nums";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -169,10 +169,9 @@ export function NewsQueuePanel() {
           <Show when={vm().hasQueue}>
             <CompactPanel title="Progress" flush>
               <Stack gap={2} className="px-1 py-[2px]">
-                <ToolbarRow gap={4} justify="space-between" wrap={false}>
-                  <Text size="xs" fw={500}>Progress</Text>
-                  <Text size="xs" c="dimmed" class={MONO}>{vm().qq.done + vm().qq.failed} / {vm().qq.total} ({vm().pct}%)</Text>
-                </ToolbarRow>
+                <Text size="xs" c="dimmed" ta="right" class={MONO}>
+                  {vm().qq.done + vm().qq.failed} / {vm().qq.total} ({vm().pct}%)
+                </Text>
                 <Progress value={vm().pct} size="sm" animated={!!vm().qq.pending} />
               </Stack>
             </CompactPanel>
@@ -180,24 +179,25 @@ export function NewsQueuePanel() {
 
           <ToolbarRow gap={4} justify="space-between" wrap={false}>
             <ToolbarRow gap={4} wrap={false}>
-              <Show when={busy()} fallback={
-                <Button size="xs" leftSection={<Icon name="plus" size={12} />} onClick={() => doAction("enqueue", { limit: 0, force: false })} loading={actionLoading() === "enqueue"} variant="light">
-                  Enqueue broken
-                </Button>
-              }>
-                <Button size="xs" leftSection={<Icon name="plus" size={12} />} onClick={() => doAction("enqueue", { limit: 0, force: false })} loading={actionLoading() === "enqueue"} disabled variant="light">
-                  Enqueue broken
-                </Button>
-              </Show>
-              <Show when={busy() || !vm().qq?.pending} fallback={
-                <Button size="xs" leftSection={<Icon name="player-play" size={12} />} onClick={() => doAction("process", {})} loading={actionLoading() === "process"}>
-                  Process next
-                </Button>
-              }>
-                <Button size="xs" leftSection={<Icon name="player-play" size={12} />} onClick={() => doAction("process", {})} loading={actionLoading() === "process"} disabled>
-                  Process next
-                </Button>
-              </Show>
+              <Button
+                size="xs"
+                variant="light"
+                leftSection={<Icon name="plus" size={12} />}
+                onClick={() => doAction("enqueue", { limit: 0, force: false })}
+                loading={actionLoading() === "enqueue"}
+                disabled={busy()}
+              >
+                Enqueue broken
+              </Button>
+              <Button
+                size="xs"
+                leftSection={<Icon name="player-play" size={12} />}
+                onClick={() => doAction("process", {})}
+                loading={actionLoading() === "process"}
+                disabled={busy() || !vm().qq.pending}
+              >
+                Process next
+              </Button>
             </ToolbarRow>
             <Badge size="xs" variant="outline" color={!vm().needsWork ? "success" : "warning"}>
               {vm().needs?.broken_summary ?? "—"} broken · {vm().needs?.null_analysis ?? "—"} null
@@ -206,7 +206,7 @@ export function NewsQueuePanel() {
 
           <Show when={result()}>
             {(r) => (
-              <Box p="xs" radius="sm" className="border border-fin-border" data-testid="ofj-news-result">
+              <Box p="xs" className="rounded-sm bg-fin-surface-alt" data-testid="ofj-news-result">
                 <Switch
                   fallback={
                     <Stack gap={2}>

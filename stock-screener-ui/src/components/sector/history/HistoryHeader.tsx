@@ -1,7 +1,6 @@
 import { Show } from "solid-js";
 import { ActionIcon, Box, Loader, Select, Text, ToolbarRow } from "@/ui";
 import { IconClock, IconRefresh } from "../../screener/icons";
-import type { SectorHistoryMarket } from "../../../types/sectorHistory";
 import { CompactToggle } from "../CompactToggle";
 
 export type HistoryView = "overview" | "lab";
@@ -13,7 +12,6 @@ const YEAR_OPTIONS = [
 ];
 
 export interface HistoryHeaderProps {
-  market: SectorHistoryMarket;
   years: number;
   view: HistoryView;
   loading: boolean;
@@ -25,8 +23,6 @@ export interface HistoryHeaderProps {
 }
 
 export function HistoryHeader(props: HistoryHeaderProps) {
-  const marketLabel = () => (props.market === "india" ? "India" : "US");
-
   return (
     <ToolbarRow
       gap={8}
@@ -36,13 +32,6 @@ export function HistoryHeader(props: HistoryHeaderProps) {
     >
       <Text fw={700} className="text-ui-micro whitespace-nowrap">
         Sector History
-      </Text>
-      <Text
-        c="dimmed"
-        data-testid="sector-history-market-label"
-        className="text-ui-micro font-mono whitespace-nowrap"
-      >
-        {marketLabel()}
       </Text>
       <Box className="w-[78px] min-w-[64px] shrink-0">
         <Select
@@ -88,10 +77,14 @@ export function HistoryHeader(props: HistoryHeaderProps) {
             fw={700}
             c="dimmed"
             data-testid="sector-history-cached"
-            title={props.cached ? "Cached month-end history" : "Latest completed month"}
+            title={
+              props.cached
+                ? "Saved month-end history, not live"
+                : "Latest completed month"
+            }
             className="text-ui-micro tracking-[0.4px] whitespace-nowrap"
           >
-            {props.cached ? "CACHED" : "LATEST"}
+            {props.cached ? "Month-end" : "Latest month"}
           </Text>
         </Show>
         <ActionIcon

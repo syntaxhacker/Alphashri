@@ -74,6 +74,24 @@ describe("SegmentedControl — view switch", () => {
     expect(onChange).toHaveBeenCalledWith("b");
   });
 
+  test("object items forward their own data-testid to the rendered button", () => {
+    render(() => (
+      <SegmentedControl
+        data={[
+          { value: "monitor", label: "Monitor", testId: "view-monitor" },
+          { value: "desk", label: "Desk", testId: "view-desk" },
+          { value: "plain", label: "Plain" },
+        ]}
+        data-testid="seg-items"
+      />
+    ));
+    const track = screen.getByTestId("seg-items");
+    expect(within(track).getByTestId("view-monitor")).toHaveTextContent("Monitor");
+    expect(within(track).getByTestId("view-desk")).toHaveTextContent("Desk");
+    // Items without a testId stay anonymous: the track id is not copied down.
+    expect(track.querySelectorAll("[data-testid]")).toHaveLength(2);
+  });
+
   test("a disabled item does not switch the view", () => {
     const onChange = vi.fn();
     render(() => (
@@ -165,7 +183,7 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     expect(owners).toEqual([track]);
     // Resting scroll positions MUST snap to chip seams (mandatory): with the
     // snapport inset by the unconditional left padding, the resting chip
-    // always starts clear of the left fade, never clipped mid-word at the
+    // always starts clear of the left gutter, never clipped mid-word at the
     // track's left edge after scrolling.
     expect(track.style.getPropertyValue("scroll-snap-type")).toBe("x mandatory");
     for (const button of track.querySelectorAll("button")) {
@@ -240,7 +258,7 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     expect(screen.getByRole("button", { name: "Scroll tabs" })).toBeVisible();
   });
 
-  test("no left cue within snap tolerance of the start, so the fade never covers the first chip", () => {
+  test("no left cue within snap tolerance of the start, so the gutter never covers the first chip", () => {
     render(() => (
       <SegmentedControl
         data={FIVE_TABS}
@@ -251,7 +269,7 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     ));
     const track = screen.getByTestId("seg-left-tolerance");
     // Reveal-active lands the track a few px in (first chip's border+padding
-    // offset); that resting seam must not summon the 32px fade over the
+    // offset); that resting seam must not summon the 32px gutter ahead of the
     // first chip's label start.
     setScrollMetrics(track, 400, 120, 3);
     expect(screen.queryByRole("button", { name: "Scroll tabs left" })).not.toBeInTheDocument();
@@ -337,8 +355,6 @@ function setButtonBox(button: Element, offsetLeft: number, offsetWidth: number) 
   Object.defineProperty(button, "offsetLeft", { configurable: true, value: offsetLeft });
   Object.defineProperty(button, "offsetWidth", { configurable: true, value: offsetWidth });
 }
-
-const CUE_PX = 32;
 
 /** Narrow rail: "All" fits at the left; later chips reach past the cue band. */
 const FIVE_BOXES = [
@@ -499,7 +515,7 @@ describe("SegmentedControl — scrollable track reveals the active chip", () => 
     });
   });
 
-  test("the active tab label clears the cue overlay instead of hiding under it", () => {
+  test("the active tab label stays inside the track, clear of the right gutter", () => {
     withFramedLayout((frames) => {
       render(() => (
         <SegmentedControl
@@ -516,11 +532,12 @@ describe("SegmentedControl — scrollable track reveals the active chip", () => 
       for (const cb of frames) cb(0);
 
       const active = within(track).getByRole("button", { name: "vis-5" });
-      // The cue paints over the rightmost 32px of the track; the selected
-      // label must end before that band, not merely inside clientWidth.
+      // The right chevron lives in a layout gutter outside the track, so the
+      // selected label only has to end inside the track itself.
       expect(active.offsetLeft + active.offsetWidth - track.scrollLeft).toBeLessThanOrEqual(
-        track.clientWidth - CUE_PX,
+        track.clientWidth,
       );
+      expect(track.parentElement?.style.marginRight).toBe("32px");
       expect(screen.getAllByRole("button", { name: "Scroll tabs" })).toHaveLength(1);
       expect(window.scrollX).toBe(0);
     });

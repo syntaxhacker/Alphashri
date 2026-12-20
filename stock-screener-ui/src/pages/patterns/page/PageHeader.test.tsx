@@ -17,7 +17,7 @@ vi.mock("@/components/patterns/ScanStats", () => ({
 describe("Patterns PageHeader", () => {
   afterEach(() => cleanup());
 
-  test("shows the one-line page-purpose subheader inside the header row", () => {
+  test("keeps the tab row and drops the redundant purpose sentence", () => {
     render(() => (
       <UIProvider>
         <Tabs value="scan">
@@ -25,17 +25,12 @@ describe("Patterns PageHeader", () => {
         </Tabs>
       </UIProvider>
     ));
-    const purpose = screen.getByTestId("patterns-page-purpose");
-    expect(purpose).toHaveTextContent(
-      "Pattern hits across the universe · click a pattern to open its chart",
-    );
-    expect(purpose).toHaveAttribute(
-      "title",
-      "Pattern hits across the universe · click a pattern to open its chart",
-    );
-    expect(screen.getByTestId("patterns-page-header")).toContainElement(purpose);
+    expect(screen.queryByTestId("patterns-page-purpose")).not.toBeInTheDocument();
     expect(screen.getByTestId("patterns-tab-scan")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-tab-watch")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-page-header")).toContainElement(
+      screen.getByTestId("patterns-stats"),
+    );
   });
 
   test("forwards the universe to ScanStats for the live Seeded stat", () => {

@@ -223,6 +223,12 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     }, PREVIEW_DEBOUNCE_MS);
   };
 
+  // Chunk-only intent: result rows already warm their own chart data at the
+  // page's timeframe, so they only need the lazy module download started.
+  const prefetchChartModule = () => {
+    void preloadPatternFullscreen();
+  };
+
   // Intent prefetch for every SymbolLink surface: chunk + chart data, both
   // deduped downstream (singleton promise; cache/in-flight join in the
   // patternsFullscreen store), so repeat hover/focus is free. Never touches
@@ -231,7 +237,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     // US rows route to the US chart page, which bundles the view itself;
     // there is no NSE chunk or chart data worth warming for them.
     if (isUsMarket(market)) return;
-    void preloadPatternFullscreen();
+    prefetchChartModule();
     void prefetchChartData(symbol);
   };
 
@@ -359,6 +365,7 @@ export function SymbolDockProvider(props: { children?: JSX.Element }) {
     preview,
     endPreview,
     prefetch,
+    prefetchChartModule,
     open,
     close,
     pinned: Boolean(fullscreen()?.pinned),

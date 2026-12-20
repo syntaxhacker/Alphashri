@@ -283,6 +283,10 @@ function TickerContainer(props: TickerContainerProps) {
       // the reserved rows while the drawer is open.
       className="market-ticker-frame flex box-border w-full min-w-0 shrink-0 flex-col overflow-hidden bg-fin-bg"
     >
+      {/* Scroll contract: this is the tape's single scroll owner, and its
+          overflow/height/flex-wrap are mode-dependent values read back by the
+          overflow measurement and pinned by the 390/1600 rail tests. They stay
+          inline so the branch is one source; the static frame above is classes. */}
       <Box
         ref={(el: HTMLDivElement) => { scroller = el; }}
         data-testid="market-ticker"

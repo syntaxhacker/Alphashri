@@ -106,7 +106,13 @@ export function ParamInput(props: {
       data-testid={testId()}
       aria-label={props.param.label}
       value={props.value ?? props.param.default}
-      onChange={(v) => props.onChange(Number(v))}
+      // Clearing a number field is "unset", not zero: never coerce "" to 0.
+      onChange={(v) => {
+        if (v === "" || v == null) return;
+        const numeric = Number(v);
+        if (!Number.isFinite(numeric)) return;
+        props.onChange(numeric);
+      }}
       min={props.param.min ?? undefined}
       max={props.param.max ?? undefined}
       step={props.param.step ?? 1}

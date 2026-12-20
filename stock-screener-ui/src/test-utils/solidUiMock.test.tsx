@@ -43,3 +43,18 @@ describe("solidUiMock Modal double", () => {
     fireEvent.click(close);
   });
 });
+
+describe("solidUiMock Button double", () => {
+  test("forwards disabled instead of dropping it", () => {
+    const { Button: MockButton } = mockSolidUi() as unknown as {
+      Button: (props: Record<string, unknown>) => unknown;
+    };
+
+    render(() => <MockButton disabled data-testid="disabled-button">Save</MockButton>);
+    expect(screen.getByTestId("disabled-button")).toBeDisabled();
+
+    cleanup();
+    render(() => <MockButton data-testid="enabled-button">Save</MockButton>);
+    expect(screen.getByTestId("enabled-button")).not.toBeDisabled();
+  });
+});

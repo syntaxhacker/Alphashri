@@ -38,24 +38,24 @@ export function BotNarrowCards(props: BotNarrowCardsProps) {
       data-testid="bots-narrow-cards"
       role="list"
       aria-label="Configured bots"
-      class="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto p-2"
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto p-2"
     >
       <For each={props.bots}>
         {(bot) => (
           <Box
             data-testid={`bot-row-${bot.id}`}
             role="listitem"
-            class="shrink-0 rounded border border-fin-border bg-fin-surface p-2"
+            className="shrink-0 rounded border border-fin-border bg-fin-surface p-2"
           >
-            <Group gap={8} wrap="nowrap" class="min-w-0 items-center justify-between gap-2">
-              <Group gap={4} wrap="nowrap" class="min-w-0 items-center gap-2">
+            <Group gap={8} wrap="nowrap" className="min-w-0 items-center justify-between">
+              <Group gap={4} wrap="nowrap" className="min-w-0 items-center">
                 <Box
                   w={8}
                   h={8}
-                  class="shrink-0 rounded-full"
+                  className="shrink-0 rounded-full"
                   style={{ "background-color": getBotIndicatorColor(bot.running) }}
                 />
-                <Text fw={600} class="truncate" data-testid={`bot-name-${bot.id}`}>{bot.name}</Text>
+                <Text fw={600} className="truncate" data-testid={`bot-name-${bot.id}`}>{bot.name}</Text>
                 <Show when={bot.live_trading}>
                   <Badge color="error" size="xs" variant="filled">LIVE</Badge>
                 </Show>
@@ -63,7 +63,7 @@ export function BotNarrowCards(props: BotNarrowCardsProps) {
                   <Badge color="secondary" size="xs" variant="filled">Inactive</Badge>
                 </Show>
               </Group>
-              <Box class="shrink-0" data-testid={`bot-status-${bot.id}`}>
+              <Box className="shrink-0" data-testid={`bot-status-${bot.id}`}>
                 <StatusBadge
                   running={bot.running}
                   pid={bot.pid ?? undefined}
@@ -72,17 +72,17 @@ export function BotNarrowCards(props: BotNarrowCardsProps) {
               </Box>
             </Group>
 
-            <Box class="mt-2 grid grid-cols-2 gap-x-2 gap-y-2">
+            <Box className="mt-2 grid grid-cols-2 gap-x-2 gap-y-2">
               <Field label="Strategies">
                 <BotSummaryCell bot={bot} />
               </Field>
               <Field label="Max positions">
-                <Text size="xs" fw={600} class="font-mono tabular-nums" data-testid={`bot-max-positions-${bot.id}`}>
+                <Text size="xs" fw={600} className="font-mono tabular-nums" data-testid={`bot-max-positions-${bot.id}`}>
                   {formatBotMaxPositions(bot.max_total_positions)}
                 </Text>
               </Field>
               <Field label="Max capital">
-                <Text size="xs" fw={600} class="font-mono tabular-nums" data-testid={`bot-max-capital-${bot.id}`}>
+                <Text size="xs" fw={600} className="font-mono tabular-nums" data-testid={`bot-max-capital-${bot.id}`}>
                   {formatBotCapitalPct(bot.max_total_capital_pct)}
                 </Text>
               </Field>

@@ -433,4 +433,22 @@ describe("BacktestEdgePanel", () => {
     expect(screen.getByTestId("edge-row-09")).toHaveAttribute("title", expect.stringContaining("WR —"));
     expect(screen.getByTestId("edge-row-10")).toHaveAttribute("title", expect.stringContaining("WR 40%"));
   });
+
+  test("the Edge stage is a focusable region with at least one tab stop", () => {
+    render(() => <BacktestEdgePanel symbol="NETWEB" trades={[makeTrade()]} />, { wrapper: Wrapper });
+    const panel = screen.getByTestId("edge-panel");
+    expect(panel).toHaveAttribute("role", "region");
+    expect(panel).toHaveAttribute("aria-label", "Edge profile");
+    expect(panel.tabIndex).toBe(0);
+    expect(panel.className).toContain("focus-visible:outline-2");
+    // Rows expose their full stats (PF/expectancy/exact net) to keyboard and AT,
+    // not only as a native title on a non-focusable div.
+    const rows = [...panel.querySelectorAll<HTMLElement>('[data-testid^="edge-row-"]')];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.tabIndex).toBe(0);
+      expect(row.getAttribute("aria-label")).toBeTruthy();
+    }
+    expect(panel.querySelectorAll('[tabindex="0"]').length).toBeGreaterThan(0);
+  });
 });

@@ -533,13 +533,40 @@ describe("AppLayout", () => {
     // One source per declaration: the frame utilities, not an inline duplicate.
     const shell = screen.getByTestId("app-shell");
     expect(shell.className).toContain("h-screen");
-    expect(shell.className).toContain("overflow-hidden");
+    expect(shell.className).toContain("overflow-x-clip");
+    expect(shell.className).toContain("overflow-y-hidden");
 
     const main = screen.getByTestId("app-main");
     expect(main.className).toContain("overflow-hidden");
     // The rail is a flex column so NavbarNested's internal scroll region can
     // actually shrink; a block wrapper would clip the last nav link.
     expect(screen.getByTestId("app-navbar").className).toContain("flex");
+  });
+
+  it("cannot be shifted horizontally by a closed overlay while a select is open", () => {
+    render(() => (
+      <TestWrapper>
+        <AppLayout>
+          <select data-testid="walk-forward-select" aria-label="Strategy" />
+        </AppLayout>
+      </TestWrapper>
+    ));
+
+    const shell = screen.getByTestId("app-shell");
+    // Belt and braces: clip (not hidden) means the shell is never a horizontal
+    // scroll container, so a fixed closed overlay parked off-screen cannot be
+    // reached by focus/scrollIntoView and shift the rail off-screen.
+    expect(shell.className).toContain("overflow-x-clip");
+
+    const select = screen.getByTestId("walk-forward-select");
+    fireEvent.focus(select);
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+
+    // happy-dom has no layout engine (both metrics are 0), so this pins the
+    // invariant the browser must keep: the shell never reports a scroll area
+    // wider than the viewport, and it never scrolls left.
+    expect(shell.scrollLeft).toBe(0);
+    expect(shell.scrollWidth).toBeLessThanOrEqual(shell.clientWidth);
   });
 
   it("keeps the desktop content column structurally unchanged", () => {

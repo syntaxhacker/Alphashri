@@ -121,18 +121,28 @@ describe("BacktestHistory", () => {
     ));
     expect(await screen.findByText("ORB Best")).toBeInTheDocument();
 
-    expect(HISTORY_TABLE_COLUMN_IDS).toEqual(["date", "strategy", "pnl", "trades", "actions"]);
-    expect(HISTORY_DETAIL_COLUMN_IDS).toEqual(["symbols", "win_rate", "sharpe", "maxdd"]);
+    expect(HISTORY_TABLE_COLUMN_IDS).toEqual(["date", "strategy", "pnl", "actions"]);
+    expect(HISTORY_DETAIL_COLUMN_IDS).toEqual([
+      "trades", "symbols", "win_rate", "sharpe", "maxdd",
+    ]);
     const table = screen.getByTestId("history-table");
     expect(table).toHaveAttribute("aria-label", "Saved backtests");
     const headers = [...table.querySelectorAll<HTMLElement>("th")];
     expect(headers.map((th) => th.textContent?.trim())).toEqual([
-      "Date", "Strategy", "Net P&L", "Trades", "Actions",
+      "Date", "Strategy", "Net P&L", "Actions",
     ]);
+    // Fixed columns: date 80 + pnl 96 + actions 72. Strategy is unsized so
+    // fixed layout hands it the remainder of the rail.
+    expect(headers.map((th) => th.style.width)).toEqual(["80px", "", "96px", "72px"]);
     const widths = headers.map((th) => Number.parseFloat(th.style.width || "0"));
-    expect(widths.reduce((a, b) => a + b, 0)).toBe(HISTORY_TABLE_MIN_WIDTH);
+    expect(widths.reduce((a, b) => a + b, 0)).toBe(248);
+    expect(HISTORY_TABLE_MIN_WIDTH).toBe(348);
     expect((table as HTMLElement).style.minWidth).toBe(`${HISTORY_TABLE_MIN_WIDTH}px`);
     expect(headers[0].style.position).toBe("sticky");
+    // Icon-only actions: three 24px controls fill the 72px column.
+    for (const id of ["history-load-btn-bt-1", "history-expand-btn-bt-1", "history-delete-btn-bt-1"]) {
+      expect(screen.getByTestId(id).style.width).toBe("24px");
+    }
     // R50 values render in the expandable detail line (null -> dash covered above).
     await fireEvent.click(screen.getByTestId("history-expand-btn-bt-1"));
     expect(screen.getByText("1.25")).toBeInTheDocument();
@@ -148,12 +158,11 @@ describe("BacktestHistory", () => {
     expect(await screen.findByText("ORB Best")).toBeInTheDocument();
     const row = screen.getByTestId("history-table").querySelector("tbody tr");
     const wrappers = [...row!.querySelectorAll<HTMLElement>(":scope > td > div")];
-    expect(wrappers).toHaveLength(5);
+    expect(wrappers).toHaveLength(4);
     expect(wrappers[0]).toHaveClass("justify-start"); // date
-    expect(wrappers[1]).toHaveClass("justify-center"); // strategy badge
+    expect(wrappers[1]).toHaveClass("justify-center"); // strategy
     expect(wrappers[2]).toHaveClass("justify-end"); // pnl
-    expect(wrappers[3]).toHaveClass("justify-end"); // trades
-    expect(wrappers[4]).toHaveClass("justify-center"); // actions
+    expect(wrappers[3]).toHaveClass("justify-center"); // actions
   });
 
   it("shows the empty state when there is no history", async () => {
@@ -196,6 +205,28 @@ describe("BacktestHistory", () => {
     expect(setSelectedSymbols).toHaveBeenCalledWith(["RELIANCE", "TCS"]);
     expect(setDays).toHaveBeenCalledWith(90);
     expect(onLoad).toHaveBeenCalledTimes(1);
+    // Provenance receives the saved run's timestamp, not just a bare reload.
+    expect(onLoad).toHaveBeenCalledWith("2026-11-10T10:30:00.000Z");
+  });
+
+  it("passes a null saved-at through onLoad when the saved run has no timestamp", async () => {
+    fetchBacktestDetails.mockResolvedValue({
+      ...item,
+      created_at: null,
+      results: [],
+      totals: { net_pnl: 0 },
+      variation_id: null,
+      chart_data: undefined,
+    });
+    const onLoad = vi.fn();
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active onLoad={onLoad} />
+      </Wrapper>
+    ));
+    expect(await screen.findByTestId("history-load-btn-bt-1")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("history-load-btn-bt-1"));
+    await waitFor(() => expect(onLoad).toHaveBeenCalledWith(null));
   });
 
   it("seeds every history chart_data entry (built and raw) and selects the first symbol", async () => {
@@ -285,6 +316,8 @@ describe("BacktestHistory", () => {
     await fireEvent.click(toggle);
     expect(screen.getByTestId("history-expand-btn-bt-1")).toHaveAttribute("aria-expanded", "true");
     const detail = screen.getByTestId("history-detail-bt-1");
+    expect(detail).toHaveTextContent("Trades:");
+    expect(detail).toHaveTextContent("16");
     expect(detail).toHaveTextContent("Symbols:");
     expect(detail).toHaveTextContent("RELIANCE, TCS");
     expect(detail).toHaveTextContent("Win rate:");

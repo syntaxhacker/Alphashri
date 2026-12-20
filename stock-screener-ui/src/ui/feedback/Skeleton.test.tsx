@@ -47,10 +47,11 @@ describe("Skeleton", () => {
     expect(el.className).toContain("rounded-full");
   });
 
-  test("radius tokens and inline styles are preserved", () => {
+  test("radius tokens follow the shared container scale and inline styles are preserved", () => {
     render(() => <Skeleton data-testid="sk-radius" radius="md" style={{ "background-color": "var(--color-fin-primary)" }} />);
     const el = screen.getByTestId("sk-radius");
-    expect(el.style.borderRadius).toBe("8px");
+    // Paper/Card container scale: xs 2 · sm 4 · md 6 · lg 10 · xl 14.
+    expect(el.style.borderRadius).toBe("6px");
     expect(el.style.backgroundColor).toBe("var(--color-fin-primary)");
   });
 

@@ -60,12 +60,24 @@ describe("ScanStats", () => {
   });
   afterEach(() => cleanup());
 
-  test("renders every stat key", () => {
+  test("renders three counters plus one freshness line", () => {
     render(() => <ScanStats summary={SUMMARY} />);
     const strip = screen.getByTestId("patterns-stats");
-    for (const key of ["scanned", "patterns", "in_view", "confirmed", "bull_bear", "data_through"]) {
+    for (const key of ["scanned", "confirmed", "bull_bear"]) {
       expect(within(strip).getByTestId(`patterns-stat-${key}`)).toBeInTheDocument();
     }
+    // One muted line owns both freshness values.
+    const meta = within(strip).getByTestId("patterns-stat-meta");
+    expect(within(meta).getByTestId("patterns-stat-data_through")).toBeInTheDocument();
+    expect(within(meta).getByTestId("patterns-stat-last_scan")).toBeInTheDocument();
+  });
+
+  test("drops the duplicate row counters owned by the results surface", () => {
+    render(() => <ScanStats summary={SUMMARY} />);
+    // In view / Patterns duplicated each other and could disagree with the
+    // toolbar's "Showing X of Y" and the per-TF matrix headers.
+    expect(screen.queryByTestId("patterns-stat-patterns")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-stat-in_view")).not.toBeInTheDocument();
   });
 
   test("fits the 30px tab row in one non-wrapping line", () => {
@@ -80,7 +92,7 @@ describe("ScanStats", () => {
   test("formats the bull/bear and data-through values", () => {
     render(() => <ScanStats summary={SUMMARY} />);
     expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("7 / 3");
-    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("30 Sep 2026");
+    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent("30 Sep 2026 IST");
   });
 
   test("renders placeholders when summary is null", () => {
@@ -132,6 +144,25 @@ describe("ScanStats", () => {
     expect(confirmed).not.toHaveAttribute("aria-label");
   });
 
+  test("marks filterable stats with a visible affordance", () => {
+    render(() => <ScanStats summary={SUMMARY} onSelect={vi.fn()} />);
+    const confirmed = screen.getByTestId("patterns-stat-confirmed");
+    expect(confirmed).toHaveAttribute("title", "Filter results: confirmed pattern rows");
+    // Chevron is the visible cue that the counter filters rather than sorts.
+    expect(confirmed.querySelector("svg")).not.toBeNull();
+    const bull = screen.getByTestId("patterns-stat-bullish");
+    const bear = screen.getByTestId("patterns-stat-bearish");
+    expect(bull).toHaveAttribute("title", "Filter results: bullish patterns");
+    expect(bear).toHaveAttribute("title", "Filter results: bearish patterns");
+    expect(bull.className).toContain("underline");
+    expect(bear.className).toContain("underline");
+    // The scope counter is read-only and says so instead.
+    expect(screen.getByTestId("patterns-stat-scanned")).toHaveAttribute(
+      "title",
+      "Symbols scanned in this universe",
+    );
+  });
+
   test("shows the relative age of the last scan", () => {
     const twelveMinAgo = new Date(Date.now() - 12 * 60_000).toISOString();
     render(() => <ScanStats summary={{ ...SUMMARY, last_scan_at: twelveMinAgo }} />);
@@ -180,30 +211,23 @@ describe("ScanStats", () => {
 
   test("renders a dash for every stat when summary is null", () => {
     render(() => <ScanStats summary={null} />);
-    for (const key of [
-      "scanned",
-      "patterns",
-      "in_view",
-      "confirmed",
-      "bull_bear",
-      "data_through",
-      "last_scan",
-    ]) {
+    for (const key of ["scanned", "confirmed", "bull_bear", "data_through", "last_scan"]) {
       expect(screen.getByTestId(`patterns-stat-${key}`)).toHaveTextContent("—");
     }
   });
 
-  test("renders a custom data_through value verbatim", () => {
+  test("renders a custom data_through value verbatim without claiming IST", () => {
     render(() => <ScanStats summary={{ ...SUMMARY, data_through: "2026-10-01 (delayed)" }} />);
-    expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent(
-      "2026-10-01 (delayed)",
-    );
+    const cell = screen.getByTestId("patterns-stat-data_through");
+    expect(cell).toHaveTextContent("2026-10-01 (delayed)");
+    // Only canonicalised stamps are labelled IST.
+    expect(cell).not.toHaveTextContent("IST");
   });
 
   test("formats large counts with en-IN grouping", () => {
-    render(() => <ScanStats summary={{ ...SUMMARY, scanned: 9700, patterns: 123456 }} />);
+    render(() => <ScanStats summary={{ ...SUMMARY, scanned: 9700, confirmed: 123456 }} />);
     expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("9,700");
-    expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("1,23,456");
+    expect(screen.getByTestId("patterns-stat-confirmed")).toHaveTextContent("1,23,456");
   });
 
   test("renders loaded-item counts when handed a paginated recount", () => {
@@ -215,8 +239,7 @@ describe("ScanStats", () => {
         summary={{ ...SUMMARY, patterns: 200, in_view: 200, confirmed: 87, bullish: 120, bearish: 80 }}
       />
     ));
-    expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("200");
-    expect(screen.getByTestId("patterns-stat-in_view")).toHaveTextContent("200");
+    // Displayed-row recounts land on the two filterable counters.
     expect(screen.getByTestId("patterns-stat-confirmed")).toHaveTextContent("87");
     expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("120 / 80");
     // Scan-level facts still come from the summary.

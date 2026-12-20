@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { Alert, Box, Loader, Text, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { CompactPanel } from "../common/compact";
@@ -91,6 +91,7 @@ export function monteCarloBarStyle(low: number, high: number) {
 /** One 32px stat cell: micro label over a mono value, no hint line. */
 function StatCell(props: {
   label: string;
+  shortLabel: string;
   value: string;
   testId: string;
   tone?: "success" | "error" | "warning";
@@ -120,7 +121,12 @@ function StatCell(props: {
           "text-overflow": "ellipsis",
         }}
       >
-        {props.label}
+        <span class="hidden @[400px]:inline" data-testid={`${props.testId}-label-full`}>
+          {props.label}
+        </span>
+        <span class="@[400px]:hidden" data-testid={`${props.testId}-label-short`}>
+          {props.shortLabel}
+        </span>
       </Text>
       <Text
         fw={700}
@@ -142,9 +148,55 @@ function StatCell(props: {
 function Histogram(props: { summary: MonteCarloSummary }) {
   const counts = () => props.summary.histogram.counts ?? [];
   const bins = () => props.summary.histogram.bins ?? [];
-  const maxCount = () => Math.max(1, ...counts());
-  const barHeight = (count: number) => (count / maxCount()) * 100;
   const finalPnl = () => props.summary.percentiles.final_pnl;
+  const [chartWidth, setChartWidth] = createSignal(0);
+  let chartEl: HTMLDivElement | undefined;
+
+  interface DisplayBin {
+    count: number;
+    low: number;
+    high: number;
+  }
+
+  /**
+   * All backend bins when they fit; otherwise merge neighbouring bins so each
+   * bar keeps at least 4px (+1px gap). Width 0 (SSR / happy-dom) keeps them all.
+   */
+  const displayBins = (): DisplayBin[] => {
+    const all = counts().map((count, index) => ({ count, ...binBounds(bins(), index) }));
+    const width = chartWidth();
+    if (width <= 0 || all.length <= 1) return all;
+    const maxBars = Math.max(1, Math.floor((width - 8) / 5));
+    if (all.length <= maxBars) return all;
+    const merged: DisplayBin[] = [];
+    for (let group = 0; group < maxBars; group += 1) {
+      const start = Math.floor((group * all.length) / maxBars);
+      const end = Math.max(start + 1, Math.floor(((group + 1) * all.length) / maxBars));
+      const slice = all.slice(start, end);
+      merged.push({
+        count: slice.reduce((sum, bin) => sum + bin.count, 0),
+        low: slice[0].low,
+        high: slice[slice.length - 1].high,
+      });
+    }
+    return merged;
+  };
+
+  const maxCount = () => Math.max(1, ...displayBins().map((bin) => bin.count));
+  const barHeight = (count: number) => (count / maxCount()) * 100;
+
+  onMount(() => {
+    const measure = () => setChartWidth(chartEl?.clientWidth ?? 0);
+    measure();
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    if (observer && chartEl) observer.observe(chartEl);
+    window.addEventListener("resize", measure);
+    onCleanup(() => {
+      observer?.disconnect();
+      window.removeEventListener("resize", measure);
+    });
+  });
 
   const domain = () => ({
     low: bins()[0] ?? 0,
@@ -168,36 +220,38 @@ function Histogram(props: { summary: MonteCarloSummary }) {
         </Text>
       }
     >
-      <Box className="flex min-w-0 flex-col">
+      <Box className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div
+          ref={(node) => {
+            chartEl = node;
+          }}
           role="group"
           aria-label="Final P&L histogram"
           data-testid="mc-histogram"
           class="relative flex items-end gap-px rounded-xs border border-fin-border p-1"
           style={{
-            height: "72px",
+            flex: "1 1 auto",
+            "min-height": "72px",
             "background-color": palette.SURFACE,
             overflow: "hidden",
           }}
         >
-          <For each={counts()}>
-            {(count, index) => {
-              const bounds = () => binBounds(bins(), index());
-              return (
-                <div
-                  role="img"
-                  aria-label={`${formatMoney(bounds().low)} to ${formatMoney(bounds().high)}: ${count} simulations`}
-                  title={`${formatMoney(bounds().low)} – ${formatMoney(bounds().high)}: ${count}`}
-                  data-testid="mc-histogram-bar"
-                  class="min-w-0 flex-1 rounded-xs"
-                  style={{
-                    height: count > 0 ? `${Math.max(2, barHeight(count))}%` : "0",
-                    "min-height": count > 0 ? "2px" : "0",
-                    ...monteCarloBarStyle(bounds().low, bounds().high),
-                  }}
-                />
-              );
-            }}
+          <For each={displayBins()}>
+            {(bin) => (
+              <div
+                role="img"
+                aria-label={`${formatMoney(bin.low)} to ${formatMoney(bin.high)}: ${bin.count} simulations`}
+                title={`${formatMoney(bin.low)} – ${formatMoney(bin.high)}: ${bin.count}`}
+                data-testid="mc-histogram-bar"
+                class="min-w-0 flex-1 rounded-xs"
+                style={{
+                  height: bin.count > 0 ? `${Math.max(2, barHeight(bin.count))}%` : "0",
+                  "min-height": bin.count > 0 ? "2px" : "0",
+                  "min-width": "4px",
+                  ...monteCarloBarStyle(bin.low, bin.high),
+                }}
+              />
+            )}
           </For>
           {/* Distribution markers: a median line with short p5/p95 ticks. */}
           <div
@@ -239,35 +293,43 @@ function Histogram(props: { summary: MonteCarloSummary }) {
         </div>
         <Box
           data-testid="mc-axis"
-          className="flex min-w-0 items-center justify-between gap-2 font-mono"
-          style={{ height: "16px", "line-height": "16px" }}
+          className="flex h-8 min-w-0 flex-wrap items-center justify-between gap-x-2 font-mono @[400px]:h-4 @[400px]:flex-nowrap"
+          style={{ "line-height": "16px" }}
         >
           <Text
             size="xs"
             c="dimmed"
             data-testid="mc-worst-final"
-            className="shrink-0"
+            className="order-2 shrink-0 @[400px]:order-1"
             style={{ "white-space": "nowrap" }}
           >
-            {formatMoney(props.summary.worst_final_pnl)}
+            min {formatMoney(props.summary.worst_final_pnl)}
           </Text>
-          <Text
-            size="xs"
-            c="dimmed"
-            className="min-w-0 flex-1 truncate text-center"
+          <Box
+            data-testid="mc-axis-summary"
+            role="group"
+            aria-label={`Final P&L percentiles: p5 ${formatMoney(finalPnl().p5)}, p50 ${formatMoney(finalPnl().p50)}, p95 ${formatMoney(finalPnl().p95)}`}
+            tabIndex={0}
+            className="order-1 w-full min-w-0 focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary @[400px]:order-2 @[400px]:w-auto @[400px]:flex-1"
           >
-            p5 {formatMoney(finalPnl().p5)} · p50{" "}
-            <span data-testid="mc-final-pnl">{formatMoney(finalPnl().p50)}</span> · p95{" "}
-            {formatMoney(finalPnl().p95)}
-          </Text>
+            <Text
+              size="xs"
+              c="dimmed"
+              className="block truncate text-center"
+            >
+              p5 {formatMoney(finalPnl().p5)} · p50{" "}
+              <span data-testid="mc-final-pnl">{formatMoney(finalPnl().p50)}</span> · p95{" "}
+              {formatMoney(finalPnl().p95)}
+            </Text>
+          </Box>
           <Text
             size="xs"
             c="dimmed"
             data-testid="mc-best-final"
-            className="shrink-0"
+            className="order-3 shrink-0"
             style={{ "white-space": "nowrap" }}
           >
-            {formatMoney(props.summary.best_final_pnl)}
+            max {formatMoney(props.summary.best_final_pnl)}
           </Text>
         </Box>
       </Box>
@@ -281,45 +343,96 @@ function SummaryBody(props: { summary: MonteCarloSummary }) {
       props.summary.seed == null ? "random seed" : `seed ${props.summary.seed}`
     } · p5-p95 = middle 90%`;
 
+  const assumptions = () => {
+    const parts: string[] = [];
+    if (props.summary.initial_equity != null) {
+      parts.push(`${formatCurrencyCompact(props.summary.initial_equity)} initial capital`);
+    }
+    if (props.summary.ruin_threshold != null) {
+      parts.push(`${formatPercent(props.summary.ruin_threshold * 100)} ruin floor`);
+    }
+    parts.push(`${props.summary.n_sims.toLocaleString("en-IN")} simulations`);
+    return `Assumes ${parts.join(" · ")}`;
+  };
+
+  const copyTarget = () =>
+    `seed ${props.summary.seed ?? "random"} · ${props.summary.n_sims.toLocaleString("en-IN")} sims`;
+
+  const copyRunMeta = () => {
+    const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+    if (!clipboard) return;
+    void clipboard.writeText(copyTarget()).catch(() => {});
+  };
+
   return (
-    <Box className="flex flex-col gap-2" data-testid="mc-summary">
+    <Box
+      className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
+      data-testid="mc-summary"
+      role="region"
+      aria-label="Monte Carlo simulation"
+      tabIndex={0}
+    >
       <Box
         data-testid="mc-stats"
-        className="grid grid-cols-4"
-        style={{ height: "32px" }}
+        className="grid grid-cols-2 @[400px]:grid-cols-4"
       >
         <StatCell
           first
           label="Prob profit"
+          shortLabel="Win %"
           value={formatProbability(props.summary.prob_profit)}
           testId="mc-prob-profit"
         />
         <StatCell
           label="Risk of ruin"
+          shortLabel="Ruin"
           value={formatProbability(props.summary.risk_of_ruin)}
           tone={props.summary.risk_of_ruin > 0 ? "warning" : undefined}
           testId="mc-risk-ruin"
         />
         <StatCell
           label="Expectancy"
+          shortLabel="Expect"
           value={formatMoney(props.summary.expectancy_mean)}
           tone={toneFor(props.summary.expectancy_mean)}
           testId="mc-expectancy"
         />
         <StatCell
-          label="Max DD"
+          label="Max DD (p50)"
+          shortLabel="DD p50"
           value={formatPercent(props.summary.percentiles.max_drawdown_pct.p50)}
           testId="mc-max-dd"
         />
       </Box>
+      <Box className="flex min-w-0 items-center gap-1" style={{ height: "16px" }}>
+        <Text
+          size="xs"
+          c="dimmed"
+          data-testid="mc-framing"
+          className="min-w-0 flex-1 truncate"
+          style={{ "line-height": "16px" }}
+        >
+          {framing()}
+        </Text>
+        <button
+          type="button"
+          data-testid="mc-copy"
+          aria-label="Copy seed and simulation count"
+          title="Copy seed and simulation count"
+          onClick={copyRunMeta}
+          className="shrink-0 cursor-pointer border-0 bg-transparent p-0 font-mono text-ui-micro text-fin-text-muted hover:text-fin-text focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
+        >
+          copy
+        </button>
+      </Box>
       <Text
         size="xs"
         c="dimmed"
-        data-testid="mc-framing"
+        data-testid="mc-assumptions"
         className="truncate"
         style={{ height: "16px", "line-height": "16px" }}
       >
-        {framing()}
+        {assumptions()}
       </Text>
       <Histogram summary={props.summary} />
     </Box>
@@ -328,7 +441,7 @@ function SummaryBody(props: { summary: MonteCarloSummary }) {
 
 export function MonteCarloPanel(props: MonteCarloPanelProps) {
   return (
-    <CompactPanel testId="mc-panel">
+    <CompactPanel testId="mc-panel" scrollable>
       <Show when={props.error}>
         {(error) => (
           <Alert

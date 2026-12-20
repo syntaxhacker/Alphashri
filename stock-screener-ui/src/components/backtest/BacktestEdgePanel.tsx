@@ -102,7 +102,15 @@ function Row(props: { b: EdgeBucket; maxAbs: number }) {
   const title = () =>
     `${props.b.label}: ${countText()} · ${fmtWr(props.b)} · ${fmtInr(props.b.netPnl)}${metaText() ? ` · ${metaText()}` : ""}`;
   return (
-    <Box title={title()} data-testid={`edge-row-${props.b.key}`} style={{ height: ROW_HEIGHT, "min-width": 0 }}>
+    <Box
+      title={title()}
+      data-testid={`edge-row-${props.b.key}`}
+      role="group"
+      aria-label={title()}
+      tabIndex={0}
+      className="focus-visible:outline-1 focus-visible:outline-offset-[-1px] focus-visible:outline-fin-primary"
+      style={{ height: ROW_HEIGHT, "min-width": 0 }}
+    >
       <Box className="flex items-center" style={{ height: ROW_HEIGHT, "min-width": 0, gap: "4px" }}>
         <Text
           size="xs"
@@ -395,7 +403,13 @@ export function BacktestEdgePanel(props: {
         </Box>
       </Match>
       <Match when={true}>
-        <Box className="p-2 min-w-0 w-full" data-testid="edge-panel">
+        <Box
+          className="p-2 min-w-0 w-full focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
+          data-testid="edge-panel"
+          role="region"
+          aria-label="Edge profile"
+          tabIndex={0}
+        >
           {/* One 16px header line: symbol · trades · net · WR, then side chips. */}
           <Box
             className="flex items-center"

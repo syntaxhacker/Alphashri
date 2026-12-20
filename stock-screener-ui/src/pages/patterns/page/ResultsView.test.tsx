@@ -99,16 +99,26 @@ describe("ResultsView dock focus return", () => {
     );
   });
 
-  test("dock shell is a programmatically focusable container with a focus-visible-only ring", async () => {
-    render(() => <ResultsView model={makeModel()} />);
+  test("dock shell is a named, programmatically focusable region with a focus-visible-only ring", async () => {
+    const pinFullscreen = vi.fn();
+    render(() => <ResultsView model={makeModel({ pinFullscreen })} />);
 
     const shell = await screen.findByTestId("patterns-chart-dock-shell");
+    // Focus is moved here by the page, so the focused box must carry a role
+    // and an accessible name instead of being an anonymous div.
+    expect(shell).toHaveAttribute("role", "region");
+    expect(shell).toHaveAttribute("aria-label", "Pattern chart");
+    expect(screen.getByRole("region", { name: "Pattern chart" })).toBe(shell);
     expect(shell).toHaveAttribute("tabindex", "-1");
     // Keyboard opens land here via focus(); a mouse open must not flash a ring.
     expect(shell.className).toContain("focus-visible:outline-2");
     expect(shell.className).toContain("focus-visible:outline-fin-primary");
     shell.focus();
     expect(document.activeElement).toBe(shell);
+    // The pin control lives in the chart toolbar; the shell must not pin on
+    // a mouse press (the old dead handler).
+    fireEvent.mouseDown(shell);
+    expect(pinFullscreen).not.toHaveBeenCalled();
   });
 });
 

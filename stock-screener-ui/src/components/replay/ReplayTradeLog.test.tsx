@@ -246,8 +246,8 @@ describe("ReplayTradeLog", () => {
   });
 
   it("auto-scrolls to bottom when isRunning and trades exist", () => {
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
+    const scrollTo = vi.fn();
+    Element.prototype.scrollTo = scrollTo;
     const trades = [makeTrade(1)];
     render(() => <UIProvider>
         <ReplayTradeLog
@@ -259,8 +259,8 @@ describe("ReplayTradeLog", () => {
         />
       </UIProvider>,
     );
-    expect(scrollIntoView).toHaveBeenCalledWith(
-      expect.objectContaining({ behavior: "smooth", block: "end" }),
+    expect(scrollTo).toHaveBeenCalledWith(
+      expect.objectContaining({ behavior: "smooth" }),
     );
   });
 });

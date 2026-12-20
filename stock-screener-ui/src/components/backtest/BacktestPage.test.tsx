@@ -47,6 +47,9 @@ vi.mock("../common/useTablePrefs", async () => {
 // so a store notify that touches no slice they read must add no entries.
 const resultsTable = vi.hoisted(() => ({ renders: 0 }));
 
+// A probe for the props the page hands to the Config form.
+const configProbe = vi.hoisted(() => ({ props: [] as Array<Record<string, unknown>> }));
+
 // A probe for the props the page hands to the unified (prop-sorted) table.
 const tradeTable = vi.hoisted(() => ({
   props: [] as Array<{
@@ -56,13 +59,17 @@ const tradeTable = vi.hoisted(() => ({
     symbol?: string;
     tradesCount?: number;
     includeCosts?: boolean;
+    onPickSymbol?: () => void;
   }>,
 }));
 
 vi.mock("./index", async () => {
   const { createEffect } = await import("solid-js");
   return {
-    BacktestConfig: () => null,
+    BacktestConfig: (props: Record<string, unknown>) => {
+      configProbe.props.push(props);
+      return <input data-testid="symbol-multiselect" />;
+    },
     BacktestProgress: () => null,
     BacktestSummary: () => null,
     BacktestResultsTable: (props: { results?: Array<{ symbol: string; trades?: number }> }) => {
@@ -86,6 +93,7 @@ vi.mock("./index", async () => {
       onSort: (col: string) => void;
       onRowClick?: (tradeNumber: number) => void;
       onClose?: () => void;
+      onPickSymbol?: () => void;
       symbol?: string;
       trades?: unknown[];
       includeCosts?: boolean;
@@ -99,6 +107,7 @@ vi.mock("./index", async () => {
           symbol: props.symbol,
           tradesCount: props.trades?.length,
           includeCosts: props.includeCosts,
+          onPickSymbol: props.onPickSymbol,
         });
       });
       const el = document.createElement("div");
@@ -178,7 +187,8 @@ vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ user: { initial_capital: 100_000 } }),
 }));
 
-import { BacktestPage } from "./BacktestPage";
+import { BacktestPage, formatHistorySavedAt } from "./BacktestPage";
+import { BacktestConfig as RealBacktestConfig } from "./BacktestConfig";
 import { decodeConfig } from "./useBacktestQueryParams";
 import {
   DEFAULT_DAYS,
@@ -221,19 +231,25 @@ function makeTrade(): Trade {
   };
 }
 
-function mountPage(openTradesPanel = true) {
+function mountPage(openTrades = false) {
   const result = render(() => (
     <UIProvider>
       <BacktestPage />
     </UIProvider>
   ));
-  // D11: the page no longer auto-opens Trades on results — tests that need the
-  // trades probe open the panel explicitly.
-  if (openTradesPanel) {
+  // The stage mounts one body at a time: tests that need the Trades body select
+  // its tab explicitly (the tab test id keeps the old panel-toggle name).
+  if (openTrades) {
     const toggle = screen.queryByTestId("panel-toggle-trades");
     if (toggle) fireEvent.click(toggle);
   }
   return result;
+}
+
+type StageId = "chart" | "results" | "trades" | "edge" | "robustness";
+
+function openStage(id: StageId) {
+  fireEvent.click(screen.getByTestId(`panel-toggle-${id}`));
 }
 
 function chartDataFor(symbol: string) {
@@ -314,6 +330,7 @@ beforeEach(() => {
   prefsMock.ids.length = 0;
   prefsMock.sortingCalls.length = 0;
   tradeTable.props.length = 0;
+  configProbe.props.length = 0;
   resultsTable.renders = 0;
   seed([]);
   setUrl("");
@@ -339,7 +356,7 @@ describe("BacktestPage viewport shell", () => {
 describe("BacktestPage trade-history sort persistence", () => {
   it("hydrates a single saved sort entry into sortColumn/sortDirection", async () => {
     seed([{ id: "net_pnl", desc: false }]);
-    mountPage();
+    mountPage(true);
 
     await waitFor(() => {
       expect(lastProps()?.sortColumn).toBe("net_pnl");
@@ -352,7 +369,7 @@ describe("BacktestPage trade-history sort persistence", () => {
 
   it("writes the new {id,desc} pair when a different column is sorted", async () => {
     seed([{ id: "net_pnl", desc: false }]);
-    mountPage();
+    mountPage(true);
     await waitFor(() => expect(lastProps()?.sortColumn).toBe("net_pnl"));
 
     fireEvent.click(screen.getByTestId("probe-sort-entry-price"));
@@ -366,7 +383,7 @@ describe("BacktestPage trade-history sort persistence", () => {
 
   it("toggles direction (and persists the flipped desc flag) on the same column", async () => {
     seed([{ id: "entry_price", desc: true }]);
-    mountPage();
+    mountPage(true);
     await waitFor(() => expect(lastProps()?.sortDirection).toBe("desc"));
 
     fireEvent.click(screen.getByTestId("probe-sort-entry-price"));
@@ -379,7 +396,7 @@ describe("BacktestPage trade-history sort persistence", () => {
 
   it("keeps the page default and does not write when saved sorting is empty", async () => {
     seed([]);
-    mountPage();
+    mountPage(true);
 
     await waitFor(() => expect(lastProps()).toBeDefined());
     expect(lastProps()?.sortColumn).toBe("entry_time");
@@ -391,7 +408,7 @@ describe("BacktestPage trade-history sort persistence", () => {
 describe("BacktestPage trade ledger cost wiring", () => {
   it("passes the page cost toggle through to the trade ledger", async () => {
     seedTwoSymbolResults();
-    mountPage();
+    mountPage(true);
     await waitFor(() => expect(lastProps()).toBeDefined());
     expect(lastProps()?.includeCosts).toBe(true);
 
@@ -453,24 +470,30 @@ describe("BacktestPage progress polling", () => {
   });
 });
 
-describe("BacktestPage notify isolation", () => {
-  it("does not re-render rail children for a notify that touches no slice they read", async () => {
+describe("BacktestPage stage discipline", () => {
+  it("does not re-render the mounted stage body for a notify that touches no slice it reads", async () => {
     seedTwoSymbolResults();
-    mountPage();
+    mountPage(true);
     await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByTestId("results-table-probe")).toBeInTheDocument());
 
     const tradesBefore = tradeTable.props.length;
-    const resultsBefore = resultsTable.renders;
     // Progress is read only by the progress UI, so this notify must not reach
-    // the trade ledger or the results table.
+    // the trade ledger.
     setProgress({ current: 1, total: 2, message: "unrelated" });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect({
-      trades: tradeTable.props.length - tradesBefore,
-      results: resultsTable.renders - resultsBefore,
-    }).toEqual({ trades: 0, results: 0 });
+    expect(tradeTable.props.length - tradesBefore).toBe(0);
+  });
+
+  it("unmounts an inactive stage body: one body at a time", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    openStage("results");
+    await waitFor(() => expect(screen.getByTestId("results-table-probe")).toBeInTheDocument());
+
+    openStage("trades");
+    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
+    expect(screen.queryByTestId("results-table-probe")).not.toBeInTheDocument();
   });
 });
 
@@ -485,8 +508,8 @@ describe("BacktestPage edge stats wiring", () => {
       },
     };
     vi.mocked(runBacktest).mockResolvedValueOnce({ stats } as never);
-    mountPage();
-    fireEvent.click(screen.getByTestId("panel-toggle-edge"));
+    mountPage(false);
+    openStage("edge");
     // Seeded trade is 09:30Z = 15:00 IST, so client buckets say 15–16 pre-run.
     await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("15–16"));
 
@@ -523,11 +546,14 @@ describe("BacktestPage edge stats wiring", () => {
       } as never;
     });
     mountPage(false);
-    fireEvent.click(screen.getByTestId("panel-toggle-edge"));
+    openStage("edge");
     await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("15–16"));
 
     fireEvent.click(screen.getByTestId("toolbar-run-btn"));
     await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("10–11"));
+
+    // The equity strip lives on the Chart stage; visit it to observe the run.
+    openStage("chart");
     await waitFor(() =>
       expect(screen.getByTestId("backtest-equity-section")).toBeInTheDocument(),
     );
@@ -543,9 +569,12 @@ describe("BacktestPage edge stats wiring", () => {
     );
     setChartDataBatch({ HISTORY: chartDataFor("HISTORY") } as never);
 
+    await waitFor(() =>
+      expect(screen.queryByTestId("backtest-equity-section")).not.toBeInTheDocument(),
+    );
+    openStage("edge");
     await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("15–16"));
     expect(screen.getByTestId("edge-insight-best")).not.toHaveTextContent("10–11");
-    expect(screen.queryByTestId("backtest-equity-section")).not.toBeInTheDocument();
   });
 
   it("labels exits as per-symbol when the per-symbol results row supplies stats", async () => {
@@ -563,8 +592,8 @@ describe("BacktestPage edge stats wiring", () => {
       { net_pnl: 9, total_costs: 0, win_rate: 100, trades: 1, gross_pnl: 9 } as never,
     );
     setChartDataBatch({ NETWEB: chartDataFor("NETWEB") } as never);
-    mountPage();
-    fireEvent.click(screen.getByTestId("panel-toggle-edge"));
+    mountPage(false);
+    openStage("edge");
 
     await waitFor(() =>
       expect(screen.getByTestId("edge-exits-mix")).toHaveTextContent("Exits (symbol): TP 1"),
@@ -575,8 +604,8 @@ describe("BacktestPage edge stats wiring", () => {
   it("labels exits as run-wide when the Edge stats fall back to the run response", async () => {
     vi.mocked(runBacktest).mockResolvedValueOnce({ stats: { exits: { TP: 2 } } } as never);
     seedTwoSymbolResults();
-    mountPage();
-    fireEvent.click(screen.getByTestId("panel-toggle-edge"));
+    mountPage(false);
+    openStage("edge");
 
     fireEvent.click(screen.getByTestId("toolbar-run-btn"));
 
@@ -650,6 +679,9 @@ describe("BacktestPage completed zero-trade run", () => {
 
     fireEvent.click(screen.getByTestId("toolbar-run-btn"));
 
+    // A completed run stages Results; the no-trades workspace is the Chart tab.
+    await waitFor(() => expect(screen.getByTestId("stage-body-results")).toBeInTheDocument());
+    openStage("chart");
     await waitFor(() => {
       expect(screen.getByTestId("backtest-no-trades")).toHaveTextContent("No trades matched this run");
     });
@@ -673,7 +705,8 @@ describe("BacktestPage completed zero-trade run", () => {
     );
     expect(screen.getByTestId("backtest-no-trades")).toHaveTextContent("2 symbols tested · 0 trades");
     expect(screen.queryByTestId("backtest-empty-state")).not.toBeInTheDocument();
-    // The zero-trade symbol rows stay visible in the Results panel.
+    // The zero-trade symbol rows stay visible in the Results stage.
+    openStage("results");
     const probe = await screen.findByTestId("results-table-probe");
     expect(probe).toHaveTextContent("RELIANCE");
     expect(probe).toHaveTextContent("TCS");
@@ -743,17 +776,24 @@ describe("BacktestPage chart timeframe changes", () => {
 describe("BacktestPage chart trade highlight", () => {
   it("passes the selected trade id to the chart and clears it on symbol and timeframe changes", async () => {
     seedTwoSymbolResults();
-    mountPage();
+    mountPage(false);
     await waitFor(() =>
       expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB"),
     );
-    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
     expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-highlighted-trade", "");
 
+    // The ledger lives on the Trades stage; selecting a row keeps it mounted
+    // and hands the zoom to the Chart stage.
+    openStage("trades");
+    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
     fireEvent.click(screen.getByTestId("probe-trade-row"));
+    expect(screen.getByTestId("panel-toggle-trades")).toHaveAttribute("aria-selected", "true");
+
+    openStage("chart");
     await waitFor(() =>
       expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-highlighted-trade", "1"),
     );
+    expect(screen.getByTestId("chart-zoom-chip")).toHaveTextContent("Trade #1 · NETWEB");
 
     // A symbol switch drops the selection: the id belongs to the old chart.
     fireEvent.click(screen.getByTestId("chart-tab-SBILIFE"));
@@ -766,7 +806,10 @@ describe("BacktestPage chart trade highlight", () => {
     await waitFor(() =>
       expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB"),
     );
+    openStage("trades");
+    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
     fireEvent.click(screen.getByTestId("probe-trade-row"));
+    openStage("chart");
     await waitFor(() =>
       expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-highlighted-trade", "1"),
     );
@@ -789,8 +832,7 @@ describe("BacktestPage zoom to a trade outside the per-trade window", () => {
       { net_pnl: 9, total_costs: 0, win_rate: 100, trades: 100, gross_pnl: 9 } as never,
     );
     setChartDataBatch({ NETWEB: manyTradeChartData("NETWEB", 100) } as never);
-    mountPage();
-    await waitFor(() => expect(lastProps()).toBeDefined());
+    mountPage(false);
 
     fireEvent.click(screen.getByTestId("chart-mode-trades"));
     const scroller = await screen.findByTestId("trade-charts");
@@ -798,15 +840,19 @@ describe("BacktestPage zoom to a trade outside the per-trade window", () => {
     expect(scroller.querySelectorAll("[data-trade-number]")).toHaveLength(12);
     expect(scroller.querySelector('[data-trade-number="80"]')).toBeNull();
 
+    // The ledger stays mounted on its row click; the Chart stage reveals the
+    // selected row in the windowed list when it mounts.
+    openStage("trades");
     await waitFor(() => expect(lastProps()?.onRowClick).toBeTypeOf("function"));
     lastProps().onRowClick!(80);
+    expect(screen.getByTestId("panel-toggle-trades")).toHaveAttribute("aria-selected", "true");
 
-    // Zooming focuses the window on row #80 before querying the DOM, so the
-    // row mounts and the list is scrolled to it.
+    openStage("chart");
+    const nextScroller = await screen.findByTestId("trade-charts");
     await waitFor(() => {
-      expect(scroller.querySelector('[data-trade-number="80"]')).not.toBeNull();
+      expect(nextScroller.querySelector('[data-trade-number="80"]')).not.toBeNull();
     });
-    expect(scroller.scrollTop).toBeGreaterThan(0);
+    expect(nextScroller.scrollTop).toBeGreaterThan(0);
   });
 });
 
@@ -821,14 +867,69 @@ describe("BacktestPage strategy label (D07)", () => {
   });
 });
 
-describe("BacktestPage panel auto-open (D11)", () => {
-  it("auto-opens Results only; Trades stays collapsed with its badge", async () => {
+describe("BacktestPage stage default (D11)", () => {
+  it("stays on Chart for seeded results, then stages Results after a run", async () => {
     seedTwoSymbolResults();
     mountPage(false);
-    await waitFor(() => {
-      expect(screen.getByTestId("panel-results")).toHaveAttribute("data-open", "true");
-    });
-    expect(screen.getByTestId("panel-trades")).toHaveAttribute("data-open", "false");
+    expect(screen.getByTestId("panel-toggle-chart")).toHaveAttribute("aria-selected", "true");
+
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() =>
+      expect(screen.getByTestId("panel-toggle-results")).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
+    );
+    expect(screen.queryByTestId("stage-body-chart")).not.toBeInTheDocument();
+    // The switch is announced in the existing polite live region.
+    expect(screen.getByTestId("backtest-run-announcement")).toHaveTextContent("Results opened");
+  });
+
+  it("does not stage Results under a resting pointer", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    const resultsTab = screen.getByTestId("panel-toggle-results");
+    vi.spyOn(resultsTab, "getBoundingClientRect").mockReturnValue({
+      left: 100,
+      top: 40,
+      right: 220,
+      bottom: 72,
+      width: 120,
+      height: 32,
+      x: 100,
+      y: 40,
+      toJSON: () => ({}),
+    } as DOMRect);
+    fireEvent.pointerMove(window, { clientX: 150, clientY: 50 });
+
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalled());
+    // Pointer is over the Results tab: the stage stays put instead of
+    // activating a control the next click would toggle off.
+    expect(screen.getByTestId("panel-toggle-chart")).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("stage-body-results")).not.toBeInTheDocument();
+  });
+
+  it("never re-opens Results after the user leaves it", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() =>
+      expect(screen.getByTestId("panel-toggle-results")).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
+    );
+
+    openStage("chart");
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("panel-toggle-chart")).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("stage-body-results")).not.toBeInTheDocument();
   });
 });
 
@@ -888,7 +989,8 @@ describe("BacktestPage stale-results badge (U08)", () => {
         "Settings changed — results from previous run are stale.",
       );
     });
-    expect(screen.getByTestId("echarts-container")).toBeInTheDocument();
+    expect(screen.getByTestId("stage-body-results")).toBeInTheDocument();
+    expect(screen.getByTestId("backtest-left-tabs")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("toolbar-run-btn"));
     await waitFor(() => {
@@ -928,7 +1030,7 @@ describe("BacktestPage stale-results badge (U08)", () => {
     seedTwoSymbolResults();
     vi.mocked(runBacktest).mockResolvedValue({} as never);
     mountPage(false);
-    await waitFor(() => expect(screen.getByTestId("echarts-container")).toBeInTheDocument());
+    openStage("results");
     // Seeded (no in-page run yet): provenance already reflects displayed results.
     expect(screen.getByTestId("run-provenance-line")).toHaveTextContent("NETWEB, SBILIFE");
     expect(screen.getByTestId("run-provenance-line")).toHaveTextContent("90d");
@@ -952,10 +1054,44 @@ describe("BacktestPage stale-results badge (U08)", () => {
     expect(screen.getByTestId("run-provenance-line")).not.toHaveTextContent("OTHER");
   });
 
+  it("labels results loaded from saved history as such, and still marks them stale", async () => {
+    // No in-page run: the artifacts are seeded from the loaded results, the
+    // same path BacktestHistory uses after applying a saved config.
+    seedTwoSymbolResults();
+    mountPage(false);
+    openStage("results");
+
+    await waitFor(() =>
+      expect(screen.getByTestId("run-provenance-line")).toHaveTextContent(/^Loaded from history/),
+    );
+    const provenance = screen.getByTestId("run-provenance-line");
+    expect(provenance).toHaveTextContent("NETWEB, SBILIFE");
+    expect(provenance).toHaveTextContent("Costs on");
+    expect(screen.queryByTestId("stale-results-badge")).not.toBeInTheDocument();
+
+    // The history provenance stays truthful while an edit flags staleness.
+    setDays(30);
+    await waitFor(() => expect(screen.getByTestId("stale-results-badge")).toBeInTheDocument());
+    expect(screen.getByTestId("run-provenance-line")).toHaveTextContent(/^Loaded from history/);
+  });
+
+  it("labels an in-page run as Ran", async () => {
+    seedTwoSymbolResults();
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    mountPage(false);
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() =>
+      expect(screen.getByTestId("run-provenance-line")).toHaveTextContent(/^Ran /),
+    );
+    expect(screen.getByTestId("run-provenance-line")).not.toHaveTextContent(
+      /^Loaded from history/,
+    );
+  });
+
   it("seeds the submitted signature when results arrive without an in-page run (F4a)", async () => {
     seedTwoSymbolResults();
     mountPage(false);
-    await waitFor(() => expect(screen.getByTestId("echarts-container")).toBeInTheDocument());
+    openStage("results");
     expect(screen.queryByTestId("stale-results-badge")).not.toBeInTheDocument();
 
     setSelectedSymbols(["OTHER"]);
@@ -968,7 +1104,7 @@ describe("BacktestPage closed trades recovery (F2)", () => {
     seedTwoSymbolResults();
     mountPage(false);
     await waitFor(() => expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB"));
-    fireEvent.click(screen.getByTestId("panel-toggle-trades"));
+    openStage("trades");
     await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId("probe-close-trades"));
@@ -982,13 +1118,14 @@ describe("BacktestPage closed trades recovery (F2)", () => {
     fireEvent.click(screen.getByTestId("reopen-trades"));
     await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
 
+    // Symbol tabs live on the Chart stage; switching a symbol reopens trades.
+    openStage("chart");
     fireEvent.click(screen.getByTestId("chart-tab-SBILIFE"));
     await waitFor(() => expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "SBILIFE"));
     fireEvent.click(screen.getByTestId("chart-tab-NETWEB"));
-    await waitFor(() => {
-      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB");
-      expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument();
-    });
+    await waitFor(() => expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB"));
+    openStage("trades");
+    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
     expect(screen.queryByText(/Trades closed/)).not.toBeInTheDocument();
   });
 });
@@ -1155,18 +1292,17 @@ describe("BacktestPage chart/trades symbol invariant (D12)", () => {
     // store's tradeHistorySymbol (chartActions.setChartData) while the chart
     // still shows NETWEB.
     setTradeHistory([makeTrade()], "SBILIFE");
-    fireEvent.click(screen.getByTestId("panel-toggle-trades"));
-    await waitFor(() => {
-      expect(screen.getByTestId("panel-toggle-trades")).toHaveTextContent("Trades — NETWEB");
-    });
+    openStage("trades");
+    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
     expect(lastProps()?.symbol).toBe("NETWEB");
 
+    openStage("chart");
     fireEvent.click(screen.getByTestId("chart-tab-SBILIFE"));
-    await waitFor(() => {
-      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "SBILIFE");
-      expect(screen.getByTestId("panel-toggle-trades")).toHaveTextContent("Trades — SBILIFE");
-    });
-    expect(lastProps()?.symbol).toBe("SBILIFE");
+    await waitFor(() =>
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "SBILIFE"),
+    );
+    openStage("trades");
+    await waitFor(() => expect(lastProps()?.symbol).toBe("SBILIFE"));
     expect(lastProps()?.tradesCount).toBe(1);
   });
 });
@@ -1180,6 +1316,9 @@ describe("BacktestPage equity strip", () => {
     mountPage(false);
     await waitFor(() => expect(screen.getByTestId("echarts-container")).toBeInTheDocument());
     fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    // A run stages Results; the equity strip belongs to the Chart stage.
+    await waitFor(() => expect(screen.getByTestId("stage-body-results")).toBeInTheDocument());
+    openStage("chart");
     await waitFor(() =>
       expect(screen.getByTestId("backtest-equity-section")).toBeInTheDocument(),
     );
@@ -1258,28 +1397,416 @@ describe("BacktestPage progress and notices", () => {
 });
 
 describe("BacktestPage Monte Carlo panel", () => {
-  it("mounts the Monte Carlo section in the rail and toggles it", async () => {
+  it("mounts under Robustness and unmounts on sub-tab switch", async () => {
     mountPage(false);
-    const toggle = screen.getByTestId("panel-toggle-montecarlo");
-    expect(toggle).toHaveTextContent("Monte Carlo");
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByTestId("mc-section-empty")).not.toBeInTheDocument();
 
-    await fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    openStage("robustness");
+    // Walk-forward is the default sub-tab, so Monte Carlo is not mounted yet.
+    expect(screen.getByTestId("panel-toggle-walkforward")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.queryByTestId("mc-section-empty")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("panel-toggle-montecarlo"));
     // No pooled trades in this mount: the section says what it needs instead
     // of simulating.
     expect(await screen.findByTestId("mc-section-empty")).toHaveTextContent(
       "Run a backtest with trades",
     );
-    // The rail owns panel sizing now (bodyHeight/bodyMaxHeight are deprecated
-    // on CollapsiblePanel), so the body carries no inline height cap.
+    // The stage owns sizing, so the body carries no inline height cap.
     const body = screen.getByTestId("panel-body-montecarlo");
     expect(body.style.height).toBe("");
     expect(body.style.maxHeight).toBe("");
 
-    await fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(screen.getByTestId("panel-toggle-walkforward"));
     expect(screen.queryByTestId("mc-section-empty")).not.toBeInTheDocument();
+  });
+});
+
+describe("BacktestPage stage shell (M6)", () => {
+  it("defaults to Chart with exactly one mounted body", () => {
+    mountPage(false);
+    expect(screen.getByTestId("panel-toggle-chart")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("stage-body-chart")).toBeInTheDocument();
+    expect(screen.queryByTestId("stage-body-results")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("stage-body-trades")).not.toBeInTheDocument();
+  });
+
+  it("keeps one roving tab stop per strip; arrows move focus without activating", () => {
+    mountPage(false);
+    const chart = screen.getByTestId("panel-toggle-chart");
+    const results = screen.getByTestId("panel-toggle-results");
+    expect(chart).toHaveAttribute("tabindex", "0");
+    expect(results).toHaveAttribute("tabindex", "-1");
+
+    fireEvent.keyDown(chart, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(results);
+    expect(results).toHaveAttribute("tabindex", "0");
+    expect(chart).toHaveAttribute("tabindex", "-1");
+    // Focus moved; selection did not.
+    expect(chart).toHaveAttribute("aria-selected", "true");
+    expect(results).toHaveAttribute("aria-selected", "false");
+
+    fireEvent.keyDown(results, { key: "End" });
+    expect(document.activeElement).toBe(screen.getByTestId("panel-toggle-robustness"));
+    fireEvent.keyDown(screen.getByTestId("panel-toggle-robustness"), { key: "Home" });
+    expect(document.activeElement).toBe(chart);
+    // Still one tab stop after moving focus around.
+    const stops = within(screen.getByTestId("stage-tabs"))
+      .getAllByRole("tab")
+      .filter((tab) => tab.getAttribute("tabindex") === "0");
+    expect(stops).toHaveLength(1);
+  });
+
+  it("activates with Enter and moves focus to the new body heading", async () => {
+    mountPage(false);
+    const results = screen.getByTestId("panel-toggle-results");
+    results.focus();
+    fireEvent.keyDown(results, { key: "Enter" });
+
+    await waitFor(() => expect(screen.getByTestId("stage-body-results")).toBeInTheDocument());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId("stage-heading-results")),
+    );
+  });
+
+  it("clicking a tab stages it and unmounts the previous body", () => {
+    mountPage(false);
+    openStage("edge");
+    expect(screen.getByTestId("panel-toggle-edge")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("stage-body-edge")).toBeInTheDocument();
+    expect(screen.queryByTestId("stage-body-chart")).not.toBeInTheDocument();
+    const stops = within(screen.getByTestId("stage-tabs"))
+      .getAllByRole("tab")
+      .filter((tab) => tab.getAttribute("tabindex") === "0");
+    expect(stops).toHaveLength(1);
+  });
+
+  it("restores the selected stage from storage on the next visit", async () => {
+    mountPage(false);
+    openStage("trades");
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("alphashri.backtest.layout.v2") || "{}").stage).toBe(
+        "trades",
+      ),
+    );
+    cleanup();
+    mountPage(false);
+    expect(screen.getByTestId("panel-toggle-trades")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("does not yank an analysis stage when a run completes", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    openStage("edge");
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalled());
+    expect(screen.getByTestId("stage-body-edge")).toBeInTheDocument();
+    expect(screen.queryByTestId("stage-body-results")).not.toBeInTheDocument();
+  });
+});
+
+describe("BacktestPage console bands (M6)", () => {
+  it("renders the 84px Run card with strategy, meta, status and one primary", () => {
+    mountPage(false);
+    expect(screen.getByTestId("run-card")).toHaveClass("h-[84px]");
+    expect(screen.getByTestId("run-card-strategy")).toHaveTextContent("Orb");
+    expect(screen.getByTestId("run-card-meta")).toHaveTextContent("90d");
+    expect(screen.getByTestId("run-card-meta")).toHaveTextContent("costs on");
+    expect(screen.getByTestId("run-card-status")).toHaveTextContent("Ready");
+    expect(screen.getByTestId("run-card-run-btn")).toBeEnabled();
+    // The empty state's action is a link, not a second page-level primary.
+    expect(screen.getByTestId("empty-run-btn")).toHaveClass("underline");
+    expect(screen.getByTestId("toolbar-run-btn")).toBeInTheDocument();
+  });
+
+  it("disables Run when no symbol is selected", () => {
+    setSelectedSymbols([]);
+    mountPage(false);
+    expect(screen.getByTestId("run-card-run-btn")).toBeDisabled();
+  });
+
+  it("options run the save variant and clear the setup", async () => {
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    mountPage(false);
+    setDays(30);
+    await waitFor(() => expect(screen.getByTestId("run-card-meta")).toHaveTextContent("30d"));
+
+    await fireEvent.click(screen.getByTestId("run-card-menu-btn"));
+    await fireEvent.click(await screen.findByTestId("run-card-run-save"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalledWith(true));
+
+    await fireEvent.click(screen.getByTestId("run-card-menu-btn"));
+    await fireEvent.click(await screen.findByTestId("run-card-clear"));
+    await waitFor(() => expect(screen.getByTestId("run-card-meta")).toHaveTextContent("90d"));
+  });
+
+  it("Run index mirrors the stage: one selection, live summaries, click stages", async () => {
+    seedTwoSymbolResults();
+    // Row summaries are the low-priority cells: hidden below a 440px rail.
+    localStorage.setItem("alphashri.backtest.layout.v2", JSON.stringify({ railWidth: 440 }));
+    mountPage(false);
+    fireEvent.click(screen.getByTestId("run-index-toggle"));
+    await waitFor(() => expect(screen.getByTestId("run-index-body")).toBeInTheDocument());
+
+    expect(screen.getByTestId("run-index-summary")).toHaveTextContent("2 results · 2 trades");
+    expect(screen.getByTestId("run-index-row-summary-results")).toHaveTextContent(
+      "2 symbols · +₹10",
+    );
+    expect(screen.getByTestId("run-index-row-results")).not.toHaveAttribute("aria-current");
+
+    fireEvent.click(screen.getByTestId("run-index-row-results"));
+    expect(screen.getByTestId("panel-toggle-results")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("run-index-row-results")).toHaveAttribute("aria-current", "true");
+    const selected = within(screen.getByTestId("run-index-body"))
+      .getAllByRole("button")
+      .filter((row) => row.getAttribute("aria-current") === "true");
+    expect(selected).toHaveLength(1);
+
+    fireEvent.keyDown(screen.getByTestId("run-index-row-results"), { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByTestId("run-index-row-trades"));
+  });
+
+  it("badges a count only while the body does not repeat it", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    expect(screen.getByTestId("stage-badge-results")).toHaveTextContent("2");
+    expect(screen.getByTestId("stage-badge-trades")).toHaveTextContent("1");
+
+    openStage("trades");
+    // The ledger header repeats the trade count, so the tab badge goes away.
+    expect(screen.queryByTestId("stage-badge-trades")).not.toBeInTheDocument();
+    expect(screen.getByTestId("stage-badge-results")).toHaveTextContent("2");
+  });
+
+  it("passes hideRunActions and leaves no CSS hack (Run lives in the card)", () => {
+    mountPage(false);
+    expect(configProbe.props.at(-1)?.hideRunActions).toBe(true);
+    expect(screen.queryByTestId("config-band-run-css")).not.toBeInTheDocument();
+  });
+
+  it("hideRunActions keeps Days/Costs and drops the footer run controls", () => {
+    render(() => (
+      <UIProvider>
+        <RealBacktestConfig
+          strategies={[]}
+          variations={[]}
+          selectedStrategy="orb"
+          selectedVariation={null}
+          params={{}}
+          selectedSymbols={["NETWEB"]}
+          days={90}
+          includeCosts
+          isRunning={false}
+          saveToHistory
+          onStrategyChange={() => {}}
+          onVariationChange={() => {}}
+          onParamChange={() => {}}
+          onDaysChange={() => {}}
+          onIncludeCostsChange={() => {}}
+          onSaveToHistoryChange={() => {}}
+          onSymbolsChange={() => {}}
+          onReset={() => {}}
+          onRun={() => {}}
+          onRunAndSave={() => {}}
+          hideRunActions
+        />
+      </UIProvider>
+    ));
+    // Grouped form is real, not a CSS overlay...
+    expect(screen.getByTestId("config-section-universe")).toBeInTheDocument();
+    expect(screen.getByTestId("config-section-window")).toBeInTheDocument();
+    // ...the editable footer fields stay...
+    expect(screen.getByTestId("days-input")).toBeInTheDocument();
+    expect(screen.getByTestId("include-costs-checkbox")).toBeInTheDocument();
+    // ...and the duplicated run cluster is gone by prop, not by CSS.
+    expect(screen.queryByTestId("run-backtest-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("run-menu-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("reset-btn")).not.toBeInTheDocument();
+  });
+});
+
+describe("BacktestPage M6 phase 2", () => {
+  it("nests Walk-forward and Monte Carlo under Robustness with child-level selection", async () => {
+    mountPage(false);
+    fireEvent.click(screen.getByTestId("run-index-toggle"));
+    await waitFor(() => expect(screen.getByTestId("run-index-body")).toBeInTheDocument());
+
+    expect(within(screen.getByTestId("run-index-body")).getAllByRole("button")).toHaveLength(7);
+    expect(screen.getByTestId("run-index-row-robustness")).toHaveAttribute("data-depth", "0");
+    expect(screen.getByTestId("run-index-row-walkforward")).toHaveAttribute("data-depth", "1");
+    expect(screen.getByTestId("run-index-row-montecarlo")).toHaveAttribute("data-depth", "1");
+
+    fireEvent.click(screen.getByTestId("run-index-row-montecarlo"));
+    expect(screen.getByTestId("panel-toggle-robustness")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByTestId("panel-toggle-montecarlo")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByTestId("run-index-row-montecarlo")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    // One selection: the parent is a group label, not a second selected row.
+    expect(screen.getByTestId("run-index-row-robustness")).not.toHaveAttribute(
+      "aria-current",
+    );
+    expect(screen.getByTestId("stage-body-robustness")).toBeInTheDocument();
+  });
+
+  it("Escape from a stage body returns focus to the selected index row", async () => {
+    mountPage(false);
+    fireEvent.click(screen.getByTestId("run-index-toggle"));
+    openStage("edge");
+
+    const heading = screen.getByTestId("stage-heading-edge");
+    heading.focus();
+    fireEvent.keyDown(heading, { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByTestId("run-index-row-edge"));
+  });
+
+  it("Escape returns to the stage tab when the index is closed", () => {
+    mountPage(false);
+    openStage("edge");
+
+    const heading = screen.getByTestId("stage-heading-edge");
+    heading.focus();
+    fireEvent.keyDown(heading, { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByTestId("panel-toggle-edge"));
+  });
+
+  it("asks before resetting the layout and can cancel", () => {
+    mountPage(false);
+    openStage("edge");
+
+    fireEvent.click(screen.getByTestId("toolbar-reset-layout"));
+    expect(screen.getByTestId("reset-layout-confirm")).toBeInTheDocument();
+    expect(screen.getByTestId("panel-toggle-edge")).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.click(screen.getByTestId("reset-layout-cancel-btn"));
+    expect(screen.queryByTestId("reset-layout-confirm")).not.toBeInTheDocument();
+    expect(screen.getByTestId("panel-toggle-edge")).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.click(screen.getByTestId("toolbar-reset-layout"));
+    fireEvent.click(screen.getByTestId("reset-layout-confirm-btn"));
+    expect(screen.getByTestId("panel-toggle-chart")).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByTestId("reset-layout-confirm")).not.toBeInTheDocument();
+  });
+
+  it("hides low-priority index summaries below a 440px rail and keeps badges", async () => {
+    seedTwoSymbolResults();
+    mountPage(false); // 360 default
+    fireEvent.click(screen.getByTestId("run-index-toggle"));
+    await waitFor(() => expect(screen.getByTestId("run-index-body")).toBeInTheDocument());
+    expect(screen.queryByTestId("run-index-row-summary-results")).not.toBeInTheDocument();
+    expect(screen.getByTestId("stage-badge-results")).toBeInTheDocument();
+    expect(screen.queryByText("Universe · Window · Parameters · Costs")).not.toBeInTheDocument();
+
+    cleanup();
+    localStorage.setItem("alphashri.backtest.layout.v2", JSON.stringify({ railWidth: 440 }));
+    mountPage(false);
+    fireEvent.click(screen.getByTestId("run-index-toggle"));
+    await waitFor(() =>
+      expect(screen.getByTestId("run-index-row-summary-results")).toBeInTheDocument(),
+    );
+  });
+
+  it("Back to trades restores the ledger after a zoom", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    openStage("trades");
+    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("probe-trade-row"));
+
+    openStage("chart");
+    await waitFor(() => expect(screen.getByTestId("chart-zoom-chip")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("back-to-trades"));
+
+    expect(screen.getByTestId("panel-toggle-trades")).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
+  });
+
+  it("shows a dated IST provenance for a history load when the saved timestamp is forwarded", async () => {
+    seedTwoSymbolResults();
+    render(() => (
+      <UIProvider>
+        <BacktestPage historySavedAt="2026-11-02T09:15:00Z" />
+      </UIProvider>
+    ));
+    openStage("results");
+
+    await waitFor(() => {
+      const line = screen.getByTestId("run-provenance-line");
+      expect(line).toHaveTextContent(/^Loaded from history/);
+      expect(line).toHaveTextContent(formatHistorySavedAt("2026-11-02T09:15:00Z")!);
+    });
+    // The dated label does not change the stale contract.
+    setDays(30);
+    await waitFor(() => expect(screen.getByTestId("stale-results-badge")).toBeInTheDocument());
+  });
+});
+
+describe("BacktestPage trades empty body", () => {
+  it("keeps the trade table mounted for an empty ledger and forwards the picker", async () => {
+    setTradeHistory([], "TEST");
+    mountPage(false);
+    openStage("trades");
+
+    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
+    expect(lastProps()?.tradesCount).toBe(0);
+    expect(lastProps()?.onPickSymbol).toBeTypeOf("function");
+  });
+
+  it("activating Trades with no symbol focuses the body and keeps the picker in-stage", async () => {
+    setSelectedSymbols([]);
+    setTradeHistory(null, null);
+    mountPage(false);
+    openStage("trades");
+
+    const empty = await screen.findByTestId("trades-no-symbol");
+    await waitFor(() => expect(document.activeElement).toBe(empty));
+    expect(empty).toHaveAttribute("tabindex", "-1");
+    const stageBody = screen.getByTestId("stage-body-trades");
+    expect(stageBody.contains(empty)).toBe(true);
+    // The next tab stop is the in-body action, never the rail.
+    const pick = screen.getByTestId("trades-pick-symbol");
+    expect(empty.contains(pick)).toBe(true);
+
+    fireEvent.click(pick);
+    expect(document.activeElement).toBe(screen.getByTestId("symbol-multiselect"));
+  });
+
+  it("the real empty trade table focuses its body on mount and exposes the picker", async () => {
+    const { TradeHistoryTable: RealTradeHistoryTable } = await vi.importActual<
+      typeof import("./TradeHistoryTable")
+    >("./TradeHistoryTable");
+    const onPick = vi.fn();
+    render(() => (
+      <UIProvider>
+        <RealTradeHistoryTable
+          symbol="NETWEB"
+          trades={[]}
+          sortColumn="entry_time"
+          sortDirection="desc"
+          onSort={() => {}}
+          onRowClick={() => {}}
+          onClose={() => {}}
+          onPickSymbol={onPick}
+        />
+      </UIProvider>
+    ));
+
+    const empty = await screen.findByTestId("trade-history-empty");
+    await waitFor(() => expect(document.activeElement).toBe(empty));
+    const pick = screen.getByTestId("trade-history-pick-symbol");
+    expect(empty.contains(pick)).toBe(true);
+    fireEvent.click(pick);
+    expect(onPick).toHaveBeenCalledTimes(1);
   });
 });

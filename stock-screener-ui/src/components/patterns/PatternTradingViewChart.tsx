@@ -96,6 +96,16 @@ function sameStringSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean 
   return true;
 }
 
+/**
+ * Dev-only live-instance counter used by the chart perf audit to catch leaks.
+ * Production builds compile the body away (`import.meta.env.DEV` is false).
+ */
+function trackChartInstance(delta: 1 | -1): void {
+  if (!import.meta.env.DEV || typeof window === "undefined") return;
+  const host = window as Window & { __patternChartInstances?: number };
+  host.__patternChartInstances = Math.max(0, (host.__patternChartInstances ?? 0) + delta);
+}
+
 const CANDLE_UP = palette.MARKER_BORDER;
 const CANDLE_DOWN = palette.SCALE_BLUE[6] ?? palette.NEGATIVE;
 const PARTIAL_OPACITY = 0.4;
@@ -390,6 +400,10 @@ interface CachedZoneLabel {
   fullText: string;
   compactText: string;
   fallbackTexts: string[];
+  /** Alpha-composited paint strings, rebuilt only when the zone data changes. */
+  fillStyle: string;
+  strokeStyle: string;
+  textStyle: string;
 }
 
 interface OffscreenLevel extends TVLevel {
@@ -448,6 +462,8 @@ export const ZONE_LABEL_MAX_WIDTH_RATIO = 0.45;
 export const ZONE_LABEL_RIGHT_GUTTER = 88;
 /** Height of the zone pill, including its border. */
 export const ZONE_LABEL_HEIGHT = 14;
+/** Backdrop of every overlay pill (zones, chips, tags). */
+const ZONE_LABEL_FILL = "rgba(8,8,8,0.92)";
 /** Charts narrower than this use every compact-mode reduction (labels, fit). */
 export const COMPACT_CHART_WIDTH = 640;
 /** Charts narrower than this use the compact (touch-count-free) label. */
@@ -636,36 +652,84 @@ export function initialVisibleLogicalRange(
   return { from: firstVisible - padBars, to: barCount - 1 + offset + padBars };
 }
 
-function overlaps(
-  placed: readonly LabelRect[],
-  bx: number,
-  by: number,
-  w: number,
-  h: number,
-): boolean {
-  return placed.some((p) => bx < p.x + p.w && bx + w > p.x && by < p.y + p.h && by + h > p.y);
+/** Row height of the label-occupancy buckets; a 14-16 px label spans 2-3 rows. */
+const OCCUPANCY_ROW_PX = 8;
+
+interface OccupiedSpan {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
 }
 
-/** Nearest free vertical slot, or null when every slot collides. */
-function findVerticalSlot(
-  placed: readonly LabelRect[],
-  bx: number,
-  w: number,
-  desiredY: number,
-  h: number,
-  paneHeight: number,
-): number | null {
-  const maxY = Math.max(0, paneHeight - h);
-  const start = Math.min(Math.max(desiredY, 0), maxY);
-  const step = h + 2;
-  for (let guard = 0; guard <= 24; guard++) {
-    const candidates = guard === 0 ? [start] : [start + guard * step, start - guard * step];
-    for (const by of candidates) {
-      if (by < 0 || by > maxY) continue;
-      if (!overlaps(placed, bx, by, w, h)) return by;
-    }
+/**
+ * Row-bucketed occupancy index for label placement. The old slot search
+ * rescanned every placed rect for each of its 25 guard offsets (O(k^2) once a
+ * frame holds k labels); bucketing rects by the rows they touch keeps a probe
+ * to the two or three rows a label spans. The exact rect test is kept, so
+ * edge-touching labels still count as free just like the linear scan.
+ */
+class LabelOccupancy {
+  private readonly rows: OccupiedSpan[][];
+  private readonly rowHeight: number;
+
+  constructor(
+    placed: readonly LabelRect[] = [],
+    paneHeight = 0,
+    rowHeight = OCCUPANCY_ROW_PX,
+  ) {
+    this.rowHeight = Math.max(1, rowHeight);
+    const rowCount = Math.max(1, Math.ceil(Math.max(0, paneHeight) / this.rowHeight));
+    this.rows = Array.from({ length: rowCount }, () => []);
+    for (const rect of placed) this.add(rect);
   }
-  return null;
+
+  add(rect: LabelRect): void {
+    if (!(rect.w > 0) || !(rect.h > 0)) return;
+    const first = Math.max(0, Math.floor(rect.y / this.rowHeight));
+    const last = Math.min(
+      this.rows.length - 1,
+      Math.max(first, Math.ceil((rect.y + rect.h) / this.rowHeight) - 1),
+    );
+    const span: OccupiedSpan = {
+      x0: rect.x,
+      x1: rect.x + rect.w,
+      y0: rect.y,
+      y1: rect.y + rect.h,
+    };
+    for (let row = first; row <= last; row++) this.rows[row]!.push(span);
+  }
+
+  private collides(bx: number, by: number, w: number, h: number): boolean {
+    const first = Math.max(0, Math.floor(by / this.rowHeight));
+    const last = Math.min(
+      this.rows.length - 1,
+      Math.max(first, Math.ceil((by + h) / this.rowHeight) - 1),
+    );
+    for (let row = first; row <= last; row++) {
+      for (const span of this.rows[row]!) {
+        if (bx < span.x1 && bx + w > span.x0 && by < span.y1 && by + h > span.y0) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Nearest free vertical slot, or null when every slot collides. */
+  findSlot(bx: number, w: number, desiredY: number, h: number, paneHeight: number): number | null {
+    const maxY = Math.max(0, paneHeight - h);
+    const start = Math.min(Math.max(desiredY, 0), maxY);
+    const step = h + 2;
+    for (let guard = 0; guard <= 24; guard++) {
+      const candidates = guard === 0 ? [start] : [start + guard * step, start - guard * step];
+      for (const by of candidates) {
+        if (by < 0 || by > maxY) continue;
+        if (!this.collides(bx, by, w, h)) return by;
+      }
+    }
+    return null;
+  }
 }
 
 export interface IndicatorTagCandidate {
@@ -741,16 +805,18 @@ export function layoutIndicatorTags(
   }
 
   const placed: LabelRect[] = [...(geometry.placed ?? [])];
+  const occupancy = new LabelOccupancy(placed, geometry.paneHeight);
   const tags: ChartTagRect[] = [];
   for (const row of rows) {
     const w = geometry.measure(row.label);
     if (w > available) continue;
     const x = geometry.paneWidth - w - 4;
     if (x < geometry.gutterLeft) continue;
-    const y = findVerticalSlot(placed, x, w, row.y - h / 2, h, geometry.paneHeight);
+    const y = occupancy.findSlot(x, w, row.y - h / 2, h, geometry.paneHeight);
     if (y == null) continue;
     const rect: ChartTagRect = { ...row, x, y, w, h };
     placed.push(rect);
+    occupancy.add(rect);
     tags.push(rect);
   }
   return { tags, compact };
@@ -861,6 +927,25 @@ export function logicalRangesEqual(
 ): boolean {
   if (!a || !b) return false;
   return Math.abs(a.from - b.from) <= 1 && Math.abs(a.to - b.to) <= 1;
+}
+
+/**
+ * Epoch window covered by the visible logical range, with one bar of slack on
+ * each side so a band whose edge is just off-screen still paints its sliver.
+ * `null` means "no range information" (draw everything); an inverted window
+ * (`from > to`) means the viewport sits entirely past the data, so nothing can
+ * be visible. Callers use this to reject off-screen zones *before* paying for
+ * coordinate conversions.
+ */
+function visibleEpochBounds(
+  candles: readonly { time: number }[],
+  range: LogicalRangeLike | null,
+): { from: number; to: number } | null {
+  if (!range || candles.length === 0) return null;
+  const first = Math.max(0, Math.floor(range.from) - 1);
+  const last = Math.min(candles.length - 1, Math.ceil(range.to) + 1);
+  if (first > last) return { from: Number.POSITIVE_INFINITY, to: Number.NEGATIVE_INFINITY };
+  return { from: candles[first]!.time, to: candles[last]!.time };
 }
 
 interface ContentHasher {
@@ -1093,6 +1178,26 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   // Set first in cleanup so queued RO/range/effect callbacks that fire after
   // disposal never reach the (already removed) chart APIs.
   let disposed = false;
+  // Every animation frame this chart schedules is tracked so the disposal
+  // cleanup can cancel all of them. An untracked frame that fires after
+  // chart.remove() touches a disposed chart and keeps the instance alive.
+  const pendingFrames = new Set<number>();
+  function requestFrame(callback: FrameRequestCallback): number {
+    const id = requestAnimationFrame((time) => {
+      pendingFrames.delete(id);
+      callback(time);
+    });
+    pendingFrames.add(id);
+    return id;
+  }
+  function cancelFrame(id: number): void {
+    if (!pendingFrames.delete(id)) return;
+    cancelAnimationFrame(id);
+  }
+  function cancelAllFrames(): void {
+    for (const id of pendingFrames) cancelAnimationFrame(id);
+    pendingFrames.clear();
+  }
   let hiddenRef: ReadonlySet<string> = props.hiddenNames ?? EMPTY_HIDDEN;
   let fittedKey: string | null = null;
   /** Last fit ran at a tiny pane width; the ResizeObserver re-runs it at real size. */
@@ -1370,6 +1475,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       handleScale: true,
     });
     chart = created;
+    trackChartInstance(1);
 
     const bull = CANDLE_UP;
     const bear = CANDLE_DOWN;
@@ -1472,7 +1578,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       onCleanup(() => {
         ts.unsubscribeVisibleLogicalRangeChange?.(onRangeChange);
         if (overlayFrame) {
-          cancelAnimationFrame(overlayFrame);
+          cancelFrame(overlayFrame);
           overlayFrame = 0;
         }
       });
@@ -1495,8 +1601,12 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
     onCleanup(() => {
       disposed = true;
-      // Clear implied overlays before disposing chart
-      clearImpliedOverlays();
+      // Cancel every queued frame (overlay paint, fit re-assert, tiny-fit
+      // retry chain) before the chart APIs go away.
+      cancelAllFrames();
+      // Clear implied overlays before disposing chart. Forced: `disposed` is
+      // already true, but the price lines/series still belong to a live chart.
+      clearImpliedOverlays(true);
       ro.disconnect();
       if (zonesPrimitive && typeof candles.detachPrimitive === "function") {
         try {
@@ -1512,6 +1622,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         /* Chart already disposed (e.g. portal/outlet teardown ran this
            cleanup twice); lightweight-charts remove() is not idempotent. */
       }
+      trackChartInstance(-1);
       chart = null;
       candleSeries = null;
       volumeSeries = null;
@@ -1680,7 +1791,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       if (fitWidth != null && typeof ts.applyOptions === "function") {
         const fitted = range;
         const barSpacing = paneWidth / (fitted.to - fitted.from + 1);
-        requestAnimationFrame(() => {
+        requestFrame(() => {
           if (disposed || userGestureInteracted) return;
           try {
             ts.applyOptions({ barSpacing, rightOffset: 0 });
@@ -1739,7 +1850,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   function scheduleTinyFitRetry(attempt = 0) {
     if (tinyRetryScheduled || disposed) return;
     tinyRetryScheduled = true;
-    requestAnimationFrame(() => {
+    requestFrame(() => {
       tinyRetryScheduled = false;
       if (disposed || !tinyFitPending || userViewportInteracted || fittedKey == null || !chart) return;
       const ts = chart.timeScale();
@@ -2173,9 +2284,10 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     syncOffscreenLevels();
   });
 
-  // Helper to clear all implied-move overlays
-  function clearImpliedOverlays() {
-    if (disposed) return;
+  // Helper to clear all implied-move overlays. `force` is for the disposal
+  // cleanup, which sets `disposed` first but still owns live chart handles.
+  function clearImpliedOverlays(force = false) {
+    if (disposed && !force) return;
     impliedMovePriceLines.forEach(({ line }) => {
       try {
         candleSeries?.removePriceLine(line);
@@ -2491,6 +2603,11 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
           srZoneLabel(zone, formats.short.format(zone.top), true),
           zone.kind === "sr" ? "S/R" : zone.kind === "support" ? "S" : "R",
         ],
+        // Paint strings are data-scoped: a pan frame reuses them instead of
+        // rebuilding the rgba() text for every band on every draw.
+        fillStyle: ZONE_LABEL_FILL,
+        strokeStyle: withAlpha(zone.color, ZONE_BORDER_ALPHA),
+        textStyle: zone.color,
       });
     });
 
@@ -2530,7 +2647,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     if (disposed) return;
     if (geometryDirty) overlayGeometryDirty = true;
     if (overlayFrame) return;
-    overlayFrame = requestAnimationFrame(() => {
+    overlayFrame = requestFrame(() => {
       overlayFrame = 0;
       if (offscreenDirty) applyOffscreenLevels();
       drawEndLabels();
@@ -2560,7 +2677,12 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     }
     const width = overlaySize.width;
     const height = overlaySize.height;
-    const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    // Retina is the useful ceiling: beyond 2x the extra pixels cost fill time
+    // without being readable at label font sizes.
+    const dpr = Math.min(
+      2,
+      (typeof window !== "undefined" ? window.devicePixelRatio : 1) || 1,
+    );
     const cw = Math.round(width * dpr);
     const ch = Math.round(height * dpr);
     if (canvas.width !== cw || canvas.height !== ch) {
@@ -2785,11 +2907,39 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     if (zones.length > 0) {
       // Every visible band gets a tag (the 12 px gate is only the helper's
       // default): 1W/1M bands are often a few pixels tall yet still carry a
-      // useful price. Overlapping tags are stacked by findVerticalSlot below.
+      // useful price. Overlapping tags are stacked by the occupancy grid.
       const minBandHeight = 0;
       const zoneSeries = candleSeries;
       if (zoneSeries && typeof zoneSeries.priceToCoordinate === "function") {
-        for (const { zone, fullText, compactText, fallbackTexts } of zones) {
+        // Viewport bounds first: an off-screen band must cost zero coordinate
+        // conversions (and zero paint-string builds) on every pan frame.
+        const timeBounds = visibleEpochBounds(cache.data.candles, visibleLogicalRange());
+        let priceBounds: { from: number; to: number } | null = null;
+        if (typeof zoneSeries.priceScale === "function") {
+          try {
+            priceBounds = zoneSeries.priceScale().getVisibleRange();
+          } catch {
+            priceBounds = null;
+          }
+        }
+        const occupancy = new LabelOccupancy(placed, paneHeight);
+        for (const {
+          zone,
+          fullText,
+          compactText,
+          fallbackTexts,
+          fillStyle,
+          strokeStyle,
+          textStyle,
+        } of zones) {
+          const zoneStart = Math.min(zone.start, zone.end);
+          const zoneEnd = Math.max(zone.start, zone.end);
+          if (timeBounds && (zoneEnd < timeBounds.from || zoneStart > timeBounds.to)) continue;
+          if (priceBounds) {
+            const zoneTop = Math.max(zone.top, zone.bottom);
+            const zoneBottom = Math.min(zone.top, zone.bottom);
+            if (zoneTop < priceBounds.from || zoneBottom > priceBounds.to) continue;
+          }
           const xStart = ts.timeToCoordinate?.(zone.start as never);
           const xEnd = ts.timeToCoordinate?.(zone.end as never);
           const yTop = zoneSeries.priceToCoordinate(zone.top);
@@ -2813,8 +2963,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
           // Keep labels readable even when two bands sit on top of each other;
           // the first free slot wins, with the band centre as the fallback.
           const by =
-            findVerticalSlot(
-              placed,
+            occupancy.findSlot(
               placement.x,
               placement.w,
               placement.y,
@@ -2823,12 +2972,13 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
             ) ?? placement.y;
           const { x: bx, w, h } = placement;
           placed.push({ x: bx, y: by, w, h });
-          ctx.fillStyle = "rgba(8,8,8,0.92)";
-          ctx.strokeStyle = withAlpha(zone.color, ZONE_BORDER_ALPHA);
+          occupancy.add({ x: bx, y: by, w, h });
+          ctx.fillStyle = fillStyle;
+          ctx.strokeStyle = strokeStyle;
           ctx.lineWidth = 1;
           ctx.fillRect(bx, by, w, h);
           ctx.strokeRect(bx + 0.5, by + 0.5, w - 1, h - 1);
-          ctx.fillStyle = zone.color;
+          ctx.fillStyle = textStyle;
           ctx.fillText(placement.text, bx + padX, by + h / 2 + 0.5);
         }
       }
@@ -2856,7 +3006,11 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
   createEffect(() => {
     data();
-    drawEndLabels();
+    // Coalesced: a data change also schedules from syncOffscreenLevels, and
+    // the hidden-set effect below can fire in the same flush. Painting here
+    // synchronously made one change repaint the whole overlay two or three
+    // times; the frame callback paints it once.
+    scheduleOverlayDraw();
   });
 
   // Legend toggles: show/hide a pattern's line series in place (no recreate) and
@@ -2894,7 +3048,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       updateMarkers();
       syncZones();
       syncOffscreenLevels();
-      drawEndLabels();
+      scheduleOverlayDraw();
     });
   });
 

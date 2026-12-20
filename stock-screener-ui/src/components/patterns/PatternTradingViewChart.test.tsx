@@ -41,6 +41,7 @@ const mocks = vi.hoisted(() => {
       applyOptions: vi.fn(),
       attachPrimitive: vi.fn(),
       detachPrimitive: vi.fn(),
+      priceToCoordinate,
       priceScale: () => ({
         applyOptions: applyPriceScaleOptions,
         getVisibleRange: () => priceRangeState.current,
@@ -56,6 +57,8 @@ const mocks = vi.hoisted(() => {
   const fitContent = vi.fn();
   const setVisibleLogicalRange = vi.fn();
   const timeScaleWidth = vi.fn(() => 300);
+  const timeToCoordinate = vi.fn(() => 100);
+  const priceToCoordinate = vi.fn(() => 100);
   const chartApi = {
     addSeries: vi.fn((_kind?: unknown, _options?: unknown) => makeSeries()),
     removeSeries: vi.fn(),
@@ -67,6 +70,7 @@ const mocks = vi.hoisted(() => {
       width: timeScaleWidth,
       height: () => 24,
       options: () => ({ rightOffset: 12, barSpacing: 5 }),
+      timeToCoordinate,
       getVisibleLogicalRange: vi.fn(() => rangeState.current),
       subscribeVisibleLogicalRangeChange: vi.fn((handler: () => void) => {
         visibleRangeHandlers.add(handler);
@@ -89,6 +93,8 @@ const mocks = vi.hoisted(() => {
     fitContent,
     setVisibleLogicalRange,
     timeScaleWidth,
+    timeToCoordinate,
+    priceToCoordinate,
     chartApi,
     setMarkers,
     CandlestickSeries: { kind: "candlestick" },
@@ -308,6 +314,86 @@ describe("PatternTradingViewChart", () => {
     const { unmount } = render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
     unmount();
     expect(mocks.chartApi.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps chart instances and animation frames balanced across 5 mount/unmount cycles", () => {
+    const pendingFrames = new Set<number>();
+    let nextFrame = 1;
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(() => {
+      const id = nextFrame++;
+      pendingFrames.add(id);
+      return id;
+    });
+    const caf = vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id: number) => {
+      pendingFrames.delete(id);
+    });
+    class CapturingRO {
+      static instances: CapturingRO[] = [];
+      readonly callback: (entries: unknown[], observer: unknown) => void;
+      constructor(callback: (entries: unknown[], observer: unknown) => void) {
+        this.callback = callback;
+        CapturingRO.instances.push(this);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      emit(width: number, height: number) {
+        this.callback([{ contentRect: { width, height } }], this);
+      }
+    }
+    vi.stubGlobal("ResizeObserver", CapturingRO);
+    const registry = () =>
+      (window as Window & { __patternChartInstances?: number }).__patternChartInstances;
+    // A zero-width pane leaves the fit flagged tiny, so a resize arms the
+    // bounded retry chain (the frame that used to survive unmount) as well as
+    // the overlay paint.
+    mocks.timeScaleWidth.mockReturnValue(0);
+    try {
+      (window as Window & { __patternChartInstances?: number }).__patternChartInstances = 0;
+      for (let cycle = 1; cycle <= 5; cycle++) {
+        CapturingRO.instances = [];
+        const view = render(() => (
+          <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />
+        ));
+        expect(registry()).toBe(1);
+        CapturingRO.instances.at(-1)!.emit(880, 340);
+        expect(pendingFrames.size).toBeGreaterThan(0);
+        view.unmount();
+        expect(pendingFrames.size).toBe(0);
+        // The lightweight-charts range subscription is released too.
+        expect(mocks.visibleRangeHandlers.size).toBe(0);
+        expect(registry()).toBe(0);
+        expect(mocks.createChart).toHaveBeenCalledTimes(cycle);
+        expect(mocks.chartApi.remove).toHaveBeenCalledTimes(cycle);
+      }
+      expect(caf).toHaveBeenCalled();
+    } finally {
+      mocks.timeScaleWidth.mockReturnValue(300);
+      vi.unstubAllGlobals();
+      raf.mockRestore();
+      caf.mockRestore();
+      (window as Window & { __patternChartInstances?: number }).__patternChartInstances = 0;
+    }
+  });
+
+  it("removes implied-move overlays on disposal even though disposed is already true", () => {
+    const impliedMove: ImpliedMove = {
+      ...makeViewportImpliedMove(),
+      oiLevels: { support: 100, resistance: 116, maxPain: 110, flip: 105 },
+    };
+    const { unmount } = render(() => (
+      <PatternTradingViewChart hit={null} candles={CANDLES} impliedMove={impliedMove} />
+    ));
+    const candleSeries = mocks.createdSeries[0]!;
+    const createdLines = candleSeries.createPriceLine.mock.calls.length;
+    // IM upper/lower + four deduplicated OI levels.
+    expect(createdLines).toBe(6);
+
+    unmount();
+
+    expect(candleSeries.removePriceLine).toHaveBeenCalledTimes(createdLines);
+    // The cone's two line series are removed explicitly, not just by remove().
+    expect(mocks.chartApi.removeSeries).toHaveBeenCalledTimes(2);
   });
 
   it("does not throw on unmount when chart.remove() reports the chart already disposed", () => {
@@ -1275,6 +1361,125 @@ describe("PatternTradingViewChart", () => {
     mocks.createdSeries.length = 0;
     expect(() => render(() => <PatternTradingViewChart hit={null} candles={[]} />)).not.toThrow();
     expect(screen.queryByTestId("patterns-tv-partial-badge")).toBeNull();
+  });
+
+  /**
+   * Real 2D context for the overlay canvas plus a laid-out parent rect, so the
+   * draw pass reaches the labels instead of bailing at the happy-dom canvas.
+   * `draws.count` counts `setTransform`, called exactly once per full paint.
+   */
+  const mockOverlayCanvas = () => {
+    const draws = { count: 0 };
+    const ctx = {
+      setTransform: vi.fn(() => {
+        draws.count += 1;
+      }),
+      clearRect: vi.fn(),
+      measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText: vi.fn(),
+    };
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 800,
+      height: 400,
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 800,
+      bottom: 400,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const ctxSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(ctx as never);
+    return {
+      draws,
+      restore: () => {
+        rectSpy.mockRestore();
+        ctxSpy.mockRestore();
+      },
+    };
+  };
+
+  const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 40));
+
+  it("coalesces a data + hidden repaint into one overlay frame", async () => {
+    const { draws, restore } = mockOverlayCanvas();
+    try {
+      const [payload, setPayload] = createSignal(
+        buildPatternTVData({ candles: CANDLES, hit: makeHit() }),
+      );
+      const [hidden, setHidden] = createSignal<ReadonlySet<string>>(new Set());
+      render(() => (
+        <PatternTradingViewChart
+          hit={makeHit()}
+          candles={CANDLES}
+          data={payload()}
+          hiddenNames={hidden()}
+        />
+      ));
+      await nextFrame();
+      draws.count = 0;
+
+      setPayload(
+        buildPatternTVData({ candles: CANDLES.map((c) => ({ ...c })), hit: makeHit() }),
+      );
+      setHidden(new Set(["Falling Wedge"]));
+      // Both effects only schedule: nothing paints before the frame.
+      expect(draws.count).toBe(0);
+
+      await nextFrame();
+      // One coalesced paint for the data + hidden change (was three: the two
+      // synchronous effect paints plus the range callback's animation frame).
+      expect(draws.count).toBe(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it("skips offscreen zones before any coordinate conversion", async () => {
+    const { restore } = mockOverlayCanvas();
+    try {
+      mocks.rangeState.current = { from: 2, to: 4 };
+      const offscreen: SRZone = {
+        kind: "support",
+        top: 110,
+        bottom: 100,
+        start_date: CANDLES[0]!.t,
+        end_date: CANDLES[0]!.t,
+        touches: 1,
+        score: 0.5,
+      };
+      const visible: SRZone = {
+        kind: "resistance",
+        top: 108,
+        bottom: 102,
+        start_date: CANDLES[2]!.t,
+        end_date: CANDLES[4]!.t,
+        touches: 1,
+        score: 0.5,
+      };
+      render(() => (
+        <PatternTradingViewChart hit={null} candles={CANDLES} srZones={[offscreen, visible]} />
+      ));
+      await nextFrame();
+
+      const epoch = (value: string) => toEpochSeconds(value);
+      const timeArgs = mocks.timeToCoordinate.mock.calls.map(([time]) => time as number);
+      const priceArgs = mocks.priceToCoordinate.mock.calls.map(([price]) => price as number);
+      // The band outside the visible logical range costs no conversions.
+      expect(timeArgs).not.toContain(epoch(offscreen.start_date!));
+      expect(timeArgs).not.toContain(epoch(offscreen.end_date!));
+      expect(priceArgs).not.toContain(offscreen.top);
+      expect(priceArgs).not.toContain(offscreen.bottom);
+      // The on-screen band still converts and paints.
+      expect(timeArgs).toContain(epoch(visible.start_date!));
+      expect(priceArgs).toContain(visible.top);
+    } finally {
+      restore();
+    }
   });
 });
 

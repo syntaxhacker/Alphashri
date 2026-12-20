@@ -22,6 +22,8 @@ interface BacktestLeftPanelProps {
   resultsSortDirection: "asc" | "desc";
   onRowClick: (symbol: string) => void;
   onSort: (column: string) => void;
+  /** Receives the loaded history entry's saved timestamp, if the caller wants it. */
+  onHistoryLoad?: (savedAt?: string | null) => void;
 }
 
 /** Receipt for a completed zero-trade run whose payload carried no totals. */
@@ -287,7 +289,13 @@ export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
           className={`min-h-0 min-w-0 ${FOCUS_RING_INSET}`}
           style={{ flex: "1 1 auto", "min-height": 0, overflow: "auto" }}
         >
-          <BacktestHistory active={props.activeTab === "history"} onLoad={() => props.setActiveTab("results")} />
+          <BacktestHistory
+            active={props.activeTab === "history"}
+            onLoad={(savedAt) => {
+              props.onHistoryLoad?.(savedAt);
+              props.setActiveTab("results");
+            }}
+          />
         </div>
       </Tabs.Panel>
     </Tabs>

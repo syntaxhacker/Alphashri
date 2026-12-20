@@ -47,28 +47,37 @@ const seedChartDataBatch = setChartDataBatch as unknown as (
 ) => void;
 
 interface BacktestHistoryProps {
-  onLoad?: () => void;
+  /**
+   * Fired after a saved run is restored into state. `savedAt` is the run's
+   * `created_at` (ISO string, or null when the row has no timestamp) so
+   * provenance can say when the run was saved instead of only "from history".
+   */
+  onLoad?: (savedAt?: string | null) => void;
   active?: boolean;
 }
 
 export const HISTORY_TABLE_COLUMN_IDS = [
-  "date", "strategy", "pnl", "trades", "actions",
+  "date", "strategy", "pnl", "actions",
 ] as const;
 
 /** Secondary metrics moved off the row into its expandable detail line. */
-export const HISTORY_DETAIL_COLUMN_IDS = ["symbols", "win_rate", "sharpe", "maxdd"] as const;
+export const HISTORY_DETAIL_COLUMN_IDS = [
+  "trades", "symbols", "win_rate", "sharpe", "maxdd",
+] as const;
 
 /**
- * Column budget (fixed layout, px) for the primary columns only:
- * date 148 (full locale timestamp) + strategy 132 (truncated name) + pnl 132
- * ("+₹12.5K (8.4%)") + trades 64 + actions 140 (Load + details + delete) = 616.
- * Symbols, win rate, Sharpe and max drawdown live in the row's expandable
- * detail line, so the primary row stays readable in a rail-width panel instead
- * of half its columns sitting behind horizontal scroll. Declaring the budget
- * replaces the shared default min-width (max(640, cols×96)) that sized this
- * table by accident.
+ * Column budget (fixed layout, px):
+ * date 80 (compact, ellipsised timestamp) + pnl 96 ("+₹12.5K (8.4%)") +
+ * actions 72 (three 24px icon controls, bled into the 8px cell padding) = 248
+ * fixed. Strategy declares no width, so fixed table layout hands it the
+ * remainder: 100px at the 348px floor and ~179px in a 427px rail. Trades,
+ * symbols, win rate, Sharpe and max drawdown live in the row's expandable
+ * detail line. At 348 the action cluster ends inside the rail instead of
+ * sitting off-screen behind horizontal scroll; declaring the budget replaces
+ * the shared default min-width (max(640, cols×96)) that sized this table by
+ * accident.
  */
-export const HISTORY_TABLE_MIN_WIDTH = 616;
+export const HISTORY_TABLE_MIN_WIDTH = 348;
 
 export function BacktestHistory(props: BacktestHistoryProps) {
   const [history, setHistory] = createSignal<BacktestHistoryItem[]>([]);
@@ -194,9 +203,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
           }
         }
 
-        if (props.onLoad) {
-          props.onLoad();
-        }
+        props.onLoad?.(details.created_at);
       } else {
         setRowError("Couldn't load that backtest: no details were returned.");
       }
@@ -217,14 +224,14 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       id: "date",
       header: "Date",
       accessorKey: "created_at",
-      size: 148,
+      // Compact on purpose: the full locale timestamp never fits a rail, so the
+      // column gives it 80px and the title carries the exact value (D6).
+      size: 80,
       meta: { align: "left" },
       cell: ({ row }) => {
         const created = row.original.created_at ? new Date(row.original.created_at) : null;
         const label = created && !Number.isNaN(created.getTime()) ? created.toLocaleString() : "—";
         return (
-          // 148px column minus cell padding leaves ~132px; a full locale timestamp
-          // (~147px at sm) hard-clipped mid-glyph. Ellipsis + title instead (D6).
           <div class="flex items-center justify-start"><Text size="sm" ta="left" truncate title={label} className="min-w-0">{label}</Text></div>
         );
       },
@@ -233,7 +240,8 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       id: "strategy",
       header: "Strategy",
       accessorKey: "strategy_name",
-      size: 132,
+      // No size: fixed table layout gives this column everything the sized
+      // columns leave, so it truncates instead of pushing actions off-rail.
       meta: { align: "center" },
       cell: ({ row }) => {
         const name = row.original.strategy_name;
@@ -250,7 +258,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       id: "pnl",
       header: "Net P&L",
       accessorFn: (row) => row.metrics.total_pnl,
-      size: 132,
+      size: 96,
       meta: { align: "right" },
       cell: ({ row }) => {
         const item = row.original;
@@ -273,37 +281,32 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       },
     },
     {
-      id: "trades",
-      header: "Trades",
-      accessorFn: (row) => row.metrics.total_trades,
-      size: 64,
-      meta: { align: "right" },
-      cell: ({ row }) => <div class="flex items-center justify-end"><Text size="sm" ta="right" className="font-mono tabular-nums">{row.original.metrics.total_trades}</Text></div>,
-    },
-    {
       id: "actions",
       header: "Actions",
       enableSorting: false,
-      size: 140,
+      // 3 × 24px icon controls = 72px. The wrapper bleeds into the cell's 8px
+      // horizontal padding so the icons, not the padding, define the column.
+      size: 72,
       meta: { align: "center" },
       cell: ({ row }) => {
         const item = row.original;
         const expanded = () => row.isExpanded();
         return (
-          <div class="flex items-center justify-center gap-1.5">
-            <Button
-              size="xs"
+          <div class="-mx-2 flex items-center justify-center gap-0">
+            <ActionIcon
+              size={24}
               variant="light"
-              leftSection={<IconExternalLink size={14} />}
               onClick={() => void handleLoad(item.id)}
               loading={loadingRowId() === item.id}
               disabled={loadingRowId() !== null && loadingRowId() !== item.id}
+              aria-label={`Load ${item.strategy_name} backtest`}
               title={`Load ${item.strategy_name} backtest`}
               data-testid={`history-load-btn-${item.id}`}
             >
-              Load
-            </Button>
+              <IconExternalLink size={14} />
+            </ActionIcon>
             <ActionIcon
+              size={24}
               variant="subtle"
               onClick={() => row.toggle()}
               aria-label={`${expanded() ? "Hide" : "Show"} details for ${item.strategy_name} backtest`}
@@ -314,6 +317,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
               {expanded() ? <IconChevronUp size={16} /> : <IconChevronDown size={16} />}
             </ActionIcon>
             <ActionIcon
+              size={24}
               variant="subtle"
               color="error"
               onClick={() => void handleDelete(item)}
@@ -332,6 +336,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
     const metrics = item.metrics;
     const symbols = item.symbols ?? [];
     const details = [
+      { label: "Trades", value: String(metrics.total_trades) },
       { label: "Symbols", value: symbols.length === 0 ? "No symbols" : symbols.join(", ") },
       { label: "Win rate", value: `${metrics.win_rate.toFixed(1)}%` },
       { label: "Sharpe", value: metrics.sharpe_ratio != null ? metrics.sharpe_ratio.toFixed(2) : "—" },

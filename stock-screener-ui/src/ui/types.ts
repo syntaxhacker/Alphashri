@@ -401,6 +401,8 @@ export interface UIFormFieldProps extends Omit<UIBaseProps, "children"> {
 export interface UITextInputProps extends UIInputWrapperProps {
   /** Native autocomplete hint, forwarded to the input. */
   autoComplete?: string;
+  /** Native role for combobox-style fields; forwarded to the input. */
+  role?: string;
   /** Focus the control on mount, forwarded to the native input. */
   autoFocus?: boolean;
   value?: string;
@@ -554,7 +556,7 @@ export interface UISegmentedControlProps extends UIBaseProps {
   value?: string;
   defaultValue?: string;
   onChange?: (value: string) => void;
-  data: (string | { value: string; label: string; disabled?: boolean })[];
+  data: (string | { value: string; label: string; disabled?: boolean; testId?: string })[];
   color?: UIColor;
   size?: UISize;
   fullWidth?: boolean;
@@ -613,7 +615,11 @@ export interface UIPopoverProps extends Omit<UIBaseProps, "children"> {
 }
 
 export interface UIPopoverTargetProps extends UIBaseProps {}
-export interface UIPopoverDropdownProps extends UIBaseProps {}
+export interface UIPopoverDropdownProps extends UIBaseProps {
+  /** Dialog semantics for popovers whose content is an interactive panel. */
+  role?: string;
+  "aria-label"?: string;
+}
 
 export interface UINavLinkProps extends UIBaseProps {
   label: JSX.Element;

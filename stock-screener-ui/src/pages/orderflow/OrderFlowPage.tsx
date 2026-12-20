@@ -140,7 +140,6 @@ export function OrderFlowPage() {
   let healthSeq = 0;
   let healthAbort: AbortController | null = null;
   const [brokerHealth, setBrokerHealth] = createSignal<BrokerHealth | null>(null);
-  const [healthToastKey, setHealthToastKey] = createSignal<string | null>(null);
   const [startToastKey, setStartToastKey] = createSignal<string | null>(null);
 
   async function refresh(sessionOnly = false) {
@@ -280,28 +279,8 @@ export function OrderFlowPage() {
       // A slow response for a previous feed must not overwrite a newer request.
       if (seq !== healthSeq) return;
       setBrokerHealth(health);
-      evaluateHealthToast(health, broker);
     } catch {
-      if (seq === healthSeq) {
-        setBrokerHealth(null);
-        setHealthToastKey(null);
-      }
-    }
-  }
-
-  function evaluateHealthToast(health: BrokerHealth, broker: string) {
-    if (!health.connected && broker === "fyers") {
-      const key = `health:disconnected:${broker}`;
-      if (untrack(healthToastKey) !== key) {
-        addNotification({
-          type: "error",
-          message: friendlyTokenMessage(broker),
-          duration: 15000,
-        });
-        setHealthToastKey(key);
-      }
-    } else {
-      setHealthToastKey(null);
+      if (seq === healthSeq) setBrokerHealth(null);
     }
   }
 
@@ -578,9 +557,18 @@ export function OrderFlowPage() {
         </Alert>
       </Show>
 
+      {/*
+        Broker-token surfacing: one primary + one inline. The persistent alert
+        is the primary surface: it stays while the token is invalid and is
+        visible on every viewport. The FEED stat hint is the compact inline
+        surface. There is deliberately no toast for broker health: it repeated
+        the alert, and a transient toast is the wrong shape for a state that
+        persists until the user reconnects. A failed Start still toasts because
+        that is a one-off action result, not a persistent condition.
+      */}
       <Show when={feed() === "fyers" && brokerHealth()?.connected === false}>
         <Alert color="warning" title="Broker token" data-testid="orderflow-broker-alert">
-          <Text size="xs">Fyers token expired or missing. Reconnect Fyers in Settings → Brokers, then start the recorder.</Text>
+          <Text size="xs">{friendlyTokenMessage("fyers")}</Text>
         </Alert>
       </Show>
 
@@ -596,7 +584,8 @@ export function OrderFlowPage() {
                 <Legend ink={ORDERFLOW_INKS.heatBid} label="Bid wall" />
                 <Legend ink={ORDERFLOW_INKS.heatAsk} label="Ask wall" />
                 <Legend ink={ORDERFLOW_INKS.unusual} label="Unusual" />
-                <Legend ink={ORDERFLOW_INKS.printBuy} label="Print" />
+                <Legend ink={ORDERFLOW_INKS.printBuy} label="Buy print" />
+                <Legend ink={ORDERFLOW_INKS.printSell} label="Sell print" />
                 <Show when={view() === "candles"}>
                   <Legend ink={ORDERFLOW_INKS.candleUp} label="Candle up" />
                   <Legend ink={ORDERFLOW_INKS.candleDown} label="Candle down" />

@@ -93,6 +93,69 @@ describe("BacktestToolbar responsive preset label", () => {
   });
 });
 
+describe("BacktestToolbar run and chart-mode state", () => {
+  it("disables Run when canRun is false and explains why", () => {
+    mount({ canRun: false });
+    const run = screen.getByTestId("toolbar-run-btn");
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute("aria-description", "Select at least one symbol to run");
+    expect(run).toHaveAttribute("title", "Select at least one symbol to run");
+    fireEvent.click(run);
+    expect(baseProps.onRun).not.toHaveBeenCalled();
+  });
+
+  it("disables Run while a run is in progress", () => {
+    mount({ isRunning: true });
+    const run = screen.getByTestId("toolbar-run-btn");
+    expect(run).toBeDisabled();
+    expect(run).toHaveTextContent("Running…");
+    fireEvent.click(run);
+    expect(baseProps.onRun).not.toHaveBeenCalled();
+  });
+
+  it("reflects the active chart mode through aria-pressed", () => {
+    const first = mount({ chartMode: "all" });
+    expect(screen.getByTestId("chart-mode-all")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("chart-mode-trades")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("chart-mode-all")).toHaveAttribute("data-state", "active");
+    expect(screen.getByTestId("chart-mode-trades")).toHaveAttribute("data-state", "inactive");
+    first.unmount();
+
+    mount({ chartMode: "trades" });
+    expect(screen.getByTestId("chart-mode-all")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("chart-mode-trades")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("requests both chart-mode values from the toggle", () => {
+    mount();
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    expect(baseProps.onChartModeChange).toHaveBeenLastCalledWith("trades");
+    fireEvent.click(screen.getByTestId("chart-mode-all"));
+    expect(baseProps.onChartModeChange).toHaveBeenLastCalledWith("all");
+  });
+
+  it("keeps the run shortcut advertised on the Run control in every state", () => {
+    const first = mount();
+    expect(screen.getByTestId("toolbar-run-btn")).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Control+Enter Meta+Enter",
+    );
+    first.unmount();
+
+    mount({ canRun: false, isRunning: true });
+    expect(screen.getByTestId("toolbar-run-btn")).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Control+Enter Meta+Enter",
+    );
+  });
+
+  it("runs on Meta+Enter as well as Ctrl+Enter", () => {
+    mount();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true }));
+    expect(baseProps.onRun).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("BacktestToolbar run shortcut", () => {
   // The toolbar is mounted whether or not the Config panel is collapsed, so
   // mounting it alone is the collapsed-Config case.

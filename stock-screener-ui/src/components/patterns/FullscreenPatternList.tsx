@@ -31,10 +31,31 @@ export function sortHitsNewest<T extends Pick<PatternHitDTO, "end_date" | "bars_
 }
 
 export function newestHit<T extends Pick<PatternHitDTO, "end_date" | "bars_ago" | "confidence">>(
-  hits: T[],
+  hits: readonly T[],
 ): T | null {
-  const sorted = sortHitsNewest(hits);
-  return sorted.length > 0 ? sorted[0] : null;
+  // O(n) max scan mirroring `sortHitsNewest`'s comparator: the stable sort's
+  // first element is the maximum, and strict comparisons keep the first
+  // occurrence on a full tie.
+  let best: T | null = null;
+  let bestEnd = "";
+  let bestBars = Number.POSITIVE_INFINITY;
+  let bestConfidence = Number.NEGATIVE_INFINITY;
+  for (const hit of hits) {
+    const end = hit.end_date ?? "";
+    const bars = hit.bars_ago ?? Number.POSITIVE_INFINITY;
+    const confidence = hit.confidence ?? Number.NEGATIVE_INFINITY;
+    if (
+      best === null ||
+      end > bestEnd ||
+      (end === bestEnd && (bars < bestBars || (bars === bestBars && confidence > bestConfidence)))
+    ) {
+      best = hit;
+      bestEnd = end;
+      bestBars = bars;
+      bestConfidence = confidence;
+    }
+  }
+  return best;
 }
 
 export interface FullscreenPatternListProps {
@@ -44,7 +65,12 @@ export interface FullscreenPatternListProps {
 }
 
 export function FullscreenPatternList(props: FullscreenPatternListProps) {
-  const sorted = createMemo(() => sortHitsNewest(props.hits).slice(0, 1));
+  // One-slot list: pick the newest hit in O(n); the caller already keeps
+  // `hits` newest-first, so this never re-sorts the payload.
+  const newest = createMemo(() => {
+    const hit = newestHit(props.hits);
+    return hit ? [hit] : [];
+  });
   return (
     <Box data-testid="patterns-fullscreen-list" className="flex flex-col gap-2">
       <Text
@@ -53,17 +79,17 @@ export function FullscreenPatternList(props: FullscreenPatternListProps) {
         fw={700}
         className="text-ui-micro uppercase tracking-[0.4px]"
       >
-        {`Patterns (${sorted().length})`}
+        {`Patterns (${newest().length})`}
       </Text>
       <Show
-        when={sorted().length > 0}
+        when={newest().length > 0}
         fallback={
           <Text size="xs" c="dimmed">
             {PATTERNS_EMPTY_COPY}
           </Text>
         }
       >
-        <For each={sorted()}>
+        <For each={newest()}>
           {(hit, i) => {
             const key = () => fullscreenHitKey(hit);
             const active = () => props.activeKey != null && key() === props.activeKey;

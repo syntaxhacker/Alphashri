@@ -1,6 +1,19 @@
-import { Alert, Text, Box, Button, Center, Loader, Progress } from "@/ui";
-import { IconAlertCircle } from "@/components/common/Icons";
-import { createMemo, createSignal, createEffect, Show, For, lazy, Suspense, onCleanup, on } from "solid-js";
+import { Alert, Text, Box, Button, ActionIcon, Center, Loader, Menu, Progress } from "@/ui";
+import * as palette from "@/ui/palette";
+import {
+  IconAlertCircle,
+  IconAdjustments,
+  IconChartBar,
+  IconChartDots,
+  IconChevronDown,
+  IconPlayerPlay,
+  IconRefresh,
+  IconSparkles,
+  IconTimeline,
+  IconTrade,
+} from "@/components/common/Icons";
+import { createMemo, createSignal, createEffect, Show, For, lazy, Suspense, onCleanup, onMount, on } from "solid-js";
+import type { JSX } from "solid-js";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { useStoreSnapshot } from "../paper-trading/storeSnapshot";
 import { useBacktestQueryParams } from "./useBacktestQueryParams";
@@ -8,7 +21,6 @@ import { BacktestConfig, TradeHistoryTable } from ".";
 import { BacktestLeftPanel, BacktestRunProgress } from "./BacktestPanels";
 import { BacktestToolbar } from "./BacktestToolbar";
 import { BacktestRightRail } from "./BacktestRightRail";
-import { CollapsiblePanel } from "./CollapsiblePanel";
 import { ChartErrorBoundary } from "./ChartErrorBoundary";
 import { BacktestEdgePanel } from "./BacktestEdgePanel";
 import { BacktestMonteCarloSection } from "./BacktestMonteCarloSection";
@@ -29,6 +41,7 @@ const BacktestEquityCurve = lazy(() =>
 );
 import { DEFAULT_TRADE_FILTERS, filterTrades, type TradeFilters } from "./tradeFilters";
 import { useBacktestLayout } from "./useBacktestLayout";
+import type { BacktestRobustnessTab } from "./useBacktestLayout";
 import { mapTrades, zoomToTrade } from "./BacktestChart";
 import { BacktestChartTabs } from "./BacktestChartTabs";
 import {
@@ -70,6 +83,239 @@ const EMPTY_POOLED_TRADES: PooledRawTrade[] = [];
 function signedCompactInr(value: number): string {
   return `${value < 0 ? "-" : ""}${formatCurrencyCompact(Math.abs(value))}`;
 }
+
+/**
+ * Compact IST stamp for history provenance ("02 Nov 2026, 14:45"), or null
+ * when the saved run has no usable timestamp.
+ */
+export function formatHistorySavedAt(savedAt: string | null | undefined): string | null {
+  if (!savedAt) return null;
+  const date = new Date(savedAt);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date);
+}
+
+// ---------------------------------------------------------------------------
+// Stage + console primitives. The stage is a tablist with one mounted body;
+// the console is three bands in the rail (done in the page body below).
+// ---------------------------------------------------------------------------
+
+type StageId = "chart" | "results" | "trades" | "edge" | "robustness";
+
+interface TabItem {
+  id: string;
+  label: string;
+  icon?: (props: { size?: number }) => JSX.Element;
+}
+
+/** Static identity: `For` keys by reference, so these must never be rebuilt. */
+const STAGE_ITEMS: TabItem[] = [
+  { id: "chart", label: "Chart", icon: IconChartBar },
+  { id: "results", label: "Results", icon: IconAdjustments },
+  { id: "trades", label: "Trades", icon: IconTrade },
+  { id: "edge", label: "Edge", icon: IconSparkles },
+  { id: "robustness", label: "Robustness", icon: IconTimeline },
+];
+
+const ROBUSTNESS_ITEMS: TabItem[] = [
+  { id: "walkforward", label: "Walk-forward", icon: IconTimeline },
+  { id: "montecarlo", label: "Monte Carlo", icon: IconChartDots },
+];
+
+interface IndexItem extends TabItem {
+  /** 0 = stage tab, 1 = nested tool under Robustness. */
+  depth?: number;
+}
+
+/** Static identity so the roving focus survives summary updates. */
+const INDEX_ITEMS: IndexItem[] = [
+  { id: "chart", label: "Chart", icon: IconChartBar },
+  { id: "results", label: "Results", icon: IconAdjustments },
+  { id: "trades", label: "Trades", icon: IconTrade },
+  { id: "edge", label: "Edge", icon: IconSparkles },
+  { id: "robustness", label: "Robustness", icon: IconTimeline },
+  { id: "walkforward", label: "Walk-forward", icon: IconTimeline, depth: 1 },
+  { id: "montecarlo", label: "Monte Carlo", icon: IconChartDots, depth: 1 },
+];
+
+/**
+ * Focus a stage's heading after the reactive update that mounts it - unless the
+ * freshly mounted body already took focus for itself (empty ledger, closed
+ * state). Those bodies are one Tab away from their own actions, so overriding
+ * them would send focus back to the heading for no reason.
+ */
+function focusStageHeading(id: StageId) {
+  const run = () => {
+    const heading = document.querySelector<HTMLElement>(`[data-testid="stage-heading-${id}"]`);
+    if (!heading) return;
+    const body = heading.closest('[role="tabpanel"]');
+    const active = document.activeElement as HTMLElement | null;
+    if (active && active !== heading && body?.contains(active)) return;
+    heading.focus({ preventScroll: true });
+  };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+  else run();
+}
+
+/**
+ * APG tabs with manual activation: Arrow/Home/End move a roving tab stop,
+ * Enter/Space (or a click) activates. One tab stop per strip.
+ */
+function TabStrip(props: {
+  label: string;
+  testId: string;
+  items: TabItem[];
+  active: string;
+  onSelect: (id: string) => void;
+  itemTestId: (id: string) => string;
+  idPrefix: string;
+  panelPrefix: string;
+  size?: "stage" | "sub";
+  class?: string;
+  /** Reactive badge per tab; called inside a tracking scope. */
+  badge?: (id: string) => JSX.Element | undefined;
+}) {
+  let listEl: HTMLDivElement | undefined;
+  const activeIndex = () => props.items.findIndex((item) => item.id === props.active);
+  const [focusIndex, setFocusIndex] = createSignal(Math.max(0, activeIndex()));
+
+  // External activation (run completes, index row, URL restore) moves the
+  // roving stop with the selection.
+  createEffect(() => setFocusIndex(Math.max(0, activeIndex())));
+
+  const focusAt = (index: number) => {
+    setFocusIndex(index);
+    listEl?.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus();
+  };
+
+  const onKeyDown = (event: KeyboardEvent, index: number) => {
+    const length = props.items.length;
+    let next: number | null = null;
+    if (event.key === "ArrowRight") next = (index + 1) % length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + length) % length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = length - 1;
+    else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      props.onSelect(props.items[index].id);
+      return;
+    }
+    if (next === null) return;
+    event.preventDefault();
+    focusAt(next);
+  };
+
+  const stageSize = () => props.size !== "sub";
+
+  return (
+    <div
+      ref={(el) => (listEl = el)}
+      role="tablist"
+      aria-label={props.label}
+      data-testid={props.testId}
+      class={`flex shrink-0 items-stretch border-b border-fin-border bg-fin-surface px-2 ${
+        stageSize() ? "h-8" : "h-7"
+      }${props.class ? ` ${props.class}` : ""}`}
+    >
+      <For each={props.items}>
+        {(item, index) => (
+          <button
+            type="button"
+            role="tab"
+            id={`${props.idPrefix}-${item.id}`}
+            aria-selected={props.active === item.id}
+            aria-controls={
+              props.active === item.id ? `${props.panelPrefix}-${item.id}` : undefined
+            }
+            tabIndex={focusIndex() === index() ? 0 : -1}
+            data-testid={props.itemTestId(item.id)}
+            data-stage-tab={item.id}
+            onClick={() => props.onSelect(item.id)}
+            onKeyDown={(event) => onKeyDown(event, index())}
+            class={`relative flex items-center gap-1.5 px-2 font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] motion-reduce:transition-none ${
+              stageSize() ? "h-8 text-ui-body" : "h-7 text-ui-micro"
+            } ${
+              props.active === item.id
+                ? "text-fin-text after:absolute after:inset-x-1 after:bottom-0 after:h-0.5 after:bg-fin-primary"
+                : "text-fin-text-muted hover:bg-fin-state-hover hover:text-fin-text"
+            }`}
+            style={{ "outline-color": palette.BORDER_FOCUS }}
+          >
+            <Show when={item.icon}>
+              {(icon) => {
+                const Icon = icon();
+                return (
+                  <span
+                    aria-hidden="true"
+                    class="grid shrink-0 place-items-center"
+                    style={{ color: props.active === item.id ? palette.PRIMARY : palette.TEXT_MUTED }}
+                  >
+                    <Icon size={stageSize() ? 14 : 12} />
+                  </span>
+                );
+              }}
+            </Show>
+            <span class="min-w-0 truncate">{item.label}</span>
+            <Show when={props.badge?.(item.id)}>
+              {(badge) => (
+                <span
+                  aria-hidden="true"
+                  data-testid={`stage-badge-${item.id}`}
+                  class="ml-0.5 shrink-0 font-mono text-ui-micro tracking-[0.04em] text-fin-text-muted"
+                >
+                  {badge()}
+                </span>
+              )}
+            </Show>
+          </button>
+        )}
+      </For>
+    </div>
+  );
+}
+
+/** One mounted stage body with the heading that receives focus on activate. */
+function StageBody(props: {
+  id: StageId;
+  label: string;
+  children: JSX.Element;
+  class?: string;
+  /** Escape from anywhere in the body returns focus to the stage's entry point. */
+  onEscape?: () => void;
+}) {
+  return (
+    <div
+      role="tabpanel"
+      id={`stage-panel-${props.id}`}
+      aria-labelledby={`stage-tab-${props.id}`}
+      data-testid={`stage-body-${props.id}`}
+      class={`flex min-h-0 min-w-0 flex-1 flex-col ${props.class ?? ""}`}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        props.onEscape?.();
+      }}
+    >
+      <h2
+        tabIndex={-1}
+        data-testid={`stage-heading-${props.id}`}
+        class="sr-only outline-none"
+      >
+        {props.label}
+      </h2>
+      {props.children}
+    </div>
+  );
+}
+
 
 /** Display fallback when the strategies list has not loaded yet: never show the raw slug (D07). */
 function humanizeStrategyId(id: string | null | undefined): string {
@@ -216,6 +462,7 @@ function useBacktestActions(
   state: () => ReturnType<typeof getBacktestState>,
   chartMode: () => "all" | "trades",
   tradeFilters: () => TradeFilters,
+  onRunComplete?: () => void,
 ) {
   const [saveToHistory, setSaveToHistory] = createSignal(true);
   const [selectedTf, setSelectedTf] = createSignal<string>("");
@@ -358,6 +605,7 @@ function useBacktestActions(
         },
         fromHistory: false,
       });
+      onRunComplete?.();
     }
     // Failure (null response): submitted key intentionally unchanged (F3).
   };
@@ -389,34 +637,41 @@ function useBacktestActions(
   // Guards the async window focus below: a newer zoom wins over an older one.
   let zoomSeq = 0;
 
+  /**
+   * Per-trade view: the list is windowed, so the target row may not be
+   * mounted. Focus the virtual window on its index first (the window follows
+   * the scroller's scrollTop), then scroll the mounted row exact. Exposed so
+   * the page can run it when the Chart stage mounts after a ledger click.
+   */
+  const revealTradeInWindow = async (tradeNumber: number) => {
+    const scroller = document.querySelector('[data-testid="trade-charts"]') as HTMLElement | null;
+    const seq = ++zoomSeq;
+    if (scroller) {
+      const index = orderedTradeIds().indexOf(tradeNumber);
+      if (index >= 0) {
+        const { TRADE_CHART_ROW_HEIGHT } = await import("./BacktestTradeCharts");
+        if (seq !== zoomSeq || chartMode() !== "trades") return;
+        scroller.scrollTop = index * TRADE_CHART_ROW_HEIGHT;
+        // Programmatic scrollTop does not emit scroll in every environment;
+        // dispatch it so the window recomputes now instead of next frame.
+        scroller.dispatchEvent(new Event("scroll"));
+        // Let the window's <For> mount the new slice before querying it.
+        await Promise.resolve();
+        if (seq !== zoomSeq) return;
+      }
+      const el = scroller.querySelector(`[data-trade-number="${tradeNumber}"]`) as HTMLElement | null;
+      if (el) {
+        const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+        scroller.scrollTop += delta - 8;
+      }
+    }
+    highlightTradeRow(tradeNumber, scroller, false);
+  };
+
   const handleZoomToTrade = async (tradeNumber: number) => {
     setSelectedTradeId(tradeNumber);
     if (chartMode() === "trades") {
-      // Per-trade view: the list is windowed, so the target row may not be
-      // mounted. Focus the virtual window on its index first (the window
-      // follows the scroller's scrollTop), then scroll the mounted row exact.
-      const scroller = document.querySelector('[data-testid="trade-charts"]') as HTMLElement | null;
-      const seq = ++zoomSeq;
-      if (scroller) {
-        const index = orderedTradeIds().indexOf(tradeNumber);
-        if (index >= 0) {
-          const { TRADE_CHART_ROW_HEIGHT } = await import("./BacktestTradeCharts");
-          if (seq !== zoomSeq || chartMode() !== "trades") return;
-          scroller.scrollTop = index * TRADE_CHART_ROW_HEIGHT;
-          // Programmatic scrollTop does not emit scroll in every environment;
-          // dispatch it so the window recomputes now instead of next frame.
-          scroller.dispatchEvent(new Event("scroll"));
-          // Let the window's <For> mount the new slice before querying it.
-          await Promise.resolve();
-          if (seq !== zoomSeq) return;
-        }
-        const el = scroller.querySelector(`[data-trade-number="${tradeNumber}"]`) as HTMLElement | null;
-        if (el) {
-          const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-          scroller.scrollTop += delta - 8;
-        }
-      }
-      highlightTradeRow(tradeNumber, scroller, false);
+      await revealTradeInWindow(tradeNumber);
       return;
     }
     const symbol = currentChartSymbol();
@@ -481,19 +736,284 @@ function useBacktestActions(
     runPooledTrades, historyLoaded, isResultsStale, submittedSnapshot, closedTradesSymbol,
     clearClosedTrades, closeTrades,
     handleRunBacktest, handleRunAndSave, handleViewChartAndTrades, handleZoomToTrade,
+    revealTradeInWindow,
     selectedTf, handleTfChange, selectedTradeId,
   };
 }
 
-function EmptyPanel(props: { children?: string; testId?: string }) {
+function EmptyPanel(props: {
+  children?: string;
+  testId?: string;
+  /** Stage bodies mount on activation, so mounting IS activation: take focus. */
+  focusOnMount?: boolean;
+  action?: JSX.Element;
+}) {
+  let container: HTMLDivElement | undefined;
+  onMount(() => {
+    if (props.focusOnMount) container?.focus();
+  });
   return (
-    <Box className="p-4" data-testid={props.testId}>
+    <Box
+      ref={(el: HTMLDivElement) => (container = el)}
+      className="flex flex-col items-start gap-2 p-4 outline-none"
+      data-testid={props.testId}
+      tabIndex={props.focusOnMount ? -1 : undefined}
+    >
       <Text size="xs" c="dimmed">{props.children}</Text>
+      {props.action}
     </Box>
   );
 }
 
-export function BacktestPage() {
+type RunTone = "ready" | "running" | "stale" | "failed";
+
+const RUN_TONE_CLASS: Record<RunTone, string> = {
+  ready: "border-fin-border text-fin-text-muted",
+  running: "border-fin-primary/40 text-fin-primary",
+  stale: "border-fin-warning/40 text-fin-warning",
+  failed: "border-fin-negative/40 text-fin-negative",
+};
+
+/**
+ * Band A, 84px: what will run, its current state, and the one primary.
+ * The options trigger owns the secondary actions that used to live in the
+ * Config footer (Run & save / Clear setup).
+ */
+function RunCard(props: {
+  strategyLabel: string;
+  symbols: string[];
+  days: number;
+  includeCosts: boolean;
+  status: string;
+  tone: RunTone;
+  isRunning: boolean;
+  canRun: boolean;
+  onRun: () => void;
+  onRunAndSave: () => void;
+  onClear: () => void;
+}) {
+  return (
+    <section
+      aria-label="Run"
+      data-testid="run-card"
+      class="flex h-[84px] shrink-0 flex-col justify-center gap-1 border-b border-fin-border bg-fin-surface px-2"
+    >
+      <div class="flex h-6 min-w-0 items-center gap-2">
+        <Text
+          size="sm"
+          fw={600}
+          truncate
+          class="min-w-0 flex-1"
+          data-testid="run-card-strategy"
+          title={props.strategyLabel}
+        >
+          {props.strategyLabel || "No strategy"}
+        </Text>
+        <span
+          data-testid="run-card-status"
+          class={`flex h-5 shrink-0 items-center rounded-full border px-1.5 text-ui-micro font-semibold ${RUN_TONE_CLASS[props.tone]}`}
+        >
+          {props.status}
+        </span>
+      </div>
+      <div
+        class="flex h-4 min-w-0 items-center gap-1 font-mono text-ui-micro tabular-nums text-fin-text-muted"
+        data-testid="run-card-meta"
+        title={`${props.symbols.join(", ") || "No symbols"} · ${props.days}d · costs ${props.includeCosts ? "on" : "off"}`}
+      >
+        <span class="truncate">{props.symbols.length ? props.symbols.join(" · ") : "No symbols"}</span>
+        <span class="shrink-0">
+          · {props.days}d · costs {props.includeCosts ? "on" : "off"}
+        </span>
+      </div>
+      <div class="flex h-8 items-center gap-1">
+        <Button
+          variant="filled"
+          size="xs"
+          className="h-8 min-h-8 flex-1"
+          onClick={props.onRun}
+          disabled={!props.canRun || props.isRunning}
+          loading={props.isRunning}
+          leftSection={props.isRunning ? undefined : <IconPlayerPlay size={12} />}
+          aria-keyshortcuts="Control+Enter Meta+Enter"
+          data-testid="run-card-run-btn"
+        >
+          {props.isRunning ? "Running…" : "Run"}
+        </Button>
+        <Menu position="bottom-end">
+          <Menu.Target>
+            <span class="inline-flex">
+              <ActionIcon
+                variant="light"
+                size="xs"
+                className="h-8 w-5"
+                disabled={props.isRunning}
+                aria-label="Run options"
+                title="Run options"
+                data-testid="run-card-menu-btn"
+              >
+                <IconChevronDown size={12} stroke={2.5} />
+              </ActionIcon>
+            </span>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item
+              onClick={props.onRunAndSave}
+              disabled={!props.canRun || props.isRunning}
+              leftSection={<IconPlayerPlay size={14} />}
+              data-testid="run-card-run-save"
+            >
+              Run &amp; save
+            </Menu.Item>
+            <Menu.Divider />
+            <Menu.Item
+              onClick={props.onClear}
+              disabled={props.isRunning}
+              leftSection={<IconRefresh size={14} />}
+              data-testid="run-card-clear"
+            >
+              Clear setup
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Band C: a table of contents for the stage. One row per stage tab, one
+ * selection, live summaries - never a table and never six peer accordions.
+ * Arrow keys move a roving tab stop; Enter/Space stages the row.
+ */
+function RunIndex(props: {
+  open: boolean;
+  onToggle: () => void;
+  summary: string;
+  items: IndexItem[];
+  rowSummary: (id: string) => string;
+  /** Selected row: a stage id, or the active child id under Robustness. */
+  activeId: string;
+  onSelect: (id: string) => void;
+  /** Low-priority right-hand cells are hidden below a 440px rail. */
+  showSummary: boolean;
+}) {
+  let listEl: HTMLUListElement | undefined;
+  const activeIndex = () =>
+    Math.max(0, props.items.findIndex((row) => row.id === props.activeId));
+  const [focusIndex, setFocusIndex] = createSignal(activeIndex());
+  createEffect(() => setFocusIndex(activeIndex()));
+
+  const focusAt = (index: number) => {
+    setFocusIndex(index);
+    listEl?.querySelectorAll<HTMLElement>("button")[index]?.focus();
+  };
+
+  const onRowKeyDown = (event: KeyboardEvent, index: number) => {
+    const length = props.items.length;
+    let next: number | null = null;
+    if (event.key === "ArrowDown") next = (index + 1) % length;
+    else if (event.key === "ArrowUp") next = (index - 1 + length) % length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = length - 1;
+    if (next === null) return;
+    event.preventDefault();
+    focusAt(next);
+  };
+
+  return (
+    <section
+      aria-label="Run index"
+      data-testid="run-index"
+      class="flex shrink-0 flex-col border-t border-fin-border bg-fin-surface"
+    >
+      <button
+        type="button"
+        data-testid="run-index-toggle"
+        aria-expanded={props.open}
+        aria-controls="run-index-body"
+        onClick={props.onToggle}
+        class="flex h-6 w-full cursor-pointer items-center gap-2 rounded-none border-b border-fin-border bg-fin-surface px-2 text-left hover:bg-fin-state-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+        style={{ "outline-color": palette.BORDER_FOCUS }}
+      >
+        <span class="text-ui-micro font-semibold uppercase tracking-[0.08em] text-fin-text-muted">
+          Run index
+        </span>
+        <span
+          data-testid="run-index-summary"
+          class="ml-auto min-w-0 truncate font-mono text-ui-micro text-fin-text-muted"
+        >
+          {props.summary}
+        </span>
+        <span
+          aria-hidden="true"
+          class="grid shrink-0 place-items-center text-fin-text-muted transition-transform duration-[120ms] motion-reduce:transition-none"
+          style={{ transform: props.open ? "rotate(0deg)" : "rotate(-90deg)" }}
+        >
+          <IconChevronDown size={12} />
+        </span>
+      </button>
+      <Show when={props.open}>
+        <ul
+          id="run-index-body"
+          ref={(el) => (listEl = el)}
+          data-testid="run-index-body"
+          class="m-0 flex max-h-[240px] list-none flex-col overflow-y-auto p-0"
+        >
+          <For each={props.items}>
+            {(row, index) => {
+              const selected = () => props.activeId === row.id;
+              return (
+                <li class="m-0">
+                  <button
+                    type="button"
+                    data-testid={`run-index-row-${row.id}`}
+                    data-depth={row.depth ?? 0}
+                    aria-current={selected() ? "true" : undefined}
+                    tabIndex={focusIndex() === index() ? 0 : -1}
+                    onClick={() => props.onSelect(row.id)}
+                    onKeyDown={(event) => onRowKeyDown(event, index())}
+                    class={`flex h-7 w-full cursor-pointer items-center gap-2 border-0 pr-2 text-left text-ui-micro focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${
+                      selected()
+                        ? "bg-fin-surface-alt text-fin-text"
+                        : "bg-transparent text-fin-text-muted hover:bg-fin-state-hover hover:text-fin-text"
+                    }`}
+                    style={{
+                      "padding-left": `${8 + (row.depth ?? 0) * 12}px`,
+                      "box-shadow": selected() ? `inset 2px 0 0 0 ${palette.PRIMARY}` : "none",
+                      "outline-color": palette.BORDER_FOCUS,
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      class="grid h-3.5 w-3.5 shrink-0 place-items-center"
+                      style={{ color: selected() ? palette.PRIMARY : palette.TEXT_MUTED }}
+                    >
+                      {row.icon?.({ size: 14 })}
+                    </span>
+                    <span class="shrink-0 font-semibold">{row.label}</span>
+                    <Show when={props.showSummary}>
+                      <span
+                        data-testid={`run-index-row-summary-${row.id}`}
+                        class="ml-auto min-w-0 truncate font-mono text-ui-micro text-fin-text-muted"
+                        title={props.rowSummary(row.id)}
+                      >
+                        {props.rowSummary(row.id)}
+                      </span>
+                    </Show>
+                  </button>
+                </li>
+              );
+            }}
+          </For>
+        </ul>
+      </Show>
+    </section>
+  );
+}
+
+
+export function BacktestPage(props: { historySavedAt?: string | null }) {
   const state = useStoreSnapshot(subscribe, getBacktestState);
   const holidaySnap = useStoreSnapshot(subscribeToHolidays, getHolidayState);
   // Selector slices over the coarse snapshot. Each memo re-reads the snapshot
@@ -528,18 +1048,79 @@ export function BacktestPage() {
   // keeps whatever the user chose. It is deliberately NOT tied to chart mode.
   const [equityOpen, setEquityOpen] = createSignal(false);
   const layout = useBacktestLayout();
-  const actions = useBacktestActions(state, () => layout.chartMode(), tradeFilters);
+  const stage = layout.stage;
+  // Last pointer position, so a completed run never stages Results directly
+  // under a resting cursor (there the next click reads as a collapse).
+  const [pointer, setPointer] = createSignal<{ x: number; y: number } | null>(null);
+  onMount(() => {
+    const track = (event: PointerEvent) => setPointer({ x: event.clientX, y: event.clientY });
+    window.addEventListener("pointermove", track, { passive: true });
+    onCleanup(() => window.removeEventListener("pointermove", track));
+  });
+  const pointerOver = (el: Element | null | undefined) => {
+    const p = pointer();
+    if (!p || !el) return false;
+    const rect = el.getBoundingClientRect();
+    return p.x >= rect.left && p.x <= rect.right && p.y >= rect.top && p.y <= rect.bottom;
+  };
+
+  const [autoOpenedResults, setAutoOpenedResults] = createSignal(false);
+  // Leaving Results after an auto-open is a user decision: a later run must
+  // not force it back open.
+  const [resultsDismissed, setResultsDismissed] = createSignal(false);
+
+  /** Select a stage tab; activation moves focus to that body's heading. */
+  const selectStage = (id: StageId, opts?: { focus?: boolean; auto?: boolean }) => {
+    if (!opts?.auto) {
+      if (id === "results") setResultsDismissed(false);
+      else if (autoOpenedResults()) setResultsDismissed(true);
+    }
+    layout.setStage(id);
+    if (opts?.focus !== false) focusStageHeading(id);
+  };
+  const actions = useBacktestActions(state, () => layout.chartMode(), tradeFilters, () => {
+    // A finished run stages Results only when the user was watching the chart;
+    // an open analysis view is not yanked away.
+    layout.setIndexOpen(true);
+    setAutoOpenedResults(false);
+    if (layout.stage() !== "chart" || resultsDismissed()) return;
+    if (pointerOver(document.querySelector('[data-testid="panel-toggle-results"]'))) return;
+    selectStage("results", { focus: false, auto: true });
+    setAutoOpenedResults(true);
+  });
   useBacktestEffects(results, selectedChartSymbol, actions.clearClosedTrades);
-  const { panels, togglePanel, openPanel } = layout;
-  // Next step for a settings error: open Config and move focus to its toggle,
-  // so the fix is reachable from the alert without hunting the rail.
+
+  // A ledger row zoom must not unmount the ledger. The selection is kept here;
+  // the Chart stage reveals it on mount and offers "Back to trades".
+  const [zoomedTrade, setZoomedTrade] = createSignal<{ symbol: string; tradeNumber: number } | null>(
+    null,
+  );
+  const selectSymbol = (symbol: string) => {
+    setZoomedTrade(null);
+    actions.handleViewChartAndTrades(symbol);
+  };
+  // Per-trade mode windows the list: when Chart mounts, focus the window on
+  // the row the ledger selected.
+  createEffect(
+    on([stage, zoomedTrade], ([current, zoomed]) => {
+      if (current !== "chart" || !zoomed || layout.chartMode() !== "trades") return;
+      void actions.revealTradeInWindow(zoomed.tradeNumber);
+    }),
+  );
+
+  // Next step for a settings error: move focus to the always-visible Config
+  // band, so the fix is reachable from the alert without hunting the rail.
   const focusConfig = () => {
-    openPanel("config");
-    const focus = () => {
-      document.querySelector<HTMLElement>('[data-testid="panel-toggle-config"]')?.focus();
-    };
-    if (typeof requestAnimationFrame === "function") requestAnimationFrame(focus);
-    else focus();
+    const band = document.querySelector<HTMLElement>('[data-testid="config-band"]');
+    band?.focus({ preventScroll: true });
+  };
+  // The symbol picker always lives in the Config band, so it is reachable from
+  // every stage's empty state.
+  const focusSymbolPicker = () => {
+    const input = document.querySelector<HTMLElement>(
+      '[data-testid="config-band"] [data-testid="symbol-multiselect"]',
+    );
+    input?.focus({ preventScroll: true });
   };
   const symbols = createMemo(() => results()?.map((r: any) => r.symbol) ?? []);
   const hasResults = () => Boolean(results() && results()!.length > 0);
@@ -571,9 +1152,11 @@ export function BacktestPage() {
   const runAnnouncement = createMemo(() => {
     if (isRunning() || !hasRun()) return "";
     const rows = results() ?? [];
-    if (rows.length === 0) return "Backtest finished - no trades.";
+    // The stage switch is otherwise silent for screen readers; say it here.
+    const opened = autoOpenedResults() ? " Results opened." : "";
+    if (rows.length === 0) return `Backtest finished - no trades.${opened}`;
     const scope = rows.length === 1 ? ` for ${rows[0].symbol}` : ` across ${rows.length} symbols`;
-    return `Backtest finished - ${rows.length} result${rows.length === 1 ? "" : "s"}${scope}.`;
+    return `Backtest finished - ${rows.length} result${rows.length === 1 ? "" : "s"}${scope}.${opened}`;
   });
 
   // Compact form for the corner chip shown while a re-run is in flight.
@@ -642,31 +1225,6 @@ export function BacktestPage() {
     return `${sign}₹${amount}`;
   });
 
-  // D11: opening results must not also open Trades. Trades stays collapsed with
-  // its badge count; the user opens it explicitly. The rail scrolls when Config
-  // and Results both exceed the viewport, so bring Results into view on completion.
-  createEffect(
-    on(results, (rows) => {
-      if (!rows || rows.length === 0) return;
-      openPanel("results");
-      if (typeof requestAnimationFrame !== "function") return;
-      requestAnimationFrame(() => {
-        const rail = document.querySelector('[data-testid="backtest-rail-scroll"]') as HTMLElement | null;
-        const panel = document.querySelector('[data-testid="panel-results"]') as HTMLElement | null;
-        if (!rail || !panel || typeof rail.scrollTo !== "function") return;
-        const railRect = rail.getBoundingClientRect();
-        const panelRect = panel.getBoundingClientRect();
-        const overflowBottom = panelRect.bottom - railRect.bottom;
-        if (overflowBottom > 0) {
-          const target = overflowBottom > 80
-            ? rail.scrollTop + (panelRect.top - railRect.top) - 4
-            : rail.scrollTop + overflowBottom + 4;
-          rail.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
-        }
-      });
-    }),
-  );
-
   const strategyLabel = createMemo(() => {
     // D07: human name from the strategies list, never the raw id/slug.
     // F9: ids are guarded — a variation row without strategy_type must not
@@ -709,8 +1267,19 @@ export function BacktestPage() {
     const tf = snap.timeframe
       ? (/^\d+$/.test(snap.timeframe) ? `${snap.timeframe}m` : snap.timeframe)
       : null;
+    // Results restored from saved history were not "Ran" now. History keeps
+    // the results but not the producer's run capture, and the saved timestamp
+    // lives on BacktestHistoryDetails, which this page never receives - so the
+    // lead is honest but the date/time still needs a BacktestHistory change.
+    const fromHistory = actions.historyLoaded();
+    // The saved timestamp is forwarded by BacktestHistory; BacktestLeftPanel
+    // currently drops it (reported), so the app renders the dateless label
+    // until that two-line forward lands.
+    const savedLabel = fromHistory ? formatHistorySavedAt(props.historySavedAt) : null;
     const parts = [
-      `Ran ${strategy}`,
+      fromHistory ? "Loaded from history" : `Ran ${strategy}`,
+      ...(savedLabel ? [savedLabel] : []),
+      ...(fromHistory ? [strategy] : []),
       snap.symbols.join(", "),
       `${snap.days}d`,
       ...(tf ? [tf] : []),
@@ -760,6 +1329,103 @@ export function BacktestPage() {
     symbolStats() ? "symbol" : actions.runStats() ? "run" : undefined,
   );
 
+  // ---- Stage / console derivations ---------------------------------------
+  const resultsCount = () => results()?.length ?? 0;
+  const totalTradeCount = () => totals()?.trades ?? 0;
+
+  // Reactive badge accessor: the tab nodes stay mounted (focus survives) while
+  // only the badge content updates.
+  const stageBadge = (id: string) => {
+    if (id === "results") {
+      return hasRun() ? (
+        <>
+          {resultsCount()}
+          <Show when={actions.isResultsStale()}>
+            <span data-testid="stale-results-header-dot" class="ml-1 font-semibold text-fin-warning">
+              stale
+            </span>
+          </Show>
+        </>
+      ) : undefined;
+    }
+    if (id === "trades") {
+      // While the tab is open its ledger header already reads "(n) trades", so
+      // the badge only speaks for an unmounted body.
+      return hasTrades() && stage() !== "trades" ? String(selectedTrades().length) : undefined;
+    }
+    return undefined;
+  };
+
+  const activeIndexId = () =>
+    stage() === "robustness" ? layout.robustnessTab() : stage();
+
+  const indexRowSummary = (id: string) => {
+    if (id === "walkforward") return "OOS test";
+    if (id === "montecarlo") {
+      const count = actions.runPooledTrades().length;
+      return count ? `${count} trade${count === 1 ? "" : "s"}` : "no trades";
+    }
+    return stageSummary()[id as StageId];
+  };
+
+  const selectIndexRow = (id: string) => {
+    if (id === "walkforward" || id === "montecarlo") {
+      layout.setRobustnessTab(id);
+      selectStage("robustness");
+      return;
+    }
+    selectStage(id as StageId);
+  };
+
+  /** Escape target: the selected index row when the index is open, else the tab. */
+  const returnFocusFromStage = () => {
+    const indexRow = document.querySelector<HTMLElement>(
+      `[data-testid="run-index-row-${activeIndexId()}"]`,
+    );
+    if (indexRow) {
+      indexRow.focus();
+      return;
+    }
+    document.querySelector<HTMLElement>(`[data-testid="panel-toggle-${stage()}"]`)?.focus();
+  };
+
+  const [pendingReset, setPendingReset] = createSignal(false);
+
+  const signedIndexInr = (value: number) =>
+    `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatCurrencyCompact(Math.abs(value))}`;
+
+  const stageSummary = createMemo<Record<StageId, string>>(() => {
+    const net = totals()?.net_pnl;
+    const count = resultsCount();
+    const trades = selectedTrades().length;
+    return {
+      chart: chartSymbol() ? `${chartSymbol()} · ${symbols().length} sym` : "no symbol",
+      results: hasRun()
+        ? `${count} symbol${count === 1 ? "" : "s"}${net != null ? ` · ${signedIndexInr(net)}` : ""}`
+        : "no run",
+      trades: hasTrades() ? `${trades} trade${trades === 1 ? "" : "s"}` : "no trades",
+      edge: hasTrades() ? edgeBadge() ?? "no edge" : "no trades",
+      robustness: layout.robustnessTab() === "walkforward" ? "walk-forward" : "monte carlo",
+    };
+  });
+
+  const runIndexSummary = () => {
+    if (!hasRun()) return "no run";
+    const count = resultsCount();
+    const trades = totalTradeCount();
+    return `${count} result${count === 1 ? "" : "s"} · ${trades} trade${trades === 1 ? "" : "s"}`;
+  };
+
+  const runStatus = createMemo<{ text: string; tone: RunTone }>(() => {
+    if (isRunning()) {
+      const p = progress();
+      return { text: p.total > 1 ? `Running ${p.current}/${p.total}` : "Running", tone: "running" };
+    }
+    if (backtestError()) return { text: "Failed", tone: "failed" };
+    if (hasRun() && actions.isResultsStale()) return { text: "Stale", tone: "stale" };
+    return { text: "Ready", tone: "ready" };
+  });
+
   return (
     <Box
       className="relative h-full min-h-0 flex flex-col overflow-hidden"
@@ -787,8 +1453,45 @@ export function BacktestPage() {
         chartMode={layout.chartMode()}
         onChartModeChange={layout.setChartMode}
         onRun={actions.handleRunBacktest}
-        onReset={layout.reset}
+        onReset={() => setPendingReset(true)}
       />
+
+      {/* Reset layout is destructive-ish: confirm inline instead of wiping
+          the stage, width and index state on one stray click. */}
+      <Show when={pendingReset()}>
+        <Box
+          className="flex h-7 shrink-0 items-center gap-2 border-b border-fin-border bg-fin-surface px-2"
+          data-testid="reset-layout-confirm"
+          role="status"
+        >
+          <Text size="xs" c="dimmed">
+            Reset layout to defaults?
+          </Text>
+          <Button
+            size="xs"
+            variant="filled"
+            color="warning"
+            className="ml-auto h-5 min-h-5"
+            data-testid="reset-layout-confirm-btn"
+            onClick={() => {
+              layout.reset();
+              setPendingReset(false);
+            }}
+          >
+            Reset
+          </Button>
+          <Button
+            size="xs"
+            variant="subtle"
+            color="secondary"
+            className="h-5 min-h-5"
+            data-testid="reset-layout-cancel-btn"
+            onClick={() => setPendingReset(false)}
+          >
+            Cancel
+          </Button>
+        </Box>
+      </Show>
 
       {/* Re-run with results on screen: a 2px bar under the toolbar reports
           progress without covering the price/time axes or the chart. */}
@@ -896,459 +1599,542 @@ export function BacktestPage() {
         </Box>
       </Show>
 
-      <Box className="relative flex-1 min-h-0 min-w-0 flex">
-        {/* Full-bleed chart — column so the post-run equity section sits below it */}
+      <Box className="relative flex-1 min-h-0 min-w-0 flex" data-testid="backtest-workspace">
+        {/* STAGE - a 32px mode strip over exactly one mounted body. */}
         <Box className="relative flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
-          <Box className="relative flex-1 min-h-0 min-w-0">
-          <Show
-            when={hasTradeRows()}
-            fallback={
-              <Show
-                when={hasRun()}
-                fallback={
-              <Box
-                className="h-full w-full overflow-auto bg-fin-bg p-4"
-                data-testid="backtest-empty-state"
-                role="region"
-                aria-label="Backtest setup"
-                tabIndex={0}
-              >
-                {/* D09: suppressed while running — the centred progress
-                    overlay is the single progress surface. D10: steps derive
-                    from actual state (strategy/symbols already set). */}
-                <Show when={!isRunning()}>
+          <TabStrip
+            label="Backtest stage"
+            testId="stage-tabs"
+            items={STAGE_ITEMS}
+            active={stage()}
+            onSelect={(id) => selectStage(id as StageId)}
+            itemTestId={(id) => `panel-toggle-${id}`}
+            idPrefix="stage-tab"
+            panelPrefix="stage-panel"
+            badge={stageBadge}
+          />
+
+          <Show when={stage() === "chart"}>
+            <StageBody id="chart" label="Chart" class="overflow-hidden"
+              onEscape={returnFocusFromStage}>
+              <Show when={zoomedTrade()}>
+                {(zoomed) => (
                   <Box
-                    className="flex max-w-xl flex-col gap-3"
-                    data-testid="backtest-empty-card"
+                    className="flex h-6 shrink-0 items-center gap-2 border-b border-fin-border bg-fin-surface px-2"
+                    data-testid="chart-zoom-chip"
                   >
-                    <Text component="h2" size="md" fw={700}>
-                      Ready to backtest
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      {strategyLabel() || "No strategy"} · {selectedSymbols().length} symbol
-                      {selectedSymbols().length === 1 ? "" : "s"} · {days()}d · costs{" "}
-                      {includeCosts() ? "on" : "off"}
-                    </Text>
-                    <ol
-                      className="m-0 flex list-none flex-col gap-1 p-0"
-                      data-testid="backtest-empty-steps"
-                    >
-                      <For
-                        each={[
-                          { label: "Choose a strategy", done: Boolean(selectedStrategy()) },
-                          { label: "Pick symbols", done: selectedSymbols().length > 0 },
-                        ]}
-                      >
-                        {(step) => (
-                          <li>
-                            <Text size="xs" span c={step.done ? "dimmed" : undefined}>
-                              {step.label}
-                              {step.done ? " — done" : ""}
-                            </Text>
-                          </li>
-                        )}
-                      </For>
-                      {/* The last step is the action itself, not a checkbox that
-                          can never tick in this view (results replace it). */}
-                      <li className="flex items-center gap-2">
-                        <Button
-                          size="xs"
-                          onClick={actions.handleRunBacktest}
-                          disabled={selectedSymbols().length === 0}
-                          data-testid="empty-run-btn"
-                        >
-                          Run the backtest
-                        </Button>
-                        <Text size="xs" c="dimmed" span>
-                          {selectedSymbols().length === 0
-                            ? "Add a symbol to run"
-                            : "Ctrl/⌘ + Enter"}
-                        </Text>
-                      </li>
-                    </ol>
-                  </Box>
-                </Show>
-              </Box>
-                }
-              >
-                <Box
-                  className="h-full w-full overflow-auto bg-fin-bg p-4"
-                  data-testid="backtest-no-trades"
-                  role="region"
-                  aria-label="Backtest results"
-                  tabIndex={0}
-                >
-                  <Box className="flex max-w-xl flex-col gap-1.5">
-                    <Text component="h2" size="md" fw={700}>
-                      No trades matched this run
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      {totals()?.stocks_tested ?? selectedSymbols().length} symbol
-                      {(totals()?.stocks_tested ?? selectedSymbols().length) === 1 ? "" : "s"} tested · 0 trades
-                    </Text>
-                    <Show when={provenanceLine()}>
-                      <Text size="xs" c="dimmed" data-testid="backtest-no-trades-provenance">
-                        {provenanceLine()}
-                      </Text>
-                    </Show>
-                    <Text size="xs" c="dimmed">
-                      Adjust the strategy, symbols, or window and run again.
-                    </Text>
-                  </Box>
-                </Box>
-              </Show>
-            }
-          >
-            <ChartErrorBoundary resetKey={`${layout.chartMode()}:${selectedChartSymbol()}`}>
-              <Show
-                when={layout.chartMode() === "trades"}
-                fallback={
-                  <BacktestChartTabs
-                    symbols={symbols()}
-                    strategyId={strategyType()}
-                    selectedSymbol={chartSymbol()}
-                    onSymbolSelect={actions.handleViewChartAndTrades}
-                    zoomValue={chartOptions().date_range}
-                    onZoomChange={(value) => setChartOptions({ date_range: value as any })}
-                    chartDataMap={chartData()}
-                    chartLoading={chartLoading()}
-                    onTradeClick={actions.handleZoomToTrade}
-                    holidays={holidaySnap().holidays}
-                    selectedTf={actions.selectedTf()}
-                    onTfChange={actions.handleTfChange}
-                    patternTradeId={actions.selectedTradeId()}
-                    highlightedTradeId={actions.selectedTradeId()}
-                  />
-                }
-              >
-                <Suspense
-                  fallback={
-                    <Center className="h-full" data-testid="trade-charts-loading">
-                      <Loader />
-                    </Center>
-                  }
-                >
-                  <BacktestTradeCharts
-                    chartData={activeChartData()}
-                    params={params()}
-                    strategyType={strategyType()}
-                    filters={tradeFilters()}
-                    symbols={symbols()}
-                    selectedSymbol={chartSymbol() ?? symbols()[0]}
-                    onSymbolSelect={actions.handleViewChartAndTrades}
-                    selectedTf={actions.selectedTf()}
-                    onTfChange={actions.handleTfChange}
-                  />
-                </Suspense>
-              </Show>
-            </ChartErrorBoundary>
-          </Show>
-
-          <Show when={isRunning()}>
-            <Show when={!hasRun()}>
-              {/* First run: results replace this workspace, so the centred
-                  overlay is the only progress surface. Re-runs report via the
-                  2px bar under the toolbar instead of covering the chart. */}
-              <Box
-                data-testid="progress-overlay"
-                role="status"
-                className="pointer-events-none absolute inset-0 z-5 grid place-items-center"
-              >
-                <BacktestRunProgress progress={{ current: progress().current, total: progress().total, message: progress().message }} />
-              </Box>
-            </Show>
-          </Show>
-          </Box>
-
-          <Show when={equityAvailable()}>
-            <Box
-              className="shrink-0 border-t border-fin-border"
-              data-testid="backtest-equity-section"
-            >
-              {/* One 24px header owns the summary and the toggle: no separate
-                  Hide row, no duplicated stats row. */}
-              <Box className="flex h-6 items-center gap-2 px-2" data-testid="backtest-equity-header">
-                <Text component="h2" size="xs" fw={700} className="shrink-0">
-                  Equity
-                </Text>
-                <Text size="xs" c="dimmed" className="truncate font-mono tabular-nums">
-                  · Final {signedCompactInr(equitySummary().final)}
-                </Text>
-                <Text
-                  size="xs"
-                  c="dimmed"
-                  className="truncate font-mono tabular-nums"
-                  data-testid="backtest-equity-maxdd"
-                  title="Max drawdown over the cumulative net curve; its % is of peak P&L, not capital"
-                >
-                  · Max DD {formatCurrencyCompact(equitySummary().maxDrawdown)}
-                </Text>
-                <Button
-                  size="xs"
-                  variant="subtle"
-                  color="secondary"
-                  className="ml-auto h-6 min-h-6 shrink-0 px-1"
-                  onClick={() => setEquityOpen((open) => !open)}
-                  data-testid="backtest-equity-toggle"
-                  aria-expanded={equityOpen()}
-                  aria-controls={equityOpen() ? "backtest-equity-body" : undefined}
-                >
-                  {equityOpen() ? "Hide" : "Show"}
-                </Button>
-              </Box>
-              <Show when={equityOpen()}>
-                {/* Fixed 72px body (24px header + 72 = the 96px strip): the
-                    lazy fallback, the empty state and the loaded sparkline all
-                    hold it, so a run completing never shifts the chart. */}
-                <Box
-                  id="backtest-equity-body"
-                  className="px-2"
-                  style={{ height: "72px" }}
-                  data-testid="backtest-equity-body"
-                >
-                  <Suspense
-                    fallback={
-                      <Box data-testid="backtest-equity-loading" style={{ height: "72px" }} />
-                    }
-                  >
-                    <BacktestEquityCurve
-                      compact
-                      height={72}
-                      trades={actions.runPooledTrades()}
-                      includeCosts={includeCosts()}
-                    />
-                  </Suspense>
-                </Box>
-              </Show>
-            </Box>
-          </Show>
-        </Box>
-
-        {/* Right rail — collapsible panels */}
-        <BacktestRightRail width={layout.railWidth()} onWidthChange={layout.setRailWidth}>
-          <CollapsiblePanel
-            id="config"
-            title="Config"
-            subtitle="Strategy, symbols & risk"
-            open={panels().config}
-            bodyHeight="clamp(320px, 36vh, 460px)"
-            onToggle={() => togglePanel("config")}
-          >
-            <BacktestConfig
-              strategies={strategies()}
-              variations={variations()}
-              selectedStrategy={selectedStrategy()}
-              selectedVariation={selectedVariation()}
-              params={params()}
-              selectedSymbols={selectedSymbols()}
-              days={days()}
-              includeCosts={includeCosts()}
-              isRunning={isRunning()}
-              onStrategyChange={setSelectedStrategy}
-              onVariationChange={setSelectedVariation}
-              onParamChange={setParam}
-              onDaysChange={setDays}
-              onIncludeCostsChange={setIncludeCosts}
-              onSymbolsChange={setSelectedSymbols}
-              onReset={resetBacktestState}
-              onRun={actions.handleRunBacktest}
-              onRunAndSave={actions.handleRunAndSave}
-              onApplyPatternStrategy={applyPatternStrategy}
-              saveToHistory={actions.saveToHistory()}
-              onSaveToHistoryChange={actions.setSaveToHistory}
-            />
-          </CollapsiblePanel>
-
-          <CollapsiblePanel
-            id="results"
-            title="Results"
-            subtitle="Run summary & saved runs"
-            open={panels().results}
-            bodyHeight={hasRun() ? "clamp(340px, 36vh, 480px)" : undefined}
-            onToggle={() => togglePanel("results")}
-            badge={
-              hasRun() ? (
-                <span data-testid="results-badge">
-                  {results()!.length}
-                  <Show when={actions.isResultsStale()}>
-                    <span
-                      data-testid="stale-results-header-dot"
-                      className="ml-1 font-semibold text-fin-warning"
-                    >
-                      stale
-                    </span>
-                  </Show>
-                </span>
-              ) : undefined
-            }
-          >
-            {/* Results/History tabs stay available before any run so saved history is reachable on a fresh load. */}
-            <Show when={activeTab() === "results" && hasRun() && provenanceLine()}>
-              <Box className="px-2 pt-2 min-w-0" data-testid="run-provenance-line">
-                <Text size="xs" c="dimmed" truncate className="truncate" title={provenanceLine() ?? undefined}>{provenanceLine()}</Text>
-              </Box>
-            </Show>
-            <Show when={activeTab() === "results" && hasRun() && actions.isResultsStale()}>
-              <Box
-                className="mx-2 mt-2 flex flex-col gap-1 rounded-fin border border-fin-border bg-fin-surface px-2 py-1"
-                data-testid="stale-results-badge"
-                role="note"
-                aria-live="polite"
-                aria-atomic="true"
-              >
-                <Text size="xs" c="warning">
-                  Settings changed — results from previous run are stale. Re-run to refresh.
-                </Text>
-                <Show when={staleChanges()}>
-                  <Text size="xs" c="dimmed" data-testid="stale-results-changes">
-                    Changed: {staleChanges()}
-                  </Text>
-                </Show>
-                <Box>
-                  <Button
-                    size="xs"
-                    variant="light"
-                    color="warning"
-                    onClick={actions.handleRunBacktest}
-                    disabled={isRunning()}
-                    data-testid="stale-results-rerun"
-                  >
-                    {isRunning() ? "Running…" : "Re-run"}
-                  </Button>
-                </Box>
-              </Box>
-            </Show>
-            <BacktestLeftPanel
-              activeTab={activeTab()}
-              setActiveTab={setActiveTab}
-              isRunning={isRunning()}
-              progress={progress()}
-              results={results()}
-              totals={totals()}
-              selectedChartSymbol={selectedChartSymbol()}
-              sortedResults={actions.sortedResults()}
-              resultsSortColumn={actions.resultsSort.column()}
-              resultsSortDirection={actions.resultsSort.direction()}
-              onRowClick={actions.handleViewChartAndTrades}
-              onSort={actions.resultsSort.handleSort}
-            />
-          </CollapsiblePanel>
-
-          <CollapsiblePanel
-            id="trades"
-            title={tradesSymbol() ? `Trades — ${tradesSymbol()}` : "Trades"}
-            subtitle="Fill-by-fill trade ledger"
-            open={panels().trades}
-            bodyHeight={tradesVisible() && selectedTrades().length > 0 ? "clamp(320px, 36vh, 480px)" : undefined}
-            onToggle={() => togglePanel("trades")}
-            badge={hasTrades() ? selectedTrades().length : undefined}
-          >
-            <Show
-              when={tradesVisible() && selectedTrades().length > 0}
-              fallback={
-                actions.closedTradesSymbol() === tradesSymbol() && selectedTrades().length > 0 ? (
-                  <Box className="flex flex-col items-start gap-2 p-4" data-testid="trades-closed-state">
-                    <Text size="xs" c="dimmed">
-                      Trades closed for {tradesSymbol()}.
+                    <Text size="xs" c="dimmed" className="min-w-0 truncate" span>
+                      Trade #{zoomed().tradeNumber} · {zoomed().symbol}
                     </Text>
                     <Button
                       size="xs"
                       variant="subtle"
-                      data-testid="reopen-trades"
-                      onClick={() => actions.clearClosedTrades()}
+                      color="secondary"
+                      className="ml-auto h-5 min-h-5 shrink-0 px-1"
+                      data-testid="back-to-trades"
+                      onClick={() => selectStage("trades")}
                     >
-                      Reopen trades
+                      Back to trades
                     </Button>
                   </Box>
-                ) : (
-                  <EmptyPanel>
-                    {tradesSymbol()
-                      ? `No trades for ${tradesSymbol()}. Pick another symbol.`
-                      : "Select a symbol to see its trades."}
-                  </EmptyPanel>
-                )
-              }
-            >
-              <TradeHistoryTable
-                symbol={tradesSymbol()!}
-                trades={selectedTrades()}
-                sortColumn={actions.tradeSort.column()}
-                sortDirection={actions.tradeSort.direction()}
-                onSort={actions.tradeSort.handleSort}
-                onRowClick={actions.handleZoomToTrade}
-                onClose={() => {
-                  actions.closeTrades(tradesSymbol());
-                  setTradeHistory(null, null);
-                }}
-                filters={tradeFilters()}
-                onFiltersChange={setTradeFilters}
-                includeCosts={includeCosts()}
+                )}
+              </Show>
+              <Box className="relative flex-1 min-h-0 min-w-0">
+                <Show
+                  when={hasTradeRows()}
+                  fallback={
+                    <Show
+                      when={hasRun()}
+                      fallback={
+                        <Box
+                          className="h-full w-full overflow-auto bg-fin-bg p-4"
+                          data-testid="backtest-empty-state"
+                          role="region"
+                          aria-label="Backtest setup"
+                          tabIndex={0}
+                        >
+                          {/* D09: suppressed while running - the centred progress
+                              overlay is the single progress surface. D10: steps derive
+                              from actual state (strategy/symbols already set). */}
+                          <Show when={!isRunning()}>
+                            <Box
+                              className="flex max-w-xl flex-col gap-3"
+                              data-testid="backtest-empty-card"
+                            >
+                              <Text component="h2" size="md" fw={700}>
+                                Ready to backtest
+                              </Text>
+                              <Text size="xs" c="dimmed">
+                                {strategyLabel() || "No strategy"} · {selectedSymbols().length} symbol
+                                {selectedSymbols().length === 1 ? "" : "s"} · {days()}d · costs{" "}
+                                {includeCosts() ? "on" : "off"}
+                              </Text>
+                              <ol
+                                className="m-0 flex list-none flex-col gap-1 p-0"
+                                data-testid="backtest-empty-steps"
+                              >
+                                <For
+                                  each={[
+                                    { label: "Choose a strategy", done: Boolean(selectedStrategy()) },
+                                    { label: "Pick symbols", done: selectedSymbols().length > 0 },
+                                  ]}
+                                >
+                                  {(step) => (
+                                    <li>
+                                      <Text size="xs" span c={step.done ? "dimmed" : undefined}>
+                                        {step.label}
+                                        {step.done ? " — done" : ""}
+                                      </Text>
+                                    </li>
+                                  )}
+                                </For>
+                                {/* The last step is the action itself, not a checkbox
+                                    that can never tick in this view. It is a link, not
+                                    a primary: the toolbar and the Run card each own
+                                    their band's one primary. */}
+                                <li className="flex items-center gap-2">
+                                  <Button
+                                    size="xs"
+                                    variant="transparent"
+                                    color="primary"
+                                    className="h-auto min-h-0 px-0 underline underline-offset-2"
+                                    onClick={actions.handleRunBacktest}
+                                    disabled={selectedSymbols().length === 0}
+                                    data-testid="empty-run-btn"
+                                  >
+                                    Run the backtest
+                                  </Button>
+                                  <Text size="xs" c="dimmed" span>
+                                    {selectedSymbols().length === 0
+                                      ? "Add a symbol to run"
+                                      : "Ctrl/⌘ + Enter"}
+                                  </Text>
+                                </li>
+                              </ol>
+                            </Box>
+                          </Show>
+                        </Box>
+                      }
+                    >
+                      <Box
+                        className="h-full w-full overflow-auto bg-fin-bg p-4"
+                        data-testid="backtest-no-trades"
+                        role="region"
+                        aria-label="Backtest results"
+                        tabIndex={0}
+                      >
+                        <Box className="flex max-w-xl flex-col gap-1.5">
+                          <Text component="h2" size="md" fw={700}>
+                            No trades matched this run
+                          </Text>
+                          <Text size="xs" c="dimmed">
+                            {totals()?.stocks_tested ?? selectedSymbols().length} symbol
+                            {(totals()?.stocks_tested ?? selectedSymbols().length) === 1 ? "" : "s"} tested · 0 trades
+                          </Text>
+                          <Show when={provenanceLine()}>
+                            <Text size="xs" c="dimmed" data-testid="backtest-no-trades-provenance">
+                              {provenanceLine()}
+                            </Text>
+                          </Show>
+                          <Text size="xs" c="dimmed">
+                            Adjust the strategy, symbols, or window and run again.
+                          </Text>
+                        </Box>
+                      </Box>
+                    </Show>
+                  }
+                >
+                  <ChartErrorBoundary resetKey={`${layout.chartMode()}:${selectedChartSymbol()}`}>
+                    <Show
+                      when={layout.chartMode() === "trades"}
+                      fallback={
+                        <BacktestChartTabs
+                          symbols={symbols()}
+                          strategyId={strategyType()}
+                          selectedSymbol={chartSymbol()}
+                          onSymbolSelect={selectSymbol}
+                          zoomValue={chartOptions().date_range}
+                          onZoomChange={(value) => setChartOptions({ date_range: value as any })}
+                          chartDataMap={chartData()}
+                          chartLoading={chartLoading()}
+                          onTradeClick={actions.handleZoomToTrade}
+                          holidays={holidaySnap().holidays}
+                          selectedTf={actions.selectedTf()}
+                          onTfChange={actions.handleTfChange}
+                          patternTradeId={actions.selectedTradeId()}
+                          highlightedTradeId={actions.selectedTradeId()}
+                        />
+                      }
+                    >
+                      <Suspense
+                        fallback={
+                          <Center className="h-full" data-testid="trade-charts-loading">
+                            <Loader />
+                          </Center>
+                        }
+                      >
+                        <BacktestTradeCharts
+                          chartData={activeChartData()}
+                          params={params()}
+                          strategyType={strategyType()}
+                          filters={tradeFilters()}
+                          symbols={symbols()}
+                          selectedSymbol={chartSymbol() ?? symbols()[0]}
+                          onSymbolSelect={selectSymbol}
+                          selectedTf={actions.selectedTf()}
+                          onTfChange={actions.handleTfChange}
+                        />
+                      </Suspense>
+                    </Show>
+                  </ChartErrorBoundary>
+                </Show>
+
+                <Show when={isRunning()}>
+                  <Show when={!hasRun()}>
+                    {/* First run: results replace this workspace, so the centred
+                        overlay is the only progress surface. Re-runs report via the
+                        2px bar under the toolbar instead of covering the chart. */}
+                    <Box
+                      data-testid="progress-overlay"
+                      role="status"
+                      className="pointer-events-none absolute inset-0 z-5 grid place-items-center"
+                    >
+                      <BacktestRunProgress progress={{ current: progress().current, total: progress().total, message: progress().message }} />
+                    </Box>
+                  </Show>
+                </Show>
+              </Box>
+
+              <Show when={equityAvailable()}>
+                <Box
+                  className="shrink-0 border-t border-fin-border"
+                  data-testid="backtest-equity-section"
+                >
+                  {/* One 24px header owns the summary and the toggle: no separate
+                      Hide row, no duplicated stats row. */}
+                  <Box className="flex h-6 items-center gap-2 px-2" data-testid="backtest-equity-header">
+                    <Text component="h2" size="xs" fw={700} className="shrink-0">
+                      Equity
+                    </Text>
+                    <Text size="xs" c="dimmed" className="truncate font-mono tabular-nums">
+                      · Final {signedCompactInr(equitySummary().final)}
+                    </Text>
+                    <Text
+                      size="xs"
+                      c="dimmed"
+                      className="truncate font-mono tabular-nums"
+                      data-testid="backtest-equity-maxdd"
+                      title="Max drawdown over the cumulative net curve; its % is of peak P&L, not capital"
+                    >
+                      · Max DD {formatCurrencyCompact(equitySummary().maxDrawdown)}
+                    </Text>
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      color="secondary"
+                      className="ml-auto h-6 min-h-6 shrink-0 px-1"
+                      onClick={() => setEquityOpen((open) => !open)}
+                      data-testid="backtest-equity-toggle"
+                      aria-expanded={equityOpen()}
+                      aria-controls={equityOpen() ? "backtest-equity-body" : undefined}
+                    >
+                      {equityOpen() ? "Hide" : "Show"}
+                    </Button>
+                  </Box>
+                  <Show when={equityOpen()}>
+                    {/* Fixed 72px body (24px header + 72 = the 96px strip): the
+                        lazy fallback, the empty state and the loaded sparkline all
+                        hold it, so a run completing never shifts the chart. */}
+                    <Box
+                      id="backtest-equity-body"
+                      className="px-2"
+                      style={{ height: "72px" }}
+                      data-testid="backtest-equity-body"
+                    >
+                      <Suspense
+                        fallback={
+                          <Box data-testid="backtest-equity-loading" style={{ height: "72px" }} />
+                        }
+                      >
+                        <BacktestEquityCurve
+                          compact
+                          height={72}
+                          trades={actions.runPooledTrades()}
+                          includeCosts={includeCosts()}
+                        />
+                      </Suspense>
+                    </Box>
+                  </Show>
+                </Box>
+              </Show>
+            </StageBody>
+          </Show>
+
+          <Show when={stage() === "results"}>
+            <StageBody id="results" label="Results" class="overflow-hidden"
+              onEscape={returnFocusFromStage}>
+              {/* Results/History tabs stay available before any run so saved history is reachable on a fresh load. */}
+              <Show when={activeTab() === "results" && hasRun() && provenanceLine()}>
+                <Box className="px-2 pt-2 min-w-0" data-testid="run-provenance-line">
+                  <Text size="xs" c="dimmed" truncate className="truncate" title={provenanceLine() ?? undefined}>{provenanceLine()}</Text>
+                </Box>
+              </Show>
+              <Show when={activeTab() === "results" && hasRun() && actions.isResultsStale()}>
+                <Box
+                  className="mx-2 mt-2 flex flex-col gap-1 rounded-fin border border-fin-border bg-fin-surface px-2 py-1"
+                  data-testid="stale-results-badge"
+                  role="note"
+                  aria-live="polite"
+                  aria-atomic="true"
+                >
+                  <Text size="xs" c="warning">
+                    Settings changed — results from previous run are stale. Re-run to refresh.
+                  </Text>
+                  <Show when={staleChanges()}>
+                    <Text size="xs" c="dimmed" data-testid="stale-results-changes">
+                      Changed: {staleChanges()}
+                    </Text>
+                  </Show>
+                  <Box>
+                    <Button
+                      size="xs"
+                      variant="light"
+                      color="warning"
+                      onClick={actions.handleRunBacktest}
+                      disabled={isRunning()}
+                      data-testid="stale-results-rerun"
+                    >
+                      {isRunning() ? "Running…" : "Re-run"}
+                    </Button>
+                  </Box>
+                </Box>
+              </Show>
+              <BacktestLeftPanel
+                activeTab={activeTab()}
+                setActiveTab={setActiveTab}
+                isRunning={isRunning()}
+                progress={progress()}
+                results={results()}
+                totals={totals()}
+                selectedChartSymbol={selectedChartSymbol()}
+                sortedResults={actions.sortedResults()}
+                resultsSortColumn={actions.resultsSort.column()}
+                resultsSortDirection={actions.resultsSort.direction()}
+                onRowClick={actions.handleViewChartAndTrades}
+                onSort={actions.resultsSort.handleSort}
               />
-            </Show>
-          </CollapsiblePanel>
+            </StageBody>
+          </Show>
 
-          <CollapsiblePanel
-            id="edge"
-            title={tradesSymbol() ? `Edge profile — ${tradesSymbol()}` : "Edge profile"}
-            subtitle="P&L by hour, side & exit"
-            open={panels().edge}
-            bodyMaxHeight={hasTrades() ? "clamp(300px, 52vh, 580px)" : undefined}
-            onToggle={() => togglePanel("edge")}
-            badge={edgeBadge()}
-          >
-            <BacktestEdgePanel
-              symbol={tradesSymbol() ?? undefined}
-              trades={selectedTrades()}
-              filters={tradeFilters()}
-              stats={edgeStats()}
-              statsScope={edgeStatsScope()}
-              pooledTrades={actions.runPooledTrades()}
-            />
-          </CollapsiblePanel>
-
-          <CollapsiblePanel
-            id="walkforward"
-            title="Walk-forward"
-            subtitle="Rolling out-of-sample test"
-            open={panels().walkforward}
-            bodyMaxHeight="clamp(320px, 58vh, 640px)"
-            onToggle={() => togglePanel("walkforward")}
-          >
-            <ChartErrorBoundary resetKey={`walkforward:${panels().walkforward}`}>
-              <Suspense
+          <Show when={stage() === "trades"}>
+            <StageBody id="trades" label="Trades" class="overflow-hidden"
+              onEscape={returnFocusFromStage}>
+              <Show
+                when={tradesSymbol()}
                 fallback={
-                  <Center className="h-full" data-testid="walkforward-loading">
-                    <Loader />
-                  </Center>
+                  <EmptyPanel
+                    focusOnMount
+                    testId="trades-no-symbol"
+                    action={
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        color="secondary"
+                        onClick={focusSymbolPicker}
+                        data-testid="trades-pick-symbol"
+                      >
+                        Pick a symbol
+                      </Button>
+                    }
+                  >
+                    Select a symbol to see its trades.
+                  </EmptyPanel>
                 }
               >
-                <WalkForwardPanel
-                  strategies={strategies()}
-                  initialSymbols={selectedSymbols()}
-                  selectedStrategy={selectedStrategy()}
-                  selectedVariation={selectedVariation()}
-                  params={params()}
-                  days={days()}
+                <Show
+                  when={tradesVisible()}
+                  fallback={
+                    <Box className="flex flex-col items-start gap-2 p-4" data-testid="trades-closed-state">
+                      <Text size="xs" c="dimmed">
+                        Trades closed for {tradesSymbol()}.
+                      </Text>
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        data-testid="reopen-trades"
+                        onClick={() => actions.clearClosedTrades()}
+                      >
+                        Reopen trades
+                      </Button>
+                    </Box>
+                  }
+                >
+                <TradeHistoryTable
+                  symbol={tradesSymbol()!}
+                  trades={selectedTrades()}
+                  onPickSymbol={focusSymbolPicker}
+                  sortColumn={actions.tradeSort.column()}
+                  sortDirection={actions.tradeSort.direction()}
+                  onSort={actions.tradeSort.handleSort}
+                  onRowClick={(tradeNumber) => {
+                    // Stay on the ledger: the zoom state is kept for the Chart
+                    // stage (which reveals the row on mount and offers Back to
+                    // trades) instead of forcing a switch that unmounts this.
+                    const symbol = tradesSymbol();
+                    if (symbol) setZoomedTrade({ symbol, tradeNumber });
+                    void actions.handleZoomToTrade(tradeNumber);
+                  }}
+                  onClose={() => {
+                    actions.closeTrades(tradesSymbol());
+                    setTradeHistory(null, null);
+                  }}
+                  filters={tradeFilters()}
+                  onFiltersChange={setTradeFilters}
                   includeCosts={includeCosts()}
                 />
-              </Suspense>
-            </ChartErrorBoundary>
-          </CollapsiblePanel>
+                </Show>
+              </Show>
+            </StageBody>
+          </Show>
 
-          <CollapsiblePanel
-            id="montecarlo"
-            title="Monte Carlo"
-            subtitle="Trade-order resampling"
-            open={panels().montecarlo}
-            bodyMaxHeight="clamp(320px, 58vh, 640px)"
-            onToggle={() => togglePanel("montecarlo")}
+          <Show when={stage() === "edge"}>
+            <StageBody id="edge" label="Edge" class="overflow-auto"
+              onEscape={returnFocusFromStage}>
+              <BacktestEdgePanel
+                symbol={tradesSymbol() ?? undefined}
+                trades={selectedTrades()}
+                filters={tradeFilters()}
+                stats={edgeStats()}
+                statsScope={edgeStatsScope()}
+                pooledTrades={actions.runPooledTrades()}
+              />
+            </StageBody>
+          </Show>
+
+          <Show when={stage() === "robustness"}>
+            <StageBody id="robustness" label="Robustness" class="overflow-hidden"
+              onEscape={returnFocusFromStage}>
+              <TabStrip
+                label="Robustness view"
+                testId="robustness-tabs"
+                items={ROBUSTNESS_ITEMS}
+                active={layout.robustnessTab()}
+                onSelect={(id) => layout.setRobustnessTab(id as BacktestRobustnessTab)}
+                itemTestId={(id) => `panel-toggle-${id}`}
+                idPrefix="robustness-tab"
+                panelPrefix="robustness-panel"
+                size="sub"
+              />
+              <Box className="min-h-0 flex-1 overflow-auto">
+                <Show when={layout.robustnessTab() === "walkforward"}>
+                  <div data-testid="panel-body-walkforward" class="min-h-full p-2">
+                    <ChartErrorBoundary resetKey={`walkforward:${stage()}:${layout.robustnessTab()}`}>
+                      <Suspense
+                        fallback={
+                          <Center className="h-full" data-testid="walkforward-loading">
+                            <Loader />
+                          </Center>
+                        }
+                      >
+                        <WalkForwardPanel
+                          strategies={strategies()}
+                          initialSymbols={selectedSymbols()}
+                          selectedStrategy={selectedStrategy()}
+                          selectedVariation={selectedVariation()}
+                          params={params()}
+                          days={days()}
+                          includeCosts={includeCosts()}
+                        />
+                      </Suspense>
+                    </ChartErrorBoundary>
+                  </div>
+                </Show>
+                <Show when={layout.robustnessTab() === "montecarlo"}>
+                  <div data-testid="panel-body-montecarlo" class="min-h-full">
+                    <BacktestMonteCarloSection
+                      trades={actions.runPooledTrades()}
+                      includeCosts={includeCosts()}
+                      historyLoaded={actions.historyLoaded()}
+                    />
+                  </div>
+                </Show>
+              </Box>
+            </StageBody>
+          </Show>
+        </Box>
+
+        {/* CONSOLE - three bands: Run card, Config, Run index. No tables. */}
+        <BacktestRightRail width={layout.railWidth()} onWidthChange={layout.setRailWidth}>
+          <RunCard
+            strategyLabel={strategyLabel()}
+            symbols={selectedSymbols()}
+            days={days()}
+            includeCosts={includeCosts()}
+            status={runStatus().text}
+            tone={runStatus().tone}
+            isRunning={isRunning()}
+            canRun={selectedSymbols().length > 0}
+            onRun={actions.handleRunBacktest}
+            onRunAndSave={actions.handleRunAndSave}
+            onClear={resetBacktestState}
+          />
+
+          <section
+            aria-label="Configuration"
+            data-testid="config-band"
+            tabIndex={-1}
+            class="flex min-h-0 flex-1 flex-col border-b border-fin-border bg-fin-surface outline-none"
           >
-            <BacktestMonteCarloSection
-              trades={actions.runPooledTrades()}
-              includeCosts={includeCosts()}
-              historyLoaded={actions.historyLoaded()}
-            />
-          </CollapsiblePanel>
+            <div class="flex h-6 shrink-0 items-center gap-2 border-b border-fin-border px-2">
+              <Text size="xs" fw={600} c="dimmed" class="uppercase tracking-[0.08em]">
+                Config
+              </Text>
+              <Show when={layout.railWidth() >= 440}>
+                <Text size="xs" c="dimmed" class="ml-auto min-w-0 truncate">
+                  Universe · Window · Parameters · Costs
+                </Text>
+              </Show>
+            </div>
+            <div class="relative min-h-0 flex-1">
+              <BacktestConfig
+                strategies={strategies()}
+                variations={variations()}
+                selectedStrategy={selectedStrategy()}
+                selectedVariation={selectedVariation()}
+                params={params()}
+                selectedSymbols={selectedSymbols()}
+                days={days()}
+                includeCosts={includeCosts()}
+                isRunning={isRunning()}
+                onStrategyChange={setSelectedStrategy}
+                onVariationChange={setSelectedVariation}
+                onParamChange={setParam}
+                onDaysChange={setDays}
+                onIncludeCostsChange={setIncludeCosts}
+                onSymbolsChange={setSelectedSymbols}
+                onReset={resetBacktestState}
+                onRun={actions.handleRunBacktest}
+                onRunAndSave={actions.handleRunAndSave}
+                onApplyPatternStrategy={applyPatternStrategy}
+                saveToHistory={actions.saveToHistory()}
+                onSaveToHistoryChange={actions.setSaveToHistory}
+                // The Run card owns the run/save/reset actions; Days/Costs stay
+                // editable in the form.
+                hideRunActions
+              />
+            </div>
+          </section>
+
+          <RunIndex
+            open={layout.indexOpen()}
+            onToggle={layout.toggleIndex}
+            summary={runIndexSummary()}
+            items={INDEX_ITEMS}
+            rowSummary={indexRowSummary}
+            activeId={activeIndexId()}
+            onSelect={selectIndexRow}
+            showSummary={layout.railWidth() >= 440}
+          />
         </BacktestRightRail>
       </Box>
     </Box>

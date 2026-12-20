@@ -26,6 +26,38 @@ describe("CollapsiblePanel body semantics", () => {
     expect(screen.queryByTestId("panel-scroll-cue-config")).not.toBeInTheDocument();
   });
 
+  test("an overflowing body becomes a named region and drops the scroll hint at the bottom", async () => {
+    // The overlay chevron cue was removed by the rail redesign; the surviving
+    // overflow affordance is the region role/label on the body itself.
+    render(() => (
+      <UIProvider>
+        <CollapsiblePanel id="config" title="Config" open onToggle={() => {}}>
+          <div>content</div>
+        </CollapsiblePanel>
+      </UIProvider>
+    ));
+    const body = screen.getByTestId("panel-body-config");
+    Object.defineProperty(body, "scrollHeight", { configurable: true, value: 500 });
+    Object.defineProperty(body, "clientHeight", { configurable: true, value: 100 });
+    let scrollTop = 0;
+    Object.defineProperty(body, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    window.dispatchEvent(new Event("resize"));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(body).toHaveAttribute("role", "region");
+    expect(body).toHaveAttribute("tabindex", "0");
+    expect(body).toHaveAttribute("aria-label", "Config panel — scroll for more");
+
+    scrollTop = 400;
+    body.dispatchEvent(new Event("scroll"));
+    expect(body).toHaveAttribute("aria-label", "Config panel");
+  });
+
   test("an empty panel shows one muted 12px line", () => {
     render(() => (
       <UIProvider>

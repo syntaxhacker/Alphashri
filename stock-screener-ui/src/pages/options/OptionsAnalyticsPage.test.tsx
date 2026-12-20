@@ -291,7 +291,21 @@ describe("OptionsAnalyticsPage — error and empty states", () => {
       data: { ...data(), expiries: [] },
     });
     renderPage();
-    expect(await screen.findByTestId("analytics-empty")).toBeInTheDocument();
+    const empty = await screen.findByTestId("analytics-empty-expiries");
+    expect(empty).toHaveTextContent("No expiries listed for AAPL. Try another symbol.");
+    expect(screen.queryByTestId("analytics-empty")).not.toBeInTheDocument();
+  });
+
+  it("keeps the no-data empty state distinct and actionable with a retry", async () => {
+    h.setState({ status: "ready", data: null });
+    renderPage();
+
+    const empty = await screen.findByTestId("analytics-empty");
+    expect(empty).toHaveTextContent("No options analytics available for AAPL.");
+    expect(screen.queryByTestId("analytics-empty-expiries")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("analytics-empty-retry"));
+    expect(h.refreshDashboard).toHaveBeenCalledTimes(1);
   });
 });
 

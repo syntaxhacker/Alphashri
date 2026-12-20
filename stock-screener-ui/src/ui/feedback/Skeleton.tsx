@@ -1,14 +1,8 @@
 import { Show, splitProps } from "solid-js";
 import { cn } from "../cn";
+import { containerRadius } from "../layout/Paper";
 import * as palette from "../palette";
 import type { UISkeletonProps } from "../types";
-
-function radiusValue(radius: UISkeletonProps["radius"] | undefined): string | undefined {
-  if (radius == null) return undefined;
-  if (typeof radius === "number") return `${radius}px`;
-  const m: Record<string, string> = { xs: "4px", sm: "6px", md: "8px", lg: "12px", xl: "16px" };
-  return m[radius] ?? undefined;
-}
 
 export function Skeleton(props: UISkeletonProps) {
   const [known, _rest] = splitProps(props, [
@@ -29,7 +23,7 @@ export function Skeleton(props: UISkeletonProps) {
 
   const hh = known.h == null ? "16px" : typeof known.h === "number" ? `${known.h}px` : known.h;
   const ww = known.w == null ? "100%" : typeof known.w === "number" ? `${known.w}px` : known.w;
-  const br = radiusValue(known.radius);
+  const br = containerRadius(known.radius);
 
   return (
     <div

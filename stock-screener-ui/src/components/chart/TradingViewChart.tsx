@@ -190,6 +190,28 @@ const CANDLE_DOWN_BODY = palette.SCALE_BLUE[5] ?? palette.NEGATIVE;
  *  5.10:1 on CHART_BG). */
 const CANDLE_DOWN_EDGE = palette.SCALE_BLUE[4] ?? palette.NEGATIVE;
 
+/**
+ * Non-candle red/green ink policy (after the blue/white candle unification).
+ *
+ * Candles are white/blue now, but these marks still carry a sign, so red/green
+ * stays: RSI 70/30 are overbought/oversold thresholds, SL/TP are risk levels,
+ * and TP/SL exit markers are outcomes. They all paint the ONE vivid pair that
+ * `palette.RSI_OVERBOUGHT`/`RSI_OVERSOLD` and `palette.TV_EXIT_SL`/`TV_EXIT_TP`
+ * resolve to (the same red/green anchors in palette.ts), so the chart never
+ * shows two different reds for "stop":
+ *   - RSI guides      → RSI_OVERBOUGHT / RSI_OVERSOLD (both themes; the NT
+ *                       branch used to swap in these same hues while classic
+ *                       used NEGATIVE/POSITIVE - two families, one meaning)
+ *   - live SL/TP      → TV_EXIT_SL / TV_EXIT_TP
+ *   - TP/SL exit mark → TV_EXIT_SL / TV_EXIT_TP
+ * Each is text-labelled - RSI pane title, "SL/TP <price>" price-line titles,
+ * exit-reason marker text - so colour never carries the meaning alone.
+ * Compact markers hide their text on purpose; the external
+ * `buildTradeLegend()` in BacktestChartTabs names those.
+ */
+const RSI_OVERBOUGHT_LEVEL = 70;
+const RSI_OVERSOLD_LEVEL = 30;
+
 /** Trace the rounded-rect path shared by every overlay pill. */
 function traceRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -1642,8 +1664,9 @@ export function TradingViewChart(props: TradingViewChartProps) {
         }),
       );
     };
-    addGuide(70, nt ? palette.RSI_OVERBOUGHT : palette.NEGATIVE);
-    addGuide(30, nt ? palette.RSI_OVERSOLD : palette.POSITIVE);
+    // Same RSI pair in both themes (see the red/green ink policy above).
+    addGuide(RSI_OVERBOUGHT_LEVEL, palette.RSI_OVERBOUGHT);
+    addGuide(RSI_OVERSOLD_LEVEL, palette.RSI_OVERSOLD);
 
     const panes = currentChart.panes();
     if (panes.length > 1) {
@@ -1799,10 +1822,10 @@ export function TradingViewChart(props: TradingViewChartProps) {
     if (livePosition) {
       add(livePosition.entry_price, palette.PRIMARY, 1, LineStyle.Solid, `Entry ${livePosition.entry_price}`);
       if (livePosition.stop_loss && livePosition.stop_loss > 0) {
-        add(livePosition.stop_loss, palette.NEGATIVE, 1, LineStyle.Dashed, `SL ${livePosition.stop_loss}`);
+        add(livePosition.stop_loss, palette.TV_EXIT_SL, 1, LineStyle.Dashed, `SL ${livePosition.stop_loss}`);
       }
       if (livePosition.take_profit && livePosition.take_profit > 0) {
-        add(livePosition.take_profit, palette.POSITIVE, 1, LineStyle.Dashed, `TP ${livePosition.take_profit}`);
+        add(livePosition.take_profit, palette.TV_EXIT_TP, 1, LineStyle.Dashed, `TP ${livePosition.take_profit}`);
       }
     }
   });
@@ -2153,7 +2176,14 @@ export function TradingViewChart(props: TradingViewChartProps) {
           // left edge in either RSI mode.
           paneTitleZones.push({ x1: 0, y1: mainH * 0.85 - 2, x2: 96, y2: mainH * 0.85 + 18 });
         }
-        if (hasRsi) drawPaneTitle(`RSI (${props.rsiData!.period})`, mainH + 9);
+        // Name both guide levels in the pane title: the axis labels carry the
+        // numbers, the title carries what red 70 / green 30 mean.
+        if (hasRsi) {
+          drawPaneTitle(
+            `RSI (${props.rsiData!.period}) · OB ${RSI_OVERBOUGHT_LEVEL} · OS ${RSI_OVERSOLD_LEVEL}`,
+            mainH + 9,
+          );
+        }
       }
     }
 

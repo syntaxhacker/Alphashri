@@ -96,6 +96,8 @@ describe("NotificationsPanel", () => {
     );
 
     expect(await screen.findByTestId("surge-card-1")).toBeInTheDocument();
+    // The title count is all-time; the acknowledgement above is today-scoped.
+    expect(screen.getByText("Surge Alerts (7094 all-time)")).toBeInTheDocument();
     expect(unreadSurgeCount(4)).toBe(0);
   });
 

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { JSX } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import * as palette from "@/ui/palette";
 import { MonteCarloPanel } from "./MonteCarloPanel";
@@ -73,27 +73,108 @@ describe("MonteCarloPanel", () => {
     // The inner CompactPanel title is gone; only the outer section header names it.
     expect(screen.queryByText("Monte Carlo")).not.toBeInTheDocument();
 
-    expect(screen.getByTestId("mc-stats")).toHaveStyle({ height: "32px" });
+    const region = screen.getByTestId("mc-summary");
+    expect(region).toHaveAttribute("role", "region");
+    expect(region).toHaveAttribute("aria-label", "Monte Carlo simulation");
+    expect(region).toHaveAttribute("tabindex", "0");
+
+    expect(screen.getByTestId("mc-stats")).toHaveClass(
+      "grid-cols-2",
+      "@[400px]:grid-cols-4",
+    );
 
     expect(screen.getByTestId("mc-prob-profit")).toHaveTextContent("68.0%");
     expect(screen.getByTestId("mc-risk-ruin")).toHaveTextContent("4.0%");
     expect(screen.getByTestId("mc-expectancy")).toHaveTextContent("+₹1.5K");
     expect(screen.getByTestId("mc-max-dd")).toHaveTextContent("12.4%");
+    expect(screen.getByTestId("mc-max-dd")).toHaveTextContent("Max DD (p50)");
     expect(screen.queryByTestId("mc-losing-streak")).not.toBeInTheDocument();
 
     expect(screen.getByTestId("mc-framing")).toHaveTextContent(
       "1,000 bootstrap paths · seed 42 · p5-p95 = middle 90%",
     );
+    expect(screen.getByTestId("mc-assumptions")).toHaveTextContent(
+      "Assumes ₹1.0L initial capital · 50.0% ruin floor · 1,000 simulations",
+    );
 
     expect(screen.getByTestId("mc-axis")).toHaveTextContent(
       "p5 -₹1.2K · p50 +₹4.2K · p95 +₹9.8K",
     );
-    expect(screen.getByTestId("mc-axis")).toHaveStyle({ height: "16px" });
-    expect(screen.getByTestId("mc-worst-final")).toHaveTextContent("-₹5.2K");
-    expect(screen.getByTestId("mc-best-final")).toHaveTextContent("+₹11.8K");
+    expect(screen.getByTestId("mc-axis")).toHaveClass("h-8", "@[400px]:h-4");
+    expect(screen.getByTestId("mc-axis-summary")).toHaveAttribute("tabindex", "0");
+    expect(screen.getByTestId("mc-worst-final")).toHaveTextContent("min -₹5.2K");
+    expect(screen.getByTestId("mc-best-final")).toHaveTextContent("max +₹11.8K");
 
-    expect(screen.getByTestId("mc-histogram")).toHaveStyle({ height: "72px" });
+    expect(screen.getByTestId("mc-histogram").style.minHeight).toBe("72px");
+    expect(screen.getByTestId("mc-histogram").style.flexGrow).toBe("1");
     expect(screen.queryByTestId("mc-histogram-note")).not.toBeInTheDocument();
+  });
+
+  it("uses a 2x2 stat grid with short labels and a two-row axis below 400px", () => {
+    render(() => <MonteCarloPanel summary={makeSummary()} />, { wrapper: Wrapper });
+
+    const stats = screen.getByTestId("mc-stats");
+    expect(stats).toHaveClass("grid-cols-2", "@[400px]:grid-cols-4");
+
+    const shortLabel = screen.getByTestId("mc-prob-profit-label-short");
+    expect(shortLabel).toHaveTextContent("Win %");
+    expect(shortLabel).toHaveClass("@[400px]:hidden");
+
+    const fullLabel = screen.getByTestId("mc-prob-profit-label-full");
+    expect(fullLabel).toHaveTextContent("Prob profit");
+    expect(fullLabel).toHaveClass("hidden", "@[400px]:inline");
+
+    expect(screen.getByTestId("mc-max-dd-label-short")).toHaveTextContent("DD p50");
+
+    const axis = screen.getByTestId("mc-axis");
+    expect(axis).toHaveClass("h-8", "flex-wrap", "@[400px]:h-4", "@[400px]:flex-nowrap");
+  });
+
+  it("labels the axis ends and the drawdown percentile", () => {
+    render(() => <MonteCarloPanel summary={makeSummary()} />, { wrapper: Wrapper });
+
+    expect(screen.getByTestId("mc-worst-final")).toHaveTextContent("min -₹5.2K");
+    expect(screen.getByTestId("mc-best-final")).toHaveTextContent("max +₹11.8K");
+    expect(screen.getByTestId("mc-max-dd")).toHaveTextContent("Max DD (p50)");
+    expect(screen.getByTestId("mc-axis-summary")).toHaveAttribute(
+      "aria-label",
+      "Final P&L percentiles: p5 -₹1.2K, p50 +₹4.2K, p95 +₹9.8K",
+    );
+  });
+
+  it("offers a copy action for the seed and simulation count", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      render(() => <MonteCarloPanel summary={makeSummary()} />, { wrapper: Wrapper });
+
+      fireEvent.click(screen.getByTestId("mc-copy"));
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith("seed 42 · 1,000 sims"),
+      );
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("has at least one tab stop when the panel is clipped", () => {
+    render(
+      () => (
+        <div style={{ height: "40px", overflow: "hidden" }}>
+          <MonteCarloPanel summary={makeSummary()} />
+        </div>
+      ),
+      { wrapper: Wrapper },
+    );
+
+    const panel = screen.getByTestId("mc-panel");
+    const tabStops = panel.querySelectorAll('[tabindex="0"]');
+    expect(tabStops.length).toBeGreaterThan(0);
+    expect(screen.getByTestId("mc-summary")).toHaveAttribute("tabindex", "0");
   });
 
   it("positions the median line and p5/p95 ticks from final P&L percentiles", () => {
@@ -173,11 +254,25 @@ describe("MonteCarloPanel", () => {
         expect.stringContaining(`${summary.histogram.counts[index]} simulations`),
       );
       expect(bar).toHaveAttribute("title");
+      expect(bar.style.minWidth).toBe("4px");
     });
 
     // Bin 3 holds the max count (300) → full height; bin 0 (12) is scaled down.
     expect(bars[3].style.height).toBe("100%");
     expect(bars[0].style.height).not.toBe("100%");
+  });
+
+  it("merges bins when the chart is too narrow to keep 4px bars", async () => {
+    render(() => <MonteCarloPanel summary={makeSummary()} />, { wrapper: Wrapper });
+
+    const chart = screen.getByTestId("mc-histogram");
+    Object.defineProperty(chart, "clientWidth", { configurable: true, value: 28 });
+    window.dispatchEvent(new Event("resize"));
+
+    // 28px available: floor((28 - 8) / 5) = 4 bars, each >= 4px.
+    await waitFor(() =>
+      expect(screen.getAllByTestId("mc-histogram-bar")).toHaveLength(4),
+    );
   });
 
   it("hatches loss bins so gain/loss separate without hue", () => {

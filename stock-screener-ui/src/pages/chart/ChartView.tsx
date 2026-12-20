@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, Switch, Match } from "solid-js";
 import { useParams, useSearchParams, useNavigate } from "@solidjs/router";
 import { Badge, Button, Center, Loader, Text, ToolbarRow, ActionIcon, Tooltip } from "@/ui";
-import { IconArrowsMaximize } from "@/ui/icons";
+import { IconArrowsMaximize, IconRefresh, IconX } from "@/ui/icons";
 import { fetchTimeframes, fetchSymbolChart } from "@/api/chartPatterns";
 import { getCachedSymbolChart } from "@/pages/patterns/patternsFullscreen";
 import { useLevelBook } from "@/hooks/useLevelBook";
@@ -21,7 +21,6 @@ import {
 } from "@/components/patterns/FullscreenPatternList";
 import { PatternChartBody } from "@/components/patterns/PatternChartBody";
 import { PatternChartToolbar } from "@/components/patterns/PatternChartToolbar";
-import { PatternFullscreenView } from "@/components/patterns/PatternFullscreenView";
 import { FALLBACK_TIMEFRAMES } from "@/components/patterns/TimeframeSelect";
 import { SymbolTvLink } from "@/components/patterns/SymbolTvLink";
 import { stripExchange } from "@/config/tvSymbols";
@@ -686,11 +685,17 @@ const ChartView = () => {
   const [timeframes, setTimeframes] = createSignal<TFSpec[]>(FALLBACK_TIMEFRAMES);
   const [catalogStatus, setCatalogStatus] = createSignal<TimeframeCatalogStatus>("loading");
   const [expanded, setExpanded] = createSignal(false);
+  /** Bumped by the fullscreen refresh so the implied-move read refetches too. */
+  const [impliedMoveRefreshKey, setImpliedMoveRefreshKey] = createSignal(0);
 
   // `F` toggles this page's fullscreen chart. The listener lives here, not in a
   // global hook, so other routes keep their own keyboard semantics.
   createEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && expanded()) {
+        setExpanded(false);
+        return;
+      }
       if (event.key?.toLowerCase() !== "f") return;
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if (isTypingTarget(event.target)) return;
@@ -755,6 +760,7 @@ const ChartView = () => {
   const refreshChartAndLevels = () => {
     chart.reload();
     levelBook.refreshLive();
+    setImpliedMoveRefreshKey((key) => key + 1);
   };
 
   const livePrice = createMemo(() => {
@@ -934,6 +940,18 @@ const ChartView = () => {
           data-refreshing={chart.state().refreshing ? "1" : "0"}
           class="flex min-h-0 w-full flex-1 flex-col overflow-x-hidden overflow-y-auto bg-fin-bg lg:overflow-hidden"
         >
+        {/* One stage, two presentations: expanding only restyles this node.
+            The chart body (and its lightweight-charts instance) is never
+            unmounted, so opening/closing fullscreen cannot create a second
+            chart, overlay canvas or data build. */}
+        <div
+          data-testid={expanded() ? "patterns-fullscreen-modal" : "chart-stage"}
+          class={
+            expanded()
+              ? "fixed inset-0 z-[1300] flex min-h-0 w-full flex-col overflow-hidden bg-fin-bg"
+              : "flex min-h-0 w-full flex-1 flex-col"
+          }
+        >
         <div
           data-testid="chart-header"
           class="shrink-0 border-b border-fin-border px-4 py-2"
@@ -1037,17 +1055,47 @@ const ChartView = () => {
                 )}
               </Show>
             </Show>
-            <Tooltip label="Expand chart">
-              <ActionIcon
-                size="xs"
-                variant="subtle"
-                aria-label="Expand chart"
-                data-testid="chart-expand"
-                onClick={() => setExpanded(true)}
-              >
-                <IconArrowsMaximize size={14} />
-              </ActionIcon>
-            </Tooltip>
+            <Show
+              when={expanded()}
+              fallback={
+                <Tooltip label="Expand chart">
+                  <ActionIcon
+                    size="xs"
+                    variant="subtle"
+                    aria-label="Expand chart"
+                    data-testid="chart-expand"
+                    onClick={() => setExpanded(true)}
+                  >
+                    <IconArrowsMaximize size={14} />
+                  </ActionIcon>
+                </Tooltip>
+              }
+            >
+              <Tooltip label="Refresh chart data">
+                <ActionIcon
+                  size="xs"
+                  variant="subtle"
+                  aria-label="Refresh chart data"
+                  title="Refresh chart data"
+                  loading={chart.state().loading}
+                  data-testid="patterns-dock-refresh"
+                  onClick={refreshChartAndLevels}
+                >
+                  <IconRefresh size={14} />
+                </ActionIcon>
+              </Tooltip>
+              <Tooltip label="Exit fullscreen">
+                <ActionIcon
+                  size="xs"
+                  variant="subtle"
+                  aria-label="Exit fullscreen"
+                  data-testid="patterns-fullscreen-modal-close"
+                  onClick={() => setExpanded(false)}
+                >
+                  <IconX size={14} />
+                </ActionIcon>
+              </Tooltip>
+            </Show>
           </ToolbarRow>
         </div>
 
@@ -1134,39 +1182,11 @@ const ChartView = () => {
                 )
               }
               symbol={symbol().toUpperCase()}
+              impliedMoveRefreshKey={impliedMoveRefreshKey()}
             />
           </Match>
         </Switch>
-
-        <Show when={expanded()}>
-          <PatternFullscreenView
-            opened
-            onClose={() => setExpanded(false)}
-            onRefresh={refreshChartAndLevels}
-            symbol={symbol().toUpperCase()}
-            hit={chart.state().hit}
-            candles={chart.state().candles}
-            hits={chart.state().hits}
-            onSelectHit={chart.selectHit}
-            overlays={chart.state().overlays}
-            indicators={chart.state().indicators}
-            srZones={chart.state().srZones}
-            levelBook={levelBook() ?? null}
-            livePrice={livePrice()}
-            liveChange={liveChange()}
-            timeframe={timeframe()}
-            timeframes={visibleTimeframes()}
-            onTimeframeChange={setTimeframe}
-            loading={chart.state().loading}
-            appliedAsOf={chart.state().appliedAsOf}
-            asOf={isUS() ? null : asOf()}
-            fromDate={isUS() ? null : fromDate()}
-            onAsOfChange={isUS() ? undefined : setAsOf}
-            chartError={chart.state().error}
-            chartNote={chart.state().note}
-            market={market()}
-          />
-        </Show>
+        </div>
       </div>
       </Show>
     </div>

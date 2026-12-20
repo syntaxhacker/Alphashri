@@ -171,7 +171,26 @@ describe("NewsPanel2", () => {
     expect(panel).not.toHaveClass("open");
     expect(panel).toHaveAttribute("inert");
     expect(panel).toHaveAttribute("aria-hidden", "true");
-    expect(panel).toHaveStyle({ visibility: "hidden", "pointer-events": "none", right: "-400px" });
+    expect(panel).toHaveStyle({
+      visibility: "hidden",
+      "pointer-events": "none",
+      transform: "translateX(100%)",
+    });
+  });
+
+  it("closed panel is clipped inside the viewport frame so it cannot widen the app shell", () => {
+    renderComponent();
+    const clip = screen.getByTestId("news-panel-clip");
+    const panel = screen.getByTestId("news-panel");
+    // The frame is exactly the viewport and clips its child; the closed panel
+    // is translated fully outside it instead of occupying x viewport..+400.
+    expect(clip).toHaveClass("fixed", "inset-0", "overflow-clip");
+    expect(clip).toContainElement(panel);
+    expect(panel.className).toContain("right-0");
+    expect(panel.style.transform).toBe("translateX(100%)");
+    // happy-dom does no layout (both sides are 0); the invariant the browser
+    // must keep is that the clipping frame never grows a horizontal scroll area.
+    expect(clip.scrollWidth).toBeLessThanOrEqual(clip.clientWidth);
   });
 
   it("open panel is interactive with inert and aria-hidden removed", async () => {

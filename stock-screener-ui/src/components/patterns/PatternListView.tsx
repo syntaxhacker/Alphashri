@@ -1,5 +1,5 @@
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
-import { Box, Text } from "@/ui";
+import { Box, CopyButton, Text } from "@/ui";
 import { alpha, PRIMARY } from "@/ui/palette";
 import type { SortEntry, TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
@@ -8,8 +8,11 @@ import { formatPercentage } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
 import { SymbolLink } from "@/components/common/SymbolLink";
+import { useSymbolDock } from "@/components/common/symbolDockContext";
+import { IconChartArea, IconChartCandle, IconCheck, IconCopy } from "@/components/common/Icons";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
+import { displaySymbol } from "@/config/tvSymbols";
 import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
 import { PatternScrollRegion, useRovingRowNavigation } from "./PatternScrollRegion";
@@ -113,6 +116,133 @@ function StatusCell(props: { hit: PatternHitDTO; compact?: boolean }) {
   );
 }
 
+const SYMBOL_MENU_ICON =
+  "inline-flex h-[18px] w-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-fin-text-muted hover:bg-white/[0.08] hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]";
+
+interface SymbolOverflowMenuProps {
+  symbol: string;
+  options: boolean;
+  noChart: boolean;
+  members: boolean;
+  onShowMembers?: (symbol: string) => void;
+  onSymbolOpen?: (symbol: string) => void;
+  onChartPrefetch?: (symbol: string) => void;
+}
+
+/**
+ * Dense-tier overflow for the identity column. The cell keeps avatar + symbol +
+ * at most one tag; every secondary affordance (copy, chart, options, the
+ * no-candle marker, members) moves behind this one +N disclosure instead of
+ * squeezing the symbol text to zero. The controls keep their wide-tier test
+ * ids, so the same contracts resolve at either tier.
+ */
+function SymbolOverflowMenu(props: SymbolOverflowMenuProps) {
+  const dock = useSymbolDock();
+  const label = () => displaySymbol(props.symbol);
+  const actionCount = () => 2 + (props.options ? 1 : 0);
+  const badgeCount = () => (props.noChart ? 1 : 0) + (props.members ? 1 : 0);
+  const total = () => actionCount() + badgeCount();
+  const contents = () =>
+    [
+      "copy",
+      "chart",
+      ...(props.options ? ["options"] : []),
+      ...(props.noChart ? ["no candles"] : []),
+      ...(props.members ? ["members"] : []),
+    ].join(", ");
+  const openChart = () => {
+    if (props.onSymbolOpen) props.onSymbolOpen(props.symbol);
+    else dock.open(props.symbol);
+  };
+  return (
+    <details
+      class="relative shrink-0"
+      onClick={(event) => event.stopPropagation()}
+      // Enter/Space on a summary must toggle the disclosure, not also select
+      // the row behind it.
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <summary
+        data-testid={`patterns-list-symbol-more-${props.symbol}`}
+        aria-label={`More for ${label()}: ${contents()}`}
+        title={`More for ${label()}: ${contents()}`}
+        class="inline-flex h-[18px] min-w-[18px] cursor-pointer list-none items-center justify-center rounded-[3px] border border-fin-border px-1 text-ui-micro leading-none text-fin-text-muted hover:text-fin-text [&::-webkit-details-marker]:hidden"
+      >
+        +{total()}
+      </summary>
+      <div class="absolute left-0 top-full z-20 mt-1 flex w-max max-w-[240px] flex-col gap-1 rounded-[3px] border border-fin-border bg-fin-surface p-1 shadow-lg">
+        <div class="flex items-center gap-1">
+          <CopyButton value={label()}>
+            {({ copied, copy }) => (
+              <button
+                type="button"
+                aria-label={`Copy ${label()}`}
+                title={`Copy ${label()}`}
+                data-testid={`symbol-copy-${label()}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  copy();
+                }}
+                class={SYMBOL_MENU_ICON}
+              >
+                <Show when={copied} fallback={<IconCopy size={12} />}>
+                  <IconCheck size={12} />
+                </Show>
+              </button>
+            )}
+          </CopyButton>
+          <button
+            type="button"
+            aria-label={`Open ${label()} chart`}
+            title={`Open ${label()} chart`}
+            data-testid={`patterns-list-chart-${props.symbol}`}
+            onMouseEnter={() => props.onChartPrefetch?.(props.symbol)}
+            onFocus={() => props.onChartPrefetch?.(props.symbol)}
+            onClick={(event) => {
+              event.stopPropagation();
+              openChart();
+            }}
+            class={SYMBOL_MENU_ICON}
+          >
+            <IconChartCandle size={12} />
+          </button>
+          <Show when={props.options}>
+            <button
+              type="button"
+              aria-label={`Open ${label()} options chain`}
+              title={`Open ${label()} options chain`}
+              data-testid={`symbol-options-${label()}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                dock.open(props.symbol, "options");
+              }}
+              class={SYMBOL_MENU_ICON}
+            >
+              <IconChartArea size={12} />
+            </button>
+          </Show>
+        </div>
+        <Show when={props.noChart}>
+          <ChartDataBadge
+            symbol={props.symbol}
+            data-testid={`patterns-list-no-chart-${props.symbol}`}
+          />
+        </Show>
+        <Show when={props.members}>
+          <span class="inline-flex items-center gap-1 text-ui-micro text-fin-text-muted">
+            <MembersButton
+              symbol={props.symbol}
+              testId={`patterns-list-members-${props.symbol}`}
+              onShowMembers={props.onShowMembers}
+            />
+            Members
+          </span>
+        </Show>
+      </div>
+    </details>
+  );
+}
+
 function QualityGlyph(props: { quality: string | null | undefined }) {
   const key = () => String(props.quality ?? "").toLowerCase();
   const info = () => qualityInfo(props.quality);
@@ -153,6 +283,7 @@ function QualityGlyph(props: { quality: string | null | undefined }) {
 }
 
 export function PatternListView(props: PatternListViewProps) {
+  const dock = useSymbolDock();
   // Resolved once per active change: each row used to re-join the docked hit's
   // identity three times, so a highlight move rebuilt 200×3 keys for nothing.
   const activeKey = createMemo(() => (props.activeHit ? fullscreenDedupeKey(props.activeHit) : null));
@@ -191,6 +322,15 @@ export function PatternListView(props: PatternListViewProps) {
     tableKey: () => props.sort,
   });
 
+  // Row intent: entering a row with the pointer or landing focus on it warms
+  // the lazy chart module once and the row's chart data. mouseenter (not
+  // mousemove/mouseover) means a pointer run across the row is free, and the
+  // data prefetch joins any in-flight/cached request downstream.
+  const prefetchRow = (hit: PatternHitDTO) => {
+    dock.prefetchChartModule?.();
+    props.onChartPrefetch?.(hit.symbol);
+  };
+
   // A hit's identity fields are immutable, so join each row once and reuse the
   // key across the style and attribute callbacks for that instance's lifetime.
   const rowKeyCache = new WeakMap<PatternHitDTO, string>();
@@ -215,12 +355,18 @@ export function PatternListView(props: PatternListViewProps) {
       // 216 (wide/narrow) = dense padding (12) + avatar/copy/chart/options (~76) + row badges
       // (F&O/No-chart/members) + symbol text; at 176 the triple-badge row left
       // the symbol 0px and even a plain F&O row ellipsized past ~8 chars.
-      // Smaller tiers trade that headroom so the primary columns fit.
+      // Compact/micro keep avatar + symbol (min 3.5ch, full label in the title)
+      // + at most one tag; copy/chart/options and the trailing badges collapse
+      // into one +N disclosure so the symbol can never be squeezed to zero.
       size: sizes.symbol,
       meta: { align: "left" },
       cell: (ctx) => {
         const hit = ctx.row.original;
         const symbol = hit.symbol;
+        const label = () => displaySymbol(symbol);
+        const dense = tier === "compact" || tier === "micro";
+        const options = hasTag(hit, "F&O");
+        const noChart = hitMissingCandles(hit);
         const canShowMembers = Boolean(props.onShowMembers && hasIndexMembers(symbol));
         return (
           // Not the kit's `SymbolCell`: this identity column also carries the
@@ -231,14 +377,26 @@ export function PatternListView(props: PatternListViewProps) {
               symbol={symbol}
               testId={`patterns-list-tv-${symbol}`}
               chartTestId={`patterns-list-chart-${symbol}`}
-              showOptions={hasTag(hit, "F&O")}
+              // The symbol text is the in-app chart destination; TradingView
+              // moves to its explicit ↗ icon.
+              inAppText
+              tvIcon
+              showChart={!dense}
+              showCopy={!dense}
+              showOptions={!dense && options}
               onOpen={props.onSymbolOpen}
               onChartPrefetch={props.onChartPrefetch}
-              showCopy
               size="xs"
               weight={600}
               className="flex-1"
-            />
+              // Inline so it beats SymbolLink's own min-w-0: the text keeps a
+              // floor even when every sibling is present.
+              style={{ "min-width": "3.5ch" }}
+            >
+              <span class="block min-w-0 truncate" title={label()}>
+                {label()}
+              </span>
+            </SymbolLink>
             <PatternTags
               tags={rowTags(hit)}
               symbol={symbol}
@@ -246,14 +404,25 @@ export function PatternListView(props: PatternListViewProps) {
               showEtf={false}
               compact
             />
-            <Show when={hitMissingCandles(hit)}>
+            <Show when={!dense && noChart}>
               <ChartDataBadge symbol={symbol} data-testid={`patterns-list-no-chart-${symbol}`} />
             </Show>
-            <Show when={canShowMembers}>
+            <Show when={!dense && canShowMembers}>
               <MembersButton
                 symbol={symbol}
                 testId={`patterns-list-members-${symbol}`}
                 onShowMembers={props.onShowMembers}
+              />
+            </Show>
+            <Show when={dense}>
+              <SymbolOverflowMenu
+                symbol={symbol}
+                options={options}
+                noChart={noChart}
+                members={canShowMembers}
+                onShowMembers={props.onShowMembers}
+                onSymbolOpen={props.onSymbolOpen}
+                onChartPrefetch={props.onChartPrefetch}
               />
             </Show>
           </Box>
@@ -512,6 +681,14 @@ export function PatternListView(props: PatternListViewProps) {
               // chart is docked; data-active stays for the visual tests.
               ...(active ? { "data-active": "true", "aria-current": "true" } : {}),
               ...roving.rowAttributes(index),
+              // The shared row-attribute bag is typed for data/aria values,
+              // but Solid's spread also installs DOM listeners. mouseenter
+              // (not mousemove/mouseover) keeps a pointer run across the row
+              // to one intent; focus is the keyboard equivalent.
+              ...({
+                onMouseEnter: () => prefetchRow(hit),
+                onFocus: () => prefetchRow(hit),
+              } as unknown as Record<string, string | number | undefined>),
             };
           }}
           getRowTestId={(hit) =>

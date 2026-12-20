@@ -1,5 +1,4 @@
-import { For } from "solid-js";
-import { Box, cn } from "@/ui";
+import { SegmentedControl } from "@/ui";
 
 export interface CompactToggleProps {
   value: string;
@@ -9,33 +8,20 @@ export interface CompactToggleProps {
   label?: string;
 }
 
-/** 22px two-button switch — the dense control used by every sector band. */
+/**
+ * Dense sector-band toggle. This used to be a hand-rolled button pair; it now
+ * delegates to the shared SegmentedControl so selection paint, focus ring,
+ * roving tab stop and keyboard handling stay on the design-system vocabulary.
+ */
 export function CompactToggle(props: CompactToggleProps) {
   return (
-    <Box
+    <SegmentedControl
+      size="sm"
+      data={props.options.map((option) => ({ value: option.value, label: option.label }))}
+      value={props.value}
+      onChange={(value) => props.onChange(value)}
       data-testid={props.testId}
-      role="group"
       aria-label={props.label}
-      className="flex h-[22px] shrink-0 overflow-hidden rounded-[1px] border border-fin-border"
-    >
-      <For each={props.options}>
-        {(option) => (
-          <button
-            type="button"
-            data-testid={`${props.testId}-${option.value.toLowerCase().replace(/\s+/g, "-")}`}
-            aria-pressed={props.value === option.value ? "true" : "false"}
-            onClick={() => props.onChange(option.value)}
-            class={cn(
-              "cursor-pointer border-0 px-[6px] text-ui-micro font-semibold leading-none",
-              props.value === option.value
-                ? "bg-fin-primary/20 text-fin-primary"
-                : "bg-transparent text-fin-text-muted hover:bg-fin-primary/10",
-            )}
-          >
-            {option.label}
-          </button>
-        )}
-      </For>
-    </Box>
+    />
   );
 }

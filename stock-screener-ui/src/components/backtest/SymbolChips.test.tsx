@@ -58,13 +58,16 @@ describe("SymbolChips", () => {
     }
   });
 
-  it("removes a symbol from its tag's remove button", async () => {
-    const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
-    render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
-      wrapper: Wrapper,
-    });
-    await fireEvent.click(screen.getByRole("button", { name: "Remove ICICI" }));
-    expect(mockOnSymbolsChange).toHaveBeenCalledWith(["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC"]);
+  it("edits chips from the single composite tab stop", async () => {
+    render(() => <SymbolChips selectedSymbols={["TCS", "INFY", "RELIANCE"]} onSymbolsChange={mockOnSymbolsChange} />,
+      { wrapper: Wrapper },
+    );
+    const input = screen.getByRole("combobox");
+    input.focus();
+    // First Left lands on the last chip; Delete removes it.
+    await fireEvent.keyDown(input, { key: "ArrowLeft" });
+    await fireEvent.keyDown(input, { key: "Delete" });
+    expect(mockOnSymbolsChange).toHaveBeenCalledWith(["TCS", "INFY"]);
   });
 
   it("clears all symbols through the field's clear affordance", async () => {

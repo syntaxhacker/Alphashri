@@ -21,6 +21,16 @@ import {
 } from "./homePanels";
 import { resetSectionPanels } from "./homeSectionPanels";
 
+// The desk registry defers panel bodies behind Suspense: preload every module
+// these tests mount so the boundary settles on the first flush instead of
+// racing the dynamic chunk under parallel workers.
+await import("../../components/window/panels/marketHeatmap");
+await import("../../components/window/panels/optionsChain");
+await import("../../components/window/panels/sectorDetail");
+await import("../../components/window/panels/sectorHeatmap");
+await import("../../components/window/panels/sectorMovers");
+await import("../../components/window/panels/sectorTable");
+
 vi.mock("../../api/sections", () => ({ fetchSectionScan: vi.fn() }));
 
 const sectionScan = vi.mocked(fetchSectionScan);
@@ -716,8 +726,8 @@ describe("HOME monitor", () => {
     const { transport } = makeTransport();
     mountHome(transport);
 
-    expect(screen.getByTestId("home-view-monitor").className).toContain("min-h-6");
-    expect(screen.getByTestId("home-view-desk").className).toContain("min-h-6");
+    expect(Number.parseFloat(screen.getByTestId("home-view-monitor").style.height)).toBeGreaterThanOrEqual(24);
+    expect(Number.parseFloat(screen.getByTestId("home-view-desk").style.height)).toBeGreaterThanOrEqual(24);
 
     goDesk();
     expect(await screen.findByTestId("home-layout-tabs")).toBeInTheDocument();

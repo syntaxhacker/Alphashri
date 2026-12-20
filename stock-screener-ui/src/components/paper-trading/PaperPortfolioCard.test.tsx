@@ -86,11 +86,18 @@ describe("PaperPortfolioCard", () => {
   });
 
   describe("portfolio labels", () => {
-    test("displays abbreviated stat labels", () => {
+    test("displays readable stat labels", () => {
       renderWithPortfolio();
-      expect(screen.getByText(/Val/)).toBeInTheDocument();
+      expect(screen.getByText(/Value/)).toBeInTheDocument();
       expect(screen.getByText(/Cash/)).toBeInTheDocument();
-      expect(screen.getByText(/Mrgn/)).toBeInTheDocument();
+      expect(screen.getByText(/Margin/)).toBeInTheDocument();
+      expect(screen.queryByText(/Mrgn/)).toBeNull();
+    });
+
+    test("labels the day P&L value", () => {
+      renderWithPortfolio({ daily_pnl: 3400 });
+      expect(screen.getByText("Day P&L")).toBeInTheDocument();
+      expect(screen.getByText(/\+₹3\.4K/)).toBeInTheDocument();
     });
   });
 });

@@ -284,11 +284,16 @@ describe("PatternsPage forced-failure states", () => {
     );
     expect(screen.getByTestId("patterns-error-retry")).toBeInTheDocument();
     // One visible hit per section (5m payload + 1D feed) but both are IRCON:
-    // All-mode header counts are union-SYMBOL counts, so the strip agrees
-    // with the one-row union instead of zeroing on the feed error.
-    expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("1");
-    expect(screen.getByTestId("patterns-stat-in_view")).toHaveTextContent("1");
+    // the active surface's TF-column headers/live region own the row count
+    // (union symbols), so the strip is checked for the derived counters
+    // instead of a duplicate count.
+    expect(screen.getByTestId("patterns-result-count-live")).toHaveTextContent(
+      "1 symbol with patterns across all timeframes",
+    );
+    expect(screen.queryByTestId("patterns-stat-patterns")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-stat-in_view")).not.toBeInTheDocument();
     expect(screen.getByTestId("patterns-stat-confirmed")).toHaveTextContent("1");
+    expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("1 / 0");
     // Scan-level facts still come from the server summary.
     expect(screen.getByTestId("patterns-stat-scanned")).toHaveTextContent("500");
   });
@@ -314,12 +319,15 @@ describe("PatternsPage forced-failure states", () => {
     ));
 
     await screen.findByTestId("patterns-tfcol-1D");
-    // Same IRCON-on-both-TFs fixture: union-symbol counts (see above).
+    // Same IRCON-on-both-TFs fixture: the union-symbol count is announced by
+    // the surface once, and the strip carries only the derived counters.
     await waitFor(() =>
-      expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("1"),
+      expect(screen.getByTestId("patterns-result-count-live")).toHaveTextContent(
+        "1 symbol with patterns across all timeframes",
+      ),
     );
-    expect(screen.getByTestId("patterns-stat-in_view")).toHaveTextContent("1");
     expect(screen.getByTestId("patterns-stat-confirmed")).toHaveTextContent("1");
+    expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("1 / 0");
   });
 
   test("All mode results error with empty sections keeps the existing zero stats", async () => {
@@ -343,9 +351,13 @@ describe("PatternsPage forced-failure states", () => {
     ));
 
     expect(await screen.findByTestId("patterns-error-state")).toBeInTheDocument();
-    expect(screen.getByTestId("patterns-stat-patterns")).toHaveTextContent("0");
-    expect(screen.getByTestId("patterns-stat-in_view")).toHaveTextContent("0");
+    // Empty sections: the error owns the surface (no results live region), so
+    // the strip is checked for the existing zero counters and the duplicate
+    // row counters stay gone.
+    expect(screen.queryByTestId("patterns-stat-patterns")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-stat-in_view")).not.toBeInTheDocument();
     expect(screen.getByTestId("patterns-stat-confirmed")).toHaveTextContent("0");
+    expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("0 / 0");
   });
 
   test("results error-state Retry refetches (refresh) rather than starting a scan", async () => {

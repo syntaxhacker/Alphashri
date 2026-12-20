@@ -13,18 +13,55 @@ function samePatternKind(a: SelectableHit, b: SelectableHit): boolean {
   return a.pattern_id === b.pattern_id;
 }
 
+/** Newest-first order used by the selection helpers: `end_date` DESC, then confidence DESC. */
+export function compareHitsNewest(a: SelectableHit, b: SelectableHit): number {
+  const ea = a.end_date ?? "";
+  const eb = b.end_date ?? "";
+  if (ea !== eb) return ea < eb ? 1 : -1;
+  return (b.confidence ?? 0) - (a.confidence ?? 0);
+}
+
+/** True when `hits` already satisfies the newest-first order (O(n), no copy). */
+export function isHitsNewestFirst(hits: readonly SelectableHit[]): boolean {
+  for (let i = 1; i < hits.length; i += 1) {
+    if (compareHitsNewest(hits[i - 1], hits[i]) > 0) return false;
+  }
+  return true;
+}
+
+/** Copy of `hits` in newest-first order (stable, never mutates the input). */
+export function sortHitsNewest<T extends SelectableHit>(hits: readonly T[]): T[] {
+  return [...hits].sort(compareHitsNewest);
+}
+
+/**
+ * First hit in newest-first order without sorting: the stable sort's first
+ * element is the maximum under `compareHitsNewest`, and strict comparisons
+ * keep the first occurrence on a full tie.
+ */
+function newestHit<T extends SelectableHit>(hits: readonly T[]): T {
+  let best = hits[0];
+  for (let i = 1; i < hits.length; i += 1) {
+    if (compareHitsNewest(hits[i], best) < 0) best = hits[i];
+  }
+  return best;
+}
+
 export function selectLastN<T extends SelectableHit>(
   hits: readonly T[],
   n: number,
   nonOverlapping = true,
 ): T[] {
   if (n <= 0) return [];
-  const ordered = [...hits].sort((a, b) => {
-    const ea = a.end_date ?? "";
-    const eb = b.end_date ?? "";
-    if (ea !== eb) return ea < eb ? 1 : -1;
-    return (b.confidence ?? 0) - (a.confidence ?? 0);
-  });
+  // One slot needs only the newest hit: reuse an already-sorted head, else
+  // scan once for the maximum instead of sorting the whole payload.
+  if (n === 1) {
+    if (hits.length === 0) return [];
+    return [isHitsNewestFirst(hits) ? hits[0] : newestHit(hits)];
+  }
+  // A newest-first payload (the boundary invariant) is already ordered; only
+  // sort when the input actually violates it.
+  const ordered = isHitsNewestFirst(hits) ? hits : sortHitsNewest(hits);
   const out: T[] = [];
   for (const hit of ordered) {
     if (nonOverlapping && out.some((kept) => samePatternKind(hit, kept) && hitsOverlap(hit, kept))) {

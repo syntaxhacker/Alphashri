@@ -1,4 +1,4 @@
-import { createMemo, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Text, Box } from "@/ui";
 import { FOCUS_RING_INSET } from "@/ui/selection";
 import * as palette from "@/ui/palette";
@@ -6,7 +6,7 @@ import { IconChevronDown, IconChevronRight } from "@/components/common/Icons";
 import type { TableColumnDef } from "../common/TanStackTable";
 import type { BacktestResult } from "../../types/backtest";
 import { getPnLTextColor, getWinRateColor } from "../../utils/ui-helpers";
-import { formatPf, formatInrK, formatPnlDisplay, formatNetPct, formatWinRate, roundWinRate } from "./BacktestSummary";
+import { formatPf, formatInrK, formatPnlDisplay, formatNetPct, formatWinRate, roundWinRate, formatDrawdownPct } from "./BacktestSummary";
 import { TanStackTable } from "../common/TanStackTable";
 
 interface BacktestResultsTableProps {
@@ -58,10 +58,11 @@ function NumericHeader(props: { label: string; title?: string }) {
 
 function DetailItem(props: { label: string; value: string; testid: string }) {
   return (
-    <span data-testid={props.testid} className="inline-flex max-w-full min-w-0 items-baseline gap-1">
+    <span data-testid={props.testid} className="flex min-w-0 items-baseline gap-1">
       <span class="shrink-0 text-fin-text-muted">{props.label}</span>
-      {/* Values can outgrow the rail: ellipsis, with the full text on hover. */}
-      <span className="truncate font-mono tabular-nums" title={props.value}>
+      {/* The value gets the cell's remaining width, never zero: it ellipsises
+          with the full text on hover instead of colliding with the label. */}
+      <span className="min-w-0 truncate font-mono tabular-nums" title={props.value}>
         {props.value}
       </span>
     </span>
@@ -69,7 +70,25 @@ function DetailItem(props: { label: string; value: string; testid: string }) {
 }
 
 export function BacktestResultsTable(props: BacktestResultsTableProps) {
-  const columns = createMemo<TableColumnDef<BacktestResult>[]>(() => [
+  // Below this client width PF is the first column to leave the rail; it moves
+  // into the expandable detail instead of being clipped at scrollLeft 0.
+  const PF_COLUMN_MIN_WIDTH = 360;
+  const [narrow, setNarrow] = createSignal(false);
+  const [frame, setFrame] = createSignal<HTMLDivElement>();
+  onMount(() => {
+    const el = frame();
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? 0;
+      // 0 is a detached/headless measurement, not a narrow rail: keep all.
+      if (width > 0) setNarrow(width < PF_COLUMN_MIN_WIDTH);
+    });
+    observer.observe(el);
+    onCleanup(() => observer.disconnect());
+  });
+
+  const columns = createMemo<TableColumnDef<BacktestResult>[]>(() => {
+    const all: TableColumnDef<BacktestResult>[] = [
     {
       id: "toggle",
       // The column holds only the expand control; name it for AT without
@@ -194,7 +213,10 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
         );
       },
     },
-  ]);
+    ];
+    // PF leaves the rail below 360; the expandable detail carries it then.
+    return narrow() ? all.filter((column) => column.id !== "pf") : all;
+  });
 
   const renderDetail = (r: BacktestResult) => {
     // Backend canonical 0.0 sentinels (avg_win with no wins, avg_loss with no
@@ -213,15 +235,11 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
       Number.isFinite(maxDD.abs_inr) &&
       !noTrades &&
       !(maxDD.abs_inr === 0 && maxDD.peak_inr <= 0);
-    const maxDDPct =
-      maxDD?.pct != null && Number.isFinite(maxDD.pct) && (maxDD.pct > 0 || maxDD.abs_inr === 0)
-        ? ` (${maxDD.pct.toFixed(1)}% of peak)`
-        : " (— of peak)";
+    const maxDDPct = formatDrawdownPct(maxDD);
     return (
       <div
         id={`result-detail-${r.symbol}`}
-        className="flex items-baseline gap-x-3 overflow-x-auto whitespace-nowrap px-2 text-ui-micro leading-5"
-        style={{ height: "20px" }}
+        className="grid grid-cols-2 gap-x-3 gap-y-0 px-2 py-0.5 text-ui-micro leading-4"
         data-testid={`result-detail-${r.symbol}`}
       >
         <DetailItem
@@ -236,7 +254,7 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
         />
         <DetailItem
           label="MaxDD"
-          value={showMaxDD ? `${formatInrK(maxDD!.abs_inr)}${maxDDPct}` : "—"}
+          value={showMaxDD ? `${formatInrK(maxDD!.abs_inr)}${maxDDPct ? ` (${maxDDPct})` : " (— of peak)"}` : "—"}
           testid={`detail-maxdd-${r.symbol}`}
         />
         <DetailItem
@@ -254,6 +272,13 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
           value={formatNetPct(r.net_pnl_pct)}
           testid={`detail-netpct-${r.symbol}`}
         />
+        <Show when={narrow()}>
+          <DetailItem
+            label="PF"
+            value={noTrades ? "—" : formatPf(r.pf !== undefined ? r.pf : r.profit_factor)}
+            testid={`detail-pf-${r.symbol}`}
+          />
+        </Show>
       </div>
     );
   };
@@ -270,6 +295,7 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
       }
     >
       <Box id="results-table" className="backtest-results-table flex flex-col flex-1 min-h-0 min-w-0" data-testid="results-table-wrapper">
+        <div ref={setFrame} className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* The shared hover wash is PRIMARY@7% over SURFACE (1.10:1). The inset
             amber edge is 6.88:1, so hover reads as a shape even in greyscale.
             Scoped to this table; the selected row's inline shadow wins over it. */}
@@ -318,6 +344,7 @@ export function BacktestResultsTable(props: BacktestResultsTableProps) {
           renderSubComponent={renderDetail}
           onRowClick={(row) => props.onRowClick(row.symbol)}
         />
+        </div>
       </Box>
     </Show>
   );

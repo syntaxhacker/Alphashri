@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { MemoryRouter, Route, createMemoryHistory } from "@solidjs/router";
 import { UIProvider } from "@/ui";
-import type { ChartPayload, TFSpec } from "@/types/chartPatterns";
+import type { ChartPayload, PatternHitDTO, TFSpec } from "@/types/chartPatterns";
 import { fetchSymbolChart, fetchTimeframes } from "@/api/chartPatterns";
 import { setupBrowserMocks } from "@/test-utils/setupBrowser";
 
@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => {
     chartApi,
     createChart: vi.fn(() => chartApi),
     createSeriesMarkers: vi.fn(() => ({ setMarkers: vi.fn() })),
+    buildPatternTVData: vi.fn(),
     CandlestickSeries: { kind: "candlestick" },
     HistogramSeries: { kind: "histogram" },
     LineSeries: { kind: "line" },
@@ -66,6 +67,14 @@ vi.mock("lightweight-charts", () => ({
   createChart: mocks.createChart,
   createSeriesMarkers: mocks.createSeriesMarkers,
 }));
+
+// Count real data builds while keeping the production builder behaviour.
+vi.mock("@/components/patterns/patternTVData", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/components/patterns/patternTVData")>();
+  mocks.buildPatternTVData.mockImplementation(actual.buildPatternTVData);
+  return { ...actual, buildPatternTVData: mocks.buildPatternTVData };
+});
 
 vi.mock("@/api/chartPatterns", () => ({
   fetchSymbolChart: vi.fn(),
@@ -140,6 +149,25 @@ function chartPayload(overrides: Partial<ChartPayload> = {}): ChartPayload {
   };
 }
 
+// A stored hit keeps the loader on its single stored-first request; without
+// one the page falls back to a live detection call and paints twice.
+const HIT = {
+  id: 1,
+  symbol: "TEST",
+  timeframe: "1D",
+  pattern_id: "falling_wedge",
+  pattern_name: "Falling Wedge",
+  family: "reversal",
+  direction: "bullish",
+  status: "confirmed",
+  quality: "strong",
+  confidence: 78,
+  start_date: "2026-04-26",
+  end_date: "2026-09-26",
+  trendlines: [],
+  pivots: [],
+} as PatternHitDTO;
+
 function renderPage(initial = "/chart/TEST") {
   const history = createMemoryHistory();
   history.set({ value: initial });
@@ -184,5 +212,28 @@ describe("ChartView chart lifecycle", () => {
 
     expect(mocks.createChart).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("patterns-tv-chart")).toBeInTheDocument();
+  });
+
+  it("keeps one chart instance and adds no data build across fullscreen open/close", async () => {
+    vi.mocked(fetchSymbolChart).mockResolvedValue(chartPayload({ hits: [HIT] }));
+    renderPage();
+    await waitFor(() => expect(mocks.createChart).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.buildPatternTVData).toHaveBeenCalledTimes(1));
+
+    const chartNode = screen.getByTestId("patterns-tv-chart");
+    const builds = mocks.buildPatternTVData.mock.calls.length;
+    expect(builds).toBe(1);
+
+    fireEvent.click(screen.getByTestId("chart-expand"));
+    expect(screen.getByTestId("patterns-fullscreen-modal")).toBeInTheDocument();
+    expect(mocks.createChart).toHaveBeenCalledTimes(1);
+    expect(mocks.buildPatternTVData).toHaveBeenCalledTimes(builds);
+    expect(screen.getByTestId("patterns-tv-chart")).toBe(chartNode);
+
+    fireEvent.click(screen.getByTestId("patterns-fullscreen-modal-close"));
+    expect(screen.queryByTestId("patterns-fullscreen-modal")).toBeNull();
+    expect(mocks.createChart).toHaveBeenCalledTimes(1);
+    expect(mocks.buildPatternTVData).toHaveBeenCalledTimes(builds);
+    expect(screen.getByTestId("patterns-tv-chart")).toBe(chartNode);
   });
 });

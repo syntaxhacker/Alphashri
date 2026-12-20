@@ -2,7 +2,17 @@
  * Market → Vis "Money flow" (chart-only surface): 4-mode toggle over the
  * sector legs Net / Inflow / Outflow / Gross. Non-net modes are magnitudes.
  */
-import { For, Show, createMemo, createSignal } from "solid-js";
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+  untrack,
+} from "solid-js";
 import { Box, SegmentedControl, Text, ToolbarRow, typeSize } from "@/ui";
 import { EChartsHost } from "@/components/charts/EChartsHost";
 import {
@@ -19,7 +29,14 @@ import type { SectorFlowAggregateRow } from "./marketTreemap";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
 import type { MarketRow } from "@/types/marketScreener";
+import { prefersReducedMotion } from "@/pages/options-replay/replayMotion";
 import { formatSignedPct, isFiniteNumber as finite, medianFinite } from "./vis/visScale";
+import {
+  FLOW_REORDER_MS,
+  FLOW_TWEEN_MS,
+  FLOW_UPDATE_WINDOW_MS,
+  createFlowUpdateGate,
+} from "./moneyFlowMotion";
 
 export const UNCLASSIFIED_SECTOR = "Unclassified";
 
@@ -232,6 +249,30 @@ export function sectorFlowFromRows(
   return result.sort((a, b) => b.turnover - a.turnover || a.sector.localeCompare(b.sector));
 }
 
+/** Content signature of the row fields sectorFlowFromRows reads. */
+function flowRowsSignature(rows: readonly MarketRow[] | null | undefined): string {
+  return (rows ?? [])
+    .map((row) =>
+      row
+        ? `${row.sector ?? ""}\u0001${row.change}\u0001${row.valueTraded}\u0001${row.volume}\u0001${row.close}`
+        : "\u0000",
+    )
+    .join("\u0002");
+}
+
+/** Content signature of the aggregate fields sectorFlowFromAggregates reads. */
+function flowAggregatesSignature(
+  rows: readonly SectorFlowAggregateRow[] | null | undefined,
+): string {
+  return (rows ?? [])
+    .map((row) =>
+      row
+        ? `${row.sector ?? ""}\u0001${row.turnover}\u0001${row.signed_turnover}\u0001${row.positive_turnover}\u0001${row.negative_turnover}\u0001${row.median_change}\u0001${row.advances}\u0001${row.declines}\u0001${row.missing ?? row.missing_turnover}\u0001${row.members ?? row.stock_count}`
+        : "\u0000",
+    )
+    .join("\u0002");
+}
+
 export function flowExtent(groups: readonly SectorFlowGroup[]): number {
   let max = 0.5;
   for (const group of groups) {
@@ -313,9 +354,13 @@ const FLOW_AXIS_PAD = 1.25;
 export interface MarketFlowOptionOpts {
   currency?: CurrencyCode;
   mode?: MoneyFlowMode;
+  /** Tween between option updates; false for reduced-motion (values land directly). */
+  animate?: boolean;
 }
 
 interface FlowDatum {
+  /** Stable ECharts item identity: a sector keeps its bar across re-sorts. */
+  id: string;
   name: string;
   value: number;
   sector: string;
@@ -338,7 +383,11 @@ interface FlowDatum {
  * centred, colours by sign. Inflow/Outflow/Gross: single-sided magnitude
  * bars from 0 (axis min 0, empty markLine so a merged Net zero line cannot
  * survive the mode switch), one colour per mode, unsigned end labels.
- * Animation stays off: poll updates must land still.
+ * Update animation is ECharts-native: merge updates diff by datum id, so a
+ * value change tweens bar length, a re-sort tweens ranks and an axis extent
+ * change tweens the scale. Labels stay exact (no valueAnimation) and the
+ * whole tween fits inside one poll period. Durations drop to 0 under
+ * reduced motion, which just sets the values.
  */
 export function buildMarketFlowOption(
   sortedGroups: readonly SectorFlowGroup[],
@@ -346,6 +395,7 @@ export function buildMarketFlowOption(
 ): Record<string, unknown> {
   const currency: CurrencyCode = opts.currency ?? "INR";
   const mode: MoneyFlowMode = opts.mode ?? "net";
+  const animated = opts.animate ?? true;
   const isNet = mode === "net";
   const maxAbs = Math.max(
     1,
@@ -365,6 +415,7 @@ export function buildMarketFlowOption(
           ? VIZ_DOWN
           : VIZ_MUTED;
     return {
+      id: g.sector,
       name: g.sector,
       value: flowModeValue(g, mode),
       sector: g.sector,
@@ -396,7 +447,11 @@ export function buildMarketFlowOption(
       fontFamily: "ui-monospace, monospace",
       fontSize: typeSize("micro"),
     },
-    animation: false,
+    animation: animated,
+    animationDuration: animated ? FLOW_TWEEN_MS : 0,
+    animationDurationUpdate: animated ? FLOW_TWEEN_MS : 0,
+    animationEasing: "cubicOut",
+    animationEasingUpdate: "cubicOut",
     grid: { left: 8, right: 88, top: 16, bottom: 24, containLabel: true },
     tooltip: {
       trigger: "item",
@@ -422,6 +477,8 @@ export function buildMarketFlowOption(
       },
       axisLine: { show: true, lineStyle: { color: VIZ_MUTED } },
       splitLine: { lineStyle: { color: VIZ_GRID, type: "dashed" } },
+      animationDurationUpdate: animated ? FLOW_TWEEN_MS : 0,
+      animationEasingUpdate: "cubicOut",
     },
     yAxis: {
       type: "category",
@@ -435,6 +492,10 @@ export function buildMarketFlowOption(
       },
       axisTick: { show: false },
       axisLine: { show: false },
+      // Rank changes are a reorder, never a hard cut: the category axis
+      // tweens while each bar (matched by datum id) moves to its new slot.
+      animationDurationUpdate: animated ? FLOW_REORDER_MS : 0,
+      animationEasingUpdate: "cubicOut",
     },
     series: [
       {
@@ -443,6 +504,8 @@ export function buildMarketFlowOption(
         type: "bar",
         data,
         barWidth: 14,
+        animationDurationUpdate: animated ? FLOW_TWEEN_MS : 0,
+        animationEasingUpdate: "cubicOut",
         label: {
           show: true,
           position: "right",
@@ -474,19 +537,46 @@ const CSS = `
 `;
 
 export function MarketFlowView(
-  props: VisRenderProps & { initialMode?: MoneyFlowMode },
+  props: VisRenderProps & {
+    initialMode?: MoneyFlowMode;
+    /** Force reduced motion (story/testing); otherwise follows the OS setting. */
+    reducedMotion?: boolean;
+  },
 ) {
   const currency = (): CurrencyCode => props.currency ?? "INR";
   // Session-only mode (BarRace / Sector52W precedent): no store, no URL.
   const [mode, setMode] = createSignal<MoneyFlowMode>(props.initialMode ?? "net");
+  // Live OS preference: a mid-session change must stop tweens on the next
+  // update, so listen to the media query instead of sampling it once.
+  const [systemReducedMotion, setSystemReducedMotion] = createSignal(prefersReducedMotion());
+  onMount(() => {
+    if (props.reducedMotion !== undefined) return;
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setSystemReducedMotion(media.matches);
+    media.addEventListener?.("change", onChange);
+    onCleanup(() => media.removeEventListener?.("change", onChange));
+  });
+  const reducedMotion = (): boolean => props.reducedMotion ?? systemReducedMotion();
   const meta = createMemo(() => MONEY_FLOW_MODE_META[mode()]);
   // Unfiltered: universe-level aggregates. Filtered (left rail active):
   // re-aggregate the filtered rows, mirroring the backend `_sector_flow`.
-  const groups = createMemo(() =>
-    props.hasActiveFilters
+  // Poll ticks hand back fresh arrays with identical content; keep the
+  // previous group array (and therefore every option built from it) when the
+  // signature is unchanged.
+  let groupsCache: { key: string; value: SectorFlowGroup[] } | undefined;
+  const groups = createMemo(() => {
+    const filtered = props.hasActiveFilters === true;
+    const key = filtered
+      ? `rows\u0003${flowRowsSignature(props.rows)}`
+      : `agg\u0003${flowAggregatesSignature(props.aggregates?.sector_flow)}`;
+    if (groupsCache && groupsCache.key === key) return groupsCache.value;
+    const value = filtered
       ? sectorFlowFromRows(props.rows ?? [])
-      : sectorFlowFromAggregates(props.aggregates?.sector_flow),
-  );
+      : sectorFlowFromAggregates(props.aggregates?.sector_flow);
+    groupsCache = { key, value };
+    return value;
+  });
 
   const totalSigned = createMemo(() => groups().reduce((s, g) => s + g.signedTurnover, 0));
   const totalMode = createMemo(() => flowModeTotal(groups(), mode()));
@@ -502,12 +592,44 @@ export function MarketFlowView(
 
   const tooltip = (g: SectorFlowGroup) => flowTooltip(g, currency(), mode());
 
-  const chartOption = createMemo(() =>
+  const targetOption = createMemo(() =>
     buildMarketFlowOption(sortedBars(), {
       currency: currency(),
       mode: mode(),
+      animate: !reducedMotion(),
     }),
   );
+
+  // ECharts owns the tween (merge updates by series/datum id); the gate only
+  // decides which target reaches it: at most one per window, always the
+  // newest, so a burst can never animate a superseded intermediate frame.
+  // Reduced motion and mode switches apply immediately.
+  const [chartOption, setChartOption] = createSignal(targetOption());
+  const updateGate = createFlowUpdateGate(setChartOption, {
+    windowMs: FLOW_UPDATE_WINDOW_MS,
+    reduced: reducedMotion,
+  });
+  updateGate.markApplied();
+  let appliedMode = untrack(mode);
+  let hadGroups = untrack(() => groups().length > 0);
+  createEffect(
+    on(
+      targetOption,
+      (next) => {
+        const currentMode = untrack(mode);
+        const modeChanged = currentMode !== appliedMode;
+        appliedMode = currentMode;
+        // The chart host mounts/unmounts with the empty state: apply that
+        // boundary immediately so a fresh host never paints a stale option.
+        const hasGroups = untrack(() => groups().length > 0);
+        const visibilityChanged = hasGroups !== hadGroups;
+        hadGroups = hasGroups;
+        updateGate.push(next, { immediate: modeChanged || visibilityChanged });
+      },
+      { defer: true },
+    ),
+  );
+  onCleanup(() => updateGate.dispose());
 
   // Mirrors the heatmap canvas pattern (role img + descriptive label): the
   // settled top inflow/outflow and sign counts name the chart for AT users.

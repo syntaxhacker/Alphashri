@@ -82,7 +82,6 @@ export function ReplayPositions(props: ReplayPositionsProps) {
           data={props.positions}
           columns={columns}
           dataTestId="replay-positions-table"
-          emptyMessage="No open positions"
           stickyHeader
           dense
         />

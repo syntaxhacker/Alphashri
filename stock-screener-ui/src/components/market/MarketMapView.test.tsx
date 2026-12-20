@@ -1157,6 +1157,26 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     };
   }
 
+  test("an identical grouped poll does not rebuild the option", async () => {
+    const restoreIdle = stubIdleNow();
+    try {
+      const initial = [row("A", 100, 55), row("B", 200, 65), row("C", 90, 45)];
+      const [rows, setRows] = createSignal<MarketRow[]>(initial);
+      await renderGrouped(() => <MarketMapView rows={rows()} />);
+      await vi.waitFor(() => expect(groupedData().length).toBeGreaterThan(0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const settled = captured.calls.length;
+
+      // Same values, fresh identities: the live poll shape.
+      setRows(initial.map((item) => ({ ...item })));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(captured.calls.length).toBe(settled);
+    } finally {
+      restoreIdle();
+    }
+  });
+
   test("default is flat with logos on; no sector mode remains in the registry", async () => {
     expect(VIS_OPTIONS.map((o) => o.value)).not.toContain("sector");
     expect("sector" in VIS_RENDERERS).toBe(false);

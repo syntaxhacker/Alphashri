@@ -30,6 +30,7 @@ import {
 import { PATTERNS_CSV_COLUMNS, PATTERNS_MATRIX_CSV_COLUMNS } from "./csvColumns";
 import { usePatternListSorting } from "@/components/patterns/usePatternListSorting";
 import { resolvedRailSort, sortOptionForSorting } from "@/components/patterns/patternListSort";
+import { sortHitsNewest } from "@/components/patterns/selectLastN";
 import type { PatternsPageProps, ViewMode } from "./types";
 import { normalizeHomeMarket, type HomeMarket } from "@/config/homeMarket";
 
@@ -374,8 +375,12 @@ export function usePatternsPage(props: PatternsPageProps) {
   const historyN = createMemo(() => filters().history ?? 1);
   const resultCount = createMemo(() => results().length);
   const customSymbolCount = createMemo(() => filters().symbols?.length ?? 0);
+  // Data boundary: every downstream selection (list history, matrix rows,
+  // All sections) consumes hits newest-first, so sort once here instead of
+  // re-sorting per symbol group in selectLastN. Sequence matching runs first
+  // because it walks the feed order.
   const sequencedResults = createMemo(() =>
-    usaUnavailable() ? [] : sequenceHits(results(), sequenceArgs()),
+    usaUnavailable() ? [] : sortHitsNewest(sequenceHits(results(), sequenceArgs())),
   );
   // The empty-feed gate for All sections, shared with the TF-columns empty
   // recovery row: sequence-only narrowing counts even though
