@@ -3,7 +3,7 @@ import type { JSX } from "solid-js";
 import { describe, it, expect, afterEach, beforeEach, vi, test } from "vitest";
 import { render, screen, fireEvent, cleanup } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { BacktestResultsTable, RESULTS_TABLE_COLUMN_IDS, RESULTS_TABLE_MIN_WIDTH } from "./BacktestResultsTable";
+import { BacktestResultsTable, RESULTS_SELECTED_ROW_TINT, RESULTS_TABLE_COLUMN_IDS, RESULTS_TABLE_MIN_WIDTH } from "./BacktestResultsTable";
 import type { BacktestResult } from "../../types/backtest";
 import "@testing-library/jest-dom/vitest";
 
@@ -189,7 +189,7 @@ describe("BacktestResultsTable", () => {
       ["trades count", { trades: 42 }, "trades-TCS", "42"],
       ["win rate rounded to integer percent", { win_rate: 65.5 }, "wr-TCS", "66%"],
       ["profit factor to one decimal", { pf: 1.823 }, "pf-TCS", "1.8"],
-      ["undefined win_rate as 0%", { win_rate: undefined }, "wr-TCS", "0%"],
+      ["undefined win_rate as dash", { win_rate: undefined }, "wr-TCS", "—"],
       ["undefined pf as dash (not sent by backend)", { pf: undefined }, "pf-TCS", "—"],
       ["null pf as infinity (no losing trades)", { pf: null }, "pf-TCS", "∞"],
       [
@@ -220,12 +220,26 @@ describe("BacktestResultsTable", () => {
     });
     const rowINFY = screen.getByTestId("result-row-INFY");
     expect(rowINFY).toHaveClass("result-row-selected");
+    // The wash is AA-safe for every P&L ink, and the amber inset edge is the
+    // non-colour cue, so selection never rests on the 1.2:1 tint alone.
+    expect(rowINFY.style.backgroundColor).toBe(RESULTS_SELECTED_ROW_TINT);
+    expect(rowINFY.style.boxShadow).toContain("inset");
+  });
+
+  it("adds a >= 3:1 hover edge on top of the shared 7% hover tint", () => {
+    const results = [mockResult()];
+    const { container } = render(() => <BacktestResultsTable results={results} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const css = container.querySelector('[data-testid="results-hover-cue"]')?.textContent ?? "";
+    expect(css).toContain(':hover');
+    expect(css).toContain("inset 2px 0 0");
   });
 
   it("handles undefined win_rate gracefully", () => {
     const results = [mockResult({ win_rate: undefined })];
     render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
-    expect(screen.getByTestId("wr-TCS")).toHaveTextContent("0%");
+    expect(screen.getByTestId("wr-TCS")).toHaveTextContent("—");
   });
 
   it("handles undefined pf gracefully (dash, never 0.0)", () => {
@@ -256,10 +270,78 @@ describe("BacktestResultsTable", () => {
     expect(screen.getByTestId("pf-TCS")).toHaveTextContent("0.0");
   });
 
-  it("drops the sign from a P&L that rounds to zero (never ₹-0.0K)", () => {
+  it("renders a real value below display precision as a bound, never ₹0.0K", () => {
     const results = [mockResult({ net_pnl: -0.004, expectancy: -49.9, avg_loss: -0.0001 })];
     render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
-    expect(screen.getByTestId("net-pnl-TCS")).toHaveTextContent("₹0.0K");
+    expect(screen.getByTestId("net-pnl-TCS")).toHaveTextContent("<₹0.1K");
     expect(screen.getByTestId("net-pnl-TCS")).not.toHaveTextContent("-0.0K");
+  });
+
+  it("dashes a broken WR instead of painting a red 0% / Infinity%", () => {
+    const results = [
+      mockResult({ symbol: "NAN", trades: 5, win_rate: Number.NaN }),
+      mockResult({ symbol: "INF", trades: 5, win_rate: Number.POSITIVE_INFINITY }),
+    ];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    for (const symbol of ["NAN", "INF"]) {
+      const wr = screen.getByTestId(`wr-${symbol}`);
+      expect(wr).toHaveTextContent("—");
+      expect(wr.className).not.toContain("text-fin-negative");
+    }
+  });
+
+  it("colours the rounded WR, so text and tone agree", () => {
+    const results = [
+      mockResult({ symbol: "A", trades: 10, win_rate: 49.5 }),
+      mockResult({ symbol: "B", trades: 10, win_rate: 39.6 }),
+    ];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    // 49.5 displays 50% and must be green, not dimmed.
+    expect(screen.getByTestId("wr-A")).toHaveTextContent("50%");
+    expect(screen.getByTestId("wr-A").className).toContain("text-fin-positive");
+    // 39.6 displays 40% and must be dimmed, not red.
+    expect(screen.getByTestId("wr-B")).toHaveTextContent("40%");
+    expect(screen.getByTestId("wr-B").className).not.toContain("text-fin-negative");
+  });
+
+  it("does not suppress per-symbol metrics when the trade count is unknown", async () => {
+    const results = [
+      mockResult({ trades: undefined as unknown as number, win_rate: 60, pf: 1.5 }),
+    ];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("wr-TCS")).toHaveTextContent("60%");
+    expect(screen.getByTestId("pf-TCS")).toHaveTextContent("1.5");
+    await fireEvent.click(screen.getByTestId("result-toggle-TCS"));
+    expect(screen.getByTestId("detail-expectancy-TCS")).toHaveTextContent("+₹0.4K");
+    expect(screen.getByTestId("detail-maxdd-TCS")).toHaveTextContent("₹2.0K");
+    expect(screen.getByTestId("detail-netpct-TCS")).toHaveTextContent("+2.3%");
+  });
+
+  it("dashes the MaxDD percentage when it is non-finite", async () => {
+    const results = [
+      mockResult({ max_drawdown: { abs_inr: 2000, pct: Number.NaN, peak_inr: 23529.41 } }),
+    ];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    await fireEvent.click(screen.getByTestId("result-toggle-TCS"));
+    const maxdd = screen.getByTestId("detail-maxdd-TCS");
+    expect(maxdd).toHaveTextContent("₹2.0K");
+    expect(maxdd).toHaveTextContent("— of peak");
+    expect(maxdd).not.toHaveTextContent("NaN");
+  });
+
+  it("dashes the MaxDD value when abs_inr is non-finite", async () => {
+    const results = [
+      mockResult({ max_drawdown: { abs_inr: Number.NaN, pct: 8.5, peak_inr: 23529.41 } }),
+    ];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    await fireEvent.click(screen.getByTestId("result-toggle-TCS"));
+    expect(screen.getByTestId("detail-maxdd-TCS")).toHaveTextContent("—");
+  });
+
+  it("treats the 0.0 Net ÷ traded sentinel as missing in the detail", async () => {
+    const results = [mockResult({ net_pnl: 5000, net_pnl_pct: 0 })];
+    render(() => <BacktestResultsTable results={results} {...defaultProps} />, { wrapper: Wrapper });
+    await fireEvent.click(screen.getByTestId("result-toggle-TCS"));
+    expect(screen.getByTestId("detail-netpct-TCS")).toHaveTextContent("—");
   });
 });

@@ -616,6 +616,40 @@ describe("PatternsPage rail-modal", () => {
     expect(screen.getByTestId("patterns-fullscreen-active-hit")).toHaveTextContent("Consolidation");
   });
 
+  test("near-trigger rail follows the filtered table list, not raw results", async () => {
+    // Two hits on the same symbol/timeframe: the table's filteredLatest()
+    // trims to the newest per timeframe (history default 1), so the rail must
+    // show the same single hit instead of both from the raw feed.
+    const hits = [
+      makeHit({
+        id: 1,
+        symbol: "DUPCO",
+        pattern_id: "falling_wedge",
+        pattern_name: "Falling Wedge",
+        end_date: "2026-09-01",
+        pct_to_trigger: -0.5,
+      }),
+      makeHit({
+        id: 2,
+        symbol: "DUPCO",
+        pattern_id: "rising_wedge",
+        pattern_name: "Rising Wedge",
+        end_date: "2026-09-20",
+        pct_to_trigger: -0.4,
+      }),
+    ];
+    r(() => <PatternsPage {...makeProps({ results: hits, total: hits.length })} />);
+    const rail = await screen.findByTestId("near-trigger-rail");
+    expect(screen.getByTestId("near-trigger-count")).toHaveTextContent("1");
+    expect(
+      within(rail).getAllByTestId(/^near-trigger-chip-/).map((chip) => chip.getAttribute("data-pattern-id")),
+    ).toEqual(["rising_wedge"]);
+    expect(screen.queryByTestId("near-trigger-chip-DUPCO-falling_wedge")).not.toBeInTheDocument();
+    // The table agrees: one row for the one surviving hit.
+    expect(screen.getAllByTestId(/^patterns-list-row-/)).toHaveLength(1);
+    expect(screen.getByTestId("patterns-list-row-DUPCO-rising_wedge")).toBeInTheDocument();
+  });
+
   test("near-trigger rail is hidden when no result qualifies", async () => {
     r(() => <PatternsPage {...makeProps()} />);
     expect(await screen.findByTestId("patterns-list-row-IRCON-falling_wedge")).toBeInTheDocument();

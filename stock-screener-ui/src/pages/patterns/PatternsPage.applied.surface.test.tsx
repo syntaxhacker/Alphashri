@@ -46,7 +46,7 @@ describe("PatternsPage busy + empty surfaces", () => {
     expect(slot.style.minHeight).toBe(`${SCAN_PROGRESS_BANNER_HEIGHT_PX}px`);
   });
 
-  test("scan slot reserves the banner height while scanning before any hits paint", () => {
+  test("no scan slot while scanning before any hits paint (no banner can render)", () => {
     r(() =>
       <PatternsPage
         {...makeProps({
@@ -71,18 +71,14 @@ describe("PatternsPage busy + empty surfaces", () => {
         })}
       />,
     );
-    const slot = screen.getByTestId("patterns-scan-progress-slot");
-    expect(slot.style.minHeight).toBe(`${SCAN_PROGRESS_BANNER_HEIGHT_PX}px`);
-    // No hits yet: the slot is reserved empty, the banner itself not mounted
+    // No hits yet: the banner cannot render, so no dead 34px band is reserved
     // (the placeholder's block-variant progress elsewhere keeps the testid).
-    expect(slot.querySelector('[data-testid="patterns-scan-progress"]')).toBeNull();
+    expect(screen.queryByTestId("patterns-scan-progress-slot")).not.toBeInTheDocument();
   });
 
-  test("scan slot is reserved at mount before any rows (idle, no results yet)", () => {
+  test("no scan slot at mount before any rows (idle, no results yet)", () => {
     r(() => <PatternsPage {...makeProps({ results: [], total: 0 })} />);
-    const slot = screen.getByTestId("patterns-scan-progress-slot");
-    expect(slot.style.minHeight).toBe(`${SCAN_PROGRESS_BANNER_HEIGHT_PX}px`);
-    expect(slot.querySelector('[data-testid="patterns-scan-progress"]')).toBeNull();
+    expect(screen.queryByTestId("patterns-scan-progress-slot")).not.toBeInTheDocument();
   });
 
   test("no scan slot when no scan is active (idle results are not inflated)", () => {
@@ -91,12 +87,15 @@ describe("PatternsPage busy + empty surfaces", () => {
     expect(screen.queryByTestId("patterns-scan-progress")).not.toBeInTheDocument();
   });
 
-  test("loading with no results and no active scan shows the card skeleton", () => {
+  test("loading with no results and no active scan shows the skeleton for the active view", () => {
+    // The harness default view is List: the skeleton must promise rows, not
+    // a card grid the user will never see.
     r(() => <PatternsPage {...makeProps({ loading: true, results: [], total: 0 })} />);
     expect(screen.getByTestId("patterns-loading")).toBeInTheDocument();
-    expect(screen.getByTestId("patterns-skeleton-grid")).toBeInTheDocument();
-    expect(screen.getAllByTestId(/^patterns-skeleton-card-/)).toHaveLength(8);
+    expect(screen.getByTestId("patterns-skeleton-list")).toBeInTheDocument();
+    expect(screen.getAllByTestId(/^patterns-skeleton-list-row-/)).toHaveLength(8);
+    expect(screen.queryByTestId("patterns-skeleton-grid")).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("patterns-grid")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-list")).not.toBeInTheDocument();
   });
 });

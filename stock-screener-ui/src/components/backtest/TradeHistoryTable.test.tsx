@@ -23,16 +23,26 @@ function Wrapper({ children }: { children: JSX.Element }) {
 }
 
 function makeTrade(overrides: Partial<Trade> = {}): Trade {
+  // Keep the payload internally consistent (gross = net + costs) unless a test
+  // pins a field explicitly: the ledger now derives net from gross − costs.
+  const costs = "trading_costs" in overrides ? overrides.trading_costs : 5;
+  const net = "net_pnl" in overrides ? overrides.net_pnl : 95;
+  const gross =
+    "gross_pnl" in overrides
+      ? overrides.gross_pnl
+      : Number.isFinite(net) && Number.isFinite(costs)
+        ? (net as number) + (costs as number)
+        : net;
   return {
     entry_price: 100,
     exit_price: 110,
     entry_time: "2025-06-15T09:30:00Z",
     exit_time: "2025-06-15T10:45:00Z",
     quantity: 10,
-    gross_pnl: 100,
+    gross_pnl: gross as number,
     gross_pnl_pct: 1.0,
-    trading_costs: 5,
-    net_pnl: 95,
+    trading_costs: costs as number,
+    net_pnl: net as number,
     net_pnl_pct: 0.95,
     exit_reason: "TP",
     hold_duration_minutes: 75,
@@ -84,7 +94,8 @@ describe("formatDateTimeHuman", () => {
     const result = formatDateTimeHuman("2025-06-15T09:30:00Z");
     expect(result).toContain("15");
     expect(result).toContain("Jun");
-    expect(result).toContain("09:30");
+    // Offset-bearing stamps are instants rendered in IST: 09:30Z → 15:00.
+    expect(result).toContain("15:00");
   });
 
   test("handles +05:30 timezone", () => {
@@ -96,7 +107,7 @@ describe("formatDateTimeHuman", () => {
   test("handles +00:00 timezone", () => {
     const result = formatDateTimeHuman("2025-06-15T09:30:00+00:00");
     expect(result).toContain("15");
-    expect(result).toContain("09:30");
+    expect(result).toContain("15:00");
   });
 
   test("returns dash for empty string", () => {
@@ -427,7 +438,8 @@ describe("shared trade sort (external helper vs table-header path)", () => {
     const noLevel = makeTrade();
 
     const trades = [viaLegacy, noLevel, via52w, viaR1];
-    const expected = [noLevel, viaR1, via52w, viaLegacy]; // 0 → 100 → 200 → 300
+    // Missing levels are null (not 0) so they trail: 100 → 200 → 300 → missing.
+    const expected = [viaR1, via52w, viaLegacy, noLevel];
 
     expect(sortTrades(trades, "level_high", "asc")).toEqual(expected);
     expect(sortTradeRows(trades, "level_high", "asc")).toEqual(expected);
@@ -570,8 +582,8 @@ describe("TradeHistoryTable rendering", () => {
     expect(headerWrapperOf("P&L")?.className).toContain("justify-end");
     expect(headerWrapperOf("Side")?.className).toContain("justify-center");
     expect(headerWrapperOf("Type")?.className).toContain("justify-center");
-    // Cell wrappers follow the header/meta alignment.
-    expect(screen.getByText(/09:30/).closest("div")?.className).toContain("justify-start");
+    // Cell wrappers follow the header/meta alignment (09:30Z renders 15:00 IST).
+    expect(screen.getByText(/15:00/).closest("div")?.className).toContain("justify-start");
     for (const el of screen.getAllByText("₹95")) {
       const td = el.closest("td");
       if (td) expect(td.querySelector("div")?.className).toContain("justify-end");
@@ -722,13 +734,24 @@ describe("TradeHistoryTable rendering", () => {
     expect(table.getByText("Type")).toBeInTheDocument();
   });
 
-  test("Level Hi column adapts to 52W data", () => {
+  test("Level Hi header stays neutral with 52W data; the cell title names the source", () => {
     const trades = [makeTrade({ "52w_high": 500 })];
     render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
       wrapper: Wrapper,
     });
-    expect(screen.getByText("52W High")).toBeInTheDocument();
-    expect(screen.queryByText("Level Hi")).not.toBeInTheDocument();
+    expect(screen.getByText("Level Hi")).toBeInTheDocument();
+    expect(screen.queryByText("52W High")).not.toBeInTheDocument();
+    expect(screen.getByTitle("52-week high: ₹500.00")).toBeInTheDocument();
+  });
+
+  test("Level Hi counts a legacy 52w_high_entry as a high (neutral header)", () => {
+    const trades = [makeTrade()];
+    (trades[0] as any)["52w_high_entry"] = 480;
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByText("Level Hi")).toBeInTheDocument();
+    expect(screen.getByTitle("52-week entry high: ₹480.00")).toBeInTheDocument();
   });
 
   test("Level Hi column shows 'Level Hi' for ORB data", () => {
@@ -739,7 +762,7 @@ describe("TradeHistoryTable rendering", () => {
     expect(screen.getByText("Level Hi")).toBeInTheDocument();
   });
 
-  test("Level Lo column only rendered for non-52W strategies", () => {
+  test("Level Lo column rendered when any row has a low", () => {
     const trades = [makeTrade({ or_low: 90 })];
     render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
       wrapper: Wrapper,
@@ -747,7 +770,19 @@ describe("TradeHistoryTable rendering", () => {
     expect(screen.getByText("Level Lo")).toBeInTheDocument();
   });
 
-  test("Level Lo column hidden for 52W strategies", () => {
+  test("Level Lo stays for rows with or_low/s1 even when another trade has 52W data", () => {
+    const trades = [
+      makeTrade({ "52w_high": 500, or_low: 90 }),
+      makeTrade({ s1: 80 }),
+    ];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByText("Level Lo")).toBeInTheDocument();
+    expect(screen.getByTitle("S/R support 1 (S1): ₹80.00")).toBeInTheDocument();
+  });
+
+  test("Level Lo column hidden when no row has a low", () => {
     const trades = [makeTrade({ "52w_high": 500 })];
     render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
       wrapper: Wrapper,
@@ -844,6 +879,22 @@ describe("TradeHistoryTable rendering", () => {
     const row1 = screen.getByTestId("trade-history-row-1");
     expect(row0.getAttribute("style")).not.toContain(TINT_LOSS_ROW);
     expect(row1.getAttribute("style")).toContain(TINT_LOSS_ROW);
+    // The 12% wash is 1.15:1 on SURFACE; the loss row also carries a 2px
+    // NEGATIVE inset edge (5.36:1) so the state survives greyscale.
+    expect(row0.getAttribute("style") ?? "").not.toContain("inset");
+    expect(row1.getAttribute("style")).toContain("inset 2px 0");
+  });
+
+  test("zoom highlight reduces the wash so P&L inks stay AA", () => {
+    const trades = [makeTrade(), makeTrade({ net_pnl: -50 })];
+    const { container } = render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const css = container.querySelector('[data-testid="trade-history-contrast-css"]')?.textContent ?? "";
+    // Global 18% wash: NEGATIVE 4.03 / POSITIVE 4.26. Base 8%, hover 10%.
+    expect(css).toContain(".trade-row-highlighted td");
+    expect(css).toContain("8%");
+    expect(css).toContain("10%");
   });
 
   test("result filter narrows rows and updates the count", async () => {
@@ -911,8 +962,10 @@ describe("trade-level costs/gross/cumulative/SL-TP columns", () => {
     render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, { wrapper: Wrapper });
     expect(screen.getByTestId("trade-gross-1")).toHaveTextContent("₹120");
     expect(screen.getByTestId("trade-costs-1")).toHaveTextContent("₹7.50");
-    expect(screen.getByTestId("trade-cum-1")).toHaveTextContent("₹100");
-    expect(screen.getByTestId("trade-cum-2")).toHaveTextContent("₹50");
+    // Cum follows the canonical net (gross − costs), not the stored net_pnl:
+    // 120 − 7.5 = 112.5, then −40 − 2 = −42 → 70.5.
+    expect(screen.getByTestId("trade-cum-1")).toHaveTextContent("₹113");
+    expect(screen.getByTestId("trade-cum-2")).toHaveTextContent("₹71");
     expect(screen.getByTestId("trade-sl-1")).toHaveTextContent("₹90");
     expect(screen.getByTestId("trade-tp-1")).toHaveTextContent("₹130");
     expect(screen.queryByTestId("trade-sl-2")).not.toBeInTheDocument();
@@ -1033,5 +1086,214 @@ describe("trade-level costs/gross/cumulative/SL-TP columns", () => {
     expect(headers.map((th) => th.id.replace("paper-tanstack-header-", ""))).not.toContain("level_low");
     const total = headers.reduce((sum, th) => sum + parseFloat(th.style.width), 0);
     expect(total).toBe(TRADE_HISTORY_MIN_WIDTH);
+  });
+});
+
+/** Capture the CSV Blob the export button produces without touching the DOM. */
+function captureCsv() {
+  const blobs: Blob[] = [];
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  const createObjectURL = vi.fn((blob: Blob): string => {
+    blobs.push(blob);
+    return "blob:trades";
+  });
+  const revokeObjectURL = vi.fn();
+  const origCreate = URL.createObjectURL;
+  const origRevoke = URL.revokeObjectURL;
+  (URL as unknown as Record<string, unknown>).createObjectURL = createObjectURL;
+  (URL as unknown as Record<string, unknown>).revokeObjectURL = revokeObjectURL;
+  return {
+    restore: () => {
+      click.mockRestore();
+      (URL as unknown as Record<string, unknown>).createObjectURL = origCreate;
+      (URL as unknown as Record<string, unknown>).revokeObjectURL = origRevoke;
+    },
+    text: async () => (blobs[0] ? blobs[0].text() : ""),
+  };
+}
+
+/** Unquote one CSV line (every field is quoted by the exporter). */
+function csvCells(line: string): string[] {
+  return line.split(",").map((cell) => cell.replace(/^"|"$/g, "").replace(/""/g, '"'));
+}
+
+describe("canonical net, exit type and hold (includeCosts)", () => {
+  const defaultProps = {
+    sortColumn: "entry_time",
+    sortDirection: "asc" as const,
+    onSort: () => {},
+    onRowClick: () => {},
+    onClose: () => {},
+  };
+
+  // Stored net disagrees with gross − costs on purpose: the ledger must use
+  // the canonical figure, never the stored one, when costs are on.
+  const divergent = () => [
+    makeTrade({ net_pnl: -5, gross_pnl: 10, trading_costs: 15, exit_time: "2025-06-15T10:00:00Z" }),
+    makeTrade({ net_pnl: 40, gross_pnl: 50, trading_costs: 10, exit_time: "2025-06-16T10:00:00Z" }),
+  ];
+
+  test("default (costs on) uses gross − costs for rows, strip, Cum and tint", async () => {
+    const trades = divergent();
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, { wrapper: Wrapper });
+
+    expect(screen.getByTestId("trade-summary-pnl")).toHaveTextContent("₹35"); // -5 + 40
+    expect(screen.getByTestId("trade-cum-1")).toHaveTextContent("₹-5");
+    expect(screen.getByTestId("trade-cum-2")).toHaveTextContent("₹35");
+    expect(screen.getByTestId("trade-costs-1")).toHaveTextContent("₹15.00");
+    expect(screen.getByTestId("trade-history-row-0").getAttribute("style")).toContain(TINT_LOSS_ROW);
+    expect(screen.getByTestId("trade-history-row-1").getAttribute("style") ?? "").not.toContain(TINT_LOSS_ROW);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Win" }));
+    expect(screen.getByTestId("filter-count")).toHaveTextContent("1/2");
+  });
+
+  test("includeCosts=false uses gross for rows, strip, Cum, filter, costs and tint", async () => {
+    const trades = divergent();
+    render(
+      () => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} includeCosts={false} />,
+      { wrapper: Wrapper },
+    );
+
+    expect(screen.getByTestId("trade-summary-pnl")).toHaveTextContent("₹60"); // 10 + 50
+    expect(screen.getByTestId("trade-cum-1")).toHaveTextContent("₹10");
+    expect(screen.getByTestId("trade-cum-2")).toHaveTextContent("₹60");
+    // Costs are excluded: an explicit ₹0.00, never the stored 15.
+    expect(screen.getByTestId("trade-costs-1")).toHaveTextContent("₹0.00");
+    expect(screen.getByTestId("trade-history-row-0").getAttribute("style") ?? "").not.toContain(TINT_LOSS_ROW);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Win" }));
+    expect(screen.getByTestId("filter-count")).toHaveTextContent("2/2");
+  });
+
+  test("CSV exports canonical net, cost mode, empty hold and canonical exit type", async () => {
+    const csv = captureCsv();
+    try {
+      const trades = [
+        makeTrade({
+          net_pnl: -5, gross_pnl: 10, trading_costs: 15,
+          hold_duration_minutes: undefined as unknown as number,
+          exit_reason: undefined as unknown as string,
+        }),
+      ];
+      render(
+        () => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} includeCosts={false} />,
+        { wrapper: Wrapper },
+      );
+      await fireEvent.click(screen.getByTestId("export-trades-csv"));
+      const cells = csvCells((await csv.text()).split("\n")[1]);
+      // #, Entry, Exit, Side, Pattern, Qty, Entry ₹, Level Hi, Level Lo, Exit ₹,
+      // P&L, P&L %, Gross, Costs, Cum, SL, TP, Hold, Type
+      expect(cells[10]).toBe("10");
+      expect(cells[12]).toBe("10");
+      expect(cells[13]).toBe("0");
+      expect(cells[17]).toBe("");
+      expect(cells[18]).toBe("UNKNOWN");
+    } finally {
+      csv.restore();
+    }
+  });
+
+  test("missing hold duration dashes in the UI and trails in the sort", () => {
+    const missing = makeTrade({ hold_duration_minutes: undefined as unknown as number });
+    const nan = makeTrade({ hold_duration_minutes: Number.NaN });
+    const short = makeTrade({ hold_duration_minutes: 30 });
+    render(() => <TradeHistoryTable symbol="TCS" trades={[missing, nan, short]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const table = within(screen.getByTestId("trade-history-table"));
+    expect(table.queryByText("0m")).not.toBeInTheDocument();
+    expect(table.getByText("30m")).toBeInTheDocument();
+    expect(table.getAllByText("—").length).toBeGreaterThanOrEqual(2);
+
+    const sorted = sortTrades([missing, nan, short], "hold_duration_minutes", "asc");
+    expect(sorted[0]).toBe(short);
+    expect(sorted.slice(1)).toEqual(expect.arrayContaining([missing, nan]));
+  });
+
+  test("missing exit reason is UNKNOWN everywhere (badge, filter options, sort)", async () => {
+    const missing = makeTrade({ exit_reason: undefined as unknown as string });
+    const tp = makeTrade({ exit_reason: "TP" });
+    render(() => <TradeHistoryTable symbol="TCS" trades={[missing, tp]} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const table = within(screen.getByTestId("trade-history-table"));
+    expect(table.getByText("UNKNOWN")).toBeInTheDocument();
+
+    const select = screen.getByTestId("filter-reason").querySelector("select") as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toContain("UNKNOWN");
+    await fireEvent.input(select, { target: { value: "UNKNOWN" } });
+    expect(screen.getByTestId("filter-count")).toHaveTextContent("1/2");
+
+    const sorted = sortTrades([missing, tp], "exit_reason", "asc");
+    expect(sorted[0]).toBe(tp); // TP < UNKNOWN
+  });
+
+  test("Level Hi stays neutral when rows mix 52W and ORB sources", () => {
+    const trades = [makeTrade({ "52w_high": 500 }), makeTrade({ or_high: 110 })];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    expect(screen.getByText("Level Hi")).toBeInTheDocument();
+    expect(screen.queryByText("52W High")).not.toBeInTheDocument();
+    expect(screen.getByTitle("52-week high: ₹500.00")).toBeInTheDocument();
+    expect(screen.getByTitle("Opening range high: ₹110.00")).toBeInTheDocument();
+  });
+});
+
+describe("virtualized trade ledger (rail perf)", () => {
+  const defaultProps = {
+    sortColumn: "entry_time",
+    sortDirection: "asc" as const,
+    onSort: () => {},
+    onRowClick: () => {},
+    onClose: () => {},
+  };
+  // Mounted-row budget passed to the shared table by TradeHistoryTable.
+  const ROW_WINDOW = 60;
+  // TABLE_METRICS.dense row height: the table passes both dense and the paper
+  // preset, and dense wins in TanStackTable.
+  const ROW_HEIGHT = 18;
+
+  /** 500 distinct trades: unique entry times so the sorted order is 1..500. */
+  function bigLedger(count = 500): Trade[] {
+    return Array.from({ length: count }, (_, i) => {
+      const minute = String(i % 60).padStart(2, "0");
+      const hour = String(9 + Math.floor(i / 60)).padStart(2, "0");
+      return makeTrade({
+        entry_time: `2025-06-15T${hour}:${minute}:00Z`,
+        exit_time: `2025-06-15T${hour}:${minute}:30Z`,
+        net_pnl: i - count / 2,
+      });
+    });
+  }
+
+  test("a 500-trade ledger mounts only the window's rows, not all 500", () => {
+    const trades = bigLedger(500);
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    const table = screen.getByTestId("trade-history-table");
+    const columnCount = table.querySelectorAll("thead th").length;
+    const rows = table.querySelectorAll<HTMLElement>('tbody tr[data-row="stock"]');
+
+    // The whole ledger used to mount (500 rows x every column).
+    expect(rows.length).toBe(ROW_WINDOW);
+    expect(rows.length).toBeLessThan(trades.length);
+    // Every mounted row renders every column; nothing beyond the window does.
+    expect(table.querySelectorAll('tbody tr[data-row="stock"] td').length).toBe(
+      ROW_WINDOW * columnCount,
+    );
+    expect(screen.getByTestId("trade-history-row-0")).toBeInTheDocument();
+    expect(screen.getByTestId(`trade-history-row-${ROW_WINDOW - 1}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`trade-history-row-${ROW_WINDOW}`)).toBeNull();
+    expect(screen.queryByTestId("trade-history-row-499")).toBeNull();
+    // Unmounted rows are spacer height: the full scroll range is preserved.
+    const bottom = table.querySelector<HTMLElement>('[data-testid="table-spacer-bottom"]');
+    expect(bottom).not.toBeNull();
+    expect(bottom?.querySelector("td")?.style.height).toBe(
+      `${(trades.length - ROW_WINDOW) * ROW_HEIGHT}px`,
+    );
+    expect(table.querySelector('[data-testid="table-spacer-top"]')).toBeNull();
   });
 });

@@ -1,14 +1,20 @@
-import { createEffect, createSignal, createMemo, Switch, Match } from "solid-js";
-import { Text, Button, Badge, ActionIcon, Tooltip, Alert, Group, Box, Stack } from "@/ui";
+import { createEffect, createSignal, createMemo, For, Show, Switch, Match } from "solid-js";
+import { Text, Button, ActionIcon, Alert, Group, Box, Stack } from "@/ui";
 import {
   IconTrash,
   IconExternalLink,
   IconDatabase,
   IconAlertCircle,
   IconRefresh,
+  IconChevronDown,
+  IconChevronUp,
 } from "@/components/common/Icons";
 import { fetchBacktestHistory, deleteBacktest, fetchBacktestDetails } from "../../api/backtest";
-import type { BacktestHistoryItem } from "../../types/backtest";
+import type {
+  BacktestHistoryItem,
+  RawChartPayload,
+  SymbolChartData,
+} from "../../types/backtest";
 import {
   DEFAULT_DAYS,
   setResults,
@@ -27,30 +33,49 @@ import { InlineLoader, EmptyState } from "../common/states";
 import { formatSignedPnl, getPnLTextColor } from "../../utils/ui-helpers";
 import * as palette from "@/ui/palette";
 
+/**
+ * History stores the producer's chart payload verbatim, so
+ * `BacktestHistoryDetails.chart_data` is the honest union
+ * `SymbolChartData | RawChartPayload`. `setChartDataBatch` already converts raw
+ * payloads at runtime (chartActions.toSymbolChartData) but its published
+ * signature still names only the built shape. Re-type this one seam with the
+ * union it actually accepts: the payload stays honestly typed instead of being
+ * cast to `any`, and raw entries - most of history - are not dropped.
+ */
+const seedChartDataBatch = setChartDataBatch as unknown as (
+  dataMap: Record<string, SymbolChartData | RawChartPayload>,
+) => void;
+
 interface BacktestHistoryProps {
   onLoad?: () => void;
   active?: boolean;
 }
 
 export const HISTORY_TABLE_COLUMN_IDS = [
-  "date", "strategy", "symbols", "trades", "win_rate", "pnl", "sharpe", "maxdd", "actions",
+  "date", "strategy", "pnl", "trades", "actions",
 ] as const;
 
+/** Secondary metrics moved off the row into its expandable detail line. */
+export const HISTORY_DETAIL_COLUMN_IDS = ["symbols", "win_rate", "sharpe", "maxdd"] as const;
+
 /**
- * Column budget (fixed layout, px):
- * date 148 (full locale timestamp) + strategy 132 (badge) + symbols 160 (honours the
- * maw=150 truncation) + trades 64 + win_rate 68 + pnl 132 ("+₹12.5K (8.4%)") +
- * sharpe 72 + maxdd 84 + actions 124 (Load + delete) = 984. Nine columns cannot fit a
- * rail-width panel, so the shared table's horizontal scroll + hint affords the overflow
- * and stickyHeader keeps the header pinned — declaring the budget replaces the shared
- * default min-width (max(640, cols×96)) that sized this table by accident.
+ * Column budget (fixed layout, px) for the primary columns only:
+ * date 148 (full locale timestamp) + strategy 132 (truncated name) + pnl 132
+ * ("+₹12.5K (8.4%)") + trades 64 + actions 140 (Load + details + delete) = 616.
+ * Symbols, win rate, Sharpe and max drawdown live in the row's expandable
+ * detail line, so the primary row stays readable in a rail-width panel instead
+ * of half its columns sitting behind horizontal scroll. Declaring the budget
+ * replaces the shared default min-width (max(640, cols×96)) that sized this
+ * table by accident.
  */
-export const HISTORY_TABLE_MIN_WIDTH = 984;
+export const HISTORY_TABLE_MIN_WIDTH = 616;
 
 export function BacktestHistory(props: BacktestHistoryProps) {
   const [history, setHistory] = createSignal<BacktestHistoryItem[]>([]);
   const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
+  const [rowError, setRowError] = createSignal<string | null>(null);
+  const [loadingRowId, setLoadingRowId] = createSignal<string | null>(null);
 
   const loadHistory = async () => {
     setLoading(true);
@@ -72,26 +97,75 @@ export function BacktestHistory(props: BacktestHistoryProps) {
     }
   });
 
-  const handleDelete = async (id: string) => {
-    if (window.confirm("Are you sure you want to delete this backtest result?")) {
-      const success = await deleteBacktest(id);
+  // Deleting removes the focused control, so focus must be handed somewhere
+  // deliberate: the row that slid into the deleted row's place, or Refresh when
+  // the list is now empty. Runs after the signal flush that removes the row.
+  const focusAfterHistoryChange = (remaining: BacktestHistoryItem[], index: number) => {
+    queueMicrotask(() => {
+      const next = remaining[index];
+      const target = next
+        ? document.querySelector<HTMLElement>(`[data-testid="history-delete-btn-${next.id}"]`)
+        : document.querySelector<HTMLElement>('[data-testid="history-refresh-btn"]');
+      target?.focus();
+    });
+  };
+
+  const handleDelete = async (item: BacktestHistoryItem) => {
+    if (
+      !window.confirm(
+        `Delete the saved backtest for “${item.strategy_name}”? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setRowError(null);
+    try {
+      const success = await deleteBacktest(item.id);
       if (success) {
-        setHistory((prev) => prev.filter((item) => item.id !== id));
+        const rowIndex = history().findIndex((entry) => entry.id === item.id);
+        const remaining = history().filter((entry) => entry.id !== item.id);
+        setHistory(remaining);
+        focusAfterHistoryChange(remaining, rowIndex);
+      } else {
+        setRowError(`Couldn't delete “${item.strategy_name}”. It may already have been removed.`);
       }
+    } catch (err) {
+      setRowError(
+        err instanceof Error ? `Couldn't delete: ${err.message}` : "Couldn't delete that backtest.",
+      );
     }
   };
 
   const handleClearAll = async () => {
     if (
-      window.confirm("Are you sure you want to delete ALL backtest history? This cannot be undone.")
+      !window.confirm("Are you sure you want to delete ALL backtest history? This cannot be undone.")
     ) {
-      const deletePromises = history().map((item) => deleteBacktest(item.id));
-      await Promise.all(deletePromises);
-      setHistory([]);
+      return;
+    }
+    setRowError(null);
+    const items = history();
+    const results = await Promise.allSettled(items.map((item) => deleteBacktest(item.id)));
+    const failedIds = new Set(
+      results.flatMap((outcome, index) =>
+        outcome.status === "rejected" || outcome.value === false ? [items[index]!.id] : [],
+      ),
+    );
+    setHistory((prev) => prev.filter((item) => failedIds.has(item.id)));
+    // Clear All disables itself once the list empties, so hand focus to the
+    // still-enabled Refresh instead of leaving it on a disabled button.
+    queueMicrotask(() => {
+      document.querySelector<HTMLElement>('[data-testid="history-refresh-btn"]')?.focus();
+    });
+    if (failedIds.size > 0) {
+      setRowError(
+        `Couldn't delete ${failedIds.size} of ${items.length} saved backtests. Refresh and try again.`,
+      );
     }
   };
 
   const handleLoad = async (id: string) => {
+    setRowError(null);
+    setLoadingRowId(id);
     try {
       const details = await fetchBacktestDetails(id);
       if (details) {
@@ -113,7 +187,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
         setResults(details.results, details.totals);
 
         if (details.chart_data) {
-          setChartDataBatch(details.chart_data);
+          seedChartDataBatch(details.chart_data);
           const symbols = Object.keys(details.chart_data);
           if (symbols.length > 0) {
             setSelectedChartSymbol(symbols[0]);
@@ -123,10 +197,18 @@ export function BacktestHistory(props: BacktestHistoryProps) {
         if (props.onLoad) {
           props.onLoad();
         }
+      } else {
+        setRowError("Couldn't load that backtest: no details were returned.");
       }
     } catch (err) {
       console.error("Failed to load backtest:", err);
-      alert("Failed to load backtest details");
+      setRowError(
+        err instanceof Error
+          ? `Couldn't load backtest: ${err.message}`
+          : "Failed to load backtest details",
+      );
+    } finally {
+      setLoadingRowId(null);
     }
   };
 
@@ -157,58 +239,10 @@ export function BacktestHistory(props: BacktestHistoryProps) {
         const name = row.original.strategy_name;
         return (
           <div class="flex min-w-0 max-w-full items-center justify-center overflow-hidden">
-            <Badge
-              variant="light"
-              color="primary"
-              className="min-w-0 max-w-full [&>span]:min-w-0 [&>span]:truncate"
-              title={name}
-            >
+            <Text size="sm" ta="center" truncate title={name} className="min-w-0 max-w-full">
               {name}
-            </Badge>
-          </div>
-        );
-      },
-    },
-    {
-      id: "symbols",
-      header: "Symbols",
-      accessorKey: "symbols",
-      size: 160,
-      meta: { align: "left" },
-      cell: ({ row }) => {
-        const symbols = row.original.symbols ?? [];
-        return (
-          <div class="flex items-center justify-start">
-          <Tooltip label={symbols.join(", ")}>
-            <Text size="sm" truncate maw={150} ta="left" title={symbols.join(", ")}>
-              {symbols.length} stocks: {symbols.slice(0, 3).join(", ")}
-              {symbols.length > 3 ? "..." : ""}
             </Text>
-          </Tooltip>
           </div>
-        );
-      },
-    },
-    {
-      id: "trades",
-      header: "Trades",
-      accessorFn: (row) => row.metrics.total_trades,
-      size: 64,
-      meta: { align: "right" },
-      cell: ({ row }) => <div class="flex items-center justify-end"><Text size="sm" ta="right" className="font-mono tabular-nums">{row.original.metrics.total_trades}</Text></div>,
-    },
-    {
-      id: "win_rate",
-      header: "Win Rate",
-      accessorFn: (row) => row.metrics.win_rate,
-      size: 68,
-      meta: { align: "right" },
-      cell: ({ row }) => {
-        const val = row.original.metrics.win_rate;
-        return (
-          <div class="flex items-center justify-end"><Text size="sm" fw={500} c={val >= 50 ? "success" : "warning"} ta="right" className="font-mono tabular-nums">
-            {val.toFixed(1)}%
-          </Text></div>
         );
       },
     },
@@ -239,70 +273,91 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       },
     },
     {
-      id: "sharpe",
-      header: "Sharpe",
-      accessorFn: (row) => row.metrics.sharpe_ratio,
-      size: 72,
+      id: "trades",
+      header: "Trades",
+      accessorFn: (row) => row.metrics.total_trades,
+      size: 64,
       meta: { align: "right" },
-      cell: ({ row }) => {
-        const val = row.original.metrics.sharpe_ratio;
-        return (
-          <div class="flex items-center justify-end"><Text size="sm" ta="right" className="font-mono tabular-nums">
-            {val != null ? val.toFixed(2) : "—"}
-          </Text></div>
-        );
-      },
-    },
-    {
-      id: "maxdd",
-      header: "MaxDD %",
-      accessorFn: (row) => row.metrics.max_drawdown_pct,
-      size: 84,
-      meta: { align: "right" },
-      cell: ({ row }) => {
-        const val = row.original.metrics.max_drawdown_pct;
-        return (
-          <div class="flex items-center justify-end"><Text size="sm" ta="right" className="font-mono tabular-nums">
-            {val != null ? `${val.toFixed(1)}%` : "—"}
-          </Text></div>
-        );
-      },
+      cell: ({ row }) => <div class="flex items-center justify-end"><Text size="sm" ta="right" className="font-mono tabular-nums">{row.original.metrics.total_trades}</Text></div>,
     },
     {
       id: "actions",
       header: "Actions",
       enableSorting: false,
-      size: 124,
+      size: 140,
       meta: { align: "center" },
       cell: ({ row }) => {
         const item = row.original;
+        const expanded = () => row.isExpanded();
         return (
-          <div class="flex items-center justify-center">
-          <Group gap={8} className="flex items-center justify-center">
+          <div class="flex items-center justify-center gap-1.5">
             <Button
               size="xs"
               variant="light"
               leftSection={<IconExternalLink size={14} />}
-              onClick={() => handleLoad(item.id)}
+              onClick={() => void handleLoad(item.id)}
+              loading={loadingRowId() === item.id}
+              disabled={loadingRowId() !== null && loadingRowId() !== item.id}
+              title={`Load ${item.strategy_name} backtest`}
               data-testid={`history-load-btn-${item.id}`}
             >
               Load
             </Button>
             <ActionIcon
               variant="subtle"
+              onClick={() => row.toggle()}
+              aria-label={`${expanded() ? "Hide" : "Show"} details for ${item.strategy_name} backtest`}
+              aria-expanded={expanded()}
+              title={expanded() ? "Hide details" : "Show details"}
+              data-testid={`history-expand-btn-${item.id}`}
+            >
+              {expanded() ? <IconChevronUp size={16} /> : <IconChevronDown size={16} />}
+            </ActionIcon>
+            <ActionIcon
+              variant="subtle"
               color="error"
-              onClick={() => handleDelete(item.id)}
+              onClick={() => void handleDelete(item)}
               aria-label={`Delete ${item.strategy_name} backtest result`}
               data-testid={`history-delete-btn-${item.id}`}
             >
               <IconTrash size={16} />
             </ActionIcon>
-          </Group>
           </div>
         );
       },
     },
   ]);
+
+  const renderHistoryDetail = (item: BacktestHistoryItem) => {
+    const metrics = item.metrics;
+    const symbols = item.symbols ?? [];
+    const details = [
+      { label: "Symbols", value: symbols.length === 0 ? "No symbols" : symbols.join(", ") },
+      { label: "Win rate", value: `${metrics.win_rate.toFixed(1)}%` },
+      { label: "Sharpe", value: metrics.sharpe_ratio != null ? metrics.sharpe_ratio.toFixed(2) : "—" },
+      {
+        label: "MaxDD",
+        value: metrics.max_drawdown_pct != null ? `${metrics.max_drawdown_pct.toFixed(1)}%` : "—",
+      },
+    ];
+    return (
+      <div
+        class="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-2 py-1 text-ui-micro"
+        data-testid={`history-detail-${item.id}`}
+      >
+        <For each={details}>
+          {(detail) => (
+            <span class="inline-flex min-w-0 items-baseline gap-1">
+              <span class="text-fin-text-muted">{detail.label}:</span>
+              <span class="truncate font-mono tabular-nums" title={detail.value}>
+                {detail.value}
+              </span>
+            </span>
+          )}
+        </For>
+      </div>
+    );
+  };
 
   const countLabel = () =>
     `${history().length} backtest${history().length === 1 ? "" : "s"} saved`;
@@ -349,6 +404,58 @@ export function BacktestHistory(props: BacktestHistoryProps) {
           </Button>
         </Group>
       </div>
+      <Show when={rowError()}>
+        {(message) => (
+          <Alert
+            color="error"
+            variant="light"
+            title="Action failed"
+            data-testid="history-action-error"
+            action={
+              <Button
+                size="xs"
+                variant="subtle"
+                color="error"
+                onClick={() => setRowError(null)}
+              >
+                Dismiss
+              </Button>
+            }
+          >
+            <Text size="sm">{message()}</Text>
+          </Alert>
+        )}
+      </Show>
+      {/* A failed refresh must not hide rows that are still loaded: the table
+          keeps rendering below this strip until Retry succeeds. The full error
+          surface is reserved for an empty history, where there is nothing to
+          keep. Both share the same test id so the error is addressable either
+          way. */}
+      <Show when={history().length > 0 ? error() : null}>
+        {(err) => (
+          <Alert
+            icon={<IconAlertCircle size="1rem" />}
+            title="Couldn't refresh history"
+            color="error"
+            variant="light"
+            className="backtest-history-error backtest-history-error-strip shrink-0"
+            data-testid="backtest-history-error"
+            action={
+              <Button
+                size="xs"
+                variant="light"
+                color="error"
+                onClick={loadHistory}
+                data-testid="history-retry-btn"
+              >
+                Retry
+              </Button>
+            }
+          >
+            <Text size="sm">{err()}</Text>
+          </Alert>
+        )}
+      </Show>
       <Switch>
         <Match when={loading() && history().length === 0}>
           <div class="flex min-h-0 flex-1 items-center justify-center">
@@ -359,7 +466,7 @@ export function BacktestHistory(props: BacktestHistoryProps) {
             />
           </div>
         </Match>
-        <Match when={error()}>
+        <Match when={history().length === 0 ? error() : null}>
           {(err) => (
             <Alert
               icon={<IconAlertCircle size="1rem" />}
@@ -406,8 +513,12 @@ export function BacktestHistory(props: BacktestHistoryProps) {
             data={history()}
             columns={columns()}
             dataTestId="history-table"
+            ariaLabel="Saved backtests"
             minTableWidth={HISTORY_TABLE_MIN_WIDTH}
             enableSorting={false}
+            getRowKey={(item) => item.id}
+            getRowCanExpand={() => true}
+            renderSubComponent={renderHistoryDetail}
           />
         </Match>
       </Switch>

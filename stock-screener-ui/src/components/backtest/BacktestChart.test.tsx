@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { describe, expect, test, afterEach, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { render, screen, cleanup, waitFor } from "@solidjs/testing-library";
+import { render, screen, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import {
   BACKTEST_PRICE_AXIS_MIN_WIDTH,
   BacktestChart,
   backtestPriceScaleOptions,
+  buildDayScopedLevelSeries,
   candlePriceSpan,
   dedupeNearLevels,
   mapTrades,
@@ -31,24 +32,31 @@ const tvMock = vi.hoisted(() => {
     capturedRsiData: [] as unknown[],
     capturedEmaData: [] as unknown[],
     capturedHideLastValueTag: [] as unknown[],
+    capturedShowVolume: [] as unknown[],
     capturedOnChartReady: [] as unknown[],
   };
 });
 
 vi.mock("../chart/TradingViewChart", async () => {
-  const { onMount, onCleanup } = await import("solid-js");
+  const { createEffect, onMount, onCleanup } = await import("solid-js");
   return {
     TradingViewChart: (props: {
       ref?: (h: unknown) => void;
       rsiData?: unknown;
       emaData?: unknown;
       hideLastValueTag?: boolean;
+      showVolume?: boolean;
       onChartReady?: unknown;
     }) => {
-      tvMock.capturedRsiData.push(props.rsiData);
-      tvMock.capturedEmaData.push(props.emaData);
-      tvMock.capturedHideLastValueTag.push(props.hideLastValueTag);
-      tvMock.capturedOnChartReady.push(props.onChartReady);
+      // Capture reactively: the harness re-runs this on prop updates so a
+      // toggle click is observable through the last captured value.
+      createEffect(() => {
+        tvMock.capturedRsiData.push(props.rsiData);
+        tvMock.capturedEmaData.push(props.emaData);
+        tvMock.capturedHideLastValueTag.push(props.hideLastValueTag);
+        tvMock.capturedShowVolume.push(props.showVolume);
+        tvMock.capturedOnChartReady.push(props.onChartReady);
+      });
       onMount(() => {
         const t = setTimeout(() => props.ref?.(tvMock.handle), tvMock.delayMs);
         onCleanup(() => clearTimeout(t));
@@ -61,6 +69,7 @@ vi.mock("../chart/TradingViewChart", async () => {
 });
 import type { SymbolChartData } from "../../types/backtest";
 import { normalizeTime } from "../../utils/ui-helpers";
+import { normalizeBacktest } from "../../utils/chart/normalizeBacktest";
 import "@testing-library/jest-dom/vitest";
 
 afterEach(() => {
@@ -240,6 +249,7 @@ describe("BacktestChart lazy handle registry (F1)", () => {
     tvMock.calls.length = 0;
     tvMock.delayMs = 30;
     tvMock.capturedHideLastValueTag.length = 0;
+    tvMock.capturedShowVolume.length = 0;
     tvMock.capturedOnChartReady.length = 0;
   });
 
@@ -249,14 +259,16 @@ describe("BacktestChart lazy handle registry (F1)", () => {
     expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
 
     expect(tvMock.capturedHideLastValueTag.at(-1)).toBe(true);
+    // The backtest passes no volume: the histogram series + pane title are skipped.
+    expect(tvMock.capturedShowVolume.at(-1)).toBe(false);
 
     const applyOptions = vi.fn();
     const priceScale = vi.fn(() => ({ applyOptions }));
     (tvMock.capturedOnChartReady.at(-1) as (chart: unknown) => void)({ priceScale });
 
     expect(priceScale).toHaveBeenCalledWith("right");
-    // chartDataFor's candle carries volume, so the volume strip keeps its margin.
-    expect(applyOptions).toHaveBeenCalledWith(backtestPriceScaleOptions(true));
+    // No volume strip, so the price pane's bottom margin shrinks too.
+    expect(applyOptions).toHaveBeenCalledWith(backtestPriceScaleOptions(false));
   });
 
   test("zoomToTrade reaches the handle on first mount even when the chart chunk is delayed", async () => {
@@ -442,5 +454,282 @@ describe("BacktestChart RSI pane gate", () => {
     render(() => <BacktestChart symbol="NETWEB" chartData={cd} />, { wrapper: Wrapper });
     expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
     expect(lastRsi()).toBeUndefined();
+  });
+});
+
+describe("BacktestChart day-scoped levels", () => {
+  const days = ["2026-05-07", "2026-05-08", "2026-05-11"];
+  const BARS_PER_DAY = 3;
+  const n = days.length * BARS_PER_DAY;
+
+  function multiDayChartData(overrides: Partial<SymbolChartData> = {}): SymbolChartData {
+    const candles = days.flatMap((day, d) =>
+      Array.from({ length: BARS_PER_DAY }, (_, i) => ({
+        time: `${day}T09:${15 + i * 5}:00`,
+        date: day,
+        time_str: `09:${15 + i * 5}`,
+        open: 100 + d * 10,
+        high: 110 + d * 10,
+        low: 90 + d * 10,
+        close: 100 + d * 10,
+        volume: 1000,
+      })),
+    );
+    return {
+      symbol: "NETWEB",
+      candles,
+      orb_zones: [
+        { date: days[0], date_raw: days[0], or_high: 110, or_low: 100, or_end_time: "10:00" },
+        // Day 2 sits within 2% of day 1: the old price-only dedupe dropped it.
+        { date: days[1], date_raw: days[1], or_high: 111, or_low: 101, or_end_time: "10:00" },
+        { date: days[2], date_raw: days[2], or_high: 130, or_low: 120, or_end_time: "10:00" },
+      ],
+      pivot_levels: [
+        { date: days[0], date_raw: days[0], pp: 105, r1: 108, s1: 102 },
+        { date: days[2], date_raw: days[2], pp: 125, r1: 128, s1: 122 },
+      ],
+      week52_levels: [
+        { date: days[0], date_raw: days[0], "52w_high": 150 },
+        { date: days[1], date_raw: days[1], "52w_high": 151 },
+        { date: days[2], date_raw: days[2], "52w_high": 152 },
+      ],
+      trades: [],
+      date_range: { start: days[0], end: days[2] },
+      total_candles: n,
+      total_trades: 0,
+      ...overrides,
+    } as unknown as SymbolChartData;
+  }
+
+  const lastLines = () =>
+    (tvMock.capturedEmaData.at(-1) ?? []) as Array<{
+      label: string;
+      data: (number | null)[];
+    }>;
+
+  afterEach(() => {
+    tvMock.capturedEmaData.length = 0;
+  });
+
+  test("ORB is one series per edge, still anchored to each zone's day", async () => {
+    tvMock.capturedEmaData.length = 0;
+    render(() => <BacktestChart symbol="NETWEB" chartData={multiDayChartData()} />, {
+      wrapper: Wrapper,
+    });
+    expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+    await waitFor(() => expect(lastLines().some((l) => l.label === "OR-H")).toBe(true));
+
+    const lines = lastLines();
+    // One OR-H series carries all three days; nulls keep it inside each day.
+    expect(lines.find((l) => l.label === "OR-H")?.data).toEqual([
+      110, 110, 110, 111, 111, 111, 130, 130, 130,
+    ]);
+    expect(lines.find((l) => l.label === "OR-L")?.data).toEqual([
+      100, 100, 100, 101, 101, 101, 120, 120, 120,
+    ]);
+    // Was one series per edge per day (6 for this fixture).
+    expect(lines.filter((l) => l.label.startsWith("OR-"))).toHaveLength(2);
+  });
+
+  test("52W stays one aligned series and pivots are off by default", async () => {
+    tvMock.capturedEmaData.length = 0;
+    render(() => <BacktestChart symbol="NETWEB" chartData={multiDayChartData()} />, {
+      wrapper: Wrapper,
+    });
+    expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+    await waitFor(() => expect(lastLines().some((l) => l.label === "52W High")).toBe(true));
+
+    const lines = lastLines();
+    expect(lines.some((l) => ["PP", "R1", "S1", "R2", "S2"].includes(l.label))).toBe(false);
+
+    // Every 52W entry used to become its own global line; now it is one series.
+    const week52 = lines.filter((l) => l.label.startsWith("52W"));
+    expect(week52).toHaveLength(1);
+    expect(week52[0].data).toEqual([
+      150, 150, 150, 151, 151, 151, 152, 152, 152,
+    ]);
+  });
+
+  test("pivots toggle adds one series per pivot level, day-anchored", async () => {
+    tvMock.capturedEmaData.length = 0;
+    render(() => <BacktestChart symbol="NETWEB" chartData={multiDayChartData()} />, {
+      wrapper: Wrapper,
+    });
+    expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("level-toggle-pivots"));
+    expect(screen.getByTestId("level-toggle-pivots")).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(lastLines().some((l) => l.label === "PP")).toBe(true));
+
+    const lines = lastLines();
+    // Pivots exist on day 0 and day 2 only: null on day 1's bars.
+    expect(lines.find((l) => l.label === "PP")?.data).toEqual([
+      105, 105, 105, null, null, null, 125, 125, 125,
+    ]);
+    expect(lines.filter((l) => ["PP", "R1", "S1", "R2", "S2"].includes(l.label))).toHaveLength(3);
+  });
+
+  test("ORB still renders when pivots and 52W are present", async () => {
+    tvMock.capturedEmaData.length = 0;
+    const cd = multiDayChartData();
+    expect(cd.pivot_levels.length).toBeGreaterThan(0);
+    expect(cd.week52_levels.length).toBeGreaterThan(0);
+    render(() => <BacktestChart symbol="NETWEB" chartData={cd} />, { wrapper: Wrapper });
+    expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+    await waitFor(() => expect(lastLines().some((l) => l.label === "OR-H")).toBe(true));
+    const labels = lastLines().map((l) => l.label);
+    expect(labels).toContain("OR-H");
+    expect(labels).toContain("OR-L");
+    expect(labels).toContain("52W High");
+  });
+
+  test("a 30-day run stays at 3 series by default (61 before the merge)", () => {
+    const month = Array.from(
+      { length: 30 },
+      (_, d) => `2026-05-${String(d + 1).padStart(2, "0")}`,
+    );
+    const candles30 = month.flatMap((day) =>
+      ["09:15", "09:20", "09:25"].map((hhmm) => ({
+        time: `${day}T${hhmm}:00`,
+        date: day,
+        time_str: hhmm,
+        open: 100,
+        high: 110,
+        low: 90,
+        close: 100,
+        volume: 1000,
+      })),
+    );
+    const cd = {
+      symbol: "NETWEB",
+      candles: candles30,
+      trades: [],
+      orb_zones: month.map((day) => ({
+        date: day,
+        date_raw: day,
+        or_high: 110,
+        or_low: 100,
+        or_end_time: "10:00",
+      })),
+      pivot_levels: [],
+      week52_levels: month.map((day) => ({ date: day, date_raw: day, "52w_high": 150 })),
+    } as unknown as SymbolChartData;
+
+    // Before: one series per ORB edge per day + one 52W series = 30*2 + 1 = 61.
+    expect(buildDayScopedLevelSeries(cd)).toHaveLength(3);
+
+    const withPivots = {
+      ...cd,
+      pivot_levels: month.map((day) => ({
+        date: day,
+        date_raw: day,
+        pp: 105,
+        r1: 108,
+        s1: 102,
+        r2: 112,
+        s2: 98,
+      })),
+    } as unknown as SymbolChartData;
+    // All families on: 2 ORB + 5 pivots + 1 52W, independent of the day count.
+    expect(
+      buildDayScopedLevelSeries(withPivots, { orb: true, pivots: true, week52: true }),
+    ).toHaveLength(8);
+  });
+
+  test("dedupeNearLevels keeps day-2 ORB within the label gap of day-1", () => {
+    const level = (y: number, label: string) => ({
+      yAxis: y,
+      lineStyle: { color: "#fff", type: "solid", width: 1 },
+      label: { position: "insideEndTop", formatter: label },
+    });
+    // Span 1000 → 2% gap = 20; 110 vs 111 used to be dropped.
+    const dayScoped = [level(110, `OR-H ${days[0]}`), level(111, `OR-H ${days[1]}`)];
+    expect(dedupeNearLevels(dayScoped, 1000)).toHaveLength(2);
+    // Same day/source still dedupes.
+    expect(
+      dedupeNearLevels([level(110, `OR-H ${days[0]}`), level(111, `OR-H ${days[0]}`)], 1000),
+    ).toHaveLength(1);
+    // Dateless labels keep the old price-only behaviour.
+    expect(dedupeNearLevels([level(110, "OR-H"), level(111, "R1")], 1000)).toHaveLength(1);
+  });
+});
+
+describe("normalizeBacktest per-day level sources", () => {
+  const days = ["2026-05-07", "2026-05-08", "2026-05-11"];
+  const candles = days.flatMap((day) =>
+    ["09:15", "09:20", "09:25"].map((hhmm) => ({
+      time: `${day}T${hhmm}:00`,
+      date: day,
+      time_str: hhmm,
+      open: 100,
+      high: 110,
+      low: 90,
+      close: 100,
+      volume: 1000,
+    })),
+  );
+
+  test("keeps ORB day areas but does not duplicate levels as undrawn overlays", () => {
+    const result = normalizeBacktest(
+      {
+        candles,
+        trades: [],
+        orb_zones: [
+          { date: days[0], date_raw: days[0], or_high: 110, or_low: 100, or_end_time: "10:00" },
+          { date: days[2], date_raw: days[2], or_high: 130, or_low: 120, or_end_time: "10:00" },
+        ],
+        pivot_levels: [
+          { date: days[0], date_raw: days[0], pp: 105, r1: 108, s1: 102 },
+          { date: days[2], date_raw: days[2], pp: 125, r1: 128, s1: 122 },
+        ],
+        week52_levels: [
+          { date: days[0], date_raw: days[0], "52w_high": 150 },
+          { date: days[2], date_raw: days[2], "52w_high": 152 },
+        ],
+      },
+      false,
+    );
+
+    // Level series are built from the raw chart data in BacktestChart; the
+    // normalizer used to compute the same ORB/pivot/52W overlays a second time
+    // and no consumer ever drew them.
+    expect(result.overlays).toEqual([]);
+    expect(result.markAreas).toEqual([
+      { from: `${days[0]}T09:15:00`, to: `${days[0]}T09:25:00`, fromY: 100, toY: 110, color: expect.any(String) },
+      { from: `${days[2]}T09:15:00`, to: `${days[2]}T09:25:00`, fromY: 120, toY: 130, color: expect.any(String) },
+    ]);
+  });
+
+  test("keeps per-trade level fields and draws whichever ORB edge the highlighted trade has", () => {
+    const entry = {
+      type: "entry" as const,
+      trade_id: 1,
+      candle_idx: 0,
+      time: `${days[0]}T09:15:00`,
+      trade: {
+        entry_price: 100,
+        quantity: 10,
+        or_high: 110,
+        // No or_low: the high must still be drawn.
+        pp: 105,
+        r1: 108,
+        s1: 102,
+      },
+    };
+    const result = normalizeBacktest({ candles, trades: [entry] }, false, undefined, 1);
+
+    expect(result.trades[0]).toMatchObject({
+      or_high: 110,
+      or_low: undefined,
+      pp: 105,
+      r1: 108,
+      s1: 102,
+    });
+    const labels = result.markLines.map((l) => l.label.formatter);
+    expect(labels).toContain("OR-H 110");
+    expect(labels.some((l) => l.startsWith("OR-L"))).toBe(false);
+    expect(result.markLines[0]).toMatchObject({
+      from: `${days[0]}T09:15:00`,
+      to: `${days[0]}T09:25:00`,
+    });
   });
 });

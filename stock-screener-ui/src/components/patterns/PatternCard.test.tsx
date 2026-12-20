@@ -622,7 +622,7 @@ describe("PatternCard single-border shell", () => {
 
   test("the stat strip is a background shift, not a hairline", () => {
     render(() => <PatternCard hit={HIT} />);
-    const strip = screen.getByText("Score").closest("span")!.parentElement!.parentElement!;
+    const strip = screen.getByText("Pos").closest("span")!.parentElement!.parentElement!;
     expect(strip.className).toContain("bg-fin-surface-alt");
     expect(strip.className).toContain("h-[18px]");
     expect(strip.className).not.toMatch(/\bborder|\bdivide/);
@@ -639,12 +639,36 @@ describe("PatternCard single-border shell", () => {
     }
   });
 
-  test("the chart slot fills its parent instead of a fixed height", () => {
+  test("the chart slot dominates the card (>=70% of the card height, min 96px)", () => {
     render(() => <PatternCard hit={HIT} />);
     const slot = screen.getByTestId("mini-stub").parentElement!;
     expect(slot.className).toContain("flex-1");
-    expect(slot.getAttribute("style")).toBeNull();
+    const chartMin = Number.parseFloat(slot.style.minHeight);
+    const card = screen.getByTestId("patterns-card-IRCON-falling_wedge");
+    const cardMin = Number.parseFloat(card.style.minHeight);
+    expect(chartMin).toBeGreaterThanOrEqual(96);
+    expect(cardMin).toBeGreaterThan(0);
+    expect(chartMin / cardMin).toBeGreaterThanOrEqual(0.7);
     expect(screen.getByTestId("patterns-card").className).toContain("flex-1");
+  });
+
+  test("verbose metadata starts collapsed behind the identity-line toggle", () => {
+    render(() => (
+      <PatternCard
+        hit={{ ...HIT, base_days: 60, range_pct: 5, trigger_upper: 110, trigger_lower: 95 }}
+      />
+    ));
+    const panel = screen.getByTestId("patterns-card-details-IRCON-falling_wedge");
+    const toggle = screen.getByTestId("patterns-card-details-toggle-IRCON-falling_wedge");
+    expect(panel.className).toContain("hidden");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // Metadata stays mounted (test ids intact) while collapsed.
+    expect(screen.getByTestId("patterns-card-base-IRCON-falling_wedge")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-card-range-IRCON")).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(panel.className).not.toContain("hidden");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
   });
 });
 

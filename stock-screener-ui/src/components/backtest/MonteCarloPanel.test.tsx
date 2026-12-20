@@ -3,8 +3,14 @@ import type { JSX } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
+import * as palette from "@/ui/palette";
 import { MonteCarloPanel } from "./MonteCarloPanel";
-import { MONTE_CARLO_ENDPOINT, runMonteCarlo } from "../../api/monteCarlo";
+import {
+  MONTE_CARLO_ENDPOINT,
+  createMonteCarloSeed,
+  runMonteCarlo,
+  toMonteCarloWireRequest,
+} from "../../api/monteCarlo";
 import { setTokens } from "../../state/auth";
 import type { MonteCarloRequest, MonteCarloSummary } from "../../types/monteCarlo";
 
@@ -17,12 +23,21 @@ function makeSummary(overrides: Partial<MonteCarloSummary> = {}): MonteCarloSumm
     method: "bootstrap",
     n_sims: 1000,
     seed: 42,
-    final_pnl: { p5: -1200, p25: 800, p50: 4200, p75: 6100, p95: 9800 },
-    max_drawdown_pct: { p5: 3.1, p25: 8.2, p50: 12.4, p75: 19.8, p95: 31.2 },
+    horizon: 20,
+    initial_equity: 100000,
+    ruin_threshold: 0.5,
+    percentiles: {
+      final_pnl: { p5: -1200, p25: 800, p50: 4200, p75: 6100, p95: 9800 },
+      max_drawdown_pct: { p5: 3.1, p25: 8.2, p50: 12.4, p75: 19.8, p95: 31.2 },
+      max_drawdown_abs: { p5: 3100, p25: 8200, p50: 12400, p75: 19800, p95: 31200 },
+    },
     prob_profit: 0.68,
     risk_of_ruin: 0.04,
-    expectancy: { mean: 1500, p5: -300, p95: 2700 },
-    longest_losing_streak: { median: 4, p95: 9 },
+    expectancy_mean: 1500,
+    expectancy_p5: -300,
+    expectancy_p95: 2700,
+    longest_loss_streak_median: 4,
+    longest_loss_streak_p95: 9,
     worst_final_pnl: -5200,
     best_final_pnl: 11800,
     histogram: {
@@ -36,10 +51,10 @@ function makeSummary(overrides: Partial<MonteCarloSummary> = {}): MonteCarloSumm
 const PAYLOAD: MonteCarloRequest = {
   trade_pnl: [120, -80, 45],
   n_sims: 500,
-  method: "bootstrap",
-  seed: 7,
+  method: "shuffle",
+  seed: null,
   initial_equity: 100000,
-  ruin_threshold: 50000,
+  ruin_threshold_fraction: 0.5,
   horizon: 20,
 };
 
@@ -51,29 +66,53 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe("MonteCarloPanel", () => {
-  it("renders the summary metrics and the run metadata", () => {
+  it("renders the dense summary: four stats, one framing line and the percentile axis", () => {
     render(() => <MonteCarloPanel summary={makeSummary()} />, { wrapper: Wrapper });
 
     expect(screen.getByTestId("mc-panel")).toBeInTheDocument();
-    expect(screen.getByText(/Bootstrap · 1,000 sims · seed 42/)).toBeInTheDocument();
+    // The inner CompactPanel title is gone; only the outer section header names it.
+    expect(screen.queryByText("Monte Carlo")).not.toBeInTheDocument();
+
+    expect(screen.getByTestId("mc-stats")).toHaveStyle({ height: "32px" });
 
     expect(screen.getByTestId("mc-prob-profit")).toHaveTextContent("68.0%");
     expect(screen.getByTestId("mc-risk-ruin")).toHaveTextContent("4.0%");
-
     expect(screen.getByTestId("mc-expectancy")).toHaveTextContent("+₹1.5K");
-    expect(screen.getByText("p5 -₹300 · p95 +₹2.7K")).toBeInTheDocument();
-
-    expect(screen.getByTestId("mc-final-pnl")).toHaveTextContent("+₹4.2K");
-    expect(screen.getByText("p5 -₹1.2K · p95 +₹9.8K")).toBeInTheDocument();
-
     expect(screen.getByTestId("mc-max-dd")).toHaveTextContent("12.4%");
-    expect(screen.getByText("p95 31.2%")).toBeInTheDocument();
+    expect(screen.queryByTestId("mc-losing-streak")).not.toBeInTheDocument();
 
-    expect(screen.getByTestId("mc-losing-streak")).toHaveTextContent("4");
-    expect(screen.getByText("p95 9")).toBeInTheDocument();
+    expect(screen.getByTestId("mc-framing")).toHaveTextContent(
+      "1,000 bootstrap paths · seed 42 · p5-p95 = middle 90%",
+    );
 
+    expect(screen.getByTestId("mc-axis")).toHaveTextContent(
+      "p5 -₹1.2K · p50 +₹4.2K · p95 +₹9.8K",
+    );
+    expect(screen.getByTestId("mc-axis")).toHaveStyle({ height: "16px" });
     expect(screen.getByTestId("mc-worst-final")).toHaveTextContent("-₹5.2K");
     expect(screen.getByTestId("mc-best-final")).toHaveTextContent("+₹11.8K");
+
+    expect(screen.getByTestId("mc-histogram")).toHaveStyle({ height: "72px" });
+    expect(screen.queryByTestId("mc-histogram-note")).not.toBeInTheDocument();
+  });
+
+  it("positions the median line and p5/p95 ticks from final P&L percentiles", () => {
+    render(() => <MonteCarloPanel summary={makeSummary()} />, { wrapper: Wrapper });
+
+    // Domain is -₹5.0K..₹15.0K (20K wide): -1.2K -> 19%, 4.2K -> 46%, 9.8K -> 74%.
+    expect(screen.getByTestId("mc-histogram-p5")).toHaveStyle({ left: "19%" });
+    expect(screen.getByTestId("mc-histogram-median")).toHaveStyle({ left: "46%" });
+    expect(screen.getByTestId("mc-histogram-p95")).toHaveStyle({ left: "74%" });
+  });
+
+  it("renders a permutation summary", () => {
+    render(() => <MonteCarloPanel summary={makeSummary({ method: "permutation", seed: 9 })} />, {
+      wrapper: Wrapper,
+    });
+
+    expect(screen.getByTestId("mc-framing")).toHaveTextContent(
+      "1,000 permutation paths · seed 9 · p5-p95 = middle 90%",
+    );
   });
 
   it("renders the loading state without the empty state", () => {
@@ -100,6 +139,9 @@ describe("MonteCarloPanel", () => {
     expect(screen.getByTestId("mc-error")).toHaveTextContent(
       "Simulation failed: trade_pnl must not be empty",
     );
+    // The hint inherits the filled alert's picked ink; the muted class was
+    // 1.22:1 on the error fill.
+    expect(screen.getByTestId("mc-error-hint")).not.toHaveClass("text-fin-text-muted");
     expect(screen.queryByTestId("mc-loading")).not.toBeInTheDocument();
     expect(screen.queryByTestId("mc-empty")).not.toBeInTheDocument();
   });
@@ -137,6 +179,39 @@ describe("MonteCarloPanel", () => {
     expect(bars[3].style.height).toBe("100%");
     expect(bars[0].style.height).not.toBe("100%");
   });
+
+  it("hatches loss bins so gain/loss separate without hue", () => {
+    render(() => <MonteCarloPanel summary={makeSummary()} />, { wrapper: Wrapper });
+
+    const bars = screen.getAllByTestId("mc-histogram-bar");
+    // bins: -5000..-2500, -2500..0 are losses; 0.. is a gain.
+    expect(bars[0].getAttribute("style")).toContain("repeating-linear-gradient");
+    expect(bars[1].getAttribute("style")).toContain("repeating-linear-gradient");
+    expect(bars[2].getAttribute("style") ?? "").not.toContain("repeating-linear-gradient");
+    // The fill still carries the semantic hue.
+    expect(bars[0].style.backgroundColor).toBe(palette.NEGATIVE);
+    expect(bars[2].style.backgroundColor).toBe(palette.POSITIVE);
+  });
+
+  it("resolves bin bounds for a centers-only histogram", () => {
+    render(
+      () => (
+        <MonteCarloPanel
+          summary={makeSummary({
+            histogram: { bins: [0, 10, 20], counts: [1, 2, 3] },
+          })}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+
+    const bars = screen.getAllByTestId("mc-histogram-bar");
+    // Last bin is centered on 20 with width 10, so its upper bound is 30.
+    expect(bars[2]).toHaveAttribute(
+      "aria-label",
+      expect.stringContaining("+₹20 to +₹30: 3 simulations"),
+    );
+  });
 });
 
 describe("runMonteCarlo", () => {
@@ -151,7 +226,7 @@ describe("runMonteCarlo", () => {
     localStorage.clear();
   });
 
-  it("POSTs the payload to the Monte Carlo endpoint with the bearer token", async () => {
+  it("POSTs the backend-shaped payload to the Monte Carlo endpoint with the bearer token", async () => {
     setTokens("mc-token", "mc-refresh");
     const summary = makeSummary();
     vi.mocked(fetch).mockResolvedValue(jsonResponse(summary));
@@ -168,7 +243,18 @@ describe("runMonteCarlo", () => {
     expect(headers["Content-Type"]).toBe("application/json");
     expect(headers.Authorization).toBe("Bearer mc-token");
     expect(options.signal).toBe(controller.signal);
-    expect(JSON.parse(options.body as string)).toEqual(PAYLOAD);
+
+    const body = JSON.parse(options.body as string);
+    expect(body.method).toBe("permutation");
+    expect(Number.isInteger(body.seed)).toBe(true);
+    expect(body.seed).toBeGreaterThanOrEqual(0);
+    expect(body.seed).toBeLessThanOrEqual(0xffffffff);
+    expect(body.ruin_threshold).toBe(PAYLOAD.ruin_threshold_fraction);
+    expect(body).not.toHaveProperty("ruin_threshold_fraction");
+    expect(body.trade_pnl).toEqual(PAYLOAD.trade_pnl);
+    expect(body.n_sims).toBe(PAYLOAD.n_sims);
+    expect(body.initial_equity).toBe(PAYLOAD.initial_equity);
+    expect(body.horizon).toBe(PAYLOAD.horizon);
   });
 
   it("throws the backend detail message on a non-2xx response", async () => {
@@ -189,5 +275,33 @@ describe("runMonteCarlo", () => {
     vi.mocked(fetch).mockRejectedValue(new Error("Network down"));
 
     await expect(runMonteCarlo(PAYLOAD)).rejects.toThrow("Network down");
+  });
+});
+
+describe("Monte Carlo request mapping", () => {
+  it("maps shuffle to permutation and a null seed to a generated integer", () => {
+    const wire = toMonteCarloWireRequest(PAYLOAD);
+
+    expect(wire.method).toBe("permutation");
+    expect(Number.isInteger(wire.seed)).toBe(true);
+    expect(wire.seed).toBeGreaterThanOrEqual(0);
+    expect(wire.seed).toBeLessThanOrEqual(0xffffffff);
+    expect(wire.ruin_threshold).toBe(0.5);
+  });
+
+  it("keeps bootstrap and an explicit seed", () => {
+    const wire = toMonteCarloWireRequest({ ...PAYLOAD, method: "bootstrap", seed: 7 });
+
+    expect(wire.method).toBe("bootstrap");
+    expect(wire.seed).toBe(7);
+  });
+
+  it("generates a non-negative 32-bit seed", () => {
+    for (let i = 0; i < 20; i += 1) {
+      const seed = createMonteCarloSeed();
+      expect(Number.isInteger(seed)).toBe(true);
+      expect(seed).toBeGreaterThanOrEqual(0);
+      expect(seed).toBeLessThanOrEqual(0xffffffff);
+    }
   });
 });

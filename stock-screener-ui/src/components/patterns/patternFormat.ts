@@ -7,6 +7,31 @@ import { formatChartTimestamp } from "./datetime";
 /** One copy source for every patterns surface's no-results state (mirrors `INTRADAY_NO_HITS_COPY`). */
 export const PATTERNS_EMPTY_COPY = "No patterns match the current filters.";
 
+export interface PatternsEmptyHeadlineInput {
+  /** The empty feed is caused by active result-narrowing filters. */
+  restrictiveFilters?: boolean;
+  /** Active filter count, used only in the restrictive headline. */
+  filterCount?: number;
+  /** Live scope updates on its own; there is no scan to run. */
+  live?: boolean;
+}
+
+/**
+ * Headline for the results placeholder. The old single string always blamed
+ * the filters, even on a first run with none (where the detail correctly says
+ * to run a scan) and in the live scope (which updates by itself). Name the
+ * actual cause instead; `PATTERNS_EMPTY_COPY` stays for the matrix/other
+ * surfaces that have no cause input.
+ */
+export function patternsEmptyHeadline(input: PatternsEmptyHeadlineInput = {}): string {
+  if (input.restrictiveFilters) {
+    const count = Math.max(1, Math.floor(input.filterCount ?? 0));
+    return `No matches for ${count} filter${count === 1 ? "" : "s"}`;
+  }
+  if (input.live) return "Waiting for live hits";
+  return "No scan yet";
+}
+
 function isFiniteNumber(value: number | null | undefined): value is number {
   return value != null && Number.isFinite(value);
 }

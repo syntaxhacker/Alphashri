@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import type { PatternHitDTO, PatternSummary } from "@/types/chartPatterns";
 import { For, Show } from "solid-js";
@@ -249,6 +249,39 @@ describe("PatternsPage watch tab", () => {
     r(() => <PatternsPage {...makeProps({ tab: "watch" })} />);
     await waitFor(() => expect(screen.getByTestId("watch-view")).toBeInTheDocument());
     expect(screen.queryByTestId("patterns-grid")).not.toBeInTheDocument();
+  });
+
+  test("watch tab exposes universe and timeframe controls wired to the page scope", async () => {
+    const setUniverse = vi.fn();
+    const setTimeframe = vi.fn();
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          tab: "watch",
+          setUniverse,
+          setTimeframe,
+          universes: [
+            { id: "nifty500", label: "Nifty 500", count: 500 },
+            { id: "all_equity", label: "All NSE Equity", count: 2000 },
+          ],
+          timeframes: [
+            { id: "1D", label: "1D", minutes: 1440, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 },
+            { id: "1W", label: "1W", minutes: 10080, native: false, source_tf: "1D", max_lookback_days: 730, min_bars: 60 },
+          ],
+        })}
+      />
+    ));
+    await waitFor(() => expect(screen.getByTestId("watch-view")).toBeInTheDocument());
+
+    fireEvent.input(within(screen.getByTestId("watch-universe-select")).getByRole("combobox"), {
+      target: { value: "all_equity" },
+    });
+    expect(setUniverse).toHaveBeenCalledWith("all_equity");
+
+    fireEvent.input(within(screen.getByTestId("watch-timeframe-select")).getByRole("combobox"), {
+      target: { value: "1W" },
+    });
+    expect(setTimeframe).toHaveBeenCalledWith("1W");
   });
 
   test("scan shortcuts do not fire on the Watch tab", async () => {

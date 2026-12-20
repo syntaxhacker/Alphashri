@@ -120,6 +120,38 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+/** First index whose value is not `less` than the target (ascending input). */
+function lowerBound<T>(
+  values: readonly T[],
+  target: T,
+  less: (value: T, target: T) => boolean,
+): number {
+  let lo = 0;
+  let hi = values.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (less(values[mid]!, target)) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** First index whose value is greater than the target (ascending input). */
+function upperBound<T>(
+  values: readonly T[],
+  target: T,
+  lessOrEqual: (value: T, target: T) => boolean,
+): number {
+  let lo = 0;
+  let hi = values.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (lessOrEqual(values[mid]!, target)) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 function hasSeriesId(id: string): id is IndicatorSeriesId {
   return Object.prototype.hasOwnProperty.call(INDICATOR_SERIES_META, id);
 }
@@ -148,16 +180,47 @@ function seriesSessionKey(epoch: number, timeZone?: string): string {
 /**
  * Intraday axes repeat a session within the same date range; daily/weekly bars
  * are sessions themselves, where a break per bar would swallow the value.
+ *
+ * The median-delta sort is O(n log n), so the answer is cached per axis and
+ * only computed when a session-resetting series (VWAP) is actually present.
  */
+const intradayCadenceCache = new WeakMap<readonly number[], boolean>();
+
 function hasIntradayCadence(sortedEpochs: readonly number[]): boolean {
+  const cached = intradayCadenceCache.get(sortedEpochs);
+  if (cached !== undefined) return cached;
   const deltas: number[] = [];
   for (let i = 1; i < sortedEpochs.length; i++) {
     const delta = sortedEpochs[i]! - sortedEpochs[i - 1]!;
     if (delta > 0) deltas.push(delta);
   }
-  if (deltas.length === 0) return false;
-  deltas.sort((a, b) => a - b);
-  return deltas[Math.floor(deltas.length / 2)]! < 12 * 60 * 60;
+  let intraday = false;
+  if (deltas.length > 0) {
+    deltas.sort((a, b) => a - b);
+    intraday = deltas[Math.floor(deltas.length / 2)]! < 12 * 60 * 60;
+  }
+  intradayCadenceCache.set(sortedEpochs, intraday);
+  return intraday;
+}
+
+/**
+ * Session date per epoch, computed at most once per axis and zone. Zones that
+ * carry exact timestamps never touch this (it formats through `Intl`).
+ */
+const sessionKeyCache = new WeakMap<readonly number[], Map<string, string[]>>();
+
+function sessionKeysFor(sortedEpochs: readonly number[], timeZone?: string): string[] {
+  const zoneKey = timeZone ?? "";
+  let byZone = sessionKeyCache.get(sortedEpochs);
+  if (!byZone) {
+    byZone = new Map();
+    sessionKeyCache.set(sortedEpochs, byZone);
+  }
+  const cached = byZone.get(zoneKey);
+  if (cached) return cached;
+  const keys = sortedEpochs.map((epoch) => zoneSessionKey(epoch, timeZone));
+  byZone.set(zoneKey, keys);
+  return keys;
 }
 
 /**
@@ -182,7 +245,9 @@ export function alignIndicatorSeries(
   const sortedIndexBySource = sourceEpochs.map((time) => byEpoch.get(time) ?? -1);
   const aligned = new Map<IndicatorSeriesId, AlignedIndicatorSeries>();
   const seriesList = Array.isArray(indicators.series) ? indicators.series : [];
-  const intraday = hasIntradayCadence(sortedEpochs);
+  // Only a session-resetting VWAP needs the cadence sort; everything else
+  // skips it entirely.
+  let intraday: boolean | undefined;
 
   for (const series of seriesList) {
     if (!series || !hasSeriesId(series.id) || aligned.has(series.id)) continue;
@@ -203,7 +268,8 @@ export function alignIndicatorSeries(
     });
     if (!hasValue) continue;
 
-    const sessionBreak = series.id === "vwap" && intraday;
+    const sessionBreak =
+      series.id === "vwap" && (intraday ??= hasIntradayCadence(sortedEpochs));
     const sessions = sessionBreak
       ? sortedEpochs.map((time) => seriesSessionKey(time, options.timeZone))
       : null;
@@ -294,7 +360,9 @@ export function alignSRZones(
   timeZone?: string,
 ): AlignedSRZone[] {
   if (!Array.isArray(zones) || zones.length === 0 || sortedEpochs.length === 0) return [];
-  const sessionKeys = sortedEpochs.map((epoch) => zoneSessionKey(epoch, timeZone));
+  // Session keys cost an Intl format per bar, so they are only built when a
+  // zone actually falls back to session dates (exact timestamps skip them).
+  let sessionKeys: string[] | null = null;
   const out: AlignedSRZone[] = [];
 
   for (const zone of zones) {
@@ -314,18 +382,11 @@ export function alignSRZones(
     if (Number.isFinite(startTime) && Number.isFinite(endTime)) {
       const from = Math.min(startTime, endTime);
       const to = Math.max(startTime, endTime);
-      for (let i = 0; i < sortedEpochs.length; i++) {
-        if (sortedEpochs[i]! >= from) {
-          startIndex = i;
-          break;
-        }
-      }
-      for (let i = sortedEpochs.length - 1; i >= 0; i--) {
-        if (sortedEpochs[i]! <= to) {
-          endIndex = i;
-          break;
-        }
-      }
+      // sortedEpochs is ascending: first >= from, last <= to.
+      const first = lowerBound(sortedEpochs, from, (value, target) => value < target);
+      if (first < sortedEpochs.length) startIndex = first;
+      const last = upperBound(sortedEpochs, to, (value, target) => value <= target) - 1;
+      if (last >= 0) endIndex = last;
     } else {
       const rawStart = sessionDateKey(zone.start_date, timeZone);
       const rawEnd = sessionDateKey(zone.end_date, timeZone);
@@ -333,18 +394,13 @@ export function alignSRZones(
       const from = rawStart <= rawEnd ? rawStart : rawEnd;
       const to = rawStart <= rawEnd ? rawEnd : rawStart;
 
-      for (let i = 0; i < sessionKeys.length; i++) {
-        if (sessionKeys[i]! >= from) {
-          startIndex = i;
-          break;
-        }
-      }
-      for (let i = sessionKeys.length - 1; i >= 0; i--) {
-        if (sessionKeys[i]! <= to) {
-          endIndex = i;
-          break;
-        }
-      }
+      // Session date keys are non-decreasing over an ascending epoch axis, so
+      // the same bounds apply lexicographically.
+      sessionKeys ??= sessionKeysFor(sortedEpochs, timeZone);
+      const first = lowerBound(sessionKeys, from, (value, target) => value < target);
+      if (first < sessionKeys.length) startIndex = first;
+      const last = upperBound(sessionKeys, to, (value, target) => value <= target) - 1;
+      if (last >= 0) endIndex = last;
     }
     if (startIndex < 0 || endIndex < 0 || endIndex < startIndex) continue;
 

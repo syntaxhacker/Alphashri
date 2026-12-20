@@ -129,6 +129,11 @@ export function PatternImageManager() {
             {(pattern) => {
               const hasImage = () => Boolean(images()[pattern.id]);
               const busy = () => busyId() === pattern.id;
+              let uploadInput: HTMLInputElement | undefined;
+              const uploadLabel = () =>
+                hasImage()
+                  ? `Replace image for ${pattern.name}`
+                  : `Upload image for ${pattern.name}`;
               return (
                 <Paper
                   p="sm"
@@ -141,31 +146,36 @@ export function PatternImageManager() {
                     {pattern.name}
                   </Text>
                   <Group gap="xs" justify="space-between" align="center" wrap="nowrap">
-                    <label
-                      role="button"
-                      tabindex={busy() ? -1 : 0}
-                      className="inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-fin border border-fin-primary bg-fin-primary/10 px-2 py-1 text-xs text-fin-primary transition-colors hover:bg-fin-primary/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-fin-text aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
-                      aria-disabled={busy() || undefined}
-                      aria-label={hasImage() ? `Replace image for ${pattern.name}` : `Upload image for ${pattern.name}`}
+                    {/* The real button is the visible control; the file input
+                        stays sr-only (not display:none) so it remains in the
+                        accessibility tree and focusable via keyboard. The
+                        peer ring keeps that focus visible on the button. */}
+                    <input
+                      ref={(el) => (uploadInput = el)}
+                      type="file"
+                      accept={ACCEPT}
+                      disabled={busy()}
+                      aria-label={uploadLabel()}
+                      data-testid={`pattern-image-upload-${pattern.id}`}
+                      className="peer sr-only"
+                      onChange={(e) => {
+                        const file = e.currentTarget.files?.[0];
+                        e.currentTarget.value = "";
+                        if (file) void handleUpload(pattern.id, file);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={busy()}
+                      onClick={() => uploadInput?.click()}
+                      className="inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-fin border border-fin-primary bg-fin-primary/10 px-2 py-1 text-xs text-fin-primary transition-colors hover:bg-fin-primary/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-fin-text peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-fin-text disabled:cursor-not-allowed disabled:opacity-50"
+                      aria-label={uploadLabel()}
                     >
                       <span className="flex-shrink-0 mr-1">
                         <IconUpload size={14} />
                       </span>
                       {hasImage() ? "Replace" : "Upload"}
-                      <input
-                        type="file"
-                        accept={ACCEPT}
-                        disabled={busy()}
-                        aria-label={`Upload image for ${pattern.name}`}
-                        data-testid={`pattern-image-upload-${pattern.id}`}
-                        style={{ display: "none" }}
-                        onChange={(e) => {
-                          const file = e.currentTarget.files?.[0];
-                          e.currentTarget.value = "";
-                          if (file) void handleUpload(pattern.id, file);
-                        }}
-                      />
-                    </label>
+                    </button>
                     <button
                       type="button"
                       disabled={!hasImage() || busy()}

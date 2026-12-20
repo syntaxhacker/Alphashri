@@ -1,6 +1,6 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import type { JSX } from "solid-js";
-import { Box, Button, Chip, Divider, MultiSelect, Select, Switch, Text, TextInput, ToolbarRow, Tooltip, typeSize } from "@/ui";
+import { Box, Chip, Divider, MultiSelect, Select, Switch, Text, TextInput, ToolbarRow, Tooltip, typeSize } from "@/ui";
 import { CompactPanel } from "@/components/common/compact";
 import { IconX, IconRestore } from "@/ui/icons";
 import type {
@@ -41,6 +41,25 @@ export const FILTER_RAIL_GAP_PX = 8;
 export const FILTER_RAIL_TWO_COL_MIN_PX = 672;
 export const FILTER_RAIL_THREE_COL_MIN_PX = 896;
 const TRACK_WEIGHTS = [0.78, 1.4, 1.2] as const;
+
+/**
+ * The panel (filter sheet) reads as four tasks instead of ~20 stacked
+ * sections. The nav is sticky inside the dialog's scrollport, so the reader
+ * keeps the map while scrolling; every section stays mounted below (no tab
+ * unmounts controls or their test ids).
+ */
+export type FilterSectionId = "patterns" | "signals" | "price-volume" | "dates-sort-replay";
+
+export const FILTER_SECTIONS: ReadonlyArray<{ id: FilterSectionId; label: string }> = [
+  { id: "patterns", label: "Patterns" },
+  { id: "signals", label: "Signals" },
+  { id: "price-volume", label: "Price / Volume" },
+  { id: "dates-sort-replay", label: "Dates · Sort · Replay" },
+];
+
+/** Shared responsive grid for one panel section group. */
+const PANEL_GROUP_GRID_CLASS =
+  "grid grid-cols-1 items-start gap-2 @2xl:grid-cols-2 @4xl:grid-cols-[minmax(220px,0.78fr)_minmax(320px,1.4fr)_minmax(320px,1.2fr)]";
 
 export function filterRailColumnCount(containerWidthPx: number): 1 | 2 | 3 {
   if (containerWidthPx >= FILTER_RAIL_THREE_COL_MIN_PX) return 3;
@@ -120,35 +139,48 @@ function InfoTip(props: {
   items: Array<{ label: string; description: string }>;
   testId: string;
 }) {
+  // The description is always in the document (not only while the tooltip is
+  // open), so the button's aria-describedby never points at a missing node.
+  const descriptionId = createUniqueId();
   return (
-    <Tooltip
-      position="top"
-      multiline
-      withArrow
-      label={
-        <Box className="flex max-w-[260px] flex-col gap-1">
-          <Text size="xs" fw={700}>
-            {props.title}
-          </Text>
-          <For each={props.items}>
-            {(item) => (
-              <Text size="xs">
-                <strong>{item.label}</strong>: {item.description}
-              </Text>
-            )}
-          </For>
-        </Box>
-      }
-    >
-      <Text
-        size="xs"
-        c="dimmed"
-        style={{ cursor: "help", "user-select": "none", "line-height": 1 }}
-        data-testid={props.testId}
+    <>
+      <Tooltip
+        position="top"
+        multiline
+        withArrow
+        label={
+          <Box className="flex max-w-[260px] flex-col gap-1">
+            <Text size="xs" fw={700}>
+              {props.title}
+            </Text>
+            <For each={props.items}>
+              {(item) => (
+                <Text size="xs">
+                  <strong>{item.label}</strong>: {item.description}
+                </Text>
+              )}
+            </For>
+          </Box>
+        }
       >
-        ⓘ
-      </Text>
-    </Tooltip>
+        {/* A real button: keyboard users reach the (i) with Tab and the
+            Tooltip opens on focus, which a non-focusable Text never did. */}
+        <button
+          type="button"
+          aria-label={`About ${props.title}`}
+          aria-describedby={descriptionId}
+          data-testid={props.testId}
+          className="inline-flex size-4 shrink-0 cursor-help items-center justify-center rounded-sm text-xs text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text"
+          style={{ "user-select": "none", "line-height": 1 }}
+        >
+          ⓘ
+        </button>
+      </Tooltip>
+      <span id={descriptionId} class="sr-only">
+        {props.title}:{" "}
+        {props.items.map((item) => `${item.label}: ${item.description}`).join(" ")}
+      </span>
+    </>
   );
 }
 
@@ -161,6 +193,39 @@ function infoItems(
 export function PatternFilterRail(props: PatternFilterRailProps) {
   const panel = () => (props.layout ?? "rail") === "panel";
   const [patternQuery, setPatternQuery] = createSignal("");
+  const [activeSection, setActiveSection] = createSignal<FilterSectionId>("patterns");
+  const sectionRefs = new Map<FilterSectionId, HTMLElement>();
+  const jumpToSection = (id: FilterSectionId) => {
+    setActiveSection(id);
+    // Optional call: the DOM in tests has no layout engine and may not
+    // implement scrollIntoView; jumping must never break the click.
+    sectionRefs.get(id)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  };
+  const filterSection = (sectionProps: {
+    id: FilterSectionId;
+    title: string;
+    children: JSX.Element;
+  }) => (
+    <section
+      id={`patterns-filter-section-${sectionProps.id}`}
+      ref={(el: HTMLElement) => sectionRefs.set(sectionProps.id, el)}
+      data-testid={`patterns-filter-group-${sectionProps.id}`}
+      aria-labelledby={`patterns-filter-section-${sectionProps.id}-label`}
+      className="flex min-w-0 scroll-mt-10 flex-col gap-2 border-b border-fin-border pb-3 last:border-b-0 last:pb-0"
+    >
+      <Text
+        id={`patterns-filter-section-${sectionProps.id}-label`}
+        component="h3"
+        size="xs"
+        fw={700}
+        c="primary"
+        className="text-ui-micro uppercase tracking-[0.08em]"
+      >
+        {sectionProps.title}
+      </Text>
+      {sectionProps.children}
+    </section>
+  );
   // A user who arrives with advanced filters already applied must see them,
   // not a collapsed section that silently hides the active constraints.
   const advancedActive = () =>
@@ -591,53 +656,53 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           <Text size="xs" c="dimmed">
             From
           </Text>
-          <ToolbarRow gap={4}>
-            <TextInput
-              type="datetime-local"
-              value={props.filters.from_date ?? ""}
-              onChange={(v) => props.setFilter("from_date", v ? String(v) : null)}
-              aria-label="From date"
-              size="xs"
-              w={190}
-              data-testid="patterns-filter-from-date"
-            />
-            <Show when={props.filters.from_date}>
-              <Button
-                size="xs"
-                variant="subtle"
-                onClick={() => props.setFilter("from_date", null)}
-                data-testid="patterns-filter-from-date-clear"
-              >
-                Clear
-              </Button>
-            </Show>
-          </ToolbarRow>
+          <TextInput
+            type="datetime-local"
+            value={props.filters.from_date ?? ""}
+            onChange={(v) => props.setFilter("from_date", v ? String(v) : null)}
+            aria-label="From date"
+            size="xs"
+            rightSection={
+              props.filters.from_date ? (
+                <button
+                  type="button"
+                  aria-label="Clear from date"
+                  onClick={() => props.setFilter("from_date", null)}
+                  data-testid="patterns-filter-from-date-clear"
+                  className="inline-flex size-4 items-center justify-center rounded-sm text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-text"
+                >
+                  <IconX size={12} stroke={2.5} />
+                </button>
+              ) : undefined
+            }
+            data-testid="patterns-filter-from-date"
+          />
         </Box>
         <Box className="flex flex-col gap-1">
           <Text size="xs" c="dimmed">
             To
           </Text>
-          <ToolbarRow gap={4}>
-            <TextInput
-              type="datetime-local"
-              value={props.filters.to_date ?? ""}
-              onChange={(v) => props.setFilter("to_date", v ? String(v) : null)}
-              aria-label="To date"
-              size="xs"
-              w={190}
-              data-testid="patterns-filter-to-date"
-            />
-            <Show when={props.filters.to_date}>
-              <Button
-                size="xs"
-                variant="subtle"
-                onClick={() => props.setFilter("to_date", null)}
-                data-testid="patterns-filter-to-date-clear"
-              >
-                Clear
-              </Button>
-            </Show>
-          </ToolbarRow>
+          <TextInput
+            type="datetime-local"
+            value={props.filters.to_date ?? ""}
+            onChange={(v) => props.setFilter("to_date", v ? String(v) : null)}
+            aria-label="To date"
+            size="xs"
+            rightSection={
+              props.filters.to_date ? (
+                <button
+                  type="button"
+                  aria-label="Clear to date"
+                  onClick={() => props.setFilter("to_date", null)}
+                  data-testid="patterns-filter-to-date-clear"
+                  className="inline-flex size-4 items-center justify-center rounded-sm text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-text"
+                >
+                  <IconX size={12} stroke={2.5} />
+                </button>
+              ) : undefined
+            }
+            data-testid="patterns-filter-to-date"
+          />
         </Box>
         <Box className="flex flex-wrap gap-1">
           <Chip
@@ -959,87 +1024,118 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
   if (panel()) {
     return (
       <CompactPanel flush testId="patterns-filter-rail">
-        <Box className="@container">
+        <Box className="@container min-w-0">
+          <Box
+            component="nav"
+            aria-label="Filter sections"
+            data-testid="patterns-filter-section-nav"
+            className="sticky top-0 z-20 -mx-2 -mt-2 mb-2 flex h-8 items-center gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-fin-border bg-fin-surface px-2"
+          >
+            <For each={FILTER_SECTIONS}>
+              {(section) => (
+                <button
+                  type="button"
+                  onClick={() => jumpToSection(section.id)}
+                  aria-current={activeSection() === section.id ? "location" : undefined}
+                  data-testid={`patterns-filter-section-${section.id}`}
+                  className={cn(
+                    "inline-flex h-6 shrink-0 items-center rounded-fin px-2 text-ui-micro font-semibold uppercase tracking-[0.06em] transition-colors",
+                    "focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text",
+                    activeSection() === section.id
+                      ? "bg-fin-primary/15 text-fin-primary"
+                      : "text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text",
+                  )}
+                >
+                  {section.label}
+                </button>
+              )}
+            </For>
+          </Box>
           <Box
             data-testid="patterns-filter-rail-grid"
-            className="grid grid-cols-1 items-start gap-2 @2xl:grid-cols-2 @4xl:grid-cols-[minmax(220px,0.78fr)_minmax(320px,1.4fr)_minmax(320px,1.2fr)]"
+            className="flex min-w-0 flex-col gap-3"
           >
-            <Box
-              data-testid="patterns-filter-rail-column-1"
-              className="flex min-w-0 flex-col gap-1.5"
-            >
-              {presetsSection}
-              {familySection}
-              {directionSection}
-              {statusSection}
-              {setupStateSection}
-              {qualitySection}
-              {sortSection}
-              {historySection}
-            </Box>
-            <Box
-              data-testid="patterns-filter-rail-column-2"
-              className="flex min-w-0 flex-col gap-1.5"
-            >
-              {patternsSection}
-            </Box>
-            <Box
-              data-testid="patterns-filter-rail-column-3"
-              className="flex min-w-0 flex-col gap-1.5 @2xl:col-span-2 @4xl:col-span-1"
-            >
-            <Section title="Freshness">
-              <Box
-                className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-1"
-              >
-                {formedSection}
-                {dateSection}
-              </Box>
-            </Section>
-            <Section title="Structure">
-              <Box
-                className="grid grid-cols-2 gap-1"
-              >
-                {baseSection}
-                {rangeSection}
-                {gap52Section}
-                {rangePosSection}
-              </Box>
-            </Section>
-            <button
-              type="button"
-              onClick={() => setAdvancedOpen((open) => !open)}
-              aria-expanded={advancedOpen()}
-              aria-controls="patterns-advanced-section"
-              data-testid="patterns-filter-advanced"
-              className="inline-flex h-6 items-center self-start rounded-fin border border-fin-border bg-transparent px-2 text-xs text-fin-text-muted transition-colors hover:bg-fin-surface-alt"
-            >
-              {advancedOpen() ? "Advanced ▾" : advancedActive() ? "Advanced •" : "Advanced ▸"}
-            </button>
-            <Box
-              id="patterns-advanced-section"
-              className={advancedOpen() ? "flex flex-col gap-1.5" : "hidden"}
-            >
-            <Section title="Scores">
-              <Box
-                className="grid grid-cols-2 gap-1"
-              >
-                {scoreSection}
-                {breakoutSection}
-              </Box>
-              {volumeSection}
-            </Section>
-            <Section title="Volume scan">
-              <Box
-                className="grid grid-cols-[repeat(auto-fit,minmax(80px,1fr))] gap-1"
-              >
-                {relVolumeField}
-                {volumeMField}
-                {avgVolume10dField}
-              </Box>
-            </Section>
-            </Box>
-            {replaySection}
-            </Box>
+            {filterSection({
+              id: "patterns",
+              title: "Patterns",
+              children: (
+                <Box className={PANEL_GROUP_GRID_CLASS}>
+                  {presetsSection}
+                  {familySection}
+                  {patternsSection}
+                </Box>
+              ),
+            })}
+            {filterSection({
+              id: "signals",
+              title: "Signals",
+              children: (
+                <Box className={PANEL_GROUP_GRID_CLASS}>
+                  {directionSection}
+                  {statusSection}
+                  {setupStateSection}
+                  {qualitySection}
+                  {formedSection}
+                </Box>
+              ),
+            })}
+            {filterSection({
+              id: "price-volume",
+              title: "Price / Volume",
+              children: (
+                <Box className="flex min-w-0 flex-col gap-2">
+                  <Box className={PANEL_GROUP_GRID_CLASS}>
+                    {baseSection}
+                    {rangeSection}
+                    {gap52Section}
+                    {rangePosSection}
+                  </Box>
+                  <button
+                    type="button"
+                    onClick={() => setAdvancedOpen((open) => !open)}
+                    aria-expanded={advancedOpen()}
+                    aria-controls="patterns-advanced-section"
+                    data-testid="patterns-filter-advanced"
+                    className="inline-flex h-6 items-center self-start rounded-fin border border-fin-border bg-transparent px-2 text-xs text-fin-text-muted transition-colors hover:bg-fin-surface-alt"
+                  >
+                    {advancedOpen() ? "Advanced ▾" : advancedActive() ? "Advanced •" : "Advanced ▸"}
+                  </button>
+                  <Box
+                    id="patterns-advanced-section"
+                    className={advancedOpen() ? "flex flex-col gap-2" : "hidden"}
+                  >
+                    <Box className={PANEL_GROUP_GRID_CLASS}>
+                      <Section title="Scores">
+                        <Box className="grid grid-cols-2 gap-1">
+                          {scoreSection}
+                          {breakoutSection}
+                        </Box>
+                        {volumeSection}
+                      </Section>
+                      <Section title="Volume scan">
+                        <Box className="grid grid-cols-[repeat(auto-fit,minmax(80px,1fr))] gap-1">
+                          {relVolumeField}
+                          {volumeMField}
+                          {avgVolume10dField}
+                        </Box>
+                      </Section>
+                    </Box>
+                  </Box>
+                </Box>
+              ),
+            })}
+            {filterSection({
+              id: "dates-sort-replay",
+              title: "Dates · Sort · Replay",
+              children: (
+                <Box className={PANEL_GROUP_GRID_CLASS}>
+                  {dateSection}
+                  {sortSection}
+                  {historySection}
+                  {replaySection}
+                </Box>
+              ),
+            })}
           </Box>
         </Box>
       </CompactPanel>

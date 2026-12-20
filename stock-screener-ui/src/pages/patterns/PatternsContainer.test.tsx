@@ -3,12 +3,13 @@ import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { MemoryRouter, Route, createMemoryHistory, _mergeSearchString } from "@solidjs/router";
+import { createMemo, createRoot } from "solid-js";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 
 const pagePropsCapture = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
 const harness = vi.hoisted(() => ({
   history: null as { get: () => string } | null,
-  listeners: [] as Array<() => void>,
+  listeners: [] as Array<{ fields: readonly string[] | null; cb: () => void }>,
 }));
 const navCalls = vi.hoisted(() => [] as Array<{ to: string; options: Record<string, unknown> }>);
 
@@ -24,9 +25,18 @@ vi.mock("@solidjs/router", async (importOriginal) => {
 
 vi.mock("@/state/chartPatterns", () => ({
   subscribe: vi.fn((cb: () => void) => {
-    harness.listeners.push(cb);
+    const entry = { fields: null as readonly string[] | null, cb };
+    harness.listeners.push(entry);
     return () => {
-      const index = harness.listeners.indexOf(cb);
+      const index = harness.listeners.indexOf(entry);
+      if (index >= 0) harness.listeners.splice(index, 1);
+    };
+  }),
+  subscribeToFields: vi.fn((fields: readonly string[], cb: () => void) => {
+    const entry = { fields, cb };
+    harness.listeners.push(entry);
+    return () => {
+      const index = harness.listeners.indexOf(entry);
       if (index >= 0) harness.listeners.splice(index, 1);
     };
   }),
@@ -184,6 +194,18 @@ function renderContainer(initialEntry = "/patterns") {
   ));
 }
 
+/**
+ * Deliver one store notify to the listeners registered for `fields` (or to
+ * every listener when omitted, which is the old global-notify behaviour).
+ */
+function notify(fields?: readonly string[]) {
+  for (const listener of harness.listeners) {
+    if (!fields || listener.fields === null || listener.fields.some((f) => fields.includes(f))) {
+      listener.cb();
+    }
+  }
+}
+
 describe("PatternsContainer", () => {
   test("setSearchParams' null-bearing write removes hist without double-encoding", () => {
     const next: Record<string, string | null> = {
@@ -204,7 +226,7 @@ describe("PatternsContainer", () => {
     mockGetState.mockReturnValue(makeState({
       filters: { ...state.filters, history: 1, symbols: ["IRCON", "TCS"] },
     }));
-    harness.listeners.forEach((cb) => cb());
+    notify();
 
     await waitFor(() => expect(navCalls.length).toBeGreaterThan(0));
     const write = navCalls.at(-1)!;
@@ -225,7 +247,7 @@ describe("PatternsContainer", () => {
     mockGetState.mockReturnValue(makeState({
       filters: { ...state.filters, display_statuses: ["armed", "breakout"] },
     }));
-    harness.listeners.forEach((cb) => cb());
+    notify();
 
     await waitFor(() => expect(navCalls.length).toBeGreaterThan(0));
     const write = navCalls.at(-1)!;
@@ -247,7 +269,7 @@ describe("PatternsContainer", () => {
         sequence_step_status: ["confirmed"],
       },
     }));
-    harness.listeners.forEach((cb) => cb());
+    notify();
 
     await waitFor(() => expect(navCalls.at(-1)?.to).toContain("seq=1"));
     const on = navCalls.at(-1)!;
@@ -256,7 +278,7 @@ describe("PatternsContainer", () => {
     expect(on.to).toContain("seqstatus=confirmed");
 
     mockGetState.mockReturnValue(makeState());
-    harness.listeners.forEach((cb) => cb());
+    notify();
 
     await waitFor(() => expect(navCalls.at(-1)?.to).not.toContain("seq=1"));
     const off = navCalls.at(-1)!;
@@ -290,7 +312,7 @@ describe("PatternsContainer", () => {
     mockGetState.mockReturnValue(
       makeState({ filters: { ...state.filters, symbols: ["IRCON"] } }),
     );
-    harness.listeners.forEach((cb) => cb());
+    notify();
     await waitFor(() => expect(navCalls.at(-1)?.to).toContain("tf=all"));
   });
 
@@ -326,7 +348,7 @@ describe("PatternsContainer", () => {
     mockGetState.mockReturnValue(
       makeState({ filters: { ...state.filters, symbols: ["IRCON"] } }),
     );
-    harness.listeners.forEach((cb) => cb());
+    notify();
     await waitFor(() => expect(navCalls.at(-1)?.to).toContain("symbol=IRCON"));
 
     // And popstate adopts again instead of being dead behind the wedge.
@@ -354,7 +376,7 @@ describe("PatternsContainer", () => {
         filters: { ...state.filters, symbols: ["IRCON"] },
       }),
     );
-    harness.listeners.forEach((cb) => cb());
+    notify();
     await waitFor(() => expect(navCalls.at(-1)?.to).toContain("tf=all%2C5m"));
     expect(navCalls.at(-1)?.to).toContain("view=list");
   });
@@ -417,7 +439,7 @@ describe("PatternsContainer", () => {
         q: "bank",
       },
     }));
-    harness.listeners.forEach((cb) => cb());
+    notify();
 
     await waitFor(() => expect(navCalls.length).toBeGreaterThan(0));
     const write = navCalls.at(-1)!;
@@ -442,14 +464,14 @@ describe("PatternsContainer", () => {
     mockGetState.mockReturnValue(makeState({
       filters: { ...state.filters, from_date: "2026-06-01", to_date: "2026-09-30T14:30" },
     }));
-    harness.listeners.forEach((cb) => cb());
+    notify();
 
     await waitFor(() => expect(navCalls.at(-1)?.to).toContain("from=2026-06-01"));
     const dated = navCalls.at(-1)!;
     expect(dated.to).toContain("to=2026-09-30T14%3A30");
 
     mockGetState.mockReturnValue(makeState());
-    harness.listeners.forEach((cb) => cb());
+    notify();
 
     await waitFor(() => expect(navCalls.at(-1)?.to).not.toContain("from="));
     const cleared = navCalls.at(-1)!;
@@ -485,7 +507,7 @@ describe("PatternsContainer", () => {
         symbol: "IRCON",
       },
     }));
-    harness.listeners.forEach((cb) => cb());
+    notify();
 
     await waitFor(() => expect(navCalls.at(-1)?.to).toContain("volume_confirmed=true"));
     const write = navCalls.at(-1)!;
@@ -512,7 +534,7 @@ describe("PatternsContainer", () => {
         history: 3,
       },
     }));
-    harness.listeners.forEach((cb) => cb());
+    notify();
 
     await waitFor(() => expect(navCalls.at(-1)?.to).toContain("gap52=3"));
     const write = navCalls.at(-1)!;
@@ -523,6 +545,45 @@ describe("PatternsContainer", () => {
     expect(write.to).toContain("volm=5");
     expect(write.to).toContain("avgvol=150");
     expect(write.to).toContain("hist=3");
+  });
+
+  test("a results-only stream flush leaves filter and toolbar derivations untouched", async () => {
+    const state = makeState();
+    mockGetState.mockReturnValue(state);
+    renderContainer();
+    await waitFor(() => expect(mockLoadCatalog).toHaveBeenCalled());
+
+    const counts = { filters: 0, toolbar: 0, results: 0 };
+    const dispose = createRoot((dispose) => {
+      // Mirrors the derivations the page builds from these props: one per
+      // field group, so a notify for an unrelated group must not re-run them.
+      createMemo(() => {
+        counts.filters++;
+        return pagePropsCapture.current!.filters;
+      });
+      createMemo(() => {
+        counts.toolbar++;
+        return pagePropsCapture.current!.timeframe;
+      });
+      createMemo(() => {
+        counts.results++;
+        return pagePropsCapture.current!.results;
+      });
+      return dispose;
+    });
+    expect(counts).toEqual({ filters: 1, toolbar: 1, results: 1 });
+
+    mockGetState.mockReturnValue(
+      makeState({ results: [makeHit(), makeHit()], total: 2, streaming: true }),
+    );
+    notify(["results"]);
+    await Promise.resolve();
+
+    // A 50ms stream flush only patches results/total/streaming. With the old
+    // whole-store subscription every memo re-ran (filters 2, toolbar 2,
+    // results 2); with field groups only the results group wakes.
+    expect(counts).toEqual({ filters: 1, toolbar: 1, results: 2 });
+    dispose();
   });
 
   afterEach(() => cleanup());

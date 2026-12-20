@@ -92,3 +92,70 @@ describe("BacktestToolbar responsive preset label", () => {
     expect(baseProps.onChartModeChange).toHaveBeenCalledWith("trades");
   });
 });
+
+describe("BacktestToolbar run shortcut", () => {
+  // The toolbar is mounted whether or not the Config panel is collapsed, so
+  // mounting it alone is the collapsed-Config case.
+  it("runs on Ctrl+Enter when the Config panel is collapsed", () => {
+    mount();
+    const event = new KeyboardEvent("keydown", {
+      key: "Enter",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(event);
+    expect(baseProps.onRun).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("does not run on Ctrl+Enter inside an open dialog", () => {
+    mount();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const inner = document.createElement("button");
+    dialog.appendChild(inner);
+    document.body.appendChild(dialog);
+    try {
+      fireEvent.keyDown(inner, { key: "Enter", ctrlKey: true });
+      expect(baseProps.onRun).not.toHaveBeenCalled();
+    } finally {
+      dialog.remove();
+    }
+  });
+
+  it("runs once per keypress even when both modifiers are set (no double-run)", () => {
+    mount();
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, metaKey: true }),
+    );
+    expect(baseProps.onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores IME composition", () => {
+    mount();
+    const event = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true });
+    Object.defineProperty(event, "isComposing", { value: true });
+    document.dispatchEvent(event);
+    expect(baseProps.onRun).not.toHaveBeenCalled();
+  });
+
+  it("does not run when canRun is false or a run is already in progress", () => {
+    const blocked = mount({ canRun: false });
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
+    expect(baseProps.onRun).not.toHaveBeenCalled();
+    blocked.unmount();
+
+    mount({ isRunning: true });
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
+    expect(baseProps.onRun).not.toHaveBeenCalled();
+  });
+
+  it("advertises the shortcut on the Run control", () => {
+    mount();
+    expect(screen.getByTestId("toolbar-run-btn")).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Control+Enter Meta+Enter",
+    );
+  });
+});

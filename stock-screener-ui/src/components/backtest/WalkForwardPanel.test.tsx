@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createSignal } from "solid-js";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
@@ -113,13 +114,26 @@ function successResponse(overrides: Partial<WalkForwardResponse> = {}): WalkForw
 }
 
 function mountPanel(
-  props: { strategies?: Strategy[]; initialSymbols?: string[] } = {},
+  props: {
+    strategies?: Strategy[];
+    initialSymbols?: string[];
+    selectedStrategy?: string;
+    selectedVariation?: string | null;
+    params?: Record<string, number | string | boolean>;
+    days?: number;
+    includeCosts?: boolean;
+  } = {},
 ) {
   return render(() => (
     <UIProvider>
       <WalkForwardPanel
         strategies={props.strategies ?? [ORB, EMA, SR]}
         initialSymbols={props.initialSymbols ?? ["NETWEB", "SBILIFE"]}
+        selectedStrategy={props.selectedStrategy}
+        selectedVariation={props.selectedVariation}
+        params={props.params}
+        days={props.days}
+        includeCosts={props.includeCosts}
       />
     </UIProvider>
   ));
@@ -141,6 +155,15 @@ async function openStrategyOptions() {
   return [...document.querySelectorAll<HTMLElement>('li[role="option"]')].map(
     (li) => li.textContent?.trim() ?? "",
   );
+}
+
+async function chooseStrategy(label: string) {
+  await openStrategyOptions();
+  const option = [...document.querySelectorAll<HTMLElement>('li[role="option"]')].find(
+    (li) => li.textContent?.trim() === label,
+  );
+  if (!option) throw new Error(`strategy option not found: ${label}`);
+  await fireEvent.mouseDown(option);
 }
 
 beforeEach(() => {
@@ -209,13 +232,17 @@ describe("WalkForwardPanel controls", () => {
       "Symbols (comma list)",
     );
 
-    // The rail is resizable (320/440/760): grids reflow from the panel's own
-    // width, not the viewport's, and the primary action fills a narrow rail.
+    // The rail is resizable (320/440/760): the panel is its own container,
+    // the form is three flat rows (no label grid), and Run stays reachable in
+    // a sticky 32px bottom bar.
     const panel = screen.getByTestId("walkforward-panel");
     expect(panel.className).toContain("@container");
     // 8px rail-content padding, matching Results/Edge/Trades/History.
     expect(panel).toHaveClass("p-2");
-    expect(panel.querySelector(".grid")?.className).toContain("@2xl:grid-cols-4");
+    expect(panel.querySelector(".grid")).toBeNull();
+    expect(screen.getByTestId("wfo-advanced")).toBeInTheDocument();
+    expect(screen.getByTestId("wfo-run-bar").className).toContain("sticky");
+    expect(screen.getByTestId("wfo-run-bar").className).toContain("h-8");
     const run = screen.getByTestId("wfo-run-btn");
     expect(run.className).toContain("w-full");
     expect(run.className).toContain("@sm:w-auto");
@@ -354,7 +381,7 @@ describe("WalkForwardPanel results", () => {
 
     const totals = await screen.findByTestId("wfo-totals");
     expect(totals).toHaveTextContent("2 windows");
-    expect(totals).toHaveTextContent("3 OOS trades");
+    expect(totals).toHaveTextContent("3 OOS");
     expect(totals).toHaveTextContent("1.5K");
     expect(totals).toHaveTextContent("1/2 symbols");
     expect(totals).toHaveTextContent("cached");
@@ -364,26 +391,26 @@ describe("WalkForwardPanel results", () => {
     expect(skipped).toHaveTextContent("BADXYZ: no bars fetched");
 
     expect(screen.getByTestId("wfo-windows-table")).toBeInTheDocument();
-    expect(screen.getByText("OOS trades")).toBeInTheDocument();
+    expect(screen.getByText("OOS")).toBeInTheDocument();
     const firstRow = screen.getByTestId("wfo-window-row-NETWEB-0");
     expect(firstRow).toHaveTextContent("NETWEB");
-    expect(firstRow).toHaveTextContent("2026-01-05 09:15");
+    expect(firstRow).toHaveTextContent("2026-01-19 09:15");
     expect(screen.getByTestId("wfo-window-row-NETWEB-1")).toBeInTheDocument();
     // Cell wrappers match meta alignment (D14 pattern): text/dates left, numerics right.
     const cellWrappers = [...firstRow.querySelectorAll("td")].map(
       (td) => td.querySelector("div")?.className ?? "",
     );
     expect(cellWrappers[0]).toContain("justify-start"); // Symbol
-    expect(cellWrappers[2]).toContain("justify-start"); // Train start
-    expect(cellWrappers[3]).toContain("justify-start"); // Test start
-    for (const idx of [1, 4, 5, 6]) expect(cellWrappers[idx]).toContain("justify-end");
+    expect(cellWrappers[2]).toContain("justify-start"); // Test start
+    for (const idx of [1, 3, 4]) expect(cellWrappers[idx]).toContain("justify-end");
   });
 
-  it("declares a content-sized column budget with sticky header and min table width (R19)", async () => {
-    // Every column carries an explicit size; the table min-width is their sum.
+  it("declares the five-column compact budget with sticky header and min table width (R19)", async () => {
+    // The five columns are the audit's exact widths; the 380px table floor
+    // leaves breathing room over their 344px sum.
     const cols = buildWalkForwardColumns();
-    expect(cols.every((c) => typeof c.size === "number" && c.size > 0)).toBe(true);
-    expect(cols.reduce((sum, c) => sum + (c.size ?? 0), 0)).toBe(WFO_WINDOWS_TABLE_MIN_WIDTH);
+    expect(cols.map((c) => c.size)).toEqual([80, 40, 96, 56, 72]);
+    expect(WFO_WINDOWS_TABLE_MIN_WIDTH).toBe(380);
 
     mockedRun.mockResolvedValue(successResponse());
     mountPanel();
@@ -397,9 +424,10 @@ describe("WalkForwardPanel results", () => {
     const frame = screen.getByTestId("wfo-windows-table-frame");
     expect(frame.contains(table)).toBe(true);
     expect(table.closest(".paper-tanstack-container")).toBeNull();
-    // Wide rails lay the totals out as one four-card row, narrow rails as 2×2.
-    const totalsGrid = screen.getByTestId("wfo-totals").querySelector(".grid");
-    expect(totalsGrid?.className).toContain("@2xl:grid-cols-4");
+    // Totals are one 18px line, not a card grid.
+    const totals = screen.getByTestId("wfo-totals");
+    expect(totals.querySelector(".grid")).toBeNull();
+    expect(totals.className).toContain("h-[18px]");
   });
 
   it("shows loading while the request is in flight, then the result", async () => {
@@ -450,7 +478,7 @@ describe("WalkForwardPanel results", () => {
     await fireEvent.click(screen.getByTestId("wfo-run-btn"));
 
     const totals = await screen.findByTestId("wfo-totals");
-    expect(totals).toHaveTextContent("— net");
+    expect(totals).toHaveTextContent("Net —");
     expect(totals.textContent).not.toContain("NaN");
     expect(totals.textContent).not.toContain("0.0K");
   });
@@ -460,7 +488,9 @@ describe("WalkForwardPanel results", () => {
       successResponse({
         per_symbol: {
           NETWEB: {
-            windows: [windowRow(0, { train_score: null, test_net_pnl: null })],
+            windows: [
+              windowRow(0, { train_score: null, test_net_pnl: null, test_start_time: "" }),
+            ],
             oos_trades: [],
             oos_trade_count: 0,
             total_oos_net_pnl: null,
@@ -477,8 +507,9 @@ describe("WalkForwardPanel results", () => {
 
     const row = await screen.findByTestId("wfo-window-row-NETWEB-0");
     const cells = [...row.querySelectorAll("td")];
-    expect(cells[4].textContent?.trim()).toBe("—"); // Train score
-    expect(cells[6].textContent?.trim()).toBe("—"); // Test net PnL
+    expect(row).toHaveAttribute("title", expect.stringContaining("In-sample: —"));
+    expect(cells[2].textContent?.trim()).toBe(""); // Missing text cell stays blank
+    expect(cells[4].textContent?.trim()).toBe("—"); // Test net PnL
     expect(row.textContent).not.toContain("0.0K");
   });
 
@@ -502,8 +533,227 @@ describe("WalkForwardPanel results", () => {
     await fireEvent.click(screen.getByTestId("wfo-run-btn"));
 
     await waitFor(() =>
-      expect(screen.getByTestId("wfo-windows-empty")).toHaveTextContent("No windows returned."),
+      expect(screen.getByTestId("wfo-windows-empty")).toHaveTextContent("No windows."),
     );
     expect(screen.queryByTestId("wfo-skipped")).not.toBeInTheDocument();
+  });
+
+  it("caps the table at 8 rows behind a 20px N more footer", async () => {
+    const windows = Array.from({ length: 10 }, (_, index) => windowRow(index));
+    mockedRun.mockResolvedValue(
+      successResponse({
+        per_symbol: {
+          NETWEB: {
+            windows,
+            oos_trades: [],
+            oos_trade_count: 0,
+            total_oos_net_pnl: 0,
+            oos_gross_pnl: 0,
+            window_count: windows.length,
+            bars: 1000,
+            sessions: 40,
+          },
+        },
+      }),
+    );
+    mountPanel();
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+
+    await screen.findByTestId("wfo-windows-table");
+    expect(screen.getAllByTestId(/^wfo-window-row-/)).toHaveLength(8);
+    const more = screen.getByTestId("wfo-windows-more");
+    expect(more).toHaveTextContent("2 more");
+    expect(more.className).toContain("h-5");
+
+    await fireEvent.click(more);
+    expect(screen.getAllByTestId(/^wfo-window-row-/)).toHaveLength(10);
+    expect(screen.getByTestId("wfo-windows-more")).toHaveTextContent("Show less");
+  });
+});
+
+describe("WalkForwardPanel Config seeding", () => {
+  it("seeds strategy, variation, params, days and costs from Config and sends them", async () => {
+    mockedRun.mockResolvedValue(successResponse());
+    mountPanel({
+      selectedStrategy: "ema_cross",
+      selectedVariation: "ema-fast",
+      params: { fast: 9, slow: 21 },
+      days: 180,
+      includeCosts: false,
+    });
+
+    expect(
+      within(screen.getByTestId("wfo-strategy-select")).getByRole("combobox"),
+    ).toHaveValue("EMA Cross");
+    const source = screen.getByTestId("wfo-from-config-btn").getAttribute("title") ?? "";
+    expect(source).toContain("180-day lookback");
+    expect(source).toContain("costs off");
+    expect(source).toContain("variation ema-fast");
+
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+    await waitFor(() => screen.getByTestId("wfo-results"));
+    expect(mockedRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        strategy_id: "ema_cross",
+        variation_id: "ema-fast",
+        params: { fast: 9, slow: 21 },
+        days: 180,
+        include_costs: false,
+      }),
+    );
+  });
+
+  it("re-seeds every control from Config after local edits", async () => {
+    mockedRun.mockResolvedValue(successResponse());
+    mountPanel({
+      selectedStrategy: "ema_cross",
+      selectedVariation: "ema-fast",
+      params: { fast: 9 },
+      days: 180,
+      includeCosts: false,
+      initialSymbols: ["NETWEB"],
+    });
+
+    await chooseStrategy("ORB Breakout");
+    await fireEvent.input(symbolsInput(), { target: { value: "INFY" } });
+    expect(
+      within(screen.getByTestId("wfo-strategy-select")).getByRole("combobox"),
+    ).toHaveValue("ORB Breakout");
+    expect(symbolsInput()).toHaveValue("INFY");
+
+    await fireEvent.click(screen.getByTestId("wfo-from-config-btn"));
+    expect(
+      within(screen.getByTestId("wfo-strategy-select")).getByRole("combobox"),
+    ).toHaveValue("EMA Cross");
+    expect(symbolsInput()).toHaveValue("NETWEB");
+    expect(screen.getByTestId("wfo-from-config-btn").getAttribute("title")).toContain(
+      "variation ema-fast",
+    );
+
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+    await waitFor(() => screen.getByTestId("wfo-results"));
+    expect(mockedRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        strategy_id: "ema_cross",
+        variation_id: "ema-fast",
+        params: { fast: 9 },
+        days: 180,
+        include_costs: false,
+        symbols: ["NETWEB"],
+      }),
+    );
+  });
+
+  it("follows Config symbols until the user edits them", async () => {
+    const [symbols, setSymbols] = createSignal(["NETWEB"]);
+    render(() => (
+      <UIProvider>
+        <WalkForwardPanel strategies={[ORB, EMA, SR]} initialSymbols={symbols()} />
+      </UIProvider>
+    ));
+
+    expect(symbolsInput()).toHaveValue("NETWEB");
+    setSymbols(["INFY", "SBILIFE"]);
+    await waitFor(() => expect(symbolsInput()).toHaveValue("INFY, SBILIFE"));
+
+    await fireEvent.input(symbolsInput(), { target: { value: "TATAPOWER" } });
+    setSymbols(["HDFCBANK"]);
+    await waitFor(() => expect(symbolsInput()).toHaveValue("TATAPOWER"));
+  });
+
+  it("follows live Config changes while open and flags the displayed run stale", async () => {
+    const [days, setDays] = createSignal(90);
+    mockedRun.mockResolvedValue(successResponse());
+    render(() => (
+      <UIProvider>
+        <WalkForwardPanel
+          strategies={[ORB, EMA, SR]}
+          initialSymbols={["NETWEB"]}
+          selectedStrategy="orb"
+          params={{ or_minutes: 45 }}
+          days={days()}
+          includeCosts
+        />
+      </UIProvider>
+    ));
+
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+    await screen.findByTestId("wfo-results");
+    expect(screen.queryByTestId("wfo-stale-badge")).not.toBeInTheDocument();
+
+    setDays(120);
+    await waitFor(() =>
+      expect(screen.getByTestId("wfo-from-config-btn").getAttribute("title")).toContain(
+        "120-day lookback",
+      ),
+    );
+    expect(screen.getByTestId("wfo-results")).toBeInTheDocument();
+    expect(screen.getByTestId("wfo-stale-badge")).toBeInTheDocument();
+  });
+});
+
+describe("WalkForwardPanel run attribution", () => {
+  it("labels the train score in-sample and shows chosen params per window", async () => {
+    mockedRun.mockResolvedValue(
+      successResponse({
+        per_symbol: {
+          NETWEB: {
+            windows: [
+              windowRow(0, { chosen_params: { or_minutes: 45, sl_pct: 1.5 } }),
+            ],
+            oos_trades: [],
+            oos_trade_count: 0,
+            total_oos_net_pnl: 1500,
+            oos_gross_pnl: 1800,
+            window_count: 1,
+            bars: 1000,
+            sessions: 40,
+          },
+        },
+      }),
+    );
+    mountPanel();
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+
+    const row = await screen.findByTestId("wfo-window-row-NETWEB-0");
+    const rowTitle = row.getAttribute("title") ?? "";
+    expect(rowTitle).toContain("In-sample: 2,500");
+    expect(rowTitle).toContain("or_minutes=45 · sl_pct=1.5");
+  });
+
+  it("renders the response config echo without a stale badge for a matching run", async () => {
+    mockedRun.mockResolvedValue(successResponse());
+    mountPanel();
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+
+    const config = await screen.findByTestId("wfo-run-config-line");
+    expect(config).toHaveTextContent("90-day lookback");
+    expect(config).toHaveTextContent("costs on");
+    expect(screen.queryByTestId("wfo-stale-badge")).not.toBeInTheDocument();
+  });
+
+  it("marks the response config stale when it differs from the form", async () => {
+    const base = successResponse();
+    mockedRun.mockResolvedValue(
+      successResponse({ config: { ...base.config, days: 30 } }),
+    );
+    mountPanel();
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+
+    const config = await screen.findByTestId("wfo-run-config-line");
+    expect(config).toHaveTextContent("30-day lookback");
+    expect(screen.getByTestId("wfo-stale-badge")).toBeInTheDocument();
+  });
+
+  it("clears the displayed result when a control changes", async () => {
+    mockedRun.mockResolvedValue(successResponse());
+    mountPanel();
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+    await screen.findByTestId("wfo-results");
+
+    await setNumber("wfo-train-input", "12");
+    await waitFor(() =>
+      expect(screen.queryByTestId("wfo-results")).not.toBeInTheDocument(),
+    );
   });
 });

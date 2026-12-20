@@ -13,13 +13,13 @@ import {
   textToneChartColor,
 } from "./patternTone";
 import {
+  CHART_MUTED,
+  CHART_SCALE_DIVERGING,
   INFO,
   NEUTRAL,
   NEGATIVE,
-  PATTERN_CONFIRMED,
   PATTERN_FAILED,
   POSITIVE,
-  TEXT_MUTED,
   WARNING,
 } from "@/ui/palette";
 
@@ -46,14 +46,16 @@ describe("status helpers", () => {
     expect(statusBadgeTone("failed")).toBe("error");
     expect(statusBadgeTone("marginal")).toBe("warning");
     expect(statusBadgeTone("CONFIRMED")).toBe("success");
-    expect(statusChartColor("confirmed")).toBe(PATTERN_CONFIRMED);
+    expect(statusChartColor("confirmed")).toBe(CHART_SCALE_DIVERGING[8]);
+    expect(statusChartColor("forming")).toBe(CHART_SCALE_DIVERGING[6]);
+    expect(statusChartColor("marginal")).toBe(CHART_SCALE_DIVERGING[4]);
     expect(statusChartColor("failed")).toBe(PATTERN_FAILED);
   });
 
   test("falls back for unknown/empty statuses", () => {
     expect(statusBadgeTone(null)).toBe("default");
     expect(statusBadgeTone("sideways")).toBe("default");
-    expect(statusChartColor(undefined)).toBe(TEXT_MUTED);
+    expect(statusChartColor(undefined)).toBe(CHART_MUTED);
     expect(statusLabel("")).toBe("Unknown");
     expect(statusLabel("sideways")).toBe("Sideways");
   });
@@ -79,16 +81,17 @@ describe("quality helpers", () => {
 });
 
 describe("change helpers", () => {
-  test("positive prints positive-style colours, negative prints negative", () => {
-    expect(changeChartColor(1)).toBe(PATTERN_CONFIRMED);
-    expect(changeChartColor(-1)).toBe(PATTERN_FAILED);
+  test("positive prints the light endpoint, negative the deep endpoint", () => {
+    expect(changeChartColor(1)).toBe(CHART_SCALE_DIVERGING[8]);
+    expect(changeChartColor(0)).toBe(CHART_SCALE_DIVERGING[8]);
+    expect(changeChartColor(-1)).toBe(CHART_SCALE_DIVERGING[0]);
     expect(changeTextTone(1)).toBe("success");
     expect(changeTextTone(-1)).toBe("error");
   });
 
   test("non-finite values are muted", () => {
-    expect(changeChartColor(null)).toBe(TEXT_MUTED);
-    expect(changeChartColor(Number.NaN)).toBe(TEXT_MUTED);
+    expect(changeChartColor(null)).toBe(CHART_MUTED);
+    expect(changeChartColor(Number.NaN)).toBe(CHART_MUTED);
     expect(changeTextTone(undefined)).toBe("dimmed");
   });
 });
@@ -118,16 +121,16 @@ describe("textToneChartColor", () => {
   test("maps each text tone to its raw colour", () => {
     expect(textToneChartColor("success")).toBe(POSITIVE);
     expect(textToneChartColor("error")).toBe(NEGATIVE);
-    expect(textToneChartColor("dimmed")).toBe(TEXT_MUTED);
+    expect(textToneChartColor("dimmed")).toBe(CHART_MUTED);
   });
 
   test("is case-insensitive and mutes unknown/missing tones", () => {
     expect(textToneChartColor("SUCCESS")).toBe(POSITIVE);
     expect(textToneChartColor("Error")).toBe(NEGATIVE);
-    expect(textToneChartColor(null)).toBe(TEXT_MUTED);
-    expect(textToneChartColor(undefined)).toBe(TEXT_MUTED);
-    expect(textToneChartColor("")).toBe(TEXT_MUTED);
-    expect(textToneChartColor("primary")).toBe(TEXT_MUTED);
+    expect(textToneChartColor(null)).toBe(CHART_MUTED);
+    expect(textToneChartColor(undefined)).toBe(CHART_MUTED);
+    expect(textToneChartColor("")).toBe(CHART_MUTED);
+    expect(textToneChartColor("primary")).toBe(CHART_MUTED);
   });
 });
 

@@ -1,14 +1,13 @@
 import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import type { JSX } from "solid-js";
 // CollapsiblePanel — dense panel for the backtest right rail.
-import { Badge, Divider, Text, Box } from "@/ui";
+import { Box } from "@/ui";
 import * as palette from "@/ui/palette";
-import { alpha } from "@/ui/alpha";
 import {
   IconAdjustments,
   IconChartBar,
+  IconChartDots,
   IconChevronDown,
-  IconChevronRight,
   IconSparkles,
   IconTimeline,
   IconTrade,
@@ -17,46 +16,63 @@ import type { BacktestPanelId } from "./useBacktestLayout";
 interface CollapsiblePanelProps {
   id: BacktestPanelId;
   title: string;
-  /** Short descriptor under the title; keeps the rail scannable when several panels are open. */
+  /** Kept for call compatibility; exposed to assistive tech as a description only. */
   subtitle?: string;
   badge?: JSX.Element;
   open: boolean;
   onToggle: () => void;
-  /** Legacy share-of-rail sizing; retained for call compatibility. Panels now size to content inside the rail scrollport. */
+  /** @deprecated Panels fill the rail; retained for call compatibility. */
   flexGrow?: number;
-  /** Fixed body height (CSS length) so tables/workspaces get a reliable scrollport without squeezing sibling panels. */
+  /** @deprecated Ignored: the body fills the rail. Retained for call compatibility. */
   bodyHeight?: string;
-  /** Optional max body height for content-height panels that scroll internally. */
+  /** @deprecated Ignored: the body fills the rail. Retained for call compatibility. */
   bodyMaxHeight?: string;
   children: JSX.Element;
 }
 
-const PANEL_META: Record<
-  BacktestPanelId,
-  { accent: string; icon: (props: { size?: number }) => JSX.Element }
-> = {
-  config: { accent: palette.PRIMARY, icon: IconAdjustments },
-  results: { accent: palette.INFO, icon: IconChartBar },
-  trades: { accent: palette.POSITIVE, icon: IconTrade },
-  edge: { accent: palette.RADIX_VIOLET_DARK[9], icon: IconSparkles },
-  walkforward: { accent: palette.WARNING, icon: IconTimeline },
+const PANEL_META: Record<BacktestPanelId, (props: { size?: number }) => JSX.Element> = {
+  config: IconAdjustments,
+  results: IconChartBar,
+  trades: IconTrade,
+  edge: IconSparkles,
+  walkforward: IconTimeline,
+  montecarlo: IconChartDots,
 };
 
-/** R13: bottom scroll cue shows only while the body overflows and is not yet scrolled to the bottom. */
-export function panelScrollCueVisible(overflowing: boolean, atBottom: boolean): boolean {
-  return overflowing && !atBottom;
-}
+/** One accent for the rail: colour marks an open panel, not its category. */
+const ACCENT = palette.PRIMARY;
 
 export function CollapsiblePanel(props: CollapsiblePanelProps) {
-  // Mirror TanStackTable's scrollport: the body is a keyboard-focusable
-  // region only while it actually overflows (role/tabIndex/aria-label
-  // conditional), so non-overflowing panels add no extra Tab stop.
+  // The body is a keyboard-focusable region only while it actually overflows
+  // (role/tabIndex/aria-label conditional), so non-overflowing panels add no
+  // extra Tab stop.
   let bodyEl: HTMLDivElement | undefined;
+  let contentEl: HTMLDivElement | undefined;
+  let toggleEl: HTMLButtonElement | undefined;
+  let badgeEl: HTMLSpanElement | undefined;
   let measureFrame = 0;
   let resizeObserver: ResizeObserver | null = null;
   let mutationObserver: MutationObserver | null = null;
+  let badgeObserver: MutationObserver | null = null;
+  let savedScrollTop = 0;
+  let restoreScroll = false;
   const [overflowing, setOverflowing] = createSignal(false);
   const [atBottom, setAtBottom] = createSignal(true);
+  const [badgeText, setBadgeText] = createSignal("");
+  const [badgeLabels, setBadgeLabels] = createSignal<string[]>([]);
+  const [isEmpty, setIsEmpty] = createSignal(false);
+
+  // The empty hint is a sibling of this content wrapper, so toggling the hint
+  // cannot change the emptiness result (which would loop through the observer).
+  const contentHasChildren = () => {
+    const el = contentEl;
+    if (!el) return false;
+    return Array.from(el.childNodes).some(
+      (node) =>
+        node.nodeType === Node.ELEMENT_NODE ||
+        (node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== ""),
+    );
+  };
 
   const measureBody = () => {
     const el = bodyEl;
@@ -65,13 +81,22 @@ export function CollapsiblePanel(props: CollapsiblePanelProps) {
       setAtBottom(true);
       return;
     }
-    setOverflowing(el.scrollHeight - el.clientHeight > 2 || el.scrollWidth - el.clientWidth > 2);
+    if (restoreScroll) {
+      const target = Math.min(savedScrollTop, Math.max(0, el.scrollHeight - el.clientHeight));
+      el.scrollTop = target;
+      if (Math.abs(el.scrollTop - target) <= 1) restoreScroll = false;
+    }
+    // The body is overflow-x-hidden, so only vertical overflow is scrollable.
+    setOverflowing(el.scrollHeight - el.clientHeight > 2);
     setAtBottom(el.scrollHeight - el.clientHeight - el.scrollTop <= 2);
+    setIsEmpty(!contentHasChildren());
   };
 
   const onBodyScroll = () => {
     const el = bodyEl;
-    if (el) setAtBottom(el.scrollHeight - el.clientHeight - el.scrollTop <= 2);
+    if (!el) return;
+    savedScrollTop = el.scrollTop;
+    setAtBottom(el.scrollHeight - el.clientHeight - el.scrollTop <= 2);
   };
 
   const scheduleMeasure = () => {
@@ -95,11 +120,9 @@ export function CollapsiblePanel(props: CollapsiblePanelProps) {
     if (el && typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver(scheduleMeasure);
       resizeObserver.observe(el);
-      const inner = el.firstElementChild;
-      if (inner) resizeObserver.observe(inner);
     }
-    // Fixed-height bodies keep the same box when their children change, so a
-    // ResizeObserver alone would miss content that grew past the scrollport.
+    // The body is sized by the rail, so a ResizeObserver alone would miss
+    // content that grew past the scrollport.
     if (el && typeof MutationObserver !== "undefined") {
       mutationObserver = new MutationObserver(scheduleMeasure);
       mutationObserver.observe(el, { childList: true, subtree: true, characterData: true });
@@ -107,21 +130,71 @@ export function CollapsiblePanel(props: CollapsiblePanelProps) {
     scheduleMeasure();
   };
 
+  const observeContent = (el: HTMLDivElement | undefined) => {
+    contentEl = el;
+    scheduleMeasure();
+  };
+
+  const syncBadge = () => {
+    if (!badgeEl) {
+      setBadgeText("");
+      setBadgeLabels([]);
+      return;
+    }
+    setBadgeText(
+      (badgeEl.textContent ?? "")
+        .replace(/[^\w\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
+    );
+    setBadgeLabels(
+      Array.from(badgeEl.querySelectorAll("[aria-label]"))
+        .map((el) => el.getAttribute("aria-label") ?? "")
+        .filter(Boolean),
+    );
+  };
+
+  const observeBadge = (el: HTMLSpanElement | undefined) => {
+    badgeObserver?.disconnect();
+    badgeObserver = null;
+    badgeEl = el;
+    if (el && typeof MutationObserver !== "undefined") {
+      badgeObserver = new MutationObserver(syncBadge);
+      badgeObserver.observe(el, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["aria-label"],
+      });
+    }
+    syncBadge();
+  };
+
   onMount(() => {
+    // The badge ref runs before its children are inserted; sync once after
+    // mount so the description is present on first paint (the observer keeps
+    // it current afterwards).
+    syncBadge();
+    measureBody();
     const onWindowResize = () => scheduleMeasure();
     window.addEventListener("resize", onWindowResize);
     onCleanup(() => {
       window.removeEventListener("resize", onWindowResize);
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
-      if (measureFrame !== 0 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(measureFrame);
+      badgeObserver?.disconnect();
+      if (measureFrame !== 0 && typeof cancelAnimationFrame === "function")
+        cancelAnimationFrame(measureFrame);
     });
   });
 
   createEffect(() => {
     if (props.open) {
+      restoreScroll = true;
       scheduleMeasure();
     } else {
+      if (bodyEl) savedScrollTop = bodyEl.scrollTop;
       // Drop stale overflow state so reopening a panel never flashes a cue
       // measured from its previous content.
       setOverflowing(false);
@@ -129,10 +202,40 @@ export function CollapsiblePanel(props: CollapsiblePanelProps) {
     }
   });
 
-  const meta = () => PANEL_META[props.id];
-  const accent = () => meta().accent;
+  // If the body unmounts while it contains focus, hand focus back to the
+  // header instead of dropping it on <body>.
+  let wasOpen = props.open;
+  createEffect(() => {
+    const isOpen = props.open;
+    if (wasOpen && !isOpen) {
+      const active = document.activeElement as HTMLElement | null;
+      if (!active || !active.isConnected || active === document.body || bodyEl?.contains(active)) {
+        toggleEl?.focus({ preventScroll: true });
+      }
+    }
+    wasOpen = isOpen;
+  });
+
+  const badgeDescription = () => {
+    const text = badgeText();
+    const labels = badgeLabels();
+    if (!text && labels.length === 0) return "";
+    const noun = props.id === "results" ? "results" : "items";
+    const head = text ? `${text} ${noun}.` : "";
+    return [head, ...labels.map((label) => (/[.!?]$/.test(label) ? label : `${label}.`))]
+      .filter(Boolean)
+      .join(" ");
+  };
+
+  const describedBy = () => {
+    const ids: string[] = [];
+    if (props.subtitle) ids.push(`panel-subtitle-${props.id}`);
+    if (props.badge != null) ids.push(`panel-badge-desc-${props.id}`);
+    return ids.length > 0 ? ids.join(" ") : undefined;
+  };
+
   const PanelIcon = () => {
-    const Icon = meta().icon;
+    const Icon = PANEL_META[props.id];
     return <Icon size={14} />;
   };
 
@@ -140,136 +243,102 @@ export function CollapsiblePanel(props: CollapsiblePanelProps) {
     <Box
       data-testid={`panel-${props.id}`}
       data-open={props.open ? "true" : "false"}
-      className="flex flex-col min-h-0 min-w-0 border-t border-fin-border"
-      style={{
-        flex: "0 0 auto",
-        "background-color": props.open ? palette.NT_BG : palette.SURFACE,
-      }}
+      className="flex min-h-0 min-w-0 flex-col border-t border-fin-border bg-fin-surface"
+      style={{ flex: props.open ? "1 1 0" : "0 0 auto" }}
     >
-      <button
-        type="button"
-        data-testid={`panel-toggle-${props.id}`}
-        onClick={props.onToggle}
-        aria-expanded={props.open}
-        aria-controls={props.open ? `panel-body-${props.id}` : undefined}
-        aria-labelledby={
-          `panel-action-${props.id} panel-title-${props.id}` +
-          (props.badge != null ? ` panel-badge-${props.id}` : "")
-        }
-        className="flex w-full min-w-0 items-center justify-start gap-2 px-2 rounded-none transition-colors text-left"
-        style={{
-          height: props.subtitle ? "44px" : "38px",
-          background: props.open
-            ? `linear-gradient(90deg, ${alpha(accent(), 0.16)} 0%, ${palette.SURFACE_ALT} 78%)`
-            : palette.SURFACE,
-          "border-left": `3px solid ${props.open ? accent() : "transparent"}`,
-        }}
-      >
-        <span id={`panel-action-${props.id}`} className="sr-only">
-          {props.open ? "Collapse" : "Expand"}
-        </span>
-        <span
-          aria-hidden="true"
+      <h3 className="m-0 min-w-0 shrink-0">
+        <button
+          ref={(el) => (toggleEl = el)}
+          type="button"
+          data-testid={`panel-toggle-${props.id}`}
+          onClick={props.onToggle}
+          aria-expanded={props.open}
+          aria-controls={props.open ? `panel-body-${props.id}` : undefined}
+          aria-labelledby={`panel-title-${props.id}`}
+          aria-describedby={describedBy()}
+          className={`relative flex h-7 w-full min-w-0 cursor-pointer select-none items-center gap-2 rounded-none px-2 text-left transition-colors before:pointer-events-none before:absolute before:inset-0 before:bg-fin-state-hover before:opacity-0 before:transition-opacity before:content-[''] hover:before:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] motion-reduce:transition-none motion-reduce:before:transition-none ${
+            props.open ? "bg-fin-surface-alt" : "bg-fin-surface"
+          }`}
           style={{
-            display: "grid",
-            "place-items": "center",
-            width: "22px",
-            height: "22px",
-            "flex-shrink": 0,
-            "border-radius": "4px",
-            color: accent(),
-            "background-color": alpha(accent(), props.open ? 0.22 : 0.1),
+            // Open state: the amber edge names the active panel, and the
+            // BORDER_CONTROL hairline gives the 1.16:1 SURFACE_ALT step a
+            // full-width >= 3:1 boundary instead of a tint alone.
+            "box-shadow": props.open
+              ? `inset 2px 0 0 0 ${ACCENT}, inset 0 -1px 0 0 ${palette.BORDER_CONTROL}`
+              : "none",
+            "outline-color": palette.BORDER_FOCUS,
           }}
         >
-          <PanelIcon />
-        </span>
-        <Box className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <Text
+          {props.subtitle && (
+            <span id={`panel-subtitle-${props.id}`} className="sr-only">
+              {props.subtitle}
+            </span>
+          )}
+          <span
+            aria-hidden="true"
+            className="grid h-3.5 w-3.5 shrink-0 place-items-center"
+            style={{ color: props.open ? ACCENT : palette.TEXT_MUTED }}
+          >
+            <PanelIcon />
+          </span>
+          <span
             id={`panel-title-${props.id}`}
-            size="xs"
-            fw={700}
-            style={{
-              color: props.open ? palette.TEXT : palette.TEXT_MUTED,
-              "letter-spacing": "0.5px",
-              "line-height": 1.15,
-              "white-space": "nowrap",
-              overflow: "hidden",
-              "text-overflow": "ellipsis",
-            }}
+            className={`min-w-0 flex-1 truncate text-ui-micro font-semibold ${
+              props.open ? "text-fin-text" : "text-fin-text-muted"
+            }`}
+            title={props.subtitle ? `${props.title} — ${props.subtitle}` : props.title}
           >
             {props.title}
-          </Text>
-          <Show when={props.subtitle}>
-            <Text
-              size="xs"
-              c="dimmed"
-              style={{
-                "line-height": 1.1,
-                "white-space": "nowrap",
-                overflow: "hidden",
-                "text-overflow": "ellipsis",
-              }}
+          </span>
+          <Show when={props.badge != null}>
+            <span
+              ref={observeBadge}
+              id={`panel-badge-${props.id}`}
+              aria-hidden="true"
+              className="max-w-[72px] shrink-0 truncate font-mono text-ui-micro tracking-[0.04em] text-fin-text-muted"
+              title={badgeText() || undefined}
             >
-              {props.subtitle}
-            </Text>
+              {props.badge}
+            </span>
+            <span id={`panel-badge-desc-${props.id}`} className="sr-only">
+              {badgeDescription()}
+            </span>
           </Show>
-        </Box>
-        {props.badge != null && (
-          <Badge
-            id={`panel-badge-${props.id}`}
-            size="xs"
-            variant="light"
-            style={{
-              height: "18px",
-              padding: "0 6px",
-              "flex-shrink": 0,
-              "max-width": "45%",
-              overflow: "hidden",
-              "font-weight": 700,
-              color: accent(),
-              "background-color": alpha(accent(), 0.16),
-              border: `1px solid ${alpha(accent(), 0.32)}`,
-            }}
+          <span
+            aria-hidden="true"
+            className="grid shrink-0 place-items-center text-fin-text-muted transition-transform duration-[120ms] motion-reduce:transition-none"
+            style={{ transform: props.open ? "rotate(0deg)" : "rotate(-90deg)" }}
           >
-            {props.badge}
-          </Badge>
-        )}
-        <span
-          aria-hidden="true"
-          style={{ display: "grid", "place-items": "center", "flex-shrink": 0, color: props.open ? accent() : palette.TEXT_MUTED }}
-        >
-          {props.open ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
-        </span>
-      </button>
-      <Divider />
+            <IconChevronDown size={12} />
+          </span>
+        </button>
+      </h3>
       <Show when={props.open}>
-        <div className="relative min-h-0 min-w-0 flex flex-col">
-          <div
-            ref={observeBody}
-            id={`panel-body-${props.id}`}
-            data-testid={`panel-body-${props.id}`}
-            className="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden flex flex-col"
-            style={{
-              flex: "0 0 auto",
-              height: props.bodyHeight,
-              "max-height": props.bodyMaxHeight,
-            }}
-            role={overflowing() ? "region" : undefined}
-            tabIndex={overflowing() ? 0 : undefined}
-            aria-label={overflowing() ? `${props.title} panel — scroll for more` : undefined}
-            onScroll={onBodyScroll}
-          >
+        <div
+          ref={observeBody}
+          id={`panel-body-${props.id}`}
+          data-testid={`panel-body-${props.id}`}
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+          style={{ "outline-color": palette.BORDER_FOCUS }}
+          role={overflowing() ? "region" : undefined}
+          tabIndex={overflowing() ? 0 : undefined}
+          aria-label={
+            overflowing()
+              ? `${props.title} panel${atBottom() ? "" : " — scroll for more"}`
+              : undefined
+          }
+          onScroll={onBodyScroll}
+        >
+          <div ref={observeContent} className="contents">
             {props.children}
           </div>
-          <Show when={panelScrollCueVisible(overflowing(), atBottom())}>
-            <div
-              aria-hidden="true"
-              data-testid={`panel-scroll-cue-${props.id}`}
-              className="pointer-events-none absolute inset-x-0 bottom-0 flex h-8 items-end justify-center pb-1"
-              style={{ background: `linear-gradient(to top, ${palette.NT_BG} 15%, transparent 100%)` }}
+          <Show when={isEmpty()}>
+            <p
+              data-testid={`panel-empty-${props.id}`}
+              className="m-0 px-2 py-2 text-ui-micro text-fin-text-muted"
             >
-              <Text size="xs" c="dimmed">Scroll ↓</Text>
-            </div>
+              No content
+            </p>
           </Show>
         </div>
       </Show>

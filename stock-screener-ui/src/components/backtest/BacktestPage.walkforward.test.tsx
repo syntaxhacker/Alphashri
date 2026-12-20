@@ -30,6 +30,12 @@ vi.mock("./index", () => ({
   TradeHistoryTable: () => null,
 }));
 
+// The Monte Carlo section reads the auth context; this walk-forward spot-check
+// mounts BacktestPage outside an AuthProvider, so stub the sibling panel out.
+vi.mock("./BacktestMonteCarloSection", () => ({
+  BacktestMonteCarloSection: () => null,
+}));
+
 vi.mock("../../api/backtest", () => ({
   runBacktest: vi.fn(),
   fetchStrategies: vi.fn(async () => {}),
@@ -53,6 +59,8 @@ vi.mock("./BacktestChart", () => ({ zoomToTrade: vi.fn() }));
 import { BacktestPage } from "./BacktestPage";
 import {
   resetBacktestState,
+  setDays,
+  setIncludeCosts,
   setSelectedSymbols,
   setStrategies,
 } from "../../state/backtest";
@@ -101,11 +109,10 @@ describe("BacktestPage walk-forward panel wiring", () => {
     );
     // initialSymbols wiring from the page store.
     expect(screen.getByTestId("wfo-symbols-input")).toHaveValue("NETWEB");
-    // The panel is content-fit in the rail: max-height only, never a fixed
-    // body height that would leave blank space below a short form.
+    // The panel is content-fit in the rail: never a fixed body height that
+    // would leave blank space below a short form.
     const body = screen.getByTestId("panel-body-walkforward");
     expect(body.style.height).toBe("");
-    expect(body.style.maxHeight).not.toBe("");
     // strategies wiring: orb selected, the week42 id the page fetched is filtered out.
     const combo = within(screen.getByTestId("wfo-strategy-select")).getByRole("combobox");
     expect(combo).toHaveValue("ORB Breakout");
@@ -117,5 +124,18 @@ describe("BacktestPage walk-forward panel wiring", () => {
     expect(labels).toEqual(["ORB Breakout"]);
     // Opening the panel must not fire a walk-forward run by itself.
     expect(vi.mocked(runWalkForward)).not.toHaveBeenCalled();
+  });
+
+  it("seeds the panel's run config from the page Config", async () => {
+    setDays(180);
+    setIncludeCosts(false);
+    mountPage();
+    await fireEvent.click(screen.getByTestId("panel-toggle-walkforward"));
+
+    await waitFor(() => screen.getByTestId("walkforward-panel"));
+    const source = screen.getByTestId("wfo-from-config-btn").getAttribute("title") ?? "";
+    expect(source).toContain("180-day lookback");
+    expect(source).toContain("costs off");
+    expect(source).toContain("ORB Breakout");
   });
 });

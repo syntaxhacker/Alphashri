@@ -1,7 +1,7 @@
 import { createEffect, createSignal, onMount, onCleanup } from "solid-js";
 import { useLocation, useNavigate } from "@solidjs/router";
 import {
-  subscribe,
+  subscribeToFields,
   getChartPatternsState,
   loadCatalog,
   triggerReplayScan,
@@ -26,6 +26,7 @@ import {
   filterValuesEqual,
   type ParsedPatternParams,
 } from "@/hooks/usePatternUrlSync";
+import { useStoreSubscription } from "@/hooks/useStoreSubscription";
 import { PatternsPage } from "./PatternsPage";
 import type { ReplayScanArgs } from "@/components/patterns/ReplayScanControl";
 import type { PatternFilters } from "@/types/chartPatterns";
@@ -185,31 +186,68 @@ function normalizeSearch(search: string): string {
   return search.startsWith("?") ? search.slice(1) : search;
 }
 
-export function PatternsContainer() {
-  // ---- Store subscription (single source of truth) ---------------------
-  const [snapshot, setSnapshot] = createSignal(getChartPatternsState());
-  onMount(() => {
-    const unsub = subscribe(() => setSnapshot(getChartPatternsState()));
-    onCleanup(unsub);
-  });
+/**
+ * Store fields grouped by who reads them. Each group gets its own subscription
+ * so a patch only wakes the accessors (and memos/effects built from them) that
+ * actually depend on the patched fields.
+ */
+const SHELL_FIELDS = [
+  "timeframes",
+  "universes",
+  "patterns",
+  "timeframe",
+  "selectedTimeframes",
+  "universe",
+  "lookbackBars",
+] as const;
+const FILTER_FIELDS = ["filters"] as const;
+const RESULTS_FIELDS = ["results", "total", "streaming"] as const;
+const JOB_FIELDS = [
+  "job",
+  "scanning",
+  "queuePosition",
+  "summary",
+  "loading",
+  "error",
+  "lastScanAsOf",
+] as const;
 
-  const universe = () => snapshot().universe;
-  const timeframe = () => snapshot().timeframe;
-  const selectedTimeframes = () => snapshot().selectedTimeframes;
-  const lookbackBars = () => snapshot().lookbackBars;
-  const filters = () => snapshot().filters;
-  const timeframes = () => snapshot().timeframes;
-  const universes = () => snapshot().universes;
-  const patterns = () => snapshot().patterns;
-  const job = () => snapshot().job;
-  const scanning = () => snapshot().scanning;
-  const queuePosition = () => snapshot().queuePosition;
-  const summary = () => snapshot().summary;
-  const results = () => snapshot().results;
-  const total = () => snapshot().total;
-  const streaming = () => snapshot().streaming;
-  const loading = () => snapshot().loading;
-  const error = () => snapshot().error;
+type StoreState = ReturnType<typeof getChartPatternsState>;
+
+/** Read a store field, tracking the group's invalidation signal as its dep. */
+function readField<K extends keyof StoreState>(version: () => number, key: K): StoreState[K] {
+  version();
+  return getChartPatternsState()[key];
+}
+
+export function PatternsContainer() {
+  // ---- Store subscriptions (one per field group) -----------------------
+  // A 50ms stream flush patches only results/total/streaming, so the shell,
+  // filter and job groups (and the URL-sync effect) stay quiet instead of
+  // every prop getter rebuilding from one whole-store snapshot.
+  const shellVersion = useStoreSubscription((cb) => subscribeToFields(SHELL_FIELDS, cb));
+  const filtersVersion = useStoreSubscription((cb) => subscribeToFields(FILTER_FIELDS, cb));
+  const resultsVersion = useStoreSubscription((cb) => subscribeToFields(RESULTS_FIELDS, cb));
+  const jobVersion = useStoreSubscription((cb) => subscribeToFields(JOB_FIELDS, cb));
+
+  const universe = () => readField(shellVersion, "universe");
+  const timeframe = () => readField(shellVersion, "timeframe");
+  const selectedTimeframes = () => readField(shellVersion, "selectedTimeframes");
+  const lookbackBars = () => readField(shellVersion, "lookbackBars");
+  const filters = () => readField(filtersVersion, "filters");
+  const timeframes = () => readField(shellVersion, "timeframes");
+  const universes = () => readField(shellVersion, "universes");
+  const patterns = () => readField(shellVersion, "patterns");
+  const job = () => readField(jobVersion, "job");
+  const scanning = () => readField(jobVersion, "scanning");
+  const queuePosition = () => readField(jobVersion, "queuePosition");
+  const summary = () => readField(jobVersion, "summary");
+  const results = () => readField(resultsVersion, "results");
+  const total = () => readField(resultsVersion, "total");
+  const streaming = () => readField(resultsVersion, "streaming");
+  const loading = () => readField(jobVersion, "loading");
+  const error = () => readField(jobVersion, "error");
+  const lastScanAsOf = () => readField(jobVersion, "lastScanAsOf");
 
   const [tab, setTab] = createSignal<"scan" | "watch">("scan");
   const [view, setView] = createSignal<"matrix" | "list" | "grid">("matrix");
@@ -429,7 +467,7 @@ export function PatternsContainer() {
       scanReplay={(args: ReplayScanArgs) => {
         void triggerReplayScan(args.asOf, args.from);
       }}
-      replayAsOf={snapshot().lastScanAsOf}
+      replayAsOf={lastScanAsOf()}
       tab={tab()}
       setTab={setTab}
       view={view()}

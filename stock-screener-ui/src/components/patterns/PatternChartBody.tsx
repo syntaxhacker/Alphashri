@@ -18,9 +18,8 @@ import type {
   SRZone,
 } from "@/types/chartPatterns";
 import type { LevelBookPayload } from "@/types/levels";
-import { buildPatternTVData, type TVMarker } from "./patternTVData";
+import { buildPatternTVData, type BuildPatternTVDataResult, type TVMarker } from "./patternTVData";
 import { formatScore, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
-import { selectLastN } from "./selectLastN";
 import { PatternChartLegend, legendEntryBudget } from "./PatternChartLegend";
 import { ChartIndicatorsMenu } from "./ChartIndicatorsMenu";
 import {
@@ -84,6 +83,82 @@ export interface CloseSeries {
 }
 
 const COARSE_TIMEFRAMES = new Set(["1D", "1W", "1M"]);
+
+/** Module-level empties: `?? []` would hand every memo run a new reference. */
+const EMPTY_CANDLES: ChartCandle[] = [];
+const EMPTY_HITS: PatternHitDTO[] = [];
+
+/**
+ * Reuse `prev` when `next` holds exactly the same values. Effects downstream
+ * key off set identity, so an equal rebuild must not cascade into a repaint.
+ */
+export function stableSet<T>(
+  prev: ReadonlySet<T> | null | undefined,
+  next: ReadonlySet<T>,
+): ReadonlySet<T> {
+  if (!prev || prev.size !== next.size) return next;
+  for (const value of next) {
+    if (!prev.has(value)) return next;
+  }
+  return prev;
+}
+
+/**
+ * Structural equality for the plain chart payload. Revalidation rebuilds it
+ * with identical content; comparing fields (no hashing, no allocation) lets
+ * the data memo return the previous object instead of churning every layer.
+ */
+function sameChartValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!sameChartValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    const aKeys = Object.keys(a);
+    const bKeys = Object.keys(b);
+    if (aKeys.length !== bKeys.length) return false;
+    for (const key of aKeys) {
+      if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+      if (
+        !sameChartValue(
+          (a as Record<string, unknown>)[key],
+          (b as Record<string, unknown>)[key],
+        )
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Newest hit by `end_date`, confidence as tie-break, first wins full ties.
+ * Matches `selectLastN(hits, 1, true)` (with one slot overlap filtering has
+ * nothing to reject) in O(n) without copying or sorting.
+ */
+export function newestHit<T extends Pick<PatternHitDTO, "end_date" | "confidence">>(
+  hits: readonly T[],
+): T | null {
+  let best: T | null = null;
+  let bestEnd = "";
+  let bestConfidence = 0;
+  for (const hit of hits) {
+    const end = hit.end_date ?? "";
+    const confidence = hit.confidence ?? 0;
+    if (best === null || end > bestEnd || (end === bestEnd && confidence > bestConfidence)) {
+      best = hit;
+      bestEnd = end;
+      bestConfidence = confidence;
+    }
+  }
+  return best;
+}
 
 /**
  * Bar change for the header. Daily/weekly/monthly keep the previous period
@@ -341,6 +416,71 @@ const COMPACT_CHIP_ORDER: readonly ChartIndicatorId[] = [
   "vwap",
 ];
 
+/** Harmonic pivots read X/A/B/C/D; other families keep the backend label. */
+const HARMONIC_PIVOT_LABELS = ["X", "A", "B", "C", "D"];
+function harmonicPivotLabel(
+  hit: Pick<PatternHitDTO, "family">,
+  label: string,
+  index: number,
+  count: number,
+): string {
+  if (hit.family !== "harmonic") return label;
+  const labels = count >= 5 ? HARMONIC_PIVOT_LABELS : HARMONIC_PIVOT_LABELS.slice(1);
+  return labels[index] ?? label;
+}
+
+/**
+ * Harmonic pivots carry structural backend labels (`L1`, `H1`, …); the chart
+ * speaks `X/A/B/C/D`. Re-render the legend with the harmonic letters while
+ * keeping the same test ids the shared legend exposes.
+ */
+function HarmonicKeyPointLegend(props: { hit: PatternHitDTO; market?: ChartMarket }) {
+  const points = () => props.hit.key_points ?? [];
+  return (
+    <Show when={points().length > 0}>
+      <Box
+        data-testid="patterns-key-point-legend"
+        className="flex flex-col gap-2 border-t border-fin-border px-4 py-3"
+      >
+        <Text
+          size="xs"
+          c="dimmed"
+          fw={700}
+          className="text-ui-micro uppercase tracking-[0.4px]"
+        >
+          Key points
+        </Text>
+        <Box
+          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-2"
+          data-testid="patterns-key-point-grid"
+        >
+          <For each={points()}>
+            {(point, index) => (
+              <Box
+                className="flex min-w-0 items-baseline gap-2"
+                data-testid="patterns-key-point-item"
+              >
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  fw={600}
+                  className="w-8 shrink-0 text-ui-micro"
+                  data-testid={`patterns-key-point-key-${index()}`}
+                >
+                  {harmonicPivotLabel(props.hit, point.label, index(), points().length)}
+                </Text>
+                <Text size="xs" c="dimmed" className="min-w-0 text-ui-micro">
+                  {formatChartPrice(point.price, props.market)}
+                </Text>
+              </Box>
+            )}
+          </For>
+        </Box>
+      </Box>
+    </Show>
+  );
+}
+
 function FullscreenPanel(props: {
   hit: PatternHitDTO;
   hits?: PatternHitDTO[];
@@ -360,7 +500,7 @@ function FullscreenPanel(props: {
   // candles are the authority whenever the hit cannot be dated or is older.
   const series = createMemo(() =>
     resolveCloseSeries(
-      { hit: props.hit, candles: props.candles ?? [], timeframe: props.timeframe },
+      { hit: props.hit, candles: props.candles ?? EMPTY_CANDLES, timeframe: props.timeframe },
       props.timeZone,
     ),
   );
@@ -560,7 +700,41 @@ function FullscreenPanel(props: {
         </Box>
       </Show>
 
-      <KeyPointLegend hit={props.hit} />
+      <Show
+        when={props.docked}
+        fallback={
+          props.hit.family === "harmonic" ? (
+            <HarmonicKeyPointLegend hit={props.hit} market={props.market} />
+          ) : (
+            <KeyPointLegend hit={props.hit} />
+          )
+        }
+      >
+        {/* Docked panels are ~250px tall: the full grid sits below the fold.
+            Pin one compact row to the scrollport bottom so the pivot labels
+            stay visible without scrolling. */}
+        <Box
+          data-testid="patterns-key-point-legend-pinned"
+          className="sticky bottom-0 z-[2] flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-fin-border bg-fin-bg px-4 py-1 font-mono text-ui-micro"
+        >
+          <span className="uppercase tracking-[0.4px] text-fin-text-muted">Keys</span>
+          <For each={props.hit.key_points ?? []}>
+            {(point, index) => (
+              <span className="whitespace-nowrap">
+                {harmonicPivotLabel(
+                  props.hit,
+                  point.label,
+                  index(),
+                  props.hit.key_points?.length ?? 0,
+                )}
+                <span className="ml-0.5 text-fin-text-muted">
+                  {formatChartPrice(point.price, props.market)}
+                </span>
+              </span>
+            )}
+          </For>
+        </Box>
+      </Show>
       <PivotList pivots={props.hit.pivots} market={props.market} />
     </Box>
   );
@@ -598,11 +772,14 @@ function FullscreenTV(props: {
   marketOpen?: boolean;
   impliedMove?: ImpliedMove | null;
 }) {
-  // Built exactly once per (candles, hit, overlays, indicators) change; the
-  // legend and the chart receive the same object so timezone/session parsing
-  // can never drift between them.
-  const data = createMemo(() =>
-    buildPatternTVData({
+  // Built once per (candles, hit, overlays, indicators) change; the legend and
+  // the chart receive the same object so timezone/session parsing can never
+  // drift between them. A rebuild with identical content keeps the previous
+  // object: revalidation (phase/LevelBook/poll) would otherwise churn every
+  // downstream memo and effect for nothing.
+  let lastBuiltData: BuildPatternTVDataResult | null = null;
+  const data = createMemo(() => {
+    const next = buildPatternTVData({
       candles: props.candles,
       hit: props.hit,
       overlays: props.overlays,
@@ -612,8 +789,11 @@ function FullscreenTV(props: {
       levelBook: props.levelBook,
       timeframe: props.timeframe ?? undefined,
       timeZone: props.timeZone,
-    }),
-  );
+    });
+    if (lastBuiltData && sameChartValue(lastBuiltData, next)) return lastBuiltData;
+    lastBuiltData = next;
+    return next;
+  });
   const levelEntries = createMemo(() =>
     data()
       .levels.map((level) => ({
@@ -654,7 +834,9 @@ function FullscreenTV(props: {
     // Track the inspected pattern identity and timeframe so toggles reset.
     void chartHitKey();
     void props.timeframe;
-    setHidden(new Set<string>([PIVOT_LEGEND_NAME]));
+    // Keep the previous set when the reset produces the same content: a new
+    // identity would cascade through every hidden-name consumer.
+    setHidden((prev) => stableSet(prev, new Set<string>([PIVOT_LEGEND_NAME])));
   });
   const toggle = (name: string) => {
     // Crosses are an indicator signal: route the marker-group legend toggle
@@ -670,10 +852,13 @@ function FullscreenTV(props: {
       return next;
     });
   };
+  let lastLegendHidden: ReadonlySet<string> | null = null;
   const legendHidden = createMemo(() => {
     const next = new Set(hidden());
     if (!chartIndicatorPrefs().crosses) next.add(CROSSES_LEGEND_NAME);
-    return next;
+    const stable = stableSet(lastLegendHidden, next);
+    lastLegendHidden = stable;
+    return stable;
   });
 
   // Container-driven density: the chart column itself decides whether the
@@ -707,6 +892,7 @@ function FullscreenTV(props: {
   // The chart is the authority: map its built indicator lines/markers/zones
   // back to spec ids. Menu rows, chips and counts then match what is drawn even
   // if a caller forwards a partial `indicators` bundle.
+  let lastDrawableIds: ReadonlySet<ChartIndicatorId> | null = null;
   const drawableIndicatorIds = createMemo(() => {
     const present = new Set<ChartIndicatorId>();
     const built = data();
@@ -720,7 +906,9 @@ function FullscreenTV(props: {
     }
     if (built.markers.some((marker) => marker.group === "crosses")) present.add("crosses");
     if (built.zones.length > 0) present.add("srZones");
-    return present;
+    const stable = stableSet(lastDrawableIds, present);
+    lastDrawableIds = stable;
+    return stable;
   });
   // Before the chart has candles there is no drawable data yet: fall back to
   // the payload so the menu/rows stay informative during first paint.
@@ -735,6 +923,7 @@ function FullscreenTV(props: {
   // preferences are session-scoped and persist across pattern navigation.
   // Inactive/unavailable indicators join the same hidden-name set the chart
   // already consumes, so disabling a row removes its lines/markers/zone tags.
+  let lastCanvasHidden: ReadonlySet<string> | null = null;
   const canvasHidden = createMemo(() => {
     const next = new Set(hidden());
     const prefs = chartIndicatorPrefs();
@@ -743,7 +932,9 @@ function FullscreenTV(props: {
       if (prefs[spec.id] && chartIndicatorAvailability(spec.id, ctx).enabled) continue;
       for (const name of spec.visibilityNames) next.add(name);
     }
-    return next;
+    const stable = stableSet(lastCanvasHidden, next);
+    lastCanvasHidden = stable;
+    return stable;
   });
   // Same filter the chart applies to `data().zones`, so the text summary never
   // announces a band that is hidden by a legend toggle or indicator pref.
@@ -975,7 +1166,10 @@ export function PatternChartBody(props: PatternChartBodyProps) {
     const applied = labelFor(appliedAsOf());
     return applied ? `Viewing as of ${applied}` : null;
   };
-  const historyHits = createMemo(() => selectLastN(props.hits ?? [], 1, true));
+  const historyHits = createMemo(() => {
+    const hit = newestHit(props.hits ?? EMPTY_HITS);
+    return hit ? [hit] : EMPTY_HITS;
+  });
   const docked = () => props.docked ?? false;
   const fill = () => props.fill ?? false;
   // The side panel only exists when there is a hit or an explicit empty state.

@@ -101,14 +101,56 @@ describe("JobStatus", () => {
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
-  test("reports a failed scan without leaking the raw error", () => {
+  test("reports a failed scan with the backend's human error", () => {
     render(() =>       <JobStatus
-        job={{ ...JOB, status: "failed", error: "boom" }}
+        job={{
+          ...JOB,
+          status: "failed",
+          error: "Market data was unavailable. Retry in a few minutes.",
+          error_code: "market_data_unavailable",
+          retryable: true,
+        }}
+        queuePosition={null}
+        scanning={false}
+      />);
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent(
+      "Market data was unavailable. Retry in a few minutes.",
+    );
+    expect(screen.getByTestId("patterns-job-status-hint")).toHaveTextContent(
+      "Check the market data feed, then retry.",
+    );
+  });
+
+  test("never renders a raw error code in place of the error", () => {
+    render(() =>       <JobStatus
+        job={{ ...JOB, status: "failed", error: null, error_code: "hit_cleanup_failed" }}
         queuePosition={null}
         scanning={false}
       />);
     expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("Scan failed");
-    expect(screen.getByTestId("patterns-job-status")).not.toHaveTextContent("boom");
+    expect(screen.getByTestId("patterns-job-status")).not.toHaveTextContent("hit_cleanup_failed");
+    expect(screen.getByTestId("patterns-job-status-hint")).toHaveTextContent(
+      "Partial results were discarded",
+    );
+  });
+
+  test("shows a retry hint for a retryable failure with an unknown code", () => {
+    render(() =>       <JobStatus
+        job={{ ...JOB, status: "failed", error: "Scan failed upstream.", error_code: "something_new", retryable: true }}
+        queuePosition={null}
+        scanning={false}
+      />);
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("Scan failed upstream.");
+    expect(screen.getByTestId("patterns-job-status-hint")).toHaveTextContent("Retry in a few minutes.");
+  });
+
+  test("omits the hint when a failure is not retryable", () => {
+    render(() =>       <JobStatus
+        job={{ ...JOB, status: "failed", error: "Scan failed upstream.", retryable: false }}
+        queuePosition={null}
+        scanning={false}
+      />);
+    expect(screen.queryByTestId("patterns-job-status-hint")).not.toBeInTheDocument();
   });
 
   test("reports a failed scan without an error message", () => {

@@ -12,7 +12,7 @@ import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
-import { PatternScrollRegion } from "./PatternScrollRegion";
+import { PatternScrollRegion, useRovingRowNavigation } from "./PatternScrollRegion";
 import { displayStatusForHit } from "./patternDisplayStatus";
 import { StatusBadge } from "./StatusBadge";
 import { formatTfLabel } from "./symbolMatrix";
@@ -161,11 +161,12 @@ export function PatternListView(props: PatternListViewProps) {
   // into the measurement) and bucket it into a layout tier; the tier signal
   // only changes at breakpoints, so a panel drag does not rebuild columns per
   // pixel. Mirrors ScreenerTable's scrollport ResizeObserver.
-  let rootEl: HTMLDivElement | undefined;
+  const [rootEl, setRootEl] = createSignal<HTMLDivElement>();
   const [layoutTier, setLayoutTier] = createSignal<PatternListLayoutTier>("wide");
   onMount(() => {
+    const root = rootEl();
     const target =
-      rootEl?.querySelector<HTMLElement>('[data-testid="patterns-list-scroll-region"]') ?? rootEl;
+      root?.querySelector<HTMLElement>('[data-testid="patterns-list-scroll-region"]') ?? root;
     if (!target) return;
     const measure = () => {
       if (target.clientWidth > 0) setLayoutTier(tierForWidth(target.clientWidth));
@@ -179,6 +180,15 @@ export function PatternListView(props: PatternListViewProps) {
     });
     observer.observe(target);
     onCleanup(() => observer.disconnect());
+  });
+
+  // One row in the tab order; Up/Down/Home/End move focus across the full
+  // sorted set (the table keeps the focused row mounted while virtualizing).
+  const roving = useRovingRowNavigation({
+    container: rootEl,
+    rowCount: () => props.hits.length,
+    // The table is keyed on the rail sort, so a sort change remounts it.
+    tableKey: () => props.sort,
   });
 
   // A hit's identity fields are immutable, so join each row once and reuse the
@@ -450,22 +460,30 @@ export function PatternListView(props: PatternListViewProps) {
   });
 
   return (
-    <div ref={(el) => (rootEl = el)} className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div ref={setRootEl} className="flex min-h-0 min-w-0 flex-1 flex-col">
     <PatternScrollRegion
       testId="patterns-list-scroll-region"
       cueTestId="patterns-list-scroll-cue"
       ariaLabel="Pattern list, scroll vertically for more rows and sideways for more columns"
       stickyFirstColumn
       vertical
+      onKeyDown={roving.onKeyDown}
     >
       <Show when={props.sort || "default"} keyed>
         <TanStackTable
           data={props.hits}
           columns={columns()}
           dataTestId="patterns-list"
+          ariaLabel="Pattern results, list"
           dense
           fillContainer
           stickyHeader
+          // True windowing: the table's own scrollport is the vertical owner
+          // (the region forwards arrow keys to it), so a 1000-hit result mounts
+          // only the window around the viewport instead of every row.
+          virtualize
+          rowWindowSize={80}
+          focusIndex={roving.index()}
           // Sort keys match the server ordering (confidence desc / bars_ago asc /
           // range_pos desc / breakout_score desc). Controlled when the page
           // lifts the sort (`sorting`); otherwise seeded once from `sort`.
@@ -486,9 +504,15 @@ export function PatternListView(props: PatternListViewProps) {
                 }
               : undefined;
           }}
-          getRowAttributes={(hit) => {
+          getRowAttributes={(hit, index) => {
             const key = activeKey();
-            return { "data-active": key && rowKey(hit) === key ? "true" : undefined };
+            const active = Boolean(key && rowKey(hit) === key);
+            return {
+              // Announced, not only painted: aria-current names the row whose
+              // chart is docked; data-active stays for the visual tests.
+              ...(active ? { "data-active": "true", "aria-current": "true" } : {}),
+              ...roving.rowAttributes(index),
+            };
           }}
           getRowTestId={(hit) =>
             `patterns-list-row-${hit.symbol}-${hit.pattern_id}${hit.id != null ? `-${hit.id}` : ""}`

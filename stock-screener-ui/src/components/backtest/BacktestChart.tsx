@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, lazy, onCleanup, Show, Suspense, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, lazy, onCleanup, Show, Suspense } from "solid-js";
 import { Box, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import type { SymbolChartData, ChartTrade } from "../../types/backtest";
@@ -6,6 +6,7 @@ import type { MarketHoliday } from "../../types/holidays";
 import { normalizeTime } from "../../utils/ui-helpers";
 import { normalizeBacktest, getBacktestZoomStartIndex } from "../../utils/chart/normalizeBacktest";
 import type { MarkLineData } from "../../utils/chart/types";
+import { formatTradePrice } from "../../utils/chart/tradeAnnotations";
 import type { TradingViewChartHandle } from "../chart/TradingViewChart";
 
 // L1 (bundle audit): lazy-load only the lightweight-charts wrapper, following
@@ -29,24 +30,47 @@ import {
 
 const chartHandles = new Map<string, TradingViewChartHandle>();
 
+interface CandleIndexMaps {
+  candleTimeMap: Map<string, number>;
+  candleDateMap: Map<string, number>;
+  /** First→last candle index for each day, so a day-scoped level can be drawn
+   *  only across that day's bars instead of the whole chart. */
+  candleDayRangeMap: Map<string, { start: number; end: number }>;
+}
+
 // Candle time/date lookup maps are O(n) to build; cache them per chartData.
-const candleIndexCache = new WeakMap<
-  SymbolChartData,
-  { candleTimeMap: Map<string, number>; candleDateMap: Map<string, number> }
->();
-function getCandleIndexMaps(chartData: SymbolChartData) {
+const candleIndexCache = new WeakMap<SymbolChartData, CandleIndexMaps>();
+function getCandleIndexMaps(chartData: SymbolChartData): CandleIndexMaps {
   let cached = candleIndexCache.get(chartData);
   if (!cached) {
     const candleTimeMap = new Map(chartData.candles.map((c, i) => [normalizeTime(c.time), i]));
     const candleDateMap = new Map<string, number>();
+    const candleDayRangeMap = new Map<string, { start: number; end: number }>();
+    const record = (key: string | undefined, i: number) => {
+      if (!key) return;
+      candleDateMap.set(key, i);
+      const range = candleDayRangeMap.get(key);
+      if (range) range.end = i;
+      else candleDayRangeMap.set(key, { start: i, end: i });
+    };
     chartData.candles.forEach((c, i) => {
-      if (c.date) candleDateMap.set(c.date, i);
-      if (c.date_raw) candleDateMap.set(c.date_raw!, i);
+      record(c.date, i);
+      record(c.date_raw, i);
     });
-    cached = { candleTimeMap, candleDateMap };
+    cached = { candleTimeMap, candleDateMap, candleDayRangeMap };
     candleIndexCache.set(chartData, cached);
   }
   return cached;
+}
+
+/** Candle index range of a day, accepting either its formatted or raw date. */
+function dayRangeFor(
+  chartData: SymbolChartData,
+  date: string | undefined,
+): { start: number; end: number } | undefined {
+  if (!date) return undefined;
+  const { candleDayRangeMap } = getCandleIndexMaps(chartData);
+  return candleDayRangeMap.get(date) ?? candleDayRangeMap.get(date.split("T")[0]);
 }
 
 function findCandleIdx(
@@ -137,44 +161,139 @@ export function zoomToTrade(
   }, 120);
 }
 
-/** Map backtest chart_data into lightweight-charts mark lines (levels). */
-function buildLevelLines(chartData: SymbolChartData): MarkLineData[] {
-  const lines: MarkLineData[] = [];
-  const seen = new Set<string>();
-  const push = (value: number | null | undefined, color: string, label: string) => {
-    if (value == null || !Number.isFinite(value) || value <= 0) return;
-    const key = `${label}:${value}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    lines.push({
-      yAxis: value,
-      lineStyle: { color, type: "solid", width: 1 },
-      label: { position: "insideEndTop", formatter: `${label} ${value}` },
-    });
+/**
+ * Trailing price in a level label, e.g. `OR-H 3132.3000000000004`. The
+ * backtest normalizer interpolates raw numbers into these strings; rewriting
+ * the suffix here gives every level badge the same grouped, two-decimal price
+ * without touching the shared normalizer. A number glued to an exponent
+ * (`1.2e-7`) has no whitespace before the final digits, so it is left alone
+ * rather than mangled into `1.2e- 0.00`.
+ */
+const LEVEL_PRICE_SUFFIX = /(^|\s)(-?\d[\d,]*(?:\.\d+)?)$/;
+
+function formatLevelLabel(label: string): string {
+  const match = LEVEL_PRICE_SUFFIX.exec(label);
+  if (!match) return label;
+  const value = Number(match[2].replace(/,/g, ""));
+  if (!Number.isFinite(value)) return label;
+  return `${label.slice(0, match.index + match[1].length)}${formatTradePrice(value)}`;
+}
+
+/** A line overlay aligned index-wise to the candles (the emaData shape). */
+export interface DayScopedLevelSeries {
+  label: string;
+  color: string;
+  data: (number | null)[];
+  width?: number;
+  dashed?: boolean;
+}
+
+function isValidLevel(value: number | null | undefined): value is number {
+  return value != null && Number.isFinite(value) && value > 0;
+}
+
+/** Which level families the backtest chart draws. */
+export interface LevelSourceSelection {
+  orb: boolean;
+  pivots: boolean;
+  week52: boolean;
+}
+
+/** Default: ORB + 52W on, pivots off (the densest family). */
+export const DEFAULT_LEVEL_SOURCES: LevelSourceSelection = {
+  orb: true,
+  pivots: false,
+  week52: true,
+};
+
+/** Paint `value` over one day's candle range, leaving every other bar null. */
+function fillSegment(
+  data: (number | null)[],
+  range: { start: number; end: number },
+  value: number,
+): void {
+  for (let i = range.start; i <= range.end && i < data.length; i++) data[i] = value;
+}
+
+/**
+ * Map backtest chart_data into day-scoped level series.
+ *
+ * Each level is ONE line series for the whole chart, anchored index-wise to
+ * the candles: the series carries the level on every day that has it and null
+ * elsewhere, so it never stretches past its day. Earlier revisions emitted a
+ * separate series per level *per day* (2 ORB + 5 pivots + 52W × days ≈ 61
+ * series for a 30-day run, 600+ for 120 days); merging by level keeps the
+ * count constant. `sources` lets the chart toggle the families (pivots are
+ * off by default).
+ */
+export function buildDayScopedLevelSeries(
+  chartData: SymbolChartData,
+  sources: LevelSourceSelection = DEFAULT_LEVEL_SOURCES,
+): DayScopedLevelSeries[] {
+  const series: DayScopedLevelSeries[] = [];
+  const length = chartData.candles.length;
+  if (length === 0) return series;
+
+  const addMerged = (
+    entries: Array<{ date?: string; value: number | null | undefined }>,
+    color: string,
+    label: string,
+    opts: { width?: number; dashed?: boolean } = {},
+  ) => {
+    const data: (number | null)[] = Array.from({ length }, () => null);
+    let any = false;
+    for (const entry of entries) {
+      if (!isValidLevel(entry.value)) continue;
+      const range = dayRangeFor(chartData, entry.date);
+      if (!range) continue;
+      fillSegment(data, range, entry.value);
+      any = true;
+    }
+    if (any) series.push({ label, color, data, ...opts });
   };
 
-  const week52 = chartData.week52_levels ?? [];
-  const pivots = chartData.pivot_levels ?? [];
-  const orbs = chartData.orb_zones ?? [];
-
-  if (week52.length > 0) {
-    for (const w of week52) {
-      push(w["52w_high"], PIVOT_52W_HIGH, "52W");
-    }
-  } else if (pivots.length > 0) {
-    const p = pivots.slice(-1)[0];
-    push(p.pp, PIVOT_PP, "PP");
-    push(p.r1, PIVOT_R1, "R1");
-    push(p.s1, PIVOT_S1, "S1");
-    push(p.r2, PIVOT_R1, "R2");
-    push(p.s2, PIVOT_S1, "S2");
-  } else if (orbs.length > 0) {
-    const o = orbs.slice(-1)[0];
-    push(o.or_high, PIVOT_OR_HIGH, "OR-H");
-    push(o.or_low, PIVOT_OR_LOW, "OR-L");
+  // ORB: one OR-H and one OR-L series, each spanning its zones' days.
+  if (sources.orb) {
+    const zones = chartData.orb_zones ?? [];
+    addMerged(zones.map((z) => ({ date: z.date, value: z.or_high })), PIVOT_OR_HIGH, "OR-H", {
+      dashed: true,
+    });
+    addMerged(zones.map((z) => ({ date: z.date, value: z.or_low })), PIVOT_OR_LOW, "OR-L", {
+      dashed: true,
+    });
   }
 
-  return lines;
+  // Pivots: one series per level, each carrying its value on every pivot day.
+  if (sources.pivots) {
+    const pivots = chartData.pivot_levels ?? [];
+    const byDay = (key: "pp" | "r1" | "s1" | "r2" | "s2") =>
+      pivots.map((p) => ({ date: p.date_raw || p.date, value: p[key] }));
+    addMerged(byDay("pp"), PIVOT_PP, "PP");
+    addMerged(byDay("r1"), PIVOT_R1, "R1", { dashed: true });
+    addMerged(byDay("s1"), PIVOT_S1, "S1", { dashed: true });
+    addMerged(byDay("r2"), PIVOT_R1, "R2", { dashed: true });
+    addMerged(byDay("s2"), PIVOT_S1, "S2", { dashed: true });
+  }
+
+  // 52W: one date-aligned rolling-high series instead of a line per entry.
+  if (sources.week52) {
+    const week52 = chartData.week52_levels ?? [];
+    const highByDate = new Map<string, number>();
+    for (const w of week52) {
+      if (!isValidLevel(w["52w_high"])) continue;
+      if (w.date) highByDate.set(w.date, w["52w_high"]);
+      if (w.date_raw) highByDate.set(w.date_raw, w["52w_high"]);
+    }
+    const data = chartData.candles.map(
+      (c) =>
+        highByDate.get(c.date) ?? (c.date_raw ? highByDate.get(c.date_raw) : undefined) ?? null,
+    );
+    if (data.some((v) => v != null)) {
+      series.push({ label: "52W High", color: PIVOT_52W_HIGH, data, width: 2, dashed: true });
+    }
+  }
+
+  return series;
 }
 
 /**
@@ -198,12 +317,28 @@ export function candlePriceSpan(candles: { high: number; low: number }[]): numbe
 }
 
 /**
+ * Identity of a dated level label, e.g. `OR-H 2026-05-07` → `OR-H:2026-05-07`.
+ * Dateless (legacy/highlighted-trade) labels return null and keep the old
+ * price-only collision behaviour.
+ */
+function levelScope(line: MarkLineData): string | null {
+  const formatter = line.label?.formatter;
+  if (typeof formatter !== "string") return null;
+  const day = /\d{4}-\d{2}-\d{2}/.exec(formatter)?.[0];
+  if (!day) return null;
+  const source = formatter.trim().split(/\s+/)[0] ?? "";
+  return `${source}:${day}`;
+}
+
+/**
  * Drop level lines whose axis label would collide with an already-kept line.
  * Priority is the caller's order (the first line of a cluster wins), so
- * trade-specific levels are passed before generic ones. The same OR/pivot
- * level arrives from two sources (normalizeBacktest's highlighted-trade lines
- * and buildLevelLines), and exact duplicates painted two labels on one row.
- * Non-finite prices are left for the chart's own guard.
+ * trade-specific levels are passed before generic ones.
+ *
+ * Only lines in the same scope collide: a day-2 ORB level within 2% of day-1's
+ * is a different segment and must survive, while dateless labels keep the
+ * original price-only dedupe. Non-finite prices are left for the chart's own
+ * guard.
  */
 export function dedupeNearLevels(
   lines: MarkLineData[],
@@ -218,9 +353,14 @@ export function dedupeNearLevels(
       kept.push(line);
       continue;
     }
-    if (kept.some((k) => Number.isFinite(k.yAxis) && Math.abs(k.yAxis - line.yAxis) < minGap)) {
-      continue;
-    }
+    const scope = levelScope(line);
+    const collides = kept.some((k) => {
+      if (!Number.isFinite(k.yAxis) || Math.abs(k.yAxis - line.yAxis) >= minGap) return false;
+      const keptScope = levelScope(k);
+      // Null scope = undated legacy label: preserve the old price-only match.
+      return scope === null || keptScope === null || scope === keptScope;
+    });
+    if (collides) continue;
     kept.push(line);
   }
   return kept;
@@ -310,12 +450,45 @@ interface BacktestChartProps {
 // - 52w_target: adapter reads no RSI (zero hits) — deliberately excluded.
 const RSI_STRATEGIES = new Set(["52w_chaser", "rsi_thrust"]);
 
+/** Compact level-family toggles drawn over the chart's top-left corner. */
+const LEVEL_TOGGLES: Array<{ key: keyof LevelSourceSelection; label: string }> = [
+  { key: "orb", label: "ORB" },
+  { key: "pivots", label: "Pivots" },
+  { key: "week52", label: "52W" },
+];
+
+/** Loading/empty shell shared by the two states and the lazy-chart fallback. */
+function ChartStatus(props: { kind: "loading" | "empty"; symbol: string }) {
+  return (
+    <Box
+      className={`backtest-chart-${props.kind} flex h-full w-full flex-col items-center justify-center gap-1 rounded-fin bg-fin-surface`}
+      data-testid={`backtest-chart-${props.kind}`}
+    >
+      <Text c="dimmed">
+        {props.kind === "loading"
+          ? `Loading ${props.symbol}…`
+          : `No chart data for ${props.symbol}`}
+      </Text>
+      <Show when={props.kind === "empty"}>
+        <Text size="xs" c="dimmed">Try another symbol or timeframe.</Text>
+      </Show>
+    </Box>
+  );
+}
+
 export function BacktestChart(props: BacktestChartProps) {
   // F1: the handle must be a signal — a plain closure variable set by the
   // lazy child's ref after the chunk arrives is invisible to effects, so the
   // first-displayed symbol never registered for zoomToTrade and the zoom
   // preset timer could fire before any handle existed.
   const [chartHandle, setChartHandle] = createSignal<TradingViewChartHandle | undefined>(undefined);
+  // Level families shown as line overlays. Dense multi-day runs default to
+  // ORB + 52W; pivots (5 series) are one click away.
+  const [levelSources, setLevelSources] = createSignal<LevelSourceSelection>({
+    ...DEFAULT_LEVEL_SOURCES,
+  });
+  const toggleLevelSource = (key: keyof LevelSourceSelection) =>
+    setLevelSources((prev) => ({ ...prev, [key]: !prev[key] }));
 
   createEffect(() => {
     const handle = chartHandle();
@@ -349,16 +522,20 @@ export function BacktestChart(props: BacktestChartProps) {
     })),
   );
   const markLines = createMemo(() => {
-    const cd = props.chartData;
-    if (!cd) return [];
-    // Force solid lines (the shared normalizer emits dashed/dotted).
+    // Force solid lines (the shared normalizer emits dashed/dotted) and one
+    // price format for every badge (it interpolates raw floats into labels).
     const forced = (input()?.markLines ?? []).map((ml) => ({
       ...ml,
       lineStyle: { ...ml.lineStyle, type: "solid" },
+      label: { ...ml.label, formatter: formatLevelLabel(ml.label.formatter) },
     }));
-    // Trade-specific lines first: they win a label collision against the
-    // generic OR/pivot/52W levels buildLevelLines adds.
-    return dedupeNearLevels([...forced, ...buildLevelLines(cd)], candlePriceSpan(candles()));
+    // Trade-specific lines only: ORB/pivot/52W levels are day-scoped line
+    // series (levelLines) so they cannot stretch past their day.
+    return dedupeNearLevels(forced, candlePriceSpan(candles()));
+  });
+  const levelLines = createMemo(() => {
+    const cd = props.chartData;
+    return cd ? buildDayScopedLevelSeries(cd, levelSources()) : [];
   });
   const patternOverlay = createMemo(() => {
     const overlays = props.chartData?.pattern_overlays;
@@ -387,6 +564,13 @@ export function BacktestChart(props: BacktestChartProps) {
       } else {
         handle.zoomToIndexRange(startIdx, total - 1, total);
       }
+      // Pad both ends after fitting/zooming: a tick centred on the first or
+      // last bar draws half its label outside the pane ("0", "14:3").
+      const timeScale = handle.getChart()?.timeScale();
+      const range = timeScale?.getVisibleLogicalRange?.();
+      if (timeScale && range) {
+        timeScale.setVisibleLogicalRange({ from: range.from - 4, to: range.to + 4 });
+      }
     }, 150);
     onCleanup(() => clearTimeout(timer));
   });
@@ -394,42 +578,52 @@ export function BacktestChart(props: BacktestChartProps) {
   return (
     <>
       <Show when={props.isLoading}>
-        <Box
-          className="backtest-chart-loading flex items-center justify-center h-full rounded-fin"
-          data-testid="backtest-chart-loading"
-          style={{ height: "100%", "background-color": palette.SURFACE }}
-        >
-          <Text c="dimmed">Loading {props.symbol}...</Text>
-        </Box>
+        <ChartStatus kind="loading" symbol={props.symbol} />
       </Show>
       <Show when={!props.isLoading && (!props.chartData || !input())}>
-        <Box
-          className="backtest-chart-empty flex items-center justify-center h-full rounded-fin"
-          data-testid="backtest-chart-empty"
-          style={{ height: "100%", "background-color": palette.SURFACE }}
-        >
-          <Text c="dimmed">No chart data for {props.symbol}</Text>
-        </Box>
+        <ChartStatus kind="empty" symbol={props.symbol} />
       </Show>
       <Show when={!props.isLoading && props.chartData && input()}>
         <Box
           id={`backtest-chart-${props.symbol}`}
-          className="backtest-chart w-full h-full min-h-0 min-w-0 flex"
+          className="backtest-chart flex h-full min-h-0 w-full min-w-0"
           data-testid="echarts-container"
           data-symbol={props.symbol}
-          style={{ width: "100%", height: "100%", "min-height": 0, "min-width": 0, display: "flex", "background-color": palette.NT_BG }}
+          style={{ "background-color": palette.NT_BG, position: "relative" }}
         >
-          <Suspense
-            fallback={
-              <Box
-                className="backtest-chart-loading flex items-center justify-center h-full rounded-fin"
-                data-testid="backtest-chart-loading"
-                style={{ height: "100%", "background-color": palette.SURFACE }}
-              >
-                <Text c="dimmed">Loading {props.symbol}...</Text>
-              </Box>
-            }
+          <div
+            class="absolute left-1.5 top-1.5 z-10 flex items-center gap-1 rounded-sm px-1 py-0.5"
+            data-testid="backtest-level-toggle"
+            style={{
+              "background-color": palette.SURFACE,
+              border: `1px solid ${palette.BORDER_SUBTLE}`,
+            }}
           >
+            <For each={LEVEL_TOGGLES}>
+              {(item) => (
+                <button
+                  type="button"
+                  data-testid={`level-toggle-${item.key}`}
+                  aria-pressed={levelSources()[item.key]}
+                  onClick={() => toggleLevelSource(item.key)}
+                  class="inline-flex min-w-0 items-center justify-center whitespace-nowrap rounded-sm text-ui-micro font-bold leading-[1.4]"
+                  style={{
+                    padding: "3px 6px",
+                    color: levelSources()[item.key] ? palette.TEXT_COLOR : palette.TEXT_MUTED,
+                    "background-color": levelSources()[item.key]
+                      ? palette.SURFACE_ALT
+                      : "transparent",
+                    border: `1px solid ${
+                      levelSources()[item.key] ? palette.BORDER : "transparent"
+                    }`,
+                  }}
+                >
+                  {item.label}
+                </button>
+              )}
+            </For>
+          </div>
+          <Suspense fallback={<ChartStatus kind="loading" symbol={props.symbol} />}>
             <TradingViewChart
               ref={setChartHandle}
               chartLabel={`Price chart for ${props.symbol} with trade markers`}
@@ -440,17 +634,22 @@ export function BacktestChart(props: BacktestChartProps) {
               highlightedTradeId={props.highlightedTradeId ?? null}
               showAllTrades={props.showAllTrades ?? true}
               markLines={markLines()}
+              // Nothing in the backtest reads volume: skip the histogram strip
+              // (and its pane title) entirely instead of drawing a dead pane.
+              showVolume={false}
               // The candle series' last-value tag duplicates the axis tick (and
               // collides with OR/SL price-line labels); the last-price line
               // stays as the in-plot cue.
               hideLastValueTag
               onChartReady={(chart) => {
-                const hasVolume = untrack(() =>
-                  (props.chartData?.candles ?? []).some((c) => (c.volume ?? 0) > 0),
-                );
-                chart.priceScale("right").applyOptions(backtestPriceScaleOptions(hasVolume));
+                // No volume strip, so the price pane gets the full height.
+                chart.priceScale("right").applyOptions(backtestPriceScaleOptions(false));
               }}
-              emaData={[...(input()?.emaData ?? []), ...patternLines()]}
+              emaData={[
+                ...(input()?.emaData ?? []),
+                ...levelLines(),
+                ...patternLines(),
+              ]}
               rsiData={
                 props.strategyId != null && RSI_STRATEGIES.has(props.strategyId.toLowerCase())
                   ? input()?.rsiData

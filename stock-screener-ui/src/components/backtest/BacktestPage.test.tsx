@@ -43,6 +43,10 @@ vi.mock("../common/useTablePrefs", async () => {
   };
 });
 
+// Render-count probes: one entry per reactive re-run of the mocked children,
+// so a store notify that touches no slice they read must add no entries.
+const resultsTable = vi.hoisted(() => ({ renders: 0 }));
+
 // A probe for the props the page hands to the unified (prop-sorted) table.
 const tradeTable = vi.hoisted(() => ({
   props: [] as Array<{
@@ -51,6 +55,7 @@ const tradeTable = vi.hoisted(() => ({
     onSort: (col: string) => void;
     symbol?: string;
     tradesCount?: number;
+    includeCosts?: boolean;
   }>,
 }));
 
@@ -64,6 +69,7 @@ vi.mock("./index", async () => {
       const el = document.createElement("div");
       el.setAttribute("data-testid", "results-table-probe");
       createEffect(() => {
+        resultsTable.renders += 1;
         el.textContent = (props.results ?? []).map((r) => r.symbol).join(",");
       });
       return el;
@@ -78,17 +84,21 @@ vi.mock("./index", async () => {
       sortColumn: string;
       sortDirection: string;
       onSort: (col: string) => void;
+      onRowClick?: (tradeNumber: number) => void;
       onClose?: () => void;
       symbol?: string;
       trades?: unknown[];
+      includeCosts?: boolean;
     }) => {
       createEffect(() => {
         tradeTable.props.push({
           sortColumn: props.sortColumn,
           sortDirection: props.sortDirection,
           onSort: props.onSort,
+          onRowClick: props.onRowClick,
           symbol: props.symbol,
           tradesCount: props.trades?.length,
+          includeCosts: props.includeCosts,
         });
       });
       const el = document.createElement("div");
@@ -103,6 +113,11 @@ vi.mock("./index", async () => {
       closeButton.textContent = "close trades";
       closeButton.addEventListener("click", () => props.onClose?.());
       el.appendChild(closeButton);
+      const rowButton = document.createElement("button");
+      rowButton.setAttribute("data-testid", "probe-trade-row");
+      rowButton.textContent = "select trade 1";
+      rowButton.addEventListener("click", () => props.onRowClick?.(1));
+      el.appendChild(rowButton);
       return el;
     },
   };
@@ -123,21 +138,45 @@ vi.mock("../../state/holidays", () => ({
   loadHolidays: vi.fn(),
 }));
 
-vi.mock("./BacktestChart", async () => {
+vi.mock("./BacktestChart", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./BacktestChart")>();
   const { createEffect } = await import("solid-js");
   return {
+    // Keep the real data helpers (mapTrades, candlePriceSpan, dedupeNearLevels)
+    // so the per-trade chart list renders the same rows it does in the app.
+    ...actual,
     zoomToTrade: vi.fn(),
-    BacktestChart: (props: { symbol: string; strategyId?: string | null }) => {
+    BacktestChart: (props: {
+      symbol: string;
+      strategyId?: string | null;
+      highlightedTradeId?: number | null;
+    }) => {
       const el = document.createElement("div");
       el.setAttribute("data-testid", "echarts-container");
       createEffect(() => {
         el.setAttribute("data-symbol", props.symbol);
         el.setAttribute("data-strategy", props.strategyId ?? "");
+        el.setAttribute(
+          "data-highlighted-trade",
+          props.highlightedTradeId == null ? "" : String(props.highlightedTradeId),
+        );
       });
       return el;
     },
   };
 });
+
+// The per-trade list renders a chart per mounted row; stub the heavy
+// lightweight-charts wrapper so windowing is what the test measures.
+vi.mock("../chart/TradingViewChart", () => ({
+  TradingViewChart: (props: { candles?: unknown[] }) => (
+    <div data-testid="tv" data-candle-count={props.candles?.length ?? 0} />
+  ),
+}));
+
+vi.mock("../auth/AuthProvider", () => ({
+  useAuth: () => ({ user: { initial_capital: 100_000 } }),
+}));
 
 import { BacktestPage } from "./BacktestPage";
 import { decodeConfig } from "./useBacktestQueryParams";
@@ -146,6 +185,7 @@ import {
   getBacktestState,
   resetBacktestState,
   setDays,
+  setIncludeCosts,
   setParams,
   setSelectedSymbols,
   setSelectedStrategy,
@@ -217,6 +257,25 @@ function chartDataFor(symbol: string) {
   };
 }
 
+function manyTradeChartData(symbol: string, count: number) {
+  const base = chartDataFor(symbol);
+  const trades = Array.from({ length: count }, (_, i) => i + 1).map((id) => ({
+    trade_id: id,
+    type: "entry" as const,
+    time: "2025-06-15T09:30:00Z",
+    date: "2025-06-15",
+    price: 100,
+    marker: { symbol: "triangle", color: "#00f", size: 10 },
+    trade: {
+      side: "LONG", entry_price: 100, exit_price: 110, quantity: 1,
+      gross_pnl: 10, gross_pnl_pct: 1, trading_costs: 1, net_pnl: 9,
+      net_pnl_pct: 1, exit_reason: "TP", hold_duration_minutes: 10,
+      entry_time: "2025-06-15T09:30:00Z", exit_time: "2025-06-15T10:00:00Z",
+    },
+  }));
+  return { ...base, trades, total_trades: count };
+}
+
 function seedTwoSymbolResults() {
   setResults(
     [
@@ -255,6 +314,7 @@ beforeEach(() => {
   prefsMock.ids.length = 0;
   prefsMock.sortingCalls.length = 0;
   tradeTable.props.length = 0;
+  resultsTable.renders = 0;
   seed([]);
   setUrl("");
   resetBacktestState();
@@ -328,6 +388,18 @@ describe("BacktestPage trade-history sort persistence", () => {
   });
 });
 
+describe("BacktestPage trade ledger cost wiring", () => {
+  it("passes the page cost toggle through to the trade ledger", async () => {
+    seedTwoSymbolResults();
+    mountPage();
+    await waitFor(() => expect(lastProps()).toBeDefined());
+    expect(lastProps()?.includeCosts).toBe(true);
+
+    setIncludeCosts(false);
+    await waitFor(() => expect(lastProps()?.includeCosts).toBe(false));
+  });
+});
+
 describe("BacktestPage mount effects", () => {
   it("fetches strategies and variations on mount", async () => {
     mountPage();
@@ -381,8 +453,29 @@ describe("BacktestPage progress polling", () => {
   });
 });
 
+describe("BacktestPage notify isolation", () => {
+  it("does not re-render rail children for a notify that touches no slice they read", async () => {
+    seedTwoSymbolResults();
+    mountPage();
+    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("results-table-probe")).toBeInTheDocument());
+
+    const tradesBefore = tradeTable.props.length;
+    const resultsBefore = resultsTable.renders;
+    // Progress is read only by the progress UI, so this notify must not reach
+    // the trade ledger or the results table.
+    setProgress({ current: 1, total: 2, message: "unrelated" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect({
+      trades: tradeTable.props.length - tradesBefore,
+      results: resultsTable.renders - resultsBefore,
+    }).toEqual({ trades: 0, results: 0 });
+  });
+});
+
 describe("BacktestPage edge stats wiring", () => {
-  it("passes the run response stats to the edge panel and clears them on symbol change", async () => {
+  it("passes the run response stats to the edge panel and keeps them for the displayed results", async () => {
     const stats = {
       edge: {
         byHour: [
@@ -402,9 +495,94 @@ describe("BacktestPage edge stats wiring", () => {
     await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("10–11"));
     expect(vi.mocked(runBacktest)).toHaveBeenCalledWith(false);
 
+    // Editing config does not change the displayed results, so the run stats
+    // still describe what is on screen (provenance stays truthful too).
     setSelectedSymbols(["OTHER"]);
+    expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("10–11");
+  });
+
+  it("drops the previous run's stats and pooled equity when history results load", async () => {
+    const stats = {
+      edge: {
+        byHour: [
+          { key: "10", label: "10–11", count: 5, wins: 4, losses: 1, net_pnl: 500 },
+        ],
+      },
+    };
+    vi.mocked(runBacktest).mockImplementationOnce(async () => {
+      setResults(
+        [{ symbol: "NETWEB", net_pnl: 9, trades: 1, win_rate: 100, pf: 2 }] as never,
+        { net_pnl: 9, total_costs: 0, win_rate: 100, trades: 1, gross_pnl: 9 } as never,
+      );
+      setChartDataBatch({ NETWEB: chartDataFor("NETWEB") } as never);
+      return {
+        stats,
+        pooled_trades: [
+          { symbol: "NETWEB", net_pnl: 9, exit_time: "2025-06-15T10:00:00Z" },
+        ],
+      } as never;
+    });
+    mountPage(false);
+    fireEvent.click(screen.getByTestId("panel-toggle-edge"));
+    await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("15–16"));
+
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("10–11"));
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-equity-section")).toBeInTheDocument(),
+    );
+
+    // History load: BacktestHistory applies the saved config, then setResults
+    // with a fresh results array (the identity run artifacts are keyed to).
+    setSelectedStrategy("ema_cross");
+    setDays(30);
+    setSelectedSymbols(["TCS"]);
+    setResults(
+      [{ symbol: "HISTORY", net_pnl: 5, trades: 1, win_rate: 100, pf: 1 }] as never,
+      { net_pnl: 5, total_costs: 0, win_rate: 100, trades: 1, gross_pnl: 5 } as never,
+    );
+    setChartDataBatch({ HISTORY: chartDataFor("HISTORY") } as never);
+
     await waitFor(() => expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("15–16"));
     expect(screen.getByTestId("edge-insight-best")).not.toHaveTextContent("10–11");
+    expect(screen.queryByTestId("backtest-equity-section")).not.toBeInTheDocument();
+  });
+
+  it("labels exits as per-symbol when the per-symbol results row supplies stats", async () => {
+    setResults(
+      [
+        {
+          symbol: "NETWEB",
+          net_pnl: 9,
+          trades: 1,
+          win_rate: 100,
+          pf: 2,
+          stats: { trades: 1, exits: { TP: 1 } },
+        },
+      ] as never,
+      { net_pnl: 9, total_costs: 0, win_rate: 100, trades: 1, gross_pnl: 9 } as never,
+    );
+    setChartDataBatch({ NETWEB: chartDataFor("NETWEB") } as never);
+    mountPage();
+    fireEvent.click(screen.getByTestId("panel-toggle-edge"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("edge-exits-mix")).toHaveTextContent("Exits (symbol): TP 1"),
+    );
+    expect(screen.queryByTestId("edge-scope-pooled")).not.toBeInTheDocument();
+  });
+
+  it("labels exits as run-wide when the Edge stats fall back to the run response", async () => {
+    vi.mocked(runBacktest).mockResolvedValueOnce({ stats: { exits: { TP: 2 } } } as never);
+    seedTwoSymbolResults();
+    mountPage();
+    fireEvent.click(screen.getByTestId("panel-toggle-edge"));
+
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("edge-exits-mix")).toHaveTextContent("Exits (run): TP 2"),
+    );
   });
 });
 
@@ -562,6 +740,76 @@ describe("BacktestPage chart timeframe changes", () => {
   });
 });
 
+describe("BacktestPage chart trade highlight", () => {
+  it("passes the selected trade id to the chart and clears it on symbol and timeframe changes", async () => {
+    seedTwoSymbolResults();
+    mountPage();
+    await waitFor(() =>
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB"),
+    );
+    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
+    expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-highlighted-trade", "");
+
+    fireEvent.click(screen.getByTestId("probe-trade-row"));
+    await waitFor(() =>
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-highlighted-trade", "1"),
+    );
+
+    // A symbol switch drops the selection: the id belongs to the old chart.
+    fireEvent.click(screen.getByTestId("chart-tab-SBILIFE"));
+    await waitFor(() => {
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "SBILIFE");
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-highlighted-trade", "");
+    });
+
+    fireEvent.click(screen.getByTestId("chart-tab-NETWEB"));
+    await waitFor(() =>
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB"),
+    );
+    fireEvent.click(screen.getByTestId("probe-trade-row"));
+    await waitFor(() =>
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-highlighted-trade", "1"),
+    );
+
+    // A timeframe switch replaces the candles, so the trade id must clear too.
+    vi.mocked(fetchChartData).mockResolvedValueOnce(chartDataFor("NETWEB") as never);
+    const tfSelect = within(screen.getByTestId("chart-tf-select")).getByRole("combobox");
+    fireEvent.input(tfSelect, { target: { value: "15" } });
+    await waitFor(() => expect(vi.mocked(fetchChartData)).toHaveBeenCalledWith("NETWEB", 15));
+    await waitFor(() =>
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-highlighted-trade", ""),
+    );
+  });
+});
+
+describe("BacktestPage zoom to a trade outside the per-trade window", () => {
+  it("mounts and reveals trade #80 in a 100-trade list windowed to 12 rows", async () => {
+    setResults(
+      [{ symbol: "NETWEB", net_pnl: 9, trades: 100, win_rate: 100, pf: 2 }] as never,
+      { net_pnl: 9, total_costs: 0, win_rate: 100, trades: 100, gross_pnl: 9 } as never,
+    );
+    setChartDataBatch({ NETWEB: manyTradeChartData("NETWEB", 100) } as never);
+    mountPage();
+    await waitFor(() => expect(lastProps()).toBeDefined());
+
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    const scroller = await screen.findByTestId("trade-charts");
+    // The windowed list mounts only its 12-row budget, so #80 is not there yet.
+    expect(scroller.querySelectorAll("[data-trade-number]")).toHaveLength(12);
+    expect(scroller.querySelector('[data-trade-number="80"]')).toBeNull();
+
+    await waitFor(() => expect(lastProps()?.onRowClick).toBeTypeOf("function"));
+    lastProps().onRowClick!(80);
+
+    // Zooming focuses the window on row #80 before querying the DOM, so the
+    // row mounts and the list is scrolled to it.
+    await waitFor(() => {
+      expect(scroller.querySelector('[data-trade-number="80"]')).not.toBeNull();
+    });
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+  });
+});
+
 describe("BacktestPage strategy label (D07)", () => {
   it("shows the human strategy name from the strategies list, never the raw slug", () => {
     setStrategies([
@@ -716,7 +964,7 @@ describe("BacktestPage stale-results badge (U08)", () => {
 });
 
 describe("BacktestPage closed trades recovery (F2)", () => {
-  it("closing trades shows closed copy, and re-selecting the symbol tab reopens them", async () => {
+  it("closing trades shows closed copy with a reopen action, and symbol tabs also reopen", async () => {
     seedTwoSymbolResults();
     mountPage(false);
     await waitFor(() => expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB"));
@@ -725,9 +973,14 @@ describe("BacktestPage closed trades recovery (F2)", () => {
 
     fireEvent.click(screen.getByTestId("probe-close-trades"));
     await waitFor(() => {
-      expect(screen.getByText(/Trades closed — pick the symbol tab to reopen/)).toBeInTheDocument();
+      expect(screen.getByTestId("trades-closed-state")).toHaveTextContent("Trades closed");
     });
     expect(screen.queryByText(/No trades for NETWEB/)).not.toBeInTheDocument();
+
+    // The closed state offers its own reopen action instead of only pointing
+    // at the symbol tabs.
+    fireEvent.click(screen.getByTestId("reopen-trades"));
+    await waitFor(() => expect(screen.getByTestId("trade-table-probe")).toBeInTheDocument());
 
     fireEvent.click(screen.getByTestId("chart-tab-SBILIFE"));
     await waitFor(() => expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "SBILIFE"));
@@ -915,5 +1168,118 @@ describe("BacktestPage chart/trades symbol invariant (D12)", () => {
     });
     expect(lastProps()?.symbol).toBe("SBILIFE");
     expect(lastProps()?.tradesCount).toBe(1);
+  });
+});
+
+describe("BacktestPage equity strip", () => {
+  async function runWithPooledTrades() {
+    seedTwoSymbolResults();
+    vi.mocked(runBacktest).mockResolvedValueOnce({
+      pooled_trades: [{ symbol: "NETWEB", net_pnl: 9, exit_time: "2025-06-15T10:00:00Z" }],
+    } as never);
+    mountPage(false);
+    await waitFor(() => expect(screen.getByTestId("echarts-container")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() =>
+      expect(screen.getByTestId("backtest-equity-section")).toBeInTheDocument(),
+    );
+  }
+
+  it("starts closed with one 24px header carrying the summary and toggle", async () => {
+    await runWithPooledTrades();
+    const header = screen.getByTestId("backtest-equity-header");
+    expect(header).toHaveClass("h-6");
+    expect(header).toHaveTextContent("Equity");
+    expect(header).toHaveTextContent(/Final ₹/);
+    expect(header).toHaveTextContent(/Max DD ₹/);
+    const toggle = screen.getByTestId("backtest-equity-toggle");
+    expect(toggle).toHaveTextContent("Show");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("backtest-equity-body")).not.toBeInTheDocument();
+    // The old separate Hide row and duplicated stats row are gone.
+    expect(screen.queryByTestId("backtest-equity-trades")).not.toBeInTheDocument();
+  });
+
+  it("opens a fixed 72px sparkline body (96px strip with the header) and hides again", async () => {
+    await runWithPooledTrades();
+    fireEvent.click(screen.getByTestId("backtest-equity-toggle"));
+    const body = screen.getByTestId("backtest-equity-body");
+    expect(body.style.height).toBe("72px");
+    const host = await screen.findByTestId("backtest-equity-chart");
+    expect(host.style.height).toBe("72px");
+    expect(screen.getByTestId("backtest-equity-toggle")).toHaveTextContent("Hide");
+    fireEvent.click(screen.getByTestId("backtest-equity-toggle"));
+    expect(screen.queryByTestId("backtest-equity-body")).not.toBeInTheDocument();
+  });
+
+  it("never overrides the user's choice when the chart mode changes", async () => {
+    await runWithPooledTrades();
+    // User opens it in the all-trades view: entering per-trade mode must not close it.
+    fireEvent.click(screen.getByTestId("backtest-equity-toggle"));
+    expect(screen.getByTestId("backtest-equity-body")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    expect(screen.getByTestId("backtest-equity-body")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("chart-mode-all"));
+    expect(screen.getByTestId("backtest-equity-body")).toBeInTheDocument();
+
+    // And a Hide survives switching modes too.
+    fireEvent.click(screen.getByTestId("backtest-equity-toggle"));
+    expect(screen.queryByTestId("backtest-equity-body")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    fireEvent.click(screen.getByTestId("chart-mode-all"));
+    expect(screen.queryByTestId("backtest-equity-body")).not.toBeInTheDocument();
+  });
+});
+
+describe("BacktestPage progress and notices", () => {
+  it("reports a re-run as a 2px toolbar progress bar, not a chip over the axes", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    await waitFor(() => expect(screen.getByTestId("echarts-container")).toBeInTheDocument());
+    setRunning(true);
+    setProgress({ current: 2, total: 4, message: "Fetching candles..." });
+    const bar = await screen.findByTestId("progress-chip");
+    expect(bar).toHaveAttribute("role", "progressbar");
+    expect(bar).toHaveAttribute("aria-label", "2/4 · Fetching candles...");
+    expect(bar.className).not.toContain("bottom-2");
+    expect(bar.className).not.toContain("right-2");
+    // The centred overlay stays reserved for the first run.
+    expect(screen.queryByTestId("progress-overlay")).not.toBeInTheDocument();
+  });
+
+  it("keeps URL issues and errors in one notice slot (error wins)", async () => {
+    setUrl("?p=not-valid-lz");
+    setError("Failed to fetch");
+    mountPage(false);
+    expect(await screen.findByTestId("backtest-error")).toBeInTheDocument();
+    expect(screen.getByTestId("backtest-notice-strip")).toBeInTheDocument();
+    expect(screen.queryByTestId("backtest-url-banner")).not.toBeInTheDocument();
+  });
+});
+
+describe("BacktestPage Monte Carlo panel", () => {
+  it("mounts the Monte Carlo section in the rail and toggles it", async () => {
+    mountPage(false);
+    const toggle = screen.getByTestId("panel-toggle-montecarlo");
+    expect(toggle).toHaveTextContent("Monte Carlo");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("mc-section-empty")).not.toBeInTheDocument();
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    // No pooled trades in this mount: the section says what it needs instead
+    // of simulating.
+    expect(await screen.findByTestId("mc-section-empty")).toHaveTextContent(
+      "Run a backtest with trades",
+    );
+    // The rail owns panel sizing now (bodyHeight/bodyMaxHeight are deprecated
+    // on CollapsiblePanel), so the body carries no inline height cap.
+    const body = screen.getByTestId("panel-body-montecarlo");
+    expect(body.style.height).toBe("");
+    expect(body.style.maxHeight).toBe("");
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("mc-section-empty")).not.toBeInTheDocument();
   });
 });

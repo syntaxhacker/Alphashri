@@ -6,7 +6,11 @@ import { PATTERNS_USA_GUIDANCE, type PatternsPageModel } from "./usePatternsPage
 export type WatchPanelModel = Pick<
   PatternsPageModel,
   | "universe"
+  | "universes"
+  | "setUniverse"
   | "timeframe"
+  | "timeframes"
+  | "setTimeframe"
   | "filters"
   | "openFromSymbol"
   | "prefetchSymbolChart"
@@ -31,6 +35,10 @@ export function WatchPanel(props: { model: WatchPanelModel }) {
           <WatchView
             universe={m.universe()}
             timeframe={m.timeframe()}
+            universes={m.universes()}
+            timeframes={m.timeframes()}
+            onUniverseChange={m.setUniverse}
+            onTimeframeChange={m.setTimeframe}
             minBaseDays={m.filters().min_base_days}
             onOpenSymbol={m.openFromSymbol}
             onChartPrefetch={m.prefetchSymbolChart}

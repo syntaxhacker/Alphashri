@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import type { JSX } from "solid-js";
+import { createSignal, type JSX } from "solid-js";
 import { describe, expect, test, afterEach } from "vitest";
-import { render, screen, cleanup } from "@solidjs/testing-library";
+import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
+import * as palette from "@/ui/palette";
 import type { Trade } from "../../types/backtest";
 import { BacktestEdgePanel } from "./BacktestEdgePanel";
 import "@testing-library/jest-dom/vitest";
@@ -48,24 +49,33 @@ describe("BacktestEdgePanel", () => {
     expect(screen.getByTestId("edge-filtered-empty")).toHaveTextContent("No trades match the current filters.");
   });
 
-  test("renders every edge section", () => {
+  test("renders the three dense sections with side folded into header chips", () => {
     const trades = [
       makeTrade({ entry_time: "2026-02-16T09:30:00+05:30", net_pnl: 30, exit_reason: "TP" }),
-      makeTrade({ entry_time: "2026-02-17T13:30:00+05:30", net_pnl: -20, exit_reason: "SL", hold_duration_minutes: 200 }),
+      makeTrade({
+        entry_time: "2026-02-17T13:30:00+05:30",
+        net_pnl: -20,
+        exit_reason: "SL",
+        hold_duration_minutes: 200,
+        side: "SHORT",
+      } as never),
     ];
     render(() => <BacktestEdgePanel symbol="NETWEB" trades={trades} />, { wrapper: Wrapper });
 
     const panel = screen.getByTestId("edge-panel");
     expect(panel).toBeInTheDocument();
     // The collapsible body owns vertical scrolling (and its scroll cue); the
-    // edge content must not create a nested scroll region that hides sections.
+    // edge content must not create a nested scroll region.
     expect(panel.className).not.toContain("overflow-auto");
-    expect(screen.getByTestId("edge-section-side")).toBeInTheDocument();
     expect(screen.getByTestId("edge-section-time-of-day")).toBeInTheDocument();
     expect(screen.getByTestId("edge-section-weekday")).toBeInTheDocument();
-    expect(screen.getByTestId("edge-section-hold-duration")).toBeInTheDocument();
-    expect(screen.getByTestId("edge-section-exit-reason")).toBeInTheDocument();
-    // Client bucketBy buckets carry no backend PF/expectancy — no meta subline.
+    expect(screen.getByTestId("edge-section-hold")).toBeInTheDocument();
+    // Side is a header chip pair; exit reason is the mix bar (no stats here).
+    expect(screen.getByTestId("edge-side-chips")).toHaveTextContent("L 1");
+    expect(screen.getByTestId("edge-side-chips")).toHaveTextContent("S 1");
+    expect(screen.queryByTestId("edge-section-side")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("edge-section-exit-reason")).not.toBeInTheDocument();
+    // No meta subline anywhere: PF/expectancy live in the row title.
     expect(screen.queryAllByTestId(/^edge-row-meta-/)).toHaveLength(0);
   });
 
@@ -80,16 +90,18 @@ describe("BacktestEdgePanel", () => {
       },
     };
     render(() => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} />, { wrapper: Wrapper });
-    expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("10–11");
-    expect(screen.getByTestId("edge-insight-worst")).toHaveTextContent("14–15");
-    // Backend PF/expectancy preserved through the normaliser and rendered per bucket
-    // (null PF = infinite, per formatPf convention).
-    expect(screen.getByTestId("edge-row-meta-10")).toHaveTextContent("PF ∞ · Exp +₹100/trade");
-    expect(screen.getByTestId("edge-row-meta-14")).toHaveTextContent("PF 0.0 · Exp ₹-30/trade");
+    // Scale and best/worst windows are printed once, in the section title.
+    const title = screen.getByTestId("edge-section-time-of-day").querySelector("p")!;
+    expect(title).toHaveTextContent("max ±₹500");
+    expect(title).toHaveAttribute("title", expect.stringContaining("Best 10–11"));
+    expect(title).toHaveAttribute("title", expect.stringContaining("Worst 14–15"));
+    // Backend PF/expectancy are preserved in the row title, not a second line.
     expect(screen.getByTestId("edge-row-10")).toHaveAttribute("title", expect.stringContaining("PF ∞"));
+    expect(screen.getByTestId("edge-row-14")).toHaveAttribute("title", expect.stringContaining("PF 0.0"));
+    expect(screen.queryByTestId("edge-row-meta-10")).not.toBeInTheDocument();
   });
 
-  test("shows best/worst by symbol + pooled L/S + exit mix from pooled/backend stats (R51/R52/R54)", () => {
+  test("header chips + exit mix carry the pooled side and exit stats", () => {
     const trades = [makeTrade({ net_pnl: 30 })];
     const stats = {
       exits: { TP: 3, SL: 4, EOD: 20, TRAILING_STOP: 1 },
@@ -109,18 +121,64 @@ describe("BacktestEdgePanel", () => {
       () => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} pooledTrades={pooledTrades} />,
       { wrapper: Wrapper },
     );
-    expect(screen.getByTestId("edge-insight-best-symbol")).toHaveTextContent("NETWEB");
-    expect(screen.getByTestId("edge-insight-worst-symbol")).toHaveTextContent("SBILIFE");
-    expect(screen.getByTestId("edge-pooled-side-line")).toHaveTextContent(
-      "Long +₹1234 (12 trades) · Short ₹-456 (3 trades)",
+    // Symbol contributor insights are kept as the header tooltip, no extra line.
+    expect(screen.getByTestId("edge-header")).toHaveAttribute(
+      "title",
+      expect.stringContaining("Best by symbol: NETWEB"),
     );
-    expect(screen.getByTestId("edge-exits-mix")).toHaveTextContent("Exits (run): TP 3 · SL 4 · EOD 20 · Trailing stop 1");
+    expect(screen.getByTestId("edge-header")).toHaveAttribute(
+      "title",
+      expect.stringContaining("Worst by symbol: SBILIFE"),
+    );
+    const chips = screen.getByTestId("edge-side-chips");
+    expect(chips).toHaveTextContent("L 12");
+    expect(chips).toHaveTextContent("S 3");
+    expect(chips).toHaveAttribute("title", "Long +₹1234 (12 trades) · Short ₹-456 (3 trades)");
+    const mix = screen.getByTestId("edge-exits-mix");
+    expect(mix).toHaveTextContent("TP 3 · SL 4 · EOD 20 · Trailing stop 1");
+    expect(mix).toHaveAttribute(
+      "title",
+      "Exits (stats): TP 3 · SL 4 · EOD 20 · Trailing stop 1",
+    );
+    expect(screen.getByTestId("edge-exits-bar").children).toHaveLength(4);
   });
 
-  test("omits pooled symbol / exits lines when pooled stats are absent (guards)", () => {
+  test("under filters the mix falls back to the filtered exit buckets", () => {
+    const trades = [makeTrade({ net_pnl: 30, exit_reason: "TP" })];
+    const stats = { exits: { TP: 3, SL: 4, EOD: 20 } };
+    render(
+      () =>
+        <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} filters={{ side: "ALL", result: "WIN", reason: "ALL" }} />,
+      { wrapper: Wrapper },
+    );
+    const mix = screen.getByTestId("edge-exits-mix");
+    expect(mix).toHaveTextContent("TP 1");
+    expect(mix).toHaveAttribute("title", expect.stringContaining("Exits (filtered)"));
+  });
+
+  test("labels the exits source from explicit provenance when the caller knows it", () => {
+    const trades = [makeTrade({ net_pnl: 30 })];
+    const stats = { trades: 9, exits: { TP: 3 }, edge: { by_side: [{ key: "LONG", label: "Long", count: 9, wins: 5, losses: 4, net_pnl: 10 }] } };
+    render(
+      () => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} statsScope="run" />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("edge-exits-mix")).toHaveAttribute("title", expect.stringContaining("Exits (run): TP 3"));
+    expect(screen.getByTestId("edge-scope-pooled")).toHaveTextContent("Pooled across symbols");
+    cleanup();
+    render(
+      () => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} statsScope="symbol" />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("edge-exits-mix")).toHaveAttribute("title", expect.stringContaining("Exits (symbol): TP 3"));
+    expect(screen.queryByTestId("edge-scope-pooled")).not.toBeInTheDocument();
+  });
+
+  test("header omits the pooled tooltip and mix when stats are absent", () => {
     render(() => <BacktestEdgePanel symbol="NETWEB" trades={[makeTrade()]} />, { wrapper: Wrapper });
-    expect(screen.queryByTestId("edge-insight-best-symbol")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("edge-pooled-side-line")).not.toBeInTheDocument();
+    expect(screen.getByTestId("edge-header")).not.toHaveAttribute("title");
+    // Side chips still come from the client fallback.
+    expect(screen.getByTestId("edge-side-chips")).toBeInTheDocument();
     expect(screen.queryByTestId("edge-exits-mix")).not.toBeInTheDocument();
   });
 
@@ -136,12 +194,12 @@ describe("BacktestEdgePanel", () => {
       () => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} filters={{ side: "ALL", result: "WIN", reason: "ALL" }} />,
       { wrapper: Wrapper },
     );
-    // WIN filter leaves only the 09:30 trade; backend 10–11 bucket must not appear
-    expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("09–10");
-    expect(screen.getByTestId("edge-insight-best")).not.toHaveTextContent("10–11");
+    // WIN filter leaves only the 09:30 trade; backend 10–11 bucket must not appear.
+    expect(screen.getByTestId("edge-row-09")).toBeInTheDocument();
+    expect(screen.queryByTestId("edge-row-10")).not.toBeInTheDocument();
   });
 
-  test("reports best and worst time-of-day windows", () => {
+  test("shows best and worst time-of-day windows in the section title", () => {
     const trades = [
       makeTrade({ entry_time: "2026-02-16T09:30:00+05:30", net_pnl: 30 }),
       makeTrade({ entry_time: "2026-02-16T13:30:00+05:30", net_pnl: -20 }),
@@ -149,9 +207,13 @@ describe("BacktestEdgePanel", () => {
     render(() => <BacktestEdgePanel symbol="NETWEB" trades={trades} />, { wrapper: Wrapper });
     expect(screen.getByTestId("edge-insight-best")).toHaveTextContent("09–10");
     expect(screen.getByTestId("edge-insight-worst")).toHaveTextContent("13–14");
+    // Both stay on the 12px section title line, not a stacked header line.
+    const title = screen.getByTestId("edge-section-time-of-day").querySelector("p")!;
+    expect(title).toContainElement(screen.getByTestId("edge-insight-best"));
+    expect(title).toContainElement(screen.getByTestId("edge-insight-worst"));
   });
 
-  test("orders sections side → exit reason so the last section sits at the end of the scrollport", () => {
+  test("orders the three sections time of day → weekday → hold", () => {
     const trades = [
       makeTrade({ entry_time: "2026-02-16T09:30:00+05:30", net_pnl: 30, exit_reason: "TP" }),
       makeTrade({ entry_time: "2026-02-17T13:30:00+05:30", net_pnl: -20, exit_reason: "SL", hold_duration_minutes: 200 }),
@@ -162,11 +224,9 @@ describe("BacktestEdgePanel", () => {
       el.getAttribute("data-testid"),
     );
     expect(order).toEqual([
-      "edge-section-side",
       "edge-section-time-of-day",
       "edge-section-weekday",
-      "edge-section-hold-duration",
-      "edge-section-exit-reason",
+      "edge-section-hold",
     ]);
     // No descendant may introduce its own scrollport: the CollapsiblePanel body
     // is the only scroller, so its scroll cue always matches real overflow.
@@ -177,14 +237,14 @@ describe("BacktestEdgePanel", () => {
     expect(nested).toEqual([]);
   });
 
-  test("narrow rail: bucket rows truncate fixed cells instead of overflowing the row", () => {
-    const trades = [makeTrade({ exit_reason: "TRAILING_STOP_WITH_A_VERY_LONG_REASON" })];
-    render(() => <BacktestEdgePanel symbol="NETWEB" trades={trades} />, { wrapper: Wrapper });
-    const row = screen.getByTestId("edge-row-TRAILING_STOP_WITH_A_VERY_LONG_REASON");
-    // Full label stays available as the native tooltip, the visible cell ellipsizes.
-    expect(row).toHaveAttribute("title", expect.stringContaining("TRAILING_STOP_WITH_A_VERY_LONG_REASON"));
+  test("bucket row geometry: 16px row, 8px bar and fixed truncating cells", () => {
+    render(() => <BacktestEdgePanel symbol="NETWEB" trades={[makeTrade()]} />, { wrapper: Wrapper });
+    const row = screen.getByTestId("edge-row-09");
+    expect(row.style.height).toBe("16px");
     const cells = [...row.querySelectorAll<HTMLElement>("p")];
-    expect(cells.length).toBeGreaterThanOrEqual(3);
+    expect(cells).toHaveLength(4);
+    // label 56 · ₹ 56 · n 24 · WR 32 (bar takes the remaining width).
+    expect(cells.map((cell) => cell.style.width)).toEqual(["56px", "56px", "24px", "32px"]);
     for (const cell of cells) {
       expect(cell.style.overflow).toBe("hidden");
       expect(cell.style.textOverflow).toBe("ellipsis");
@@ -193,47 +253,184 @@ describe("BacktestEdgePanel", () => {
     }
     const bar = row.querySelector<HTMLElement>("div.relative");
     expect(bar).not.toBeNull();
+    expect(bar!.style.height).toBe("8px");
     expect(bar!.style.minWidth).toMatch(/^0(px)?$/);
-    const line = row.firstElementChild as HTMLElement;
-    expect(line.style.minWidth).toMatch(/^0(px)?$/);
   });
 
-  test("meta subline wraps within the rail and never forces a row wider", () => {
+  test("bar track and zero axis keep a neutral >= 3:1 boundary", () => {
+    render(() => <BacktestEdgePanel symbol="NETWEB" trades={[makeTrade()]} />, { wrapper: Wrapper });
+    const track = screen.getByTestId("edge-row-09").querySelector<HTMLElement>("div.relative")!;
+    // The track tint (SURFACE_ALT on SURFACE) is 1.16:1; the inset ring is the cue.
+    expect(track.style.boxShadow).toContain("inset");
+    const axis = track.children[0] as HTMLElement;
+    // BROWN (1.28:1) read as "no data"; the axis is the neutral control edge.
+    expect(axis.style.backgroundColor).toBe(palette.BORDER_CONTROL);
+  });
+
+  test("exit mix track shares the >= 3:1 boundary", () => {
+    const trades = [makeTrade({ net_pnl: 30 })];
+    const stats = { exits: { TP: 3, SL: 4 } };
+    render(() => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("edge-exits-bar").style.boxShadow).toContain("inset");
+  });
+
+  test("caps each section at four rows and expands the rest", () => {
+    const stats = {
+      edge: {
+        byHour: [0, 1, 2, 3, 4].map((h) => ({
+          key: String(h).padStart(2, "0"),
+          label: `${String(h).padStart(2, "0")}–${String(h + 1).padStart(2, "0")}`,
+          count: 1,
+          wins: 1,
+          losses: 0,
+          net_pnl: 10,
+        })),
+      },
+    };
+    render(() => <BacktestEdgePanel symbol="NETWEB" trades={[makeTrade()]} stats={stats} />, { wrapper: Wrapper });
+    const section = screen.getByTestId("edge-section-time-of-day");
+    expect(section.querySelectorAll('[data-testid^="edge-row-"]')).toHaveLength(4);
+    const more = screen.getByTestId("edge-section-more-time-of-day");
+    expect(more).toHaveTextContent("1 more");
+    fireEvent.click(more);
+    expect(section.querySelectorAll('[data-testid^="edge-row-"]')).toHaveLength(5);
+    expect(more).toHaveTextContent("less");
+  });
+
+  test("header is one 16px line with an ellipsized symbol", () => {
+    const trades = [makeTrade({ entry_time: "2026-02-16T09:30:00+05:30", net_pnl: 30 })];
+    render(() => <BacktestEdgePanel symbol="NETWEB-LONG-SYMBOL-NAME" trades={trades} />, { wrapper: Wrapper });
+    const header = screen.getByTestId("edge-header");
+    expect(header.style.height).toBe("16px");
+    const line = header.querySelector("p")!;
+    expect(line).toHaveTextContent("NETWEB-LONG-SYMBOL-NAME");
+    expect(line.style.overflow).toBe("hidden");
+    expect(line.style.textOverflow).toBe("ellipsis");
+    expect(line.style.whiteSpace).toBe("nowrap");
+    // The old stacked pooled-side line is gone (side lives in the header chips).
+    expect(screen.queryByTestId("edge-pooled-side-line")).not.toBeInTheDocument();
+  });
+
+  test("a zero-P&L bucket is neutral: no plus sign, no positive colour", () => {
+    const trades = [makeTrade({ net_pnl: 0 })];
+    render(() => <BacktestEdgePanel symbol="NETWEB" trades={trades} />, { wrapper: Wrapper });
+    const row = screen.getByTestId("edge-row-09");
+    expect(row).not.toHaveTextContent("+₹0");
+    const amount = row.querySelectorAll<HTMLElement>("p")[1];
+    expect(amount.textContent).toBe("₹0");
+    // Neutral tone is the muted class, not the positive literal colour.
+    expect(amount.style.color).toBe("");
+    expect(amount.className).toContain("text-fin-text-muted");
+  });
+
+  test("header net follows canonical stats net when the stats cover the trade set", () => {
+    const trades = [makeTrade({ net_pnl: 18 })];
+    render(
+      () => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={{ trades: 1, net_pnl: 20, include_costs: false }} />,
+      { wrapper: Wrapper },
+    );
+    const header = screen.getByText(/NETWEB · 1 trades/).closest("p");
+    // Bucket rows are gross when costs are off; the header says so and matches.
+    expect(header).toHaveTextContent("gross +₹20");
+    cleanup();
+    render(
+      () => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={{ trades: 1, net_pnl: 20, include_costs: true }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByText(/NETWEB · 1 trades/).closest("p")).toHaveTextContent("net +₹20");
+  });
+
+  test("header keeps the stored net when the stats describe another trade set", () => {
+    const trades = [makeTrade({ net_pnl: 18 })];
+    render(
+      () => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={{ trades: 5, net_pnl: 100 }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByText(/NETWEB · 1 trades/).closest("p")).toHaveTextContent("net +₹18");
+  });
+
+  test("header ignores the stats net while filters are active", () => {
+    const trades = [makeTrade({ net_pnl: 30 }), makeTrade({ net_pnl: -20 })];
+    render(
+      () => (
+        <BacktestEdgePanel
+          symbol="NETWEB"
+          trades={trades}
+          stats={{ trades: 1, net_pnl: 999 }}
+          filters={{ side: "ALL", result: "WIN", reason: "ALL" }}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByText(/NETWEB · 1 trades/).closest("p")).toHaveTextContent("net +₹30");
+    expect(screen.getByText(/NETWEB · 1 trades/).closest("p")).not.toHaveTextContent("₹999");
+  });
+
+  test("scope notice comes from the stats trade count, never a bucket sum", () => {
+    const trades = [makeTrade({ entry_time: "2026-02-16T09:30:00+05:30" })];
+    // Dimension buckets can drop trades (e.g. undated entries) or describe a pool;
+    // summing them is not provenance.
+    const buckets = { byHour: [{ key: "09", label: "09–10", count: 8, wins: 6, losses: 2, net_pnl: 500 }] };
+    render(() => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={{ edge: buckets }} />, { wrapper: Wrapper });
+    expect(screen.queryByTestId("edge-scope-pooled")).not.toBeInTheDocument();
+    cleanup();
+    render(
+      () => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={{ trades: 8, edge: buckets }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("edge-scope-pooled")).toHaveTextContent("Stats cover 8 trades");
+  });
+
+  test("an unrelated parent notify does not re-run the bucket computations", () => {
+    // Count net_pnl reads: every bucket pass (plus header WR and total) reads
+    // it once per trade, so a re-run is observable without module mocking.
+    let netReads = 0;
+    const counted = (over: Partial<Trade> = {}): Trade => {
+      const base = makeTrade(over);
+      return Object.defineProperty({ ...base }, "net_pnl", {
+        enumerable: true,
+        get() {
+          netReads += 1;
+          return base.net_pnl;
+        },
+      }) as Trade;
+    };
+    const [source, setSource] = createSignal<Trade[]>([
+      counted({ net_pnl: 30 }),
+      counted({ net_pnl: -20 }),
+    ]);
+    const [tick, setTick] = createSignal(0);
+    let sliceRuns = 0;
+    const currentTrades = () => {
+      sliceRuns += 1;
+      return tick() >= 0 ? source().slice() : source();
+    };
+    render(() => <BacktestEdgePanel symbol="NETWEB" trades={currentTrades()} />, { wrapper: Wrapper });
+    const afterMount = netReads;
+    const slicesAfterMount = sliceRuns;
+    expect(afterMount).toBeGreaterThan(0);
+    // The unrelated notify re-creates the slice (fresh array identity)...
+    setTick(1);
+    expect(sliceRuns).toBeGreaterThan(slicesAfterMount);
+    // ...but no bucket pass re-runs.
+    expect(netReads).toBe(afterMount);
+    // A real content change still flows through.
+    setSource([counted({ net_pnl: 99 })]);
+    expect(netReads).toBeGreaterThan(afterMount);
+  });
+
+  test("win rate is a dash when unknowable and prefers backend win_rate_pct", () => {
     const trades = [makeTrade()];
     const stats = {
       edge: {
         byHour: [
-          {
-            key: "10",
-            label: "10–11",
-            count: 5,
-            wins: 4,
-            losses: 1,
-            net_pnl: 500,
-            profit_factor: null,
-            expectancy: 100,
-          },
+          { key: "09", label: "09–10", net_pnl: 10 },
+          { key: "10", label: "10–11", count: 5, wins: 1, losses: 4, net_pnl: 10, win_rate_pct: 40 },
         ],
       },
     };
     render(() => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} />, { wrapper: Wrapper });
-    const meta = screen.getByTestId("edge-row-meta-10");
-    expect(meta.style.marginLeft).toBe("68px");
-    expect(meta.style.minWidth).toMatch(/^0(px)?$/);
-    expect(meta.style.overflowWrap).toBe("anywhere");
-    expect(meta.style.textAlign).toBe("right");
-  });
-
-  test("summary and insight lines wrap long content instead of overflowing horizontally", () => {
-    const trades = [makeTrade({ entry_time: "2026-02-16T09:30:00+05:30", net_pnl: 30 })];
-    render(() => <BacktestEdgePanel symbol="NETWEB-LONG-SYMBOL-NAME" trades={trades} />, { wrapper: Wrapper });
-    const header = screen.getByText(/NETWEB-LONG-SYMBOL-NAME/).closest("p");
-    expect(header).not.toBeNull();
-    expect(header!.style.overflowWrap).toBe("anywhere");
-    for (const id of ["edge-insight-best", "edge-insight-worst"]) {
-      const line = screen.getByTestId(id);
-      expect(line.style.overflowWrap).toBe("anywhere");
-      expect(line.style.display).toBe("block");
-    }
+    expect(screen.getByTestId("edge-row-09")).toHaveAttribute("title", expect.stringContaining("WR —"));
+    expect(screen.getByTestId("edge-row-10")).toHaveAttribute("title", expect.stringContaining("WR 40%"));
   });
 });

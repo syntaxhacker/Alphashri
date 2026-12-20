@@ -1,5 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
-import { Tabs, Select, Text, Center, Group, Box } from "@/ui";
+import { Select, Text, Center, Group, Box } from "@/ui";
+import { FOCUS_RING, selectedEdge, selectedPaint } from "@/ui/selection";
 import * as palette from "@/ui/palette";
 import { BacktestChart } from "./BacktestChart";
 import type { SymbolChartData } from "../../types/backtest";
@@ -66,6 +67,8 @@ export interface BacktestChartTabsProps {
   strategyId?: string | null;
   /** Trade whose captured pattern geometry is overlaid on the all-trades chart. */
   patternTradeId?: number | null;
+  /** Selected trade whose OR/pivot lines and marker are highlighted on the chart. */
+  highlightedTradeId?: number | null;
 }
 
 const ZOOM_OPTIONS = [
@@ -75,15 +78,34 @@ const ZOOM_OPTIONS = [
   { value: "1d", label: "1D" },
 ];
 
+/**
+ * Symbol-picker button, styled like the old tab strip. It is a toggle group,
+ * not a tablist: the chart below is not owned by a tabpanel, so role="tab"
+ * without aria-controls was a broken promise (and roving tabindex made the
+ * strip unreachable whenever no symbol was selected). Plain buttons keep every
+ * symbol in the tab order and aria-pressed carries the selection.
+ */
+function symbolButtonClass(active: boolean): string {
+  return [
+    "inline-flex min-h-[30px] cursor-pointer items-center justify-center gap-1.5 border-b-2 px-3",
+    "text-ui-micro font-medium leading-none tracking-[0.02em] transition-colors",
+    FOCUS_RING,
+    active
+      ? `${selectedPaint()} ${selectedEdge(undefined, "strong")} font-semibold`
+      : "border-transparent text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text",
+  ].join(" ");
+}
+
 export function BacktestChartTabs(props: BacktestChartTabsProps) {
   if (props.symbols.length === 0) {
     return (
       <Center
         id="chart-container"
         data-testid="chart-container"
-        className="h-full rounded-fin bg-fin-surface"
+        className="h-full flex-col gap-1 rounded-fin bg-fin-surface"
       >
-        <Text c="dimmed">Select a symbol to view chart</Text>
+        <Text c="dimmed">No symbols to chart</Text>
+        <Text size="xs" c="dimmed">Run a backtest to populate the chart tabs.</Text>
       </Center>
     );
   }
@@ -149,34 +171,46 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
           "border-bottom": `1px solid ${palette.BORDER}`,
         }}
       >
-        <Box className="flex items-center justify-between gap-2 px-2 py-1.5">
+        <Box className="flex items-center justify-between gap-2 px-2 py-2">
           <Box className="flex min-w-0 flex-1 items-center justify-start overflow-x-auto">
-            <Tabs
-              value={props.selectedSymbol}
-              onChange={(value) => value && props.onSymbolSelect(value)}
+            <div
+              role="group"
+              aria-label="Chart symbol"
               data-testid="chart-tabs"
+              className="flex flex-nowrap items-stretch justify-start"
             >
-              <Tabs.List className="flex flex-nowrap items-center justify-start gap-2">
-                <For each={props.symbols}>{(symbol) => (
-                  <Tabs.Tab value={symbol} data-testid={`chart-tab-${symbol}`}>
+              <For each={props.symbols}>{(symbol) => {
+                const active = () => symbol === sym();
+                return (
+                  <button
+                    type="button"
+                    data-testid={`chart-tab-${symbol}`}
+                    aria-pressed={active() ? "true" : "false"}
+                    onClick={() => props.onSymbolSelect(symbol)}
+                    className={symbolButtonClass(active())}
+                  >
                     <span>{symbol}</span>
+                    {/* The timeframe is one global control (the select beside
+                        the tabs), so the badge is the same resolved label on
+                        every tab: showing it only on the active tab implied a
+                        per-symbol timeframe. The per-symbol testid stays. */}
                     <span
                       data-testid={`chart-tab-tf-${symbol}`}
-                      className="ml-1.5 rounded-[3px] bg-fin-surface-alt px-1 py-0.5 font-mono text-ui-micro font-semibold leading-none text-fin-text-muted"
+                      className="ml-2 font-mono text-ui-micro font-semibold leading-none text-fin-text-muted"
                     >
                       {activeTfLabel()}
                     </span>
-                  </Tabs.Tab>
-                )}</For>
-              </Tabs.List>
-            </Tabs>
+                  </button>
+                );
+              }}</For>
+            </div>
           </Box>
 
           <Show when={activePatternLabel()}>
             <span
               data-testid="chart-pattern-overlay-label"
               title={`Pattern overlay: trade ${activePatternLabel()}`}
-              class="hidden shrink-0 items-center gap-1 whitespace-nowrap rounded-[4px] border border-fin-border bg-fin-surface-alt px-1.5 py-0.5 font-mono text-ui-micro min-[1360px]:inline-flex"
+              class="hidden shrink-0 items-center gap-1 whitespace-nowrap font-mono text-ui-micro min-[1360px]:inline-flex"
               style={{ color: palette.TEXT_MUTED }}
             >
               <span
@@ -194,9 +228,10 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
 
           <Show when={legendItems().length > 0}>
             <div
+              role="group"
               data-testid="chart-trade-legend"
               aria-label="Trade marker legend"
-              class="hidden shrink-0 items-center gap-2.5 overflow-hidden whitespace-nowrap border-r border-fin-border pr-2.5 font-mono text-ui-micro min-[1360px]:flex"
+              class="hidden shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap border-r border-fin-border pr-2 font-mono text-ui-micro min-[1360px]:flex"
             >
               <For each={legendItems()}>{(item) => (
                 <span
@@ -217,12 +252,17 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
             </div>
           </Show>
 
-          <Group gap={6} align="center" className="flex flex-shrink-0 items-center">
+          <Group gap={8} align="center" className="flex flex-shrink-0 items-center">
+            {/* Visual captions only: each select already carries its
+                accessible name ("Chart timeframe" / "Chart zoom range"), so a
+                second spoken "TF"/"Zoom" is redundant. Kept in the DOM because
+                tests pin both captions. */}
             <Text
               size="xs"
               c="dimmed"
               className="whitespace-nowrap font-mono text-ui-micro"
               data-testid="chart-tf-caption"
+              aria-hidden="true"
             >
               TF
             </Text>
@@ -241,6 +281,15 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
               w={132}
               size="sm"
             />
+            <Text
+              size="xs"
+              c="dimmed"
+              className="whitespace-nowrap font-mono text-ui-micro"
+              data-testid="chart-zoom-caption"
+              aria-hidden="true"
+            >
+              Zoom
+            </Text>
             <Select
               id="chart-zoom-select"
               aria-label="Chart zoom range"
@@ -271,13 +320,14 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
             holidays={props.holidays}
             zoomValue={props.zoomValue}
             patternTradeId={props.patternTradeId}
+            highlightedTradeId={props.highlightedTradeId}
           />
         ) : (
           <Center
             data-testid="chart-placeholder"
             className="h-full rounded-fin bg-fin-surface"
           >
-            <Text c="dimmed">Select a symbol</Text>
+            <Text c="dimmed">Select a symbol above</Text>
           </Center>
         )}
       </Box>

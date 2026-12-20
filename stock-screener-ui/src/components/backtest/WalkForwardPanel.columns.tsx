@@ -11,20 +11,49 @@ export interface WalkForwardWindowRow extends WalkForwardWindowSummary {
   rowKey: string;
 }
 
-function fmtWindowTime(value: string): string {
+export function fmtWindowTime(value: string | undefined): string {
   return value ? value.slice(0, 16).replace("T", " ") : "—";
 }
 
+export function fmtParamValue(value: unknown): string {
+  if (value == null) return "—";
+  if (typeof value === "number") {
+    return Number.isInteger(value)
+      ? String(value)
+      : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  }
+  if (typeof value === "boolean") return value ? "on" : "off";
+  return String(value);
+}
+
+export function fmtChosenParams(params: Record<string, unknown> | undefined): string {
+  const entries = Object.entries(params ?? {});
+  if (entries.length === 0) return "—";
+  return entries.map(([key, value]) => `${key}=${fmtParamValue(value)}`).join(" · ");
+}
+
+function fmtScore(score: number | null | undefined): string {
+  return score == null
+    ? "—"
+    : score.toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
 /**
- * Column budget (R19): each `size` is content-based — widest header or
- * widest expected cell at paper's micro type, plus 16px cell padding
- * (8px × 2). Symbol 100 (≤12-char ticker), Window 56 ("Window" header),
- * start times 132 (16-char "2026-01-05 09:15" mono), Train score 104
- * (≤12-char locale number), OOS trades 84 ("OOS trades" header),
- * Test net PnL 96 ("Test net PnL" header / "+₹1234.5K"). The table's
- * min-width is the sum so the declared budget is explicit.
+ * Everything the five compact columns cannot show, on the row title:
+ * the in-sample train score and the params the train window chose.
  */
-export const WFO_WINDOWS_TABLE_MIN_WIDTH = 704;
+export function walkForwardRowTitle(row: WalkForwardWindowRow): string {
+  return `In-sample: ${fmtScore(row.train_score)} · Params: ${fmtChosenParams(row.chosen_params)}`;
+}
+
+/**
+ * Column budget (R19): each `size` is content-based at paper's micro type,
+ * plus cell padding (6px × 2). Symbol 80 (≤10-char ticker), Win 40,
+ * Test start 96 (16-char "2026-01-05 09:15" mono), OOS 56, Test net 72
+ * ("+₹1234.5K"). The table's 380px floor leaves a little breathing room over
+ * the 344px column sum so a narrow rail never squeezes the mono dates.
+ */
+export const WFO_WINDOWS_TABLE_MIN_WIDTH = 380;
 
 export function buildWalkForwardColumns(): TableColumnDef<WalkForwardWindowRow>[] {
   return [
@@ -32,21 +61,21 @@ export function buildWalkForwardColumns(): TableColumnDef<WalkForwardWindowRow>[
       id: "symbol",
       header: "Symbol",
       accessorKey: "symbol",
-      size: 100,
+      size: 80,
       meta: { align: "left" },
       cell: ({ row }) => (
         <div class="flex items-center justify-start">
-          <Text fw={500} ta="left">
-            {row.original.symbol}
+          <Text ta="left" truncate>
+            {row.original.symbol ?? ""}
           </Text>
         </div>
       ),
     },
     {
       id: "window_idx",
-      header: "Window",
+      header: "Win",
       accessorKey: "window_idx",
-      size: 56,
+      size: 40,
       meta: { align: "right" },
       cell: ({ row }) => (
         <div class="flex items-center justify-end">
@@ -57,76 +86,41 @@ export function buildWalkForwardColumns(): TableColumnDef<WalkForwardWindowRow>[
       ),
     },
     {
-      id: "train_start_time",
-      header: "Train start",
-      accessorKey: "train_start_time",
-      size: 132,
-      meta: { align: "left" },
-      cell: ({ row }) => (
-        <div class="flex items-center justify-start">
-          <Text ta="left" className="font-mono tabular-nums">
-            {fmtWindowTime(row.original.train_start_time)}
-          </Text>
-        </div>
-      ),
-    },
-    {
       id: "test_start_time",
       header: "Test start",
       accessorKey: "test_start_time",
-      size: 132,
+      size: 96,
       meta: { align: "left" },
       cell: ({ row }) => (
         <div class="flex items-center justify-start">
           <Text ta="left" className="font-mono tabular-nums">
-            {fmtWindowTime(row.original.test_start_time)}
+            {row.original.test_start_time ? fmtWindowTime(row.original.test_start_time) : ""}
           </Text>
         </div>
       ),
     },
     {
-      id: "train_score",
-      header: "Train score",
-      accessorKey: "train_score",
-      size: 104,
+      id: "test_trade_count",
+      header: "OOS",
+      accessorKey: "test_trade_count",
+      size: 56,
       meta: { align: "right" },
       cell: ({ row }) => {
-        const score = row.original.train_score;
+        const count = row.original.test_trade_count;
         return (
           <div class="flex items-center justify-end">
-            <Text
-              ta="right"
-              c={score == null || score === 0 ? "dimmed" : getPnLTextColor(score)}
-              fw={score != null && score !== 0 ? 600 : undefined}
-              className="font-mono tabular-nums"
-            >
-              {score == null
-                ? "—"
-                : score.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+            <Text ta="right" className="font-mono tabular-nums">
+              {count == null ? "—" : count}
             </Text>
           </div>
         );
       },
     },
     {
-      id: "test_trade_count",
-      header: "OOS trades",
-      accessorKey: "test_trade_count",
-      size: 84,
-      meta: { align: "right" },
-      cell: ({ row }) => (
-        <div class="flex items-center justify-end">
-          <Text ta="right" className="font-mono tabular-nums">
-            {row.original.test_trade_count ?? 0}
-          </Text>
-        </div>
-      ),
-    },
-    {
       id: "test_net_pnl",
-      header: "Test net PnL",
+      header: "Test net",
       accessorKey: "test_net_pnl",
-      size: 96,
+      size: 72,
       meta: { align: "right" },
       cell: ({ row }) => {
         const pnl = row.original.test_net_pnl;

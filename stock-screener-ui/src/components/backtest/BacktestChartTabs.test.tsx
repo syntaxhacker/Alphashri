@@ -113,6 +113,7 @@ describe("BacktestChartTabs chart branch", () => {
     renderTabs("RELIANCE");
     expect(screen.getByTestId("chart-tab-tf-RELIANCE")).toHaveTextContent("1D");
     expect(screen.getByTestId("chart-tf-caption")).toHaveTextContent("TF");
+    expect(screen.getByTestId("chart-zoom-caption")).toHaveTextContent("Zoom");
     const nativeOption = within(screen.getByTestId("chart-tf-select")).getByRole("option", {
       name: "Native (1D)",
     });
@@ -245,6 +246,44 @@ describe("BacktestChartTabs chart branch", () => {
     expect(screen.getByTestId("chart-pattern-overlay-label")).toHaveTextContent(
       "#2 Head & Shoulders",
     );
+  });
+
+  // The TF select is global, so the badge must not imply a per-symbol
+  // timeframe by appearing only on the active tab. Every tab carries the same
+  // resolved label; the per-symbol testid stays for existing consumers.
+  test("repeats the global timeframe badge on every symbol tab", () => {
+    render(
+      () => (
+        <BacktestChartTabs
+          symbols={["RELIANCE", "TCS"]}
+          selectedSymbol="RELIANCE"
+          onSymbolSelect={() => {}}
+          zoomValue="all"
+          onZoomChange={() => {}}
+          chartDataMap={
+            new Map([
+              ["RELIANCE", chartData("RELIANCE")],
+              ["TCS", chartData("TCS")],
+            ])
+          }
+          selectedTf={null}
+          onTfChange={() => {}}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("chart-tab-tf-RELIANCE")).toHaveTextContent("1D");
+    expect(screen.getByTestId("chart-tab-tf-TCS")).toHaveTextContent("1D");
+  });
+
+  test("zoom caption is visual only; the select keeps its accessible name", () => {
+    renderTabs("RELIANCE");
+    const caption = screen.getByTestId("chart-zoom-caption");
+    expect(caption).toHaveTextContent("Zoom");
+    expect(caption).toHaveAttribute("aria-hidden", "true");
+    // One accessible name per control: the caption must not double it.
+    expect(screen.getByRole("combobox", { name: "Chart zoom range" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Zoom" })).toBeNull();
   });
 
   test("selected timeframe label overrides the native badge", () => {

@@ -5,13 +5,16 @@ import {
   bestBucket,
   bestWorstBySymbol,
   bucketBy,
+  canonicalExitLabel,
   EDGE_ALIASES,
+  exitMixShares,
   exitMixFromStats,
   entryHour,
   entryWeekday,
   exitReasonEdge,
   holdEdge,
   hourEdge,
+  sameEdgeBuckets,
   sideEdge,
   weekdayEdge,
   winRate,
@@ -56,6 +59,21 @@ describe("bucketBy", () => {
     );
     expect(out.map((b) => b.key)).toEqual(["win", "loss"]);
   });
+
+  test("skips missing/non-finite nets and coerces numeric strings once", () => {
+    const out = bucketBy(
+      [
+        makeTrade({ net_pnl: undefined as never }),
+        makeTrade({ net_pnl: Number.NaN }),
+        makeTrade({ net_pnl: "10" as never }),
+        makeTrade({ net_pnl: 5 }),
+      ],
+      () => ({ key: "a", label: "A", order: 0 }),
+    );
+    // NaN/undefined never reach the sum (no ₹NaN), and "10" adds 10, not "10".
+    expect(out[0]).toMatchObject({ count: 2, wins: 2, netPnl: 15 });
+    expect(Number.isFinite(out[0].netPnl)).toBe(true);
+  });
 });
 
 describe("time parsing (IST)", () => {
@@ -73,6 +91,13 @@ describe("time parsing (IST)", () => {
 
   test("entryWeekday resolves the IST weekday", () => {
     expect(entryWeekday(makeTrade({ entry_time: "2026-02-16T09:30:00+05:30" }))).toBe("Mon");
+  });
+
+  test("date-only stamps parse as IST midnight instead of Invalid Date", () => {
+    const t = makeTrade({ entry_time: "2026-02-16" });
+    expect(entryHour(t)).toBe(0);
+    expect(entryWeekday(t)).toBe("Mon");
+    expect(hourEdge([t]).map((b) => b.label)).toEqual(["00–01"]);
   });
 });
 
@@ -131,6 +156,31 @@ describe("edge groupings", () => {
     ]);
     expect(out.map((b) => b.label)).toEqual(["TP", "SL"]);
   });
+
+  test("exitReasonEdge uses the same canonical exit families as the exit mix", () => {
+    const out = exitReasonEdge([
+      makeTrade({ exit_reason: "TRAILING_STOP", net_pnl: 10 }),
+      makeTrade({ exit_reason: "trailing", net_pnl: -5 }),
+      makeTrade({ exit_reason: "MAX_HOLD", net_pnl: 3 }),
+      makeTrade({ exit_reason: "UNKNOWN", net_pnl: 1 }),
+      makeTrade({ exit_reason: undefined as never, net_pnl: 2 }),
+    ]);
+    expect(out.map((b) => b.label)).toEqual(["Trailing stop", "Max hold", "EOD"]);
+    expect(out[0]).toMatchObject({ count: 2, netPnl: 5 });
+    expect(out[2]).toMatchObject({ count: 2, netPnl: 3 });
+  });
+});
+
+describe("sameEdgeBuckets", () => {
+  test("treats equal rows as one value and any changed field as a new one", () => {
+    const a = [{ key: "09", label: "09–10", count: 2, wins: 1, losses: 1, netPnl: 10 }];
+    expect(sameEdgeBuckets(a, [{ ...a[0] }])).toBe(true);
+    expect(sameEdgeBuckets(a, a)).toBe(true);
+    expect(sameEdgeBuckets(a, [{ ...a[0], netPnl: 11 }])).toBe(false);
+    expect(sameEdgeBuckets(a, [{ ...a[0], key: "10" }])).toBe(false);
+    expect(sameEdgeBuckets(a, [{ ...a[0], expectancy: 1 }])).toBe(false);
+    expect(sameEdgeBuckets(a, [])).toBe(false);
+  });
 });
 
 describe("breakeven handling", () => {
@@ -143,8 +193,8 @@ describe("breakeven handling", () => {
     expect(winRate(out[0])).toBeCloseTo(50, 1);
   });
 
-  test("winRate of an all-breakeven bucket is 0", () => {
-    expect(winRate({ key: "a", label: "A", count: 2, wins: 0, losses: 0, netPnl: 0 })).toBe(0);
+  test("winRate of an all-breakeven bucket is unknowable (null)", () => {
+    expect(winRate({ key: "a", label: "A", count: 2, wins: 0, losses: 0, netPnl: 0 })).toBeNull();
   });
 
   test("winRate derives losses from breakeven when losses is absent", () => {
@@ -152,8 +202,13 @@ describe("breakeven handling", () => {
     expect(winRate({ key: "a", label: "A", count: 5, wins: 2, breakeven: 1, netPnl: 0 })).toBe(50);
   });
 
-  test("winRate falls back to wins/count when neither losses nor breakeven is known", () => {
-    expect(winRate({ key: "a", label: "A", count: 4, wins: 1, netPnl: 0 })).toBe(25);
+  test("winRate is null when the split is unknowable (no breakeven/losses)", () => {
+    expect(winRate({ key: "a", label: "A", count: 4, wins: 1, netPnl: 0 })).toBeNull();
+  });
+
+  test("winRate prefers the backend win_rate_pct over a wins/count derivation", () => {
+    expect(winRate({ key: "a", label: "A", count: 5, wins: 1, winRatePct: 40, netPnl: 0 })).toBe(40);
+    expect(winRate({ key: "a", label: "A", winRatePct: 75, netPnl: 0 })).toBe(75);
   });
 });
 
@@ -223,6 +278,28 @@ describe("backendEdgeBuckets (stats.edge, optional)", () => {
       { key: "LONG", label: "Long", count: 5, wins: 2, losses: 2, breakeven: 1, netPnl: 40 },
     ]);
     expect(winRate(out![0])).toBe(50);
+  });
+
+  test("preserves win_rate_pct and leaves omitted count/wins absent", () => {
+    const stats = {
+      edge: {
+        bySide: [
+          { key: "LONG", label: "Long", count: 4, wins: 1, losses: 3, net_pnl: 10, win_rate_pct: 25 },
+          { key: "SHORT", label: "Short", net_pnl: -5, win_rate_pct: 60 },
+          { key: "FLAT", label: "Flat", net_pnl: 0 },
+        ],
+      },
+    };
+    const out = backendEdgeBuckets(stats, EDGE_ALIASES.side)!;
+    expect(out[0]).toMatchObject({ winRatePct: 25 });
+    expect(winRate(out[0])).toBe(25);
+    // Omitted count/wins stay absent instead of becoming a confident 0%.
+    expect(out[1]).not.toHaveProperty("count");
+    expect(out[1]).not.toHaveProperty("wins");
+    expect(winRate(out[1])).toBe(60);
+    expect(out[2]).not.toHaveProperty("count");
+    expect(out[2]).not.toHaveProperty("wins");
+    expect(winRate(out[2])).toBeNull();
   });
 
   test("returns null when stats.edge is absent or the dimension is missing", () => {
@@ -303,6 +380,21 @@ describe("bestWorstBySymbol (R51)", () => {
   });
 });
 
+describe("canonicalExitLabel", () => {
+  test("maps known families, missing and UNKNOWN to one label set", () => {
+    expect(canonicalExitLabel("TP_HIT")).toBe("TP");
+    expect(canonicalExitLabel("SL")).toBe("SL");
+    expect(canonicalExitLabel("trailing_stop")).toBe("Trailing stop");
+    expect(canonicalExitLabel("TRAIL")).toBe("Trailing stop");
+    expect(canonicalExitLabel("MAX_HOLD")).toBe("Max hold");
+    expect(canonicalExitLabel("EOD_15:15")).toBe("EOD");
+    expect(canonicalExitLabel(undefined)).toBe("EOD");
+    expect(canonicalExitLabel("")).toBe("EOD");
+    expect(canonicalExitLabel("UNKNOWN")).toBe("EOD");
+    expect(canonicalExitLabel("custom_x")).toBe("CUSTOM_X");
+  });
+});
+
 describe("exitMixFromStats (R54)", () => {
   test("normalizes cross-family exit keys into canonical order", () => {
     expect(
@@ -324,5 +416,21 @@ describe("exitMixFromStats (R54)", () => {
     expect(exitMixFromStats({})).toBeNull();
     expect(exitMixFromStats({ exits: {} })).toBeNull();
     expect(exitMixFromStats({ exits: { TP: 0 } })).toBeNull();
+  });
+});
+
+describe("exitMixShares", () => {
+  test("normalises counts to percentages and empties a zero total", () => {
+    expect(
+      exitMixShares([
+        { label: "TP", count: 3 },
+        { label: "SL", count: 1 },
+      ]),
+    ).toEqual([
+      { label: "TP", count: 3, pct: 75 },
+      { label: "SL", count: 1, pct: 25 },
+    ]);
+    expect(exitMixShares(null)).toEqual([]);
+    expect(exitMixShares([{ label: "TP", count: 0 }])).toEqual([]);
   });
 });

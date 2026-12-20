@@ -18,6 +18,26 @@ function failureNote(job: JobDTO): string {
 }
 
 /**
+ * Optional next-step hint for a failed scan. Keyed by the backend's stable
+ * `error_code`; the code itself is never shown, and an unknown code falls
+ * back to the generic retry hint only when the backend marks it retryable.
+ */
+const ERROR_HINTS: Record<string, string> = {
+  market_data_unavailable: "Check the market data feed, then retry.",
+  universe_unavailable: "Check the symbol list, then retry.",
+  hit_persist_failed: "Results may be missing from the last scan. Retry.",
+  hit_cleanup_failed: "Partial results were discarded; contact support if it recurs.",
+  supersede_failed: "Stale results may still appear. Retry the scan.",
+  scan_failed: "Retry in a few minutes.",
+};
+
+function failureHint(job: JobDTO): string {
+  const hint = job.error_code ? ERROR_HINTS[job.error_code] : undefined;
+  if (hint) return hint;
+  return job.retryable ? "Retry in a few minutes." : "";
+}
+
+/**
  * Live scan progress / bounded-queue position. Always renders the
  * `patterns-job-status` contract testid, even when idle.
  */
@@ -30,6 +50,7 @@ export function JobStatus(props: JobStatusProps) {
     const position = props.queuePosition ?? job?.queue_position ?? null;
 
     let message = "Idle — no scan running";
+    let hint = "";
     if (isQueued) {
       message = position != null ? `Queued — position ${formatNumberIN(position)}` : "Queued";
     } else if (isRunning) {
@@ -45,10 +66,12 @@ export function JobStatus(props: JobStatusProps) {
       // and in ScanProgress, so this stays a text suffix (no duplicate testid).
       message = job?.reused ? `${base} · reused (data unchanged)` : base;
     } else if (status === "failed") {
-      // Raw job errors are backend exception text; keep the same no-leak
-      // policy as PatternsErrorCopy (diagnostics stay in the console/log).
+      // The backend now sends short human prose in `error`; the raw exception
+      // stays in its log. Show the prose (generic sentence when absent) and
+      // use `error_code` only to pick an optional hint/action.
       if (job?.error) console.error("[patterns] scan failed:", job.error);
-      message = "Scan failed";
+      message = job?.error?.trim() || "Scan failed";
+      if (job) hint = failureHint(job);
     } else if (status === "cancelled") {
       message = "Scan cancelled";
     }
@@ -58,15 +81,20 @@ export function JobStatus(props: JobStatusProps) {
       isRunning && job && job.total > 0
         ? Math.min(100, Math.round((job.done / job.total) * 100))
         : 0;
-    return { message, showBar, pct };
+    return { message, hint, showBar, pct };
   });
 
   return (
     <Box data-testid="patterns-job-status" className="flex min-w-[200px] max-w-[320px] flex-col gap-1">
-      <Box role="status" aria-live="polite" aria-atomic="true">
+      <Box role="status" aria-live="polite" aria-atomic="true" className="flex flex-col gap-0.5">
         <Text size="xs" c="dimmed" truncate>
           {view().message}
         </Text>
+        {view().hint ? (
+          <Text size="xs" c="dimmed" truncate data-testid="patterns-job-status-hint">
+            {view().hint}
+          </Text>
+        ) : null}
       </Box>
       {view().showBar ? (
         <Progress value={view().pct} size="sm" color="primary" aria-label="pattern scan progress" />

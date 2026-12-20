@@ -88,8 +88,8 @@ describe("WatchView streaming", () => {
     render(() => <WatchView universe="nifty500" timeframe="1D" />);
 
     await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
-    expect(screen.getByTestId("watch-stream-meta")).toHaveTextContent("Breakout");
-    expect(screen.getByTestId("watch-stream-meta")).toHaveTextContent("0.7");
+    expect(screen.getByTestId("watch-count")).toHaveTextContent("1 / 1");
+    expect(screen.queryByTestId("watch-stream-meta")).not.toBeInTheDocument();
     expect(screen.getByTestId("watch-streaming")).toHaveTextContent("loading more…");
     expect(screen.queryByTestId("watch-row-TCS")).not.toBeInTheDocument();
     expect(mockFetchWatch).not.toHaveBeenCalled();

@@ -193,6 +193,17 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
     }));
   };
 
+  const moveRule = (index: number, delta: -1 | 1) => {
+    setLocalError(null);
+    setDraft((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.patterns.length) return prev;
+      const patterns = [...prev.patterns];
+      [patterns[index], patterns[target]] = [patterns[target]!, patterns[index]!];
+      return { ...prev, patterns };
+    });
+  };
+
   const selectSaved = (strategy: SavedPatternStrategy) => {
     setLocalError(null);
     setDraft(clonePatternStrategy(strategy));
@@ -328,7 +339,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
               fallback={
                 <Show when={!libraryError()}>
                   <Text size="xs" c="dimmed" data-testid="pattern-strategy-empty-library">
-                    No saved combos yet. Build one on the right and click Save &amp; Apply.
+                    No saved combos yet. Build one and click Save &amp; Apply.
                   </Text>
                 </Show>
               }
@@ -339,6 +350,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                     <button
                       type="button"
                       onClick={() => selectSaved(saved)}
+                      aria-pressed={saved.id === selectedSavedId()}
                       data-testid={`pattern-strategy-item-${saved.id}`}
                       data-selected={saved.id === selectedSavedId() ? "true" : "false"}
                       className="flex w-full flex-col items-start gap-0.5 rounded-fin border px-2 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
@@ -378,6 +390,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                   value={draft().name}
                   onChange={(value) => updateDraft({ name: value })}
                   placeholder="e.g. Bear Flag Day Short"
+                  aria-label="Strategy name"
                   data-testid="pattern-strategy-name-input"
                 />
               </Box>
@@ -390,13 +403,19 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                   value={draft().description}
                   onChange={(value) => updateDraft({ description: value })}
                   placeholder="Optional note"
+                  aria-label="Description"
                   data-testid="pattern-strategy-description-input"
                 />
               </Box>
             </Box>
 
             <Show when={validationErrors().length > 0}>
-              <Alert color="warning" variant="light" data-testid="pattern-builder-validation">
+              <Alert
+                color="warning"
+                variant="light"
+                title="Fix these before saving"
+                data-testid="pattern-builder-validation"
+              >
                 <Box className="flex flex-col gap-0.5">
                   <For each={validationErrors()}>
                     {(message) => <Text size="xs">{message}</Text>}
@@ -448,11 +467,6 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                   )}
                 </For>
               </Box>
-              <Text size="xs" c="dimmed">
-                {draft().match_mode === "all"
-                  ? "ALL (AND): every pattern below must match on the same bar."
-                  : "ANY (OR): a signal fires when at least one pattern below matches."}
-              </Text>
 
               <Show
                 when={draft().patterns.length > 0}
@@ -470,10 +484,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                 <Box className="flex flex-col gap-1.5">
                   <For each={draft().patterns}>
                     {(rule, index) => {
-                      const meta = () => {
-                        const known = patternMetaSafe(rule.pattern_id);
-                        return known;
-                      };
+                      const familyLabel = () => patternFamilyLabel(rule.pattern_id);
                       return (
                         <>
                           <Box
@@ -481,36 +492,63 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                             data-testid={`pattern-rule-${rule.pattern_id}`}
                           >
                             <Box className="flex min-w-0 items-center gap-2">
-                              <Box className="flex min-w-0 flex-1 flex-col gap-0.5">
-                                <Box className="flex min-w-0 flex-wrap items-center gap-1.5">
-                                  <Text size="sm" fw={600} className="truncate">
-                                    {patternName(rule.pattern_id)}
-                                  </Text>
-                                  <Badge
-                                    size="xs"
-                                    variant="outline"
-                                    style={{ color: directionColor(patternDirection(rule.pattern_id)) }}
-                                  >
-                                    {patternDirectionLabel(patternDirection(rule.pattern_id))}
-                                  </Badge>
-                                  <Badge size="xs" variant="light" color="gray">
-                                    {meta().familyLabel}
-                                  </Badge>
-                                </Box>
-                                <Text size="xs" c="dimmed" className="text-ui-micro">
-                                  {meta().id}
+                              <Box className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                                <Text
+                                  size="xs"
+                                  c="dimmed"
+                                  className="font-mono"
+                                  aria-hidden="true"
+                                >
+                                  #{index() + 1}
                                 </Text>
+                                <Text size="sm" fw={600} className="truncate">
+                                  {patternName(rule.pattern_id)}
+                                </Text>
+                                <Badge
+                                  size="xs"
+                                  variant="outline"
+                                  style={{ color: directionColor(patternDirection(rule.pattern_id)) }}
+                                >
+                                  {patternDirectionLabel(patternDirection(rule.pattern_id))}
+                                </Badge>
+                                <Badge size="xs" variant="light" color="gray">
+                                  {familyLabel()}
+                                </Badge>
                               </Box>
-                              <Button
-                                size="xs"
-                                variant="subtle"
-                                color="error"
-                                onClick={() => removeRule(index())}
-                                data-testid={`remove-pattern-${rule.pattern_id}`}
-                                aria-label={`Remove ${patternName(rule.pattern_id)}`}
-                              >
-                                Remove
-                              </Button>
+                              <Box className="flex shrink-0 items-center gap-1">
+                                <Button
+                                  size="xs"
+                                  variant="subtle"
+                                  onClick={() => moveRule(index(), -1)}
+                                  disabled={index() === 0}
+                                  aria-label={`Move ${patternName(rule.pattern_id)} earlier`}
+                                  title="Move earlier"
+                                  data-testid={`move-up-${rule.pattern_id}`}
+                                >
+                                  ↑
+                                </Button>
+                                <Button
+                                  size="xs"
+                                  variant="subtle"
+                                  onClick={() => moveRule(index(), 1)}
+                                  disabled={index() === draft().patterns.length - 1}
+                                  aria-label={`Move ${patternName(rule.pattern_id)} later`}
+                                  title="Move later"
+                                  data-testid={`move-down-${rule.pattern_id}`}
+                                >
+                                  ↓
+                                </Button>
+                                <Button
+                                  size="xs"
+                                  variant="subtle"
+                                  color="error"
+                                  onClick={() => removeRule(index())}
+                                  data-testid={`remove-pattern-${rule.pattern_id}`}
+                                  aria-label={`Remove ${patternName(rule.pattern_id)}`}
+                                >
+                                  Remove
+                                </Button>
+                              </Box>
                             </Box>
                             <Box className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_130px]">
                               <Box className="flex flex-col gap-1">
@@ -527,12 +565,13 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                                     })
                                   }
                                   data={PATTERN_RULE_STATUS_OPTIONS}
+                                  aria-label={`Signal status for ${patternName(rule.pattern_id)}`}
                                   data-testid={`pattern-rule-status-${index()}`}
                                 />
                               </Box>
                               <Box className="flex flex-col gap-1">
                                 <Text size="xs" className={FIELD_LABEL}>
-                                  Min confidence
+                                  Min confidence %
                                 </Text>
                                 <NumberInput
                                   size="sm"
@@ -549,6 +588,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                                       ),
                                     })
                                   }
+                                  aria-label={`Minimum confidence for ${patternName(rule.pattern_id)}`}
                                   data-testid={`pattern-rule-confidence-${index()}`}
                                 />
                               </Box>
@@ -582,6 +622,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                   value=""
                   onChange={(value) => addPattern(value)}
                   data={availablePatternOptions()}
+                  aria-label="Add pattern"
                   placeholder={
                     atRuleLimit()
                       ? `Rule limit reached (${MAX_PATTERN_RULES})`
@@ -604,22 +645,9 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
               className="flex min-w-0 flex-col gap-2 rounded-fin border border-fin-border bg-fin-surface p-2.5"
               data-testid="pattern-builder-trade-plan"
             >
-              <Box className="flex flex-wrap items-center justify-between gap-2">
-                <Text size="sm" fw={700}>
-                  Trade plan
-                </Text>
-                <Box className="flex flex-wrap items-center gap-1.5">
-                  <Badge size="xs" variant="light" color="gray">
-                    Entry · Next session open
-                  </Badge>
-                  <Badge size="xs" variant="light" color="gray">
-                    Timeframe · {timeframe()}
-                  </Badge>
-                  <Badge size="xs" variant="light" color="gray">
-                    Exit · {exitMode() === "bracket" ? `Bracket ${formatPatternRr(rrTarget())}` : "Hold"}
-                  </Badge>
-                </Box>
-              </Box>
+              <Text size="sm" fw={700}>
+                Trade plan
+              </Text>
               <Box className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 <Box className="flex min-w-0 flex-col gap-1">
                   <Text size="xs" className={FIELD_LABEL}>
@@ -707,6 +735,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                         holding_bars: Math.min(60, Math.max(1, Math.trunc(Number(value) || 1))),
                       })
                     }
+                    aria-label="Hold sessions"
                     data-testid="pattern-hold-input"
                   />
                 </Box>
@@ -725,6 +754,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                         trade_size: Math.min(5000, Math.max(1, Math.trunc(Number(value) || 100))),
                       })
                     }
+                    aria-label="Trade size (quantity)"
                     data-testid="pattern-size-input"
                   />
                 </Box>
@@ -743,6 +773,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                         stop_loss_pct: Math.min(50, Math.max(0, Number(value) || 0)),
                       })
                     }
+                    aria-label="Stop loss percent"
                     data-testid="pattern-sl-input"
                   />
                 </Box>
@@ -761,6 +792,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                         take_profit_pct: Math.min(100, Math.max(0, Number(value) || 0)),
                       })
                     }
+                    aria-label="Take profit percent"
                     data-testid="pattern-tp-input"
                   />
                 </Box>
@@ -906,7 +938,6 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                   text="SL / TP checked on high–low; SL wins if both touch"
                 />
               </Show>
-              <TimelineRow step="Always" text="Brokerage, taxes and costs included" />
             </Box>
           </Box>
         </Box>
@@ -947,6 +978,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
               disabled={!canSave()}
               loading={isSavingPatternStrategies()}
               onClick={() => void handleSaveOnly()}
+              title={canSave() ? undefined : validationErrors().join(" ")}
               data-testid="pattern-builder-save"
             >
               Save
@@ -956,6 +988,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
               variant="filled"
               disabled={!canSave()}
               onClick={() => void handleSaveApply()}
+              title={canSave() ? undefined : validationErrors().join(" ")}
               data-testid="pattern-builder-save-apply"
             >
               Save &amp; Apply
@@ -965,6 +998,7 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
               variant="outline"
               disabled={!canSave()}
               onClick={() => void handleSaveRun()}
+              title={canSave() ? undefined : validationErrors().join(" ")}
               data-testid="pattern-builder-save-run"
             >
               Save &amp; Run
@@ -987,22 +1021,9 @@ function TimelineRow(props: { step: string; text: string }) {
   );
 }
 
-function patternMetaSafe(patternId: string) {
-  const direction = patternDirection(patternId);
-  let familyLabel = "";
-  let foundName = patternName(patternId);
+function patternFamilyLabel(patternId: string): string {
   for (const family of PATTERN_FAMILIES) {
-    const match = family.patterns.find((pattern) => pattern.id === patternId);
-    if (match) {
-      familyLabel = family.label;
-      foundName = match.name;
-      break;
-    }
+    if (family.patterns.some((pattern) => pattern.id === patternId)) return family.label;
   }
-  return {
-    id: patternId,
-    name: foundName,
-    familyLabel: familyLabel || "Pattern",
-    direction,
-  };
+  return "Pattern";
 }

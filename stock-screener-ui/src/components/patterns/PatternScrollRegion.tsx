@@ -1,4 +1,12 @@
-import { Show, type JSX } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  onCleanup,
+  onMount,
+  Show,
+  type Accessor,
+  type JSX,
+} from "solid-js";
 import { Box } from "@/ui";
 import { cn } from "@/ui/cn";
 import { ScrollSidewaysCue } from "./ScrollSidewaysCue";
@@ -11,6 +19,12 @@ import { ScrollSidewaysCue } from "./ScrollSidewaysCue";
 // `z-index: 1`. The header corner's `z-[3]` therefore needs `!` too,
 // or the inline z wins over the class and body cells (z-[2]) paint
 // over the SYMBOL header.
+//
+// Body cells inherit the row background instead of forcing the surface:
+// the shared cell already resolves to the <tr> tint, and the pinned column
+// must not paint over hover (7% primary) or the selected row (inline
+// PRIMARY@12%). The header keeps the surface-alt fill so rows scrolling
+// underneath never show through it.
 const STICKY_FIRST_COLUMN = [
   "[&_th:first-of-type]:sticky",
   "[&_th:first-of-type]:left-0",
@@ -20,11 +34,171 @@ const STICKY_FIRST_COLUMN = [
   "[&_td:first-of-type]:sticky",
   "[&_td:first-of-type]:left-0",
   "[&_td:first-of-type]:z-[2]",
-  "[&_td:first-of-type]:[background:var(--color-fin-surface)]!",
+  "[&_td:first-of-type]:[background:inherit]!",
   "[&_td:first-of-type]:[box-shadow:1px_0_0_0_var(--color-fin-border)]!",
 ].join(" ");
 
 const KEYBOARD_SCROLL_STEP = 80;
+
+/** Body rows the shared table renders; group/header rows are excluded. */
+const ROVING_ROW_SELECTOR = 'tbody tr[data-row="stock"]';
+
+const ROVING_ROW_KEYS = new Set(["ArrowDown", "ArrowUp", "Home", "End"]);
+
+export interface RovingRowNavigationOptions {
+  /** Element containing the table (the scroll region's root). */
+  container: Accessor<HTMLElement | undefined>;
+  /** Rows in the rendered body, after sorting/filtering. */
+  rowCount: Accessor<number>;
+  /** Changes whenever the table element can be replaced (keyed remounts). */
+  tableKey?: Accessor<unknown>;
+}
+
+export interface RovingRowNavigation {
+  /** Index of the row that currently owns the single tab stop. */
+  index: Accessor<number>;
+  /** Attributes for the table's `getRowAttributes`: tab stop, index and ARIA row position. */
+  rowAttributes: (index: number) => Record<string, string | number>;
+  /** Region keydown hook; true when it consumed the event. */
+  onKeyDown: (event: KeyboardEvent) => boolean;
+}
+
+/**
+ * One-row tab stop + arrow navigation for the pattern tables. Rows are keyed
+ * by their absolute body index (virtualized rows keep the index of the full
+ * sorted set), so the same contract holds with or without a window mounted.
+ *
+ * The table also mirrors the full row count onto its `<table>` as
+ * `aria-rowcount`: the shared table is owned elsewhere and exposes no table
+ * attribute hook, and a windowed body would otherwise announce only the
+ * mounted slice. `aria-rowindex` rides on each row through `rowAttributes`.
+ */
+export function useRovingRowNavigation(options: RovingRowNavigationOptions): RovingRowNavigation {
+  const [index, setIndex] = createSignal(0);
+
+  const clamp = (value: number): number => {
+    const count = options.rowCount();
+    if (count <= 0) return 0;
+    return Math.min(Math.max(value, 0), count - 1);
+  };
+
+  // Keep the tab stop on a row that still exists after a filter/sort/shrink.
+  createEffect(() => {
+    const next = clamp(index());
+    if (next !== index()) setIndex(next);
+  });
+
+  // Clicking (or tabbing into) a row makes it the next tab stop.
+  createEffect(() => {
+    const el = options.container();
+    if (!el) return;
+    const onFocusIn = (event: FocusEvent) => {
+      const row = (event.target as HTMLElement | null)?.closest?.(ROVING_ROW_SELECTOR);
+      if (!row || !el.contains(row)) return;
+      const next = Number(row.getAttribute("data-row-index"));
+      if (Number.isFinite(next)) setIndex(clamp(next));
+    };
+    el.addEventListener("focusin", onFocusIn);
+    onCleanup(() => el.removeEventListener("focusin", onFocusIn));
+  });
+
+  createEffect(() => {
+    options.tableKey?.();
+    const el = options.container();
+    if (!el) return;
+    const table = el.querySelector<HTMLTableElement>("table");
+    if (!table) return;
+    table.setAttribute("aria-rowcount", String(options.rowCount()));
+  });
+
+  const rowAt = (target: number): HTMLElement | null => {
+    const el = options.container();
+    if (!el) return null;
+    for (const row of el.querySelectorAll<HTMLElement>(ROVING_ROW_SELECTOR)) {
+      if (Number(row.getAttribute("data-row-index")) === target) return row;
+    }
+    return null;
+  };
+
+  const rowHeight = (): number => {
+    const measured = rowAt(index())?.getBoundingClientRect?.().height ?? 0;
+    return measured > 0 ? measured : 18;
+  };
+
+  // Wheel/touch scrolling moves the tab stop to the first visible row: the
+  // previous row can unmount with the window, and a tab stop that is not in
+  // the DOM would leave the table with no row in the tab order. The table's
+  // `focusIndex` prop keeps the current tab stop mounted, so syncing it from
+  // the viewport also stops a far-away row from anchoring the window.
+  // Captured on the container so a table remount (the list's keyed <Show>)
+  // does not strand the listener on a detached scrollport.
+  createEffect(() => {
+    const el = options.container();
+    if (!el) return;
+    const onScroll = (event: Event) => {
+      const scroller = event.target as HTMLElement | null;
+      if (!scroller || !scroller.classList.contains("paper-tanstack-scroll")) return;
+      // Keyboard focus scrolls the row into view; keep the tab stop there
+      // while it is visible instead of snapping back to the viewport's top.
+      const height = rowHeight();
+      const rowTop = index() * height;
+      const rowVisible =
+        rowTop + height > scroller.scrollTop && rowTop < scroller.scrollTop + scroller.clientHeight;
+      if (rowVisible) return;
+      setIndex(clamp(Math.floor(scroller.scrollTop / height)));
+    };
+    el.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    onCleanup(() => el.removeEventListener("scroll", onScroll, { capture: true }));
+  });
+
+  const onKeyDown = (event: KeyboardEvent): boolean => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return false;
+    if (!ROVING_ROW_KEYS.has(event.key)) return false;
+    const target = event.target as HTMLElement | null;
+    const row = target?.closest?.(ROVING_ROW_SELECTOR) as HTMLElement | null;
+    if (!row) return false;
+    // Nested controls (chips, links, buttons) keep their own key semantics.
+    const control = target?.closest?.(
+      "button, a, input, select, textarea, [contenteditable='true']",
+    );
+    if (control && control !== row) return false;
+    const count = options.rowCount();
+    if (count <= 0) return false;
+    const current = Number(row.getAttribute("data-row-index"));
+    const from = Number.isFinite(current) ? current : index();
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? count - 1
+          : event.key === "ArrowDown"
+            ? from + 1
+            : from - 1;
+    event.preventDefault();
+    if (next < 0 || next >= count) return true;
+    setIndex(next);
+    const mounted = rowAt(next);
+    if (mounted) {
+      mounted.focus();
+      return true;
+    }
+    // The target sits outside the mounted window (Home/End or a window edge):
+    // `focusIndex` mounts it on the same update, so focus once the DOM has
+    // settled and the tab stop and focus never disagree.
+    queueMicrotask(() => rowAt(next)?.focus());
+    return true;
+  };
+
+  return {
+    index,
+    rowAttributes: (rowIndex: number) => ({
+      tabIndex: rowIndex === index() ? 0 : -1,
+      "data-row-index": rowIndex,
+      "aria-rowindex": rowIndex + 1,
+    }),
+    onKeyDown,
+  };
+}
 
 export interface PatternScrollRegionProps {
   children: JSX.Element;
@@ -38,33 +212,73 @@ export interface PatternScrollRegionProps {
   /** False when the narrow layout has no sideways scroll to afford. */
   showCue?: boolean;
   /**
-   * The region also owns vertical overflow. The table's internal scrollport is
-   * neutralised so there is a single scroll owner (one vertical bar) that can
-   * be focused, labelled and keyboard-scrolled.
+   * Enables vertical arrow-key scrolling. The table's own scrollport keeps
+   * ownership of vertical overflow (the virtual window measures it), so the
+   * region forwards Up/Down to it instead of neutralising it.
    */
   vertical?: boolean;
+  /** Row-navigation hook (see `useRovingRowNavigation`); true consumes the event. */
+  onKeyDown?: (event: KeyboardEvent) => boolean;
 }
 
 /**
- * Explicit scroll region for dense pattern results. Horizontal-only by
- * default; `vertical` makes the same labelled region the scroller on both axes.
- * The sideways cue is hidden at desktop widths so it never steals space from
- * the 1600px layout.
+ * Explicit scroll region for dense pattern results. While it overflows
+ * sideways the region is the labelled, focusable keyboard surface;
+ * horizontal overflow is its own and vertical overflow stays on the table's
+ * scrollport (so the virtual window can measure it). The sideways cue is
+ * hidden at desktop widths so it never steals space from the 1600px layout.
  */
 export function PatternScrollRegion(props: PatternScrollRegionProps) {
+  let regionEl: HTMLDivElement | undefined;
+  // Unmeasured regions keep their labelled tab stop: removing it is only safe
+  // once overflow is actually known. A test DOM without layout (happy-dom
+  // reports clientWidth 0) therefore keeps the accessible region.
+  const [overflowing, setOverflowing] = createSignal(true);
+
+  const measureOverflow = () => {
+    const el = regionEl;
+    if (!el) return;
+    // A zero-width box (hidden panel, or no layout engine) cannot report
+    // overflow; never guess a region away from a keyboard user.
+    if (el.clientWidth <= 0) return;
+    setOverflowing(el.scrollWidth > el.clientWidth);
+  };
+
+  onMount(() => {
+    const el = regionEl;
+    if (!el) return;
+    const resize =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureOverflow) : null;
+    resize?.observe(el);
+    // The content can grow (more rows/columns) without resizing the region.
+    for (const child of Array.from(el.children)) resize?.observe(child);
+    const onWindowResize = () => measureOverflow();
+    window.addEventListener("resize", onWindowResize);
+    measureOverflow();
+    onCleanup(() => {
+      resize?.disconnect();
+      window.removeEventListener("resize", onWindowResize);
+    });
+  });
+
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented) return;
+    // Row navigation needs row-targeted events, so the hook runs before the
+    // target guard below; it owns its own control checks.
+    if (props.onKeyDown?.(event)) return;
     const horizontal = event.key === "ArrowLeft" || event.key === "ArrowRight";
     const vertical =
       props.vertical === true && (event.key === "ArrowUp" || event.key === "ArrowDown");
     if (!horizontal && !vertical) return;
+    // A focused control (search input, select, combobox, option) or table row
+    // owns its arrow keys: only the region itself scrolls when it is the
+    // event target (mirrors FilterModal's scroll dialog).
+    if (event.target !== event.currentTarget) return;
     const region = event.currentTarget as HTMLElement;
-    // Vertical mode disables the table's own scrollport, so the labelled
-    // region is the element that actually scrolls.
-    const scroller =
-      props.vertical === true
-        ? region
-        : region.querySelector<HTMLElement>(".paper-tanstack-scroll");
-    if (!scroller) return;
+    // Both axes drive the table's scrollport: it owns vertical overflow (the
+    // virtual window reads its scrollTop/clientHeight) and absorbs the
+    // horizontal overflow of the min-width table.
+    const scroller = region.querySelector<HTMLElement>(".paper-tanstack-scroll") ?? region;
     if (horizontal) {
       scroller.scrollLeft +=
         event.key === "ArrowRight" ? KEYBOARD_SCROLL_STEP : -KEYBOARD_SCROLL_STEP;
@@ -82,29 +296,20 @@ export function PatternScrollRegion(props: PatternScrollRegionProps) {
       <Show when={props.showCue !== false}>
         <ScrollSidewaysCue testId={props.cueTestId} className={props.cueClassName} />
       </Show>
-      <Show when={props.vertical}>
-        {/* The shared table clips its own scrollport, which leaves the table
-            taller than this region and unreachable. Turning that clip off
-            makes this labelled region the single scroll owner; sticky headers
-            and sticky first columns then pin against it. Scoped to this
-            region so other tables keep their own scrollport. */}
-        <style data-testid={`${props.testId}-inner-scroll-off`}>{`
-          [data-testid="${props.testId}"] .paper-tanstack-container,
-          [data-testid="${props.testId}"] .paper-tanstack-scroll {
-            overflow: visible !important;
-          }
-        `}</style>
-      </Show>
       <div
+        ref={(el: HTMLDivElement) => (regionEl = el)}
         data-testid={props.testId}
         data-scroll={props.vertical ? "vertical" : "horizontal"}
-        role="region"
-        aria-label={props.ariaLabel}
-        tabIndex={0}
+        role={overflowing() ? "region" : undefined}
+        aria-label={overflowing() ? props.ariaLabel : undefined}
+        tabIndex={overflowing() ? 0 : undefined}
         onKeyDown={onKeyDown}
+        onScroll={measureOverflow}
         className={cn(
-          "min-h-0 min-w-0 flex-1 overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-text",
-          props.vertical ? "overflow-y-auto overscroll-contain" : "overflow-y-hidden",
+          "min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-text",
+          // A flex column bounds the table's Paper to this region's height, so
+          // its scrollport (not this region) is the vertical scroller.
+          props.vertical ? "flex flex-col overscroll-contain" : undefined,
           props.stickyFirstColumn ? STICKY_FIRST_COLUMN : undefined,
           props.className,
         )}

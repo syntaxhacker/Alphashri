@@ -1,4 +1,4 @@
-// edgeAnalytics — pure aggregations behind the Edge AI panel. All grouping is
+// edgeAnalytics — pure aggregations behind the edge panel. All grouping is
 // timezone-aware (IST) and returns labelled buckets ready to render as bars.
 import type { Trade } from "../../types/backtest";
 import { canonicalSide } from "./tradeFilters";
@@ -6,11 +6,15 @@ import { canonicalSide } from "./tradeFilters";
 export interface EdgeBucket {
   key: string;
   label: string;
-  count: number;
-  wins: number;
+  /** Trade count; absent when the source payload omitted it (never fabricated). */
+  count?: number;
+  /** Winning trades; absent when the source payload omitted it. */
+  wins?: number;
   losses?: number;
   breakeven?: number;
   netPnl: number;
+  /** Backend win rate (% of decided trades). Preferred over a wins/count derivation. */
+  winRatePct?: number;
   /** Backend profit factor; `null` = infinite (profits, no losses). Absent on client `bucketBy` buckets. */
   profitFactor?: number | null;
   /** Backend expectancy (₹/trade). Absent on client `bucketBy` buckets. */
@@ -18,22 +22,54 @@ export interface EdgeBucket {
 }
 
 /**
- * Wins / (wins+losses) — breakeven excluded, as in canonical BE stats on aligned inputs.
- * When `losses` is absent but `breakeven` is known, losses are derived exactly
- * (count - wins - breakeven). When both are absent the split is unknowable, so
- * this falls back to wins/count: a conservative lower bound, never treating
- * unknown trades as decided losses.
+ * Content equality for bucket lists. A recomputation that produces the same
+ * rows must be the same value, or `<For>` sees fresh object identities and
+ * remounts every row. Compares every field that can reach the DOM or a title.
  */
-export const winRate = (b: EdgeBucket): number => {
+export function sameEdgeBuckets(a: EdgeBucket[], b: EdgeBucket[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i];
+    const y = b[i];
+    if (x === y) continue;
+    if (
+      x.key !== y.key ||
+      x.label !== y.label ||
+      x.count !== y.count ||
+      x.wins !== y.wins ||
+      x.losses !== y.losses ||
+      x.breakeven !== y.breakeven ||
+      x.netPnl !== y.netPnl ||
+      x.winRatePct !== y.winRatePct ||
+      x.profitFactor !== y.profitFactor ||
+      x.expectancy !== y.expectancy
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Wins / (wins+losses) as a percentage, `null` when the split is unknowable.
+ * `winRatePct` from the backend wins outright; otherwise `losses` (or losses
+ * derived exactly from `breakeven`) decides the denominator. When neither is
+ * known this returns `null` instead of wins/count: counting breakeven or
+ * unknown trades as decided losses is not a conservative bound, it is wrong.
+ */
+export const winRate = (b: EdgeBucket): number | null => {
+  if (b.winRatePct !== undefined) return b.winRatePct;
+  if (b.wins === undefined) return null;
   if (b.losses !== undefined) {
     const decided = b.wins + b.losses;
-    return decided > 0 ? (b.wins / decided) * 100 : 0;
+    return decided > 0 ? (b.wins / decided) * 100 : null;
   }
-  if (b.breakeven !== undefined) {
+  if (b.breakeven !== undefined && b.count !== undefined) {
     const decided = b.wins + Math.max(0, b.count - b.wins - b.breakeven);
-    return decided > 0 ? (b.wins / decided) * 100 : 0;
+    return decided > 0 ? (b.wins / decided) * 100 : null;
   }
-  return b.count > 0 ? (b.wins / b.count) * 100 : 0;
+  return null;
 };
 
 /** First bucket with the highest net P&L (only if positive). */
@@ -83,7 +119,37 @@ export interface ExitMixEntry {
   count: number;
 }
 
+export interface ExitMixShare extends ExitMixEntry {
+  pct: number;
+}
+
+/** Normalise exit mix counts to 100% shares; empty when there is nothing to divide. */
+export function exitMixShares(mix: ExitMixEntry[] | null | undefined): ExitMixShare[] {
+  const rows = mix ?? [];
+  const total = rows.reduce((s, m) => s + m.count, 0);
+  if (total <= 0) return [];
+  return rows.map((m) => ({ ...m, pct: (m.count / total) * 100 }));
+}
+
 const EXIT_MIX_ORDER = ["TP", "SL", "EOD", "Trailing stop", "Max hold"] as const;
+
+/**
+ * One canonical exit-family label shared by every edge surface. A missing
+ * reason (or the backend's "UNKNOWN" placeholder) is an end-of-data exit, as in
+ * `tradeFilters.tradeReason`; known families collapse to their group so
+ * "TRAILING_STOP" and "trailing" cannot land in different buckets.
+ */
+export function canonicalExitLabel(reason: unknown): string {
+  const raw = typeof reason === "string" ? reason.trim() : "";
+  const upper = raw.toUpperCase();
+  if (!upper || upper === "UNKNOWN") return "EOD";
+  if (upper.startsWith("TP")) return "TP";
+  if (upper.startsWith("SL")) return "SL";
+  if (upper.startsWith("TRAIL")) return "Trailing stop";
+  if (upper.includes("MAX") && upper.includes("HOLD")) return "Max hold";
+  if (upper.startsWith("EOD")) return "EOD";
+  return upper;
+}
 
 /** R54: cross-family exit mix from canonical stats.exits ({reason: count}). */
 export function exitMixFromStats(
@@ -95,18 +161,7 @@ export function exitMixFromStats(
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     const count = Number(value);
     if (!Number.isFinite(count) || count <= 0) continue;
-    const upper = key.toUpperCase();
-    const label = upper.startsWith("TP")
-      ? "TP"
-      : upper.startsWith("SL")
-        ? "SL"
-        : upper.startsWith("TRAILING")
-          ? "Trailing stop"
-          : upper.includes("MAX") && upper.includes("HOLD")
-            ? "Max hold"
-            : upper.startsWith("EOD")
-              ? "EOD"
-              : key;
+    const label = canonicalExitLabel(key);
     totals.set(label, (totals.get(label) ?? 0) + count);
   }
   if (totals.size === 0) return null;
@@ -134,6 +189,10 @@ export function bucketBy(
 ): EdgeBucket[] {
   const map = new Map<string, EdgeBucket & { order: number }>();
   for (const t of trades) {
+    // Coerce once: a missing/NaN net would poison the bucket sum (₹NaN, NaN%
+    // bar widths) and a numeric string would concatenate instead of adding.
+    const pnl = Number(t.net_pnl);
+    if (!Number.isFinite(pnl)) continue;
     const k = keyFn(t);
     if (!k) continue;
     let b = map.get(k.key);
@@ -141,10 +200,10 @@ export function bucketBy(
       b = { key: k.key, label: k.label, count: 0, wins: 0, losses: 0, breakeven: 0, netPnl: 0, order: k.order };
       map.set(k.key, b);
     }
-    b.count += 1;
-    b.netPnl += t.net_pnl;
-    if (t.net_pnl > 0) b.wins += 1;
-    else if (t.net_pnl < 0) b.losses = (b.losses ?? 0) + 1;
+    b.count = (b.count ?? 0) + 1;
+    b.netPnl += pnl;
+    if (pnl > 0) b.wins = (b.wins ?? 0) + 1;
+    else if (pnl < 0) b.losses = (b.losses ?? 0) + 1;
     else b.breakeven = (b.breakeven ?? 0) + 1;
   }
   const list = [...map.values()];
@@ -157,7 +216,12 @@ const dayFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", week
 
 function toDate(s: string | undefined): Date | null {
   if (!s) return null;
-  const iso = s.includes("T") ? s : s.replace(" ", "T");
+  const text = s.trim();
+  if (!text) return null;
+  let iso = text.includes("T") ? text : text.replace(" ", "T");
+  // Date-only stamps are IST session dates (mirrors BacktestEquityCurve.parseTimeMs);
+  // pushing them through `${iso}+05:30` would produce an Invalid Date.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) iso = `${iso}T00:00:00`;
   const hasTz = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(iso);
   const d = new Date(hasTz ? iso : `${iso}+05:30`);
   return Number.isNaN(d.getTime()) ? null : d;
@@ -223,7 +287,7 @@ export function exitReasonEdge(trades: Trade[]): EdgeBucket[] {
   return bucketBy(
     trades,
     (t) => {
-      const reason = t.exit_reason || "EOD";
+      const reason = canonicalExitLabel(t.exit_reason);
       return { key: reason, label: reason, order: 0 };
     },
     true,
@@ -239,15 +303,21 @@ function normalizeBackendBucket(raw: unknown, fallbackKey: string): EdgeBucket |
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const key = String(r.key ?? r.label ?? r.name ?? fallbackKey);
-  const count = numOr(r.count ?? r.trades ?? r.n) ?? 0;
-  const wins = numOr(r.wins ?? r.win_count ?? r.winners) ?? 0;
+  // Missing fields stay missing: defaulting count/wins to 0 turns "unknown"
+  // into a confident 0% win rate.
+  const count = numOr(r.count ?? r.trades ?? r.n);
+  const wins = numOr(r.wins ?? r.win_count ?? r.winners);
   const breakeven = numOr(r.breakeven ?? r.breakeven_trades ?? r.breakeven_count);
   // Backend buckets carry canonical {count,wins,losses,breakeven}; when losses
   // is omitted but breakeven is present, losses follow exactly from the invariant.
   const losses =
     numOr(r.losses ?? r.loss_count ?? r.losers) ??
-    (breakeven !== undefined ? Math.max(0, count - wins - breakeven) : undefined);
+    (breakeven !== undefined && count !== undefined && wins !== undefined
+      ? Math.max(0, count - wins - breakeven)
+      : undefined);
   const netPnl = numOr(r.netPnl ?? r.net_pnl ?? r.pnl ?? r.net) ?? 0;
+  // Backend win_rate_pct already excludes breakeven from the denominator.
+  const winRatePct = numOr(r.win_rate_pct ?? r.winRatePct);
   // PF null is a value (infinite), not absence — presence must be checked
   // explicitly or `??` in the alias chain would swallow it.
   const pfPresent = "profit_factor" in r || "profitFactor" in r || "pf" in r;
@@ -257,11 +327,12 @@ function normalizeBackendBucket(raw: unknown, fallbackKey: string): EdgeBucket |
   return {
     key,
     label: String(r.label ?? r.name ?? key),
-    count,
-    wins,
+    ...(count !== undefined ? { count } : {}),
+    ...(wins !== undefined ? { wins } : {}),
     ...(losses !== undefined ? { losses } : {}),
     ...(breakeven !== undefined ? { breakeven } : {}),
     netPnl,
+    ...(winRatePct !== undefined ? { winRatePct } : {}),
     ...(pfPresent && profitFactor !== undefined ? { profitFactor } : {}),
     ...(expectancy !== undefined ? { expectancy } : {}),
   };

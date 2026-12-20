@@ -1,8 +1,7 @@
 import { For, Show } from "solid-js";
-import { Alert, Box, Loader, Text } from "@/ui";
+import { Alert, Box, Loader, Text, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { CompactPanel } from "../common/compact";
-import { EmptyState } from "../common/states";
 import { formatCurrencyCompact } from "../../utils/ui-helpers";
 import type { MonteCarloSummary } from "../../types/monteCarlo";
 
@@ -12,8 +11,12 @@ export interface MonteCarloPanelProps {
   error?: string | null;
 }
 
+const MICRO = typeSize("micro");
+const BODY = typeSize("body");
+
 const METHOD_LABELS: Record<MonteCarloSummary["method"], string> = {
   bootstrap: "Bootstrap",
+  permutation: "Permutation",
   shuffle: "Shuffle",
 };
 
@@ -49,54 +52,6 @@ function toneFor(value: number): "success" | "error" | undefined {
   return value > 0 ? "success" : "error";
 }
 
-interface MetricProps {
-  label: string;
-  value: string;
-  hint?: string;
-  tone?: string;
-  testId: string;
-}
-
-function Metric(props: MetricProps) {
-  return (
-    <Box
-      className="flex min-w-0 flex-col gap-0.5 rounded-fin border border-fin-border px-2 py-1.5"
-      style={{ "background-color": palette.SURFACE_ALT }}
-    >
-      <Text
-        size="xs"
-        c="dimmed"
-        tt="uppercase"
-        style={{ "letter-spacing": "0.06em", "line-height": 1.2 }}
-      >
-        {props.label}
-      </Text>
-      <Text
-        size="md"
-        fw={700}
-        c={props.tone}
-        title={props.value}
-        data-testid={props.testId}
-        className="truncate font-mono"
-        style={{ "font-variant-numeric": "tabular-nums", "line-height": 1.15 }}
-      >
-        {props.value}
-      </Text>
-      <Show when={props.hint}>
-        <Text
-          size="xs"
-          c="dimmed"
-          className="truncate"
-          title={props.hint}
-          style={{ "line-height": 1.2 }}
-        >
-          {props.hint}
-        </Text>
-      </Show>
-    </Box>
-  );
-}
-
 /**
  * Bin bounds for index `i`. The documented payload is edges
  * (`bins.length === counts.length + 1`), but a centers-only payload still
@@ -117,49 +72,113 @@ function barColor(low: number, high: number): string {
   return palette.WARNING;
 }
 
+/**
+ * POSITIVE and NEGATIVE are near-isoluminant (1.06:1), so gain and loss bins
+ * would be told apart by hue alone. Loss bins get a diagonal hatch instead:
+ * the BG stripes are 6.21:1 on NEGATIVE, so the sign survives greyscale and
+ * every colour-vision deficiency while the fill keeps its loss hue.
+ */
+export const MC_LOSS_HATCH = `repeating-linear-gradient(135deg, ${palette.BG} 0 2px, transparent 2px 5px)`;
+
+/** Fill + non-hue pattern for one histogram bin. */
+export function monteCarloBarStyle(low: number, high: number) {
+  return {
+    "background-color": barColor(low, high),
+    "background-image": high <= 0 ? MC_LOSS_HATCH : undefined,
+  };
+}
+
+/** One 32px stat cell: micro label over a mono value, no hint line. */
+function StatCell(props: {
+  label: string;
+  value: string;
+  testId: string;
+  tone?: "success" | "error" | "warning";
+  first?: boolean;
+}) {
+  return (
+    <Box
+      data-testid={props.testId}
+      className="flex min-w-0 flex-col justify-center"
+      style={{
+        height: "32px",
+        padding: "0 8px",
+        "border-left": props.first ? undefined : "1px solid var(--color-fin-border)",
+        overflow: "hidden",
+      }}
+    >
+      <Text
+        fw={700}
+        c="dimmed"
+        style={{
+          "font-size": `${MICRO}px`,
+          "line-height": "12px",
+          "text-transform": "uppercase",
+          "letter-spacing": "0.06em",
+          "white-space": "nowrap",
+          overflow: "hidden",
+          "text-overflow": "ellipsis",
+        }}
+      >
+        {props.label}
+      </Text>
+      <Text
+        fw={700}
+        c={props.tone}
+        className="font-mono truncate"
+        style={{
+          "font-size": `${BODY}px`,
+          "line-height": "14px",
+          "font-variant-numeric": "tabular-nums",
+          "white-space": "nowrap",
+        }}
+      >
+        {props.value}
+      </Text>
+    </Box>
+  );
+}
+
 function Histogram(props: { summary: MonteCarloSummary }) {
   const counts = () => props.summary.histogram.counts ?? [];
   const bins = () => props.summary.histogram.bins ?? [];
   const maxCount = () => Math.max(1, ...counts());
-  const total = () => counts().reduce((sum, count) => sum + count, 0);
-  const edge = (index: number) =>
-    index === 0
-      ? (bins()[0] ?? 0)
-      : index >= bins().length
-        ? binBounds(bins(), counts().length - 1).high
-        : bins()[index];
   const barHeight = (count: number) => (count / maxCount()) * 100;
+  const finalPnl = () => props.summary.percentiles.final_pnl;
+
+  const domain = () => ({
+    low: bins()[0] ?? 0,
+    high: binBounds(bins(), counts().length - 1).high,
+  });
+
+  /** Percent position of a value inside the histogram's bin domain, clamped. */
+  const position = (value: number): number => {
+    const { low, high } = domain();
+    if (!(high > low)) return 50;
+    const percent = ((value - low) / (high - low)) * 100;
+    return Math.round(Math.min(100, Math.max(0, percent)) * 100) / 100;
+  };
 
   return (
-    <Box className="flex min-w-0 flex-col gap-1">
-      <Box className="flex items-center justify-between gap-2">
-        <Text
-          size="xs"
-          fw={700}
-          c="dimmed"
-          tt="uppercase"
-          style={{ "letter-spacing": "0.06em" }}
-        >
-          Final P&amp;L distribution
+    <Show
+      when={counts().length > 0}
+      fallback={
+        <Text size="xs" c="dimmed" data-testid="mc-histogram-empty">
+          No distribution data.
         </Text>
-        <Text size="xs" c="dimmed" className="font-mono">
-          {counts().length} bins · {total().toLocaleString("en-IN")} paths
-        </Text>
-      </Box>
-      <Show
-        when={counts().length > 0}
-        fallback={
-          <Text size="xs" c="dimmed" data-testid="mc-histogram-empty">
-            No distribution data.
-          </Text>
-        }
-      >
+      }
+    >
+      <Box className="flex min-w-0 flex-col">
         <div
           role="group"
           aria-label="Final P&L histogram"
           data-testid="mc-histogram"
-          class="flex h-16 items-end gap-px rounded-fin border border-fin-border p-1"
-          style={{ "background-color": palette.SURFACE }}
+          class="relative flex items-end gap-px rounded-xs border border-fin-border p-1"
+          style={{
+            height: "72px",
+            "background-color": palette.SURFACE,
+            overflow: "hidden",
+          }}
         >
           <For each={counts()}>
             {(count, index) => {
@@ -170,100 +189,146 @@ function Histogram(props: { summary: MonteCarloSummary }) {
                   aria-label={`${formatMoney(bounds().low)} to ${formatMoney(bounds().high)}: ${count} simulations`}
                   title={`${formatMoney(bounds().low)} – ${formatMoney(bounds().high)}: ${count}`}
                   data-testid="mc-histogram-bar"
-                  class="min-w-0 flex-1 rounded-sm"
+                  class="min-w-0 flex-1 rounded-xs"
                   style={{
                     height: count > 0 ? `${Math.max(2, barHeight(count))}%` : "0",
                     "min-height": count > 0 ? "2px" : "0",
-                    "background-color": barColor(bounds().low, bounds().high),
+                    ...monteCarloBarStyle(bounds().low, bounds().high),
                   }}
                 />
               );
             }}
           </For>
+          {/* Distribution markers: a median line with short p5/p95 ticks. */}
+          <div
+            aria-hidden="true"
+            data-testid="mc-histogram-p5"
+            style={{
+              position: "absolute",
+              bottom: 0,
+              left: `${position(finalPnl().p5)}%`,
+              height: "6px",
+              width: "1px",
+              "background-color": palette.TEXT_MUTED,
+            }}
+          />
+          <div
+            aria-hidden="true"
+            data-testid="mc-histogram-median"
+            style={{
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              left: `${position(finalPnl().p50)}%`,
+              width: "1px",
+              "background-color": palette.TEXT,
+            }}
+          />
+          <div
+            aria-hidden="true"
+            data-testid="mc-histogram-p95"
+            style={{
+              position: "absolute",
+              bottom: 0,
+              left: `${position(finalPnl().p95)}%`,
+              height: "6px",
+              width: "1px",
+              "background-color": palette.TEXT_MUTED,
+            }}
+          />
         </div>
-        <div class="flex justify-between gap-2">
-          <Text size="xs" c="dimmed" className="font-mono">
-            {formatMoney(edge(0))}
+        <Box
+          data-testid="mc-axis"
+          className="flex min-w-0 items-center justify-between gap-2 font-mono"
+          style={{ height: "16px", "line-height": "16px" }}
+        >
+          <Text
+            size="xs"
+            c="dimmed"
+            data-testid="mc-worst-final"
+            className="shrink-0"
+            style={{ "white-space": "nowrap" }}
+          >
+            {formatMoney(props.summary.worst_final_pnl)}
           </Text>
-          <Text size="xs" c="dimmed" className="font-mono">
-            {formatMoney(edge(bins().length > 1 ? bins().length - 1 : 1))}
+          <Text
+            size="xs"
+            c="dimmed"
+            className="min-w-0 flex-1 truncate text-center"
+          >
+            p5 {formatMoney(finalPnl().p5)} · p50{" "}
+            <span data-testid="mc-final-pnl">{formatMoney(finalPnl().p50)}</span> · p95{" "}
+            {formatMoney(finalPnl().p95)}
           </Text>
-        </div>
-      </Show>
-    </Box>
+          <Text
+            size="xs"
+            c="dimmed"
+            data-testid="mc-best-final"
+            className="shrink-0"
+            style={{ "white-space": "nowrap" }}
+          >
+            {formatMoney(props.summary.best_final_pnl)}
+          </Text>
+        </Box>
+      </Box>
+    </Show>
   );
 }
 
 function SummaryBody(props: { summary: MonteCarloSummary }) {
+  const framing = () =>
+    `${props.summary.n_sims.toLocaleString("en-IN")} ${methodLabel(props.summary.method).toLowerCase()} paths · ${
+      props.summary.seed == null ? "random seed" : `seed ${props.summary.seed}`
+    } · p5-p95 = middle 90%`;
+
   return (
     <Box className="flex flex-col gap-2" data-testid="mc-summary">
-      <Box className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">
-        <Metric
-          label="Prob. of profit"
+      <Box
+        data-testid="mc-stats"
+        className="grid grid-cols-4"
+        style={{ height: "32px" }}
+      >
+        <StatCell
+          first
+          label="Prob profit"
           value={formatProbability(props.summary.prob_profit)}
-          tone="success"
           testId="mc-prob-profit"
         />
-        <Metric
+        <StatCell
           label="Risk of ruin"
           value={formatProbability(props.summary.risk_of_ruin)}
-          tone={props.summary.risk_of_ruin > 0 ? "error" : "success"}
+          tone={props.summary.risk_of_ruin > 0 ? "warning" : undefined}
           testId="mc-risk-ruin"
         />
-        <Metric
+        <StatCell
           label="Expectancy"
-          value={formatMoney(props.summary.expectancy.mean)}
-          tone={toneFor(props.summary.expectancy.mean)}
-          hint={`p5 ${formatMoney(props.summary.expectancy.p5)} · p95 ${formatMoney(props.summary.expectancy.p95)}`}
+          value={formatMoney(props.summary.expectancy_mean)}
+          tone={toneFor(props.summary.expectancy_mean)}
           testId="mc-expectancy"
         />
-        <Metric
-          label="Median final P&L"
-          value={formatMoney(props.summary.final_pnl.p50)}
-          tone={toneFor(props.summary.final_pnl.p50)}
-          hint={`p5 ${formatMoney(props.summary.final_pnl.p5)} · p95 ${formatMoney(props.summary.final_pnl.p95)}`}
-          testId="mc-final-pnl"
-        />
-        <Metric
-          label="Max drawdown (median)"
-          value={formatPercent(props.summary.max_drawdown_pct.p50)}
-          hint={`p95 ${formatPercent(props.summary.max_drawdown_pct.p95)}`}
+        <StatCell
+          label="Max DD"
+          value={formatPercent(props.summary.percentiles.max_drawdown_pct.p50)}
           testId="mc-max-dd"
         />
-        <Metric
-          label="Losing streak (median)"
-          value={String(props.summary.longest_losing_streak.median)}
-          hint={`p95 ${props.summary.longest_losing_streak.p95}`}
-          testId="mc-losing-streak"
-        />
-        <Metric
-          label="Worst final P&L"
-          value={formatMoney(props.summary.worst_final_pnl)}
-          tone="error"
-          testId="mc-worst-final"
-        />
-        <Metric
-          label="Best final P&L"
-          value={formatMoney(props.summary.best_final_pnl)}
-          tone="success"
-          testId="mc-best-final"
-        />
       </Box>
+      <Text
+        size="xs"
+        c="dimmed"
+        data-testid="mc-framing"
+        className="truncate"
+        style={{ height: "16px", "line-height": "16px" }}
+      >
+        {framing()}
+      </Text>
       <Histogram summary={props.summary} />
     </Box>
   );
 }
 
 export function MonteCarloPanel(props: MonteCarloPanelProps) {
-  const headerMeta = () => {
-    const summary = props.summary;
-    if (!summary) return undefined;
-    const seed = summary.seed == null ? "random seed" : `seed ${summary.seed}`;
-    return `${methodLabel(summary.method)} · ${summary.n_sims.toLocaleString("en-IN")} sims · ${seed}`;
-  };
-
   return (
-    <CompactPanel title="Monte Carlo" testId="mc-panel" description={headerMeta()}>
+    <CompactPanel testId="mc-panel">
       <Show when={props.error}>
         {(error) => (
           <Alert
@@ -272,7 +337,14 @@ export function MonteCarloPanel(props: MonteCarloPanelProps) {
             title="Monte Carlo failed"
             data-testid="mc-error"
           >
-            {error()}
+            <Box className="flex flex-col gap-0.5">
+              <Text size="xs">{error()}</Text>
+              {/* Inherit the filled alert's picked ink (BG on the error fill):
+                  the old muted hint measured 1.22:1 on red. */}
+              <Text size="xs" data-testid="mc-error-hint">
+                Check the trade list and simulation settings, then run again.
+              </Text>
+            </Box>
           </Alert>
         )}
       </Show>
@@ -294,12 +366,9 @@ export function MonteCarloPanel(props: MonteCarloPanelProps) {
           when={props.summary}
           keyed
           fallback={
-            <EmptyState
-              kind="no-data"
-              title="No Monte Carlo results"
-              description="Run a backtest, then simulate it to see the distribution of outcomes."
-              data-testid="mc-empty"
-            />
+            <Text size="xs" c="dimmed" data-testid="mc-empty">
+              No Monte Carlo results
+            </Text>
           }
         >
           {(summary) => <SummaryBody summary={summary} />}

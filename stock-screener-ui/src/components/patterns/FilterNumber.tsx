@@ -14,6 +14,8 @@ export interface FilterNumberProps {
 }
 
 export function FilterNumber(props: FilterNumberProps) {
+  // One control height per rail: every other control is xs (24px), so a 30px
+  // sm number input would break the row alignment.
   return (
     <NumberInput
       value={props.value ?? ""}
@@ -29,7 +31,7 @@ export function FilterNumber(props: FilterNumberProps) {
       min={props.min}
       max={props.max}
       step={props.step}
-      size="sm"
+      size="xs"
       placeholder={props.placeholder ?? "Any"}
       data-testid={props.testId}
       disabled={props.disabled}

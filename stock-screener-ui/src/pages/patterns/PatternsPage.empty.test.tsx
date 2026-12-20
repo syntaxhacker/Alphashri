@@ -28,7 +28,9 @@ describe("PatternsPage empty and error states", () => {
   test("empty state copy is plain prose, not code identifiers", () => {
     r(() => <PatternsPage {...makeProps({ results: [], total: 0 })} />);
     const empty = screen.getByTestId("patterns-empty");
-    expect(empty).toHaveTextContent("No patterns match the current filters.");
+    // No filters and no scan: name the missing scan, not a filter cause.
+    expect(empty).toHaveTextContent("No scan yet");
+    expect(empty).not.toHaveTextContent("No patterns match the current filters.");
     expect(empty).not.toHaveTextContent("patterns()");
     expect(empty).not.toHaveTextContent("filters()");
     // The page and results surface own their background: the app shell's inline
@@ -128,16 +130,15 @@ describe("PatternsPage empty and error states", () => {
   });
 
   test("a failed scan keeps the alert above rows that are already showing", () => {
-    r(() => (
-      <PatternsPage
-        {...makeProps({ results: [makeHit()], total: 1, error: "Scan failed: boom" })}
-      />
-    ));
+    const props = makeProps({ results: [makeHit()], total: 1, error: "Scan failed: boom" });
+    r(() => <PatternsPage {...props} />);
     expect(screen.getByTestId("patterns-error")).toHaveTextContent(
       "Patterns could not be loaded. Try again.",
     );
     expect(screen.getByTestId("patterns-error")).not.toHaveTextContent("boom");
-    expect(screen.queryByTestId("patterns-error-retry")).not.toBeInTheDocument();
     expect(screen.getByTestId("patterns-list-row-IRCON-falling_wedge")).toBeInTheDocument();
+    // The banner over rows is no dead end: Retry refetches the failed load.
+    fireEvent.click(screen.getByTestId("patterns-error-retry"));
+    expect(props.refresh).toHaveBeenCalledTimes(1);
   });
 });

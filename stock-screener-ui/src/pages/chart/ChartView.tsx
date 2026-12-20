@@ -859,8 +859,17 @@ const ChartView = () => {
     patchSearchParams({ tf: DEFAULT_TIMEFRAME });
   });
 
+  // The loader may only own the chart slot before the first frame: after that
+  // a timeframe switch clears the candles, but unmounting the chart would
+  // dispose and recreate it (createChart, every series, markers, zone
+  // primitive, overlay canvas, ResizeObservers). The body already paints its
+  // own skeleton while candles are empty and clears the series via setData([]).
+  const [hasPainted, setHasPainted] = createSignal(false);
+  createEffect(() => {
+    if (chart.state().candles.length > 0) setHasPainted(true);
+  });
   const showLoader = () =>
-    chart.state().loading && chart.state().candles.length === 0 && !chart.state().error;
+    !hasPainted() && chart.state().loading && !chart.state().error;
   const showEmpty = () =>
     !chart.state().loading && !chart.state().error && chart.state().candles.length === 0;
 

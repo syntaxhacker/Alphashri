@@ -7,7 +7,7 @@
 // return on capital — there is no capital concept in a run. Drawdown % uses
 // the running peak of cumulative P&L as its denominator (peak starts at 0,
 // mirroring backtest/stats.py max_drawdown), so it can exceed 100% early in a
-// run and must be read as "% of peak", never "% of capital".
+// run and must be read as "% of peak P&L", never "% of capital".
 import { createMemo, Show } from "solid-js";
 import { Box, Text, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
@@ -16,6 +16,7 @@ import { EChartsHost } from "../charts/EChartsHost";
 import { sessionDateKey } from "../../utils/chart/time";
 import { formatCurrencyCompact } from "../../utils/ui-helpers";
 import type { PooledRawTrade } from "../../types/backtest";
+import { canonicalNet, parseTradeTimeMs, tradeSortTime } from "./tradePnl";
 
 /** Fixed chart height (px): the host box keeps this size before ECharts lazy-loads, so the panel never shifts layout. */
 export const EQUITY_CHART_HEIGHT = 260;
@@ -23,6 +24,20 @@ export const EQUITY_CHART_HEIGHT = 260;
 const inrFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 const fmtInr = (v: number): string => `₹${inrFmt.format(Math.abs(v))}`;
 const fmtSignedInr = (v: number): string => `${v < 0 ? "-" : ""}${fmtInr(v)}`;
+
+// Tooltip timestamps: the session date alone is ambiguous when several trades
+// close on the same day, so intraday points also show their IST clock time.
+const istClock = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+function pointTimeLabel(point: EquityCurvePoint): string {
+  const date = sessionDateKey(point.time) ?? point.time;
+  if (point.timestampMs == null || /^\d{4}-\d{2}-\d{2}$/.test(point.time.trim())) return date;
+  return `${date} ${istClock.format(point.timestampMs)}`;
+}
 
 /** Loose read of a pooled raw trade: families emit different extra fields. */
 export type EquityCurveTradeLike = {
@@ -47,7 +62,7 @@ export interface EquityCurvePoint {
   peak: number;
   /** Drawdown magnitude in ₹: `peak - equity` (≥ 0). Plotted negated (underwater). */
   drawdown: number;
-  /** `drawdown / peak * 100` where peak > 0, else 0 — "% of peak", not "% of capital". */
+  /** `drawdown / peak * 100` where peak > 0, else 0 — "% of peak P&L", not "% of capital". */
   drawdownPct: number;
 }
 
@@ -66,69 +81,6 @@ export interface EquityCurveSeries {
   maxDrawdownIndex: number;
 }
 
-function numField(trade: EquityCurveTradeLike, key: string): number | undefined {
-  const v = trade[key];
-  if (typeof v === "number") return Number.isFinite(v) ? v : undefined;
-  if (typeof v === "string" && v.trim() !== "") {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : undefined;
-  }
-  return undefined;
-}
-
-function strField(trade: EquityCurveTradeLike, key: string): string | undefined {
-  const v = trade[key];
-  return typeof v === "string" && v.trim() !== "" ? v : undefined;
-}
-
-/**
- * Canonical per-trade net (stats.py parity): `gross - costs` when costs are
- * included, `gross` when they are excluded. With no `includeCosts` signal the
- * stored `net_pnl` wins (it is already cost-inclusive); gross/costs are the
- * fallback when `net_pnl` is absent. Trades with none of the three are
- * skipped — they carry no P&L to chart.
- */
-function canonicalNet(
-  trade: EquityCurveTradeLike,
-  includeCosts: boolean | undefined,
-): number | undefined {
-  const net = numField(trade, "net_pnl");
-  const gross = numField(trade, "gross_pnl");
-  const costs = numField(trade, "trading_costs") ?? 0;
-  if (includeCosts === false) return gross ?? net;
-  if (includeCosts === true) {
-    if (gross !== undefined) return gross - costs;
-    return net ?? gross;
-  }
-  return net ?? (gross !== undefined ? gross - costs : undefined);
-}
-
-/** Order key: exit first, entry as fallback (week42 payloads use *_date fields). */
-function sortTimeOf(trade: EquityCurveTradeLike): string {
-  return (
-    strField(trade, "exit_time") ??
-    strField(trade, "exit_date") ??
-    strField(trade, "entry_time") ??
-    strField(trade, "entry_date") ??
-    ""
-  );
-}
-
-// Naive stamps are IST wall time (backend ist_datetime); date-only stamps are
-// IST session dates. Same parsing rule as edgeAnalytics.toDate.
-function parseTimeMs(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    const ms = Date.parse(`${trimmed}T00:00:00+05:30`);
-    return Number.isNaN(ms) ? null : ms;
-  }
-  const iso = trimmed.includes("T") ? trimmed : trimmed.replace(" ", "T");
-  const hasTz = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(iso);
-  const ms = Date.parse(hasTz ? iso : `${iso}+05:30`);
-  return Number.isNaN(ms) ? null : ms;
-}
-
 /**
  * Pure derivation: sort trades by exit (fallback entry), then walk the
  * cumulative net curve from 0 tracking the running peak and drawdown series.
@@ -144,8 +96,8 @@ export function deriveEquityCurve(
     if (!trade || typeof trade !== "object") return;
     const net = canonicalNet(trade, options?.includeCosts);
     if (net === undefined) return;
-    const time = sortTimeOf(trade);
-    rows.push({ time, ms: parseTimeMs(time), net, order });
+    const time = tradeSortTime(trade);
+    rows.push({ time, ms: parseTradeTimeMs(time), net, order });
   });
   rows.sort((a, b) => {
     const am = a.ms ?? Number.POSITIVE_INFINITY;
@@ -204,25 +156,15 @@ export function deriveEquityCurve(
 
 const EQUITY_SERIES_NAME = "Cumulative net P&L (₹)";
 const DRAWDOWN_SERIES_NAME = "Drawdown (₹)";
-
-function areaGradient(color: string, from: number, to: number) {
-  return {
-    type: "linear" as const,
-    x: 0,
-    y: 0,
-    x2: 0,
-    y2: 1,
-    colorStops: [
-      { offset: 0, color: alpha(color, from) },
-      { offset: 1, color: alpha(color, to) },
-    ],
-  };
-}
+// One grid, two ₹ axes: the axis names replace the old pane titles so each
+// scale stays attributable without a second plot band.
+const EQUITY_AXIS_NAME = "Equity (₹)";
+const DRAWDOWN_AXIS_NAME = "Drawdown (₹)";
 
 /**
  * Nice 1/2/5×10ⁿ tick step targeting ~2 intervals across the drawdown range.
- * Iteration 1 (~3 intervals, ~17px pitch in the 68px pane) still crowded in
- * practice; ~2 intervals gives ≥ ~34px pitch — readable at the 12px floor.
+ * The right axis shares the equity grid, so ~2 intervals keeps its labels
+ * clear of the left axis text at the 12px floor.
  */
 export function niceDrawdownInterval(maxDrawdown: number): number {
   if (!(maxDrawdown > 0)) return 1;
@@ -235,74 +177,82 @@ export function niceDrawdownInterval(maxDrawdown: number): number {
 
 /** Max-DD percentage text shared by the footer, tooltip and chart annotation.
  *  A drawdown with no positive peak has no meaningful denominator (the derived
- *  pct is 0 by construction), so it reads "— of peak" like the summary instead
- *  of claiming a measured "0.0%". */
+ *  pct is 0 by construction), so it reads "— of peak P&L" like the summary
+ *  instead of claiming a measured "0.0%". The denominator is named in the
+ *  visible text (not only the hover title) because it is the running peak of
+ *  cumulative P&L, so the percentage can legitimately exceed 100%. */
 export function maxDrawdownPctText(maxDrawdown: number, pct: number): string {
-  if (maxDrawdown > 0 && pct === 0) return "— of peak";
-  return `${pct.toFixed(1)}% of peak`;
+  if (maxDrawdown > 0 && pct === 0) return "— of peak P&L";
+  return `${pct.toFixed(1)}% of peak P&L`;
 }
 
-/** Dual-grid ECharts option: equity pane on top, underwater drawdown pane below, shared category axis. */
-export function buildEquityCurveOption(series: EquityCurveSeries) {
+/**
+ * Single-grid ECharts option: equity is the line, drawdown the shaded area
+ * beneath it (one x axis, two ₹ y axes). Compact mode drops the axes for the
+ * in-page sparkline strip; the tooltip stays either way.
+ */
+export function buildEquityCurveOption(
+  series: EquityCurveSeries,
+  options?: { compact?: boolean },
+) {
+  const compact = options?.compact ?? false;
   const points = series.points;
   const labels = points.map((p) => sessionDateKey(p.time) ?? p.time);
   const equityColor = series.finalEquity >= 0 ? palette.POSITIVE : palette.NEGATIVE;
   const splitLine = { lineStyle: { color: alpha(palette.TEXT_MUTED, 0.12) } };
   const axisLabel = { fontSize: typeSize("micro"), color: palette.TEXT_MUTED };
+  const axisName = {
+    color: palette.TEXT_MUTED,
+    fontSize: typeSize("micro"),
+    fontWeight: "normal" as const,
+  };
   // Trades sharing a session date repeat the same category label; blank every
   // adjacent repeat so the axis reads one tick per date instead of
   // "2025-01-31 2025-01-31 2025-02-25 …".
   const dedupeTick = (value: string, index: number) =>
     index > 0 && labels[index - 1] === value ? "" : value;
-  const fmtPct = (drawdown: number, pct: number) => maxDrawdownPctText(drawdown, pct);
+  // Drawdown is a magnitude on the right axis (0 at the floor), so its area
+  // grows upward from the baseline as the run gives back peak P&L.
+  const drawdownStep = niceDrawdownInterval(series.maxDrawdown);
+  const drawdownMax =
+    series.maxDrawdown > 0 ? Math.ceil(series.maxDrawdown / drawdownStep) * drawdownStep : 1;
 
   return {
     animation: false,
-    legend: {
-      data: [EQUITY_SERIES_NAME, DRAWDOWN_SERIES_NAME],
-      top: 0,
-      left: 0,
-      icon: "roundRect",
-      itemWidth: 14,
-      itemHeight: 4,
-      textStyle: { color: palette.TEXT_MUTED, fontSize: typeSize("micro") },
-    },
-    axisPointer: { link: [{ xAxisIndex: "all" }] },
     tooltip: {
       trigger: "axis" as const,
       axisPointer: { type: "line" as const },
+      confine: true,
       formatter: (params: unknown) => {
         const list = (Array.isArray(params) ? params : [params]) as { dataIndex?: number }[];
         const idx = list[0]?.dataIndex ?? 0;
         const p = points[idx] ?? points[points.length - 1];
         if (!p) return "";
-        const dateLabel = sessionDateKey(p.time) ?? p.time;
         const lines = [
-          dateLabel,
+          pointTimeLabel(p),
           `${EQUITY_SERIES_NAME}: ${fmtSignedInr(p.equity)}`,
-          `${DRAWDOWN_SERIES_NAME}: ${fmtSignedInr(-p.drawdown)} (${fmtPct(p.drawdown, p.drawdownPct)})`,
         ];
+        lines.push(
+          p.drawdown > 0
+            ? `${DRAWDOWN_SERIES_NAME}: ${fmtSignedInr(-p.drawdown)} (${maxDrawdownPctText(p.drawdown, p.drawdownPct)})`
+            : `${DRAWDOWN_SERIES_NAME}: ${fmtInr(0)}`,
+        );
         if (p.tradeIndex >= 0) lines.push(`Trade #${p.tradeIndex + 1}: ${fmtSignedInr(p.netPnl)}`);
         return lines.join("<br/>");
       },
     },
     grid: [
-      { left: 56, right: 16, top: 30, height: 104, containLabel: true },
-      { left: 56, right: 16, top: 156, height: 68, containLabel: true },
+      // One plot band: no legend row, no pane-title rows. Compact keeps the
+      // full host height as plot by dropping every gutter.
+      compact
+        ? { left: 0, right: 0, top: 2, bottom: 2, containLabel: false }
+        : { left: 56, right: 56, top: 18, bottom: 24, containLabel: true },
     ],
     xAxis: [
       {
         type: "category" as const,
-        gridIndex: 0,
         data: labels,
-        axisLabel: { show: false },
-        axisTick: { show: false },
-        splitLine: { show: false },
-      },
-      {
-        type: "category" as const,
-        gridIndex: 1,
-        data: labels,
+        show: !compact,
         axisLabel: { ...axisLabel, hideOverlap: true, formatter: dedupeTick },
         axisTick: { show: false },
         splitLine: { show: false },
@@ -311,50 +261,54 @@ export function buildEquityCurveOption(series: EquityCurveSeries) {
     yAxis: [
       {
         type: "value" as const,
-        gridIndex: 0,
+        name: compact ? undefined : EQUITY_AXIS_NAME,
+        nameLocation: "end" as const,
+        nameGap: 6,
+        nameTextStyle: { ...axisName, align: "left" as const },
+        // Real min only: ECharts' nice-tick rounding pushed a positive-only
+        // equity curve below ₹0, implying a loss that never happened.
+        ...(Math.min(0, ...points.map((p) => p.equity)) === 0 ? { min: 0 } : {}),
         splitLine,
-        axisLabel: { ...axisLabel, formatter: (v: number) => formatCurrencyCompact(v) },
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: compact
+          ? { show: false }
+          : { ...axisLabel, formatter: (v: number) => formatCurrencyCompact(v) },
       },
       {
         type: "value" as const,
-        gridIndex: 1,
-        // Drawdown is ≤ 0 by construction: pin the top at ₹0 and step ticks
-        // explicitly so ≤4 labels fit the 68px pane without colliding.
-        max: 0,
-        interval: niceDrawdownInterval(series.maxDrawdown),
-        splitLine,
-        axisLabel: { ...axisLabel, formatter: (v: number) => formatCurrencyCompact(v) },
+        name: compact ? undefined : DRAWDOWN_AXIS_NAME,
+        nameLocation: "end" as const,
+        nameGap: 6,
+        nameTextStyle: { ...axisName, align: "right" as const },
+        // Magnitude axis: 0 on the floor, a nice ceiling above max drawdown so
+        // the shaded area reads as depth from the baseline.
+        min: 0,
+        max: drawdownMax,
+        interval: drawdownStep,
+        splitLine: { show: false },
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: compact
+          ? { show: false }
+          : {
+              ...axisLabel,
+              formatter: (v: number) => (v === 0 ? fmtInr(0) : `-${formatCurrencyCompact(v)}`),
+            },
       },
     ],
     series: [
       {
-        name: EQUITY_SERIES_NAME,
-        type: "line" as const,
-        gridIndex: 0,
-        xAxisIndex: 0,
-        yAxisIndex: 0,
-        data: points.map((p) => p.equity),
-        showSymbol: false,
-        lineStyle: { color: equityColor, width: 2 },
-        areaStyle: { color: areaGradient(equityColor, 0.28, 0.02) },
-        markLine: {
-          silent: true,
-          symbol: "none",
-          lineStyle: { color: alpha(palette.TEXT_MUTED, 0.4), type: "dashed" as const, width: 1 },
-          data: [{ yAxis: 0 }],
-          label: { show: false },
-        },
-      },
-      {
+        // Area first so the equity line stays readable on top of the wash.
         name: DRAWDOWN_SERIES_NAME,
         type: "line" as const,
-        gridIndex: 1,
-        xAxisIndex: 1,
+        xAxisIndex: 0,
         yAxisIndex: 1,
-        data: points.map((p) => (p.drawdown > 0 ? -p.drawdown : 0)),
+        data: points.map((p) => p.drawdown),
         showSymbol: false,
-        lineStyle: { color: palette.NEGATIVE, width: 2 },
-        areaStyle: { color: areaGradient(palette.NEGATIVE, 0.28, 0.02) },
+        // Area only: the drawdown is context, not a second line to trace.
+        lineStyle: { width: 0 },
+        areaStyle: { origin: "start" as const, color: alpha(palette.NEGATIVE, 0.16) },
         ...(series.maxDrawdown > 0 && series.maxDrawdownIndex >= 0
           ? {
               markPoint: {
@@ -364,17 +318,32 @@ export function buildEquityCurveOption(series: EquityCurveSeries) {
                 itemStyle: { color: palette.NEGATIVE },
                 data: [
                   {
-                    coord: [series.maxDrawdownIndex, -series.maxDrawdown],
+                    coord: [series.maxDrawdownIndex, series.maxDrawdown],
                     value: fmtInr(series.maxDrawdown),
-                    // The trough sits on the pane floor; any label there lands
-                    // on the x-axis text. The dot marks the spot and the footer
-                    // above the chart carries the amount and percentage.
+                    // The dot marks the trough; the header/tooltip carry the
+                    // amount and the "% of peak P&L" reading.
                     label: { show: false },
                   },
                 ],
               },
             }
           : {}),
+      },
+      {
+        name: EQUITY_SERIES_NAME,
+        type: "line" as const,
+        xAxisIndex: 0,
+        yAxisIndex: 0,
+        data: points.map((p) => p.equity),
+        showSymbol: false,
+        lineStyle: { color: equityColor, width: 2 },
+        markLine: {
+          silent: true,
+          symbol: "none",
+          lineStyle: { color: alpha(palette.TEXT_MUTED, 0.4), type: "dashed" as const, width: 1 },
+          data: [{ yAxis: 0 }],
+          label: { show: false },
+        },
       },
     ],
   };
@@ -386,54 +355,75 @@ export interface BacktestEquityCurveProps {
   title?: string;
   /** Run's include-costs flag; when known, nets are recomputed canonically from gross/costs. */
   includeCosts?: boolean;
+  /**
+   * Sparkline mode for the in-page strip: no header/stats rows, no axes, and
+   * the same height for empty, loading and loaded states.
+   */
+  compact?: boolean;
+  /** Host height in px. Defaults to EQUITY_CHART_HEIGHT. */
+  height?: number;
 }
 
 export function BacktestEquityCurve(props: BacktestEquityCurveProps) {
   const series = createMemo(() =>
     deriveEquityCurve(props.trades ?? [], { includeCosts: props.includeCosts }),
   );
-  const option = createMemo(() => buildEquityCurveOption(series()));
+  const height = () => props.height ?? EQUITY_CHART_HEIGHT;
+  const option = createMemo(() => buildEquityCurveOption(series(), { compact: props.compact }));
 
   return (
-    <Box data-testid="backtest-equity-curve" className="flex w-full flex-col gap-2">
-      <Box className="flex items-baseline gap-2">
-        <Text size="xs" fw={700}>{props.title ?? "Equity curve"}</Text>
-        <Text size="xs" c="dimmed">Cumulative net P&amp;L (closed trades), pooled across symbols</Text>
-      </Box>
+    <Box
+      data-testid="backtest-equity-curve"
+      className={props.compact ? "w-full" : "flex w-full flex-col gap-2"}
+    >
+      <Show when={!props.compact}>
+        <Box className="flex items-baseline gap-2">
+          <Text size="xs" fw={700}>{props.title ?? "Equity curve"}</Text>
+          <Text size="xs" c="dimmed">Closed trades, pooled across symbols</Text>
+        </Box>
+      </Show>
       <Show
         when={series().tradeCount > 0}
         fallback={
           <Box
             data-testid="backtest-equity-empty"
-            className="flex w-full items-center justify-center"
-            style={{ height: `${EQUITY_CHART_HEIGHT}px` }}
+            className="flex w-full flex-col items-center justify-center gap-1"
+            style={{ height: `${height()}px` }}
           >
             <Text size="xs" c="dimmed">No trades to chart</Text>
+            <Text size="xs" c="dimmed">Run a backtest or check that trades have a net P&L.</Text>
           </Box>
         }
       >
-        <Box className="flex items-baseline gap-2">
-          <Text size="xs" c="dimmed">
-            Final <span style={{ color: series().finalEquity >= 0 ? palette.POSITIVE : palette.NEGATIVE }}>
-              {fmtSignedInr(series().finalEquity)}
-            </span>
-          </Text>
-          <Text
-            size="xs"
-            c="dimmed"
-            title="Drawdown % denominator is the running peak of cumulative P&L (starting at 0) — there is no capital base, so this is % of peak, not % of capital"
-            data-testid="backtest-equity-maxdd"
-          >
-            Max DD {fmtInr(series().maxDrawdown)} ({maxDrawdownPctText(series().maxDrawdown, series().maxDrawdownPct)})
-          </Text>
-        </Box>
+        <Show when={!props.compact}>
+          <Box className="flex items-baseline gap-2">
+            <Text size="xs" c="dimmed">
+              Final{" "}
+              <Text span fw={700} c={series().finalEquity >= 0 ? "success" : "error"} className="font-mono tabular-nums">
+                {fmtSignedInr(series().finalEquity)}
+              </Text>
+            </Text>
+            <Text
+              size="xs"
+              c="dimmed"
+              title="Drawdown % denominator is the running peak of cumulative P&L (starting at 0) — there is no capital base, so this is % of peak P&L, not % of capital, and it can exceed 100%"
+              data-testid="backtest-equity-maxdd"
+              className="font-mono tabular-nums"
+            >
+              Max DD {fmtInr(series().maxDrawdown)} ({maxDrawdownPctText(series().maxDrawdown, series().maxDrawdownPct)})
+            </Text>
+            <Text size="xs" c="dimmed" data-testid="backtest-equity-trades">
+              {series().tradeCount} {series().tradeCount === 1 ? "trade" : "trades"}
+            </Text>
+          </Box>
+        </Show>
         {/* Fixed-height host box: EChartsHost lazy-loads via loadEcharts and
-            inits when the option lands; the box holds EQUITY_CHART_HEIGHT
+            inits when the option lands; the box holds the target height
             throughout, so the panel never shifts layout while loading. */}
         <EChartsHost
           option={option}
           class="w-full"
-          style={{ height: `${EQUITY_CHART_HEIGHT}px`, width: "100%" }}
+          style={{ height: `${height()}px`, width: "100%" }}
           data-testid="backtest-equity-chart"
           label="Backtest equity curve: cumulative net P&L and drawdown over closed trades"
         />

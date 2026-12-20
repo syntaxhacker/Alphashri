@@ -2,7 +2,7 @@ import { For } from "solid-js";
 import { Box, Button, Chip, Text } from "@/ui";
 import { isLiveUniverse } from "@/state/chartPatterns";
 import { ScanProgress } from "@/components/patterns/ScanProgress";
-import { PATTERNS_EMPTY_COPY } from "@/components/patterns/patternFormat";
+import { patternsEmptyHeadline } from "@/components/patterns/patternFormat";
 import { PatternGridSkeleton } from "@/components/patterns/PatternSkeleton";
 import { normalizeSearchQuery } from "@/state/chartPatterns";
 import type { PatternsPageModel } from "./usePatternsPage";
@@ -25,11 +25,96 @@ export type ResultsPlaceholderModel = Pick<
   // always provides both, and the empty branch falls back to chip state.
   filters?: PatternsPageModel["filters"];
   restrictiveFilters?: PatternsPageModel["restrictiveFilters"];
+  // The loading skeleton must promise the surface the user will get.
+  view?: PatternsPageModel["view"];
 };
 
 export interface ResultsPlaceholderProps {
   model: ResultsPlaceholderModel;
   loading: boolean;
+}
+
+const SKELETON_ROWS = Array.from({ length: 8 }, (_, index) => index);
+
+function SkeletonBar(props: { width: string; height?: string; pill?: boolean }) {
+  return (
+    <div
+      className={`animate-pulse bg-fin-surface-alt ${props.pill ? "rounded-full" : "rounded-fin"}`}
+      style={{ width: props.width, height: props.height ?? "10px" }}
+    />
+  );
+}
+
+/** Row-shaped placeholder for the List surface (not a card grid). */
+function PatternListSkeleton() {
+  return (
+    <div
+      data-testid="patterns-skeleton-list"
+      className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
+    >
+      <div className="flex shrink-0 items-center gap-2 border-b border-fin-border px-2 py-1">
+        <SkeletonBar width="22%" />
+        <SkeletonBar width="14%" />
+        <SkeletonBar width="10%" />
+        <SkeletonBar width="12%" />
+      </div>
+      <For each={SKELETON_ROWS}>
+        {(index) => (
+          <div
+            data-testid={`patterns-skeleton-list-row-${index}`}
+            className="flex shrink-0 items-center gap-2 rounded-fin border border-fin-border bg-fin-surface px-2 py-1.5"
+          >
+            <SkeletonBar width="18%" height="12px" />
+            <SkeletonBar width="10%" />
+            <SkeletonBar width="8%" />
+            <SkeletonBar width="14%" />
+            <SkeletonBar width="24%" />
+          </div>
+        )}
+      </For>
+    </div>
+  );
+}
+
+/** Symbol × timeframe placeholder for the Matrix surface (not a card grid). */
+function PatternMatrixSkeleton() {
+  return (
+    <div
+      data-testid="patterns-skeleton-matrix"
+      className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden"
+    >
+      <div className="flex shrink-0 items-center gap-2 border-b border-fin-border px-2 py-1">
+        <SkeletonBar width="92px" height="12px" />
+        <SkeletonBar width="48px" />
+        <SkeletonBar width="48px" />
+        <SkeletonBar width="48px" />
+      </div>
+      <For each={SKELETON_ROWS}>
+        {(index) => (
+          <div
+            data-testid={`patterns-skeleton-matrix-row-${index}`}
+            className="flex shrink-0 items-center gap-2 border-b border-fin-border/60 px-2 py-1"
+          >
+            <SkeletonBar width="84px" />
+            <SkeletonBar width="44px" />
+            <SkeletonBar width="44px" />
+            <SkeletonBar width="44px" />
+            <SkeletonBar width="60px" />
+          </div>
+        )}
+      </For>
+    </div>
+  );
+}
+
+function ResultsSkeleton(props: { view?: PatternsPageModel["view"] }) {
+  return props.view?.() === "matrix" ? (
+    <PatternMatrixSkeleton />
+  ) : props.view?.() === "list" ? (
+    <PatternListSkeleton />
+  ) : (
+    <PatternGridSkeleton />
+  );
 }
 
 /** Loading and zero-result states for the Scan panel. */
@@ -46,6 +131,15 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
     !props.model.emptyCustom() &&
     (props.model.restrictiveFilters?.() ??
       props.model.activeChips().some((chip) => chip.group !== "Sort"));
+  // Name the actual cause in the headline: a first run has no scan yet, a
+  // restrictive empty set is filter-caused, and the live scope updates by
+  // itself. The detail below keeps the same precedence.
+  const headline = () =>
+    patternsEmptyHeadline({
+      restrictiveFilters: restrictiveEmpty(),
+      filterCount: props.model.activeChips().length,
+      live: liveScope(),
+    });
 
   return (
     <>
@@ -55,17 +149,17 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
           className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden"
         >
           <Text
-        size="xs"
-        c="dimmed"
-        fw={600}
-        span
-        className="flex shrink-0 items-center gap-1.5 px-2 py-1"
-        data-testid="patterns-loading-label"
-      >
-        <span aria-hidden="true" className="inline-block size-2 animate-pulse rounded-full bg-fin-text-muted" />{" "}
-        Loading patterns…
-      </Text>
-      {props.model.scanActive() ? (
+            size="xs"
+            c="dimmed"
+            fw={600}
+            span
+            className="flex shrink-0 items-center gap-1.5 px-2 py-1"
+            data-testid="patterns-loading-label"
+          >
+            <span aria-hidden="true" className="inline-block size-2 animate-pulse rounded-full bg-fin-text-muted" />{" "}
+            Loading patterns…
+          </Text>
+          {props.model.scanActive() ? (
             <ScanProgress
               job={props.model.job()}
               scanning={props.model.scanning()}
@@ -74,7 +168,7 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
               variant="block"
             />
           ) : (
-            <PatternGridSkeleton />
+            <ResultsSkeleton view={props.model.view} />
           )}
         </Box>
       ) : props.model.scanActive() ? (
@@ -96,7 +190,7 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
           className="flex flex-col items-center justify-center gap-2 rounded-fin border border-dashed border-fin-border bg-fin-surface px-2 py-4 text-center"
         >
           <Text size="sm" c="dimmed">
-            {PATTERNS_EMPTY_COPY}
+            {headline()}
           </Text>
           <Text size="xs" c="dimmed" data-testid="patterns-empty-detail">
             {props.model.emptyCustom()

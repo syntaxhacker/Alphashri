@@ -1,5 +1,5 @@
 import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Divider, Text, Textarea, Tooltip } from "@/ui";
 import { cn } from "@/ui/cn";
@@ -145,6 +145,7 @@ function focusablesIn(root: HTMLElement | undefined): HTMLElement[] {
 export function UniverseBar(props: UniverseBarProps) {
   const [pasteOpen, setPasteOpen] = createSignal(false);
   const [pasteText, setPasteText] = createSignal("");
+  const pasteTitleId = `patterns-paste-title-${createUniqueId()}`;
   const parsed = createMemo(() => parseSymbolList(pasteText()));
   const customUniverse = () => props.customUniverse ?? "custom";
   const customSymbolCount = () => props.customSymbolCount ?? 0;
@@ -492,7 +493,7 @@ export function UniverseBar(props: UniverseBarProps) {
           data-testid="patterns-paste-modal"
           role="dialog"
           aria-modal="true"
-          aria-label="Paste symbols"
+          aria-labelledby={pasteTitleId}
           tabIndex={-1}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           onClick={(e) => {
@@ -501,7 +502,7 @@ export function UniverseBar(props: UniverseBarProps) {
         >
           <div className="flex w-full max-w-md flex-col gap-2 rounded-fin border border-fin-border bg-fin-surface p-3 shadow-2xl">
             <div className="flex items-center justify-between">
-              <Text size="sm" fw={600}>
+              <Text size="sm" fw={600} id={pasteTitleId}>
                 Paste symbols
               </Text>
               <button
@@ -519,6 +520,7 @@ export function UniverseBar(props: UniverseBarProps) {
             <Textarea
               value={pasteText()}
               onChange={setPasteText}
+              aria-label="Paste symbols"
               placeholder="ASIANPAINT, CIPLA, LT, NTPC…"
               minRows={5}
               autosize

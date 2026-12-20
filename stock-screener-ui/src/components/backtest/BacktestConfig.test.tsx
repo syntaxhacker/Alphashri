@@ -4,7 +4,7 @@ import { createSignal } from "solid-js";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { BacktestConfig } from "./BacktestConfig";
+import { BacktestConfig, paramsRestScrollTop } from "./BacktestConfig";
 import type { Strategy, StrategyVariation } from "../../types/backtest";
 import { DEFAULT_DAYS, MAX_BACKTEST_DAYS } from "../../state/backtest";
 import { __resetPatternStrategiesStoreForTests } from "../../state/patternStrategies";
@@ -117,39 +117,116 @@ function defaultProps(overrides: Partial<BacktestConfigProps> = {}): BacktestCon
   };
 }
 
+// Measured geometry of the orb params at 1600×1000: first row 30.4px below the
+// scrollport top, 48.4px rows on a 56.4px pitch. The last row ends at 248px.
+const ORB_ROWS = [30.4, 86.8, 143.2, 199.6].map((top) => ({ top, height: 48.4 }));
+
+describe("paramsRestScrollTop", () => {
+  it("finishes a mostly-visible row without clipping the first row", () => {
+    // 228px viewport, resting 8px in (the heading's own snap position):
+    // the last row is 12px short of the viewport bottom. 22.4 clears the
+    // heading and still leaves the first row fully visible.
+    expect(
+      paramsRestScrollTop({
+        viewportHeight: 228,
+        scrollTop: 8,
+        rows: ORB_ROWS,
+        headingBottom: 22.4,
+      }),
+    ).toBeCloseTo(22.4);
+  });
+
+  it("keeps the first row's top edge in view (target capped at rows[0].top)", () => {
+    // 120px viewport cuts the second row; shifting 15.2px keeps row 1 whole.
+    expect(
+      paramsRestScrollTop({
+        viewportHeight: 120,
+        scrollTop: 0,
+        rows: ORB_ROWS,
+        headingBottom: 0,
+      }),
+    ).toBeCloseTo(15.2);
+  });
+
+  it("leaves a sliver row alone when finishing it would clip the first row", () => {
+    // 210px viewport: the last row is 38.4px short, more than the 30.4px
+    // first-row allowance, so the sliver stays as the "more below" hint.
+    expect(
+      paramsRestScrollTop({
+        viewportHeight: 210,
+        scrollTop: 8,
+        rows: ORB_ROWS,
+        headingBottom: 22.4,
+      }),
+    ).toBeNull();
+    // 192px viewport cuts only 0.4px of the last row.
+    expect(
+      paramsRestScrollTop({
+        viewportHeight: 192,
+        scrollTop: 8,
+        rows: ORB_ROWS,
+        headingBottom: 22.4,
+      }),
+    ).toBeNull();
+  });
+
+  it("does nothing when the bottom edge is already in a gap or at the end", () => {
+    expect(
+      paramsRestScrollTop({
+        viewportHeight: 300,
+        scrollTop: 0,
+        rows: ORB_ROWS,
+        headingBottom: 22.4,
+      }),
+    ).toBeNull();
+  });
+
+  it("clears the heading even when the cut is tiny", () => {
+    expect(
+      paramsRestScrollTop({
+        viewportHeight: 236,
+        scrollTop: 8,
+        rows: ORB_ROWS,
+        headingBottom: 22.4,
+      }),
+    ).toBeCloseTo(22.4);
+  });
+
+  it("ignores unmeasurable rows and empty lists", () => {
+    expect(
+      paramsRestScrollTop({
+        viewportHeight: 228,
+        scrollTop: 0,
+        rows: [{ top: 0, height: 0 }],
+        headingBottom: 0,
+      }),
+    ).toBeNull();
+    expect(
+      paramsRestScrollTop({ viewportHeight: 228, scrollTop: 0, rows: [], headingBottom: 0 }),
+    ).toBeNull();
+  });
+});
+
 describe("BacktestConfig", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     __resetPatternStrategiesStoreForTests();
   });
 
-  it("shows description when variation has description", () => {
-    const variation = mockVariation({ description: "Test description" });
+  it("marks the params heading and every param row for viewport alignment", () => {
     render(() => <BacktestConfig
-        {...defaultProps({ selectedVariation: variation.id, variations: [variation] })}
+        {...defaultProps({ selectedStrategy: "orb", selectedVariation: "var-1" })}
       />,
       { wrapper: Wrapper },
     );
-    expect(screen.getByText("Test description")).toBeInTheDocument();
-  });
-
-  it("falls back to the selected strategy description for strategy-only runs", () => {
-    const strategy = mockStrategy({
-      id: "pattern_trade",
-      name: "Pattern Backtest",
-      description: "Daily chart-pattern breakouts",
-    });
-    render(() => <BacktestConfig
-        {...defaultProps({
-          selectedStrategy: "pattern_trade",
-          selectedVariation: null,
-          strategies: [strategy],
-          variations: [],
-        })}
-      />,
-      { wrapper: Wrapper },
+    expect(screen.getByTestId("param-sl_pct").closest("[data-param-row]")).toHaveAttribute(
+      "data-param-row",
+      "sl_pct",
     );
-    expect(screen.getByText("Daily chart-pattern breakouts")).toBeInTheDocument();
+    expect(screen.getByTestId("param-enable_shorts").closest("[data-param-row]")).toHaveAttribute(
+      "data-param-row",
+      "enable_shorts",
+    );
   });
 
   it("renders the saved pattern-combo panel and opens the strategy builder for pattern_trade", async () => {
@@ -235,25 +312,30 @@ describe("BacktestConfig", () => {
     expect(within(screen.getByTestId("param-or_minutes")).getByRole("spinbutton")).toHaveValue(45);
     expect(screen.getByTestId("param-sl_pct")).toBeInTheDocument();
     expect(screen.getByTestId("param-take_profit_pct")).toBeInTheDocument();
-    expect(screen.getByTestId("param-trade_size")).toBeInTheDocument();
-    expect(screen.getByTestId("param-cooldown_bars")).toBeInTheDocument();
     expect(screen.getByTestId("param-enable_shorts")).not.toBeChecked();
     expect(screen.getByTestId("param-breakout_buffer_pct")).toBeInTheDocument();
+    // Sizing/holding params are one disclosure away, not one row each.
+    await fireEvent.click(screen.getByTestId("advanced-params-btn"));
+    expect(await screen.findByTestId("param-trade_size")).toBeInTheDocument();
+    expect(screen.getByTestId("param-cooldown_bars")).toBeInTheDocument();
     // Runtime fetchStrategies payload no longer drives the widgets.
     expect(screen.queryByTestId("param-runtime_only_param")).not.toBeInTheDocument();
     expect(screen.queryByTestId("param-tp_pct")).not.toBeInTheDocument();
-    // Timeframe is a schema select with options 1/5/15 and default "5".
+    // Timeframe is a schema select whose minute values read as durations.
     const timeframe = within(screen.getByTestId("param-timeframe")).getByRole("combobox");
     expect(timeframe).toHaveTextContent("5");
     fireEvent.focus(timeframe);
     await waitFor(() => {
-      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["1", "5", "15"]);
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+        "1m",
+        "5m",
+        "15m",
+      ]);
     });
   });
 
-  // Polish: bare boolean checkbox (24px) centred in the 30px control band so
-  // its param row matches sibling number/select rows (measured 42.4 vs 48.4px).
-  it("centres boolean param in a 30px control band matching sibling inputs", () => {
+  // Density: booleans collapse into one 20px chip row instead of a row each.
+  it("renders boolean params as one chip row", () => {
     render(() => <BacktestConfig
         {...defaultProps({
           selectedStrategy: "orb",
@@ -264,9 +346,9 @@ describe("BacktestConfig", () => {
       />,
       { wrapper: Wrapper },
     );
-    const band = screen.getByTestId("param-enable_shorts-control");
-    expect(band).toHaveClass("flex", "min-h-[30px]", "items-center");
-    expect(within(band).getByTestId("param-enable_shorts")).not.toBeChecked();
+    const row = screen.getByTestId("boolean-params-row");
+    expect(row).toHaveClass("flex", "flex-wrap", "items-center");
+    expect(within(row).getByTestId("param-enable_shorts")).not.toBeChecked();
   });
 
   it("renders orb schema inputs when strategies fetch failed (strategies empty)", () => {
@@ -420,9 +502,9 @@ describe("BacktestConfig", () => {
     const menuBtn = screen.getByTestId("run-menu-btn");
     await fireEvent.click(menuBtn);
     await waitFor(() => {
-      expect(screen.getByTestId("menu-run-backtest")).toBeInTheDocument();
+      expect(screen.getByTestId("menu-run-save")).toBeInTheDocument();
     });
-    expect(screen.getByTestId("menu-run-save")).toBeInTheDocument();
+    expect(screen.getByTestId("save-history-chip")).toBeInTheDocument();
     expect(screen.getByTestId("reset-btn")).toBeInTheDocument();
   });
 
@@ -442,7 +524,7 @@ describe("BacktestConfig", () => {
 
     await fireEvent.click(menuBtn);
     await waitFor(() => {
-      expect(screen.getByTestId("menu-run-backtest")).toBeInTheDocument();
+      expect(screen.getByTestId("menu-run-save")).toBeInTheDocument();
       expect(menuBtn).toHaveAttribute("aria-expanded", "true");
     });
     expect(document.getElementById(controlsId!)).not.toBeNull();
@@ -463,45 +545,37 @@ describe("BacktestConfig", () => {
     expect(onRunAndSave).toHaveBeenCalled();
   });
 
-  it("selecting 'Reset Config' calls onReset", async () => {
+  it("clicking the clear-configuration icon calls onReset", async () => {
     const onReset = vi.fn();
     render(() => <BacktestConfig {...defaultProps({ onReset, selectedSymbols: ["TCS"] })} />, {
       wrapper: Wrapper,
     });
-    await fireEvent.click(screen.getByTestId("run-menu-btn"));
-    const resetBtn = await screen.findByTestId("reset-btn");
-    await fireEvent.click(resetBtn);
+    await fireEvent.click(screen.getByTestId("reset-btn"));
     expect(onReset).toHaveBeenCalled();
   });
 
-  it("Ctrl+Enter triggers onRun when conditions met", () => {
+  it("no longer owns Ctrl+Enter; the shortcut lives in the toolbar", () => {
     const onRun = vi.fn();
     render(() => <BacktestConfig {...defaultProps({ onRun, selectedSymbols: ["TCS"], isRunning: false })} />,
       { wrapper: Wrapper },
     );
-    const event = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true });
-    document.dispatchEvent(event);
-    expect(onRun).toHaveBeenCalled();
-  });
-
-  it("Ctrl+Enter does not run when isRunning true", () => {
-    const onRun = vi.fn();
-    render(() => <BacktestConfig {...defaultProps({ onRun, selectedSymbols: ["TCS"], isRunning: true })} />,
-      { wrapper: Wrapper },
-    );
-    const event = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true });
-    document.dispatchEvent(event);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
     expect(onRun).not.toHaveBeenCalled();
   });
 
-  it("Ctrl+Enter does not run when no symbols", () => {
-    const onRun = vi.fn();
-    render(() => <BacktestConfig {...defaultProps({ onRun, selectedSymbols: [], isRunning: false })} />, {
+  it("advertises the Run shortcut on the Run button and menu item", async () => {
+    render(() => <BacktestConfig {...defaultProps({ selectedSymbols: ["TCS"] })} />, {
       wrapper: Wrapper,
     });
-    const event = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true });
-    document.dispatchEvent(event);
-    expect(onRun).not.toHaveBeenCalled();
+    expect(screen.getByTestId("run-backtest-btn")).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Control+Enter Meta+Enter",
+    );
+    await fireEvent.click(screen.getByTestId("run-menu-btn"));
+    expect(await screen.findByTestId("menu-run-save")).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Control+Enter Meta+Enter",
+    );
   });
 
   it("wraps the pinned footer row and gives Run full width at narrow viewports", () => {
@@ -509,12 +583,13 @@ describe("BacktestConfig", () => {
       wrapper: Wrapper,
     });
     const run = screen.getByTestId("run-backtest-btn");
-    // Run sits in a right-pushed group inside the pinned footer's wrapping row.
-    const group = run.parentElement;
-    expect(group).toHaveClass("ml-auto", "flex", "items-center", "gap-2");
-    const row = screen.getByTestId("config-pinned-footer").firstElementChild;
-    expect(row).toHaveClass("min-w-0", "max-w-full", "flex-wrap", "items-center");
-    expect(run).toHaveClass("w-full", "sm:w-auto");
+    const footer = screen.getByTestId("config-pinned-footer");
+    expect(footer).toHaveClass("py-1", "px-2");
+    // 28px run split (primary + menu) and a 24px reset icon.
+    expect(run).toHaveStyle({ height: "28px" });
+    expect(screen.getByTestId("run-menu-btn")).toHaveStyle({ height: "28px" });
+    expect(screen.getByTestId("reset-btn")).toBeInTheDocument();
+    expect(screen.getByTestId("include-costs-checkbox")).toHaveAttribute("role", "checkbox");
   });
 
   // Pinned layout: Strategy+Symbols and Days+Include+Run are shrink-0 bands
@@ -537,31 +612,21 @@ describe("BacktestConfig", () => {
     expect(root).toHaveClass("flex", "h-full", "min-h-0", "flex-col");
 
     const top = screen.getByTestId("config-pinned-top");
-    // 8px rail-content padding, matching Results/Edge/Trades/History.
     expect(top).toHaveClass("shrink-0", "border-b", "bg-fin-surface", "px-2");
     expect(top.contains(screen.getByTestId("variation-select"))).toBe(true);
     expect(top.contains(screen.getByTestId("symbol-multiselect"))).toBe(true);
 
     const scroll = screen.getByTestId("config-params-scroll");
-    expect(scroll).toHaveClass("flex-1", "min-h-0", "overflow-auto", "px-2");
+    expect(scroll).toHaveClass("@container", "flex-1", "min-h-0", "overflow-auto", "px-2");
     expect(scroll.contains(screen.getByTestId("param-or_minutes"))).toBe(true);
     expect(scroll.contains(screen.getByTestId("days-input"))).toBe(false);
-    // No half-clipped label row at rest (verifier O1): proximity snap on the
-    // scroller + snap targets on heading/rows settle scrolls on row
-    // boundaries, and the bottom fade marks the partial row at rest. The
-    // fade itself renders only while overflowing (unmeasurable in happy-dom,
-    // so its absence here pins the non-overflow state); geometry is covered
-    // by the DOM measure in P2_CLIP_FIX_REPORT.
-    expect(scroll).toHaveClass("snap-y", "snap-proximity");
-    expect(screen.getByText("Parameters").parentElement).toHaveClass("snap-start");
-    expect(screen.getByTestId("param-sl_pct").closest(".snap-start")).not.toBeNull();
+    // The old heading and gradient cue are gone; params flow in the body.
+    expect(screen.queryByText("Parameters")).not.toBeInTheDocument();
     expect(screen.queryByTestId("config-params-fade")).not.toBeInTheDocument();
 
-    // 2-column grid rows share a baseline: a wrapped 2-line label must not
-    // push its own control below the sibling column's control.
-    const grid = screen.getByTestId("param-sl_pct").closest(".grid");
-    expect(grid).toHaveClass("grid-cols-2", "items-stretch");
-    expect(screen.getByTestId("param-sl_pct").closest(".snap-start")).toHaveClass("h-full", "justify-between");
+    // Responsive 2-column grid once the rail reaches 400px, one below.
+    const grid = screen.getByTestId("param-or_minutes").closest(".grid");
+    expect(grid).toHaveClass("grid-cols-1", "@min-[400px]:grid-cols-2", "gap-1");
 
     // The select input clips at narrow rail widths, so the value ellipsizes
     // and the field exposes the full label on hover.
@@ -569,11 +634,12 @@ describe("BacktestConfig", () => {
     expect(screen.getByTestId("variation-select").closest("[title]")).toHaveAttribute("title", "ORB Base (orb)");
 
     const footer = screen.getByTestId("config-pinned-footer");
-    expect(footer).toHaveClass("shrink-0", "border-t", "bg-fin-surface", "px-2");
+    expect(footer).toHaveClass("shrink-0", "border-t", "bg-fin-surface", "px-2", "py-1");
     expect(footer.contains(screen.getByTestId("days-input"))).toBe(true);
     expect(footer.contains(screen.getByTestId("include-costs-checkbox"))).toBe(true);
     expect(footer.contains(screen.getByTestId("run-backtest-btn"))).toBe(true);
     expect(footer.contains(screen.getByTestId("run-menu-btn"))).toBe(true);
+    expect(footer.contains(screen.getByTestId("reset-btn"))).toBe(true);
   });
 
   // The params middle is the only scrollport: the fade and the conditional
@@ -587,7 +653,7 @@ describe("BacktestConfig", () => {
       restoreScrollMetrics();
     });
 
-    it("shows the fade while overflowing and hides it at the bottom", async () => {
+    it("marks the scrollport as a keyboard region only while it overflows", async () => {
       render(() => <BacktestConfig {...defaultProps({ selectedStrategy: "orb" })} />, {
         wrapper: Wrapper,
       });
@@ -595,20 +661,9 @@ describe("BacktestConfig", () => {
       scrollDims.set(scroll, { scrollHeight: 600, clientHeight: 200, scrollTop: 0 });
       window.dispatchEvent(new Event("resize"));
 
-      await waitFor(() => expect(screen.getByTestId("config-params-fade")).toBeInTheDocument());
-      expect(scroll).toHaveAttribute("role", "region");
+      await waitFor(() => expect(scroll).toHaveAttribute("role", "region"));
       expect(scroll).toHaveAttribute("tabindex", "0");
       expect(scroll).toHaveAttribute("aria-label", "Backtest parameters — scroll for more");
-
-      scrollDims.get(scroll)!.scrollTop = 400;
-      fireEvent.scroll(scroll);
-      await waitFor(() =>
-        expect(screen.queryByTestId("config-params-fade")).not.toBeInTheDocument(),
-      );
-
-      scrollDims.get(scroll)!.scrollTop = 100;
-      fireEvent.scroll(scroll);
-      await waitFor(() => expect(screen.getByTestId("config-params-fade")).toBeInTheDocument());
     });
 
     it("re-measures when a strategy switch changes the params content", async () => {
@@ -627,15 +682,14 @@ describe("BacktestConfig", () => {
       const scroll = screen.getByTestId("config-params-scroll");
       scrollDims.set(scroll, { scrollHeight: 600, clientHeight: 200, scrollTop: 0 });
       window.dispatchEvent(new Event("resize"));
-      await waitFor(() => expect(screen.getByTestId("config-params-fade")).toBeInTheDocument());
+      await waitFor(() => expect(scroll).toHaveAttribute("role", "region"));
 
       // The scrollport keeps its box; only the content shrinks. The mutation
-      // observer is what notices, so the fade/region cannot go stale.
+      // observer is what notices, so the region state cannot go stale.
       scrollDims.set(scroll, { scrollHeight: 200, clientHeight: 200, scrollTop: 0 });
       setSelected("accum_breakout");
 
       await waitFor(() => {
-        expect(screen.queryByTestId("config-params-fade")).not.toBeInTheDocument();
         expect(scroll).not.toHaveAttribute("role");
         expect(scroll).not.toHaveAttribute("tabindex");
       });

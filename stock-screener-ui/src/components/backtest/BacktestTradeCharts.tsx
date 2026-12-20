@@ -4,6 +4,7 @@
 import { createEffect, createMemo, createSignal, For, Show, onCleanup } from "solid-js";
 import * as palette from "@/ui/palette";
 import { Badge, Select, Text, Card, Stack } from "@/ui";
+import { computeVirtualWindow } from "../common/table/windowing";
 import { FOCUS_RING_INSET } from "@/ui/selection";
 import { chartTimeframeLabel, chartTfOptions } from "../../config/backtestTimeframes";
 import { TradingViewChart } from "../chart/TradingViewChart";
@@ -19,7 +20,7 @@ import {
   PIVOT_S1,
   PIVOT_52W_HIGH,
 } from "../../config/colors";
-import { mapTrades } from "./BacktestChart";
+import { candlePriceSpan, dedupeNearLevels, mapTrades } from "./BacktestChart";
 import { DEFAULT_TRADE_FILTERS, canonicalSide, filterTrades, type TradeFilters } from "./tradeFilters";
 import { tradePatternLabel } from "./tradePattern";
 import {
@@ -36,6 +37,14 @@ const toSec = (s: string | undefined): number => {
   return Math.floor(new Date(hasTz ? iso : `${iso}+05:30`).getTime() / 1000);
 };
 
+// One ₹ format for every money figure in this view (row P&L + header net), so
+// the header and rows never disagree on sign or grouping.
+const inr0 = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+const fmtSignedInr0 = (v: number): string => {
+  const sign = v < 0 ? "-" : v > 0 ? "+" : "";
+  return `${sign}₹${inr0.format(Math.abs(v))}`;
+};
+
 type BackendSLTPTrade = ReplayTrade & { sl_price?: number | null; tp_price?: number | null };
 type BackendSLTPEntry = ChartTrade["trade"] & { sl_price?: number | null; tp_price?: number | null };
 
@@ -46,7 +55,12 @@ type BackendSLTPEntry = ChartTrade["trade"] & { sl_price?: number | null; tp_pri
 function tradeLevels(entry: ChartTrade | undefined, trade: ReplayTrade): MarkLineData[] {
   const out: MarkLineData[] = [];
   const seen = new Set<string>();
-  const push = (v: number | null | undefined, color: string, label: string) => {
+  const push = (
+    v: number | null | undefined,
+    color: string,
+    label: string,
+    includeInScale = true,
+  ) => {
     if (v == null || !Number.isFinite(v) || v <= 0) return;
     const key = `${label}:${v}`;
     if (seen.has(key)) return;
@@ -54,7 +68,8 @@ function tradeLevels(entry: ChartTrade | undefined, trade: ReplayTrade): MarkLin
     out.push({
       yAxis: v,
       lineStyle: { color, type: "solid", width: 1 },
-      label: { position: "insideEndTop", formatter: `${label} ${v.toFixed(1)}` },
+      label: { position: "insideEndTop", formatter: `${label} ${formatTradePrice(v)}` },
+      includeInScale,
     });
   };
 
@@ -72,13 +87,15 @@ function tradeLevels(entry: ChartTrade | undefined, trade: ReplayTrade): MarkLin
     push(t.s1, PIVOT_S1, "S1");
     push(t.r2, PIVOT_R1, "R2");
     push(t.s2, PIVOT_S1, "S2");
-    push(t["52w_high"], PIVOT_52W_HIGH, "52W");
+    // 52W is a far reference wall: draw it, but keep it out of the price scale
+    // (the chart shows an edge badge instead of pinning its label to the pane).
+    push(t["52w_high"], PIVOT_52W_HIGH, "52W", false);
   }
   return out;
 }
 
 function findIdx(secs: number[], sec: number): number {
-  if (!Number.isFinite(sec) || secs.length === 0) return 0;
+  if (!Number.isFinite(sec) || secs.length === 0) return -1;
   let lo = 0, hi = secs.length - 1, ans = 0;
   while (lo <= hi) {
     const mid = (lo + hi) >> 1;
@@ -125,19 +142,80 @@ const EMPTY_PATTERN_LINES: PatternChartLine[] = [];
 // BacktestChart, same set, so per-trade charts don't reserve a pane they never used.
 const RSI_STRATEGIES = new Set(["52w_chaser", "rsi_thrust"]);
 
+type Bar = { time: string; open: number; high: number; low: number; close: number; volume: number };
+type TradeWindow = { bars: Bar[]; rsiData?: { period: number; data: (number | null)[] } };
+
+// A card is a 340px chart plus its header; the same figure the row already
+// declares as contain-intrinsic-size, so spacer maths and the rendered row agree.
+export const TRADE_CHART_ROW_HEIGHT = 371;
+// Mounted-row budget for the scroll window (the viewport itself may mount more
+// when it is taller than the budget — computeVirtualWindow treats it as a floor).
+export const TRADE_CHART_ROW_WINDOW = 12;
+// Chart instances are the expensive part of a row: keep at most this many
+// mounted, evicting the least recently requested row first.
+export const TRADE_CHART_MAX_MOUNTED = 8;
+
+export interface TradeChartBudget {
+  request: (id: number) => void;
+  release: (id: number) => void;
+  isGranted: (id: number) => boolean;
+}
+
+/** Bounded LRU of rows allowed to mount a chart. Rows ask on entering view and
+ *  release on leaving, so only the most recent `max` keep their chart. */
+export function createTradeChartBudget(max: number): TradeChartBudget {
+  const [order, setOrder] = createSignal<number[]>([]);
+  const granted = createMemo(() => {
+    const ids = order();
+    return new Set(ids.slice(Math.max(0, ids.length - max)));
+  });
+  return {
+    request: (id) =>
+      setOrder((prev) =>
+        prev[prev.length - 1] === id ? prev : [...prev.filter((x) => x !== id), id],
+      ),
+    release: (id) => setOrder((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev)),
+    isGranted: (id) => granted().has(id),
+  };
+}
+
+export type TradeWindowFor = (bars: Bar[], key: string, compute: () => TradeWindow) => TradeWindow;
+
+/** One window cache per bars array. Every row shares the same bars reference,
+ *  so an identical (trade, overlay, pad) key reuses the slice instead of
+ *  re-running findIdx + slice per row; a new bars array invalidates it. */
+export function createTradeWindowCache(): TradeWindowFor {
+  let cachedBars: Bar[] | null = null;
+  const cache = new Map<string, TradeWindow>();
+  return (bars, key, compute) => {
+    if (bars !== cachedBars) {
+      cache.clear();
+      cachedBars = bars;
+    }
+    const hit = cache.get(key);
+    if (hit) return hit;
+    const value = compute();
+    cache.set(key, value);
+    return value;
+  };
+}
+
 function TradeChartRow(props: {
-  bars: { time: string; open: number; high: number; low: number; close: number; volume: number }[];
+  bars: Bar[];
+  /** One date string per bar, memoised once per bars array by the parent. */
+  barDates: string[];
   barSecs: number[];
   trade: ReplayTrade;
   entry: ChartTrade | undefined;
   overlay?: PatternOverlayTrade | null;
-  params?: Record<string, unknown>;
   strategyType?: string;
   index: number;
   number: number;
   daily: boolean;
   symbol: string;
   rsi?: { period: number; data: (number | null)[] };
+  chartBudget: TradeChartBudget;
+  tradeWindowFor: TradeWindowFor;
 }) {
   let containerRef: HTMLDivElement | undefined;
   const [inView, setInView] = createSignal(false);
@@ -148,7 +226,7 @@ function TradeChartRow(props: {
     return new Date(ts * 1000).toLocaleString("en-IN", {
       timeZone: "Asia/Kolkata",
       ...(props.daily
-        ? { day: "2-digit", month: "short" }
+        ? { day: "2-digit", month: "short", year: "numeric" }
         : { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }),
     });
   };
@@ -162,81 +240,116 @@ function TradeChartRow(props: {
     onCleanup(unobserve);
   });
 
+  // ...and only while the row holds a slot in the bounded chart budget. The
+  // observer gate stays: a row outside the viewport never asks for a slot.
+  const chartGranted = createMemo(() => inView() && props.chartBudget.isGranted(props.number));
+  createEffect(() => {
+    if (!inView()) return;
+    const id = props.number;
+    props.chartBudget.request(id);
+    onCleanup(() => props.chartBudget.release(id));
+  });
+
   // Only feed the chart the trade's own window (± padding). Rendering ~200 bars
   // instead of the full multi-thousand-bar series keeps render + symbol switch fast.
+  // Windows are cached per bars array + trade inputs, so a row reusing the same
+  // trade across chartData updates does not re-slice the shared series.
   const tradeWindow = createMemo(() => {
     const bars = props.bars;
     const barSecs = props.barSecs;
+    const trade = props.trade;
     // Gate here so both slice paths (empty-bars passthrough and window slice)
     // agree: non-RSI strategies pass no rsiData to the chart at all.
     const rsi = RSI_STRATEGIES.has((props.strategyType ?? "").toLowerCase()) ? props.rsi : undefined;
-    if (barSecs.length === 0) return { bars, rsiData: rsi };
-    const total = barSecs.length;
-    const entryIdx = findIdx(barSecs, toSec(props.trade.entry_time));
-    const exitIdx = findIdx(barSecs, toSec(props.trade.exit_time));
-    const pad = props.daily ? DAILY_TRADE_WINDOW_PAD : TRADE_WINDOW_PAD;
-    let start = Math.max(0, entryIdx - pad);
-    let end = Math.min(total - 1, exitIdx + pad);
-    // Include the complete detected pattern (its start may sit well before the
-    // entry bar) so the boundary trendlines are fully visible, not cut off.
     const range = patternOverlayDateRange(props.overlay);
-    if (range) {
-      const dates = bars.map((b) => (b.time || "").slice(0, 10));
-      let patternStartIdx = -1;
-      for (let i = 0; i < total; i++) {
-        if (dates[i]! >= range.start) {
-          patternStartIdx = i;
-          break;
+    const key = [
+      trade.id,
+      trade.entry_time ?? "",
+      trade.exit_time ?? "",
+      range?.start ?? "",
+      range?.end ?? "",
+      props.daily ? "D" : "I",
+      rsi?.period ?? "",
+    ].join("|");
+    return props.tradeWindowFor(bars, key, () => {
+      if (barSecs.length === 0) return { bars, rsiData: rsi };
+      const total = barSecs.length;
+      const entryIdxRaw = findIdx(barSecs, toSec(trade.entry_time));
+      const entryIdx = entryIdxRaw < 0 ? 0 : entryIdxRaw;
+      const exitIdx = findIdx(barSecs, toSec(trade.exit_time));
+      const pad = props.daily ? DAILY_TRADE_WINDOW_PAD : TRADE_WINDOW_PAD;
+      let start = Math.max(0, entryIdx - pad);
+      // Missing/unparseable exit: centre the window on the entry bar instead of
+      // collapsing it to [entry - pad, pad].
+      let end = Math.min(total - 1, (exitIdx < 0 ? entryIdx : exitIdx) + pad);
+      // A stale/out-of-order exit can put end before start; never slice backwards.
+      if (end < start) start = end;
+      // Include the complete detected pattern (its start may sit well before the
+      // entry bar) so the boundary trendlines are fully visible, not cut off.
+      if (range) {
+        const dates = props.barDates;
+        let patternStartIdx = -1;
+        for (let i = 0; i < total; i++) {
+          if (dates[i]! >= range.start) {
+            patternStartIdx = i;
+            break;
+          }
+        }
+        let patternEndIdx = -1;
+        for (let i = total - 1; i >= 0; i--) {
+          if (dates[i]! <= range.end) {
+            patternEndIdx = i;
+            break;
+          }
+        }
+        if (patternStartIdx >= 0 && patternEndIdx >= 0) {
+          start = Math.min(start, Math.max(0, patternStartIdx - 3));
+          end = Math.max(end, Math.min(total - 1, patternEndIdx + 3));
         }
       }
-      let patternEndIdx = -1;
-      for (let i = total - 1; i >= 0; i--) {
-        if (dates[i]! <= range.end) {
-          patternEndIdx = i;
-          break;
-        }
-      }
-      if (patternStartIdx >= 0 && patternEndIdx >= 0) {
-        start = Math.min(start, Math.max(0, patternStartIdx - 3));
-        end = Math.max(end, Math.min(total - 1, patternEndIdx + 3));
-      }
-    }
-    return {
-      bars: bars.slice(start, end + 1),
-      rsiData: rsi ? { period: rsi.period, data: rsi.data.slice(start, end + 1) } : undefined,
-    };
+      return {
+        bars: bars.slice(start, end + 1),
+        rsiData: rsi ? { period: rsi.period, data: rsi.data.slice(start, end + 1) } : undefined,
+      };
+    });
   });
 
-  // Level lines are only needed for rows that are actually on screen.
+  // Level lines are only needed for rows that are actually on screen. Dedupe
+  // against the visible price span so two labels at (nearly) the same price
+  // (e.g. OR-L and SL) do not stack on the axis.
   const levels = createMemo(() =>
-    inView() ? tradeLevels(props.entry, props.trade) : EMPTY_LEVELS,
+    chartGranted()
+      ? dedupeNearLevels(
+          tradeLevels(props.entry, props.trade),
+          candlePriceSpan(tradeWindow().bars),
+        )
+      : EMPTY_LEVELS,
   );
   const patternLines = createMemo(() =>
-    inView()
+    chartGranted()
       ? buildPatternChartLines(props.overlay?.patterns ?? [], tradeWindow().bars)
       : EMPTY_PATTERN_LINES,
   );
 
-  const pnlColor = () => props.trade.pnl >= 0 ? palette.POSITIVE : palette.NEGATIVE;
+  const pnlTone = (): "success" | "error" => (props.trade.pnl >= 0 ? "success" : "error");
   const patternText = () => tradePatternLabel(props.entry?.trade as Parameters<typeof tradePatternLabel>[0]);
 
   return (
     <Card
       data-trade-number={props.number}
-      className="flex-shrink-0 rounded-fin overflow-hidden"
+      bg={palette.NT_BG}
+      className="flex-shrink-0 overflow-hidden rounded-fin border border-fin-border"
       style={{
-        border: `1px solid ${palette.BORDER}`,
-        "background-color": palette.NT_BG,
+        // Perf hint: skip off-screen rows until they scroll near the viewport.
         "content-visibility": "auto",
-        "contain-intrinsic-size": "auto 371px",
+        "contain-intrinsic-size": `auto ${TRADE_CHART_ROW_HEIGHT}px`,
       }}
     >
       <Stack
         direction="row"
         align="center"
         spacing={1}
-        className="px-0 py-1"
-        style={{ "border-bottom": `1px solid ${palette.BORDER}` }}
+        className="border-b border-fin-border px-0 py-1"
       >
         <Badge size="sm" style={{ "background-color": palette.SURFACE_ALT, color: palette.TEXT }}>
           {`#${props.number}`}
@@ -257,18 +370,17 @@ function TradeChartRow(props: {
           {canonicalSide(props.trade.side)}
         </Badge>
         <Show when={patternText()}>
-          <span
+          <Badge
             data-testid={`trade-pattern-badge-${props.index}`}
             title={patternText()}
-            className="inline-flex max-w-[190px] items-center truncate rounded-[4px] border px-1.5 py-0.5 text-ui-micro font-medium leading-none"
-            style={{
-              "border-color": palette.BORDER,
-              "background-color": palette.SURFACE_ALT,
-              color: palette.TEXT,
-            }}
+            size="sm"
+            variant="outline"
+            color="secondary"
+            className="max-w-[190px] truncate"
+            style={{ "text-transform": "none" }}
           >
             {patternText()}
-          </span>
+          </Badge>
         </Show>
         <Text size="xs" c="dimmed" style={{ "white-space": "nowrap" }}>
           {fmt(props.trade.entry_time)} → {fmt(props.trade.exit_time)}
@@ -290,17 +402,18 @@ function TradeChartRow(props: {
         </span>
         <div class="flex-1" />
         <Text size="xs" c="dimmed">{props.trade.exit_reason}</Text>
-        <Text size="xs" fw={700} c={pnlColor()} style={{ "font-variant-numeric": "tabular-nums" }} className="font-mono">
-          {(props.trade.pnl ?? 0) >= 0 ? "+" : ""}{(props.trade.pnl ?? 0).toFixed(0)}
+        <Text size="xs" fw={700} c={pnlTone()} className="font-mono tabular-nums">
+          {fmtSignedInr0(props.trade.pnl ?? 0)}
         </Text>
       </Stack>
       <div ref={(el) => { containerRef = el; }} class="h-[340px] min-h-[340px] flex-shrink-0 flex">
         <Show
-          when={inView()}
+          when={chartGranted()}
           fallback={<div class="flex-1" style={{ "background-color": palette.NT_BG }} />}
         >
           <TradingViewChart
             theme="nt"
+            chartLabel={`Trade #${props.number} price chart for ${props.symbol}`}
             entryLabels
             executionLabels
             hideLastPriceLine
@@ -308,6 +421,7 @@ function TradeChartRow(props: {
             rsiData={tradeWindow().rsiData}
             trades={[props.trade]}
             showAllTrades
+            fitMarkLines
             markLines={levels()}
             emaData={patternLines()}
           />
@@ -355,29 +469,63 @@ export function BacktestTradeCharts(props: {
     return m;
   });
 
-  const symbol = () => props.chartData?.symbol ?? props.selectedSymbol ?? "";
+  const symbol = () => props.selectedSymbol ?? props.chartData?.symbol ?? "";
   const rsi = () => props.chartData?.rsi;
   const symbolList = () => (props.symbols && props.symbols.length > 0 ? props.symbols : symbol() ? [symbol()] : []);
   const netPnl = () => trades().reduce((s, t) => s + (t.net_pnl ?? 0), 0);
+  // Numbering is the trade id (it must match the blotter for scroll-to-trade),
+  // so render in id order: the source list is entry-time ordered and could
+  // otherwise print #3 above #2.
+  const orderedTrades = createMemo(() => [...trades()].sort((a, b) => a.id - b.id));
+  // Rows key on the trade id (a primitive), never on the trade object: mapTrades
+  // allocates fresh objects for every chartData update, which would make <For>
+  // dispose and remount every row. The id list keeps rows alive while the maps
+  // below feed them the current object.
+  const orderedIds = createMemo(() => orderedTrades().map((t) => t.id));
+  const tradeById = createMemo(() => {
+    const m = new Map<number, ReplayTrade>();
+    for (const t of orderedTrades()) m.set(t.id, t);
+    return m;
+  });
+
+  // One date-string pass per bars array (was one per row inside tradeWindow).
+  const barDates = createMemo(() => bars().map((b) => (b.time || "").slice(0, 10)));
+
+  // Scroll window: mount only rows around the viewport. The chart budget below
+  // is the second gate, so even a tall viewport never mounts more than ~8 charts.
+  const [scrollTop, setScrollTop] = createSignal(0);
+  const [viewportHeight, setViewportHeight] = createSignal(0);
+  const onListScroll = (e: Event & { currentTarget: HTMLDivElement }) => {
+    setScrollTop(e.currentTarget.scrollTop);
+    setViewportHeight(e.currentTarget.clientHeight);
+  };
+  const rowWindow = createMemo(() =>
+    computeVirtualWindow({
+      total: orderedIds().length,
+      scrollTop: scrollTop(),
+      clientHeight: viewportHeight(),
+      rowHeight: TRADE_CHART_ROW_HEIGHT,
+      windowSize: TRADE_CHART_ROW_WINDOW,
+    }),
+  );
+  const windowIds = createMemo(() => {
+    const win = rowWindow();
+    return orderedIds().slice(win.startIndex, win.endIndex);
+  });
+  const chartBudget = createTradeChartBudget(TRADE_CHART_MAX_MOUNTED);
+  const tradeWindowFor = createTradeWindowCache();
+
   const activeTfLabel = () => chartTimeframeLabel(props.chartData, props.selectedTf);
   const tfOptions = () => chartTfOptions(props.chartData);
 
   return (
-    <div class="flex h-full min-h-0 flex-col overflow-hidden" style={{ "background-color": palette.BG }}>
+    <div class="flex h-full min-h-0 flex-col overflow-hidden bg-fin-bg">
       <Stack
         direction="row"
         align="center"
         spacing={0.5}
-        className="px-0 py-1"
+        className="sticky top-0 z-2 flex-none border-b border-fin-border bg-fin-surface px-0 py-1"
         data-testid="trade-charts-header"
-        style={{
-          position: "sticky",
-          top: 0,
-          "z-index": 2,
-          flex: "0 0 auto",
-          "border-bottom": `1px solid ${palette.BORDER}`,
-          "background-color": palette.SURFACE,
-        }}
       >
         <For each={symbolList()}>{(s) => {
           const isActive = () => s === (props.selectedSymbol ?? symbol());
@@ -386,15 +534,11 @@ export function BacktestTradeCharts(props: {
               type="button"
               data-testid={`trade-symbol-tab-${s}`}
               aria-pressed={isActive() ? "true" : "false"}
+              disabled={!props.onSymbolSelect}
               onClick={() => props.onSymbolSelect?.(s)}
-              className={`inline-flex rounded-[4px] ${FOCUS_RING_INSET}`}
-              style={{
-                background: "transparent",
-                border: "none",
-                padding: 0,
-                cursor: props.onSymbolSelect ? "pointer" : "default",
-                display: "inline-flex",
-              }}
+              className={`inline-flex rounded-[4px] border-0 bg-transparent p-0 ${
+                props.onSymbolSelect ? "cursor-pointer" : "cursor-default"
+              } ${FOCUS_RING_INSET}`}
             >
               <Badge
                 size="md"
@@ -407,13 +551,18 @@ export function BacktestTradeCharts(props: {
               >
                 {s}
               </Badge>
-              <span
-                data-testid={`trade-symbol-tf-${s}`}
-                className="ml-1 rounded-[3px] bg-fin-surface-alt px-1 py-0.5 font-mono text-ui-micro font-semibold leading-none"
-                style={{ color: palette.TEXT_MUTED }}
-              >
-                {activeTfLabel()}
-              </span>
+              {/* One global TF control drives every tab, so the resolved TF is
+                  shown only on the active tab (mirrors BacktestChartTabs). */}
+              <Show when={isActive()}>
+                <span
+                  data-testid={`trade-symbol-tf-${s}`}
+                  aria-hidden={props.onTfChange ? "true" : undefined}
+                  className="ml-1 rounded-[3px] bg-fin-surface-alt px-1 py-0.5 font-mono text-ui-micro font-semibold leading-none"
+                  style={{ color: palette.TEXT_MUTED }}
+                >
+                  {activeTfLabel()}
+                </span>
+              </Show>
             </button>
           );
         }}</For>
@@ -442,45 +591,63 @@ export function BacktestTradeCharts(props: {
         </Show>
         <Text size="xs" c="dimmed" style={{ "white-space": "nowrap" }} className="ml-1">
           {trades().length}/{allTrades().length} trades · net{" "}
-          <span style={{ color: netPnl() >= 0 ? palette.POSITIVE : palette.NEGATIVE, "font-weight": 700 }} className="font-mono tabular-nums">
-            {netPnl() >= 0 ? "+" : ""}₹{netPnl().toFixed(0)}
-          </span>
+          <Text span fw={700} c={netPnl() >= 0 ? "success" : "error"} className="font-mono tabular-nums">
+            {fmtSignedInr0(netPnl())}
+          </Text>
         </Text>
       </Stack>
 
       <Show
         when={props.chartData && allTrades().length > 0}
         fallback={
-          <div class="flex-1 flex items-center justify-center">
+          <div class="flex-1 flex flex-col items-center justify-center gap-1">
             <Text size="xs" c="dimmed">No trades to show.</Text>
+            <Text size="xs" c="dimmed">Run a backtest or pick another symbol.</Text>
           </div>
         }
       >
         <Show
           when={trades().length > 0}
           fallback={
-            <div class="flex-1 flex items-center justify-center">
+            <div class="flex-1 flex flex-col items-center justify-center gap-1">
               <Text size="xs" c="dimmed">No trades match the current filters.</Text>
+              <Text size="xs" c="dimmed">Adjust the filters to see more trades.</Text>
             </div>
           }
         >
-          <div data-testid="trade-charts" class="flex-1 min-h-0 overflow-auto p-2 flex flex-col gap-2">
-            <For each={trades()}>{(t, i) => (
+          <div
+            data-testid="trade-charts"
+            role="region"
+            aria-label="Per-trade charts"
+            tabIndex={0}
+            class={`flex-1 min-h-0 overflow-auto p-2 flex flex-col gap-2 ${FOCUS_RING_INSET}`}
+            ref={(el) => setViewportHeight(el.clientHeight)}
+            onScroll={onListScroll}
+          >
+            <Show when={rowWindow().topSpacerHeight > 0}>
+              <div aria-hidden="true" class="flex-none" style={{ height: `${rowWindow().topSpacerHeight}px` }} />
+            </Show>
+            <For each={windowIds()}>{(id, i) => (
               <TradeChartRow
-                index={i()}
-                number={t.id}
+                index={rowWindow().startIndex + i()}
+                number={id}
                 bars={bars()}
+                barDates={barDates()}
                 barSecs={barSecs()}
-                trade={t}
+                trade={tradeById().get(id)!}
                 symbol={symbol()}
-                entry={entryByTrade().get(t.id)}
-                overlay={overlayByTrade().get(t.id)}
-                params={props.params}
+                entry={entryByTrade().get(id)}
+                overlay={overlayByTrade().get(id)}
                 strategyType={props.strategyType}
                 daily={daily()}
                 rsi={rsi()}
+                chartBudget={chartBudget}
+                tradeWindowFor={tradeWindowFor}
               />
             )}</For>
+            <Show when={rowWindow().bottomSpacerHeight > 0}>
+              <div aria-hidden="true" class="flex-none" style={{ height: `${rowWindow().bottomSpacerHeight}px` }} />
+            </Show>
           </div>
         </Show>
       </Show>

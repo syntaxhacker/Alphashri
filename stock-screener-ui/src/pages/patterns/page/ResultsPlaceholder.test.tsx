@@ -37,11 +37,38 @@ describe("ResultsPlaceholder empty state scan CTA", () => {
     // Enabled CTA keeps the orange-filled primary treatment.
     expect(cta.className).toContain("ui-button-primary-bg");
     expect(cta.className).not.toContain("ui-button-neutral-surface-alt");
+    // First run with no filters: the headline must not blame filters that do
+    // not exist, and it must agree with the run-a-scan detail.
+    expect(screen.getByTestId("patterns-empty")).toHaveTextContent("No scan yet");
+    expect(screen.getByTestId("patterns-empty")).not.toHaveTextContent(
+      "No patterns match the current filters.",
+    );
     expect(screen.getByTestId("patterns-empty")).toHaveTextContent(
       "No results yet for nifty500 · 15m — run a scan.",
     );
     fireEvent.click(cta);
     expect(model.scan).toHaveBeenCalledTimes(1);
+  });
+
+  test("restrictive filters name the filter count in the headline", () => {
+    const model = makeModel({
+      activeChips: () => [
+        { id: "direction:bullish", group: "Direction", label: "Bullish", key: "direction", nextValue: [] },
+        { id: "quality:strong", group: "Quality", label: "Strong", key: "quality", nextValue: null },
+      ],
+      restrictiveFilters: () => true,
+    });
+    render(() => <ResultsPlaceholder model={model} loading={false} />);
+    expect(screen.getByTestId("patterns-empty")).toHaveTextContent("No matches for 2 filters");
+    expect(screen.getByTestId("patterns-empty-detail")).toHaveTextContent(
+      "No patterns match the active filters in the current results.",
+    );
+  });
+
+  test("a restrictive empty set with no chip count still reads as one filter", () => {
+    const model = makeModel({ restrictiveFilters: () => true });
+    render(() => <ResultsPlaceholder model={model} loading={false} />);
+    expect(screen.getByTestId("patterns-empty")).toHaveTextContent("No matches for 1 filter");
   });
 
   test("scan CTA is disabled while scanning (existing semantics)", () => {
@@ -69,11 +96,39 @@ describe("ResultsPlaceholder empty state scan CTA", () => {
     expect(screen.getByTestId("patterns-empty-scan").className).not.toContain(
       "ui-button-primary-bg",
     );
+    expect(screen.getByTestId("patterns-empty")).toHaveTextContent("Waiting for live hits");
     expect(screen.getByTestId("patterns-empty")).toHaveTextContent(
       "Live Intraday updates automatically during market hours.",
     );
     expect(screen.getByTestId("patterns-empty")).not.toHaveTextContent("run a scan");
     // Refresh only reloads stored hits — it stays available in the live scope.
     expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  });
+});
+
+describe("ResultsPlaceholder loading skeleton matches the view", () => {
+  afterEach(() => cleanup());
+
+  test("grid (and the default view) keeps the card-grid skeleton", () => {
+    render(() => (
+      <ResultsPlaceholder model={makeModel({ view: () => "grid" })} loading />
+    ));
+    expect(screen.getByTestId("patterns-skeleton-grid")).toBeInTheDocument();
+  });
+
+  test("matrix promises the matrix, not a card grid", () => {
+    render(() => (
+      <ResultsPlaceholder model={makeModel({ view: () => "matrix" })} loading />
+    ));
+    expect(screen.getByTestId("patterns-skeleton-matrix")).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-skeleton-grid")).not.toBeInTheDocument();
+  });
+
+  test("list promises rows, not a card grid", () => {
+    render(() => (
+      <ResultsPlaceholder model={makeModel({ view: () => "list" })} loading />
+    ));
+    expect(screen.getByTestId("patterns-skeleton-list")).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-skeleton-grid")).not.toBeInTheDocument();
   });
 });

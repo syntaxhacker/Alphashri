@@ -13,7 +13,9 @@ describe("PatternsPage loading states", () => {
     r(() => <PatternsPage {...makeProps({ loading: true, results: [], total: 0 })} />);
     expect(screen.getByTestId("patterns-loading")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-loading-label")).toHaveTextContent("Loading patterns…");
-    expect(screen.getByTestId("patterns-skeleton-grid")).toBeInTheDocument();
+    // Harness default view is List: the skeleton promises the list surface.
+    expect(screen.getByTestId("patterns-skeleton-list")).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-skeleton-grid")).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.queryByTestId("patterns-empty")).not.toBeInTheDocument();
   });

@@ -419,6 +419,31 @@ describe("ChartView (pattern workspace)", () => {
     );
   });
 
+  // Regression: a switch clears the candles while the fetch is in flight; the
+  // loader Match used to precede the chart Match, so every switch unmounted
+  // and recreated the chart (createChart + all series + overlay canvas). The
+  // body must survive the switch instead of being torn down.
+  it("keeps the chart body mounted across timeframe switches", async () => {
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument(),
+    );
+    const body = screen.getByTestId("patterns-fullscreen-body");
+
+    for (const tf of ["1W", "1h", "15m", "1D"]) {
+      fireEvent.change(screen.getByTestId("chart-timeframe-select"), {
+        target: { value: tf },
+      });
+      await waitFor(() =>
+        expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", tf, expect.any(Object)),
+      );
+      // Same DOM node: never disposed by the loading state in between.
+      expect(screen.getByTestId("patterns-fullscreen-body")).toBe(body);
+      // The pre-first-frame loader must not come back after a paint.
+      expect(screen.queryByTestId("chart-loading")).toBeNull();
+    }
+  });
+
   it("falls back to exactly one live fetch when there are no stored hits", async () => {
     vi.mocked(fetchSymbolChart)
       .mockResolvedValueOnce(chartPayload({ hits: [] }))

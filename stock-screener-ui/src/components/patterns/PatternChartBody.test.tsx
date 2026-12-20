@@ -16,9 +16,11 @@ import { getPnLTextColor } from "@/utils/ui-helpers";
 import {
   activeIndicatorChipWindow,
   markerLegendEntries,
+  newestHit,
   PatternChartBody,
   prioritizeCompactChips,
   resolveCloseSeries,
+  stableSet,
 } from "./PatternChartBody";
 import { displayStatusForHit } from "./patternDisplayStatus";
 import {
@@ -26,6 +28,20 @@ import {
   chartIndicatorPrefs,
   setChartIndicator,
 } from "@/state/chartIndicators";
+
+const dataObjectId = vi.hoisted(() => {
+  const ids = new WeakMap<object, number>();
+  let next = 0;
+  return (value: unknown): string => {
+    if (value == null || typeof value !== "object") return "none";
+    let id = ids.get(value);
+    if (id == null) {
+      id = ++next;
+      ids.set(value, id);
+    }
+    return String(id);
+  };
+});
 
 vi.mock("./PatternTradingViewChart", () => ({
   PatternTradingViewChart: (props: {
@@ -46,6 +62,7 @@ vi.mock("./PatternTradingViewChart", () => ({
       data-market={props.market ?? "unset"}
       data-timeframe={props.timeframe ?? "unset"}
       data-data-candles={String(props.data?.candles.length ?? -1)}
+      data-data-id={dataObjectId(props.data)}
       data-hidden={[...(props.hiddenNames ?? [])].sort().join(",")}
       data-history-count={String(props.historyHits?.length ?? -1)}
       data-history-ids={(props.historyHits ?? []).map((h) => String(h.id ?? h.symbol)).join(",")}
@@ -834,6 +851,23 @@ describe("PatternChartBody", () => {
     expect(tv).toHaveAttribute("data-history-ids", "22");
     // The side-panel history list is untouched: it still receives every hit.
     expect(screen.getByTestId("patterns-fullscreen-list-stub")).toHaveAttribute("data-count", "4");
+  });
+
+  test("an identical rebuild reuses the previous chart data object", () => {
+    const [candles, setCandles] = createSignal(CANDLES);
+    render(() => <PatternChartBody hit={HIT} candles={candles()} />);
+    const chart = screen.getByTestId("pattern-tv-stub");
+    const first = chart.getAttribute("data-data-id");
+    expect(first).not.toBe("none");
+
+    // A new array with identical content: the memo must hand the chart the
+    // very same data object instead of rebuilding every layer downstream.
+    setCandles(CANDLES.map((c) => ({ ...c })));
+    expect(chart.getAttribute("data-data-id")).toBe(first);
+
+    // A real content change still builds a new object.
+    setCandles([...CANDLES, { t: "2026-09-27", o: 104, h: 107, l: 103, c: 106, v: 1300 }]);
+    expect(chart.getAttribute("data-data-id")).not.toBe(first);
   });
 
   test("clicking the history list calls onSelectHit with the selected hit payload", () => {
@@ -1907,5 +1941,31 @@ describe("PatternChartBody", () => {
     ).toHaveLength(0);
     expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
     expect(screen.queryByTestId("dock-panel-identity")).toBeNull();
+  });
+});
+
+describe("stable identity helpers", () => {
+  test("stableSet keeps the previous set when the values are unchanged", () => {
+    const previous = new Set(["a", "b"]);
+    expect(stableSet(previous, new Set(["b", "a"]))).toBe(previous);
+    expect(stableSet(previous, new Set(["a"]))).not.toBe(previous);
+    expect(stableSet(null, new Set(["a"]))).toEqual(new Set(["a"]));
+  });
+
+  test("newestHit matches the one-slot selectLastN order", () => {
+    const hits = [
+      { id: 3, end_date: "2026-09-20", confidence: 90 },
+      { id: 1, end_date: "2026-09-26", confidence: 50 },
+      { id: 2, end_date: "2026-09-26", confidence: 40 },
+    ];
+    expect(newestHit(hits)?.id).toBe(1);
+    expect(newestHit([])).toBeNull();
+    // Full tie keeps the first occurrence, like the stable sort.
+    expect(
+      newestHit([
+        { id: 7, end_date: "2026-09-26", confidence: 50 },
+        { id: 8, end_date: "2026-09-26", confidence: 50 },
+      ])?.id,
+    ).toBe(7);
   });
 });

@@ -4,7 +4,6 @@ import * as palette from "@/ui/palette";
 import {
   describePatternStrategy,
   formatPatternRr,
-  patternComboExpression,
   patternExitModeOf,
   patternName,
   patternRrTargetOf,
@@ -24,11 +23,7 @@ export interface PatternStrategyConfigPanelProps {
   onRun: () => void;
 }
 
-const LABEL_STYLE = {
-  "letter-spacing": "0.5px",
-  "text-transform": "uppercase",
-  "line-height": 1.2,
-};
+const FIELD_LABEL = "text-ui-micro font-bold uppercase tracking-[0.5px] text-fin-text-muted";
 
 function directionDotColor(patternId: string): string {
   const direction = patternDirection(patternId);
@@ -60,21 +55,21 @@ export function PatternStrategyConfigPanel(props: PatternStrategyConfigPanelProp
   });
   const displayName = () =>
     currentSaved()?.name || current().name || "Custom pattern combo";
-  const selectedValue = () =>
-    currentSaved() ? current().id : current().patterns.length > 0 ? "__current__" : "__current__";
+  const selectedValue = () => (currentSaved() ? current().id : "__current__");
 
   const presetOptions = createMemo(() => {
     const options: Array<{ value: string; label: string }> = [];
-    const custom =
-      current().patterns.length > 0 && !currentSaved()
-        ? { value: "__current__", label: "Current custom combo" }
-        : null;
-    if (custom) options.push(custom);
+    // The select's value falls back to "__current__" whenever the params are not
+    // a saved combo, so that option must exist even with zero patterns.
+    if (!currentSaved()) {
+      options.push({
+        value: "__current__",
+        label:
+          current().patterns.length > 0 ? "Current custom combo" : "Current combo (no patterns)",
+      });
+    }
     for (const strategy of saved()) {
       options.push({ value: strategy.id, label: strategy.name || "Untitled strategy" });
-    }
-    if (options.length === 0) {
-      options.push({ value: "__current__", label: "Current custom combo" });
     }
     return options;
   });
@@ -102,7 +97,7 @@ export function PatternStrategyConfigPanel(props: PatternStrategyConfigPanelProp
       data-testid="pattern-strategy-panel"
     >
       <Box className="flex min-w-0 flex-col gap-1">
-        <Text size="xs" c="dimmed" fw={700} style={LABEL_STYLE}>
+        <Text size="xs" fw={700} className={FIELD_LABEL}>
           Saved combo
         </Text>
         <Box className="flex min-w-0 items-center gap-2">
@@ -142,6 +137,11 @@ export function PatternStrategyConfigPanel(props: PatternStrategyConfigPanelProp
           </Badge>
         </Box>
         <Box className="flex flex-wrap items-center gap-1">
+          <Show when={current().patterns.length === 0}>
+            <Text size="xs" c="dimmed">
+              No patterns selected yet.
+            </Text>
+          </Show>
           <For each={current().patterns}>
             {(rule, index) => (
               <>
@@ -198,7 +198,7 @@ export function PatternStrategyConfigPanel(props: PatternStrategyConfigPanelProp
         </Text>
         <Text size="xs" c="dimmed" className="text-ui-micro" title={describePatternStrategy(current())}>
           {current().patterns.length > 0
-            ? `${patternComboExpression(current())} · ${patternStrategyTriggerLabel(current())}`
+            ? `Trigger · ${patternStrategyTriggerLabel(current())}`
             : "No patterns selected"}
         </Text>
       </Box>

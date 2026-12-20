@@ -1,6 +1,7 @@
 // ChartErrorBoundary — keeps a chart crash from unmounting the whole page.
 import { createEffect, createSignal, ErrorBoundary, Show, type JSX } from "solid-js";
-import { Text, Box } from "@/ui";
+import { Button, Text, Box } from "@/ui";
+
 interface Props {
   children: JSX.Element;
   resetKey?: unknown;
@@ -15,22 +16,46 @@ export function ChartErrorBoundary(props: Props) {
     setError(null);
   });
 
-  const errorBox = (
-    <Box data-testid="chart-error-boundary" className="flex items-center justify-center p-2 h-full">
-      <Text size="xs" c="error">
-        Chart failed to render: {String(error()?.message ?? error())}
-      </Text>
-    </Box>
-  );
+  // Retry remounts the boundary's children by clearing the captured error. If
+  // the chart throws again the boundary simply catches it again.
+  const retry = () => setError(null);
 
   return (
-    <>
-      <Show when={!error()}>
-        <ErrorBoundary fallback={(err) => { setError(err); return errorBox; }}>
-          {props.children}
-        </ErrorBoundary>
-      </Show>
-      <Show when={error()}>{errorBox}</Show>
-    </>
+    <Show
+      when={!error()}
+      fallback={
+        <Box
+          data-testid="chart-error-boundary"
+          data-error={String(error()?.message ?? error())}
+          role="alert"
+          className="flex h-full flex-col items-center justify-center gap-1 p-2"
+        >
+          <Text size="xs" c="error">
+            Chart couldn't be displayed.
+          </Text>
+          <Text size="xs" c="dimmed">
+            Retry, or change the selection to load a different chart.
+          </Text>
+          <Button
+            size="xs"
+            variant="subtle"
+            color="error"
+            onClick={retry}
+            data-testid="chart-error-retry"
+          >
+            Retry
+          </Button>
+        </Box>
+      }
+    >
+      <ErrorBoundary
+        fallback={(err) => {
+          setError(err);
+          return null;
+        }}
+      >
+        {props.children}
+      </ErrorBoundary>
+    </Show>
   );
 }

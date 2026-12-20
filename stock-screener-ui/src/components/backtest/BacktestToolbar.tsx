@@ -1,7 +1,7 @@
 // BacktestToolbar — always-visible control strip above the chart. Chart mode +
 // Run/Reset live here; right-rail panels collapse from their own headers.
+import { onCleanup, onMount } from "solid-js";
 import { Button, Text, Box, ToolbarRow } from "@/ui";
-import * as palette from "@/ui/palette";
 import { IconPlayerPlay, IconLayoutGrid } from "@/components/common/Icons";
 interface BacktestToolbarProps {
   strategyLabel: string;
@@ -22,23 +22,46 @@ export function BacktestToolbar(props: BacktestToolbarProps) {
   // The full preset stays reachable on hover even when the visible text ellipsizes.
   const presetTitle = () => `${presetLabel()} · ${metaLabel()}`;
 
+  // Ctrl/Cmd+Enter belongs to the toolbar (which owns Run and never collapses),
+  // not the Config panel. Ignore presses inside an open dialog (e.g. the Pattern
+  // Strategy Builder) and IME composition; consume the chord so it cannot also
+  // trigger a focused control's default action.
+  onMount(() => {
+    const handler = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key !== "Enter") return;
+      if (event.isComposing) return;
+      const target = event.target as Node | null;
+      if (document.querySelector('[role="dialog"]')?.contains(target)) return;
+      event.preventDefault();
+      if (props.canRun && !props.isRunning) props.onRun();
+    };
+    document.addEventListener("keydown", handler);
+    onCleanup(() => document.removeEventListener("keydown", handler));
+  });
+
   return (
     <ToolbarRow
       gap={8}
       // R23: declared toolbar height h-12 = 48px (FIN_HEADER_H spec token; PaperChart min-h-12 precedent) — not an ad-hoc min-height floor.
       className="w-full px-2 py-2 h-12"
       style={{
-        "background-color": palette.SURFACE,
-        "border-bottom": `1px solid ${palette.BROWN}`,
+        // Theme tokens (not fixed dark palette hexes) so the strip follows the
+        // light/dark scheme like the panels below it.
+        "background-color": "var(--color-fin-surface)",
+        "border-bottom": "1px solid var(--color-fin-border)",
       }}
       data-testid="backtest-toolbar"
     >
-      <Box className="flex flex-shrink-0 items-center gap-1">
+      {/* The two buttons are one view switch: a labelled group whose items
+          expose their selected state through aria-pressed. The test ids pin
+          Buttons (not SegmentedControl), so the semantics live on the group. */}
+      <Box role="group" aria-label="Chart mode" className="flex flex-shrink-0 items-center gap-1">
         <Button
           size="sm"
           variant={props.chartMode === "all" ? "filled" : "subtle"}
           color={props.chartMode === "all" ? "primary" : "secondary"}
           onClick={() => props.onChartModeChange("all")}
+          aria-pressed={props.chartMode === "all"}
           data-testid="chart-mode-all"
           data-state={props.chartMode === "all" ? "active" : "inactive"}
         >
@@ -49,6 +72,7 @@ export function BacktestToolbar(props: BacktestToolbarProps) {
           variant={props.chartMode === "trades" ? "filled" : "subtle"}
           color={props.chartMode === "trades" ? "primary" : "secondary"}
           onClick={() => props.onChartModeChange("trades")}
+          aria-pressed={props.chartMode === "trades"}
           data-testid="chart-mode-trades"
           data-state={props.chartMode === "trades" ? "active" : "inactive"}
         >
@@ -56,13 +80,7 @@ export function BacktestToolbar(props: BacktestToolbarProps) {
         </Button>
       </Box>
 
-      <Box
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-fin px-2 py-1"
-        style={{
-          "background-color": palette.NT_BG,
-          "border": `1px solid ${palette.BORDER}`,
-        }}
-      >
+      <Box className="flex min-w-0 flex-1 items-center gap-2">
         <Text
           size="xs"
           c="dimmed"
@@ -81,6 +99,8 @@ export function BacktestToolbar(props: BacktestToolbarProps) {
       </Box>
 
       <Box className="ml-auto flex flex-shrink-0 items-center gap-2">
+        {/* While running the visible label is "Running…": leave the name to
+            the content instead of overriding it with "Run backtest" (2.5.3). */}
         <Button
           size="sm"
           variant="filled"
@@ -94,7 +114,14 @@ export function BacktestToolbar(props: BacktestToolbarProps) {
               </span>
             )
           }
-          aria-label="Run backtest"
+          aria-label={props.isRunning ? undefined : "Run backtest"}
+          aria-keyshortcuts="Control+Enter Meta+Enter"
+          aria-description={
+            !props.canRun && !props.isRunning ? "Select at least one symbol to run" : undefined
+          }
+          title={
+            !props.canRun && !props.isRunning ? "Select at least one symbol to run" : undefined
+          }
           data-testid="toolbar-run-btn"
         >
           {props.isRunning ? "Running…" : "Run"}

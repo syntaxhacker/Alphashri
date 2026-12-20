@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
 import { Tabs, Box, Flex, Loader, Stack, Text } from "@/ui";
-import * as palette from "@/ui/palette";
+import { FOCUS_RING_INSET } from "@/ui/selection";
 import { IconTable, IconHistory } from "@/components/common/Icons";
 import {
   BacktestSummary,
@@ -99,17 +99,18 @@ export function BacktestRunProgress(props: { progress: RunProgressLike }) {
     <Show
       when={!indeterminate()}
       fallback={
+        // One 24px row: the panel already frames the run, a bordered card
+        // inside it was a second surface for a single line.
         <Stack
-          className="backtest-progress gap-2 p-2 rounded-fin border border-fin-border bg-fin-surface shadow-lg"
+          direction="row"
+          align="center"
           spacing={1}
-          style={{ "min-width": "280px" }}
+          className="backtest-progress"
+          style={{ "min-height": "24px", "max-width": "100%" }}
           data-testid="progress-container"
         >
-          <Stack direction="row" align="center" spacing={1}>
-            <Loader size="lg" data-testid="progress-spinner" />
-            <Text size="xs" fw={600}>Running...</Text>
-          </Stack>
-          <Text size="xs" c="dimmed" ta="center" data-testid="progress-message">
+          <Loader size={24} data-testid="progress-spinner" />
+          <Text size="xs" c="dimmed" data-testid="progress-message">
             {message()}
           </Text>
         </Stack>
@@ -163,16 +164,19 @@ export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
       data-testid="backtest-left-panel"
       className="flex h-full min-h-0 flex-col overflow-hidden"
     >
-      <Box className="shrink-0 w-full px-2 pt-2 pb-1">
+      {/* 34px band: 4px wrapper padding + 26px list + 4px. Inline heights beat
+          the Tabs defaults (30px) deterministically; cn() does not merge. */}
+      <Box className="shrink-0 w-full p-1">
         <Tabs.List
           {...({ "aria-label": "Backtest results and history" } as Record<string, unknown>)}
           data-testid="backtest-left-tabs"
           className="w-full"
+          style={{ height: "26px", "min-height": "26px" }}
         >
-          <Tabs.Tab value="results" id={tabId("results")} {...({ "aria-controls": props.activeTab === "results" ? panelId("results") : null } as Record<string, unknown>)} data-testid="backtest-tab-results" className="flex-1" leftSection={<IconTable size={14} />}>
+          <Tabs.Tab value="results" id={tabId("results")} {...({ "aria-controls": props.activeTab === "results" ? panelId("results") : null } as Record<string, unknown>)} data-testid="backtest-tab-results" className="flex-1" style={{ height: "24px", "min-height": "24px", padding: "0 8px" }} leftSection={<IconTable size={12} />}>
             Results
           </Tabs.Tab>
-          <Tabs.Tab value="history" id={tabId("history")} {...({ "aria-controls": props.activeTab === "history" ? panelId("history") : null } as Record<string, unknown>)} data-testid="backtest-tab-history" className="flex-1" leftSection={<IconHistory size={14} />}>
+          <Tabs.Tab value="history" id={tabId("history")} {...({ "aria-controls": props.activeTab === "history" ? panelId("history") : null } as Record<string, unknown>)} data-testid="backtest-tab-history" className="flex-1" style={{ height: "24px", "min-height": "24px", padding: "0 8px" }} leftSection={<IconHistory size={12} />}>
             History
           </Tabs.Tab>
         </Tabs.List>
@@ -192,74 +196,63 @@ export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
           ref={resultsCue.setRef}
           role="region"
           aria-label="Backtest results"
-          tabIndex={0}
+          // A tab stop only when there is something to scroll (or nothing to
+          // tab to yet, which keeps the empty message reachable). The cue
+          // already measures this scrollport.
+          tabIndex={resultsCue.overflowing() || resultsState() === "none" ? 0 : undefined}
           data-testid="backtest-results-region"
-          className="backtest-results-region relative min-h-0 min-w-0"
-          style={{ flex: "1 1 auto", "min-height": 0, "overflow-x": "hidden", "overflow-y": "auto" }}
+          className={`backtest-results-region relative min-h-0 min-w-0 overflow-x-hidden overflow-y-auto ${FOCUS_RING_INSET}`}
+          style={{ flex: "1 1 auto", "min-height": 0 }}
         >
           <div className="backtest-results-scroll-content min-h-full min-w-0">
             {props.isRunning ? (
-              <Box data-testid="backtest-running" className="flex items-center justify-center p-2" style={{ display: "flex", "align-items": "center", "justify-content": "center", padding: "16px" }}>
-                <BacktestRunProgress
-                  progress={{
-                    current: props.progress.current,
-                    total: props.progress.total,
-                    message: props.progress.message,
-                  }}
-                />
+              <Box data-testid="backtest-running" className="flex items-center justify-center p-1">
+                <BacktestRunProgress progress={props.progress} />
               </Box>
             ) : resultsState() === "none" ? (
+              // One compact line, not a 120px box: the region already owns the
+              // space and the empty state only has one thing to say.
               <Box
-                className="flex items-center justify-center min-h-[120px]"
-                style={{
-                  display: "flex",
-                  "align-items": "center",
-                  "justify-content": "center",
-                  "min-height": "120px",
-                  color: palette.TEXT_MUTED,
-                }}
+                className="flex items-center justify-center px-2 py-1 text-ui-micro text-fin-text-muted"
                 data-testid="results-empty"
               >
                 No results yet. Run a backtest.
               </Box>
-            ) : resultsState() === "empty" ? (
-              <Flex
-                direction="column"
-                gap="xs"
-                className="backtest-results-content min-h-0 gap-2"
-                style={{ "min-height": "100%", gap: "8px" }}
-              >
-                <Box data-testid="backtest-summary-wrap" className="shrink-0 flex items-center" style={{ flex: "0 0 auto", display: "flex", "align-items": "center" }}>
-                  <BacktestSummary totals={summaryTotals()} />
-                </Box>
-                <Box
-                  className="flex flex-1 items-center justify-center px-2 py-2 text-center"
-                  style={{ flex: "1 1 auto", "min-height": "72px", color: palette.TEXT_MUTED, display: "flex", "align-items": "center", "justify-content": "center", "overflow-wrap": "anywhere" }}
-                  data-testid="results-no-trades"
-                >
-                  No trades matched this run.
-                </Box>
-              </Flex>
             ) : (
               <Flex
                 direction="column"
-                gap="xs"
-                className="backtest-results-content min-h-0 gap-2"
-                style={{ "min-height": "100%", gap: "8px" }}
+                className="backtest-results-content min-h-0 gap-1"
+                style={{ "min-height": "100%" }}
               >
-                <Box data-testid="backtest-summary-wrap" className="shrink-0 flex items-center" style={{ flex: "0 0 auto", display: "flex", "align-items": "center" }}>
-                  <BacktestSummary totals={props.totals} />
-                </Box>
-                <Box data-testid="backtest-results-scroll" className="min-h-0 overflow-auto flex flex-col" style={{ flex: "1 1 auto", "min-height": "140px", overflow: "auto", display: "flex", "flex-direction": "column" }}>
-                  <BacktestResultsTable
-                    results={props.sortedResults}
-                    selectedSymbol={props.selectedChartSymbol}
-                    sortColumn={props.resultsSortColumn}
-                    sortDirection={props.resultsSortDirection}
-                    onRowClick={props.onRowClick}
-                    onSort={props.onSort}
+                <Box data-testid="backtest-summary-wrap" className="contents">
+                  <BacktestSummary
+                    totals={resultsState() === "empty" ? summaryTotals() : props.totals}
                   />
                 </Box>
+                {resultsState() === "empty" ? (
+                  <Box
+                    className="flex flex-1 items-center justify-center px-2 py-1 text-center text-ui-micro text-fin-text-muted"
+                    style={{ "overflow-wrap": "anywhere" }}
+                    data-testid="results-no-trades"
+                  >
+                    No trades matched this run. Widen the date range or adjust the strategy filters, then run again.
+                  </Box>
+                ) : (
+                  <Box
+                    data-testid="backtest-results-scroll"
+                    className="flex min-h-0 flex-col overflow-auto"
+                    style={{ flex: "1 1 auto", "min-height": "140px" }}
+                  >
+                    <BacktestResultsTable
+                      results={props.sortedResults}
+                      selectedSymbol={props.selectedChartSymbol}
+                      sortColumn={props.resultsSortColumn}
+                      sortDirection={props.resultsSortDirection}
+                      onRowClick={props.onRowClick}
+                      onSort={props.onSort}
+                    />
+                  </Box>
+                )}
               </Flex>
             )}
           </div>
@@ -270,12 +263,8 @@ export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
           <div
             aria-hidden="true"
             data-testid="backtest-results-scroll-cue"
-            className="flex flex-shrink-0 items-center justify-end px-2 text-ui-micro"
-            style={{
-              height: "18px",
-              "background-color": palette.SURFACE,
-              color: palette.TEXT_MUTED,
-            }}
+            className="flex flex-shrink-0 items-center justify-end bg-fin-surface px-2 text-ui-micro text-fin-text-muted"
+            style={{ height: "18px" }}
           >
             More below ↓
           </div>
@@ -295,7 +284,7 @@ export function BacktestLeftPanel(props: BacktestLeftPanelProps) {
           aria-label="Backtest history"
           tabIndex={0}
           data-testid="backtest-history-region"
-          className="min-h-0 min-w-0"
+          className={`min-h-0 min-w-0 ${FOCUS_RING_INSET}`}
           style={{ flex: "1 1 auto", "min-height": 0, overflow: "auto" }}
         >
           <BacktestHistory active={props.activeTab === "history"} onLoad={() => props.setActiveTab("results")} />

@@ -37,7 +37,12 @@ vi.mock("../../state/backtest", () => ({
   getBacktestState: () => ({ variations: [] }),
 }));
 
-import { BacktestHistory, HISTORY_TABLE_COLUMN_IDS, HISTORY_TABLE_MIN_WIDTH } from "./BacktestHistory";
+import {
+  BacktestHistory,
+  HISTORY_DETAIL_COLUMN_IDS,
+  HISTORY_TABLE_COLUMN_IDS,
+  HISTORY_TABLE_MIN_WIDTH,
+} from "./BacktestHistory";
 
 function Wrapper({ children }: { children: JSX.Element }) {
   return <UIProvider>{children}</UIProvider>;
@@ -57,6 +62,12 @@ const item: BacktestHistoryItem = {
     total_trades: 16,
   },
   created_at: "2026-11-10T10:30:00.000Z",
+};
+
+const secondItem: BacktestHistoryItem = {
+  ...item,
+  id: "bt-2",
+  strategy_name: "VWAP Reclaim",
 };
 
 beforeEach(() => {
@@ -92,12 +103,14 @@ describe("BacktestHistory", () => {
       </Wrapper>
     ));
     expect(await screen.findByText("ORB Best")).toBeInTheDocument();
-    // Date dash + Sharpe/MaxDD dashes (metrics absent on the fixture item).
+    // The date dash is on the row; Sharpe/MaxDD dashes are one expansion away.
+    expect(screen.getAllByText("—")).toHaveLength(1);
+    await fireEvent.click(screen.getByTestId("history-expand-btn-bt-1"));
     expect(screen.getAllByText("—")).toHaveLength(3);
     expect(screen.queryByText(/Invalid Date/)).not.toBeInTheDocument();
   });
 
-  it("declares a column budget: sizes sum to minTableWidth, ids in order, sticky header (R18)", async () => {
+  it("declares a column budget: 5 primary columns sum to minTableWidth, sticky header, labelled table (R18)", async () => {
     fetchBacktestHistory.mockResolvedValue([
       { ...item, metrics: { ...item.metrics, sharpe_ratio: 1.25, max_drawdown_pct: -12.34 } },
     ]);
@@ -108,19 +121,20 @@ describe("BacktestHistory", () => {
     ));
     expect(await screen.findByText("ORB Best")).toBeInTheDocument();
 
-    expect(HISTORY_TABLE_COLUMN_IDS).toEqual([
-      "date", "strategy", "symbols", "trades", "win_rate", "pnl", "sharpe", "maxdd", "actions",
-    ]);
+    expect(HISTORY_TABLE_COLUMN_IDS).toEqual(["date", "strategy", "pnl", "trades", "actions"]);
+    expect(HISTORY_DETAIL_COLUMN_IDS).toEqual(["symbols", "win_rate", "sharpe", "maxdd"]);
     const table = screen.getByTestId("history-table");
+    expect(table).toHaveAttribute("aria-label", "Saved backtests");
     const headers = [...table.querySelectorAll<HTMLElement>("th")];
     expect(headers.map((th) => th.textContent?.trim())).toEqual([
-      "Date", "Strategy", "Symbols", "Trades", "Win Rate", "Net P&L", "Sharpe", "MaxDD %", "Actions",
+      "Date", "Strategy", "Net P&L", "Trades", "Actions",
     ]);
     const widths = headers.map((th) => Number.parseFloat(th.style.width || "0"));
     expect(widths.reduce((a, b) => a + b, 0)).toBe(HISTORY_TABLE_MIN_WIDTH);
     expect((table as HTMLElement).style.minWidth).toBe(`${HISTORY_TABLE_MIN_WIDTH}px`);
     expect(headers[0].style.position).toBe("sticky");
-    // R50 values render (null -> dash covered by the created_at test above).
+    // R50 values render in the expandable detail line (null -> dash covered above).
+    await fireEvent.click(screen.getByTestId("history-expand-btn-bt-1"));
     expect(screen.getByText("1.25")).toBeInTheDocument();
     expect(screen.getByText("-12.3%")).toBeInTheDocument();
   });
@@ -134,15 +148,12 @@ describe("BacktestHistory", () => {
     expect(await screen.findByText("ORB Best")).toBeInTheDocument();
     const row = screen.getByTestId("history-table").querySelector("tbody tr");
     const wrappers = [...row!.querySelectorAll<HTMLElement>(":scope > td > div")];
-    expect(wrappers).toHaveLength(9);
+    expect(wrappers).toHaveLength(5);
     expect(wrappers[0]).toHaveClass("justify-start"); // date
     expect(wrappers[1]).toHaveClass("justify-center"); // strategy badge
-    expect(wrappers[2]).toHaveClass("justify-start"); // symbols
+    expect(wrappers[2]).toHaveClass("justify-end"); // pnl
     expect(wrappers[3]).toHaveClass("justify-end"); // trades
-    expect(wrappers[5]).toHaveClass("justify-end"); // pnl
-    expect(wrappers[6]).toHaveClass("justify-end"); // sharpe
-    expect(wrappers[7]).toHaveClass("justify-end"); // maxdd
-    expect(wrappers[8]).toHaveClass("justify-center"); // actions
+    expect(wrappers[4]).toHaveClass("justify-center"); // actions
   });
 
   it("shows the empty state when there is no history", async () => {
@@ -187,7 +198,32 @@ describe("BacktestHistory", () => {
     expect(onLoad).toHaveBeenCalledTimes(1);
   });
 
-  it("delete removes the row after confirm", async () => {
+  it("seeds every history chart_data entry (built and raw) and selects the first symbol", async () => {
+    // History stores the producer payload verbatim: a mix of built chart data
+    // and raw {trades, visuals} entries. Both must reach the chart store.
+    const chartData = {
+      RELIANCE: { symbol: "RELIANCE", candles: [], trades: [] },
+      TCS: { trades: [{ entry_price: 100, exit_price: 110 }], visuals: [] },
+    };
+    fetchBacktestDetails.mockResolvedValue({
+      ...item,
+      results: [],
+      totals: { net_pnl: 0 },
+      variation_id: null,
+      chart_data: chartData,
+    });
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    expect(await screen.findByTestId("history-load-btn-bt-1")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("history-load-btn-bt-1"));
+    await waitFor(() => expect(setChartDataBatch).toHaveBeenCalledWith(chartData));
+    expect(setSelectedChartSymbol).toHaveBeenCalledWith("RELIANCE");
+  });
+
+  it("delete removes the row after a named confirm and hands focus to Refresh when empty", async () => {
     const confirmStub = vi.fn(() => true);
     vi.stubGlobal("confirm", confirmStub);
     render(() => (
@@ -198,8 +234,61 @@ describe("BacktestHistory", () => {
     expect(await screen.findByTestId("history-delete-btn-bt-1")).toBeInTheDocument();
     await fireEvent.click(screen.getByTestId("history-delete-btn-bt-1"));
     await waitFor(() => expect(deleteBacktest).toHaveBeenCalledWith("bt-1"));
+    expect(confirmStub).toHaveBeenCalledWith(expect.stringContaining("ORB Best"));
     await waitFor(() => expect(screen.getByText("No backtest history")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("history-refresh-btn")).toHaveFocus());
     vi.unstubAllGlobals();
+  });
+
+  it("hands focus to the next row's delete button after deleting a row", async () => {
+    fetchBacktestHistory.mockResolvedValue([item, secondItem]);
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    expect(await screen.findByTestId("history-delete-btn-bt-1")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("history-delete-btn-bt-1"));
+    await waitFor(() => expect(deleteBacktest).toHaveBeenCalledWith("bt-1"));
+    await waitFor(() => expect(screen.getByTestId("history-delete-btn-bt-2")).toHaveFocus());
+    vi.unstubAllGlobals();
+  });
+
+  it("moves focus off the disabled Clear All to Refresh after clearing", async () => {
+    fetchBacktestHistory.mockResolvedValue([item, secondItem]);
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    await waitFor(() => expect(screen.getByTestId("history-clear-all-btn")).toBeEnabled());
+    await fireEvent.click(screen.getByTestId("history-clear-all-btn"));
+    await waitFor(() => expect(deleteBacktest).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByText("No backtest history")).toBeInTheDocument());
+    expect(screen.getByTestId("history-clear-all-btn")).toBeDisabled();
+    await waitFor(() => expect(screen.getByTestId("history-refresh-btn")).toHaveFocus());
+    vi.unstubAllGlobals();
+  });
+
+  it("moves secondary metrics into an expandable detail line", async () => {
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    expect(await screen.findByText("ORB Best")).toBeInTheDocument();
+    const toggle = screen.getByTestId("history-expand-btn-bt-1");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("history-detail-bt-1")).not.toBeInTheDocument();
+    await fireEvent.click(toggle);
+    expect(screen.getByTestId("history-expand-btn-bt-1")).toHaveAttribute("aria-expanded", "true");
+    const detail = screen.getByTestId("history-detail-bt-1");
+    expect(detail).toHaveTextContent("Symbols:");
+    expect(detail).toHaveTextContent("RELIANCE, TCS");
+    expect(detail).toHaveTextContent("Win rate:");
+    expect(detail).toHaveTextContent("62.5%");
   });
 
   it("fills the rail panel: the table owns a bounded scrollport, not a 65vh content height", async () => {
@@ -258,11 +347,44 @@ describe("BacktestHistory", () => {
       </Wrapper>
     ));
     expect(await screen.findByTestId("backtest-history-error")).toBeInTheDocument();
+    // With nothing loaded the full error surface replaces the table.
+    expect(screen.queryByTestId("history-table")).not.toBeInTheDocument();
     expect(screen.getByText("0 backtests saved")).toBeInTheDocument();
     expect(screen.getByTestId("history-clear-all-btn")).toBeDisabled();
     await fireEvent.click(screen.getByTestId("history-retry-btn"));
     expect(await screen.findByText("ORB Best")).toBeInTheDocument();
     expect(fetchBacktestHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps loaded rows visible with an inline error strip when a refresh fails", async () => {
+    fetchBacktestHistory
+      .mockResolvedValueOnce([item])
+      .mockRejectedValueOnce(new Error("refresh boom"))
+      .mockResolvedValueOnce([item]);
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    expect(await screen.findByText("ORB Best")).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByTestId("history-refresh-btn"));
+    expect(await screen.findByTestId("backtest-history-error")).toBeInTheDocument();
+    expect(screen.getByText("Failed to load backtest history")).toBeInTheDocument();
+    expect(screen.getByTestId("history-retry-btn")).toBeInTheDocument();
+
+    // The refresh failure does not discard the rows already in state.
+    expect(screen.getByTestId("history-table")).toBeInTheDocument();
+    expect(screen.getByText("ORB Best")).toBeInTheDocument();
+    expect(screen.getByText("1 backtest saved")).toBeInTheDocument();
+    expect(screen.getByTestId("history-clear-all-btn")).toBeEnabled();
+
+    await fireEvent.click(screen.getByTestId("history-retry-btn"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("backtest-history-error")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("history-table")).toBeInTheDocument();
+    expect(fetchBacktestHistory).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the loaded table visible while a refresh is in flight", async () => {

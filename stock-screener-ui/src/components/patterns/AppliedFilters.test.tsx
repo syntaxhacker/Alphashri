@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
 import type { PatternDef, PatternFilters } from "@/types/chartPatterns";
-import { AppliedFilters, buildAppliedFilterChips } from "./AppliedFilters";
+import { AppliedFilters, buildAppliedFilterChips, pluralGroupLabel } from "./AppliedFilters";
 
 vi.mock("@/ui", async () => {
   const { mockSolidUi } = await import("@/test-utils/solidUiMock");
@@ -225,6 +225,28 @@ describe("buildAppliedFilterChips", () => {
         makeFilters({ sequence: false, sequence_gap_days: 5, min_avg_volume_10d: null }),
         PATTERNS,
       ),
+    ).toEqual([]);
+  });
+
+  test("builds a rows-per-symbol chip for a non-default history", () => {
+    const chips = buildAppliedFilterChips(
+      makeFilters({ history: 3, min_avg_volume_10d: null }),
+      PATTERNS,
+    );
+    expect(chips).toMatchObject([
+      {
+        id: "history",
+        group: "History",
+        label: "3 per symbol",
+        key: "history",
+        nextValue: 1,
+      },
+    ]);
+  });
+
+  test("does not chip the default rows-per-symbol", () => {
+    expect(
+      buildAppliedFilterChips(makeFilters({ history: 1, min_avg_volume_10d: null }), PATTERNS),
     ).toEqual([]);
   });
 
@@ -578,6 +600,42 @@ describe("AppliedFilters", () => {
       ) as Element,
     );
     expect(setFilter).toHaveBeenCalledWith("sort", "confidence");
+  });
+
+  test("pluralises group labels instead of appending s", () => {
+    expect(pluralGroupLabel("Family")).toBe("Families");
+    expect(pluralGroupLabel("Status")).toBe("Statuses");
+    expect(pluralGroupLabel("Quality")).toBe("Qualities");
+    expect(pluralGroupLabel("Search")).toBe("Searches");
+    expect(pluralGroupLabel("Volume")).toBe("Volumes");
+    expect(pluralGroupLabel("Widget")).toBe("Widgets");
+
+    render(() =>       <AppliedFilters
+        filters={makeFilters({ family: ["reversal", "continuation"], status: ["confirmed", "forming"] })}
+        patterns={PATTERNS}
+        setFilter={vi.fn()}
+        resetFilters={vi.fn()}
+      />);
+    expect(screen.getByText("Families")).toBeInTheDocument();
+    expect(screen.getByText("Statuses")).toBeInTheDocument();
+    expect(screen.queryByText("Familys")).not.toBeInTheDocument();
+    expect(screen.queryByText("Statuss")).not.toBeInTheDocument();
+  });
+
+  test("removing the history chip resets rows per symbol to 1", () => {
+    const setFilter = vi.fn();
+    render(() =>       <AppliedFilters
+        filters={makeFilters({ history: 5 })}
+        patterns={PATTERNS}
+        setFilter={setFilter}
+        resetFilters={vi.fn()}
+      />);
+    fireEvent.click(
+      screen.getByTestId("patterns-applied-filter-history").querySelector(
+        "[data-testid$='-remove']",
+      ) as Element,
+    );
+    expect(setFilter).toHaveBeenCalledWith("history", 1);
   });
 
   test("groups the volume chips under one label (no repeated prefix)", () => {

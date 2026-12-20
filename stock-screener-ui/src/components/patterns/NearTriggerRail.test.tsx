@@ -135,7 +135,7 @@ describe("NearTriggerRail", () => {
     expect(container.textContent).not.toContain("Near trigger");
   });
 
-  test("caps visible chips at 12 and reports the remainder", () => {
+  test("caps visible chips at 12 and expands the rail from the remainder", () => {
     const hits = Array.from({ length: 15 }, (_, i) =>
       makeHit({
         id: i + 1,
@@ -148,7 +148,15 @@ describe("NearTriggerRail", () => {
     expect(screen.getAllByTestId(/^near-trigger-chip-/)).toHaveLength(12);
     expect(screen.getByTestId("near-trigger-chip-S01-falling_wedge")).toBeInTheDocument();
     expect(screen.queryByTestId("near-trigger-chip-S13-falling_wedge")).not.toBeInTheDocument();
-    expect(screen.getByTestId("near-trigger-more")).toHaveTextContent("+3 more");
+    const more = screen.getByTestId("near-trigger-more");
+    expect(more).toHaveTextContent("+3 more");
+    // The remainder is a control, not a dead-end label: expanding paints the
+    // hidden chips and removes the tail.
+    expect(more.tagName).toBe("BUTTON");
+    fireEvent.click(more);
+    expect(screen.getAllByTestId(/^near-trigger-chip-/)).toHaveLength(15);
+    expect(screen.getByTestId("near-trigger-chip-S13-falling_wedge")).toBeInTheDocument();
+    expect(screen.queryByTestId("near-trigger-more")).not.toBeInTheDocument();
   });
 
   test("falls back to last_close vs trigger level only when pct_to_trigger is absent", () => {

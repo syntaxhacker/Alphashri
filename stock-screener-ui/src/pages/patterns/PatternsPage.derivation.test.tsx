@@ -46,10 +46,12 @@ describe("PatternsPage derivation-chain work", () => {
     };
     const view = r(() => <PatternsPage {...counted} />);
     expect(screen.getByTestId("patterns-page")).toBeInTheDocument();
-    // 20 = each derivation source read once per pass across the baseline memos
-    // (resultCount + sequencedResults), NearTriggerRail, and the sort-lift /
-    // hydration / showing consumers added by the follow-up lanes (was 4 before).
-    expect(counts.results).toBe(20);
+    // 18 = each derivation source read once per pass across the baseline memos
+    // (resultCount + sequencedResults) and the sort-lift / hydration / showing
+    // consumers added by the follow-up lanes. NearTriggerRail now consumes
+    // filteredLatest() instead of raw results(), so it adds no direct reads
+    // (was 20 when the rail read `results` itself).
+    expect(counts.results).toBe(18);
     expect(counts.summary).toBeLessThanOrEqual(5);
     view.unmount();
   });
