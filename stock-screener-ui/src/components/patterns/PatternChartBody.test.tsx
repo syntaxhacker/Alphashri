@@ -20,6 +20,7 @@ import {
   PatternChartBody,
   prioritizeCompactChips,
   resolveCloseSeries,
+  sourceChipLabel,
   stableSet,
 } from "./PatternChartBody";
 import { displayStatusForHit } from "./patternDisplayStatus";
@@ -1071,6 +1072,92 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent(
       "Yahoo · ~1 min (forming)",
     );
+  });
+
+  test("source chip: Upstox with 120s latency reads 2m delayed", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={120}
+      />
+    ));
+    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Upstox · 2m delayed");
+  });
+
+  test("source chip: Yahoo without a latency reads delayed, never live", () => {
+    render(() => (
+      <PatternChartBody hit={null} candles={[]} market="usa" source="yahoo" />
+    ));
+    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Yahoo · delayed");
+  });
+
+  test("source chip: Upstox at or below 30s reads live", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={30}
+      />
+    ));
+    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Upstox · live");
+  });
+
+  test("source chip: latency above 30s can never read live", () => {
+    const plain = render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={31}
+      />
+    ));
+    const chip = screen.getByTestId("patterns-feed-badge");
+    expect(chip).toHaveTextContent("Upstox · 31s delayed");
+    expect(chip).not.toHaveTextContent("live");
+    plain.unmount();
+
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        market="usa"
+        source="yahoo"
+        latencySeconds={90}
+      />
+    ));
+    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Yahoo · 2m delayed");
+  });
+
+  test("source chip: structured source replaces the loose feed/delay labels", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={5}
+        feedLabel="Yahoo"
+        delayLabel="~15 min"
+      />
+    ));
+    const chip = screen.getByTestId("patterns-feed-badge");
+    expect(chip).toHaveTextContent("Upstox · live");
+    expect(chip).not.toHaveTextContent("Yahoo");
+    expect(chip).not.toHaveTextContent("~15 min");
+  });
+
+  test("sourceChipLabel: absent source renders nothing; malformed latency stays delayed", () => {
+    expect(sourceChipLabel(undefined, 5)).toBeNull();
+    expect(sourceChipLabel("", 5)).toBeNull();
+    expect(sourceChipLabel("upstox", undefined)).toBe("Upstox · delayed");
+    expect(sourceChipLabel("upstox", Number.NaN)).toBe("Upstox · delayed");
+    expect(sourceChipLabel("upstox", -1)).toBe("Upstox · delayed");
   });
 
   test("market=usa: close and LTP render in USD with no rupee symbol", () => {

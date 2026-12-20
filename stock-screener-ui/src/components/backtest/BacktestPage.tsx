@@ -836,7 +836,9 @@ function RunCard(props: {
           loading={props.isRunning}
           leftSection={props.isRunning ? undefined : <IconPlayerPlay size={12} />}
           aria-keyshortcuts="Control+Enter Meta+Enter"
-          data-testid="run-card-run-btn"
+          // Legacy id kept: the E2E run helper and @smoke specs click this
+          // primary by name (the Config footer copy is hidden).
+          data-testid="run-backtest-btn"
         >
           {props.isRunning ? "Running…" : "Run"}
         </Button>

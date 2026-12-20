@@ -10,6 +10,7 @@ import {
 import { MARKET_EXTRA_COLUMNS } from "../config/marketExtraColumns";
 import type {
   MarketAggregates,
+  MarketIndexQuote,
   MarketPctKey,
   MarketRow,
   MarketSnapshot,
@@ -268,6 +269,8 @@ interface RawMarketSnapshot {
   sectors?: unknown;
   cap_tier_counts?: unknown;
   aggregates?: unknown;
+  /** US-only index quotes riding beside the equity frame. */
+  indices?: unknown;
 }
 
 /** Most extra fields are snake_case on the wire; these are the exceptions. */
@@ -437,9 +440,53 @@ function mapCapTierCounts(value: unknown): Record<string, number> {
   return counts;
 }
 
+/**
+ * One wire index row -> an honest quote row. Every field keeps its wire value
+ * only when it already has the declared type (no numeric-string coercion: the
+ * US index strip's own checks stay the display boundary). Non-object entries
+ * are dropped here exactly as the strip drops them.
+ */
+function mapMarketIndexQuote(value: unknown): MarketIndexQuote | null {
+  if (!isRecord(value)) return null;
+  const quote: MarketIndexQuote = {};
+  const text = (field: unknown): string | undefined =>
+    typeof field === "string" && field.trim() !== "" ? field.trim() : undefined;
+  const num = (field: unknown): number | undefined =>
+    typeof field === "number" && Number.isFinite(field) ? field : undefined;
+  const symbol = text(value.symbol);
+  if (symbol !== undefined) quote.symbol = symbol;
+  const name = text(value.name);
+  if (name !== undefined) quote.name = name;
+  const kind = text(value.kind);
+  if (kind !== undefined) quote.kind = kind;
+  const currency = text(value.currency);
+  if (currency !== undefined) quote.currency = currency;
+  const close = num(value.close);
+  if (close !== undefined) quote.close = close;
+  const change = num(value.change);
+  if (change !== undefined) quote.change = change;
+  const source = text(value.source);
+  if (source !== undefined) quote.source = source;
+  const asOf = text(value.as_of);
+  if (asOf !== undefined) quote.as_of = asOf;
+  const latency = num(value.latency_seconds);
+  if (latency !== undefined) quote.latency_seconds = latency;
+  if (typeof value.delayed === "boolean") quote.delayed = value.delayed;
+  return quote;
+}
+
+/** Index rows are metadata beside the frame: absent/non-array stays absent. */
+function mapMarketIndices(value: unknown): MarketIndexQuote[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .map(mapMarketIndexQuote)
+    .filter((quote): quote is MarketIndexQuote => quote !== null);
+}
+
 export function mapMarketSnapshot(raw: RawMarketSnapshot | null | undefined): MarketSnapshot {
   const r = raw ?? {};
   const rows = Array.isArray(r.rows) ? r.rows.map((row) => mapMarketRow(row as RawMarketRow)) : [];
+  const indices = mapMarketIndices(r.indices);
   const version = finiteText(r.version);
   /**
    * `version` is carried on the mapped snapshot only when the wire sent one;
@@ -462,6 +509,9 @@ export function mapMarketSnapshot(raw: RawMarketSnapshot | null | undefined): Ma
     capTierCounts: mapCapTierCounts(r.cap_tier_counts),
     // Passthrough for F11 lanes: kept only when the backend sent a record.
     aggregates: isRecord(r.aggregates) ? r.aggregates : null,
+    // US index quotes stay beside the frame; an absent/non-array field is
+    // omitted rather than materialised as an empty list.
+    ...(indices !== undefined ? { indices } : {}),
   });
 }
 

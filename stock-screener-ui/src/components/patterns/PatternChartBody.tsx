@@ -302,6 +302,16 @@ export interface PatternChartBodyProps {
   feedLabel?: string;
   /** Delay badge text from the chart payload (`delay_label`), e.g. "~1 min". */
   delayLabel?: string;
+  /**
+   * Data source from the chart payload (`source`), e.g. "upstox"/"yahoo".
+   * Optional: older payloads omit it, and the chip renders nothing then.
+   */
+  source?: string;
+  /**
+   * Payload latency in seconds (`latency_seconds`). Absent/non-finite can
+   * never claim "live"; anything above the live threshold reads as delayed.
+   */
+  latencySeconds?: number;
   /** Symbol for implied move calculation (F&O only). */
   symbol?: string;
   /** Refresh key to force implied move re-fetch when live. */
@@ -355,6 +365,57 @@ export function markerLegendEntries(
 
 /** Compact chip rail budget: three prioritized labels, then `+N`. */
 export const COMPACT_CHIP_LIMIT = 3;
+
+/**
+ * Latency ceiling for the "live" claim. At or below this many seconds the feed
+ * is live; above it the chip must say delayed, never live.
+ */
+export const LIVE_MAX_LATENCY_SECONDS = 30;
+
+/** Payload feed id → chip name: "upstox" → "Upstox", "alpaca-iex" → "Alpaca IEX". */
+export function sourceDisplayName(source: string): string {
+  return source
+    .trim()
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) =>
+      part.toLowerCase() === "iex"
+        ? "IEX"
+        : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase(),
+    )
+    .join(" ");
+}
+
+/** Latency text, rounded up so a delay is never understated: "45s", "2m", "1h". */
+export function formatLatency(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.ceil(s / 60)}m`;
+  return `${Math.ceil(s / 3600)}h`;
+}
+
+/**
+ * Compact source chip: `Upstox · 2m delayed` / `Yahoo · delayed` /
+ * `Upstox · live`. Null when the payload carries no source (older payloads),
+ * so the caller renders nothing. A missing latency reads delayed, and a
+ * latency above `LIVE_MAX_LATENCY_SECONDS` can never read live.
+ */
+export function sourceChipLabel(
+  source?: string | null,
+  latencySeconds?: number | null,
+): string | null {
+  const name = typeof source === "string" ? sourceDisplayName(source) : "";
+  if (!name) return null;
+  const latency =
+    typeof latencySeconds === "number" &&
+    Number.isFinite(latencySeconds) &&
+    latencySeconds >= 0
+      ? latencySeconds
+      : null;
+  if (latency == null) return `${name} · delayed`;
+  if (latency <= LIVE_MAX_LATENCY_SECONDS) return `${name} · live`;
+  return `${name} · ${formatLatency(latency)} delayed`;
+}
 
 /**
  * Compact chip budget: at most three labels, then `+N`. Wide shows the whole
@@ -1172,6 +1233,11 @@ export function PatternChartBody(props: PatternChartBodyProps) {
   });
   const docked = () => props.docked ?? false;
   const fill = () => props.fill ?? false;
+  // Structured payload provenance wins over the loose feed/delay labels: when
+  // both describe the same feed they must not disagree in two chips.
+  const sourceChip = () => sourceChipLabel(props.source, props.latencySeconds);
+  const feedLine = () => [props.feedLabel, props.delayLabel].filter(Boolean).join(" · ");
+  const sourceLine = () => sourceChip() ?? feedLine();
   // The side panel only exists when there is a hit or an explicit empty state.
   // Without it the chart must own the full width instead of keeping an 80%
   // basis next to a 20% dead column (docked mode is unaffected).
@@ -1266,15 +1332,16 @@ export function PatternChartBody(props: PatternChartBodyProps) {
                 : "flex-1"
           }`}
         >
-          <Show when={props.feedLabel || props.delayLabel}>
+          <Show when={sourceLine()}>
             <ToolbarRow justify="flex-start" gap={6} style={{ "padding-bottom": "4px" }}>
               <Text
                 size="xs"
                 c="dimmed"
                 data-testid="patterns-feed-badge"
+                data-source-chip={sourceChip() ? "1" : "0"}
                 className="text-ui-micro uppercase tracking-[0.4px]"
               >
-                {[props.feedLabel, props.delayLabel].filter(Boolean).join(" · ")}
+                {sourceLine()}
               </Text>
             </ToolbarRow>
           </Show>

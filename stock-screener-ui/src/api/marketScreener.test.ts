@@ -464,6 +464,75 @@ describe("mapMarketSnapshot", () => {
     expect(snapshot.capTierCounts).toEqual({ mid: 3 });
     expect(snapshot.aggregates).toBeNull();
   });
+
+  test("indices ride through with their own source/as_of/latency", () => {
+    const indices = [
+      {
+        symbol: "SPX",
+        name: "S&P 500",
+        kind: "index",
+        currency: "USD",
+        close: 6001.25,
+        change: 0.42,
+        source: "upstox_global",
+        as_of: "2026-12-19T20:00:00+05:30",
+        latency_seconds: 120,
+        delayed: true,
+      },
+      {
+        symbol: "DJI",
+        name: "Dow Jones",
+        close: 44000.5,
+        change: -0.12,
+        source: "tradingview",
+        as_of: "2026-12-19T20:00:00+05:30",
+        latency_seconds: 0,
+        delayed: false,
+      },
+    ];
+    const snapshot = mapMarketSnapshot({ rows: [], indices });
+    expect(snapshot.indices).toEqual(indices);
+  });
+
+  test("indices drops non-object entries (as the strip does), leaving row validation to the strip", () => {
+    const snapshot = mapMarketSnapshot({
+      rows: [],
+      indices: [
+        null,
+        42,
+        "SPX",
+        { symbol: "NOCLOSE", name: "No close" },
+        { symbol: "SPX", close: 6000 },
+      ],
+    });
+    expect(snapshot.indices).toEqual([
+      { symbol: "NOCLOSE", name: "No close" },
+      { symbol: "SPX", close: 6000 },
+    ]);
+  });
+
+  test("indices values of the wrong type are omitted, never coerced", () => {
+    const snapshot = mapMarketSnapshot({
+      rows: [],
+      indices: [
+        {
+          name: "S&P 500",
+          close: "6000",
+          change: "0.4",
+          source: 7,
+          latency_seconds: "120",
+          delayed: "false",
+        },
+      ],
+    });
+    expect(snapshot.indices).toEqual([{ name: "S&P 500" }]);
+  });
+
+  test("indices that is absent or not an array stays absent", () => {
+    expect(mapMarketSnapshot({ rows: [] }).indices).toBeUndefined();
+    expect(mapMarketSnapshot({ rows: [], indices: null as never }).indices).toBeUndefined();
+    expect(mapMarketSnapshot({ rows: [], indices: "nope" as never }).indices).toBeUndefined();
+  });
 });
 
 describe("decodeColumnarSnapshot", () => {

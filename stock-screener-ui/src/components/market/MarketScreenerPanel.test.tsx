@@ -4102,6 +4102,161 @@ describe("MarketScreenerPanel — market breadth strip", () => {
   });
 });
 
+describe("MarketScreenerPanel — US index strip", () => {
+  const asOf = "2026-12-19T20:00:00+05:30";
+  const usSnapshot = (indices?: unknown) => ({
+    asOf,
+    universe: "us",
+    total: ROWS.length,
+    updateMode: "streaming",
+    rows: ROWS,
+    ...(indices === undefined ? {} : { indices }),
+  });
+
+  const mountUs = (indices?: unknown) => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ snapshot: usSnapshot(indices) }));
+    r(() => <MarketScreenerPanel />);
+    chooseUniverse("USA");
+  };
+
+  test("renders name, level, change and source chip from payload.indices", () => {
+    mountUs([
+      {
+        symbol: "SPX",
+        name: "S&P 500",
+        close: 6001.25,
+        change: 0.42,
+        source: "upstox_global",
+        as_of: asOf,
+        latency_seconds: 120,
+        delayed: true,
+      },
+      {
+        symbol: "DJI",
+        name: "Dow Jones",
+        close: 44000.5,
+        change: -0.12,
+        source: "tradingview",
+        as_of: asOf,
+        latency_seconds: 0,
+        delayed: false,
+      },
+    ]);
+
+    const strip = screen.getByTestId("market-index-strip");
+    expect(within(strip).getByText("S&P 500")).toBeInTheDocument();
+    expect(screen.getByTestId("market-index-value-SPX")).toHaveTextContent("6,001.25");
+    expect(screen.getByTestId("market-index-change-SPX")).toHaveTextContent("+0.42%");
+    expect(screen.getByTestId("market-index-source-SPX")).toHaveTextContent(
+      "Upstox · delayed",
+    );
+    expect(screen.getByTestId("market-index-source-DJI")).toHaveTextContent("TradingView");
+  });
+
+  test("hides the strip when payload.indices is absent or empty", () => {
+    mountUs();
+    expect(screen.queryByTestId("market-index-strip")).toBeNull();
+    cleanup();
+    mountUs([]);
+    expect(screen.queryByTestId("market-index-strip")).toBeNull();
+  });
+
+  test("stays US-only even when another universe's snapshot carries indices", () => {
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({
+        snapshot: usSnapshot([
+          {
+            symbol: "SPX",
+            name: "S&P 500",
+            close: 6000,
+            change: 0.1,
+            source: "tradingview",
+            delayed: true,
+          },
+        ]),
+      }),
+    );
+    r(() => <MarketScreenerPanel />);
+    expect(screen.queryByTestId("market-index-strip")).toBeNull();
+  });
+
+  test("source chips never claim live for a delayed row", () => {
+    mountUs([
+      // Upstox global is delayed by rule, however small the reported latency.
+      {
+        symbol: "DJI",
+        name: "Dow Jones",
+        close: 44000,
+        change: 0.1,
+        source: "upstox_global",
+        latency_seconds: 0,
+        delayed: true,
+      },
+      // TV with its own declared delay.
+      {
+        symbol: "NDX",
+        name: "US Tech 100",
+        close: 21000,
+        change: null,
+        source: "tradingview",
+        latency_seconds: 900,
+        delayed: true,
+      },
+      // TV streaming: the source alone is honest, no "live" claim.
+      {
+        symbol: "US30",
+        name: "US 30",
+        close: 44001,
+        change: 0.2,
+        source: "tradingview",
+        latency_seconds: 0,
+        delayed: false,
+      },
+      // Missing delay/delayed flag counts as delayed, never live.
+      {
+        symbol: "SPX",
+        name: "S&P 500",
+        close: 6000,
+        change: 0.3,
+        source: "upstox_global",
+      },
+      // No source: no chip at all.
+      { symbol: "IXIC", name: "Nasdaq Composite", close: 15000, change: null },
+    ]);
+
+    expect(screen.getByTestId("market-index-source-DJI")).toHaveTextContent(
+      "Upstox · delayed",
+    );
+    expect(screen.getByTestId("market-index-source-DJI")).not.toHaveTextContent("live");
+    expect(screen.getByTestId("market-index-source-NDX")).toHaveTextContent(
+      "TradingView · delayed",
+    );
+    expect(screen.getByTestId("market-index-source-NDX")).not.toHaveTextContent("live");
+    expect(screen.getByTestId("market-index-source-US30")).toHaveTextContent("TradingView");
+    expect(screen.getByTestId("market-index-source-US30")).not.toHaveTextContent("delayed");
+    expect(screen.getByTestId("market-index-source-SPX")).toHaveTextContent(
+      "Upstox · delayed",
+    );
+    expect(screen.queryByTestId("market-index-source-IXIC")).toBeNull();
+  });
+
+  test("drops rows without a usable level instead of rendering placeholders", () => {
+    mountUs([
+      { symbol: "BAD", name: "Broken", close: 0, source: "tradingview", delayed: true },
+      {
+        symbol: "SPX",
+        name: "S&P 500",
+        close: 6000,
+        change: 0.1,
+        source: "tradingview",
+        delayed: true,
+      },
+    ]);
+    expect(screen.queryByTestId("market-index-BAD")).toBeNull();
+    expect(screen.getByTestId("market-index-SPX")).toBeInTheDocument();
+  });
+});
+
 describe("MarketScreenerPanel — rail collapse persistence & collapsed-by-default", () => {
   // Band stubs installed before render: `useMediaQuery` reads matchMedia at
   // hook init. Wide = min-width:1400 matches; mid = neither query matches

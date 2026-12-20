@@ -1517,7 +1517,7 @@ describe("BacktestPage console bands (M6)", () => {
     expect(screen.getByTestId("run-card-meta")).toHaveTextContent("90d");
     expect(screen.getByTestId("run-card-meta")).toHaveTextContent("costs on");
     expect(screen.getByTestId("run-card-status")).toHaveTextContent("Ready");
-    expect(screen.getByTestId("run-card-run-btn")).toBeEnabled();
+    expect(screen.getByTestId("run-backtest-btn")).toBeEnabled();
     // The empty state's action is a link, not a second page-level primary.
     expect(screen.getByTestId("empty-run-btn")).toHaveClass("underline");
     expect(screen.getByTestId("toolbar-run-btn")).toBeInTheDocument();
@@ -1526,7 +1526,7 @@ describe("BacktestPage console bands (M6)", () => {
   it("disables Run when no symbol is selected", () => {
     setSelectedSymbols([]);
     mountPage(false);
-    expect(screen.getByTestId("run-card-run-btn")).toBeDisabled();
+    expect(screen.getByTestId("run-backtest-btn")).toBeDisabled();
   });
 
   it("options run the save variant and clear the setup", async () => {
