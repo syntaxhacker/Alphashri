@@ -1,7 +1,7 @@
 {
   "feature": "connections-labels",
   "route": "/screener?tab=market&view=vis&vis=connections",
-  "head": "1759c55e7e503bf5ec7f58ae543a4b76e9d49f07",
+  "head": "c03b5651f98e7dcdda6e9246f5b1d33bbf6c57cf",
   "viewports": [1600],
   "sha256": {
     "connections-labels-sankey-before-1600.png": "aa833154181a19580e592cda55c8b1e5911fef3da9e5fa0196227026b1448004",

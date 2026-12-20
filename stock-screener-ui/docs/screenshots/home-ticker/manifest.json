@@ -1,7 +1,7 @@
 {
   "feature": "home-ticker",
   "route": "/home",
-  "head": "1759c55e7e503bf5ec7f58ae543a4b76e9d49f07",
+  "head": "c03b5651f98e7dcdda6e9246f5b1d33bbf6c57cf",
   "viewports": [1600],
   "capture": "Real app at :5173 (main tree serving the fixed SessionPulseBar) via capture-home-ticker.mjs: QA login, /home at 1600x1000 night theme, wide no-dock frame, then Meta+k -> RELIANCE -> Enter opens the symbol dock (RELIANCE chart painted), dock frame. Bar measured 1392px wide single-line wide vs 816px wrapped with 0 segment-overlap pairs when dock open.",
   "sha256": {

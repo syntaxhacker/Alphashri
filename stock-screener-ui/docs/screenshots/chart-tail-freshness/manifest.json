@@ -1,7 +1,7 @@
 {
   "feature": "chart-tail-freshness",
   "route": "/chart/:symbol",
-  "head": "1759c55e7e503bf5ec7f58ae543a4b76e9d49f07",
+  "head": "c03b5651f98e7dcdda6e9246f5b1d33bbf6c57cf",
   "viewports": [
     1600,
     390
