@@ -1545,10 +1545,6 @@ async def _assemble(market: str, sector_id: str = DEFAULT_SECTOR) -> CatalystTod
     index_values, index_ok = await index_task
     if not index_ok:
         warnings.append(WARN_INDEX)
-    is_india = api_market == "india"
-    nifty = index_values.get("nifty") if is_india else None
-    sensex = index_values.get("sensex") if is_india else None
-    vix = index_values.get("vix")
     expected_keys = [key for key, _id, _label in cfg.named_indices] + ["vix"]
     if index_ok and any(index_values.get(key) is None for key in expected_keys):
         warnings.append(WARN_INDEX_PARTIAL)
@@ -1648,8 +1644,10 @@ async def _assemble(market: str, sector_id: str = DEFAULT_SECTOR) -> CatalystTod
     return CatalystToday(
         as_of=_now_iso(),
         market_id=api_market,
-        market=MarketIndices(
-            nifty=nifty, sensex=sensex, vix=vix, indices=named_indices
+        # The strip's reserved ``meta`` block is lifted onto the market block
+        # (and stamped onto each named index by id) by MarketIndices itself.
+        market=MarketIndices.model_validate(
+            {**index_values, "indices": named_indices}
         ),
         sector=SectorRead(
             id=selected,

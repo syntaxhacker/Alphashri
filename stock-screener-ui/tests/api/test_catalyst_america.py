@@ -228,6 +228,60 @@ async def test_india_regression_payload_identity_indices_vix_and_rs(monkeypatch)
     assert len(captured) == 1
 
 
+def test_http_payload_carries_index_provenance(auth_client, monkeypatch):
+    captured: list = []
+    _patch_sources(
+        monkeypatch,
+        rows=_america_rows(),
+        index_values=_america_index_values(),
+        captured_universes=captured,
+    )
+    row_meta = {
+        "source": service.INDEX_SOURCE_UPSTOX,
+        "as_of": "2026-12-20T14:45:00+05:30",
+        "delayed": True,
+    }
+
+    def cached_with_meta(*_args, **_kwargs):
+        return (
+            {
+                **_america_index_values(),
+                service.INDEX_META_KEY: {
+                    "source": service.INDEX_SOURCE_MIXED,
+                    "as_of": "2026-12-20T14:45:00+05:30",
+                    "delayed": True,
+                    "rows": {
+                        "spx": dict(row_meta),
+                        "ndx": dict(row_meta),
+                        "vix": {
+                            "source": service.INDEX_SOURCE_YAHOO,
+                            "as_of": "2026-12-20T02:30:00+05:30",
+                            "delayed": True,
+                        },
+                    },
+                },
+            },
+            True,
+        )
+
+    monkeypatch.setattr(service, "_cached_index_quotes", cached_with_meta)
+
+    response = auth_client.get(CATALYSTS_TODAY_PATH, params={"market": "america"})
+
+    assert response.status_code == 200, response.text
+    market = response.json()["market"]
+    assert market["source"] == "mixed"
+    assert market["as_of"] == "2026-12-20T14:45:00+05:30"
+    assert market["delayed"] is True
+    by_id = {entry["id"]: entry for entry in market["indices"]}
+    assert by_id["spx"]["source"] == "upstox_global"
+    assert by_id["spx"]["as_of"] == "2026-12-20T14:45:00+05:30"
+    assert by_id["spx"]["delayed"] is True
+    assert by_id["ndx"]["source"] == "upstox_global"
+    # VIX is a bare float in the contract; its provenance is on the strip.
+    assert market["vix"] == pytest.approx(15.2)
+
+
 def _minimal_today(market_id: str) -> CatalystToday:
     is_us = market_id == "america"
     if is_us:

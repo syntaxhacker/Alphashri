@@ -913,6 +913,11 @@ async def test_upstox_only_strip_is_partial_not_unavailable(monkeypatch):
     monkeypatch.setattr(
         service, "build_snapshot", lambda *_a, **_k: {"rows": _auto_rows()}
     )
+    row_meta = {
+        "source": service.INDEX_SOURCE_UPSTOX,
+        "as_of": "2026-12-20T14:45:00+05:30",
+        "delayed": True,
+    }
     monkeypatch.setattr(
         service,
         "_index_quotes",
@@ -920,10 +925,8 @@ async def test_upstox_only_strip_is_partial_not_unavailable(monkeypatch):
             "spx": IndexQuote(last=7100.0, change_pct=0.4),
             "ndx": IndexQuote(last=25800.0, change_pct=-0.1),
             service.INDEX_META_KEY: {
-                "source": service.INDEX_SOURCE_UPSTOX,
-                "as_of": "2026-12-20T14:45:00+05:30",
-                "delayed": True,
-                "rows": {},
+                **row_meta,
+                "rows": {"spx": dict(row_meta), "ndx": dict(row_meta)},
             },
         },
     )
@@ -934,6 +937,16 @@ async def test_upstox_only_strip_is_partial_not_unavailable(monkeypatch):
     assert "index_source_partial" in payload.warnings
     assert "index_source_unavailable" not in payload.warnings
     assert [entry.id for entry in payload.market.indices] == ["spx", "ndx"]
+    # The strip meta reaches the market block and is stamped per row.
+    assert payload.market.source == service.INDEX_SOURCE_UPSTOX
+    assert payload.market.as_of == "2026-12-20T14:45:00+05:30"
+    assert payload.market.delayed is True
+    assert all(
+        entry.source == service.INDEX_SOURCE_UPSTOX
+        and entry.as_of == "2026-12-20T14:45:00+05:30"
+        and entry.delayed is True
+        for entry in payload.market.indices
+    )
     # A delayed strip may never be labelled live.
     assert all("live" not in entry.label.lower() for entry in payload.market.indices)
 
