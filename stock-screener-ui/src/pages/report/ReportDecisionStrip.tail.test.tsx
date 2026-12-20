@@ -135,6 +135,17 @@ function expectCloseAttributionBesideMovers() {
   expect(movers.compareDocumentPosition(attribution) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 }
 
+// EOD/replay deliberately collapses the movers band (no fetch, no strip), so
+// there is no movers-strip to sit beside. The attribution still belongs to the
+// movers section wrapper, and the movers feed must not be requested at all.
+function expectCloseAttributionInCollapsedMoversSection() {
+  const attribution = screen.getByTestId("close-attribution-strip");
+  const section = attribution.closest("[data-report-section]") as HTMLElement;
+  expect(section).not.toBeNull();
+  expect(section).toContainElement(attribution);
+  expect(screen.queryByTestId("movers-strip")).toBeNull();
+}
+
 describe("flow window availability", () => {
   test("a null, empty or all-dash report is not a data band", () => {
     expect(flowWindowsBandAvailable(null)).toBe(false);
@@ -247,20 +258,20 @@ describe("WINDOWS + MOVERS share one status row", () => {
   });
 
   test("eod SENSEX renders close attribution beside movers with the eod date", async () => {
-    mockFetch.mockResolvedValue(moversData());
     mount(report(), { symbol: "SENSEX", mode: "eod", date: "2026-11-23" });
 
-    await waitFor(() => expect(screen.getByText("HDFCBANK")).toBeInTheDocument());
-    expectCloseAttributionBesideMovers();
+    await waitFor(() => expect(closeAttribution.calls).toHaveLength(1));
+    expect(mockFetch).not.toHaveBeenCalled();
+    expectCloseAttributionInCollapsedMoversSection();
     expect(closeAttribution.calls).toEqual([{ index: "SENSEX", date: "2026-11-23" }]);
   });
 
   test("eod with no date passes null to close attribution", async () => {
-    mockFetch.mockResolvedValue(moversData());
     mount(report(), { symbol: "SENSEX", mode: "eod", date: "" });
 
-    await waitFor(() => expect(screen.getByText("HDFCBANK")).toBeInTheDocument());
-    expectCloseAttributionBesideMovers();
+    await waitFor(() => expect(closeAttribution.calls).toHaveLength(1));
+    expect(mockFetch).not.toHaveBeenCalled();
+    expectCloseAttributionInCollapsedMoversSection();
     expect(closeAttribution.calls).toEqual([{ index: "SENSEX", date: null }]);
   });
 });

@@ -19,7 +19,7 @@ import api.options as options_module
 import api.sector as sector_module
 import api.sector_history as sector_history_module
 import api.news_charts as news_charts_module
-import api.brokers as brokers_module
+import db.models as db_models
 import importlib
 
 pytestmark = pytest.mark.unit
@@ -380,7 +380,9 @@ class TestGlobalCatchAll:
         def boom(*a, **k):
             raise RuntimeError(SECRET)
 
-        monkeypatch.setattr(brokers_module, "get_shared_broker_token", boom)
+        # _get_fyers_status() imports get_shared_broker_token from db.models
+        # at call time, so that is the seam actually resolved by the handler.
+        monkeypatch.setattr(db_models, "get_shared_broker_token", boom)
         # raise_server_exceptions=False mirrors production: Starlette's
         # ServerErrorMiddleware re-raises after the handler responds, which
         # the default TestClient surfaces as a raised exception instead.

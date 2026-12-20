@@ -146,19 +146,43 @@ class TestAnalyticsCanonicalWins:
 
 
 class TestStrategyPerformanceCanonicalWins:
-    def test_breakeven_is_neither_win_nor_loss(self):
-        from api import strategy_performance
+    def test_breakeven_is_neither_win_nor_loss(self, test_engine):
+        from sqlalchemy.orm import sessionmaker
 
-        rows = [
-            MockTrade(strategy_id=10, strategy_name="ORB", net_pnl=100.0, pnl=110.0, costs=10.0),
-            MockTrade(strategy_id=10, strategy_name="ORB", net_pnl=0.0, pnl=10.0, costs=10.0),
-            MockTrade(strategy_id=11, strategy_name="SR", net_pnl=-30.0, pnl=-20.0, costs=10.0),
-        ]
-        mock_db = MagicMock()
-        mock_db.__enter__.return_value = mock_db
-        mock_db.__exit__.return_value = None
-        mock_db.query.return_value.filter.return_value.all.return_value = rows
-        with patch.object(strategy_performance, "SessionLocal", return_value=mock_db):
+        from api import strategy_performance
+        from db.models import Trade
+
+        # Real rows in a real schema: the endpoint classifies wins/losses with
+        # SQL case() expressions, which a mock result set cannot exercise.
+        now = datetime.now(config.IST)
+        session_factory = sessionmaker(bind=test_engine)
+        with session_factory() as session:
+            session.add_all([
+                Trade(
+                    user_id=1, strategy_id=10, strategy_name="ORB",
+                    symbol="RELIANCE", side="BUY", quantity=10, entry_price=100.0,
+                    entry_time=now - timedelta(hours=2), exit_time=now,
+                    pnl=110.0, costs=10.0, net_pnl=100.0,
+                    is_test=False, source="live",
+                ),
+                Trade(
+                    user_id=1, strategy_id=10, strategy_name="ORB",
+                    symbol="TCS", side="BUY", quantity=10, entry_price=100.0,
+                    entry_time=now - timedelta(hours=2), exit_time=now,
+                    pnl=10.0, costs=10.0, net_pnl=0.0,
+                    is_test=False, source="live",
+                ),
+                Trade(
+                    user_id=1, strategy_id=11, strategy_name="SR",
+                    symbol="INFY", side="BUY", quantity=10, entry_price=100.0,
+                    entry_time=now - timedelta(hours=2), exit_time=now,
+                    pnl=-20.0, costs=10.0, net_pnl=-30.0,
+                    is_test=False, source="live",
+                ),
+            ])
+            session.commit()
+
+        with patch.object(strategy_performance, "SessionLocal", session_factory):
             result = strategy_performance.get_strategy_performance(days=30, user=MockUser())
 
         by_id = {s["strategy_id"]: s for s in result["strategies"]}
