@@ -5027,6 +5027,10 @@ describe("MarketScreenerPanel — spotlight palette wiring", () => {
     const trigger = screen.getByTestId("spotlight-trigger");
     expect(trigger).toHaveTextContent("Spotlight");
     expect(trigger).toHaveTextContent("⌘K");
+    // Axe label-content-name-mismatch: the visible label must be part of the
+    // accessible name, and the platform key hint is not part of that name.
+    expect(trigger).toHaveAccessibleName(/Spotlight/);
+    expect(trigger.querySelector("span[aria-hidden='true']")).toHaveTextContent("⌘K");
     // Existing symbol search box keeps working alongside the trigger.
     expect(screen.getByTestId("market-search")).toBeInTheDocument();
 

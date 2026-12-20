@@ -1,5 +1,5 @@
-import { For, type JSX } from "solid-js";
-import { Box, Text } from "@/ui";
+import { For, Show, type JSX } from "solid-js";
+import { Badge, Box, Text } from "@/ui";
 import type { CatalystIndexQuote, CatalystToday } from "@/api/catalysts";
 import { useCatalystToday } from "@/state/catalystStore";
 import type { HomeMarketDescriptor } from "@/config/homeMarket";
@@ -60,12 +60,47 @@ function changeTone(value: number | null | undefined): "success" | "error" | "di
   return value > 0 ? "success" : "error";
 }
 
+const INDEX_SOURCE_NAMES: Record<string, string> = {
+  upstox_global: "Upstox",
+  yahoo: "Yahoo",
+  tradingview: "TradingView",
+  mixed: "Mixed",
+};
+
+/** Unknown provider ids keep the rule: title-case the id, never drop it. */
+function indexSourceName(source: string): string {
+  return (
+    INDEX_SOURCE_NAMES[source] ??
+    source
+      .split(/[-_\s]+/)
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+      .join(" ")
+  );
+}
+
+/**
+ * Compact chip: `Upstox · delayed` / `Yahoo · delayed`. A missing delay flag
+ * counts as delayed, so a source chip can never read as live by omission.
+ */
+function indexSourceChip(
+  source: string | null | undefined,
+  delayed: boolean | null | undefined,
+): string | null {
+  if (!source) return null;
+  const name = indexSourceName(source);
+  return delayed === false ? name : `${name} · delayed`;
+}
+
 function IndexQuote(props: {
   label: string;
   testId: string;
   quote: CatalystIndexQuote | null | undefined;
   locale: string;
+  source?: string | null;
+  delayed?: boolean | null;
 }) {
+  const chip = () => indexSourceChip(props.source, props.delayed);
   return (
     <span class="flex max-w-full min-w-0 items-baseline gap-1 whitespace-nowrap" data-testid={props.testId}>
       <Text component="span" size="xs" fw={700} c="dimmed" truncate>
@@ -84,6 +119,16 @@ function IndexQuote(props: {
       >
         {pct(props.quote?.change_pct)}
       </Text>
+      <Show when={chip()}>
+        <Badge
+          size="xs"
+          variant="light"
+          color={props.delayed === false ? "success" : "warning"}
+          data-testid={`${props.testId}-source`}
+        >
+          {chip()}
+        </Badge>
+      </Show>
     </span>
   );
 }
@@ -114,6 +159,20 @@ interface IndexQuoteEntry {
   label: string;
   testId: string;
   quote: CatalystIndexQuote | null | undefined;
+  source: string | null;
+  delayed: boolean | null;
+}
+
+/** A row's own provenance wins; the strip's is the fallback, never a live default. */
+function entryProvenance(
+  quote: CatalystIndexQuote | null | undefined,
+  market: CatalystToday["market"],
+): Pick<IndexQuoteEntry, "source" | "delayed"> {
+  if (!quote) return { source: null, delayed: null };
+  return {
+    source: quote.source ?? market?.source ?? null,
+    delayed: quote.delayed ?? market?.delayed ?? null,
+  };
 }
 
 /** Legacy india payloads carry nifty/sensex fields instead of named indices. */
@@ -142,16 +201,19 @@ export function SessionPulseBar(props: { market: HomeMarketDescriptor }) {
         label: quote.label,
         testId: `pulse-index-${quote.id}`,
         quote,
+        ...entryProvenance(quote, market),
       }));
     }
     const isIndia = props.market.apiMarket === "india";
     return props.market.indices.map((def) => {
       const legacy = isIndia && (def.id === "nifty" || def.id === "sensex");
+      const quote = legacy ? legacyQuote(market, def.id) : undefined;
       return {
         id: def.id,
         label: def.label,
         testId: legacy ? `pulse-${def.id}` : `pulse-index-${def.id}`,
-        quote: legacy ? legacyQuote(market, def.id) : undefined,
+        quote,
+        ...entryProvenance(quote, market),
       };
     });
   };
@@ -238,6 +300,8 @@ export function SessionPulseBar(props: { market: HomeMarketDescriptor }) {
               testId={entry.testId}
               quote={entry.quote}
               locale={props.market.priceLocale}
+              source={entry.source}
+              delayed={entry.delayed}
             />
           )}
         </For>

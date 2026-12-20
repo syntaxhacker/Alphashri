@@ -243,4 +243,82 @@ describe("SessionPulseBar", () => {
     expect(screen.getByTestId("pulse-clock")).toHaveTextContent("00:43 ET");
     expect(screen.getByTestId("pulse-clock")).not.toHaveTextContent("IST");
   });
+
+  it("(usa) source chips never read live for a delayed or unknown-delay row", () => {
+    store.data = snapshot({
+      market_id: "america",
+      market: {
+        nifty: null,
+        sensex: null,
+        vix: 15.2,
+        indices: [
+          {
+            id: "spx",
+            label: "S&P 500",
+            last: 6000,
+            change_pct: 0.5,
+            source: "upstox_global",
+            delayed: true,
+            as_of: "2026-12-19T20:00:00+05:30",
+          },
+          // Missing delayed flag: unknown counts as delayed, never live.
+          { id: "ndx", label: "NASDAQ 100", last: 21000, change_pct: -0.2, source: "yahoo" },
+          {
+            id: "us30",
+            label: "US 30",
+            last: 44000,
+            change_pct: 0.1,
+            source: "tradingview",
+            delayed: false,
+          },
+        ],
+        source: "mixed",
+        delayed: true,
+        as_of: "2026-12-19T20:00:00+05:30",
+      },
+    });
+    render(() => <SessionPulseBar market={homeMarketDescriptor("usa")} />);
+
+    expect(screen.getByTestId("pulse-index-spx-source")).toHaveTextContent(
+      "Upstox · delayed",
+    );
+    expect(screen.getByTestId("pulse-index-ndx-source")).toHaveTextContent(
+      "Yahoo · delayed",
+    );
+    // Only an explicit not-delayed row drops the suffix; it never says live.
+    expect(screen.getByTestId("pulse-index-us30-source")).toHaveTextContent(
+      "TradingView",
+    );
+    expect(screen.getByTestId("pulse-index-us30-source")).not.toHaveTextContent(
+      "delayed",
+    );
+    expect(pulse()).not.toHaveTextContent("live");
+  });
+
+  it("(usa) a row without its own source falls back to the strip source", () => {
+    store.data = snapshot({
+      market_id: "america",
+      market: {
+        nifty: null,
+        sensex: null,
+        vix: 15.2,
+        indices: [{ id: "spx", label: "S&P 500", last: 6000, change_pct: 0.5 }],
+        source: "yahoo",
+        delayed: true,
+      },
+    });
+    render(() => <SessionPulseBar market={homeMarketDescriptor("usa")} />);
+
+    expect(screen.getByTestId("pulse-index-spx-source")).toHaveTextContent(
+      "Yahoo · delayed",
+    );
+  });
+
+  it("(india) no provenance means no source chip", () => {
+    store.data = snapshot();
+    render(() => <SessionPulseBar market={homeMarketDescriptor("india")} />);
+
+    expect(screen.queryByTestId("pulse-nifty-source")).toBeNull();
+    expect(screen.queryByTestId("pulse-sensex-source")).toBeNull();
+  });
 });

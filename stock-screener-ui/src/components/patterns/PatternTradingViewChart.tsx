@@ -122,12 +122,12 @@ export const MIN_BAR_SPACING_PX = 5;
 /** The fitted pattern window never paints narrower than this. */
 export const PATTERN_FIT_MIN_WIDTH_PX = 120;
 
-/** A horizontal guide drawn for the selected hit (target/stop/breakout/…). */
+/** A horizontal guide drawn for the selected hit (breakout/trigger/neckline). */
 export interface PatternGuide {
   name: string;
   price: number;
   color: string;
-  lineStyle: "solid" | "dashed" | "dotted";
+  lineStyle: "solid" | "dashed";
 }
 
 function validPrice(value: number | null | undefined): value is number {
@@ -135,11 +135,11 @@ function validPrice(value: number | null | undefined): value is number {
 }
 
 /**
- * Risk guides for the selected hit. The stored hit DTO is the only source:
- * `/results` strips these fields, `GET /hit/{id}` keeps them. Breakout is the
- * trigger that invalidates the setup, Target the measured objective and Stop
- * the invalidation price; a distinct neckline/trigger is drawn when the
- * pattern carries one. Duplicate prices collapse to the first guide.
+ * Structural guides for the selected hit: the breakout price and, when the
+ * pattern carries them, a distinct neckline/trigger. Target and Stop are
+ * deliberately not drawn (the user asked for them hidden entirely). The
+ * stored hit DTO is the only source: `/results` strips these fields,
+ * `GET /hit/{id}` keeps them. Duplicate prices collapse to the first guide.
  */
 export function patternGuidesFor(hit: PatternHitDTO | null | undefined): PatternGuide[] {
   if (!hit) return [];
@@ -163,8 +163,6 @@ export function patternGuidesFor(hit: PatternHitDTO | null | undefined): Pattern
       ? hit.trigger_upper
       : hit.trigger_lower;
   add("Breakout", breakout, palette.MARKER_BORDER, "solid");
-  add("Target", hit.target, palette.SCALE_BLUE[4] ?? palette.INFO, "dashed");
-  add("Stop", hit.stop, palette.SCALE_BLUE[1] ?? palette.TEXT_MUTED, "dotted");
   add(
     "Neckline",
     validPrice(hit.trigger_lower) && hit.trigger_lower !== breakout ? hit.trigger_lower : null,
@@ -1292,7 +1290,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     });
   });
   const partialTime = createMemo(() => data().candles.find((c) => c.isPartial)?.time ?? null);
-  /** Target/Stop/Breakout (and a distinct neckline) for the selected hit. */
+  /** Breakout/Trigger/Neckline guides for the selected hit. */
   const guideSpecs = createMemo(() => patternGuidesFor(props.hit));
   // The overlay pill must speak the same status word as the dock panel beside
   // the chart: a hard-coded "Forming" for any partial last bar contradicted a
@@ -1803,7 +1801,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         });
       }
       // A pattern frame owns the price scale too: geometry + risk guides get a
-      // padded range so Target/Stop/Breakout are on screen, not clipped.
+      // padded range so Breakout/Trigger/Neckline are on screen, not clipped.
       if (fitWidth != null && candleSeries && typeof candleSeries.priceScale === "function") {
         const scale = candleSeries.priceScale();
         if (scale && typeof scale.setVisibleRange === "function") {
@@ -2060,12 +2058,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     price: guide.price,
     color: guide.color,
     lineWidth: 1 as LineWidth,
-    lineStyle:
-      guide.lineStyle === "dotted"
-        ? LineStyle.Dotted
-        : guide.lineStyle === "dashed"
-          ? LineStyle.Dashed
-          : LineStyle.Solid,
+    lineStyle: guide.lineStyle === "dashed" ? LineStyle.Dashed : LineStyle.Solid,
     axisLabelVisible: false,
     title: guide.name,
     lineVisible: !hidden,
@@ -2245,7 +2238,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       reconcilePriceLines(candle, d.levels);
     }
     // Risk guides are hit-scoped, not payload-scoped: reconcile in place on
-    // every paint so a target/stop edit never leaves a stale line behind.
+    // every paint so a breakout/trigger edit never leaves a stale line behind.
     reconcileGuides(candle, guideSpecs());
 
     const linesSignature = linesLayerSignature(d);

@@ -266,6 +266,50 @@ describe("normalizeCatalystToday", () => {
     ]);
   });
 
+  it("keeps strip and per-row provenance without defaulting a delay flag", () => {
+    const normalized = normalizeCatalystToday({
+      rows: [],
+      market_id: "america",
+      market: {
+        indices: [
+          {
+            id: "spx",
+            label: "S&P 500",
+            last: 6000,
+            change_pct: 0.5,
+            source: "upstox_global",
+            as_of: "2026-12-19T20:00:00+05:30",
+            delayed: true,
+          },
+          { id: "ndx", label: "NASDAQ 100", last: 21000, change_pct: -0.2 },
+        ],
+        source: "mixed",
+        as_of: "2026-12-19T20:00:00+05:30",
+        delayed: true,
+      },
+    });
+
+    expect(normalized.market?.source).toBe("mixed");
+    expect(normalized.market?.as_of).toBe("2026-12-19T20:00:00+05:30");
+    expect(normalized.market?.delayed).toBe(true);
+    expect(normalized.market?.indices[0]).toEqual({
+      id: "spx",
+      label: "S&P 500",
+      last: 6000,
+      change_pct: 0.5,
+      source: "upstox_global",
+      as_of: "2026-12-19T20:00:00+05:30",
+      delayed: true,
+    });
+    // Nothing stated stays absent: the chip rule treats it as delayed.
+    expect(normalized.market?.indices[1]).toEqual({
+      id: "ndx",
+      label: "NASDAQ 100",
+      last: 21000,
+      change_pct: -0.2,
+    });
+  });
+
   it("validates market_id from either spelling and nulls anything else", () => {
     expect(normalizeCatalystToday({ rows: [], market_id: "india" }).market_id).toBe(
       "india",
