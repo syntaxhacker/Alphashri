@@ -103,6 +103,10 @@ for (const meta of Object.values(SCREENER_PROFILE_META)) {
   }
 }
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function humanizeFilterKey(key: string): string {
   return key
     .replace(/_/g, " ")
@@ -206,10 +210,15 @@ export function ScreenerConfigView(props: Props) {
   const [deletingId, setDeletingId] = createSignal<string | null>(null);
   const [form, setForm] = createSignal<ScreenerForm>(EMPTY_FORM);
   const [saving, setSaving] = createSignal(false);
-  const [touchedSymbols] = createSignal<Set<string>>(new Set());
+  // One inline error surface for create/update/delete; a browser alert is not
+  // part of the page and cannot be read back with the form that caused it.
+  const [actionError, setActionError] = createSignal<string | null>(null);
 
   const activeOption = createMemo(() =>
     props.screenerOptions.find((o) => o.id === props.activeScreener) ?? null,
+  );
+  const deletingLabel = createMemo(
+    () => props.screenerOptions.find((o) => o.id === deletingId())?.label ?? deletingId() ?? "",
   );
   const columns = createMemo(() =>
     activeOption()?.columns || [
@@ -290,6 +299,7 @@ export function ScreenerConfigView(props: Props) {
     const f = form();
     if (!f.label || f.columns.length === 0) return;
     setSaving(true);
+    setActionError(null);
     try {
       await createScreener({
         name: f.label,
@@ -305,8 +315,7 @@ export function ScreenerConfigView(props: Props) {
       setForm(EMPTY_FORM);
       await loadScreeners(false);
     } catch (e) {
-      console.error("Failed to create screener:", e);
-      alert(`Failed to create screener: ${e}`);
+      setActionError(`Could not create screener: ${errorText(e)}`);
     } finally {
       setSaving(false);
     }
@@ -317,6 +326,7 @@ export function ScreenerConfigView(props: Props) {
     const editing = editingScreener();
     if (!f.label || f.columns.length === 0 || !editing) return;
     setSaving(true);
+    setActionError(null);
     try {
       await updateScreener(editing.id, {
         name: f.label,
@@ -333,8 +343,7 @@ export function ScreenerConfigView(props: Props) {
       setForm(EMPTY_FORM);
       await loadScreeners(false);
     } catch (e) {
-      console.error("Failed to update screener:", e);
-      alert(`Failed to update screener: ${e}`);
+      setActionError(`Could not update screener: ${errorText(e)}`);
     } finally {
       setSaving(false);
     }
@@ -344,6 +353,7 @@ export function ScreenerConfigView(props: Props) {
     const id = deletingId();
     if (!id) return;
     setSaving(true);
+    setActionError(null);
     try {
       await deleteScreener(id);
       setDeleteConfirmOpen(false);
@@ -353,8 +363,7 @@ export function ScreenerConfigView(props: Props) {
       }
       await loadScreeners(false);
     } catch (e) {
-      console.error("Failed to delete screener:", e);
-      alert(`Failed to delete screener: ${e}`);
+      setActionError(`Could not delete screener: ${errorText(e)}`);
     } finally {
       setSaving(false);
     }
@@ -383,11 +392,13 @@ export function ScreenerConfigView(props: Props) {
       defaultSortColumn: screener.default_sort?.column || "score",
       defaultSortDirection: screener.default_sort?.direction || "desc",
     });
+    setActionError(null);
     setEditModalOpen(true);
   };
 
   const openDeleteConfirm = (id: string) => {
     setDeletingId(id);
+    setActionError(null);
     setDeleteConfirmOpen(true);
   };
 
@@ -493,6 +504,7 @@ export function ScreenerConfigView(props: Props) {
                   return generated ? [{ ...generated }] : [];
                 }),
               });
+              setActionError(null);
               setCreateModalOpen(true);
             }}
             data-testid="create-screener-btn"
@@ -553,9 +565,6 @@ export function ScreenerConfigView(props: Props) {
                       </Button>
                     </Group>
                   </Box>
-                  <Text size="xs" c="dimmed" lineClamp={1} style={{ "font-size": `${typeSize("micro")}px`, color: palette.TEXT_MUTED }}>
-                    {option.id}
-                  </Text>
                 </Box>
               )}
             </For>
@@ -611,6 +620,17 @@ export function ScreenerConfigView(props: Props) {
             </Button>
           </Group>
         </Box>
+        <Show when={actionError()}>
+          <Box
+            role="alert"
+            data-testid="screener-config-error"
+            className="border-b border-fin-border px-3 py-1"
+          >
+            <Text size="xs" c="error">
+              {actionError()}
+            </Text>
+          </Box>
+        </Show>
         <Show when={formOpen()}>
           <Box gap={2} bg={palette.BG} className="flex p-3 border-b border-fin-border max-h-[380px] overflow-auto" data-testid="inline-form">
             <Stack gap={1}>
@@ -665,7 +685,7 @@ export function ScreenerConfigView(props: Props) {
         </Show>
         <Show when={deleteConfirmOpen()}>
           <Box className="p-3 border-b border-fin-border flex items-center justify-between gap-2" style={{ "background-color": withAlpha(palette.NEGATIVE, 0.08) }}>
-            <Text size="xs" style={{ color: palette.NEGATIVE }}>Are you sure you want to delete {deletingId()}?</Text>
+            <Text size="xs" style={{ color: palette.NEGATIVE }}>Delete “{deletingLabel()}”?</Text>
             <ToolbarRow gap={8}>
               <Button size="xs" variant="outline" onClick={() => { setDeleteConfirmOpen(false); setDeletingId(null); }}>Cancel</Button>
               <Button size="xs" color="error" onClick={handleDelete} loading={saving()}>Delete</Button>
@@ -675,8 +695,7 @@ export function ScreenerConfigView(props: Props) {
         <Box className="flex-1 overflow-auto p-2 min-h-0">
           <Switch>
             <Match when={previewLoading()}>
-              <Stack gap={1} data-testid="preview-loading">
-                <Text size="xs" c="dimmed" ta="center">Loading...</Text>
+              <Stack gap={1} data-testid="preview-loading" role="status" aria-label="Loading preview">
                 <Skeleton h={28} radius={1} />
                 <Skeleton h={20} />
                 <Skeleton h={20} />
@@ -689,13 +708,11 @@ export function ScreenerConfigView(props: Props) {
                 No stocks
               </Text>
             </Match>
-            <Match when={true}>
+            <Match when={previewStocks().length > 0}>
               <ScreenerTable
                 stocks={previewStocks()}
                 columns={columnDefs()}
-                touchedSymbols={touchedSymbols()}
                 onSymbolClick={(symbol) => props.onSymbolClick?.(symbol)}
-                onSymbolHover={() => {}}
                 testId="preview-table"
               />
             </Match>

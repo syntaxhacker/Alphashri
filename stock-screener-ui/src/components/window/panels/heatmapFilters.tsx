@@ -117,9 +117,11 @@ export function HeatmapFiltersControl(props: HeatmapFiltersControlProps) {
         onClick={toggle}
       >
         <span>Filters </span>
-        <Badge size="xs" color={activeCount() > 0 ? "primary" : "dimmed"} data-testid="heatmap-filter-badge">
-          ({activeCount()})
-        </Badge>
+        <Show when={activeCount() > 0}>
+          <Badge size="xs" color="primary" data-testid="heatmap-filter-badge">
+            ({activeCount()})
+          </Badge>
+        </Show>
         <span aria-hidden="true"> ▾</span>
       </Button>
 

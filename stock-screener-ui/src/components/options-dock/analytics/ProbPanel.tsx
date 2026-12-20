@@ -125,7 +125,6 @@ function ProbMetric(props: {
         style={{ "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.06em", "line-height": "1.1" }}
       >
         {props.label}
-        {props.hint ? " ⓘ" : ""}
       </Text>
       <Text
         size="xs"

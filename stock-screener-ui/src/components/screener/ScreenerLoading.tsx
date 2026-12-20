@@ -8,7 +8,6 @@ export function ScreenerLoading(props: ScreenerLoadingProps) {
       data-testid="screener-loading"
       id="screener-loading"
       role="status"
-      aria-label="Loading screener"
       className="flex flex-1 min-h-0 flex-col items-center justify-center gap-1 py-6 px-3"
     >
       <Loader size="sm" data-testid="screener-loader" />

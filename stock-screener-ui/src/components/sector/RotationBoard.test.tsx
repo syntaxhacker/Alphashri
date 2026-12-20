@@ -564,7 +564,7 @@ describe("RotationBoard grouped default", () => {
     expect(rowElement.textContent).not.toContain("stocks");
     expect(screen.getByTestId("rotation-board-name-tech")).toHaveAttribute(
       "title",
-      "Technology · leading · 7/10 covered",
+      "Technology · Leading · 7 of 10 members",
     );
     expect(rowElement.getAttribute("aria-label") ?? "").toContain("7 of 10 members covered");
     expect(rowElement).toHaveTextContent("LEADING");
@@ -692,7 +692,7 @@ describe("RotationBoard grouped default", () => {
     expect(screen.getByTestId("rotation-row-long").textContent).not.toContain("stocks");
     expect(name).toHaveAttribute(
       "title",
-      "Diversified Financials · weakening · 7/42 covered",
+      "Diversified Financials · Weakening · 7 of 42 members",
     );
     expect(screen.getByTestId("rotation-row-long").getAttribute("aria-label") ?? "").toContain(
       "7 of 42 members covered",
@@ -1015,7 +1015,7 @@ describe("RotationBoard story fixtures", () => {
   });
 
   test("ranks are a 1..20 permutation and rank_delta never exceeds rank-1", () => {
-    expect([...ROTATION_BOARD_ROWS.map((row) => row.rank)].sort((a, b) => a - b)).toEqual(
+    expect(ROTATION_BOARD_ROWS.map((row) => row.rank).sort((a, b) => a - b)).toEqual(
       Array.from({ length: ROTATION_BOARD_ROWS.length }, (_, index) => index + 1),
     );
     for (const fixtureRow of ROTATION_BOARD_ROWS) {

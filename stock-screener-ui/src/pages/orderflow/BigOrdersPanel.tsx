@@ -15,7 +15,6 @@ export function BigOrdersPanel(props: { orders: BigOrdersModel }) {
     <div data-testid="orderflow-big-orders-panel" class="flex h-full min-h-0 w-full flex-col overflow-hidden rounded-fin border border-fin-border bg-fin-surface">
       <div class="shrink-0 border-b border-fin-border px-2 py-1">
         <Text size="xs" fw={600}>BIG ORDERS</Text>
-        <Text size="xs" c="dimmed">walls + largest prints</Text>
       </div>
       <div data-testid="orderflow-big-orders-scroll" class="min-h-0 flex-1 overflow-auto p-2">
         <Section title="RESTING WALLS">
@@ -76,9 +75,9 @@ export function BigOrdersPanel(props: { orders: BigOrdersModel }) {
 function Section(props: { title: string; children: JSX.Element }) {
   return (
     <section class="mb-3 last:mb-0" data-testid={`orderflow-big-orders-section-${props.title.toLowerCase().replace(/\s+/g, "-")}`}>
-      <div class="mb-1 text-ui-micro font-semibold tracking-[0.06em] text-fin-text-muted">
+      <Text size="xs" fw={600} c="dimmed" className="mb-1">
         {props.title}
-      </div>
+      </Text>
       {props.children}
     </section>
   );

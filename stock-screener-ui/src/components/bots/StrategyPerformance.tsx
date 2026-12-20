@@ -1,8 +1,8 @@
 import { Show, createSignal, onMount } from "solid-js";
-import { Text, Paper, Badge, Box, ToolbarRow, typeSize } from "@/ui";
-import * as palette from "@/ui/palette";
+import { Text, Paper, Badge, Box, Stack, ToolbarRow } from "@/ui";
 import type { TableColumnDef as ColumnDef } from "../common/TanStackTable";
 import { TanStackTable } from "../common/TanStackTable";
+import { InlineLoader } from "../common/states";
 import { apiGet } from "../../api/utils";
 
 interface StrategyPerf {
@@ -112,12 +112,11 @@ export function StrategyPerformance() {
     data() && data()!.total_trades > 0 ? ((totalWins() / data()!.total_trades) * 100).toFixed(1) : "0.0";
 
   return (
-    <Show when={data()} fallback={<Box data-testid="strategy-performance-loading" className="p-2"><Text size="xs" c="dimmed">Loading…</Text></Box>}>
+    <Show when={data()} fallback={<Stack data-testid="strategy-performance-loading" align="center" justify="center" className="h-full"><InlineLoader size="lg" /></Stack>}>
       {(d) => (
         <Paper data-testid="strategy-performance" radius="sm" p={0} className="flex h-full min-h-0 flex-col overflow-hidden">
           <ToolbarRow data-testid="strategy-performance-header" gap={8} wrap={false} className="shrink-0 px-2" style={{ height: "28px", "border-bottom": "1px solid var(--color-fin-border)" }}>
-            <Box w={4} h={16} style={{ "border-radius": "2px", "background-color": palette.INFO }} />
-            <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.06em", "text-transform": "uppercase" }}>
+            <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ "letter-spacing": "0.06em" }}>
               Strategy Performance
             </Text>
             <Badge size="xs" variant="light" color="info">last {d().days} days</Badge>

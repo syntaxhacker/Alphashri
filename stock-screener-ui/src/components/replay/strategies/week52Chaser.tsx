@@ -24,7 +24,7 @@ interface Week52TradeMeta {
 const week52Chaser: ReplayStrategyPlugin = {
   id: "week52-chaser",
   label: "52W High Chaser",
-  subtitle: "trading/week52_chaser_signals.py · NSE daily bars · multi-day swing",
+  subtitle: "NSE daily bars · multi-day swing",
   mode: "timeline",
   runMode: "manual",
   endpoint: "/api/poc/replay/week52-chaser",
@@ -70,7 +70,7 @@ const week52Chaser: ReplayStrategyPlugin = {
     </Stack>
   ),
   summary: (bundle) =>
-    `daily NSE bars · breakout of rolling 52W high · SL/TP or trailing/max-holding exit · ${bundle.trades.length} trades · ${TZ_IST_LABEL}`,
+    `NSE daily bars · rolling 52W-high breakout · SL, TP, trailing or max-holding exit · ${bundle.trades.length} trades · ${TZ_IST_LABEL}`,
 };
 
 export default week52Chaser;

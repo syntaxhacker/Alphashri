@@ -29,10 +29,10 @@ export function candleSeries(candles: ReplayCandle[], lines: LevelLine[]): Depth
     yAxisIndex: 0,
     data: candles.map((c) => [Number(c.open), Number(c.close), Number(c.low), Number(c.high)]),
     itemStyle: {
-      color: palette.POSITIVE,
-      color0: palette.NEGATIVE,
-      "border-color": palette.POSITIVE,
-      borderColor0: palette.NEGATIVE,
+      color: palette.MARKER_BORDER,
+      color0: palette.SCALE_BLUE[6],
+      "border-color": palette.MARKER_BORDER,
+      borderColor0: palette.SCALE_BLUE[6],
     },
     markLine: {
       symbol: "none",

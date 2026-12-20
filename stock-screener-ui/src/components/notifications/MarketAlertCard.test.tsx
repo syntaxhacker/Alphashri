@@ -228,6 +228,14 @@ describe("MarketAlertStack", () => {
     r(<MarketAlertStack alerts={[alert({ id: "a1" }), alert({ id: "a2" })]} max={3} />);
     expect(screen.queryByTestId("market-alert-overflow")).not.toBeInTheDocument();
   });
+
+  test("keeps a string width intact and converts a numeric width to px", () => {
+    r(<MarketAlertStack alerts={[alert()]} width="50%" />);
+    expect(screen.getByTestId("market-alert-stack").style.width).toBe("50%");
+    cleanup();
+    r(<MarketAlertStack alerts={[alert()]} width={240} />);
+    expect(screen.getByTestId("market-alert-stack").style.width).toBe("240px");
+  });
 });
 
 describe("MarketAlertLog", () => {
@@ -285,6 +293,16 @@ describe("MarketAlertLog", () => {
     fireEvent.keyDown(log, { key: "End" });
     fireEvent.keyDown(log, { key: "ArrowDown" });
     expect(getRows()[2].getAttribute("data-active")).toBe("1");
+  });
+
+  test("the footer only advertises actions that are wired", () => {
+    r(<MarketAlertLog alerts={rows} />);
+    expect(screen.getByText("ARROWS MOVE")).toBeInTheDocument();
+    expect(screen.queryByText(/ENTER OPEN/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ESC DISMISS/)).not.toBeInTheDocument();
+    cleanup();
+    r(<MarketAlertLog alerts={rows} onOpen={vi.fn()} onDismiss={vi.fn()} />);
+    expect(screen.getByText("ARROWS MOVE · ENTER OPEN · ESC DISMISS")).toBeInTheDocument();
   });
 });
 

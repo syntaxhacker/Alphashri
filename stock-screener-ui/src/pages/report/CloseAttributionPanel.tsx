@@ -147,16 +147,15 @@ function StatusStrip(props: {
         <Loader size="xs" color={palette.PRIMARY} />
       </Show>
       <Show when={props.state === "error" && props.onRetry}>
-        <span class="flex items-center gap-2 ml-auto shrink-0">
-          <button
-            type="button"
-            data-testid="close-attribution-retry"
-            onClick={() => props.onRetry?.()}
-            class="inline-flex items-center justify-center whitespace-nowrap rounded-fin border border-fin-text-muted bg-transparent text-fin-text-muted hover:bg-fin-surface-alt transition-colors duration-150 min-w-0 h-[20px] px-2 text-ui-micro font-bold"
-          >
-            Retry
-          </button>
-        </span>
+        <Button
+          data-testid="close-attribution-retry"
+          size="xs"
+          variant="subtle"
+          className="ml-auto shrink-0"
+          onClick={() => props.onRetry?.()}
+        >
+          Retry
+        </Button>
       </Show>
     </div>
   );
@@ -214,8 +213,8 @@ export function CloseAttributionPanel(props: {
 
   createEffect(() => {
     // Track the request inputs so index/date/window/retry each start one fetch.
-    props.index;
-    props.date;
+    void props.index;
+    void props.date;
     windowMode();
     refresh();
     void load();
@@ -437,17 +436,17 @@ export function CloseAttributionPanel(props: {
               </span>
             </Tooltip>
           </Show>
-          <button
-            type="button"
+          <Button
             data-testid="close-attribution-expand"
-            class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-fin border border-fin-text-muted text-fin-text-muted bg-transparent hover:bg-fin-surface-alt transition-colors duration-150 min-w-0 shrink-0 h-[20px] px-1 py-0 text-ui-micro font-bold tracking-[0.08em] uppercase"
+            size="xs"
+            variant="subtle"
+            className="gap-2 shrink-0 uppercase tracking-[0.08em]"
             onClick={() => setOpen(true)}
             aria-label="Expand close attribution"
-            title="Expand close attribution"
           >
             DETAILS
             <IconChevronRight size={12} />
-          </button>
+          </Button>
         </span>
       </div>
     </Show>

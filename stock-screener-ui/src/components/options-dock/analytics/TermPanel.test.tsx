@@ -119,7 +119,7 @@ describe("TermPanel", () => {
       ["29 DEC", 58.4],
       ["25 JAN", 35.6],
     ]);
-    expect(line.areaStyle?.color).toBe(palette.alpha(palette.INFO, 0.18));
+    expect(line.areaStyle?.color).toBe(palette.alpha(palette.CHART_SERIES[0], 0.18));
     expect(option().tooltip!.formatter!([{ dataIndex: 0 }])).toBe("23 NOV · 6 DTE · IV 79.7%");
     expect(option().tooltip!.formatter!([{ dataIndex: 2 }])).toBe("25 JAN · 69 DTE · IV 35.6%");
   });
@@ -157,7 +157,7 @@ describe("TermPanel", () => {
     const selected = option().series!.find((item) => item.name === "selected")!;
     expect(selected.data).toEqual([["23 NOV", 79.7]]);
     expect(selected.symbolSize).toBeGreaterThanOrEqual(8);
-    expect(selected.itemStyle?.color).toBe(palette.PRIMARY);
+    expect(selected.itemStyle?.color).toBe(palette.CHART_SERIES[1]);
     expect(selected.label?.formatter).toBe("SEL");
     // The point's own IV label owns the top slot; SEL sits beside the marker
     // so it never lands in the x-axis tick band on a short 390px plot.
@@ -174,7 +174,7 @@ describe("TermPanel", () => {
     expect(area[0][0].xAxis).toBe(-0.5);
     expect(area[0][1].xAxis).toBe(0.5);
     expect(area[0][0].name).toBe("SEL 23 NOV");
-    expect(area[0][0].itemStyle.color).toBe(palette.alpha(palette.PRIMARY, 0.14));
+    expect(area[0][0].itemStyle.color).toBe(palette.alpha(palette.CHART_SERIES[1], 0.14));
   });
 
   test("badges a falling curve as BACKWARDATION with the near/far gap", async () => {

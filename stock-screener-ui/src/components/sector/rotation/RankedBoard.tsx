@@ -2,7 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, type JSX } from "sol
 import { Text } from "@/ui";
 import { alpha, NEGATIVE, POSITIVE, PRIMARY } from "@/ui/palette";
 import type { RotationPeriod, RotationRow } from "@/types/rotation";
-import { ROTATION_QUADRANT_LABELS } from "../rotationStatus";
+import { ROTATION_QUADRANT_LABELS, rotationKindTitle, rotationQuadrantTitle } from "../rotationStatus";
 import {
   finiteReturn,
   formatReturn,
@@ -350,7 +350,7 @@ export function RankedBoard(props: RankedBoardProps) {
           <span
             data-testid={`rotation-board-name-${row.id}`}
             class="min-w-0 truncate [flex-shrink:0.05] text-ui-micro font-semibold text-fin-text"
-            title={`${row.category || row.kind} · ${row.quadrant} · ${row.covered}/${row.members} covered`}
+            title={`${row.category || rotationKindTitle(row.kind)} · ${rotationQuadrantTitle(row.quadrant)} · ${row.covered} of ${row.members} members`}
           >
             {`${row.name} `}
           </span>

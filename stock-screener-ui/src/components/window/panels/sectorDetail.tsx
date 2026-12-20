@@ -69,7 +69,6 @@ function SectorDetailPanel(props: { ctx: Accessor<DockPanelContext> }) {
   return (
     <Box data-testid="sector-detail-panel" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
       <ToolbarRow className="shrink-0 gap-2 border-b border-fin-border px-2">
-        <Text size="xs" fw={600}>SECTOR DETAIL</Text>
         <Show when={activeName()}>
           {(name) => (
             <span

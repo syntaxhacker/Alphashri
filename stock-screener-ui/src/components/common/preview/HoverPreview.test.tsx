@@ -90,7 +90,6 @@ describe("HoverPreview", () => {
     expect(card.style.top).toBe("380px"); // 600 - 220
     expect(card.style.pointerEvents).toBe("none");
     expect(card).toHaveTextContent("RELIANCE");
-    expect(card).toHaveTextContent("15m");
   });
 
   test("leaves a pointer near the origin untouched", () => {
@@ -109,7 +108,6 @@ describe("HoverPreview", () => {
     const failed = renderWithProviders(() => <HoverPreview {...props({ error: "Upstream down" })} />);
     const errorBox = screen.getByTestId("preview-chart-hover-error");
     expect(errorBox).toHaveTextContent("Couldn't load chart");
-    expect(errorBox).toHaveTextContent("Hover away and back to retry");
     expect(screen.queryByTestId("preview-chart-hover-empty")).not.toBeInTheDocument();
     expect(h.init).not.toHaveBeenCalled();
     failed.unmount();

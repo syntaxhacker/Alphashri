@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-import { Box, Text, typeSize } from "@/ui";
+import { ActionIcon, Box, Text, typeSize } from "@/ui";
 import { IconRefresh } from "@/components/common/Icons";
+import { IconChartBar } from "@/ui/icons";
 import type { OptionsAnalytics } from "@/api/optionsAnalytics";
 import {
   selectedExpiryLabel,
@@ -264,16 +265,16 @@ export function AnalyticsTabStrip(props: {
           <span className="sm:hidden">?</span>
         </button>
         <Show when={props.onRefresh}>
-          <button
-            type="button"
+          <ActionIcon
+            variant="subtle"
+            size="xs"
             aria-label="Refresh analytics"
             data-testid="analytics-refresh"
             disabled={props.refreshing}
             onClick={() => props.onRefresh?.()}
-            className="ml-1 inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-primary disabled:opacity-50"
           >
             <IconRefresh size={12} />
-          </button>
+          </ActionIcon>
         </Show>
         <Show when={canOpenPillars()}>
           <button
@@ -281,10 +282,10 @@ export function AnalyticsTabStrip(props: {
             aria-label={`Open full analytics for ${linkSymbol()}`}
             data-testid="analytics-pillars-open"
             onClick={() => props.onOpenPillars?.()}
-            className="ml-1 inline-flex min-h-6 shrink-0 items-center justify-center gap-0.5 whitespace-nowrap border-0 bg-transparent p-0 font-mono text-ui-micro font-semibold uppercase tracking-[0.06em] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+            className="ml-1 inline-flex min-h-6 shrink-0 items-center justify-center gap-1 whitespace-nowrap border-0 bg-transparent p-0 font-mono text-ui-micro font-semibold uppercase tracking-[0.06em] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
           >
             <span className="hidden sm:inline">Analytics</span>
-            <span aria-hidden="true">▤</span>
+            <IconChartBar size={12} aria-hidden="true" />
           </button>
         </Show>
       </Box>
@@ -345,12 +346,11 @@ export function AnalyticsTabStrip(props: {
                   aria-pressed={props.selectedExpiry === option.date}
                   data-testid={`analytics-expiry-${option.date}`}
                   onClick={() => props.onSelectExpiry?.(option.date)}
-                  className={`inline-flex min-h-6 shrink-0 items-center border px-1 font-mono text-ui-micro tabular-nums leading-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text ${
+                  className={`inline-flex min-h-6 shrink-0 items-center rounded-sm border px-1 font-mono text-ui-micro tabular-nums leading-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text ${
                     props.selectedExpiry === option.date
                       ? "border-fin-primary bg-fin-surface-alt text-fin-text"
                       : "border-fin-border bg-transparent text-fin-text-muted hover:text-fin-text"
                   }`}
-                  style={{ "border-radius": "4px" }}
                 >
                   {selectedExpiryLabel(option, option.dteDays ?? option.dte, " ")}
                 </button>
@@ -366,8 +366,7 @@ export function AnalyticsTabStrip(props: {
           role="dialog"
           aria-label="How to read options analytics"
           data-testid="analytics-help-popover"
-          className="absolute z-30 w-[280px] max-w-[calc(100vw-16px)] border border-fin-border bg-fin-surface p-2 shadow-lg"
-          style={{ "border-radius": "6px" }}
+          className="absolute z-30 w-[280px] max-w-[calc(100vw-16px)] rounded-fin border border-fin-border bg-fin-surface p-2 shadow-lg"
         >
           <div className="mb-1 font-mono text-ui-micro font-bold uppercase tracking-[0.06em] text-fin-text">
             How to read · {LABELS[active()]}

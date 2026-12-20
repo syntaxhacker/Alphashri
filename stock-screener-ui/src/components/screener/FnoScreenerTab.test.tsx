@@ -338,6 +338,28 @@ describe("FnoScreenerTab", () => {
     expect(screen.queryByTestId("fno-empty")).not.toBeInTheDocument();
   });
 
+  it("renders credential errors as friendly prose, never the serialized backend object", async () => {
+    mockFetchFnoScreener.mockResolvedValueOnce({
+      ...baseResponse,
+      rows: [],
+      matched: 0,
+      errors: [
+        {
+          error:
+            "{'code':'upstox_credential_missing','detail':'Upstox credential not configured'}",
+        },
+      ],
+    });
+    renderTab();
+
+    const alert = await waitFor(() => screen.getByTestId("fno-upstream-warning"));
+    expect(alert).toHaveTextContent(
+      "Upstox isn't connected. Connect Upstox in Settings → Brokers, then retry.",
+    );
+    expect(alert.textContent).not.toContain("{'");
+    expect(screen.queryByTestId("fno-empty")).not.toBeInTheDocument();
+  });
+
   it("keeps the side switch whole and lets the preset strip scroll at 390", async () => {
     renderTab();
 

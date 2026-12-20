@@ -308,11 +308,6 @@ describe("PaperSettings", () => {
       expect(await screen.findByRole("option", { name: "ORB Strategy (Default)" })).toBeInTheDocument();
     });
 
-    it("manage button is visible", () => {
-      render(() => <PaperSettings />);
-      expect(screen.getByTestId("manage-strategies-button")).toBeInTheDocument();
-    });
-
     it("shows all four section headers", () => {
       render(() => <PaperSettings />);
       expect(screen.getByTestId("orb-section-header")).toBeInTheDocument();

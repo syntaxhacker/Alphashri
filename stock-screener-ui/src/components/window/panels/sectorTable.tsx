@@ -1,6 +1,6 @@
 import { createEffect, createMemo, onCleanup, onMount, Show } from "solid-js";
 import type { Accessor } from "solid-js";
-import { Box, Loader, Text, ToolbarRow } from "@/ui";
+import { Box, Button, Loader, Text, ToolbarRow } from "@/ui";
 import { loadSectorData } from "@/state/sector";
 import type { SectorMarket } from "@/state/sector";
 import { SectorTable } from "../../sector/SectorTable";
@@ -10,6 +10,7 @@ import {
   attachSectorPanel,
   detachSectorPanel,
   sectorMarketFromContext,
+  sectorMarketLabel,
   switchSectorMarket,
   useSectorPanelState,
 } from "./sectorPanelStore";
@@ -18,7 +19,7 @@ export { attachSectorPanel, detachSectorPanel, switchSectorMarket, useSectorPane
 
 const MARKET_OPTIONS = [
   { value: "india", label: "India" },
-  { value: "america", label: "America" },
+  { value: "america", label: "USA" },
 ] as const;
 
 function SectorTablePanel(props: { ctx: Accessor<DockPanelContext> }) {
@@ -49,7 +50,7 @@ function SectorTablePanel(props: { ctx: Accessor<DockPanelContext> }) {
           />
         </Show>
         <Text size="xs" c="dimmed" className="min-w-0 truncate">
-          {`${state().market} · ${sectors().length} ${sectors().length === 1 ? "sector" : "sectors"}`}
+          {`${sectorMarketLabel(state().market)} · ${sectors().length} ${sectors().length === 1 ? "sector" : "sectors"}`}
         </Text>
       </ToolbarRow>
 
@@ -68,13 +69,9 @@ function SectorTablePanel(props: { ctx: Accessor<DockPanelContext> }) {
             fallback={
               <Box data-testid="sector-table-error" role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-3 text-center">
                 <Text size="xs" c="error">{state().error}</Text>
-                <button
-                  type="button"
-                  class="rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
-                  onClick={() => void loadSectorData(state().market)}
-                >
+                <Button size="xs" variant="subtle" onClick={() => void loadSectorData(state().market)}>
                   Retry
-                </button>
+                </Button>
               </Box>
             }
           >
@@ -83,14 +80,14 @@ function SectorTablePanel(props: { ctx: Accessor<DockPanelContext> }) {
               fallback={
                 <Box data-testid="sector-table-empty" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-2">
                   <Text size="xs" c="dimmed">No sector data for this market.</Text>
-                  <button
-                    type="button"
-                    class="rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
+                  <Button
+                    size="xs"
+                    variant="subtle"
                     data-testid="sector-table-empty-retry"
                     onClick={() => void loadSectorData(state().market)}
                   >
                     Retry
-                  </button>
+                  </Button>
                 </Box>
               }
             >

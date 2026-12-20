@@ -13,7 +13,7 @@ const meta: Meta = {
     docs: {
       description: {
         component:
-          "BUY/SELL setup rails with template picker, glow side and per-leg payoff cards. " +
+          "BUY/SELL setup rails with template picker and per-leg payoff cards. " +
           "Setups are held in a story-local signal; + Setup and paper fill never persist.",
       },
     },
@@ -31,7 +31,7 @@ export const SeededRows: Story = {
     docs: {
       description: {
         story:
-          "One seeded bull-call BUY setup with glow and payoff cards at page width; the SELL rail is empty. Adds/fills/deletes stay in the story signal.",
+          "One seeded bull-call BUY setup with payoff cards at page width; the SELL rail is empty. Adds/fills/deletes stay in the story signal.",
       },
     },
   },
@@ -46,7 +46,6 @@ export const SeededRows: Story = {
               side="BUY"
               title="BUYING strategies"
               hint="Long premium — max loss is the debit you pay"
-              glow
               setups={setups()}
               underlying="NIFTY"
               onUnderlyingChange={() => undefined}
@@ -69,7 +68,6 @@ export const SeededRows: Story = {
               side="SELL"
               title="SELLING strategies"
               hint="Short premium, always hedged — never naked"
-              glow={false}
               setups={[]}
               underlying="NIFTY"
               onUnderlyingChange={() => undefined}
@@ -91,19 +89,18 @@ export const EmptyRows: Story = {
   parameters: {
     docs: {
       description: {
-        story: "No setups and no live LTP: the empty rail with its favored-side badge still visible.",
+        story: "No setups and no live LTP: the empty rail.",
       },
     },
   },
   render: () =>
     solidStory(() => (
       <DemoStack width={1180}>
-        <DemoPanel title="Strategy rows · empty" detail="No setups on either side" meta="Favored side badge still visible">
+        <DemoPanel title="Strategy rows · empty" detail="No setups on either side" meta="Empty rail">
           <StrategyRow
             side="BUY"
             title="BUYING strategies"
             hint="Long premium"
-            glow
             setups={[]}
             underlying="NIFTY"
             onUnderlyingChange={() => undefined}

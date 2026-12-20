@@ -1,5 +1,5 @@
 import { createEffect, createMemo, onCleanup, onMount, Show, type Accessor } from "solid-js";
-import { Box, Loader, Text, ToolbarRow } from "@/ui";
+import { Box, Button, Loader, Text, ToolbarRow } from "@/ui";
 import type { StockMover } from "@/types/sector";
 import type { InternalStockMover } from "../../sector/sectorUtils";
 import { IntervalMoversTable } from "../../sector/IntervalMoversTable";
@@ -9,6 +9,7 @@ import {
   attachSectorPanel,
   detachSectorPanel,
   sectorMarketFromContext,
+  sectorMarketLabel,
   switchSectorMarket,
   useSectorPanelState,
 } from "./sectorPanelStore";
@@ -38,9 +39,8 @@ function SectorMoversPanel(props: { ctx: Accessor<DockPanelContext> }) {
   return (
     <Box data-testid="sector-movers-panel" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
       <ToolbarRow className="shrink-0 gap-2 border-b border-fin-border px-2">
-        <Text size="xs" fw={600}>INTERVAL MOVERS</Text>
         <Text size="xs" c="dimmed" className="min-w-0 truncate">
-          {`${state().market} · ${movers().length} ${movers().length === 1 ? "mover" : "movers"}`}
+          {`${sectorMarketLabel(state().market)} · ${movers().length} ${movers().length === 1 ? "mover" : "movers"}`}
         </Text>
       </ToolbarRow>
 
@@ -59,13 +59,9 @@ function SectorMoversPanel(props: { ctx: Accessor<DockPanelContext> }) {
             fallback={
               <Box data-testid="sector-movers-error" role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-3 text-center">
                 <Text size="xs" c="error">{state().error}</Text>
-                <button
-                  type="button"
-                  class="rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
-                  onClick={() => void loadSectorData(state().market)}
-                >
+                <Button size="xs" variant="subtle" onClick={() => void loadSectorData(state().market)}>
                   Retry
-                </button>
+                </Button>
               </Box>
             }
           >
@@ -74,14 +70,14 @@ function SectorMoversPanel(props: { ctx: Accessor<DockPanelContext> }) {
               fallback={
                 <Box data-testid="sector-movers-empty" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-2">
                   <Text size="xs" c="dimmed">No interval movers for this market.</Text>
-                  <button
-                    type="button"
-                    class="rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
+                  <Button
+                    size="xs"
+                    variant="subtle"
                     data-testid="sector-movers-empty-retry"
                     onClick={() => void loadSectorData(state().market)}
                   >
                     Retry
-                  </button>
+                  </Button>
                 </Box>
               }
             >

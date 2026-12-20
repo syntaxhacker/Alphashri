@@ -22,12 +22,13 @@ import {
 } from "@/ui";
 import {
   alpha,
+  CHART_AXIS,
+  CHART_GRID,
+  CHART_LABEL,
+  CHART_MUTED,
+  CHART_SERIES,
   VIZ_BG,
-  VIZ_CATEGORICAL,
-  VIZ_GRID,
-  VIZ_MUTED,
   VIZ_PANEL,
-  VIZ_TEXT,
 } from "@/ui/palette";
 import { EChart } from "@/components/common/EChart";
 import { TreeSelect } from "@/components/common/TreeSelect";
@@ -45,9 +46,9 @@ import {
 import type { VisRenderProps } from "./MarketMapView";
 
 export const KIND_COLORS: Record<ConnectionKind, string> = {
-  index: VIZ_CATEGORICAL[0]!,
-  sector: VIZ_CATEGORICAL[3]!,
-  theme: VIZ_CATEGORICAL[6]!,
+  index: CHART_SERIES[0]!,
+  sector: CHART_SERIES[3]!,
+  theme: CHART_SERIES[6]!,
 };
 export const KIND_LABELS: Record<ConnectionKind, string> = {
   index: "Index",
@@ -457,7 +458,7 @@ export function buildConnectionsSankey(
       kind: source.kind,
       sharedValue: sourceTotal,
       itemStyle: { color: KIND_COLORS[source.kind] },
-      label: { position: "left", color: VIZ_TEXT, show: true },
+      label: { position: "left", color: CHART_LABEL, show: true },
       labelVisible: true,
       drillTitle: source.label,
       drillSymbols: sortedSymbols(sourceMembers),
@@ -476,7 +477,7 @@ export function buildConnectionsSankey(
       kind: entry.node.kind,
       sharedValue: entry.value,
       itemStyle: { color: KIND_COLORS[entry.node.kind] },
-      label: { position: "right", color: VIZ_TEXT },
+      label: { position: "right", color: CHART_LABEL },
       drillTitle: title,
       drillSymbols: symbols,
     });
@@ -504,8 +505,8 @@ export function buildConnectionsSankey(
       nodeId: null,
       kind: null,
       sharedValue: otherValue,
-      itemStyle: { color: VIZ_MUTED },
-      label: { position: "right", color: VIZ_TEXT },
+      itemStyle: { color: CHART_MUTED },
+      label: { position: "right", color: CHART_LABEL },
       drillTitle: title,
       drillSymbols: symbols,
       collapsedLabels,
@@ -593,7 +594,7 @@ export function buildConnectionsSankey(
         emphasis: { focus: "adjacency" },
         label: {
           show: true,
-          color: VIZ_TEXT,
+          color: CHART_LABEL,
           fontSize: typeSize("micro"),
           // Explicit pitch from the type scale: the ECharts default renders
           // the formatter's two lines ~8px apart at 12px, so the name strikes
@@ -816,12 +817,12 @@ export function buildConnectionsMatrix(
       type: "category",
       data: labels,
       axisLabel: {
-        color: VIZ_MUTED,
+        color: CHART_LABEL,
         fontSize: typeSize("micro"),
         rotate: 45,
         interval: 0,
       },
-      axisLine: { lineStyle: { color: VIZ_GRID } },
+      axisLine: { lineStyle: { color: CHART_AXIS } },
       axisTick: { show: false },
       splitArea: { show: false },
     },
@@ -831,12 +832,12 @@ export function buildConnectionsMatrix(
       // Ranked order reads top-to-bottom, matching the ranked columns.
       inverse: true,
       axisLabel: {
-        color: VIZ_MUTED,
+        color: CHART_LABEL,
         fontSize: typeSize("micro"),
         width: Math.max(40, leftMargin - 8),
         overflow: "truncate",
       },
-      axisLine: { lineStyle: { color: VIZ_GRID } },
+      axisLine: { lineStyle: { color: CHART_AXIS } },
       axisTick: { show: false },
       splitArea: { show: false },
     },
@@ -852,7 +853,7 @@ export function buildConnectionsMatrix(
       itemHeight: 8,
       textGap: 6,
       text: [formatSharedValue(maxValue, weightMode), "0"],
-      textStyle: { color: VIZ_MUTED, fontSize: typeSize("micro") },
+      textStyle: { color: CHART_LABEL, fontSize: typeSize("micro") },
       inRange: {
         color: [
           alpha(KIND_COLORS.index, 0.08),
@@ -870,14 +871,14 @@ export function buildConnectionsMatrix(
         data,
         label: {
           show: showCellLabels,
-          color: VIZ_TEXT,
+          color: CHART_LABEL,
           fontSize: cellFontSize,
           fontWeight: 600,
           formatter: (params: { data?: MatrixCellDatum }) =>
             params.data ? cellText(params.data) : "",
         },
         itemStyle: { borderColor: VIZ_BG, borderWidth: 1 },
-        emphasis: { itemStyle: { borderColor: VIZ_TEXT, borderWidth: 1 } },
+        emphasis: { itemStyle: { borderColor: CHART_LABEL, borderWidth: 1 } },
       },
     ],
   };
@@ -1178,7 +1179,7 @@ export function ConnectionsView(props: VisRenderProps) {
 
   const filterScopeNote = () => (
     <Show when={props.hasActiveFilters}>
-      <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-filter-scope-note">
+      <Text span size="xs" c={CHART_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-filter-scope-note">
         Whole-market graph — left filters don't apply.
       </Text>
     </Show>
@@ -1187,17 +1188,17 @@ export function ConnectionsView(props: VisRenderProps) {
   return (
     <Box
       className="flex-1 min-w-0 min-h-0 flex flex-col"
-      style={{ "background-color": VIZ_BG, color: VIZ_TEXT }}
+      style={{ "background-color": VIZ_BG, color: CHART_LABEL }}
       data-testid="connections-view"
     >
         <ToolbarRow
           gap={8}
           wrap
           className="flex-shrink-0 border-b px-2 py-1"
-          style={{ "border-color": VIZ_GRID }}
+          style={{ "border-color": CHART_GRID }}
           data-testid="connections-toolbar"
         >
-          <Text span size="xs" fw={600} c={VIZ_TEXT}>
+          <Text span size="xs" fw={600} c={CHART_LABEL}>
             Connections
           </Text>
           <SegmentedControl
@@ -1238,7 +1239,7 @@ export function ConnectionsView(props: VisRenderProps) {
           </Show>
           <Box className="flex-1 min-w-0" />
           <Show when={metaText()}>
-            <Text span size="xs" c={VIZ_MUTED} data-testid="connections-meta">
+            <Text span size="xs" c={CHART_MUTED} data-testid="connections-meta">
               {metaText()}
             </Text>
           </Show>
@@ -1258,7 +1259,7 @@ export function ConnectionsView(props: VisRenderProps) {
                     className="inline-block h-2 w-2 rounded-sm"
                     style={{ "background-color": KIND_COLORS[kind] }}
                   />
-                  <Text span size="xs" c={VIZ_MUTED}>
+                  <Text span size="xs" c={CHART_LABEL}>
                     {KIND_LABELS[kind]} ({kindCounts()[kind]})
                   </Text>
                 </span>
@@ -1298,7 +1299,7 @@ export function ConnectionsView(props: VisRenderProps) {
                                 width: "100%",
                               }}
                             />
-                            <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-matrix-note">
+                            <Text span size="xs" c={CHART_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-matrix-note">
                               {matrixNote()}
                             </Text>
                             {filterScopeNote()}
@@ -1326,7 +1327,7 @@ export function ConnectionsView(props: VisRenderProps) {
                           }}
                         />
                       </div>
-                      <Text span size="xs" c={VIZ_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-sankey-note">
+                      <Text span size="xs" c={CHART_MUTED} className="flex-shrink-0 px-2 pb-1" data-testid="connections-sankey-note">
                         {sankeyNote()}
                       </Text>
                       {filterScopeNote()}
@@ -1337,14 +1338,14 @@ export function ConnectionsView(props: VisRenderProps) {
                 <Show when={drill()}>
                   <Box
                     className="flex-shrink-0 border-t px-2 py-2"
-                    style={{ "border-color": VIZ_GRID, "background-color": VIZ_PANEL }}
+                    style={{ "border-color": CHART_GRID, "background-color": VIZ_PANEL }}
                     data-testid="connections-drill"
                   >
                     <ToolbarRow gap={8} wrap className="min-w-0" data-testid="connections-drill-toolbar">
-                      <Text span size="xs" fw={600} c={VIZ_TEXT} data-testid="connections-drill-title">
+                      <Text span size="xs" fw={600} c={CHART_LABEL} data-testid="connections-drill-title">
                         {drill()!.title}
                       </Text>
-                      <Text span size="xs" c={VIZ_MUTED} data-testid="connections-drill-count">
+                      <Text span size="xs" c={CHART_MUTED} data-testid="connections-drill-count">
                         {drill()!.symbols.length} symbols
                       </Text>
                       <TextInput
@@ -1358,7 +1359,7 @@ export function ConnectionsView(props: VisRenderProps) {
                         data-testid="connections-drill-search"
                       />
                       <Box className="flex-1 min-w-0" />
-                      <Text span size="xs" c={VIZ_MUTED} data-testid="connections-drill-cap-note">
+                      <Text span size="xs" c={CHART_MUTED} data-testid="connections-drill-cap-note">
                         {drillMembers().length > DRILL_CAP
                           ? `Showing first ${DRILL_CAP} of ${drillMembers().length}`
                           : `${drillMembers().length} shown`}
@@ -1384,7 +1385,7 @@ export function ConnectionsView(props: VisRenderProps) {
                       <Show
                         when={drillMembers().length > 0}
                         fallback={
-                          <Text span size="xs" c={VIZ_MUTED} data-testid="connections-drill-empty">
+                          <Text span size="xs" c={CHART_MUTED} data-testid="connections-drill-empty">
                             No members match.
                           </Text>
                         }
@@ -1397,10 +1398,10 @@ export function ConnectionsView(props: VisRenderProps) {
                             };
                             const rowContent = (
                               <>
-                                <Text span size="xs" fw={600} c={VIZ_TEXT} className="w-28 flex-shrink-0 truncate">
+                                <Text span size="xs" fw={600} c={CHART_LABEL} className="w-28 flex-shrink-0 truncate">
                                   {member.symbol}
                                 </Text>
-                                <Text span size="xs" c={VIZ_MUTED} className="w-40 flex-shrink-0 truncate">
+                                <Text span size="xs" c={CHART_MUTED} className="w-40 flex-shrink-0 truncate">
                                   {member.sector ?? "—"}
                                 </Text>
                                 <Box className="flex-1 min-w-0">
@@ -1412,7 +1413,7 @@ export function ConnectionsView(props: VisRenderProps) {
                                     }}
                                   />
                                 </Box>
-                                <Text span size="xs" c={VIZ_TEXT} className="flex-shrink-0 font-mono tabular-nums">
+                                <Text span size="xs" c={CHART_LABEL} className="flex-shrink-0 font-mono tabular-nums">
                                   {formatMemberMcap(member)}
                                 </Text>
                               </>

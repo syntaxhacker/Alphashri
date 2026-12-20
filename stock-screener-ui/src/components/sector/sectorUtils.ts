@@ -51,6 +51,9 @@ export interface SectorAlert {
   delta: number;
 }
 
+/** One threshold for sector alerts and 1-minute stock movers (percent points). */
+export const SECTOR_MOVE_ALERT_THRESHOLD = 0.3;
+
 export interface InternalStockMover extends StockMover {
   prev_change: number;
   delta: number;
@@ -88,7 +91,7 @@ export function detectSectorAlerts(
     const prevChange = prevData[item.sector];
     if (prevChange !== undefined) {
       const delta = item.avg_change - prevChange;
-      if (Math.abs(delta) >= 0.3) {
+      if (Math.abs(delta) >= SECTOR_MOVE_ALERT_THRESHOLD) {
         alerts.push({
           timestamp: new Date().toLocaleTimeString(),
           sector: item.sector,
@@ -110,7 +113,7 @@ export function detectIntervalMovers(
     const prevChange = prevData[item.symbol];
     if (prevChange !== undefined) {
       const delta = item.change - prevChange;
-      if (Math.abs(delta) >= 0.3) {
+      if (Math.abs(delta) >= SECTOR_MOVE_ALERT_THRESHOLD) {
         results.push({ ...item, prev_change: prevChange, delta });
       }
     }

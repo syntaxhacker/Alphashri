@@ -2,9 +2,9 @@
 // clock/trade summary + loading/error chips). Strategy-specific parameter controls are
 // injected via `children` so this core component stays strategy-agnostic.
 import { For, type JSX } from "solid-js";
-import { Button, Select, Text, Chip, Stack, Box } from "@/ui";
+import { Badge, Button, Select, Slider, Text, Stack, Box } from "@/ui";
+import { IconPlayerPause, IconPlayerPlay } from "@/components/common/Icons";
 import { fmtClock } from "../format";
-import * as palette from "@/ui/palette";
 export const SPEEDS = [1, 5, 15, 60, 300];
 
 export interface ReplayControlsProps {
@@ -29,8 +29,15 @@ export interface ReplayControlsProps {
 export default function ReplayControls(props: ReplayControlsProps) {
   return (
     <Stack data-testid="replay-controls-strip" direction="row" gap="sm" mb="sm" align="center" wrap="wrap">
-      <Button size="sm" variant="filled" onClick={props.onPlayToggle} disabled={props.disabled} data-testid="replay-strip-play-toggle">
-        {props.playing ? "⏸ Pause" : "▶ Play"}
+      <Button
+        size="sm"
+        variant="filled"
+        onClick={props.onPlayToggle}
+        disabled={props.disabled}
+        data-testid="replay-strip-play-toggle"
+        leftSection={props.playing ? <IconPlayerPause size={14} /> : <IconPlayerPlay size={14} />}
+      >
+        {props.playing ? "Pause" : "Play"}
       </Button>
       <Select
         size="sm"
@@ -48,24 +55,22 @@ export default function ReplayControls(props: ReplayControlsProps) {
       </Select>
       {props.children}
       <Box flex="1" miw={200} px="sm">
-        <input
-          data-testid="replay-strip-scrub"
-          type="range"
+        <Slider
+          value={Math.round(props.clock)}
+          onChange={props.onJump}
           min={props.t0}
           max={props.tEnd}
           step={1}
-          value={Math.round(props.clock)}
-          onInput={(e) => props.onJump(Number(e.currentTarget.value))}
-          aria-label="replay position"
-          class="w-full"
-          style={{ "accent-color": palette.TEXT }}
+          hideHeader
+          label="Replay position"
+          testId="replay-strip-scrub"
         />
       </Box>
-      <Text data-testid="replay-strip-clock" size="xs" className="font-mono tabular-nums" style={{ color: palette.REPLAY_CHART_TEXT }}>
+      <Text data-testid="replay-strip-clock" size="xs" c="dimmed" className="font-mono tabular-nums">
         {props.clock > 0 ? fmtClock(props.clock) : "--:--:--"} · {props.closedCount}/{props.revealedCount} closed · net {props.net > 0 ? "+" : ""}{props.net.toFixed(1)}
       </Text>
-      {props.loading && <Chip data-testid="replay-strip-loading" size="sm" style={{ "background-color": palette.REPLAY_CHIP_BG, color: palette.PRIMARY }}>loading ticks…</Chip>}
-      {props.error && <Chip data-testid="replay-strip-error" size="sm" style={{ "background-color": palette.REPLAY_CHIP_BG_ERROR, color: palette.REPLAY_CHIP_TEXT_ERROR }}>{props.error}</Chip>}
+      {props.loading && <Badge data-testid="replay-strip-loading" size="sm" variant="light" color="info">Loading…</Badge>}
+      {props.error && <Badge data-testid="replay-strip-error" size="sm" variant="light" color="error">{props.error}</Badge>}
     </Stack>
   );
 }

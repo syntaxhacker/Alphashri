@@ -25,19 +25,6 @@ interface ReplayConfigProps {
   reset: () => void;
 }
 
-const MONTHS_SHORT = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-function formatDisplayDate(iso: string): string {
-  if (!iso) return "";
-  const [y, m, d] = iso.split("-");
-  const monthIdx = Number(m) - 1;
-  if (!y || !d || Number.isNaN(monthIdx) || !MONTHS_SHORT[monthIdx]) return iso;
-  return `${d} ${MONTHS_SHORT[monthIdx]} ${y}`;
-}
-
 function getMaxDate(): string {
   const d = new Date();
   d.setDate(d.getDate() - 1);
@@ -168,25 +155,23 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
             data-testid="replay-bot-select"
           />
 
-          <Box data-testid="replay-date-from" className="flex items-center flex-none" style={{ gap: "8px" }}>
-            <span className="text-ui-micro font-mono uppercase tracking-[0.06em] text-fin-text-muted">From</span>
+          <Box data-testid="replay-date-from" className="flex items-center flex-none gap-2">
+            <Text size="xs" c="dimmed">From</Text>
             <TradingDatePicker
               w={112}
               maxDate={maxDate}
               value={props.config.date}
               onChange={(v) => props.setConfig({ date: v })}
             />
-            {props.config.date && <span style={{ display: "none" }}>{formatDisplayDate(props.config.date)}</span>}
           </Box>
-          <Box data-testid="replay-date-to" className="flex items-center flex-none" style={{ gap: "8px" }}>
-            <span className="text-ui-micro font-mono uppercase tracking-[0.06em] text-fin-text-muted">To</span>
+          <Box data-testid="replay-date-to" className="flex items-center flex-none gap-2">
+            <Text size="xs" c="dimmed">To</Text>
             <TradingDatePicker
               w={112}
               maxDate={maxDate}
               value={props.config.end_date}
               onChange={(v) => props.setConfig({ end_date: v })}
             />
-            {props.config.end_date && <span style={{ display: "none" }}>{formatDisplayDate(props.config.end_date)}</span>}
           </Box>
 
           <div className="flex items-center flex-none" style={{ gap: "8px" }}>

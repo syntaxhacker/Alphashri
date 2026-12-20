@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import { AGRI_ACCENT, AGRI_DOWN, AGRI_UP } from "@/ui/palette";
 import { AgriSparkGrid } from "./AgriSparkGrid";
 import type { AgriSparkRow } from "./agriRedesignData";
@@ -32,13 +33,16 @@ describe("AgriSparkGrid", () => {
     ).toBe(onion);
   });
 
-  it("selects on click, Enter and Space", () => {
+  it("selects on click, Enter and Space", async () => {
     const onSelect = vi.fn();
+    const user = userEvent.setup();
     render(() => <AgriSparkGrid rows={rows} selected="onion" onSelect={onSelect} />);
 
-    fireEvent.click(screen.getByTestId("agri-spark-wheat"));
-    fireEvent.keyDown(screen.getByTestId("agri-spark-wheat"), { key: "Enter" });
-    fireEvent.keyDown(screen.getByTestId("agri-spark-wheat"), { key: " " });
+    const wheat = screen.getByTestId("agri-spark-wheat");
+    await user.click(wheat);
+    wheat.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
     expect(onSelect).toHaveBeenCalledTimes(3);
     expect(onSelect).toHaveBeenCalledWith("wheat");
   });
@@ -58,7 +62,7 @@ describe("AgriSparkGrid", () => {
       AGRI_ACCENT,
     );
     const change = (key: string) =>
-      screen.getByTestId(`agri-spark-${key}`).querySelector("[title='Change vs. the prior month (1M)']");
+      within(screen.getByTestId(`agri-spark-${key}`)).getByText(/%$/);
     expect(change("wheat")).toHaveStyle({ color: AGRI_UP });
     expect(change("onion")).toHaveStyle({ color: AGRI_DOWN });
   });

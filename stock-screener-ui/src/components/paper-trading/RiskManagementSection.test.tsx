@@ -108,18 +108,7 @@ describe("RiskManagementSection", () => {
       expect(stack).toBeInTheDocument();
     });
 
-    it("renders header text with correct styling", () => {
-      render(() => <TestWrapper>
-          <RiskManagementSection config={mockConfig} onChange={vi.fn()} />
-        </TestWrapper>,
-      );
-
-      const header = screen.getByText("Risk Parameters");
-      expect(header).toBeInTheDocument();
-      expect(header).toHaveTextContent("Risk Parameters");
-    });
-
-    it("renders all 5 NumberInputs with correct labels, descriptions, values, and testids", () => {
+    it("renders all 5 NumberInputs with correct labels, values, and testids", () => {
       render(() => <TestWrapper>
           <RiskManagementSection config={mockConfig} onChange={vi.fn()} />
         </TestWrapper>,
@@ -127,44 +116,37 @@ describe("RiskManagementSection", () => {
 
       // Max Positions
       expect(screen.getByLabelText("Max Positions")).toBeInTheDocument();
-      expect(screen.getByText("Maximum concurrent positions")).toBeInTheDocument();
       expect(within(screen.getByTestId("config-max-positions")).getByRole("spinbutton")).toHaveValue(5);
 
       // Capital/Trade %
       expect(screen.getByLabelText("Capital/Trade %")).toBeInTheDocument();
-      expect(screen.getByText("Capital per trade")).toBeInTheDocument();
       expect(within(screen.getByTestId("config-capital-per-trade")).getByRole("spinbutton")).toHaveValue(10);
 
       // Daily Loss %
       expect(screen.getByLabelText("Daily Loss %")).toBeInTheDocument();
-      expect(screen.getByText("Maximum daily loss")).toBeInTheDocument();
       expect(within(screen.getByTestId("config-daily-loss")).getByRole("spinbutton")).toHaveValue(2);
 
       // Max Exposure %
       expect(screen.getByLabelText("Max Exposure %")).toBeInTheDocument();
-      expect(screen.getByText("Maximum total exposure")).toBeInTheDocument();
       expect(within(screen.getByTestId("config-max-exposure")).getByRole("spinbutton")).toHaveValue(50);
 
       // Risk/Trade %
       expect(screen.getByLabelText("Risk/Trade %")).toBeInTheDocument();
-      expect(screen.getByText("Risk per trade")).toBeInTheDocument();
       expect(within(screen.getByTestId("config-risk-per-trade")).getByRole("spinbutton")).toHaveValue(1);
     });
 
-    it("renders the 2 trade value NumberInputs with correct labels, descriptions, values, and testids", () => {
+    it("renders the 2 trade value NumberInputs with correct labels, values, and testids", () => {
       render(() => <TestWrapper>
           <RiskManagementSection config={mockConfig} onChange={vi.fn()} />
         </TestWrapper>,
       );
 
       // Min Trade Value
-      expect(screen.getByLabelText("Min Trade Value")).toBeInTheDocument();
-      expect(screen.getByText("Minimum trade value (₹)")).toBeInTheDocument();
+      expect(screen.getByLabelText("Min Trade Value (₹)")).toBeInTheDocument();
       expect(within(screen.getByTestId("config-min-trade")).getByRole("spinbutton")).toHaveValue(10000);
 
       // Max Trade Value
-      expect(screen.getByLabelText("Max Trade Value")).toBeInTheDocument();
-      expect(screen.getByText("Maximum trade value (₹)")).toBeInTheDocument();
+      expect(screen.getByLabelText("Max Trade Value (₹)")).toBeInTheDocument();
       expect(within(screen.getByTestId("config-max-trade")).getByRole("spinbutton")).toHaveValue(100000);
     });
   });
@@ -334,18 +316,6 @@ describe("RiskManagementSection", () => {
       expect(stack).toBeInTheDocument();
     });
 
-    it("header has correct styling (fw=600, size=xs, tt=uppercase)", () => {
-      render(() => <TestWrapper>
-          <RiskManagementSection config={mockConfig} onChange={vi.fn()} />
-        </TestWrapper>,
-      );
-
-      const header = screen.getByText("Risk Parameters");
-      expect(header).toBeInTheDocument();
-      expect(header).toHaveTextContent("Risk Parameters");
-      // Generic: verify header is rendered as text element (library-agnostic)
-      expect(header.tagName).toMatch(/P|SPAN|DIV|H\d/);
-    });
   });
 
   describe("decimal precision handling", () => {

@@ -3530,11 +3530,11 @@ describe("MarketScreenerPanel — Vis toolbar (desktop pill)", () => {
     vi.unstubAllGlobals();
   });
 
-  test("the wide pill keeps its single row, helper label and one Size by control", async () => {
+  test("the wide pill keeps its single row, labelled selector and one Size by control", async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     const toolbar = screen.getByTestId("market-vis-toolbar");
-    expect(within(toolbar).getByText("Visualization")).toBeInTheDocument();
+    expect(within(toolbar).getByTestId("market-vis-selector")).toHaveAccessibleName("Visualization");
     expect(screen.getByTestId("market-view-pill")).toHaveClass("h-8");
     expect(within(toolbar).getAllByTestId("market-map-metric")).toHaveLength(1);
     expect(within(toolbar).getAllByTestId("market-vis-selector")).toHaveLength(1);
@@ -4870,7 +4870,7 @@ describe("MarketScreenerPanel — spotlight palette wiring", () => {
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
     const trigger = screen.getByTestId("spotlight-trigger");
-    expect(trigger).toHaveTextContent("Search");
+    expect(trigger).toHaveTextContent("Spotlight");
     expect(trigger).toHaveTextContent("⌘K");
     // Existing symbol search box keeps working alongside the trigger.
     expect(screen.getByTestId("market-search")).toBeInTheDocument();

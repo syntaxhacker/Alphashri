@@ -181,7 +181,7 @@ function PatternResultsPanel(props: { context?: Accessor<DockPanelContext> }) {
                 role="alert"
                 className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 p-3 text-center"
               >
-                <Text size="xs" fw={600}>Patterns unavailable</Text>
+                <Text size="xs" fw={600}>Couldn’t load patterns</Text>
                 <Text size="xs" c="error">{error()}</Text>
                 <Button
                   size="xs"

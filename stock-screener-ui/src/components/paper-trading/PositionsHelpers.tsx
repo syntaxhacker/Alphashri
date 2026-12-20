@@ -1,6 +1,6 @@
 import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { Text, Tooltip, ActionIcon, SimpleGrid, Textarea, Button, Loader, Flex, Box, Stack } from "@/ui";
-import { IconChevronRight, IconChevronDown } from "@/components/common/Icons";
+import { IconChevronRight, IconChevronDown, IconX } from "@/components/common/Icons";
 import dayjs from "dayjs";
 import { ClickableSymbolSolid } from "./ClickableSymbolSolid";
 import { fetchPaperChart, closePaperPosition, refreshLiveData, fetch52WLevels } from "../../api/paperTrading";
@@ -21,7 +21,7 @@ import {
   formatCurrencyIN,
   getPnLTextColor,
 } from "../../utils/ui-helpers";
-import { POSITIVE, NEGATIVE, WARNING, BG, BORDER } from "@/ui/palette";
+import { POSITIVE, NEGATIVE } from "@/ui/palette";
 import { withAlpha } from "../../utils/color";
 import { getPositionRowId } from "./positionId";
 // The backend owns the near-trigger distance (`near_pct`, canonical
@@ -262,14 +262,6 @@ function PositionDetail(props: { pos: PaperPosition }) {
   );
 }
 
-export function getPositionAgeColor(entryTime: string): string {
-  const elapsed = Date.now() - new Date(entryTime).getTime();
-  const hours = elapsed / (1000 * 60 * 60);
-  if (hours > 4) return withAlpha(WARNING, 0.15);
-  if (hours > 2) return withAlpha(WARNING, 0.08);
-  return "transparent";
-}
-
 export function PositionsTableBody(props: {
   positions: PaperPosition[];
   selectedSymbol?: string | null;
@@ -421,7 +413,7 @@ export function PositionsTableBody(props: {
               aria-label={`Close ${pos.symbol} position`}
               data-testid={`close-position-${getCompositeRowId(pos)}`}
             >
-              ✕
+              <IconX size={12} />
             </ActionIcon>
           </Tooltip>
         );
@@ -440,7 +432,7 @@ export function PositionsTableBody(props: {
       onSortingChange={setSorting}
       getRowCanExpand={() => true}
       renderSubComponent={(pos) => (
-        <Box className="paper-position-expanded p-1" id={`paper-position-expanded-${pos.order_id || pos.symbol}`} style={{ "background-color": BG, "border-top": `1px solid ${BORDER}`, "border-bottom": `1px solid ${BORDER}` }}>
+        <Box className="paper-position-expanded p-1 bg-fin-bg border-y border-fin-border" id={`paper-position-expanded-${pos.order_id || pos.symbol}`}>
           <PositionDetail pos={pos} />
         </Box>
       )}

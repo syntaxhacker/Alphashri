@@ -91,19 +91,17 @@ export function NavbarNested(props: NavbarNestedProps) {
           fallback={
             <Group justify="space-between" px={1}>
               <UserButton />
-              <Group gap={0}>
-                <ActionIcon
-                  variant="subtle"
-                  size="xs"
-                  onClick={toggleColorScheme}
-                  aria-label="Toggle color scheme"
-                  data-testid="theme-toggle-btn"
-                >
-                  <Show when={colorScheme() === "dark"} fallback={<IconMoon size={16} />}>
-                    <IconSun size={16} />
-                  </Show>
-                </ActionIcon>
-              </Group>
+              <ActionIcon
+                variant="subtle"
+                size="xs"
+                onClick={toggleColorScheme}
+                aria-label="Toggle color scheme"
+                data-testid="theme-toggle-btn"
+              >
+                <Show when={colorScheme() === "dark"} fallback={<IconMoon size={16} />}>
+                  <IconSun size={16} />
+                </Show>
+              </ActionIcon>
             </Group>
           }
         >

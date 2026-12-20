@@ -154,17 +154,21 @@ describe("ReplayChartHost disposal", () => {
     }
   });
 
-  it("recreates the chart when bars change and paints on the new instance", () => {
+  it("reuses the chart when bars change and paints on the same instance", () => {
     const [bars, setBars] = createSignal<ReplayCandle[]>(BARS);
     const { unmount, handle } = renderHost({ bars });
     expect(mocks.createChart).toHaveBeenCalledTimes(1);
+    const beforeReset = mocks.series.setData.mock.calls.length;
     setBars([...BARS, { time: 1700000120, open: 101.5, high: 103, low: 101, close: 102.5 }]);
-    expect(mocks.createChart).toHaveBeenCalledTimes(2);
-    expect(mocks.chartApi.remove).toHaveBeenCalledTimes(1);
+    // Reusing the instance is deliberate (perf): a bars-identity change resets the
+    // series in place instead of tearing down and recreating the chart.
+    expect(mocks.createChart).toHaveBeenCalledTimes(1);
+    expect(mocks.chartApi.remove).not.toHaveBeenCalled();
+    expect(mocks.series.setData.mock.calls.length).toBeGreaterThan(beforeReset);
     const painted = mocks.series.setData.mock.calls.length;
     handle()!.paint(NOW + 60);
     expect(mocks.series.setData.mock.calls.length).toBeGreaterThan(painted);
     unmount();
-    expect(mocks.chartApi.remove).toHaveBeenCalledTimes(2);
+    expect(mocks.chartApi.remove).toHaveBeenCalledTimes(1);
   });
 });

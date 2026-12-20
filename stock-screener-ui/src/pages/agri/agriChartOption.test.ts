@@ -388,10 +388,10 @@ describe("ohlc mode", () => {
     const option = buildAgriChartOption(input({ mode: "ohlc" }));
     const candle = seriesOf(option)[0];
     const style = candle.itemStyle as Record<string, string>;
-    expect(style.color).toBe(palette.POSITIVE);
-    expect(style.color0).toBe(palette.NEGATIVE);
-    expect(style.borderColor).toBe(palette.POSITIVE);
-    expect(style.borderColor0).toBe(palette.NEGATIVE);
+    expect(style.color).toBe(palette.MARKER_BORDER);
+    expect(style.color0).toBe(palette.SCALE_BLUE[6]);
+    expect(style.borderColor).toBe(palette.MARKER_BORDER);
+    expect(style.borderColor0).toBe(palette.SCALE_BLUE[6]);
     expect(Number(candle.barMaxWidth)).toBeGreaterThan(0);
 
     const denseRows: AgriChartSeriesPoint[] = Array.from({ length: 120 }, (_, i) => ({

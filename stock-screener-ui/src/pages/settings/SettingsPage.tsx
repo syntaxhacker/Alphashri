@@ -1,7 +1,18 @@
-import { createSignal, createEffect, For } from "solid-js";
+import { createSignal, createEffect } from "solid-js";
 import { usePolling } from "@/hooks/usePolling";
-import { Text, ToolbarRow, Divider, Paper, Stack, Box, useDensity, type Density } from "@/ui";
-import { cn } from "@/ui/cn";
+import {
+  Text,
+  ToolbarRow,
+  Divider,
+  Paper,
+  Stack,
+  Box,
+  PageHeader,
+  SegmentedControl,
+  Switch,
+  useDensity,
+  type Density,
+} from "@/ui";
 import { useSearchParams } from "@solidjs/router";
 import { BrokerConnectionCard } from "../../components/settings/BrokerConnectionCard";
 import {
@@ -118,16 +129,12 @@ export function SettingsPage() {
       class="settings-page flex h-full min-h-0 flex-col overflow-hidden"
       data-testid="settings-page"
     >
-      <div class="shrink-0 border-b border-fin-border px-4 py-4 md:px-6">
-        <Stack gap={4}>
-          <Text size="lg" fw={700} lh={1.2}>
-            Settings
-          </Text>
-          <Text size="xs" c="secondary">
-            Broker connection and account integration controls.
-          </Text>
-        </Stack>
-      </div>
+      <PageHeader
+        title="Settings"
+        subtitle="Broker connections, display preferences and account controls."
+        bordered
+        className="shrink-0 px-4 py-3 md:px-6"
+      />
 
       <div
         data-testid="settings-scroll"
@@ -142,7 +149,7 @@ export function SettingsPage() {
         >
           <Paper className="min-w-0 border border-fin-border rounded-fin" p={16} data-testid="settings-broker-connections">
             <Stack gap={8}>
-              <Text size="xs" fw={700} c="dimmed" className="uppercase tracking-[0.06em]">
+              <Text size="sm" fw={600}>
                 Broker connections
               </Text>
               <Stack gap={16}>
@@ -164,7 +171,7 @@ export function SettingsPage() {
 
           <Paper className="min-w-0 border border-fin-border rounded-fin" p={16} data-testid="settings-display-preferences">
             <Stack gap={8}>
-              <Text size="xs" fw={700} c="dimmed" className="uppercase tracking-[0.06em]">
+              <Text size="sm" fw={600}>
                 Display preferences
               </Text>
               <Stack gap={16}>
@@ -177,39 +184,12 @@ export function SettingsPage() {
                       Show live indices and commodities in the header (Nifty, Gold, USD/INR, etc.)
                     </Text>
                   </Box>
-                  <span
-                    class={cn(
-                      "relative inline-flex shrink-0 cursor-pointer select-none items-center text-sm leading-none",
-                    )}
+                  <Switch
+                    size="sm"
+                    checked={showMarketTicker()}
+                    onChange={(checked) => setShowMarketTicker(checked)}
                     data-testid="market-ticker-toggle"
-                    onClick={(e) => {
-                      if (!(e.target instanceof HTMLInputElement)) setShowMarketTicker((v) => !v);
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      checked={showMarketTicker()}
-                      onInput={(event) => setShowMarketTicker(event.currentTarget.checked)}
-                      class="peer sr-only"
-                    />
-                    <span
-                      class={cn(
-                        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-fin-border bg-fin-surface transition-colors duration-200",
-                        showMarketTicker() ? "bg-fin-positive" : "",
-                        "peer-checked:bg-fin-positive peer-focus-visible:ring-1 peer-focus-visible:ring-fin-primary",
-                      )}
-                      aria-hidden="true"
-                    >
-                      <span
-                        class={cn(
-                          "my-auto block h-4 w-4 rounded-full bg-fin-bg shadow-sm transition-transform duration-200",
-                          showMarketTicker() ? "ml-auto mr-1" : "ml-1 mr-1",
-                        )}
-                        aria-hidden="true"
-                      />
-                    </span>
-                  </span>
+                  />
                 </ToolbarRow>
                 <Divider />
                 <ToolbarRow justify="space-between" gap={8}>
@@ -221,32 +201,13 @@ export function SettingsPage() {
                       Compact is the default dense layout; Comfortable adds row and card padding.
                     </Text>
                   </Box>
-                  <div
-                    role="radiogroup"
-                    aria-label="Table density"
-                    class="inline-flex shrink-0 rounded-fin border border-fin-border bg-fin-surface"
+                  <SegmentedControl
+                    size="sm"
+                    data={densityItems}
+                    value={density()}
+                    onChange={(value) => setDensity(value as Density)}
                     data-testid="density-control"
-                  >
-                    <For each={densityItems}>
-                      {(item) => (
-                        <button
-                          type="button"
-                          data-testid={`density-option-${item.value}`}
-                          class={cn(
-                            "h-5 rounded-sm border px-2 text-ui-micro leading-none transition-colors duration-150",
-                            density() === item.value
-                              ? "border-fin-primary bg-fin-primary text-fin-bg"
-                              : "border-fin-primary bg-transparent text-fin-primary",
-                          )}
-                          onClick={() => setDensity(item.value as Density)}
-                          aria-pressed={density() === item.value}
-                          aria-checked={density() === item.value}
-                        >
-                          {item.label}
-                        </button>
-                      )}
-                    </For>
-                  </div>
+                  />
                 </ToolbarRow>
               </Stack>
             </Stack>

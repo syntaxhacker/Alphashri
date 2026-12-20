@@ -30,7 +30,7 @@ import { BotStatusPanel } from "./BotStatusPanel";
 import { InlineLoader, ErrorAlert, EmptyCompact } from "../common/states";
 import { TanStackTable } from "../common/TanStackTable";
 import type { TableColumnDef as ColumnDef } from "../common/TanStackTable";
-import { BotSummaryCell, BotActionButtons, getBotIndicatorColor } from "./BotHelpers";
+import { BotSummaryCell, BotActionButtons } from "./BotHelpers";
 import { StatusBadge } from "../common/BadgeComponents";
 import { StrategyPerformance } from "./StrategyPerformance";
 import { BotNarrowCards } from "./BotNarrowCards";
@@ -90,11 +90,6 @@ function BotsPageTabs(props: {
   currentView: BotsView;
   onViewChange: (view: BotsView) => void;
 }) {
-  const TAB_META: Record<BotsView, { color: string }> = {
-    list: { color: palette.PRIMARY },
-    status: { color: palette.POSITIVE },
-    performance: { color: palette.NT_TREND },
-  };
   const state = useBotsState();
   return (
     <ToolbarRow gap={8} wrap={false} style={{ flex: "0 0 auto", height: "32px", padding: "0 16px", "align-items": "flex-end", "border-bottom": "1px solid var(--color-fin-border)" }}>
@@ -107,12 +102,12 @@ function BotsPageTabs(props: {
         {/* The band draws the section rule; the strip sits flat on it so the
             active underline lands on the same line. */}
         <Tabs.List style={{ gap: "0", border: "0", background: "transparent", padding: "0", "min-height": "0" }}>
-          <Tabs.Tab value="list" icon={<IconRobot size={16} color={TAB_META.list.color} />} data-testid="bots-tab-list" id="bots-tab-list">
+          <Tabs.Tab value="list" icon={<IconRobot size={16} />} data-testid="bots-tab-list" id="bots-tab-list">
             Bots
           </Tabs.Tab>
           <Tabs.Tab
             value="status"
-            icon={<IconChartLine size={16} color={TAB_META.status.color} />}
+            icon={<IconChartLine size={16} />}
             disabled={!state().selectedBot}
             data-testid="bots-tab-status"
             id="bots-tab-status"
@@ -121,7 +116,7 @@ function BotsPageTabs(props: {
           </Tabs.Tab>
           <Tabs.Tab
             value="performance"
-            icon={<IconChartBar size={16} color={TAB_META.performance.color} />}
+            icon={<IconChartBar size={16} />}
             data-testid="bots-tab-performance"
             id="bots-tab-performance"
           >
@@ -152,12 +147,6 @@ function BotsTable(props: {
       cell: ({ row }) => (
         <Box className="flex items-center justify-start">
           <Group gap={4} className="flex items-center justify-start gap-2">
-            <Box
-              w={8}
-              h={8}
-              className="rounded-full"
-              style={{ "background-color": getBotIndicatorColor(row.original.running) }}
-            />
             <Text fw={500} ta="left">{row.original.name}</Text>
             <Show when={row.original.live_trading}>
               <Badge color="error" size="sm" variant="filled">LIVE</Badge>
@@ -233,7 +222,6 @@ function BotsTable(props: {
       when={state().bots.length > 0}
       fallback={
         <EmptyCompact
-          emoji="🤖"
           title="No bots configured"
           description='Click "New Bot" to create one'
           data-testid="bots-empty-state"
@@ -243,7 +231,6 @@ function BotsTable(props: {
     >
       <Box id="bots-list-card" data-testid="bots-list-card" className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-fin-border bg-fin-surface">
         <ToolbarRow gap={8} wrap={false} style={{ padding: "4px 12px", "border-bottom": "1px solid var(--color-fin-border)" }}>
-          <Box w={4} h={16} className="rounded-sm bg-fin-positive" />
           <Text size="sm" fw={600}>Configured Bots</Text>
           <Badge size="sm" variant="light" color="info">{state().bots.length}</Badge>
           <Badge size="sm" variant="dot" color="success">{state().bots.filter((b) => b.running).length} running</Badge>

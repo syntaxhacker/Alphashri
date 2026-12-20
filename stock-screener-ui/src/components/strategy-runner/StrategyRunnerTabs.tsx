@@ -3,8 +3,6 @@ import {
   Tabs,
   Text,
   ScrollArea,
-  Group,
-  Badge,
   Box,
   ActionIcon,
 } from "@/ui";
@@ -16,9 +14,9 @@ import {
   formatTimeOnly,
 } from "../../utils/ui-helpers";
 import { TanStackTable } from "../common/TanStackTable";
+import { NumCell } from "../common/tableCells";
 import { TradeChart } from "./TradeChart";
 import { SideBadge } from "../common/BadgeComponents";
-import { getMetricColor, getMetricTextColor } from "../../components/heatmap/heatmapUtils";
 import type {
   StrategyRunnerTrade,
   StrategyRunnerSummary,
@@ -204,10 +202,6 @@ function BySymbolTab(props: TabsProps) {
     });
   });
 
-  const pnlValues = createMemo(() => symbolEntries().map((s) => s.net_pnl));
-  const minPnl = createMemo(() => Math.min(...pnlValues(), 0));
-  const maxPnl = createMemo(() => Math.max(...pnlValues(), 1));
-
   const columns = createMemo<TableColumnDef<SymbolEntry>[]>(() => [
     { id: "symbol", header: "Symbol", accessorKey: "symbol", meta: { align: "left" }, cell: ({ row }) => <Text size="xs" fw={500} class="font-mono tabular-nums">{row.original.symbol}</Text> },
     {
@@ -234,17 +228,12 @@ function BySymbolTab(props: TabsProps) {
       accessorKey: "net_pnl",
       meta: { align: "right" },
       cell: ({ row }) => (
-        <Box
-          ta="right"
-          style={{
-            background: getMetricColor(row.original.net_pnl, minPnl() < 0 ? minPnl() : 0, maxPnl()),
-            padding: "2px 6px",
-          }}
-        >
-          <Text size="xs" fw={500} c={getMetricTextColor(row.original.net_pnl, minPnl() < 0 ? minPnl() : 0, maxPnl())} class="font-mono tabular-nums">
-            {row.original.net_pnl >= 0 ? "+" : ""}{f2(row.original.net_pnl)}
-          </Text>
-        </Box>
+        <NumCell
+          value={row.original.net_pnl}
+          signed
+          fw={500}
+          format={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`}
+        />
       ),
     },
     {
@@ -339,9 +328,12 @@ function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
       accessorKey: "pnl",
       meta: { align: "right" },
       cell: ({ row }) => (
-        <Text size="xs" fw={500} c={getPnLTextColor(row.original.pnl)} ta="right" class="font-mono tabular-nums">
-          {row.original.pnl >= 0 ? "+" : ""}{f2(row.original.pnl)}
-        </Text>
+        <NumCell
+          value={row.original.pnl}
+          signed
+          fw={500}
+          format={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`}
+        />
       ),
     },
     {
@@ -350,9 +342,12 @@ function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
       accessorKey: "net_pnl",
       meta: { align: "right" },
       cell: ({ row }) => (
-        <Text size="xs" fw={500} c={getPnLTextColor(row.original.net_pnl)} ta="right" class="font-mono tabular-nums">
-          {row.original.net_pnl >= 0 ? "+" : ""}{f2(row.original.net_pnl)}
-        </Text>
+        <NumCell
+          value={row.original.net_pnl}
+          signed
+          fw={500}
+          format={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`}
+        />
       ),
     },
     {
@@ -361,9 +356,9 @@ function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
       enableSorting: false,
       meta: { align: "center" },
       cell: ({ row }) => (
-        <Badge size="xs" color="secondary" variant="light">
-          {row.original.reason || "-"}
-        </Badge>
+        <Text size="xs" c="dimmed" ta="center">
+          {row.original.reason || "–"}
+        </Text>
       ),
     },
     {
@@ -393,12 +388,8 @@ function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
 
   return (
     <Show when={props.trades.length > 0} fallback={<Text c="dimmed" ta="center" py="lg">No trades yet</Text>}>
-      <Box style={{ display: "flex", "flex-direction": "column", height: "100%", "min-height": 0 }}>
-        <Group gap="sm" align="center" mb="xs" style={{ flex: "0 0 auto" }}>
-          <Text size="xs" fw={500}>Trade Log</Text>
-          <Text size="xs" c="dimmed" class="font-mono tabular-nums">{props.trades.length} trade{props.trades.length !== 1 ? "s" : ""}</Text>
-        </Group>
-        <ScrollArea className="min-h-0 flex-1" style={{ flex: 1 }} h="100%">
+      <Box className="flex h-full min-h-0 flex-col">
+        <ScrollArea className="min-h-0 flex-1">
           <TanStackTable<StrategyRunnerTrade>
             dense
             stickyHeader
@@ -408,7 +399,7 @@ function TradeLogTab(props: { trades: StrategyRunnerTrade[] }) {
             getRowKey={(trade) => tradeKeyOf(trade)}
             getRowCanExpand={canExpandTrade}
             renderSubComponent={(trade) => (
-              <Box p="md" className="bg-fin-surface">
+              <Box p="sm">
                 <TradeChart
                   symbol={trade.symbol}
                   date={trade.entry_time?.slice(0, 10) || ""}
@@ -477,8 +468,8 @@ function CorrelationTab(props: TabsProps) {
           const netPnl = botTrades.reduce((s, t) => s + t.net_pnl, 0);
           const wins = botTrades.filter((t) => t.pnl > 0).length;
           return (
-            <Box ta="right" className="px-1 py-[2px]" style={{ "background-color": netPnl > 0 ? palette.TINT_POSITIVE : palette.TINT_NEGATIVE }}>
-              <Text size="xs" fw={500} c={netPnl > 0 ? "success" : "error"} class="font-mono tabular-nums">
+            <Box ta="right" className="px-1 py-1" style={{ "background-color": netPnl >= 0 ? palette.TINT_POSITIVE : palette.TINT_NEGATIVE }}>
+              <Text size="xs" fw={500} c={netPnl >= 0 ? "success" : "error"} class="font-mono tabular-nums">
                 {netPnl >= 0 ? "+" : ""}{netPnl.toFixed(0)}
               </Text>
               <Text size="xs" c="dimmed" class="font-mono tabular-nums">{wins}/{botTrades.length}</Text>

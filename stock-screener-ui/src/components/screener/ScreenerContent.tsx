@@ -1,5 +1,5 @@
-import { Show, For, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-import { Stack, Box, Button, Checkbox, CopyButton, Paper, Text } from "@/ui";
+import { Show, For, createMemo, createSignal } from "solid-js";
+import { Stack, Box, Button, Checkbox, CopyButton, Text, Modal } from "@/ui";
 import { IconCopy, IconCheck, IconX } from "./icons";
 import { ScreenerEmpty } from "./ScreenerEmpty";
 import { ScreenerLoading } from "./ScreenerLoading";
@@ -128,15 +128,6 @@ export function ScreenerContent(props: Props) {
       setBulkBusy(false);
     }
   };
-  createEffect(() => {
-    if (!bulkDialogOpen()) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeBulkDialog();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    onCleanup(() => document.removeEventListener("keydown", onKeyDown));
-    return undefined;
-  });
 
   const sections = createMemo<SectionConfig[]>(() => {
     const m = meta();
@@ -257,67 +248,60 @@ export function ScreenerContent(props: Props) {
                 />
               )}
             </For>
-            <Show when={bulkDialogOpen()}>
-              <Box
-                role="dialog"
-                aria-modal="true"
-                aria-label="Add selected rows to watchlist"
-                data-testid="screener-52w-bulk-add-dialog"
-                className="fixed inset-0 z-[1400] flex items-center justify-center"
-                onClick={closeBulkDialog}
-              >
-                <Box className="absolute inset-0 bg-fin-bg/70" />
-                <Paper
-                  elevation={0}
-                  className="relative w-[340px] max-w-[92vw] rounded-sm border border-fin-border bg-fin-surface p-3"
-                  onClick={(event: MouseEvent) => event.stopPropagation()}
-                >
-                  <Box className="flex flex-col gap-2">
-                    <Text size="sm" fw={700} data-testid="screener-52w-bulk-add-title">
-                      Add {selectedStocks().length} to watchlist
-                    </Text>
-                    <Checkbox
-                      size="sm"
-                      label="Alert me above 52W high"
-                      aria-label="Alert me above 52W high"
-                      data-testid="screener-52w-bulk-add-alert"
-                      checked={bulkUse52wAlert()}
-                      onChange={(checked) => setBulkUse52wAlert(checked)}
-                    />
-                    <Show when={bulkUse52wAlert()}>
-                      <Text size="xs" c="dimmed">
-                        Adds a price-above alert at each stock's 52W high.
-                      </Text>
-                    </Show>
-                    <Show when={bulkError()}>
-                      <Text size="xs" c="error" data-testid="screener-52w-bulk-add-error">
-                        {bulkError()}
-                      </Text>
-                    </Show>
-                    <Box className="flex items-center justify-end gap-2">
-                      <Button
-                        size="xs"
-                        variant="subtle"
-                        data-testid="screener-52w-bulk-add-cancel"
-                        disabled={bulkBusy()}
-                        onClick={closeBulkDialog}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="light"
-                        data-testid="screener-52w-bulk-add-confirm"
-                        disabled={bulkBusy() || selectedStocks().length === 0}
-                        onClick={() => void confirmBulkAdd()}
-                      >
-                        Add to watchlist
-                      </Button>
-                    </Box>
-                  </Box>
-                </Paper>
+            <Modal
+              opened={bulkDialogOpen()}
+              onClose={closeBulkDialog}
+              title={
+                <Text size="sm" fw={700} data-testid="screener-52w-bulk-add-title">
+                  Add {selectedStocks().length} to watchlist
+                </Text>
+              }
+              size="xs"
+              padding="sm"
+              withCloseButton={false}
+              data-testid="screener-52w-bulk-add-dialog"
+            >
+              <Box className="flex flex-col gap-2">
+                <Checkbox
+                  size="sm"
+                  label="Alert me above 52W high"
+                  aria-label="Alert me above 52W high"
+                  data-testid="screener-52w-bulk-add-alert"
+                  checked={bulkUse52wAlert()}
+                  onChange={(checked) => setBulkUse52wAlert(checked)}
+                />
+                <Show when={bulkUse52wAlert()}>
+                  <Text size="xs" c="dimmed">
+                    Adds a price-above alert at each stock's 52W high.
+                  </Text>
+                </Show>
+                <Show when={bulkError()}>
+                  <Text size="xs" c="error" data-testid="screener-52w-bulk-add-error">
+                    {bulkError()}
+                  </Text>
+                </Show>
+                <Box className="flex items-center justify-end gap-2">
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    data-testid="screener-52w-bulk-add-cancel"
+                    disabled={bulkBusy()}
+                    onClick={closeBulkDialog}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="light"
+                    data-testid="screener-52w-bulk-add-confirm"
+                    disabled={bulkBusy() || selectedStocks().length === 0}
+                    onClick={() => void confirmBulkAdd()}
+                  >
+                    Add to watchlist
+                  </Button>
+                </Box>
               </Box>
-            </Show>
+            </Modal>
           </Stack>
         </Show>
       </Show>

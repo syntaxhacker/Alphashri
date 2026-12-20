@@ -215,7 +215,7 @@ export function SmilePanel(props: {
           option={option()}
           optionKey={optionKey()}
           empty={empty()}
-          emptyText="No IV quotes — No valid IV quotes for this expiry — try another expiry"
+          emptyText="No valid IV quotes for this expiry — try another expiry"
           ariaLabel="IV smile: call and put implied volatility in percent by strike, with 25-delta wing markers, spot, ATM and max-pain levels"
           testId="smile-chart"
         />

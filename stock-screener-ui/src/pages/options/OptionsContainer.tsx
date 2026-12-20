@@ -26,11 +26,9 @@ export function OptionsContainer() {
       data-testid="options-container"
       px={2}
       py={1}
-      className="flex flex-col h-full w-full min-h-0 overflow-hidden"
+      className="flex h-full w-full min-h-0 flex-1 flex-col overflow-hidden"
     >
-      <Box className="flex flex-col h-full w-full min-h-0 overflow-hidden" style={{ flex: 1 }}>
-        <OptionsPage activeTab={activeTab()} setActiveTab={handleTabChange} {...options} />
-      </Box>
+      <OptionsPage activeTab={activeTab()} setActiveTab={handleTabChange} {...options} />
     </Box>
   );
 }

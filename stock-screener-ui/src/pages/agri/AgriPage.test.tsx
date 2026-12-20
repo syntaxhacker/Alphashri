@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import { createMemoryHistory, MemoryRouter, Route, useSearchParams } from "@solidjs/router";
 import type {
   AgriFiltersResponse,
@@ -392,11 +393,12 @@ describe("AgriPage initial load — visuals first", () => {
       expect(screen.getByTestId(id), id).toBeInTheDocument();
     }
     expect(screen.getByTestId("agri-chart-panel")).toHaveTextContent(
-      "How to read: bold = modal ₹/quintal",
+      "Bold = selected · thin = peers",
     );
-    expect(screen.getByTestId("agri-page").textContent?.match(/How to read/g) ?? []).toHaveLength(2);
-    expect(screen.getByTestId("agri-chart-panel")).toHaveTextContent("How to read:");
-    expect(screen.getByTestId("agri-season-panel")).toHaveTextContent("How to read:");
+    expect(screen.getByTestId("agri-page").textContent).not.toContain("How to read");
+    expect(screen.getByTestId("agri-season-panel")).toHaveTextContent(
+      "Cell = % vs own monthly average",
+    );
     expect(screen.queryByTestId("agri-quotes-table")).not.toBeInTheDocument();
     expect(screen.queryByTestId("agri-table-panel")).not.toBeInTheDocument();
   });
@@ -564,7 +566,7 @@ describe("AgriPage filters", () => {
     // The spark universe follows the same group scope as the commodity select.
     expect(screen.getByTestId("agri-spark-wheat")).toBeInTheDocument();
     expect(screen.queryByTestId("agri-spark-onion")).not.toBeInTheDocument();
-    expect(screen.getByTestId("agri-spark-panel")).toHaveTextContent("change = 1M");
+    expect(screen.getByTestId("agri-spark-panel")).toHaveTextContent("1M change");
   });
 
   it("refetches with the chosen range", async () => {
@@ -827,9 +829,9 @@ describe("AgriPage KPI and EDA consolidation", () => {
     }
     const hero = screen.getByTestId("agri-chart-panel");
     expect(hero).toHaveTextContent("+1.2% window");
-    expect(hero).toHaveTextContent("modal CV 0.6%");
-    expect(hero).toHaveTextContent("n=2 sessions");
-    expect(hero).toHaveTextContent("How to read: bold = modal ₹/quintal");
+    expect(hero).toHaveTextContent("CV 0.6%");
+    expect(hero).toHaveTextContent("n=2");
+    expect(hero).toHaveTextContent("Bold = selected · thin = peers");
   });
 
   it("keeps the EDA wall removed when the series is empty", async () => {
@@ -1195,14 +1197,14 @@ describe("AgriPage accessibility", () => {
 });
 
 describe("AgriPage redesign grammar", () => {
-  it("focuses the hero with a direct end label, as-of rule and how-to-read line", async () => {
+  it("focuses the hero with a direct end label, as-of rule and a short legend", async () => {
     renderPage();
     await settled();
 
     const option = optionFor();
     expect(option.title).toBeUndefined();
     expect(option.legend).toBeUndefined();
-    expect(screen.getByTestId("agri-chart-panel")).toHaveTextContent("How to read:");
+    expect(screen.getByTestId("agri-chart-panel")).toHaveTextContent("Bold = selected");
     expect(((option.series as Array<{ endLabel?: { show?: boolean } }>)[0].endLabel)?.show).toBe(true);
     const markLine = (option.series as Array<{ markLine?: { data: Array<{ label: { formatter: string } }> } }>)[0].markLine;
     expect(markLine?.data[0].label.formatter).toContain("as of");
@@ -1247,7 +1249,7 @@ describe("AgriPage redesign grammar", () => {
     expect(xAxis.axisLabel.width).toBeLessThanOrEqual(28);
     expect(((option.series as Array<{ label?: { show?: boolean } }>)[0].label)?.show).toBe(true);
     const season = screen.getByTestId("agri-season-panel");
-    expect(season).toHaveTextContent("How to read: cell = % vs own monthly average");
+    expect(season).toHaveTextContent("Cell = % vs own monthly average");
     expect(season).toHaveTextContent("single-year profile");
     expect(season).toHaveTextContent("Onion 1y");
     expect(season).toHaveTextContent("Wheat 1y");
@@ -1283,7 +1285,7 @@ describe("AgriPage redesign grammar", () => {
     for (const label of ["Onion", "Wheat", "Tomato"]) {
       expect(season).toHaveTextContent(`${label} 1y`);
     }
-    expect(season).toHaveTextContent("n = observations in tooltip");
+    expect(season).toHaveTextContent("n = observations");
   });
 
   it("dedupes the active commodity when comparison echoes it", async () => {
@@ -1348,11 +1350,13 @@ describe("AgriPage redesign grammar", () => {
     expect(markets.length).toBeLessThanOrEqual(8);
     const panel = screen.getByTestId("agri-dispersion-panel");
     expect(panel).toHaveTextContent("Top-priced mandis");
-    expect(panel).toHaveTextContent("IQR/median of these 2");
+    expect(panel).toHaveTextContent("median");
+    expect(panel).toHaveTextContent("IQR");
     expect(panel).not.toHaveTextContent("halo");
   });
 
   it("selects the hero from the universe grid by click, Enter and Space", async () => {
+    const user = userEvent.setup();
     renderPage();
     await settled();
 
@@ -1363,10 +1367,12 @@ describe("AgriPage redesign grammar", () => {
     await waitFor(() => expect(lastParams().commodity).toBe("wheat"));
     expect(screen.getByTestId("agri-spark-wheat")).toHaveAttribute("data-selected", "true");
 
-    fireEvent.keyDown(screen.getByTestId("agri-spark-tomato"), { key: "Enter" });
+    screen.getByTestId("agri-spark-tomato").focus();
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(lastParams().commodity).toBe("tomato"));
 
-    fireEvent.keyDown(screen.getByTestId("agri-spark-onion"), { key: " " });
+    screen.getByTestId("agri-spark-onion").focus();
+    await user.keyboard(" ");
     await waitFor(() => expect(lastParams().commodity).toBe("onion"));
   });
 
@@ -1461,7 +1467,7 @@ describe("AgriPage layout", () => {
       expect(screen.getByTestId(id), id).toHaveStyle({ "min-height": height });
     }
     expect(screen.getByTestId("agri-dispersion-panel")).toHaveTextContent(
-      "dot/bar = modal/range",
+      "dot = modal, bar = range",
     );
     expectChartRegionsSized();
     expect(screen.getByTestId("agri-page")).toHaveClass(
@@ -1482,10 +1488,11 @@ describe("AgriPage layout", () => {
     renderPage();
     await settled();
 
-    for (const label of ["Scan", "Range", "Geo"]) {
+    for (const label of ["Range", "Geo"]) {
       expect(screen.getByText(label)).toHaveClass("max-sm:hidden");
     }
-    expect(screen.getByText("Workspace")).toHaveClass("max-sm:hidden");
+    expect(screen.queryByText("Scan")).not.toBeInTheDocument();
+    expect(screen.queryByText("Workspace")).not.toBeInTheDocument();
     expect(screen.getByText("Data as of")).toHaveClass("max-sm:hidden");
     expect(screen.getByText("· 42 mandis")).toHaveClass("max-sm:hidden");
     // Every control remains in the DOM and labelled.

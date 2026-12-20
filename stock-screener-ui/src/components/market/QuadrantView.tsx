@@ -1,6 +1,6 @@
 import { Show, createSignal } from "solid-js";
-import { Box, SegmentedControl, Text, ToolbarRow } from "@/ui";
-import { VIZ_GRID, VIZ_TEXT } from "@/ui/palette";
+import { Box, SegmentedControl, ToolbarRow } from "@/ui";
+import { VIZ_GRID } from "@/ui/palette";
 import type { VisRenderProps } from "./MarketMapView";
 import {
   DEFAULT_QUADRANT_PRESET,
@@ -45,9 +45,6 @@ export function QuadrantView(props: VisRenderProps) {
       style={{ "border-color": VIZ_GRID }}
       data-testid="market-quadrant-toolbar"
     >
-      <Text span size="xs" fw={600} c={VIZ_TEXT}>
-        Quadrant
-      </Text>
       {selector()}
     </ToolbarRow>
   );

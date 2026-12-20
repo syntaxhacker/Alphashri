@@ -2453,10 +2453,10 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             variant="subtle"
             style={{ height: "28px" }}
             onClick={() => setPaletteOpen(true)}
-            aria-label="Search ⌘K — spotlight search (Command K)"
+            aria-label="Spotlight search"
             data-testid="spotlight-trigger"
           >
-            Search
+            Spotlight
             <span className="ml-1 inline-flex h-[18px] items-center rounded-[3px] border border-fin-border px-1 text-ui-micro leading-none">
               ⌘K
             </span>
@@ -2951,11 +2951,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             <Show when={viewMode() === "vis"}>
               <Box className={visToolbarCompact() ? "hidden" : "h-4 w-px flex-shrink-0 bg-fin-border"} />
               <Box data-testid="market-vis-toolbar" className="flex min-w-0 items-center gap-1">
-                <Show when={!visToolbarCompact()}>
-                  <Text size="xs" c="dimmed" className="whitespace-nowrap">
-                    Visualization
-                  </Text>
-                </Show>
                 {/* The primitive's track is w-full against an inline-flex
                     parent; the child rule pins that wrapper to this cell's
                     width, making the track a real scrollport. */}
@@ -2973,6 +2968,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                     }}
                     data={VIS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
                     size="xs"
+                    aria-label="Visualization"
                     scrollable
                     scrollLabel="Scroll visualizations"
                     scrollTestId="market-vis-scroll"
@@ -3162,7 +3158,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                       <Box
                         role="status"
                         data-testid="market-updating-overlay"
-                        className="flex items-center gap-2 bg-fin-surface border border-fin-border rounded-full px-3 py-1 text-ui-micro shadow-sm"
+                        className="flex items-center gap-2 rounded-sm border border-fin-border bg-fin-surface px-2 py-1 text-ui-micro"
                       >
                         <Loader size={12} />
                         Updating…

@@ -97,6 +97,102 @@ describe("TanStackTable", () => {
     expect(screen.getByTestId("plain-1")).not.toHaveAttribute("tabindex");
   });
 
+  it("roves the row tab stop: exactly one row, ArrowUp/Down/Home/End move focus", () => {
+    const many: TestItem[] = Array.from({ length: 5 }, (_, i) => ({
+      id: String(i),
+      name: `Row ${i}`,
+      value: i,
+    }));
+    render(() => (<TanStackTable<TestItem>
+        data={many}
+        columns={columns}
+        onRowClick={() => {}}
+        getRowTestId={(row) => `rover-${row.id}`}
+      />),
+    );
+    const rows = () =>
+      Array.from(document.querySelectorAll<HTMLElement>('tbody tr[data-row="stock"]'));
+    const tabbable = () => rows().filter((row) => row.tabIndex === 0);
+
+    rows()[0].focus();
+    expect(tabbable()).toEqual([rows()[0]]);
+
+    fireEvent.keyDown(rows()[0], { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rows()[1]);
+    expect(tabbable()).toEqual([rows()[1]]);
+
+    fireEvent.keyDown(rows()[1], { key: "End" });
+    expect(document.activeElement).toBe(rows()[4]);
+    expect(tabbable()).toEqual([rows()[4]]);
+
+    fireEvent.keyDown(rows()[4], { key: "Home" });
+    expect(document.activeElement).toBe(rows()[0]);
+    expect(tabbable()).toEqual([rows()[0]]);
+
+    fireEvent.keyDown(rows()[0], { key: "ArrowUp" });
+    expect(document.activeElement).toBe(rows()[0]);
+  });
+
+  it("consumes row arrow keys before a container-level navigator", () => {
+    const onContainerKeyDown = vi.fn();
+    render(() => (
+      <div onKeyDown={onContainerKeyDown}>
+        <TanStackTable<TestItem>
+          data={data}
+          columns={columns}
+          onRowClick={() => {}}
+          getRowTestId={(row) => `bubble-${row.id}`}
+        />
+      </div>
+    ));
+    const rows = () =>
+      Array.from(document.querySelectorAll<HTMLElement>('tbody tr[data-row="stock"]'));
+
+    rows()[0].focus();
+    fireEvent.keyDown(rows()[0], { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rows()[1]);
+    // The shared handler owns the move; the trade-history panel must not repeat it.
+    expect(onContainerKeyDown).not.toHaveBeenCalled();
+
+    // Activation is not consumed: Enter still reaches the container.
+    fireEvent.keyDown(rows()[1], { key: "Enter" });
+    expect(onContainerKeyDown).toHaveBeenCalledTimes(1);
+  });
+
+  it("roves the header row to one tab stop, navigated Left/Right, Enter sorts", () => {
+    const headerColumns: TableColumnDef<TestItem>[] = [
+      { id: "name", header: "Name", accessorKey: "name" },
+      { id: "value", header: "Value", accessorKey: "value" },
+      { id: "extra", header: "Extra", accessorKey: "name" },
+      { id: "fixed", header: "Fixed", accessorKey: "name", enableSorting: false },
+    ];
+    render(() => (<TanStackTable<TestItem> data={data} columns={headerColumns} dataTestId="rover-headers" />));
+    const table = screen.getByTestId("rover-headers");
+    const headers = () => Array.from(table.querySelectorAll<HTMLElement>("thead th"));
+    const tabbable = () => headers().filter((th) => th.tabIndex === 0);
+
+    headers()[0].focus();
+    expect(tabbable()).toEqual([headers()[0]]);
+
+    fireEvent.keyDown(headers()[0], { key: "ArrowRight" });
+    expect(document.activeElement).toBe(headers()[1]);
+    expect(tabbable()).toEqual([headers()[1]]);
+
+    fireEvent.keyDown(headers()[1], { key: "End" });
+    expect(document.activeElement).toBe(headers()[2]);
+    expect(tabbable()).toEqual([headers()[2]]);
+
+    fireEvent.keyDown(headers()[2], { key: "Home" });
+    expect(document.activeElement).toBe(headers()[0]);
+
+    fireEvent.keyDown(headers()[0], { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(headers()[0]);
+
+    fireEvent.keyDown(headers()[0], { key: "Enter" });
+    expect(headers()[0]).toHaveAttribute("aria-sort", "ascending");
+    expect(headers()[1]).toHaveAttribute("aria-sort", "none");
+  });
+
   it("applies ariaLabel to the table element", () => {
     render(() => (<TanStackTable<TestItem>
         data={data}
@@ -2321,6 +2417,60 @@ describe("TanStackTable — body states and header edge", () => {
     expect(strip).toHaveTextContent("The request failed");
     fireEvent.click(within(strip).getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("formats an Error object instead of degrading to the generic line", () => {
+    const onRetry = vi.fn();
+    render(() => (
+      <TanStackTable<TestItem>
+        data={data}
+        columns={columns}
+        error={new Error("Rate limit exceeded")}
+        onRetry={onRetry}
+      />
+    ));
+
+    const strip = screen.getByTestId("table-error-strip");
+    expect(strip).toHaveTextContent("Rate limit exceeded");
+    expect(strip).not.toHaveTextContent("[object Object]");
+    // The strip truncates with CSS; the title keeps the whole message reachable.
+    expect(strip.querySelector("span")).toHaveAttribute("title", "Rate limit exceeded");
+    fireEvent.click(within(strip).getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders an Error object in the full error state and keeps retry", () => {
+    const onRetry = vi.fn();
+    render(() => (
+      <TanStackTable<TestItem>
+        data={[]}
+        columns={columns}
+        error={new Error("Gateway timeout")}
+        onRetry={onRetry}
+      />
+    ));
+
+    expect(screen.getByTestId("table-error-state")).toHaveTextContent("Gateway timeout");
+    fireEvent.click(screen.getByTestId("table-error-state-retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the generic line for an Error without a message", () => {
+    render(() => (
+      <TanStackTable<TestItem> data={data} columns={columns} error={new Error("")} />
+    ));
+
+    expect(screen.getByTestId("table-error-strip")).toHaveTextContent("The request failed");
+  });
+
+  it("keeps a long string message reachable as a title when the strip truncates", () => {
+    const long = `Upstream failed: ${"detail ".repeat(40)}`;
+    render(() => <TanStackTable<TestItem> data={data} columns={columns} error={long} />);
+
+    expect(screen.getByTestId("table-error-strip").querySelector("span")).toHaveAttribute(
+      "title",
+      long,
+    );
   });
 
   it("marks a loading table busy without covering existing rows", () => {

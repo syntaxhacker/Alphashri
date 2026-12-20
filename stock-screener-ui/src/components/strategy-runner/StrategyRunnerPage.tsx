@@ -1,5 +1,5 @@
 import { createSignal, onMount, Show } from "solid-js";
-import { Box, Text, Title, Progress, ToolbarRow } from "@/ui";
+import { Box, Text, Title, ToolbarRow } from "@/ui";
 import { StrategyRunnerConfig as StrategyRunnerConfigComp } from "./StrategyRunnerConfig";
 import { StrategyRunnerStats } from "./StrategyRunnerStats";
 import { StrategyRunnerTabs } from "./StrategyRunnerTabs";
@@ -52,7 +52,10 @@ export function StrategyRunnerPage() {
   const [trades, setTrades] = createSignal<StrategyRunnerTrade[]>([]);
   const [summary, setSummary] = createSignal<StrategyRunnerSummary | null>(null);
   const [error, setError] = createSignal<string | null>(null);
-  const [progress, setProgress] = createSignal({ currentBot: 0, totalBots: 0, currentBotName: "" });
+  const [progress] = createSignal({ currentBot: 0, totalBots: 0, currentBotName: "" });
+  // A stopped run must not repopulate the panel when its in-flight request
+  // eventually resolves; the token is bumped by Stop and Reset.
+  let runToken = 0;
 
   const setConfig = (partial: Partial<StrategyRunnerConfig>) => {
     const next = { ...config(), ...partial };
@@ -69,31 +72,34 @@ export function StrategyRunnerPage() {
   const startRunner = async () => {
     if (isRunning()) return;
     const cfg = config();
+    const token = ++runToken;
     setIsRunning(true);
     setTrades([]);
     setSummary(null);
     setError(null);
-    setProgress((p) => ({ ...p, currentBotName: "Running..." }));
 
     try {
       const result = await runStrategyRunner(cfg);
+      if (token !== runToken) return;
       const resultTrades = (result.trades || []) as StrategyRunnerTrade[];
       setTrades(resultTrades);
       if (result.summary) {
         setSummary(result.summary as StrategyRunnerSummary);
       }
     } catch (err: any) {
-      setError(err.message || "Unknown error");
+      if (token === runToken) setError(err.message || "Unknown error");
     } finally {
-      setIsRunning(false);
+      if (token === runToken) setIsRunning(false);
     }
   };
 
   const stopRunner = () => {
+    runToken++;
     setIsRunning(false);
   };
 
   const reset = () => {
+    runToken++;
     setTrades([]);
     setSummary(null);
     setError(null);
@@ -128,9 +134,8 @@ export function StrategyRunnerPage() {
           className="min-w-0 flex-1 whitespace-normal break-words sm:truncate sm:whitespace-nowrap"
           data-testid="sr-subtitle"
         >
-          Compare bot strategies side by side
           {config().bot_uuids.length > 0 || config().symbols.length > 0
-            ? ` · ${config().bot_uuids.length} bot${config().bot_uuids.length === 1 ? "" : "s"} · ${config().symbols.length} symbol${config().symbols.length === 1 ? "" : "s"}`
+            ? `${config().bot_uuids.length} bot${config().bot_uuids.length === 1 ? "" : "s"} · ${config().symbols.length} symbol${config().symbols.length === 1 ? "" : "s"}`
             : ""}
         </Text>
       </ToolbarRow>
@@ -149,13 +154,6 @@ export function StrategyRunnerPage() {
         />
       </Box>
 
-      <Show when={isRunning()}>
-        <Box flex="0 0 auto" data-testid="sr-progress" className="px-4 pt-2">
-          <Progress value={progress().totalBots > 0 ? ((progress().currentBot + (progress().currentBotName.includes("done") ? 1 : 0)) / progress().totalBots) * 100 : 0} size="sm" animated />
-          <Text size="xs" c="dimmed" mt={2}>{progress().currentBotName}</Text>
-        </Box>
-      </Show>
-
       <Show when={error()}>
         <Box flex="0 0 auto" data-testid="sr-error" className="px-4 pt-2">
           <Text size="sm" c="error">{error()}</Text>
@@ -167,7 +165,6 @@ export function StrategyRunnerPage() {
       </Box>
 
       <Box
-        style={{ flex: 1, "min-height": 0, "min-width": 0, overflow: "hidden", display: "flex", "flex-direction": "column" }}
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
         data-testid="sr-tabs"
       >

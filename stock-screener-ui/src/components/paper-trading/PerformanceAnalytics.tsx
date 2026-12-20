@@ -1,12 +1,12 @@
 import { createSignal, createEffect, Show } from "solid-js";
-import { Text, Loader, Center, SegmentedControl, Box, Flex, Paper, Group, typeSize } from "@/ui";
+import { Text, Loader, Center, SegmentedControl, Flex, Paper, typeSize } from "@/ui";
 import { useStoreSnapshot } from "./storeSnapshot";
 import { getPaperTradingState, subscribe } from "../../state/paperTrading";
 import { fetchAnalytics } from "../../api/paperTrading";
 import { CompactStat } from "../common/compact";
 import { EChartSolid } from "./EChartSolid";
 import type { AnalyticsData, DailyPnLPoint, EquityCurvePoint } from "../../types/paperTrading";
-import { PERF_POSITIVE, PERF_NEGATIVE, POSITIVE, NEGATIVE, TEXT_MUTED, PRIMARY, INFO } from "../../config/colors";
+import { PERF_POSITIVE, PERF_NEGATIVE, POSITIVE, NEGATIVE, TEXT_MUTED } from "../../config/colors";
 import { withAlpha } from "../../utils/color";
 import { chartTooltip } from "@/utils/chart/tooltip";
 const splitLine = { lineStyle: { color: withAlpha(TEXT_MUTED, 0.12) } };
@@ -48,16 +48,7 @@ function EquityCurveChart(props: { data: EquityCurvePoint[] }) {
           data: props.data.map((d) => d.cumulative_pnl),
           smooth: true,
           lineStyle: { color: lineColor, width: 2 },
-          areaStyle: {
-            color: {
-              type: "linear",
-              x: 0, y: 0, x2: 0, y2: 1,
-              colorStops: [
-                { offset: 0, color: withAlpha(isPositive ? PERF_POSITIVE : PERF_NEGATIVE, 0.3) },
-                { offset: 1, color: withAlpha(isPositive ? PERF_POSITIVE : PERF_NEGATIVE, 0.02) },
-              ],
-            },
-          },
+          areaStyle: { color: withAlpha(isPositive ? PERF_POSITIVE : PERF_NEGATIVE, 0.12) },
           showSymbol: false,
         },
       ],
@@ -110,16 +101,7 @@ function DrawdownChart(props: { data: any[] }) {
         data: props.data.map((d) => d.drawdown_pct),
         smooth: true,
         lineStyle: { color: NEGATIVE, width: 2 },
-        areaStyle: {
-          color: {
-            type: "linear",
-            x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [
-              { offset: 0, color: withAlpha(NEGATIVE, 0.25) },
-              { offset: 1, color: withAlpha(NEGATIVE, 0.02) },
-            ],
-          },
-        },
+        areaStyle: { color: withAlpha(NEGATIVE, 0.12) },
         showSymbol: false,
       },
     ],
@@ -165,10 +147,10 @@ function SummaryCards(props: { summary: AnalyticsData["summary"] }) {
   return (
     <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1">
       <CompactStat label="Total" value={`₹${s().final_pnl.toFixed(0)}`} tone={s().final_pnl >= 0 ? "success" : "error"} valueSize="xs" labelSize="xs" />
-      <CompactStat label="Win Rate" value={`${s().win_rate.toFixed(1)}%`} tone="success" valueSize="xs" labelSize="xs" />
+      <CompactStat label="Win Rate" value={`${s().win_rate.toFixed(1)}%`} valueSize="xs" labelSize="xs" />
       <CompactStat label="PF" value={s().profit_factor === Infinity ? "∞" : s().profit_factor.toFixed(2)} tone={s().profit_factor >= 1 ? "success" : "error"} valueSize="xs" labelSize="xs" />
       <CompactStat label="Trades" value={s().total_trades.toString()} valueSize="xs" labelSize="xs" />
-      <CompactStat label="Max DD" value={`${s().max_drawdown_pct.toFixed(1)}%`} tone="error" valueSize="xs" labelSize="xs" />
+      <CompactStat label="Max DD" value={`${s().max_drawdown_pct.toFixed(1)}%`} tone={s().max_drawdown_pct > 0 ? "error" : undefined} valueSize="xs" labelSize="xs" />
       <CompactStat label="Avg Win" value={`₹${s().avg_win.toFixed(0)}`} tone="success" valueSize="xs" labelSize="xs" />
       <CompactStat label="Avg Loss" value={`₹${s().avg_loss.toFixed(0)}`} tone="error" valueSize="xs" labelSize="xs" />
       <CompactStat label="Costs" value={`₹${s().total_costs.toFixed(0)}`} tone="dimmed" valueSize="xs" labelSize="xs" />
@@ -210,10 +192,7 @@ export function PerformanceAnalytics() {
           return (
             <Flex direction="column" gap="xs">
               <Flex justify="space-between" align="center">
-                <Group gap="xs">
-                  <Box w={4} h={20} style={{ "border-radius": "2px", "background-color": INFO }} />
-                  <Text fw={700} size="lg">Performance Analytics</Text>
-                </Group>
+                <Text fw={700} size="lg">Performance Analytics</Text>
                 <SegmentedControl
                   size="xs"
                   color="info"
@@ -233,31 +212,19 @@ export function PerformanceAnalytics() {
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
                 <Paper p="xs" radius="md">
-                  <Group gap="xs" mb={2}>
-                    <Box w={4} h={14} style={{ "border-radius": "2px", "background-color": PRIMARY }} />
-                    <Text fw={600} size="xs">Equity Curve</Text>
-                  </Group>
+                  <Text fw={600} size="xs" mb={2}>Equity Curve</Text>
                   <EquityCurveChart data={equityCurve()} />
                 </Paper>
                 <Paper p="xs" radius="md">
-                  <Group gap="xs" mb={2}>
-                    <Box w={4} h={14} style={{ "border-radius": "2px", "background-color": TEXT_MUTED }} />
-                    <Text fw={600} size="xs">Daily P&L</Text>
-                  </Group>
+                  <Text fw={600} size="xs" mb={2}>Daily P&L</Text>
                   <DailyPnLChart data={dailyPnl()} />
                 </Paper>
                 <Paper p="xs" radius="md">
-                  <Group gap="xs" mb={2}>
-                    <Box w={4} h={14} style={{ "border-radius": "2px", "background-color": NEGATIVE }} />
-                    <Text fw={600} size="xs">Drawdown</Text>
-                  </Group>
+                  <Text fw={600} size="xs" mb={2}>Drawdown</Text>
                   <DrawdownChart data={drawdown()} />
                 </Paper>
                 <Paper p="xs" radius="md">
-                  <Group gap="xs" mb={2}>
-                    <Box w={4} h={14} style={{ "border-radius": "2px", "background-color": INFO }} />
-                    <Text fw={600} size="xs">Monthly P&L</Text>
-                  </Group>
+                  <Text fw={600} size="xs" mb={2}>Monthly P&L</Text>
                   <MonthlyChart data={monthlyPnl()} />
                 </Paper>
               </div>

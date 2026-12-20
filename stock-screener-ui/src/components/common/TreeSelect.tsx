@@ -1,5 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { Button } from "@/ui";
 import type { IndiaTreeNode } from "@/config/indianMarketTree";
+import { IconCheck, IconChevronDown, IconChevronRight, IconX } from "./Icons";
 
 export interface TreeSelectProps {
   tree: IndiaTreeNode[];
@@ -144,7 +146,9 @@ export function TreeSelect(props: TreeSelectProps) {
                       : "border-fin-border-control bg-fin-surface text-fin-text"
                   }`}
                 >
-                  <Show when={selectedSet().has(node.id)}>✓</Show>
+                  <Show when={selectedSet().has(node.id)}>
+                    <IconCheck size={12} stroke={3} />
+                  </Show>
                 </span>
                 <span class="min-w-0 flex-1 truncate">{node.label}</span>
                 <Show when={node.hint}>
@@ -173,7 +177,7 @@ export function TreeSelect(props: TreeSelectProps) {
                   isExpanded(node) ? "rotate-90" : ""
                 }`}
               >
-                ›
+                <IconChevronRight size={12} />
               </span>
               <span class="min-w-0 flex-1 truncate font-medium">{node.label}</span>
               <span
@@ -233,7 +237,7 @@ export function TreeSelect(props: TreeSelectProps) {
                       toggleLeaf(node.id);
                     }}
                   >
-                    ×
+                    <IconX size={12} />
                   </span>
                 </span>
               )}
@@ -258,7 +262,7 @@ export function TreeSelect(props: TreeSelectProps) {
             open() ? "rotate-180" : ""
           }`}
         >
-          ⌄
+          <IconChevronDown size={12} />
         </span>
       </button>
       <Show when={open()}>
@@ -306,23 +310,23 @@ export function TreeSelect(props: TreeSelectProps) {
               {`${props.value.length} selected`}
             </span>
             <span class="flex items-center gap-1">
-              <button
-                type="button"
+              <Button
+                size="xs"
+                variant="subtle"
                 data-testid={`${tid()}-clear`}
                 disabled={props.value.length === 0}
                 onClick={() => untrack(() => props.onChange([]))}
-                class="rounded-fin border border-fin-border-control bg-fin-surface px-2 py-0.5 text-ui-micro text-fin-text hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Clear
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                size="xs"
+                variant="default"
                 data-testid={`${tid()}-done`}
                 onClick={() => close()}
-                class="rounded-fin border border-fin-border-control bg-fin-surface-alt px-2 py-0.5 text-ui-micro text-fin-text hover:bg-fin-surface"
               >
                 Done
-              </button>
+              </Button>
             </span>
           </div>
         </div>

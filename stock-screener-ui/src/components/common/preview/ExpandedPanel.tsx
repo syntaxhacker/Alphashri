@@ -6,7 +6,6 @@ import {
   Select,
   CloseButton,
   Loader,
-  ActionIcon,
   Box,
   Button,
 } from "@/ui";
@@ -191,24 +190,15 @@ export function ExpandedPanel(props: ExpandedPanelProps) {
         </Box>
 
         <Group justify="flex-end" px="md" py="xs" className="flex-shrink-0">
-          <ActionIcon
+          <Button
+            size="xs"
             variant="subtle"
-            color="primary"
+            leftSection={<IconArrowsMaximize size={14} />}
             onClick={() => props.onOpenFull(props.symbol)}
             data-testid="preview-open-full-btn"
-            {...({ "aria-label": "Open full chart" } as Record<string, unknown>)}
           >
-            <IconArrowsMaximize size={16} />
-          </ActionIcon>
-          <Text
-            size="xs"
-            c="primary"
-            style={{ cursor: "pointer" }}
-            onClick={() => props.onOpenFull(props.symbol)}
-            data-testid="preview-open-full-link"
-          >
-            Open Full Chart
-          </Text>
+            Open full chart
+          </Button>
         </Group>
       </div>
     </Modal>

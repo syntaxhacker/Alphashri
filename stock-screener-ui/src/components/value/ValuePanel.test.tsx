@@ -145,6 +145,28 @@ describe("ValuePanel", () => {
     expect(screen.getByTestId("value-warnings")).not.toHaveTextContent("cache_unavailable");
   });
 
+  test.each([
+    [
+      "scoring_engine_unavailable",
+      "Advanced scoring is unavailable; using basic ranking.",
+    ],
+    [
+      "Advanced scoring is unavailable; using basic ranking.",
+      "Advanced scoring is unavailable; using basic ranking.",
+    ],
+  ])("shows the scoring fallback as human copy for %s", async (warning, expected) => {
+    mockValueScan.mockResolvedValueOnce({
+      ...response(INDIA_ROWS()),
+      warnings: [warning],
+    });
+    r(<ValuePanel />);
+    await screen.findByTestId("value-row-RELIANCE");
+    const shown = screen.getByTestId("value-warnings");
+    expect(shown).toHaveTextContent(expected);
+    // The legacy code must be translated, never echoed verbatim.
+    expect(shown).not.toHaveTextContent("scoring_engine_unavailable");
+  });
+
   test("switching market tabs sends the new market to the client", async () => {
         r(<ValuePanel />);
     await screen.findByTestId("value-row-RELIANCE");

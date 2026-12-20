@@ -31,10 +31,9 @@ export function HistoryPanel(props: {
     >
       <Box className="border-b border-fin-border px-2 pb-1 pt-2">
         <Text
-          fw={700}
-          tt="uppercase"
+          fw={600}
           data-testid="history-panel-title"
-          className="text-ui-micro font-mono tracking-[0.08em] text-fin-primary"
+          className="text-ui-micro text-fin-text"
         >
           {props.title}
         </Text>

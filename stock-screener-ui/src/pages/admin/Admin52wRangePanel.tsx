@@ -11,6 +11,41 @@ import { API_BASE } from "@/api/config";
 
 const MONO = "font-mono tabular-nums text-ui-micro";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Job errors are untyped JSON: a failed run may carry an object instead of a
+ * string. Coerce to readable text so `String(object)` never paints
+ * `[object Object]`, then clip for the alert.
+ */
+function errorText(value: unknown, max = 300): string {
+  let text = "";
+  if (typeof value === "string") text = value;
+  else if (value instanceof Error) text = value.message;
+  else if (isRecord(value)) {
+    for (const key of ["message", "detail", "error"]) {
+      const nested = value[key];
+      if (typeof nested === "string" && nested.trim()) {
+        text = nested;
+        break;
+      }
+    }
+    if (!text) {
+      try {
+        const json = JSON.stringify(value);
+        if (json && json !== "{}") text = json;
+      } catch {
+        text = "";
+      }
+    }
+  } else if (value != null) {
+    text = String(value);
+  }
+  return text.length > max ? text.slice(0, max) : text;
+}
+
 function formatDateTime(isoString: string): string {
   try {
     const date = new Date(isoString);
@@ -205,7 +240,7 @@ export function Admin52wRangePanel() {
     const progress =
       job?.progress_pct ??
       (job?.total && job?.processed ? Math.round((100 * job.processed) / job.total) : 0);
-    return { job, db, running, stale, progress, d };
+    return { job, db, running, stale, progress };
   });
 
   const release = () => data()?.release_sync ?? null;
@@ -233,9 +268,9 @@ export function Admin52wRangePanel() {
             dense
             label="Coverage"
             value={vm().db?.coverage_pct != null ? `${vm().db!.coverage_pct}%` : "—"}
-            hint={`${vm().db?.db_row_count ?? 0} / ${vm().db?.expected_universe ?? "?"} EQ`}
+            hint={`${vm().db?.db_row_count ?? 0} / ${vm().db?.expected_universe ?? "?"} symbols`}
           />
-          <CompactStat dense label="Expected EQ" value={vm().db?.expected_universe ?? "—"} />
+          <CompactStat dense label="Expected symbols" value={vm().db?.expected_universe ?? "—"} />
         </CompactStatGrid>
 
         <CompactPanel title="LevelBook refresh status" flush>
@@ -308,7 +343,7 @@ export function Admin52wRangePanel() {
             </Text>
 
             <Box
-              className="rounded border border-fin-border/60 p-1"
+              className="flex flex-col gap-0.5 border-t border-fin-border/60 pt-1"
               data-testid="admin-release-sync-applied"
             >
               <Text size="xs" fw={500}>
@@ -342,16 +377,10 @@ export function Admin52wRangePanel() {
                 leftSection={<Icon name="refresh" size={12} />}
                 onClick={syncReleaseAssets}
                 loading={syncing()}
-                disabled={syncing()}
                 data-testid="admin-release-sync"
               >
                 {syncing() ? "Syncing…" : "Sync release assets"}
               </Button>
-              <Show when={syncing()}>
-                <Box className="min-w-[120px] flex-1" data-testid="admin-release-sync-progress">
-                  <Progress value={45} size="sm" animated striped />
-                </Box>
-              </Show>
               <Show when={syncResult()}>
                 <Text size="xs" c="dimmed" class={MONO} data-testid="admin-release-sync-result">
                   {syncResult()}
@@ -363,99 +392,47 @@ export function Admin52wRangePanel() {
                 {syncError()}
               </Alert>
             </Show>
-            <Show when={syncing()}>
-              <Alert color="warning" data-testid="admin-release-sync-syncing">
-                Syncing release assets…
-              </Alert>
-            </Show>
           </Stack>
         </CompactPanel>
 
         <ToolbarRow gap={4} justify="space-between" wrap data-testid="admin-52w-toolbar">
           <ToolbarRow gap={4} wrap>
-            <Show
-              when={vm().running}
-              fallback={
-                <Button
-                  size="xs"
-                  leftSection={<Icon name="player-play" size={12} />}
-                  onClick={startBatch}
-                  loading={starting()}
-                  data-testid="admin-52w-run"
-                >
-                  LevelBook refresh
-                </Button>
-              }
+            <Button
+              size="xs"
+              leftSection={<Icon name="player-play" size={12} />}
+              onClick={startBatch}
+              loading={starting()}
+              disabled={vm().running}
+              data-testid="admin-52w-run"
             >
-              <Button
-                size="xs"
-                leftSection={<Icon name="player-play" size={12} />}
-                onClick={startBatch}
-                loading={starting()}
-                disabled
-                data-testid="admin-52w-run"
-              >
-                LevelBook refresh
-              </Button>
-            </Show>
-            <Show
-              when={vm().running}
-              fallback={
-                <Button
-                  size="xs"
-                  variant="filled"
-                  color="warning"
-                  leftSection={<Icon name="trash" size={12} />}
-                  onClick={() => clearAction(false)}
-                  loading={clearing()}
-                >
-                  Clear LevelBook cache
-                </Button>
-              }
+              LevelBook refresh
+            </Button>
+            <Button
+              size="xs"
+              variant="filled"
+              color="warning"
+              leftSection={<Icon name="trash" size={12} />}
+              onClick={() => clearAction(false)}
+              loading={clearing()}
+              disabled={vm().running}
             >
-              <Button
-                size="xs"
-                variant="filled"
-                color="warning"
-                leftSection={<Icon name="trash" size={12} />}
-                onClick={() => clearAction(false)}
-                loading={clearing()}
-                disabled
-              >
-                Clear LevelBook cache
-              </Button>
-            </Show>
-            <Show
-              when={vm().running}
-              fallback={
-                <Button
-                  size="xs"
-                  variant="filled"
-                  color="error"
-                  leftSection={<Icon name="trash" size={12} />}
-                  onClick={() => clearAction(true)}
-                  loading={clearing()}
-                >
-                  Clear LevelBook cache + DB
-                </Button>
-              }
+              Clear LevelBook cache
+            </Button>
+            <Button
+              size="xs"
+              variant="filled"
+              color="error"
+              leftSection={<Icon name="trash" size={12} />}
+              onClick={() => clearAction(true)}
+              loading={clearing()}
+              disabled={vm().running}
             >
-              <Button
-                size="xs"
-                variant="filled"
-                color="error"
-                leftSection={<Icon name="trash" size={12} />}
-                onClick={() => clearAction(true)}
-                loading={clearing()}
-                disabled
-              >
-                Clear LevelBook cache + DB
-              </Button>
-            </Show>
+              Clear LevelBook cache + DB
+            </Button>
           </ToolbarRow>
           <ToolbarRow gap={4} wrap>
             <Checkbox
-              label="Full refresh (~2466 EQ symbols, no skip-existing)"
+              label="Full refresh (all symbols)"
               checked={fullRefresh()}
               onChange={(checked) => setFullRefresh(checked)}
               data-testid="admin-52w-full-refresh"
@@ -467,7 +444,6 @@ export function Admin52wRangePanel() {
               leftSection={<Icon name="refresh" size={12} />}
               onClick={fetchStatus}
               loading={loading()}
-              style={{ height: "24px" }}
             >
               Refresh
             </Button>
@@ -475,7 +451,22 @@ export function Admin52wRangePanel() {
         </ToolbarRow>
 
         <Show when={error()}>
-          <Alert color="error" data-testid="admin-52w-error">
+          <Alert
+            color="error"
+            title="LevelBook status unavailable"
+            data-testid="admin-52w-error"
+            action={
+              <Button
+                size="xs"
+                variant="light"
+                onClick={fetchStatus}
+                loading={loading()}
+                data-testid="admin-52w-error-retry"
+              >
+                Retry
+              </Button>
+            }
+          >
             {error()}
           </Alert>
         </Show>
@@ -524,26 +515,31 @@ export function Admin52wRangePanel() {
         </Show>
 
         <Show when={!vm().running && vm().job?.status === "failed"}>
-          <Alert color="error" data-testid="admin-52w-failed">
+          <Alert
+            color="error"
+            data-testid="admin-52w-failed"
+            action={
+              <Button
+                size="xs"
+                variant="light"
+                onClick={startBatch}
+                loading={starting()}
+                data-testid="admin-52w-failed-retry"
+              >
+                Retry
+              </Button>
+            }
+          >
             <Text size="xs">LevelBook refresh failed</Text>
-            <Text size="xs">
-              {String(vm().job?.error || vm().job?.message || "").slice(0, 300)}
-            </Text>
+            <Text size="xs">{errorText(vm().job?.error || vm().job?.message)}</Text>
           </Alert>
         </Show>
 
-        <Show when={vm().db?.db_latest_updated_at || (vm().d?.run_hint && !vm().running)}>
-          <Box className="mt-auto flex flex-col gap-1" data-testid="admin-52w-footer">
-            <Show when={vm().db?.db_latest_updated_at}>
-              <Text size="xs" c="dimmed" class={MONO} data-testid="admin-52w-latest-update">
-                Latest DB update: {formatDateTime(vm().db!.db_latest_updated_at!)}
-              </Text>
-            </Show>
-            <Show when={vm().d?.run_hint && !vm().running}>
-              <Text size="xs" c="dimmed" class={MONO}>
-                CLI: {vm().d?.run_hint}
-              </Text>
-            </Show>
+        <Show when={vm().db?.db_latest_updated_at}>
+          <Box className="mt-auto" data-testid="admin-52w-footer">
+            <Text size="xs" c="dimmed" class={MONO} data-testid="admin-52w-latest-update">
+              Latest DB update: {formatDateTime(vm().db!.db_latest_updated_at!)}
+            </Text>
           </Box>
         </Show>
       </Stack>

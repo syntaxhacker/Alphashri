@@ -13,6 +13,31 @@ import { API_BASE } from "@/api/config";
 
 const MONO = "font-mono tabular-nums text-ui-micro";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * `d.error` comes from untyped JSON, so it may be an object or an array even
+ * though the signal is typed as a string. Keep only printable text out of it.
+ */
+function errorText(value: unknown, fallback: string): string {
+  if (typeof value === "string" && value.trim()) return value;
+  if (isRecord(value)) {
+    for (const key of ["message", "detail", "error"]) {
+      const nested = value[key];
+      if (typeof nested === "string" && nested.trim()) return nested;
+    }
+    try {
+      const json = JSON.stringify(value);
+      if (json && json !== "{}") return json;
+    } catch {
+      // Circular payloads have no printable shape; fall through.
+    }
+  }
+  return fallback;
+}
+
 function ModelBadges(props: { models: ModelUsage[] }) {
   return (
     <Show when={props.models && props.models.length > 0}>
@@ -126,9 +151,9 @@ export function LLMStatsPanel() {
       const d = await res.json();
       setData(d);
       loaded = true;
-      if (d.error) setError(d.error);
+      if (d.error) setError(errorText(d.error, "LLM stats reported an error"));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load");
+      setError(errorText(err, "Failed to load"));
     } finally {
       setLoading(false);
     }
@@ -144,7 +169,7 @@ export function LLMStatsPanel() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await fetchStats();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to clear");
+      setError(errorText(err, "Failed to clear"));
     } finally {
       setClearing(false);
     }
@@ -176,8 +201,26 @@ export function LLMStatsPanel() {
     >
       <Stack gap={4} className="h-full min-h-0" data-testid="admin-llm-panel">
         <Show when={error()}>
-          <Alert color="error" data-testid="admin-llm-error">
-            {error()}
+          <Alert
+            color="error"
+            title="LLM stats unavailable"
+            data-testid="admin-llm-error"
+            action={
+              <Button
+                size="xs"
+                variant="light"
+                onClick={fetchStats}
+                loading={loading()}
+                data-testid="admin-llm-retry"
+              >
+                Retry
+              </Button>
+            }
+          >
+            <Text size="xs">{error()}</Text>
+            <Text size="xs" c="dimmed">
+              The request did not complete. Retry, or check the server logs if it keeps failing.
+            </Text>
           </Alert>
         </Show>
 
@@ -194,12 +237,16 @@ export function LLMStatsPanel() {
             <CompactStat
               dense
               label="Total cost"
-              value={formatCost(vm().agg?.total_cost_usd ?? 0)}
+              value={vm().agg?.total_cost_usd != null ? formatCost(vm().agg!.total_cost_usd!) : "—"}
             />
             <CompactStat
               dense
               label="Avg response"
-              value={formatResponseTime(vm().agg?.avg_response_time_ms ?? 0)}
+              value={
+                vm().agg?.avg_response_time_ms != null
+                  ? formatResponseTime(vm().agg!.avg_response_time_ms!)
+                  : "—"
+              }
             />
           </CompactStatGrid>
         </Box>
@@ -249,7 +296,7 @@ export function LLMStatsPanel() {
                 chain has to be restarted here for `fillContainer` to bind. The
                 panel already draws the section border — `bare` keeps the table
                 from nesting a second one. */}
-            <Box className="flex min-h-0 flex-col" style={{ height: "100%" }}>
+            <Box className="flex h-full min-h-0 flex-col">
               <TanStackTable<LLMRun>
                 data={vm().runs}
                 columns={RUN_COLUMNS}

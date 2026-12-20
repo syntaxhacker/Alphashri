@@ -189,7 +189,7 @@ const STALE_BADGE_STYLE: JSX.CSSProperties = {
   display: "inline-block",
   border: "1px solid",
   "border-color": palette.WARNING,
-  "border-radius": "9999px",
+  "border-radius": "4px",
   "padding-left": "8px",
   "padding-right": "8px",
   "padding-top": "2px",
@@ -763,7 +763,7 @@ export function ReportToolbar(props: ReportToolbarProps) {
                         ? "Market closed — showing the last recorded snapshot"
                         : "Feed not current — showing the last recorded data"
                     }
-                    class="inline-flex items-center shrink-0 whitespace-nowrap border rounded-full px-2 py-[2px] text-ui-micro"
+                    class="inline-flex items-center shrink-0 whitespace-nowrap border rounded-sm px-2 py-[2px] text-ui-micro"
                     style={{
                       "border-color": feedState() === "stale" ? palette.WARNING : palette.TERM_BORDER,
                       color: feedState() === "stale" ? palette.WARNING : palette.TEXT_MUTED,

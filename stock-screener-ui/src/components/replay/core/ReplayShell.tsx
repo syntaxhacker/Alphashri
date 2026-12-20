@@ -2,7 +2,7 @@
 // playback clock, and delegates rendering to the existing core/tick components. All
 // strategy vocabulary (labels, endpoints, envelopes, captions) lives in the plugin.
 import { createSignal, createMemo, createEffect, For, Show, onCleanup, type JSX } from "solid-js";
-import { Button, Text, Select, TextInput, Checkbox, Box, Card, Stack, typeSize } from "@/ui";
+import { Badge, Button, Text, Select, TextInput, Checkbox, Box, Card, Stack } from "@/ui";
 import * as palette from "@/ui/palette";
 import { TZ_IST, TZ_IST_LABEL } from "@/config/constants";
 import {
@@ -80,14 +80,12 @@ function ParamControl(props: { spec: ReplayParamSpec; value: unknown; onChange: 
   }
   if (spec.type === "bool") {
     return (
-      <Box style={{ display: "flex", "align-items": "center", gap: "8px", color: palette.TEXT_MUTED, "font-size": `${typeSize("micro")}px` }}>
-        <Checkbox
-          size="sm"
-          label={spec.label}
-          checked={Boolean(props.value)}
-          onChange={(checked) => props.onChange(checked)}
-        />
-      </Box>
+      <Checkbox
+        size="sm"
+        label={spec.label}
+        checked={Boolean(props.value)}
+        onChange={(checked) => props.onChange(checked)}
+      />
     );
   }
   if (spec.type === "symbol") {
@@ -273,11 +271,11 @@ export default function ReplayShell(props: { plugin: ReplayStrategyPlugin; heade
   return (
     <Box p="sm" w="100%" data-testid={plugin().mode === "timeline" ? "tick-replay" : "replay-strategy"}>
       <Stack direction="row" gap="sm" mb="xs" align="center" wrap="wrap">
-        <Text fw={600} style={{ "font-size": `${typeSize("heading")}px`, color: palette.REPLAY_CHART_TEXT }}>{plugin().label}</Text>
+        <Text fw={600} className="text-ui-heading text-fin-text">{plugin().label}</Text>
         {props.headerExtra}
       </Stack>
       <Show when={plugin().subtitle || plugin().summary}>
-        <Text size="xs" style={{ color: palette.REPLAY_CHART_MUTED, display: "block", "margin-bottom": "8px" }}>
+        <Text size="xs" c="dimmed" className="mb-2 block">
           {plugin().subtitle}{plugin().summary?.(bundle() ?? EMPTY_BUNDLE, raw())}
         </Text>
       </Show>
@@ -285,16 +283,17 @@ export default function ReplayShell(props: { plugin: ReplayStrategyPlugin; heade
         <For each={plugin().dates}>{(d) => (
           <Button
             size="xs"
-            variant="subtle"
+            variant={d === date() ? "filled" : "subtle"}
+            color={d === date() ? "primary" : "secondary"}
+            aria-pressed={d === date()}
             onClick={() => setDate(d)}
-            style={{ "background-color": d === date() ? palette.STACK_MOMENTUM : palette.REPLAY_CHIP_BG, color: palette.REPLAY_CHART_TEXT, cursor: "pointer", "font-weight": d === date() ? 700 : 400, "border-radius": "4px" }}
           >
             {d}
           </Button>
         )}</For>
       </Stack>
       <Show when={showRunHint()}>
-        <Text size="xs" style={{ color: palette.TEXT_MUTED, display: "block", "margin-bottom": "8px" }}>
+        <Text size="xs" c="dimmed" className="mb-2 block">
           Choose a symbol / date, then press Run
         </Text>
       </Show>
@@ -305,16 +304,16 @@ export default function ReplayShell(props: { plugin: ReplayStrategyPlugin; heade
           <>
             <Stack direction="row" gap="sm" mb="sm" align="center" wrap="wrap">
               {paramControls()}
-              {!plugin().panel && <Button size="xs" variant="subtle" disabled style={{ "background-color": palette.REPLAY_CHIP_BG, color: palette.POSITIVE, "border-radius": "4px" }}>{trades().length} trades</Button>}
-              {loading() && <Button size="xs" variant="subtle" disabled style={{ "background-color": palette.REPLAY_CHIP_BG, color: palette.PRIMARY, "border-radius": "4px" }}>loading ticks…</Button>}
-              {bundle()?.error && <Button size="xs" variant="subtle" disabled style={{ "background-color": palette.REPLAY_CHIP_BG_ERROR, color: palette.REPLAY_CHIP_TEXT_ERROR, "border-radius": "4px" }}>{bundle()?.error}</Button>}
+              {!plugin().panel && <Badge size="xs" variant="light" color="secondary">{trades().length} trades</Badge>}
+              {loading() && <Badge size="xs" variant="light" color="info">Loading…</Badge>}
+              {bundle()?.error && <Badge size="xs" variant="light" color="error">{bundle()?.error}</Badge>}
               <Show when={manual()}>
                 <div class="ml-auto">{runButton()}</div>
               </Show>
             </Stack>
             {plugin().panel?.(bundle() ?? EMPTY_BUNDLE, raw())}
             {!loading() && trades().length === 0 && (
-              <Box p="sm" style={{ color: palette.TEXT_MUTED, "font-size": `${typeSize("micro")}px` }}>No trades in this view.</Box>
+              <Box p="sm"><Text size="xs" c="dimmed">No trades in this view.</Text></Box>
             )}
             <For each={trades()}>{(tr, i) => (
               <TradeReplayCard
@@ -351,7 +350,7 @@ export default function ReplayShell(props: { plugin: ReplayStrategyPlugin; heade
           {runButton()}
           {paramControls()}
         </ReplayControls>
-        <Card bg={palette.NT_BG} className="border border-fin-border-subtle" style={{ overflow: "hidden", "margin-bottom": "16px" }}>
+        <Card bg={palette.NT_BG} className="mb-4 overflow-hidden border border-fin-border-subtle">
           <ReplayChartHost
             ref={(h) => (hostRef = h)}
             bars={candles()}
@@ -365,14 +364,14 @@ export default function ReplayShell(props: { plugin: ReplayStrategyPlugin; heade
             playing={playing()}
           />
         </Card>
-        <Card bg={palette.NT_BG} className="border border-fin-border-subtle" style={{ overflow: "hidden" }}>
-          <Box p="sm" className="border-b border-fin-border-subtle" style={{ "background-color": palette.REPLAY_BG, display: "flex", "justify-content": "space-between", "align-items": "center" }}>
-            <Text size="xs" fw={700} style={{ color: palette.PRIMARY }}>
+        <Card bg={palette.NT_BG} className="overflow-hidden border border-fin-border-subtle">
+          <Box p="sm" className="flex items-center justify-between border-b border-fin-border-subtle bg-fin-bg">
+            <Text size="xs" fw={700} c="primary">
               Trades — {closed().length} closed · net {net() > 0 ? "+" : ""}{net().toFixed(1)} pts
             </Text>
-            <Button size="xs" variant="subtle" disabled style={{ "background-color": palette.REPLAY_CHIP_BG, color: palette.REPLAY_CHART_MUTED, "border-radius": "4px" }}>
+            <Badge size="xs" variant="light" color="info">
               {revealed().length - closed().length} open
-            </Button>
+            </Badge>
           </Box>
           <ReplayTradeTable trades={revealed()} clock={clock()} onSelectTime={(t) => jump(t)} />
         </Card>

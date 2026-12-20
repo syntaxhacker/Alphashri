@@ -382,8 +382,7 @@ describe("Sector52BreadthView — narrow-viewport bar preservation", () => {
     expect(barWrap).not.toBeNull();
     expect(barWrap).toHaveClass("flex-1");
     expect(barWrap).toHaveClass("min-w-[48px]");
-    expect(barWrap).toHaveClass("min-w-0");
-    expect(barWrap?.style.getPropertyValue("min-width")).toBe("48px");
+    expect(barWrap).not.toHaveClass("min-w-0");
   });
 
   test("the toolbar never clips its controls", () => {

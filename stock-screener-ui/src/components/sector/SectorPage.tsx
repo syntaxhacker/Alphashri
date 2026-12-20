@@ -421,9 +421,6 @@ function SectionShell(props: {
   contentClass?: string;
   children: JSX.Element;
 }) {
-  const number = () =>
-    String(SECTOR_SECTIONS.findIndex((section) => section.id === props.id) + 1).padStart(2, "0");
-
   return (
     <section
       id={props.id}
@@ -435,9 +432,6 @@ function SectionShell(props: {
       style={{ "scroll-margin-top": "48px" }}
     >
       <Box component="header" className="flex h-6 items-center gap-2 border-b border-fin-border px-2">
-        <Text c="dimmed" className="text-ui-micro font-mono tabular-nums">
-          {number()}
-        </Text>
         <Text fw={700} className="text-ui-micro">
           {SECTION_LABEL[props.id]}
         </Text>
@@ -931,9 +925,6 @@ function SectorPageHeader(props: {
     >
       <Text fw={700} className="text-ui-micro min-w-0 truncate">
         Sector Dashboard
-      </Text>
-      <Text c="dimmed" className="hidden whitespace-nowrap text-ui-micro xl:inline">
-        Real-time sector performance and technical strength.
       </Text>
       <Show when={!marketOpen()}>
         <Text

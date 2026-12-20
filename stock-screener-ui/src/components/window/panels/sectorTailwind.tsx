@@ -278,7 +278,6 @@ function SectorTailwindPanel(props: { ctx: Accessor<DockPanelContext> }) {
               size="xs"
               variant="subtle"
               aria-label="Refresh sector tailwind"
-              title="Refresh sector tailwind"
               data-testid="sector-tailwind-refresh"
               onClick={refreshAll}
             >

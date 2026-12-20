@@ -349,7 +349,7 @@ export function AuthProvider(props: { children?: JSX.Element }) {
   };
 
   return (
-    <Box id="auth-provider" data-testid="auth-provider">
+    <Box data-testid="auth-provider">
       <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
     </Box>
   );

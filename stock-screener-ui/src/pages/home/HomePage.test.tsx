@@ -551,7 +551,7 @@ describe("HOME window desk", () => {
     // The controls live in the options-chain window body, not the app chrome.
     // The expiry is a picker fed from the exchange listing, so it carries the
     // same testid but a different element type than the old text field.
-    expect(screen.getByTestId("options-chain-window")).toHaveTextContent("CHAIN");
+    expect(screen.getByTestId("options-chain-window")).toBeInTheDocument();
     expect(screen.getByTestId("options-chain-symbol-input")).toBeInTheDocument();
     expect(screen.getByTestId("options-chain-expiry-input")).toBeInTheDocument();
   });
@@ -596,7 +596,7 @@ describe("HOME window desk", () => {
 
     selectOption(screen.getByLabelText("Add window"), "sector.detail");
     await screen.findByTestId("sector-detail-panel");
-    expect(screen.getByTestId("sector-detail-panel")).toHaveTextContent("SECTOR DETAIL");
+    expect(screen.getByTestId("sector-detail-select")).toBeInTheDocument();
     expect(screen.getByTestId("sector-detail-panel")).not.toHaveTextContent("2026-11-26");
   });
 

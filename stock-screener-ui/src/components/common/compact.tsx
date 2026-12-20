@@ -53,7 +53,6 @@ export function CompactPage(props: CompactPageProps) {
         "min-height": "0px",
         width: "100%",
       }}
-      className="flex flex-col w-full min-h-0 overflow-hidden"
       {...stackProps}
     >
       <Show when={hasHeader()}>
@@ -63,7 +62,7 @@ export function CompactPage(props: CompactPageProps) {
           // real nav bar sets --app-mobile-nav-gutter:0px (it reserves the space
           // in flow, so the title lines up with the panel below). Standalone
           // headers outside that shell fall back to the 44px inset.
-          className="flex items-center justify-between w-full gap-2 max-[899px]:pl-[var(--app-mobile-nav-gutter,44px)]"
+          className="max-[899px]:pl-[var(--app-mobile-nav-gutter,44px)]"
           style={{ display: "flex", "align-items": "center", "justify-content": "space-between", width: "100%", gap: "8px" }}
         >
           <Stack spacing="sm" className="flex flex-start">

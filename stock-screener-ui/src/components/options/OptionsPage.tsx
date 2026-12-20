@@ -1,6 +1,5 @@
 import { Show } from "solid-js";
 import { Box, Button, Stack, ScrollArea, ToolbarRow, useDisclosure } from "@/ui";
-import * as palette from "@/ui/palette";
 import { IconHelpCircle, IconRefresh } from "@/ui/icons";
 import { OptionChainPanel } from "./OptionChain/OptionChainPanel";
 import { OptionChainHeader } from "./OptionChain/OptionChainHeader";
@@ -53,15 +52,7 @@ export function OptionsPage(props: OptionsPageProps) {
         justify="flex-start"
         wrap={false}
         clip
-        className="w-full shrink-0"
-        style={{
-          height: "34px",
-          "min-height": "34px",
-          "max-height": "34px",
-          "padding-left": "12px",
-          "padding-right": "12px",
-          "flex-shrink": 0,
-        }}
+        className="h-[34px] w-full shrink-0 px-3"
       >
         <OptionsNav activeTab={props.activeTab} onTabChange={props.setActiveTab} />
       </ToolbarRow>
@@ -80,62 +71,54 @@ export function OptionsPage(props: OptionsPageProps) {
           data-testid="options-chain-controls-scroll"
           className="w-full shrink-0 overflow-x-auto focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
         >
-        <ToolbarRow
-          id="options-chain-controls-bar"
-          gap={8}
-          justify="flex-start"
-          wrap={false}
-          className="w-full shrink-0"
-          style={{
-            "padding-left": "12px",
-            "padding-right": "12px",
-            "padding-top": "2px",
-            "padding-bottom": "2px",
-            "border-bottom": `1px solid ${palette.BORDER}`,
-            "flex-shrink": 0,
-          }}
-        >
-          <OptionChainHeader
-            selectedUnderlying={props.selectedUnderlying}
-            selectedExpiry={props.selectedExpiry}
-            setUnderlying={props.setUnderlying}
-            setExpiry={props.setExpiry}
-            availableUnderlyings={props.availableUnderlyings}
-            availableExpiries={props.availableExpiries}
-          />
-          <OptionChainFilters filters={props.filters} setFilters={props.setFilters} />
-          <Show when={props.activeTab === "chain"}>
-            <Box
-              data-testid="options-chain-actions"
-              className="ml-auto flex shrink-0 items-center gap-2"
-              style={{ height: `${CHAIN_CONTROL_H}px` }}
-            >
-              <Button
-                variant="light"
-                color="primary"
-                size="xs"
-                className="h-6"
-                leftSection={<IconHelpCircle size={12} />}
-                onClick={openGuide}
-                data-testid="open-guide-btn"
+          <ToolbarRow
+            id="options-chain-controls-bar"
+            gap={8}
+            justify="flex-start"
+            wrap={false}
+            className="w-full shrink-0 border-b border-fin-border px-3 py-0.5"
+          >
+            <OptionChainHeader
+              selectedUnderlying={props.selectedUnderlying}
+              selectedExpiry={props.selectedExpiry}
+              setUnderlying={props.setUnderlying}
+              setExpiry={props.setExpiry}
+              availableUnderlyings={props.availableUnderlyings}
+              availableExpiries={props.availableExpiries}
+            />
+            <OptionChainFilters filters={props.filters} setFilters={props.setFilters} />
+            <Show when={props.activeTab === "chain"}>
+              <Box
+                data-testid="options-chain-actions"
+                className="ml-auto flex shrink-0 items-center gap-2"
+                style={{ height: `${CHAIN_CONTROL_H}px` }}
               >
-                Guide
-              </Button>
-              {/* A real <button>, not a Box: the suite asserts
-                  toBeDisabled()/toBeEnabled(), which only exist on a form control. */}
-              <button
-                type="button"
-                disabled={props.loading}
-                aria-label="Refresh option chain"
-                onClick={() => !props.loading && props.refreshChain()}
-                className="inline-flex h-6 w-6 items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted disabled:cursor-default disabled:opacity-50 enabled:cursor-pointer enabled:hover:text-fin-text"
-                data-testid="refresh-chain-btn"
-              >
-                <IconRefresh size={14} />
-              </button>
-            </Box>
-          </Show>
-        </ToolbarRow>
+                <Button
+                  variant="light"
+                  color="primary"
+                  size="xs"
+                  className="h-6"
+                  leftSection={<IconHelpCircle size={12} />}
+                  onClick={openGuide}
+                  data-testid="open-guide-btn"
+                >
+                  Guide
+                </Button>
+                {/* A real <button>, not a Box: the suite asserts
+                    toBeDisabled()/toBeEnabled(), which only exist on a form control. */}
+                <button
+                  type="button"
+                  disabled={props.loading}
+                  aria-label="Refresh option chain"
+                  onClick={() => !props.loading && props.refreshChain()}
+                  className="inline-flex h-6 w-6 items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted disabled:cursor-default disabled:opacity-50 enabled:cursor-pointer enabled:hover:text-fin-text"
+                  data-testid="refresh-chain-btn"
+                >
+                  <IconRefresh size={14} />
+                </button>
+              </Box>
+            </Show>
+          </ToolbarRow>
         </Box>
       </Show>
 

@@ -229,9 +229,6 @@ function OptionsChainWindow(props: {
         data-testid="options-chain-controls"
         className="shrink-0 border-b border-fin-border px-2 py-1"
       >
-        <Text size="xs" fw={700}>
-          CHAIN
-        </Text>
         <TextInput
           aria-label="Symbol"
           data-testid="options-chain-symbol-input"

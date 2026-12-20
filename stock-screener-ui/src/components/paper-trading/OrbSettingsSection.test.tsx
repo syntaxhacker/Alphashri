@@ -99,11 +99,6 @@ describe("OrbSettingsSection", () => {
       expect(section).toHaveAttribute("id", "orb-section");
     });
 
-    it("renders the header text", () => {
-      render(() => <OrbSettingsSection {...defaultProps()} />, { wrapper: Wrapper });
-      expect(screen.getByText("Opening Range Breakout")).toBeInTheDocument();
-    });
-
     it("renders all 5 input fields with correct labels", () => {
       render(() => <OrbSettingsSection {...defaultProps()} />, { wrapper: Wrapper });
       expect(screen.getByLabelText("OR Minutes")).toBeInTheDocument();
@@ -111,15 +106,6 @@ describe("OrbSettingsSection", () => {
       expect(screen.getByLabelText("Take Profit %")).toBeInTheDocument();
       expect(screen.getByLabelText("Min OR Range %")).toBeInTheDocument();
       expect(screen.getByLabelText("Max OR Range %")).toBeInTheDocument();
-    });
-
-    it("renders all descriptions", () => {
-      render(() => <OrbSettingsSection {...defaultProps()} />, { wrapper: Wrapper });
-      expect(screen.getByText("Opening range in minutes")).toBeInTheDocument();
-      expect(screen.getByText("Stop loss percentage")).toBeInTheDocument();
-      expect(screen.getByText("Take profit percentage")).toBeInTheDocument();
-      expect(screen.getByText("Minimum ORB range")).toBeInTheDocument();
-      expect(screen.getByText("Maximum ORB range")).toBeInTheDocument();
     });
 
     it("renders all inputs with correct data-testids", () => {

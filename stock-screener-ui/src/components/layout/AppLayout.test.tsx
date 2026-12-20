@@ -530,18 +530,16 @@ describe("AppLayout", () => {
       </TestWrapper>
     ));
 
+    // One source per declaration: the frame utilities, not an inline duplicate.
     const shell = screen.getByTestId("app-shell");
     expect(shell.className).toContain("h-screen");
     expect(shell.className).toContain("overflow-hidden");
-    expect(shell.style.height).toBe("100vh");
-    expect(shell.style.overflow).toBe("hidden");
 
     const main = screen.getByTestId("app-main");
     expect(main.className).toContain("overflow-hidden");
-    expect(main.style.overflow).toBe("hidden");
     // The rail is a flex column so NavbarNested's internal scroll region can
     // actually shrink; a block wrapper would clip the last nav link.
-    expect(screen.getByTestId("app-navbar").style.display).toBe("flex");
+    expect(screen.getByTestId("app-navbar").className).toContain("flex");
   });
 
   it("keeps the desktop content column structurally unchanged", () => {

@@ -225,6 +225,13 @@ export function CorrelationChart(props: CorrelationChartProps) {
   const hasData = () =>
     props.normalized != null && props.symbols != null && props.symbols.length > 0;
 
+  // One height for the wrapper and the chart node: two copies of the same
+  // expression drift the moment one is edited.
+  const chartHeight = () =>
+    hasData() || props.isLoading
+      ? `${narrow() ? CORRELATION_MIN_HEIGHT.narrow : CORRELATION_MIN_HEIGHT.wide}px`
+      : "36px";
+
   const option = createMemo(() =>
     hasData() ? buildCorrelationOption(props.normalized, props.symbols) : null,
   );
@@ -260,11 +267,11 @@ export function CorrelationChart(props: CorrelationChartProps) {
   });
 
   return (
-    <Box pos="relative" style={{ "min-height": hasData() || props.isLoading ? `${narrow() ? CORRELATION_MIN_HEIGHT.narrow : CORRELATION_MIN_HEIGHT.wide}px` : "36px" }}>
+    <Box pos="relative" style={{ "min-height": chartHeight() }}>
       <div
         data-testid="correlation-chart"
         ref={(el) => (chartEl = el)}
-        style={{ opacity: hasData() ? "1" : "0", "min-height": hasData() || props.isLoading ? `${narrow() ? CORRELATION_MIN_HEIGHT.narrow : CORRELATION_MIN_HEIGHT.wide}px` : "36px" }}
+        style={{ opacity: hasData() ? "1" : "0", "min-height": chartHeight() }}
       />
       <Show when={props.isLoading}>
         <Flex pos="absolute" inset={0} justify="center" align="center" style={{ "z-index": 1, "pointer-events": "none" }}>

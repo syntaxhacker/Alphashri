@@ -1,5 +1,5 @@
 import { Match, Show, Switch, createEffect, on, onCleanup, untrack } from "solid-js";
-import { Box as UiBox, Text as UiText, typeSize } from "@/ui";
+import { Box as UiBox, Skeleton, Text as UiText, typeSize } from "@/ui";
 import type { ChainRow } from "@/api/optionsDock";
 import type { DockLeg } from "@/state/optionsDock";
 import { loadAnalytics, optionsAnalyticsState, refreshAnalytics } from "@/state/optionsAnalytics";
@@ -22,16 +22,8 @@ function LoadingSkeleton() {
       className="flex min-h-0 flex-1 flex-col items-stretch justify-center gap-2 px-2"
       data-testid="analytics-loading"
     >
-      <UiBox
-        aria-hidden="true"
-        className="h-2 w-2/3"
-        style={{ "border-radius": "2px", "background-color": "var(--color-fin-surface-alt)" }}
-      />
-      <UiBox
-        aria-hidden="true"
-        className="h-2 w-1/2"
-        style={{ "border-radius": "2px", "background-color": "var(--color-fin-surface-alt)" }}
-      />
+      <Skeleton h={8} w="66%" radius="xs" />
+      <Skeleton h={8} w="50%" radius="xs" />
       <UiText size="xs" c="dimmed" className="font-mono uppercase" style={{ "font-size": `${typeSize("micro")}px` }}>
         Loading analytics
       </UiText>

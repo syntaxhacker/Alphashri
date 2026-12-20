@@ -53,7 +53,6 @@ export function UserButton(props: { collapsed?: boolean }) {
           data-testid="user-menu-trigger"
           id="user-button"
           className="block w-full p-2 text-fin-text rounded-fin hover:bg-fin-surface-alt"
-          style={{ padding: collapsed() ? "8px" : undefined }}
         >
           <Show
             when={!collapsed()}

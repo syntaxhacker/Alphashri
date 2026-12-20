@@ -180,7 +180,7 @@ export function MarketAlertRow(props: MarketAlertRowProps) {
       data-testid={`market-alert-${alert().kind}`}
       data-severity={alert().severity}
       data-active={active() ? "1" : undefined}
-      title={`${symbol()} · ${ALERT_KIND_LABEL[alert().kind]} · ${alert().title} — ${alert().detail}${alert().source ? ` (${alert().source})` : ""}`}
+      title={[alert().detail, alert().source].filter(Boolean).join(" · ")}
       onClick={clickable() ? () => (onSelect() ?? onOpen())?.(alert()) : undefined}
       tabIndex={clickable() && !alert().href ? 0 : undefined}
       onKeyDown={
@@ -193,9 +193,8 @@ export function MarketAlertRow(props: MarketAlertRowProps) {
             }
           : undefined
       }
-      className="flex items-center gap-1 h-[20px] font-mono cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-fin-primary"
+      className="flex items-center gap-1 h-[20px] font-mono focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-fin-primary"
       style={{
-        "padding-left": "0px",
         "padding-right": "4px",
         "background-color": active() ? palette.SURFACE_ALT : palette.BG,
         "border-bottom": `1px solid ${palette.AXIS_SPLIT}`,
@@ -343,7 +342,7 @@ export function MarketAlertCard(props: MarketAlertCardProps) {
             }
           : undefined
       }
-      className="flex gap-1 font-mono cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-fin-primary"
+      className="flex gap-1 font-mono focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-fin-primary"
       style={{
         "padding-top": compact() ? "4px" : "6px",
         "padding-bottom": compact() ? "4px" : "6px",
@@ -503,6 +502,13 @@ export function MarketAlertLog(props: MarketAlertLogProps) {
   });
   const layout = createMemo(() => logLayoutFor(viewportWidth()));
   const fits = createMemo(() => logLayoutFits(viewportWidth(), layout()));
+  const footerHint = () => {
+    const parts: string[] = [];
+    if (rows().length > 1) parts.push("ARROWS MOVE");
+    if (props.onOpen) parts.push("ENTER OPEN");
+    if (props.onDismiss) parts.push("ESC DISMISS");
+    return parts.join(" · ");
+  };
 
   return (
     <Box
@@ -514,7 +520,6 @@ export function MarketAlertLog(props: MarketAlertLogProps) {
         "background-color": palette.BG,
         border: `1px solid ${palette.BORDER}`,
         "border-bottom": `1px solid ${palette.AXIS_SPLIT}`,
-        outline: "none",
         ...(fill()
           ? { flex: 1, "min-height": "0px", height: heightStyle() ?? "100%" }
           : { height: heightStyle() ?? "320px" }),
@@ -526,7 +531,6 @@ export function MarketAlertLog(props: MarketAlertLogProps) {
         className="flex items-center gap-1 flex-shrink-0"
         style={{
           height: "22px",
-          "padding-left": "0px",
           "padding-right": "4px",
           "background-color": palette.SURFACE,
           "border-bottom": `1px solid ${palette.AXIS_SPLIT}`,
@@ -617,7 +621,9 @@ export function MarketAlertLog(props: MarketAlertLogProps) {
             <Text data-testid="market-alert-log-scroll-cue" size="xs" span c="dimmed">SCROLL →</Text>
           </Show>
         </Box>
-        <Text size="xs" span c="dimmed">↑↓ MOVE · ⏎ OPEN · ESC DISMISS</Text>
+        <Show when={footerHint()}>
+          <Text size="xs" span c="dimmed">{footerHint()}</Text>
+        </Show>
       </Box>
     </Box>
   );
@@ -643,6 +649,11 @@ export function MarketAlertStack(props: MarketAlertStackProps) {
   const max = () => props.max ?? 3;
   const shown = () => alerts().slice(0, max());
   const overflow = () => alerts().length - shown().length;
+  const width = () => {
+    const w = props.width;
+    if (w == null) return "100%";
+    return typeof w === "number" ? `${w}px` : w;
+  };
 
   return (
     <Show when={alerts().length > 0}>
@@ -650,10 +661,8 @@ export function MarketAlertStack(props: MarketAlertStackProps) {
       data-testid="market-alert-stack"
       className="flex flex-col font-mono"
       style={{
-        display: "flex",
-        "flex-direction": "column",
         gap: "0px",
-        width: props.width == null ? "100%" : `${props.width}px`,
+        width: width(),
         "min-width": "0px",
         "background-color": palette.BG,
         border: `1px solid ${palette.BORDER}`,

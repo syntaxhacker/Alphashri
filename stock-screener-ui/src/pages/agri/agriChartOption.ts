@@ -1,10 +1,12 @@
 import {
   alpha,
   INFO,
+  MARKER_BORDER,
   NEGATIVE,
   ORB_AREA,
   POSITIVE,
   PRIMARY,
+  SCALE_BLUE,
   SCALE_CYAN,
   SCALE_VIOLET,
 } from "@/ui/palette";
@@ -486,10 +488,10 @@ function buildOhlc(
         data: candles,
         barMaxWidth: 10,
         itemStyle: {
-          color: POSITIVE,
-          color0: NEGATIVE,
-          borderColor: POSITIVE,
-          borderColor0: NEGATIVE,
+          color: MARKER_BORDER,
+          color0: SCALE_BLUE[6],
+          borderColor: MARKER_BORDER,
+          borderColor0: SCALE_BLUE[6],
         },
         z: 2,
       },

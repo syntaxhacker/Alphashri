@@ -518,7 +518,7 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
                     <Row label="Unknown" value={formatQty(cell().unknown)} ink={palette.VIZ_MUTED} />
                   </Show>
                   <Row label="Total" value={formatQty(cell().total)} />
-                  <Row label="Bar Δ" value={formatQty(tip().column.delta)} />
+                  <Row label="Bar Δ" value={formatSignedQty(tip().column.delta)} />
                 </div>
               )}
             </Show>
@@ -568,7 +568,7 @@ function Row(props: { label: string; value: string; ink?: string }) {
   return (
     <div class="flex justify-between gap-3">
       <span class="text-fin-text-muted">{props.label}</span>
-      <span class="font-mono" style={{ color: props.ink ?? palette.VIZ_TEXT }}>
+      <span class="font-mono" style={props.ink ? { color: props.ink } : undefined}>
         {props.value}
       </span>
     </div>

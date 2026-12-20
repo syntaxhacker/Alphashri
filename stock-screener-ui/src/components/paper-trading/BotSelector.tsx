@@ -76,34 +76,30 @@ export function BotSelector(props: BotSelectorProps) {
             data-testid="bot-select"
           />
         </Box>
-        <Tooltip label={running() ? "Running" : "Stopped"}>
-          <div
-            class="size-2 rounded-full shrink-0"
-            data-testid="bot-status-dot"
-            role="img"
-            aria-label={running() ? "Bot running" : "Bot stopped"}
-            style={{ background: dotBackground() }}
-          />
-        </Tooltip>
+        <div
+          class="size-2 rounded-full shrink-0"
+          data-testid="bot-status-dot"
+          role="img"
+          aria-label={running() ? "Bot running" : "Bot stopped"}
+          style={{ background: dotBackground() }}
+        />
         <Box class={narrow() ? "hidden" : undefined}>
           <Text size="xs" c="dimmed" data-testid="bot-status">
             {running() ? "Running" : "Stopped"}
           </Text>
         </Box>
-        <Tooltip label="Refresh">
-          <Button
-            size="xs"
-            variant="subtle"
-            leftSection={<IconRefresh size={14} />}
-            onClick={handleRefresh}
-            loading={refreshing()}
-            disabled={!props.selectedBotId}
-            data-testid="refresh-btn"
-            aria-label="Refresh"
-          >
-            <Show when={!narrow()}>Refresh</Show>
-          </Button>
-        </Tooltip>
+        <Button
+          size="xs"
+          variant="subtle"
+          leftSection={<IconRefresh size={14} />}
+          onClick={handleRefresh}
+          loading={refreshing()}
+          disabled={!props.selectedBotId}
+          data-testid="refresh-btn"
+          aria-label="Refresh"
+        >
+          <Show when={!narrow()}>Refresh</Show>
+        </Button>
         <Show
           when={running()}
           fallback={

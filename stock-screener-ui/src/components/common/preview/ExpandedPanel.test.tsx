@@ -68,7 +68,7 @@ afterEach(() => {
 });
 
 describe("ExpandedPanel", () => {
-  test("renders a labelled dialog shell with the symbol, candle count and both chart controls", () => {
+  test("renders a labelled dialog shell with the symbol, candle count and chart controls", () => {
     renderWithProviders(() => <ExpandedPanel {...props()} />);
 
     const panel = screen.getByTestId("preview-chart-expanded");
@@ -84,11 +84,10 @@ describe("ExpandedPanel", () => {
     expect(tf.value).toBe("15");
     expect(or.value).toBe("45");
     expect(screen.getByTestId("preview-close-btn")).toBeInTheDocument();
-    expect(screen.getByTestId("preview-open-full-link")).toHaveTextContent("Open Full Chart");
-    expect(screen.getByTestId("preview-open-full-btn")).toBeInTheDocument();
+    expect(screen.getByTestId("preview-open-full-btn")).toHaveTextContent("Open full chart");
   });
 
-  test("names the close control, both selects and the icon-only full-chart button", () => {
+  test("names the close control, both selects and the full-chart button", () => {
     renderWithProviders(() => <ExpandedPanel {...props()} />);
 
     const tf = screen.getByTestId("preview-tf-select").querySelector("select") as HTMLSelectElement;
@@ -96,7 +95,6 @@ describe("ExpandedPanel", () => {
     expect(tf).toHaveAttribute("aria-label", "Chart timeframe");
     expect(or).toHaveAttribute("aria-label", "Opening range in minutes");
     expect(screen.getByTestId("preview-close-btn")).toHaveAttribute("aria-label", "close");
-    expect(screen.getByTestId("preview-open-full-btn")).toHaveAttribute("aria-label", "Open full chart");
 
     expect(screen.getByRole("combobox", { name: "Chart timeframe" })).toBe(tf);
     expect(screen.getByRole("combobox", { name: "Opening range in minutes" })).toBe(or);
@@ -129,8 +127,7 @@ describe("ExpandedPanel", () => {
     expect(p.onOrMinutesChange).toHaveBeenCalledWith("60");
 
     fireEvent.click(screen.getByTestId("preview-open-full-btn"));
-    fireEvent.click(screen.getByTestId("preview-open-full-link"));
-    expect(p.onOpenFull).toHaveBeenCalledTimes(2);
+    expect(p.onOpenFull).toHaveBeenCalledTimes(1);
     expect(p.onOpenFull).toHaveBeenCalledWith("RELIANCE");
 
     fireEvent.click(screen.getByTestId("preview-chart-retry"));

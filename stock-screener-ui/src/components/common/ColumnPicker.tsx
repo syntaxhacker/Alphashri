@@ -1,6 +1,7 @@
 import { Index, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { Portal } from "solid-js/web";
 import { Button, Checkbox, Tooltip, typeSize } from "@/ui";
+import { IconDotsVertical } from "./Icons";
 
 /**
  * One row of the picker. `locked` columns are the table's identity columns
@@ -144,14 +145,14 @@ export function ColumnPicker(props: ColumnPickerProps) {
           >
             <div class="flex items-center justify-between gap-2 px-2 shrink-0 border-b border-fin-border" style={{ height: ROW_H }}>
               <span class="text-ui-micro font-mono uppercase tracking-wide text-fin-text-muted">Columns</span>
-              <button
-                type="button"
+              <Button
+                size="xs"
+                variant="subtle"
                 onClick={() => props.onReset()}
                 data-testid="table-column-picker-reset"
-                class="text-ui-micro underline decoration-dotted underline-offset-2 text-fin-text-muted hover:text-fin-text"
               >
                 Reset to default
-              </button>
+              </Button>
             </div>
             <ul class="m-0 p-0 list-none overflow-y-auto" style={{ "min-height": "0px" }}>
               {/* `Index` keys by position: toggling a checkbox must not remount
@@ -174,14 +175,12 @@ export function ColumnPicker(props: ColumnPickerProps) {
                       if (from !== null) move(from, row());
                     }}
                   >
-                    <span
-                      role="button"
-                      tabindex={0}
+                    <button
+                      type="button"
                       draggable="true"
-                      aria-label={`Reorder ${item().label}`}
-                      title="Drag to reorder, or use ↑ / ↓"
+                      aria-label={`Reorder ${item().label}: drag, or press Arrow Up / Arrow Down`}
                       data-testid={`table-column-picker-handle-${item().id}`}
-                      class="shrink-0 cursor-grab select-none text-fin-text-muted hover:text-fin-text"
+                      class="shrink-0 cursor-grab select-none border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-text"
                       style={{ "font-size": `${typeSize("micro")}px`, "line-height": "1" }}
                       onDragStart={(event) => {
                         setDragFrom(row());
@@ -198,8 +197,8 @@ export function ColumnPicker(props: ColumnPickerProps) {
                         }
                       }}
                     >
-                      ⠿
-                    </span>
+                      <IconDotsVertical size={12} />
+                    </button>
                     <Checkbox
                       size="xs"
                       label={item().label}

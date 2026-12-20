@@ -9,7 +9,7 @@
  */
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { Box, Chip, SegmentedControl, Text, typeSize } from "@/ui";
-import { VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_TEXT } from "@/ui/palette";
+import { CHART_AXIS, CHART_GRID, CHART_LABEL, CHART_MUTED, VIZ_BG, VIZ_PANEL } from "@/ui/palette";
 import { displaySymbol } from "@/config/tvSymbols";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { loadEcharts } from "@/utils/loadEcharts";
@@ -352,7 +352,7 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
   });
   return {
     backgroundColor: "transparent",
-    textStyle: { color: VIZ_TEXT, fontFamily: "ui-monospace, monospace", fontSize: typeSize("micro") },
+    textStyle: { color: CHART_LABEL, fontFamily: "ui-monospace, monospace", fontSize: typeSize("micro") },
     aria: {
       enabled: true,
       label: {
@@ -368,8 +368,8 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
       trigger: "item",
       confine: true,
       backgroundColor: VIZ_PANEL,
-      borderColor: VIZ_GRID,
-      textStyle: { color: VIZ_TEXT, fontSize: typeSize("micro") },
+      borderColor: CHART_AXIS,
+      textStyle: { color: CHART_LABEL, fontSize: typeSize("micro") },
       formatter: (params: { data?: (typeof data)[number] }) => {
         const d = params?.data;
         if (!d) return "";
@@ -383,14 +383,14 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
       splitNumber: 4,
       axisLabel: {
         show: !opts.narrow,
-        color: VIZ_MUTED,
+        color: CHART_LABEL,
         fontSize: typeSize("micro"),
         formatter: (value: number) =>
           frame.metric === "turnover"
             ? formatCurrencyCompact(value, opts.currency ?? "INR")
             : value.toFixed(1),
       },
-      splitLine: { lineStyle: { color: VIZ_GRID, type: "dashed" } },
+      splitLine: { lineStyle: { color: CHART_GRID, type: "dashed" } },
     },
     yAxis: {
       type: "category",
@@ -401,7 +401,7 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
       // Only the top-N ticks are shown; the rest of the pool waits below.
       max: Math.max(0, frame.displayed.length - 1),
       axisLabel: {
-        color: VIZ_TEXT,
+        color: CHART_LABEL,
         fontSize: typeSize("micro"),
         formatter: (value: string) => displaySymbol(value),
       },
@@ -421,7 +421,7 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
           position: "right",
           fontSize: typeSize("micro"),
           fontFamily: "ui-monospace, monospace",
-          color: VIZ_TEXT,
+          color: CHART_LABEL,
           valueAnimation: animated,
           formatter: labelFor,
         },
@@ -641,7 +641,7 @@ export function BarRaceView(props: BarRaceViewProps) {
       >
         <Box
           className="min-h-10 flex-shrink-0 flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-2 py-1"
-          style={{ "border-color": VIZ_GRID }}
+          style={{ "border-color": CHART_GRID }}
           data-testid="race-toolbar"
         >
           <VisTitle>Bar race</VisTitle>
@@ -672,11 +672,11 @@ export function BarRaceView(props: BarRaceViewProps) {
           />
           <Box className="flex-1 min-w-0" />
           <Show when={paused()}>
-            <Text size="xs" c={VIZ_MUTED} className="whitespace-nowrap" data-testid="race-held">
+            <Text size="xs" c={CHART_MUTED} className="whitespace-nowrap" data-testid="race-held">
               Held{appliedDataTime() ? ` · as of ${appliedDataTime()}` : ""}
             </Text>
           </Show>
-          <Text size="xs" c={VIZ_MUTED} className="whitespace-nowrap font-mono tabular-nums max-sm:hidden" data-testid="race-count">
+          <Text size="xs" c={CHART_MUTED} className="whitespace-nowrap font-mono tabular-nums max-sm:hidden" data-testid="race-count">
             {applied() ? `top ${applied()!.displayed.length} · pool ${applied()!.pool.length}` : ""}
           </Text>
         </Box>
@@ -710,13 +710,13 @@ export function BarRaceView(props: BarRaceViewProps) {
 
         <Box
           className="min-h-8 flex-shrink-0 border-t px-2 py-1 flex items-center gap-2 flex-wrap"
-          style={{ "border-color": VIZ_GRID, "background-color": VIZ_BG }}
+          style={{ "border-color": CHART_GRID, "background-color": VIZ_BG }}
           data-testid="race-legend"
         >
-          <Text size="xs" c={VIZ_MUTED} className="min-w-0">
+          <Text size="xs" c={CHART_LABEL} className="min-w-0">
             {legendText()}
           </Text>
-          <Text size="xs" c={VIZ_MUTED} className="ml-auto whitespace-nowrap" data-testid="race-asof">
+          <Text size="xs" c={CHART_MUTED} className="ml-auto whitespace-nowrap" data-testid="race-asof">
             {appliedDataTime() ? `as of ${appliedDataTime()}` : ""}
           </Text>
         </Box>

@@ -239,7 +239,8 @@ describe("market heatmap compact filter popover", () => {
 
     await waitFor(() => expect(screen.getByTestId("heatmap-filters-button")).toBeInTheDocument());
     const button = screen.getByTestId("heatmap-filters-button");
-    expect(button).toHaveTextContent("Filters (0)");
+    expect(button).toHaveTextContent("Filters");
+    expect(screen.queryByTestId("heatmap-filter-badge")).toBeNull();
 
     openFilters();
     fireEvent.click(screen.getByTestId("heatmap-filter-cap-etf"));

@@ -19,7 +19,6 @@ const explainer = (kind: string) =>
 const smcIfvg: ReplayStrategyPlugin = {
   id: "smc-ifvg",
   label: "SMC iFVG",
-  subtitle: "validated engine on real NQ ticks",
   mode: "review",
   endpoint: "/api/poc/smc-ifvg",
   dates: DUKA_DATES,
@@ -72,7 +71,7 @@ const smcIfvg: ReplayStrategyPlugin = {
     );
   },
   summary: (bundle) =>
-    `trading/smc_ifvg.py · history-only signals · tick fills (ask/bid, SL-first) · structure TP (RR≥3) or trail · NQ=F ${bundle.basis != null ? `(basis +${bundle.basis.toFixed(1)})` : ""} · ${TZ_IST_LABEL}`,
+    `NQ ticks · momentum and reversion entries · stop-first fills · structure target or trail${bundle.basis != null ? ` · basis +${bundle.basis.toFixed(1)}` : ""} · ${TZ_IST_LABEL}`,
 };
 
 export default smcIfvg;

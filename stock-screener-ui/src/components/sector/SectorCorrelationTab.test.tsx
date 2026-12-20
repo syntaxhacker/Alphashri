@@ -311,9 +311,7 @@ describe("SectorCorrelationTab ranked boards", () => {
     render(() => <SectorCorrelationTab />);
 
     expect(
-      within(screen.getByTestId("rotation-timeline")).getByText(
-        "Sector Rotation (1-Month Rank Change)",
-      ),
+      within(screen.getByTestId("rotation-timeline")).getByText("Rank change"),
     ).toBeInTheDocument();
     expect(
       within(screen.getByTestId("sector-beta-chart")).getByText("Beta vs Benchmark · NIFTY 50"),

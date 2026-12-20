@@ -80,7 +80,7 @@ export function ThemeMembersDrawer(props: ThemeMembersDrawerProps) {
       open={props.open}
       onClose={props.onClose}
       title={title() || "Theme members"}
-      subtitle={loading() ? "Loading members…" : `${count()} members${props.slug ? ` · ${props.slug}` : ""}`}
+      subtitle={loading() ? "Loading members…" : `${count()} members`}
       description={description()}
       symbols={members()}
       loading={loading()}
@@ -114,11 +114,6 @@ export function ThemeMembersDrawer(props: ThemeMembersDrawerProps) {
       footerLeft={
         <Text c="dimmed" truncate className="text-ui-micro">
           {members().length === count() ? `${count()} listed` : `${members().length} of ${count()}`}
-        </Text>
-      }
-      footerRight={
-        <Text c="dimmed" className="text-ui-micro">
-          TV symbol · chart
         </Text>
       }
     />

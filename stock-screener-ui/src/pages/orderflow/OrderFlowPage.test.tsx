@@ -121,8 +121,8 @@ describe("OrderFlowPage", () => {
     expect(await screen.findByTestId("orderflow-footprint-canvas")).toBeInTheDocument();
     expect(screen.getByTestId("orderflow-stat-last")).toHaveTextContent("25,750.50");
     expect(screen.getByTestId("orderflow-stat-delta")).toHaveTextContent("+120");
-    expect(screen.getByText("5-level book")).toBeInTheDocument();
-    expect(screen.getByText("side inferred")).toBeInTheDocument();
+    expect(screen.getByTestId("orderflow-stat-feed")).toHaveTextContent("5-level book");
+    expect(screen.getByText(/Side is inferred from the touch/)).toBeInTheDocument();
     expect(screen.getByText("BIG ORDERS")).toBeInTheDocument();
     expect(screen.getByText("RESTING WALLS")).toBeInTheDocument();
     expect(screen.getByTestId("orderflow-stats-table")).toBeInTheDocument();
@@ -204,6 +204,38 @@ describe("OrderFlowPage", () => {
     mockedSession.mockRejectedValue(new Error("broker session expired"));
     render(() => <OrderFlowPage />);
     expect(await screen.findByTestId("orderflow-error")).toHaveTextContent("broker session expired");
+    // The failed fetch still offers a retry instead of a dead end.
+    expect(screen.getByTestId("orderflow-refresh")).toBeInTheDocument();
+  });
+
+  test("describes a non-Error rejection instead of rendering [object Object]", async () => {
+    mockedStatus.mockRejectedValue({ detail: "broker session expired" });
+    mockedSession.mockRejectedValue({ detail: "broker session expired" });
+    render(() => <OrderFlowPage />);
+
+    const alert = await screen.findByTestId("orderflow-error");
+    expect(alert).toHaveTextContent("broker session expired");
+    expect(alert).not.toHaveTextContent("[object Object]");
+  });
+
+  test("retries an initial-load failure from the error band", async () => {
+    mockedStatus
+      .mockRejectedValueOnce(new Error("upstream down"))
+      .mockResolvedValue(sampleOrderFlowStatus() as never);
+    mockedSession.mockRejectedValueOnce(new Error("upstream down")).mockResolvedValue({
+      live: false,
+      session: null,
+      symbol: "NIFTY-FUT",
+      reason: "no_session",
+      market_open: true,
+      capabilities: { depth_levels: 5, has_order_counts: true, prints: true, side_inferred: true },
+    } as never);
+    render(() => <OrderFlowPage />);
+
+    await screen.findByTestId("orderflow-error");
+    fireEvent.click(screen.getByTestId("orderflow-retry"));
+    await waitFor(() => expect(mockedSession).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId("orderflow-error")).not.toBeInTheDocument());
   });
 
   test("shows candle legend only in candles view", async () => {

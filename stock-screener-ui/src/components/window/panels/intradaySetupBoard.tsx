@@ -150,7 +150,6 @@ export function IntradaySetupBoardView(props: {
               size="xs"
               variant="subtle"
               aria-label="Refresh intraday matrix"
-              title="Refresh intraday matrix"
               data-testid="intraday-setup-refresh"
               disabled={props.unavailable}
               aria-disabled={props.unavailable || undefined}
@@ -351,7 +350,7 @@ export function IntradaySetupBoardView(props: {
                                           data-testid={`intraday-setup-chip-${candidate.symbol}-${criterion.id}`}
                                           className="rounded-sm border border-fin-border bg-fin-surface-alt px-1 text-ui-micro text-fin-text"
                                         >
-                                          ✓ {criterion.detail}
+                                          {criterion.detail}
                                         </span>
                                       )}
                                     </For>

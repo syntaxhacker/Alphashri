@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, waitFor } from "@solidjs/testing-library";
+import { render, screen, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { LLMStatsPanel } from "./LLMStatsPanel";
 import { setupBrowserMocks } from "../../test-utils/setupBrowser";
@@ -67,5 +67,31 @@ describe("LLMStatsPanel empty runs", () => {
 
     expect(screen.getAllByText("No recent runs")).toHaveLength(1);
     expect(screen.getByTestId("compact-panel").getAttribute("data-description")).toBe("");
+  });
+
+  it("renders an object-shaped server error as text with a fixed title and Retry", async () => {
+    mockFetchWithAuth.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        error: { detail: "database unavailable" },
+        aggregate: {
+          total_runs: 0,
+          total_tokens: 0,
+          total_cost_usd: 0,
+          avg_response_time_ms: 0,
+          models_used: [],
+        },
+        recent_runs: [],
+      }),
+    });
+    render(() => <LLMStatsPanel />);
+
+    const alert = await screen.findByTestId("admin-llm-error");
+    expect(alert).toHaveTextContent("LLM stats unavailable");
+    expect(alert).toHaveTextContent("database unavailable");
+    expect(alert).not.toHaveTextContent("[object Object]");
+
+    fireEvent.click(screen.getByTestId("admin-llm-retry"));
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledTimes(2));
   });
 });

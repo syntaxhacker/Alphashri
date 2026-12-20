@@ -1,7 +1,6 @@
 import { createMemo, type JSX } from "solid-js";
 import type { TableColumnDef } from "../../common/TanStackTable";
 import { Box, Text } from "@/ui";
-import { NEGATIVE, POSITIVE } from "@/ui/palette";
 import { TanStackTable } from "../../common/TanStackTable";
 import {
   formatCr,
@@ -31,12 +30,12 @@ function SplitValue(props: { data: PositioningData }) {
   const bullish = Math.abs(props.data.split.bullish_cr ?? 0);
   const gross = bearish + bullish;
   return (
-    <Box style={{ display: "flex", "flex-direction": "column", gap: "4px", "min-width": "160px" }}>
-      <Box style={{ display: "flex", width: "100%", height: "8px", "border-radius": "1px", overflow: "hidden" }}>
-        <Box style={{ width: `${props.data.split.bearish_pct}%`, "background-color": NEGATIVE }} />
-        <Box style={{ width: `${props.data.split.bullish_pct}%`, "background-color": POSITIVE }} />
+    <Box className="flex min-w-[160px] flex-col gap-1">
+      <Box className="flex h-2 w-full overflow-hidden rounded-sm">
+        <Box className="bg-fin-negative" style={{ width: `${props.data.split.bearish_pct}%` }} />
+        <Box className="bg-fin-positive" style={{ width: `${props.data.split.bullish_pct}%` }} />
       </Box>
-      <Text size="xs" ta="right" style={{ "font-variant-numeric": "tabular-nums" }}>
+      <Text size="xs" ta="right" className="font-mono tabular-nums">
         {formatCr(gross)} · 100%
       </Text>
     </Box>

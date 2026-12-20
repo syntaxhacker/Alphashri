@@ -24,10 +24,6 @@ interface GroupPerformancePanelProps {
   defaultCollapsed?: boolean;
 }
 
-function sanitizeTestId(name: string): string {
-  return name;
-}
-
 /** A partial payload must not turn bar geometry into `width: NaN%`. */
 function finiteChange(value: number | null | undefined): number {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
@@ -229,7 +225,7 @@ export function GroupPerformancePanel(props: GroupPerformancePanelProps) {
                     const positive = finiteChange(g.change) >= 0;
                     return (
                       <Box
-                        data-testid={`group-performance-row-${sanitizeTestId(g.name)}`}
+                        data-testid={`group-performance-row-${g.name}`}
                         data-group={g.name}
                         role={props.onSelectGroup ? "button" : undefined}
                         tabIndex={props.onSelectGroup ? 0 : undefined}
@@ -259,7 +255,7 @@ export function GroupPerformancePanel(props: GroupPerformancePanelProps) {
                         >
                           <Box
                             aria-hidden="true"
-                            data-testid={`group-performance-bar-${sanitizeTestId(g.name)}`}
+                            data-testid={`group-performance-bar-${g.name}`}
                             data-value={g.change}
                             data-positive={positive ? "true" : "false"}
                             className="h-full rounded-sm"
@@ -275,7 +271,7 @@ export function GroupPerformancePanel(props: GroupPerformancePanelProps) {
                           span
                           ta="right"
                           className="w-[52px] flex-shrink-0 font-mono text-ui-micro tabular-nums"
-                          data-testid={`group-performance-value-${sanitizeTestId(g.name)}`}
+                          data-testid={`group-performance-value-${g.name}`}
                         >
                           {formatPercentage(g.change)}
                         </Text>

@@ -575,7 +575,6 @@ export function HomePage(props: HomePageProps) {
                       type="button"
                       data-testid={`home-layout-tab-${slug(layout.name ?? "")}-close`}
                       aria-label={`Close ${layout.name ?? "Main"} layout`}
-                      title={`Close ${layout.name ?? "Main"} layout`}
                       class={`mr-1 grid h-6 w-6 shrink-0 place-items-center rounded-sm leading-none text-fin-text-muted hover:bg-fin-border hover:text-fin-negative ${
                         config().active === layout.name
                           ? "opacity-100"

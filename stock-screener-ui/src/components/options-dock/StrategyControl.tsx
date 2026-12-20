@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, untrack } from "solid-js";
 import { Badge, Box, Text, Tooltip, typeSize } from "@/ui";
 import { DIALOG_SHADOW } from "@/ui/palette";
+import { IconChevronDown } from "@/components/common/Icons";
 import {
   STRATEGY_PRESETS,
   strategiesFor,
@@ -310,15 +311,16 @@ export function StrategyControl() {
           data-testid="options-strategy"
           onClick={toggle}
           onKeyDown={onTriggerKeyDown}
-          className="inline-flex h-6 min-w-0 flex-1 cursor-pointer items-center gap-1 border border-fin-border bg-fin-surface px-1 font-mono text-ui-micro text-fin-text hover:border-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
-          style={{ "border-radius": "4px" }}
+          className="inline-flex h-6 min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-sm border border-fin-border bg-fin-surface px-1 font-mono text-ui-micro text-fin-text hover:border-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
         >
           <span className="min-w-0 truncate" title={active()?.name ?? undefined}>
             {active()?.name ?? "No strategy"}
           </span>
-          <span aria-hidden="true" className="shrink-0 text-fin-text-muted">
-            {open() ? "▴" : "▾"}
-          </span>
+          <IconChevronDown
+            size={12}
+            aria-hidden="true"
+            className={`shrink-0 text-fin-text-muted transition-transform ${open() ? "rotate-180" : ""}`}
+          />
         </Box>
 
         <Show when={active()}>
@@ -345,13 +347,12 @@ export function StrategyControl() {
           aria-label="Option strategies"
           onKeyDown={onPanelKeyDown}
           data-testid="options-strategy-menu"
-          className="fixed z-[1300] flex flex-col overflow-y-auto border border-fin-border bg-fin-surface py-1 text-fin-text"
+          className="fixed z-[1300] flex flex-col overflow-y-auto rounded-fin border border-fin-border bg-fin-surface py-1 text-fin-text"
           style={{
             top: `${position().top}px`,
             left: `${position().left}px`,
             "min-width": `${PANEL_MIN_WIDTH}px`,
             "max-height": `${position().maxHeight}px`,
-            "border-radius": "6px",
             "box-shadow": DIALOG_SHADOW,
           }}
         >

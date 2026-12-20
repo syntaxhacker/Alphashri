@@ -272,13 +272,6 @@ export function ReplayChart(props: ReplayChartProps) {
           />
           <Switch
             size="xs"
-            label="Markers"
-            checked
-            disabled
-            data-testid="replay-show-markers"
-          />
-          <Switch
-            size="xs"
             label="ORB"
             checked={props.chartOptions.show_orb_zones}
             onChange={(checked) => props.setChartOptions({ show_orb_zones: checked })}

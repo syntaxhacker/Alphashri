@@ -255,6 +255,11 @@ describe("ScreenerConfigView", () => {
     };
     const uniqueFetches = () => new Set(mockFetchWithAuth.mock.calls.map((c) => String(c[0]))).size;
     it("Preview fetches on screener change with debounce", async () => {
+      // Preview mounts from earlier tests can still have their 500ms debounce
+      // timer pending. Let those fire on real timers first: once fake timers
+      // are installed, advanceTimersByTimeAsync would flush them into this
+      // test's fetch log and inflate the unique-URL count.
+      await new Promise((resolve) => setTimeout(resolve, 600));
       vi.useFakeTimers();
       try {
         mockFetchWithAuth.mockReset();
@@ -297,8 +302,10 @@ describe("ScreenerConfigView", () => {
   describe("preview panel", () => {
     it("Preview shows loading state", () => {
       renderWithProvider(<ScreenerConfigView {...defaultProps} />);
-      expect(screen.getByTestId("preview-loading")).toBeInTheDocument();
-      expect(screen.getByText("Loading...")).toBeInTheDocument();
+      const loading = screen.getByTestId("preview-loading");
+      expect(loading).toBeInTheDocument();
+      expect(loading).toHaveAttribute("role", "status");
+      expect(loading).toHaveAttribute("aria-label", "Loading preview");
     });
 
     it("Preview shows empty state when no stocks", async () => {

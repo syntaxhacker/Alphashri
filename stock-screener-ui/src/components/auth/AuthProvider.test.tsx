@@ -32,12 +32,6 @@ function TestConsumer() {
       <button data-testid="btn-logout" onClick={() => auth.logout()}>
         Logout
       </button>
-      <button
-        data-testid="btn-check-auth"
-        onClick={() => auth.checkAuth?.()}
-      >
-        CheckAuth
-      </button>
       <button data-testid="btn-clear-error" onClick={() => auth.clearError()}>
         ClearError
       </button>

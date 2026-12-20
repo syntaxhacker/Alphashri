@@ -1,5 +1,6 @@
 import type { TableColumnDef } from "../common/TanStackTable";
-import { Box, Tooltip } from "@/ui";
+import { ActionIcon, Tooltip } from "@/ui";
+import { IconChevronDown, IconChevronRight } from "./icons";
 import { BadgeCell, NumCell, TextCell } from "../common/tableCells";
 import { SymbolLink } from "../common/SymbolLink";
 import type { FnoScreenerRow, FnoScreenerSide } from "../../api/fnoScreener";
@@ -60,9 +61,10 @@ export function buildFnoColumns(
       cell: ({ row }) => {
         const expanded = row.isExpanded();
         return (
-          <Box
-            component="button"
-            type="button"
+          <ActionIcon
+            size="xs"
+            variant="subtle"
+            color="secondary"
             aria-expanded={expanded}
             aria-label={expanded ? "Collapse details" : "Expand details"}
             data-testid={`fno-expand-${row.original.symbol}`}
@@ -70,10 +72,13 @@ export function buildFnoColumns(
               e.stopPropagation();
               row.toggle();
             }}
-            className="inline-flex h-[20px] min-w-[24px] cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-ui-micro leading-none text-inherit"
           >
-            {expanded ? "▼" : "▶"}
-          </Box>
+            {expanded ? (
+              <IconChevronDown size={12} aria-hidden="true" />
+            ) : (
+              <IconChevronRight size={12} aria-hidden="true" />
+            )}
+          </ActionIcon>
         );
       },
     },

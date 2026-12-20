@@ -43,7 +43,7 @@ export function WallsModalHeader(props: { walls: WallsPayload }) {
           "padding-right": `${REPORT_PAD.sm}px`,
         }}
       >
-        {props.walls.state.replace("_", " ")}
+        {props.walls.state.replaceAll("_", " ")}
       </Badge>
       <Text size="xs" span style={{ color: palette.TEXT_MUTED }}>
         {wallsDteLabel(props.walls)} · {props.walls.expiry ?? "—"} · {props.walls.freshness.rows} rows

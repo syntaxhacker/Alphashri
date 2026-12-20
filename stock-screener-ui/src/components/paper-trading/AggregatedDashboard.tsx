@@ -13,13 +13,9 @@ import {
   PERF_NEGATIVE,
   POSITIVE,
   NEGATIVE,
-  CREAM,
   BLACK,
   TEXT_MUTED,
-  BROWN,
-  BROWN_DARK,
-  SECTOR_GREEN,
-  SECTOR_RED,
+  VIZ_CATEGORICAL,
 } from "../../config/colors";
 import { withAlpha } from "../../utils/color";
 import { chartTooltip } from "@/utils/chart/tooltip";
@@ -41,15 +37,14 @@ const splitLine = { lineStyle: { color: withAlpha(TEXT_MUTED, 0.14) } };
 const CHART_HERO = 240;
 const CHART_ROW = 200;
 
-// Exit reasons get semantic colors (TP green / SL red); anything else neutrals.
-const EXIT_NEUTRALS = [CREAM, TEXT_MUTED, BROWN, BROWN_DARK, SECTOR_GREEN, SECTOR_RED];
+// Only genuinely semantic exit reasons get red/green; the rest use the
+// categorical viz ramp so colour never implies a meaning it does not carry.
 function exitColor(reason: string, index: number) {
   const r = reason.toLowerCase();
   if (/tp|profit|target|take/.test(r)) return POSITIVE;
   if (/sl|stop|loss/.test(r)) return NEGATIVE;
-  if (/trail/.test(r)) return SECTOR_GREEN;
   if (/breakeven|\bbe\b|time|expir/.test(r)) return TEXT_MUTED;
-  return EXIT_NEUTRALS[index % EXIT_NEUTRALS.length];
+  return VIZ_CATEGORICAL[index % VIZ_CATEGORICAL.length];
 }
 
 function formatPf(value: number | null) {
@@ -65,12 +60,6 @@ function formatHold(minutes: number | null | undefined) {
 
 function pct(value: number) {
   return `${value.toFixed(1)}%`;
-}
-
-function compactRupees(value: number): string {
-  const thousands = value / 1000;
-  if (Math.abs(thousands) < 1) return `₹${value}`;
-  return `₹${Number.isInteger(thousands) ? thousands : thousands.toFixed(1)}k`;
 }
 
 function DashboardSymbolCell(props: { symbol: string }) {
@@ -125,16 +114,7 @@ function EquityChart(props: { data: PaperDashboardAnalyticsData }) {
         smooth: true,
         showSymbol: false,
         lineStyle: { width: 2, color: lineColor },
-        areaStyle: {
-          color: {
-            type: "linear",
-            x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [
-              { offset: 0, color: withAlpha(isPositive ? PERF_POSITIVE : PERF_NEGATIVE, 0.28) },
-              { offset: 1, color: withAlpha(isPositive ? PERF_POSITIVE : PERF_NEGATIVE, 0.02) },
-            ],
-          },
-        },
+        areaStyle: { color: withAlpha(isPositive ? PERF_POSITIVE : PERF_NEGATIVE, 0.12) },
       }],
     );
   };
@@ -175,16 +155,7 @@ function DrawdownChart(props: { data: PaperDashboardAnalyticsData }) {
       smooth: true,
       showSymbol: false,
       lineStyle: { width: 2, color: NEGATIVE },
-      areaStyle: {
-        color: {
-          type: "linear",
-          x: 0, y: 0, x2: 0, y2: 1,
-          colorStops: [
-            { offset: 0, color: withAlpha(NEGATIVE, 0.25) },
-            { offset: 1, color: withAlpha(NEGATIVE, 0.02) },
-          ],
-        },
-      },
+      areaStyle: { color: withAlpha(NEGATIVE, 0.12) },
     }],
     "{value}%",
   );
@@ -199,7 +170,7 @@ function BotComparisonChart(props: { data: PaperDashboardAnalyticsData }) {
       tooltip: chartTooltip("axis"),
       xAxis: {
         type: "value" as const,
-        axisLabel: { fontSize: typeSize("micro"), formatter: compactRupees, hideOverlap: true },
+        axisLabel: { fontSize: typeSize("micro"), formatter: (v: number) => formatCurrencyCompact(v), hideOverlap: true },
         splitLine,
       },
       yAxis: { type: "category" as const, data: bots.map((b) => b.bot_name), axisLabel: { fontSize: typeSize("micro") }, splitLine },
@@ -279,8 +250,8 @@ function BotRankingPanel(props: { bots: PaperDashboardBotRanking[] }) {
       meta: { align: "center" },
       accessorKey: "bot_id",
       cell: ({ row }) => (
-        <Text fw={700} size="sm" c={row.index === 0 ? "warning" : row.index < 3 ? undefined : "dimmed"}>
-          {row.index === 0 ? "🥇" : row.index === 1 ? "🥈" : row.index === 2 ? "🥉" : row.index + 1}
+        <Text fw={600} size="sm" c="dimmed" className="font-mono tabular-nums">
+          {row.index + 1}
         </Text>
       ),
     },

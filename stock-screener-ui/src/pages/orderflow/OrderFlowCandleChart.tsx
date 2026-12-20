@@ -20,6 +20,7 @@ import { formatISTCrosshair, formatISTTick } from "@/utils/istChartTime";
 import {
   aggregateBars,
   computeAbsorption,
+  formatQty,
   parseIstTime,
   sessionValueArea,
   type AbsorptionEvent,
@@ -103,12 +104,13 @@ export function OrderFlowCandleChart(props: Props) {
     });
 
     candles = chart.addSeries(CandlestickSeries, {
-      upColor: palette.POSITIVE_COLOR,
-      downColor: palette.NEGATIVE_COLOR,
-      borderUpColor: palette.POSITIVE_COLOR,
-      borderDownColor: palette.NEGATIVE_COLOR,
-      wickUpColor: palette.POSITIVE_COLOR,
-      wickDownColor: palette.NEGATIVE_COLOR,
+      // Neutral candle inks shared with the page legend, not volume green/red.
+      upColor: palette.ORDERFLOW_CANDLE_UP,
+      downColor: palette.ORDERFLOW_CANDLE_DOWN,
+      borderUpColor: palette.ORDERFLOW_CANDLE_UP,
+      borderDownColor: palette.ORDERFLOW_CANDLE_DOWN,
+      wickUpColor: palette.ORDERFLOW_CANDLE_UP,
+      wickDownColor: palette.ORDERFLOW_CANDLE_DOWN,
       priceLineColor: palette.VIZ_TEXT,
       priceLineStyle: LineStyle.Dashed,
       lastValueVisible: true,
@@ -214,7 +216,7 @@ export function OrderFlowCandleChart(props: Props) {
         position: print.side >= 0 ? "belowBar" : "aboveBar",
         color: print.side >= 0 ? palette.ORDERFLOW_PRINT_BUY : palette.ORDERFLOW_PRINT_SELL,
         shape: "circle",
-        text: `${Math.round(print.qty)}`,
+        text: formatQty(print.qty),
       }));
     markers.setMarkers(printMarkers);
 

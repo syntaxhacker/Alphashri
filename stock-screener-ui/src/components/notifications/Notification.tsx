@@ -1,8 +1,7 @@
 import { createEffect, onCleanup } from "solid-js";
-import { ActionIcon, Box, Paper, Text } from "@/ui";
-import { IconX } from "../common/Icons";
+import { ActionIcon, Box, Text } from "@/ui";
+import { Icon, IconX } from "../common/Icons";
 import * as palette from "@/ui/palette";
-import { withAlpha } from "@/utils/color";
 import type { Notification } from "../../state/store/notificationsSlice";
 
 type NotificationItemProps = {
@@ -12,22 +11,22 @@ type NotificationItemProps = {
 
 export const typeConfig = {
   success: {
-    icon: "✓",
+    icon: "check",
     color: palette.POSITIVE,
     borderColor: palette.POSITIVE,
   },
   error: {
-    icon: "✕",
+    icon: "x",
     color: palette.NEGATIVE,
     borderColor: palette.NEGATIVE,
   },
   warning: {
-    icon: "⚠",
+    icon: "alert-triangle",
     color: palette.WARNING,
     borderColor: palette.WARNING,
   },
   info: {
-    icon: "ℹ",
+    icon: "info-circle",
     color: palette.INFO,
     borderColor: palette.INFO,
   },
@@ -48,22 +47,24 @@ export function NotificationItem(props: NotificationItemProps) {
   });
 
   return (
-    <Paper
+    <Box
       role="alert"
       aria-live="polite"
       aria-atomic="true"
       data-testid={`notification-${props.notification.type}`}
       data-notification-id={props.notification.id}
-      className="flex items-start gap-3 rounded-fin"
+      className="flex items-start gap-2 rounded-sm bg-fin-surface px-3 py-2"
       style={{
-        padding: "12px 16px",
-        "border-left": `3px solid ${config().borderColor}`,
-        "border-radius": "8px",
-        "box-shadow": `0 4px 12px ${withAlpha(palette.BG, 0.08)}`,
+        "border-left": `2px solid ${config().borderColor}`,
+        "font-variant-numeric": "tabular-nums",
       }}
     >
-      <Box aria-hidden="true" style={{ "line-height": 1.5, color: config().color }}>
-        {config().icon}
+      <Box
+        aria-hidden="true"
+        className="inline-flex shrink-0 items-center pt-0.5"
+        style={{ color: config().color }}
+      >
+        <Icon name={config().icon} size={12} />
       </Box>
       <Text size="sm" data-testid="notification-message" style={{ flex: 1, "min-width": "0px" }}>
         {props.notification.message}
@@ -71,6 +72,6 @@ export function NotificationItem(props: NotificationItemProps) {
       <ActionIcon size="sm" onClick={() => props.onDismiss(props.notification.id)} aria-label="Dismiss notification" data-testid="notification-dismiss-btn" variant="transparent">
         <IconX size={12} />
       </ActionIcon>
-    </Paper>
+    </Box>
   );
 }

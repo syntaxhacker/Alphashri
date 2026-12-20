@@ -87,9 +87,6 @@ export function HoverPreview(props: HoverPreviewProps) {
         <Text size="xs" fw={600} c="primary">
           {props.symbol}
         </Text>
-        <Text size="xs" c="dimmed">
-          15m
-        </Text>
       </Group>
       <Box h={160} pos="relative">
         <Show when={props.loading}>
@@ -118,9 +115,6 @@ export function HoverPreview(props: HoverPreviewProps) {
           >
             <Text size="xs" c="error">
               {RETRY_MESSAGE}
-            </Text>
-            <Text size="xs" c="dimmed">
-              Hover away and back to retry
             </Text>
           </Box>
         </Show>

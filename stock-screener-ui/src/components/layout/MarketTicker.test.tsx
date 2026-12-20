@@ -582,7 +582,7 @@ describe("MarketTicker", () => {
     expect(mockFetch).not.toHaveBeenCalled();
 
     const detail = screen.getByTestId("market-ticker-status").querySelector("p:last-child") as HTMLElement;
-    expect(detail).toHaveAttribute("title", "· Republic Day");
+    expect(detail).toHaveAttribute("title", "Republic Day");
     expect(detail).toHaveClass("break-words", "line-clamp-2");
   });
 
@@ -695,7 +695,7 @@ describe("MarketStatus", () => {
     const root = screen.getByTestId("app-market-status");
     const headline = screen.getByTestId("app-market-status-headline");
     const detail = screen.getByTestId("app-market-status-detail");
-    const full = "· Closed at 15:30 IST · Opens 09:15 IST";
+    const full = "Closed at 15:30 IST · Opens 09:15 IST";
     expect(detail).toHaveTextContent(full);
     expect(detail).toHaveAttribute("title", full);
     // The detail owns a full-width row instead of being squeezed next to the
@@ -873,7 +873,8 @@ describe("MarketTicker — responsive rail fit (390px drawer / 1600px sidebar)",
     expect(spacer).toHaveStyle({ height: "104px", "min-width": "0px" });
     const frame = screen.getByTestId("market-ticker-frame");
     expect(frame.contains(spacer)).toBe(false);
-    expect(frame).toHaveStyle({ "background-color": palette.BG });
+    // The opaque tape band is a utility class now; inline style no longer duplicates it.
+    expect(frame.className).toContain("bg-fin-bg");
 
     // Measured on first drawer open: x8–168 y168.39–224.39. The pulse
     // (y88–174) and catalyst band (y182–542) cannot be out-spaced, so Home
@@ -891,13 +892,10 @@ describe("MarketTicker — responsive rail fit (390px drawer / 1600px sidebar)",
   it("390: the tape is the only scroll owner and no numeric value is clipped", async () => {
     const container = await renderTape(true);
     const frame = screen.getByTestId("market-ticker-frame");
-    expect(frame).toHaveStyle({
-      width: "100%",
-      "min-width": "0px",
-      "box-sizing": "border-box",
-      "flex-shrink": "0",
-      overflow: "hidden",
-    });
+    // Frame layout lives in one place: the utility classes, not an inline duplicate.
+    for (const cls of ["w-full", "min-w-0", "box-border", "shrink-0", "overflow-hidden"]) {
+      expect(frame.className).toContain(cls);
+    }
     expect(container).toHaveStyle({
       "overflow-x": "auto",
       "overflow-y": "hidden",

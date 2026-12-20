@@ -10,6 +10,10 @@ import { TZ_IST } from "@/config/constants";
 import { fmtClock } from "../format";
 import type { ReplayTrade } from "@/components/replay/tick";
 
+// One candle ink family across the blue/white charts: up = white, down = deep steel blue.
+const CANDLE_UP = palette.MARKER_BORDER;
+const CANDLE_DOWN = palette.SCALE_BLUE[6] ?? palette.NEGATIVE;
+
 export type ReplayCandle = { time: number; open: number; high: number; low: number; close: number };
 export type ReplayVwapPt = { time: number; value: number };
 export interface OrLevels { or_high: number; or_low: number; or_end: number }
@@ -119,7 +123,11 @@ export default function ReplayChartHost(props: ReplayChartHostProps) {
     chartRef = chart;
     disposed = false;
     let instanceDisposed = false;
-    const cs = chart.addSeries(CandlestickSeries, { upColor: palette.NT_CANDLE_BULL, downColor: palette.NT_CANDLE_BEAR, borderVisible: false });
+    const cs = chart.addSeries(CandlestickSeries, {
+      upColor: CANDLE_UP, downColor: CANDLE_DOWN,
+      wickUpColor: CANDLE_UP, wickDownColor: CANDLE_DOWN,
+      borderVisible: false,
+    });
     const vs = chart.addSeries(LineSeries, { color: palette.SERIES_VWAP, lineWidth: 1, priceLineVisible: false, lastValueVisible: true });
     seriesRef = cs;
     vwapRef = vs;

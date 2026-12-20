@@ -35,19 +35,16 @@ export default function TradeReplayCard(props: TradeReplayCardProps) {
   return (
     <Card
       bg={palette.NT_BG}
-      className="border border-fin-border-default rounded-fin"
-      style={{ "margin-bottom": "16px", overflow: "hidden" }}
+      className="mb-4 overflow-hidden rounded-fin border border-fin-border-default"
       data-testid="trade-replay-card"
       id={`trade-replay-card-${props.index}`}
     >
-      <Box
-        className="flex flex-col md:flex-row items-stretch"
-        style={{ display: "flex", "align-items": "stretch" }}
-      >
+      <Box className="flex flex-col items-stretch md:flex-row">
         <Stack
           flex="0 0 280px"
           className="border-r border-fin-border-subtle"
-          style={{ padding: "12px", "background-color": palette.SURFACE, gap: "8px" }}
+          bg={palette.SURFACE}
+          p="sm"
           gap="xs"
         >
           <Stack direction="row" align="center" justify="space-between" gap="xs">
@@ -87,7 +84,7 @@ export default function TradeReplayCard(props: TradeReplayCardProps) {
             </Box>
           </Show>
         </Stack>
-        <Box style={{ flex: "1", "min-height": `${chartHeight()}px`, display: "flex", "align-items": "stretch" }}>
+        <Box className="flex flex-1 items-stretch" style={{ "min-height": `${chartHeight()}px` }}>
           <TickReplayChart bars={props.bars} trade={props.trade} zones={props.zones} trends={props.trends} height={chartHeight()} id={`tick-replay-chart-${props.index}`} fitPaddingBeforeMin={props.fitPaddingBeforeMin} fitPaddingAfterMin={props.fitPaddingAfterMin} />
         </Box>
       </Box>

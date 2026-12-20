@@ -206,9 +206,6 @@ function OptionsAnalyticsWindow(props: { context: Accessor<DockPanelContext> }) 
         className="shrink-0 border-b border-fin-border px-2 py-1"
         wrap={false}
       >
-        <Text size="xs" fw={700}>
-          ANALYTICS
-        </Text>
         <TextInput
           aria-label="Symbol"
           data-testid="options-analytics-symbol-input"

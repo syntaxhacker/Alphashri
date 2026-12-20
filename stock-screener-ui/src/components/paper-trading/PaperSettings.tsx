@@ -26,7 +26,7 @@ function handleConfigValue(
 
 function SettingsLoadingState() {
   return (
-    <Card padding="sm" radius="xs" data-testid="settings-panel" className="paper-settings" id="paper-settings" style={{ width: "100%" }}>
+    <Card padding="sm" radius="md" data-testid="settings-panel" className="paper-settings" id="paper-settings">
       <Group justify="center" align="center" gap="sm">
         <Loader size="sm" />
         <Text c="dimmed">Loading configuration...</Text>
@@ -37,7 +37,7 @@ function SettingsLoadingState() {
 
 function SettingsErrorState(props: { error: string }) {
   return (
-    <Card padding="sm" radius="md" data-testid="settings-panel" className="paper-settings paper-settings-error" id="paper-settings" style={{ width: "100%" }}>
+    <Card padding="sm" radius="md" data-testid="settings-panel" className="paper-settings paper-settings-error" id="paper-settings">
       <Alert icon={<IconAlertCircle size={16} />} title="Error" color="error" variant="light" data-testid="settings-error">
         {props.error}
       </Alert>
@@ -48,10 +48,12 @@ function SettingsErrorState(props: { error: string }) {
   );
 }
 
+// The outer Card is the only surface: sections are separated by their heading,
+// not by a second border/background (card-in-card).
 function SettingsSection(props: { title: string; testId: string; children?: JSX.Element }) {
   return (
-    <section class="p-2 rounded-[2px] bg-fin-surface border border-fin-border h-full flex flex-col">
-      <Text size="sm" fw={700} c="secondary" className="mb-3 uppercase" style={{ "letter-spacing": "0.06em" }} data-testid={props.testId}>
+    <section class="h-full flex flex-col">
+      <Text size="sm" fw={700} c="secondary" className="mb-2 uppercase tracking-wide" data-testid={props.testId}>
         {props.title}
       </Text>
       <div class="flex-1 min-h-0">{props.children}</div>
@@ -73,11 +75,11 @@ function SettingsContent(props: {
   const strategyConfig = () => props.strategyConfig;
 
   return (
-    <Card padding="sm" radius="md" data-testid="settings-panel" className="paper-settings" id="paper-settings" style={{ width: "100%" }}>
+    <Card padding="sm" radius="md" data-testid="settings-panel" className="paper-settings" id="paper-settings">
       <div id="settings-header" class="paper-settings-header sticky top-0 z-20 bg-fin-surface pb-3 mb-4 border-b border-fin-border">
         <Show when={props.configError}>
           {(configError) => (
-            <Alert icon={<IconAlertCircle size={16} />} color="error" variant="light" className="mb-2" onClose={() => {}} withCloseButton>
+            <Alert icon={<IconAlertCircle size={16} />} color="error" variant="light" className="mb-2">
               {configError()}
             </Alert>
           )}
@@ -89,7 +91,7 @@ function SettingsContent(props: {
               Strategy Configuration
             </Text>
             <Text size="xs" c="secondary">
-              {strategyConfig().name} ({strategyConfig().strategy_type})
+              {strategyConfig().name}
             </Text>
           </div>
           <Group gap="xs" align="center" className="paper-settings-actions" id="settings-actions">
@@ -103,8 +105,8 @@ function SettingsContent(props: {
         </div>
 
         <div class="mt-4 flex items-center gap-2 flex-wrap">
-          <Text fw={600} size="xs" className="uppercase" c="dimmed">
-            Active Strategy
+          <Text fw={600} size="xs" c="dimmed">
+            Strategy
           </Text>
           <Select
             data-testid="strategy-selector"
@@ -125,9 +127,6 @@ function SettingsContent(props: {
             style={{ width: "260px", flex: "0 0 auto" }}
             size="xs"
           />
-          <Button variant="light" size="xs" disabled={props.strategiesLoading || props.configLoading} data-testid="manage-strategies-button">
-            Manage
-          </Button>
           <Show when={strategyConfig().description}>
             {(description) => (
               <Text size="xs" c="dimmed">

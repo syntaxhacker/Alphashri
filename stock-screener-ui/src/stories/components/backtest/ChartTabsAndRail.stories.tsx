@@ -265,7 +265,7 @@ export const RightRailParkedPanels: Story = {
   render: () =>
     solidStory(() => (
       <BacktestFrame width={STORY_RAIL_WIDTH} height={340}>
-        <RailPanels initial={{ config: false, results: false, trades: false, edge: false, walkforward: false }} />
+        <RailPanels initial={{ config: false, results: false, trades: false, edge: false, walkforward: false, montecarlo: false }} />
       </BacktestFrame>
     )),
 };
@@ -284,7 +284,7 @@ export const RightRailProductionDefault: Story = {
   render: () =>
     solidStory(() => (
       <BacktestFrame width={STORY_RAIL_WIDTH} height={640}>
-        <RailPanels initial={{ config: true, results: false, trades: false, edge: false, walkforward: false }} />
+        <RailPanels initial={{ config: true, results: false, trades: false, edge: false, walkforward: false, montecarlo: false }} />
       </BacktestFrame>
     )),
 };

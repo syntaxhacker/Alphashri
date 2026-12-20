@@ -387,7 +387,6 @@ export function SwingSetupBoardView(props: {
               size="xs"
               variant="subtle"
               aria-label="Refresh market snapshot"
-              title="Refresh market snapshot"
               data-testid="swing-setup-refresh"
               onClick={() => props.onRefresh()}
             >
@@ -487,7 +486,7 @@ export function SwingSetupBoardView(props: {
                                     data-testid={`swing-setup-chip-${candidate.row.symbol}-${criterion.id}`}
                                     className="rounded-sm border border-fin-border bg-fin-surface-alt px-1 text-ui-micro text-fin-text"
                                   >
-                                    ✓ {criterion.detail}
+                                    {criterion.detail}
                                   </span>
                                 )}
                               </For>

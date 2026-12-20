@@ -36,14 +36,14 @@ export function SetupRadarStrip(props: { read: SetupRead; preMove?: PreMoveScore
       <For each={props.read.gates}>{(g) => {
         const pass = g.pass === true;
         const tone = pass ? palette.POSITIVE : palette.TEXT_MUTED;
-        const bg = pass ? "rgba(63,185,80,0.10)" : "transparent";
+        const bg = pass ? palette.alpha(palette.POSITIVE, 0.1) : "transparent";
         return (
           <span
             data-testid={`nifty-setup-${g.key.toLowerCase()}`}
             data-pass={pass ? "true" : "false"}
             title={`${g.key}: ${g.detail}`}
             data-report-spacing="8"
-            class="inline-flex items-baseline gap-1 font-bold shrink-0 tracking-[0.04em] text-ui-body inline-block rounded-[3px]"
+            class="inline-flex items-baseline gap-1 font-bold shrink-0 tracking-[0.04em] rounded-[3px]"
             style={{
               padding: `${REPORT_PAD.xs}px ${REPORT_PAD.md}px`,
               border: `1px solid ${tone}`,
@@ -52,7 +52,7 @@ export function SetupRadarStrip(props: { read: SetupRead; preMove?: PreMoveScore
             }}
           >
             <span data-report-text="label" class="text-ui-micro">{g.key}</span>{" "}
-            <span data-report-text="value" class="text-ui-body">{pass ? "✓" : "–"}</span>
+            <span data-report-text="value" class="text-ui-body">{pass ? "ON" : "OFF"}</span>
           </span>
         );
       }}</For>
@@ -79,7 +79,7 @@ export function SetupRadarStrip(props: { read: SetupRead; preMove?: PreMoveScore
                     ? palette.WARNING
                     : palette.TEXT_MUTED
               }`,
-              "background-color": preMove().state === "armed" ? "rgba(63,185,80,0.10)" : "transparent",
+              "background-color": preMove().state === "armed" ? palette.alpha(palette.POSITIVE, 0.1) : "transparent",
               color:
                 preMove().state === "armed"
                   ? palette.POSITIVE

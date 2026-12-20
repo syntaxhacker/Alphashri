@@ -1,4 +1,4 @@
-import { For, Show, type Accessor, type JSX } from "solid-js";
+import { For, Show, createMemo, type Accessor, type JSX } from "solid-js";
 import { Box, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { FOCUS_RING_INSET } from "@/ui/selection";
@@ -29,6 +29,35 @@ function handleActivationKey(event: KeyboardEvent, activate: () => void): void {
   activate();
 }
 
+const ROVING_ROW_SELECTOR = 'tbody tr[data-row="stock"]';
+/** Every sortable header carries a tabindex, active or not (0 / -1). */
+const ROVING_HEADER_SELECTOR = "thead th[tabindex]";
+const ROW_NAV_KEYS = new Set(["ArrowDown", "ArrowUp", "Home", "End"]);
+const HEADER_NAV_KEYS = new Set(["ArrowLeft", "ArrowRight", "Home", "End"]);
+
+/**
+ * Move focus inside one roving group (body rows or header cells). The focused
+ * element is the source, so the target comes from the live DOM and a windowed
+ * body only ever navigates rows that are actually mounted.
+ */
+function moveRovingFocus(event: KeyboardEvent, scope: ParentNode | null, selector: string): boolean {
+  if (!scope) return false;
+  const current = event.currentTarget as HTMLElement;
+  const items = Array.from(scope.querySelectorAll<HTMLElement>(selector)).filter(
+    // A zero-width column is still rendered with a tabindex but cannot focus.
+    (el) => el.style.display !== "none",
+  );
+  const index = items.indexOf(current);
+  if (index < 0) return false;
+  const key = event.key;
+  const forward = key === "ArrowDown" || key === "ArrowRight";
+  const next = key === "Home" ? 0 : key === "End" ? items.length - 1 : index + (forward ? 1 : -1);
+  event.preventDefault();
+  if (next === index || next < 0 || next >= items.length) return true;
+  items[next].focus();
+  return true;
+}
+
 export interface TableRenderContext<T> {
   props: TableProps<T>;
   visibleColumns: Accessor<TableColumnDef<T>[]>;
@@ -44,6 +73,14 @@ export interface TableRenderContext<T> {
   toggleRow: (row: T, index: number) => void;
   isGroupExpanded: (value: unknown) => boolean;
   toggleGroup: (value: unknown) => void;
+  /** Roving tab stop for clickable body rows; omitted keeps every row tabbable. */
+  rowTabIndex?: (index: number) => number | undefined;
+  /** Records the row that owns the roving tab stop once it receives focus. */
+  onRowFocus?: (index: number) => void;
+  /** Roving tab stop for sortable headers; omitted keeps every sorter tabbable. */
+  headerTabIndex?: (id: string) => number | undefined;
+  /** Records the header that owns the roving tab stop once it receives focus. */
+  onHeaderFocus?: (id: string) => void;
 }
 
 export function renderHeader<T>(col: TableColumnDef<T>, ctx: TableRenderContext<T>): JSX.Element {
@@ -88,15 +125,33 @@ export function renderHeader<T>(col: TableColumnDef<T>, ctx: TableRenderContext<
   });
   const h = col.header;
   const content = typeof h === "function" ? h({ column: col }) : h != null ? <span>{h}</span> : <span>{col.id}</span>;
+  const id = String(col.id);
+  const tabIndex = () => (sortable() ? (ctx.headerTabIndex?.(id) ?? 0) : undefined);
   return (
     <th
       className={`paper-tanstack-header-cell ${FOCUS_RING_INSET}`}
-      id={`paper-tanstack-header-${String(col.id)}`}
+      id={`paper-tanstack-header-${id}`}
       style={headerStyle()}
-      tabIndex={sortable() ? 0 : undefined}
+      tabIndex={tabIndex()}
       aria-sort={ariaSort()}
-      onClick={(event) => { if (isInteractiveTarget(event)) return; if (sortable()) ctx.toggleSort(col.id); }}
-      onKeyDown={sortable() ? (event: KeyboardEvent) => handleActivationKey(event, () => ctx.toggleSort(col.id)) : undefined}
+      onFocus={sortable() ? () => ctx.onHeaderFocus?.(id) : undefined}
+      onClick={(event) => {
+        if (isInteractiveTarget(event)) return;
+        if (!sortable()) return;
+        ctx.onHeaderFocus?.(id);
+        ctx.toggleSort(id);
+      }}
+      onKeyDown={sortable() ? (event: KeyboardEvent) => {
+        if (HEADER_NAV_KEYS.has(event.key) && !isInteractiveTarget(event)) {
+          const thead = (event.currentTarget as HTMLElement).closest("thead");
+          if (moveRovingFocus(event, thead, ROVING_HEADER_SELECTOR)) {
+            // The header owns Left/Right; the scroll region must not also scroll.
+            event.stopPropagation();
+            return;
+          }
+        }
+        handleActivationKey(event, () => ctx.toggleSort(id));
+      } : undefined}
     >
       {content}
       {isSorted() && (sortDir()?.desc ? " ▼" : " ▲")}
@@ -129,16 +184,43 @@ export function renderRow<T>(item: RowSlot<T>, ctx: TableRenderContext<T>): JSX.
   const row = () => frame().row;
   const index = () => frame().index;
   const k = item.key;
+  const rowAttrs = createMemo(() => ctx.props.getRowAttributes?.(row(), index()) ?? {});
+  // A caller that supplies its own tabIndex owns its roving model (the pattern
+  // list does); the shared arrow handler must stay out of its way.
+  const callerOwnsTabStop = () => rowAttrs().tabIndex !== undefined;
+  const tabIndex = () => {
+    if (!ctx.props.onRowClick) return undefined;
+    if (callerOwnsTabStop()) return undefined;
+    return ctx.rowTabIndex?.(index()) ?? 0;
+  };
+  const onKeyDown = ctx.props.onRowClick
+    ? (event: KeyboardEvent) => {
+        if (!callerOwnsTabStop() && ROW_NAV_KEYS.has(event.key) && !isInteractiveTarget(event)) {
+          const table = (event.currentTarget as HTMLElement).closest("table");
+          if (moveRovingFocus(event, table, ROVING_ROW_SELECTOR)) {
+            // A container-level row navigator (trade history) must not move twice.
+            event.stopPropagation();
+            return;
+          }
+        }
+        handleActivationKey(event, () => ctx.props.onRowClick!(row()));
+      }
+    : undefined;
   return (
     <>
       <tr
         style={{ ...ctx.rowStyleBase(row()) }}
-        onClick={(event) => { if (isInteractiveTarget(event)) return; ctx.props.onRowClick?.(row()); }}
-        onKeyDown={ctx.props.onRowClick ? (event: KeyboardEvent) => handleActivationKey(event, () => ctx.props.onRowClick!(row())) : undefined}
-        tabIndex={ctx.props.onRowClick ? 0 : undefined}
+        onClick={(event) => {
+          if (isInteractiveTarget(event)) return;
+          if (ctx.props.onRowClick && !callerOwnsTabStop()) ctx.onRowFocus?.(index());
+          ctx.props.onRowClick?.(row());
+        }}
+        onKeyDown={onKeyDown}
+        onFocus={ctx.props.onRowClick && !callerOwnsTabStop() ? () => ctx.onRowFocus?.(index()) : undefined}
+        tabIndex={tabIndex()}
         className={ctx.props.getRowClassName?.(row())}
         data-testid={ctx.props.getRowTestId?.(row(), index())}
-        {...ctx.props.getRowAttributes?.(row(), index())}
+        {...rowAttrs()}
         data-clickable={ctx.props.onRowClick ? "true" : undefined}
         data-row="stock"
       >

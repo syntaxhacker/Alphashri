@@ -1,9 +1,5 @@
 import { Show, createMemo, onMount } from "solid-js";
-import { Box, Stack, Text } from "@/ui";
-import { Button } from "@/ui";
-import { Loader } from "@/ui";
-import { Select } from "@/ui";
-import { useColorScheme } from "@/ui";
+import { ActionIcon, Box, Button, Loader, Select, Stack, Text, useColorScheme } from "@/ui";
 import { IconRefresh, IconClock } from "../screener/icons";
 import type { SectorCorrelationResponse } from "../../types/sector";
 import {
@@ -93,13 +89,15 @@ function CorrelationHeader(props: { currentMarket: string; currentLookback: numb
           </Text>
         </Box>
       </Show>
-      <Box
-        data-testid="sector-correlation-refresh"
-        className="p-1 cursor-pointer flex items-center"
+      <ActionIcon
+        variant="subtle"
+        size="sm"
+        aria-label="Refresh sector correlation"
         onClick={handleRefresh}
+        data-testid="sector-correlation-refresh"
       >
         <IconRefresh size={14} />
-      </Box>
+      </ActionIcon>
     </Box>
   );
 }
@@ -214,7 +212,7 @@ export function SectorCorrelationTab() {
                     padded={false}
                     id="sector-beta-chart"
                     testId="sector-beta-chart"
-                    title={<Text className="text-ui-micro font-bold">Sector Beta vs Benchmark</Text>}
+                    title={<Text className="text-ui-micro font-bold">Beta</Text>}
                     className={`${PANEL_CLASS} h-[320px]`}
                   >
                     <Box className="flex min-h-0 w-full flex-1 p-1">
@@ -231,7 +229,7 @@ export function SectorCorrelationTab() {
                     padded={false}
                     id="rotation-timeline"
                     testId="rotation-timeline"
-                    title={<Text className="text-ui-micro font-bold">Sector Rotation (1-Month Rank Change)</Text>}
+                    title={<Text className="text-ui-micro font-bold">Rank change</Text>}
                     className={`${PANEL_CLASS} h-[320px]`}
                   >
                     <Box className="flex min-h-0 w-full flex-1 p-1">

@@ -1,4 +1,4 @@
-import { Switch, Match } from "solid-js";
+import { Switch, Match, Show } from "solid-js";
 import { Text, Badge, Alert, ToolbarRow } from "@/ui";
 import { Box } from "@/ui";
 import type { TableColumnDef } from "../../common/TanStackTable";
@@ -103,44 +103,36 @@ export function PositionsPanel(props: PositionsPanelProps) {
   ];
 
   return (
-    <Switch>
-      <Match when={props.loading}>
-        <Box id="positions-panel" className="positions-panel flex flex-col gap-[8px] w-full" data-testid="options-positions-panel">
-          <ToolbarRow gap={8}>
-            <Text size="md" fw={600} className="positions-title">
-              Positions
-            </Text>
-          </ToolbarRow>
-          <Box className="flex items-center justify-center w-full py-8">
-            <Text size="sm" className="text-fin-text-muted positions-loading" data-testid="options-positions-loading">
+    <Box
+      id="positions-panel"
+      className="positions-panel flex w-full flex-col gap-2"
+      data-testid="options-positions-panel"
+    >
+      <ToolbarRow gap={8}>
+        <Text size="md" fw={600} className="positions-title">
+          Option Positions
+        </Text>
+        <Show when={!props.loading && !props.error}>
+          <Badge size="xs" variant="filled" color="info" data-testid="options-positions-count">
+            {positions().length}
+          </Badge>
+        </Show>
+      </ToolbarRow>
+      <Switch>
+        <Match when={props.loading}>
+          <Box className="flex w-full items-center justify-center py-8">
+            <Text size="sm" className="positions-loading text-fin-text-muted" data-testid="options-positions-loading">
               Loading positions...
             </Text>
           </Box>
-        </Box>
-      </Match>
-      <Match when={props.error}>
-        <Box id="positions-panel" className="positions-panel flex flex-col gap-[8px] w-full" data-testid="options-positions-panel">
-          <ToolbarRow gap={8}>
-            <Text size="md" fw={600} className="positions-title">
-              Positions
-            </Text>
-          </ToolbarRow>
+        </Match>
+        <Match when={props.error}>
           <Alert icon={<IconAlertCircle size={16} />} color="error" variant="light" className="positions-error" data-testid="options-positions-error">
             {props.error}
           </Alert>
-        </Box>
-      </Match>
-      <Match when={true}>
-        <Box id="positions-panel" className="positions-panel flex flex-col gap-[8px] w-full" data-testid="options-positions-panel">
-          <ToolbarRow gap={8}>
-            <Text size="md" fw={600} className="positions-title">
-              Option Positions
-            </Text>
-            <Badge size="xs" variant="filled" color="info" data-testid="options-positions-count">
-              {positions().length}
-            </Badge>
-          </ToolbarRow>
-          <Box className="positions-table-container overflow-x-auto w-full" data-testid="options-positions-table-container">
+        </Match>
+        <Match when={true}>
+          <Box className="positions-table-container w-full overflow-x-auto" data-testid="options-positions-table-container">
             <TanStackTable<Position>
               data={positions()}
               columns={columns}
@@ -153,8 +145,8 @@ export function PositionsPanel(props: PositionsPanelProps) {
               getRowTestId={(_row, index) => `options-position-row-${index}`}
             />
           </Box>
-        </Box>
-      </Match>
-    </Switch>
+        </Match>
+      </Switch>
+    </Box>
   );
 }

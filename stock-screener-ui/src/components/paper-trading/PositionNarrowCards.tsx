@@ -1,5 +1,5 @@
 import { For } from "solid-js";
-import { Box, Text } from "@/ui";
+import { ActionIcon, Box, Text } from "@/ui";
 import { IconX } from "@/components/common/Icons";
 import type { PaperPosition } from "../../types/paperTrading";
 import { formatPercentage, formatSignedPnl, getPnLTextColor } from "../../utils/ui-helpers";
@@ -31,7 +31,7 @@ function numberOrDash(value: number | null | undefined): string {
 function Field(props: { label: string; value: string; testId: string; tone?: string; emphasis?: boolean }) {
   return (
     <Box className="flex min-w-0 flex-col gap-0.5">
-      <Text size="xs" c="dimmed" class="text-ui-micro uppercase tracking-wide">{props.label}</Text>
+      <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-wide">{props.label}</Text>
       <Text
         size={props.emphasis ? "md" : "xs"}
         fw={props.emphasis ? 700 : 500}
@@ -84,16 +84,16 @@ export function PositionNarrowCards(props: PositionNarrowCardsProps) {
                   />
                   <Text size="xs" c="dimmed" class="truncate">{pos.strategy_name}</Text>
                 </Box>
-                <button
-                  type="button"
-                  class="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-transparent text-fin-negative"
-                  title="Close position"
+                <ActionIcon
+                  variant="subtle"
+                  color="error"
+                  size="sm"
                   aria-label={`Close position ${displayOptionSymbol(pos.symbol)}`}
                   data-testid={`close-position-${rowId()}`}
                   onClick={() => props.onClose?.(pos.symbol, pos.current_price)}
                 >
                   <IconX size={14} />
-                </button>
+                </ActionIcon>
               </Box>
               <Box class="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-2">
                 <Field label="Qty" value={Number.isFinite(pos.quantity) ? String(pos.quantity) : "—"} testId={`position-narrow-qty-${rowId()}`} />

@@ -18,8 +18,8 @@ const STATUS_BORDER_COLOR: Record<string, string> = {
 function Field(props: { label: string; value: string; testId: string; tone?: string }) {
   return (
     <Box className="flex min-w-0 flex-col gap-0.5">
-      <Text size="xs" c="dimmed" class="text-ui-micro uppercase tracking-wide">{props.label}</Text>
-      <Text size="xs" fw={500} c={props.tone} class="truncate font-mono tabular-nums" data-testid={props.testId}>
+      <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-wide">{props.label}</Text>
+      <Text size="xs" fw={500} c={props.tone} className="truncate font-mono tabular-nums" data-testid={props.testId}>
         {props.value}
       </Text>
     </Box>
@@ -37,7 +37,7 @@ export function WatchlistNarrowCards(props: {
       data-testid="watchlist-narrow-cards"
       role="list"
       aria-label="Watchlist scan"
-      class="flex min-h-0 min-w-0 flex-col gap-1 p-1"
+      className="flex min-h-0 min-w-0 flex-col gap-1 p-1"
     >
       <For each={props.items}>
         {(item) => {
@@ -46,7 +46,7 @@ export function WatchlistNarrowCards(props: {
             <Box
               data-testid={`watchlist-narrow-row-${item.symbol}`}
               role="listitem"
-              class="shrink-0 rounded border border-fin-border bg-fin-surface p-2"
+              className="shrink-0 rounded border border-fin-border bg-fin-surface p-2"
               style={{
                 "border-left-width": "3px",
                 "border-left-style": "solid",
@@ -54,8 +54,8 @@ export function WatchlistNarrowCards(props: {
                 "background-color": item.symbol === props.selectedSymbol ? alpha(palette.PRIMARY, 0.08) : undefined,
               }}
             >
-              <Box class="flex min-w-0 items-center justify-between gap-2">
-                <Group gap="xs" wrap="nowrap" class="min-w-0 items-center gap-1">
+              <Box className="flex min-w-0 items-center justify-between gap-2">
+                <Group gap="xs" wrap="nowrap" className="min-w-0 items-center gap-1">
                   <ClickableSymbolSolid
                     symbol={item.symbol}
                     testId={`watchlist-narrow-symbol-${item.symbol}`}
@@ -67,7 +67,7 @@ export function WatchlistNarrowCards(props: {
                   <Show when={item.side}>{(side) => <SideBadge side={side()} />}</Show>
                 </Group>
               </Box>
-              <Box class="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-2">
+              <Box className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-2">
                 <Field label="Price" value={Number.isFinite(item.price) ? `₹${Number(item.price).toFixed(2)}` : "—"} testId={`watchlist-narrow-price-${item.symbol}`} />
                 <Field label="Near" value={nearText()} testId={`watchlist-narrow-near-${item.symbol}`} />
                 <Field label="Strategy" value={item.strategy_name || "—"} testId={`watchlist-narrow-strategy-${item.symbol}`} />
@@ -77,7 +77,7 @@ export function WatchlistNarrowCards(props: {
                   testId={`watchlist-narrow-age-${item.symbol}`}
                 />
               </Box>
-              <Text size="xs" c="dimmed" class="mt-1.5 truncate" data-testid={`watchlist-narrow-notes-${item.symbol}`}>
+              <Text size="xs" c="dimmed" className="mt-1.5 truncate" data-testid={`watchlist-narrow-notes-${item.symbol}`}>
                 {item.reason || "—"}
               </Text>
             </Box>

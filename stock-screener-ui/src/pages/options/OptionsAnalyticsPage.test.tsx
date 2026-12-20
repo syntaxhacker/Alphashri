@@ -216,11 +216,22 @@ describe("OptionsAnalyticsPage — expiry selection", () => {
 });
 
 describe("OptionsAnalyticsPage — error and empty states", () => {
-  it("shows an error band and invokes refreshDashboard on Retry", async () => {
+  it("shows a titled error band, keeps server detail collapsed and invokes refreshDashboard on Retry", async () => {
     h.setState({ status: "error", error: { kind: "upstream", message: "Service unavailable" } });
     renderPage();
 
-    expect(await screen.findByTestId("analytics-error")).toHaveTextContent("Service unavailable");
+    const band = await screen.findByTestId("analytics-error");
+    expect(band).toHaveTextContent("Options analytics unavailable");
+    expect(screen.getByTestId("analytics-error-message")).toHaveTextContent(
+      "The analytics service could not build this view. Retry in a moment.",
+    );
+
+    const detail = screen.getByTestId("analytics-error-detail");
+    expect(detail.tagName).toBe("DETAILS");
+    expect(detail).not.toHaveAttribute("open");
+    expect(detail).toHaveTextContent("Technical detail");
+    expect(detail).toHaveTextContent("Service unavailable");
+
     fireEvent.click(screen.getByTestId("analytics-retry"));
     expect(h.refreshDashboard).toHaveBeenCalledTimes(1);
   });
@@ -245,6 +256,28 @@ describe("OptionsAnalyticsPage — error and empty states", () => {
 
     await screen.findByTestId("analytics-error");
     expect(screen.queryByTestId("analytics-reconnect")).not.toBeInTheDocument();
+  });
+
+  it("treats credential_missing as an auth/config state with Open Settings and Retry", async () => {
+    h.setState({
+      status: "error",
+      error: {
+        kind: "credential_missing",
+        message: "Market data token not configured — set UPSTOX_ANALYTICS_TOKEN and restart",
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByTestId("analytics-error")).toHaveTextContent(
+      "Options analytics unavailable",
+    );
+    const link = screen.getByTestId("analytics-reconnect");
+    expect(link).toHaveTextContent(BROKER_AUTH_ACTION);
+    expect(link).toHaveAttribute("href", "/settings");
+    expect(screen.getByTestId("analytics-retry")).toBeInTheDocument();
+    expect(screen.getByTestId("analytics-error-detail")).toHaveTextContent(
+      "Market data token not configured",
+    );
   });
 
   it("shows the loading indicator with no payload and an empty message for no expiries", async () => {

@@ -35,9 +35,6 @@ function OptionsPositioningWindow(props: { context: Accessor<DockPanelContext> }
         className="shrink-0 border-b border-fin-border px-2 py-1"
         wrap={false}
       >
-        <Text size="xs" fw={700}>
-          POSITIONING
-        </Text>
         <TextInput
           aria-label="Underlying"
           data-testid="options-positioning-underlying-input"

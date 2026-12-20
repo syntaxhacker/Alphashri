@@ -576,7 +576,7 @@ describe("ReplayPanel", () => {
     expect(session.className).toContain("py-2");
     expect(session.className).toContain("min-h-13");
     expect(session).toHaveTextContent(
-      `▶ AXISBANK · recorded ${fmtDay("2026-12-04")} · expiry ${fmtDay("2026-12-11")} · 42 chain snapshots recorded that day`,
+      `AXISBANK · recorded ${fmtDay("2026-12-04")} · expiry ${fmtDay("2026-12-11")} · 42 chain snapshots recorded that day`,
     );
     expect(session).toHaveTextContent("Replay as a buy call at the 09:15 ATM strike");
     expect(session.querySelectorAll("span")).toHaveLength(2);

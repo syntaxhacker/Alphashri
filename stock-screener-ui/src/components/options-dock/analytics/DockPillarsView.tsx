@@ -17,8 +17,9 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { Component } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { Box, Text, typeSize } from "@/ui";
+import { ActionIcon, Box, Button, Text, typeSize } from "@/ui";
 import { IconRefresh } from "@/ui/icons";
+import { IconArrowLeft } from "@/components/common/Icons";
 import {
   abortDashboard,
   loadDashboard,
@@ -211,16 +212,16 @@ export function DockPillarsView(props: {
         className="flex h-[24px] min-w-0 shrink-0 items-center gap-1 border-b border-fin-border pr-1 pl-12 sm:px-1"
         data-testid="dock-pillars-header"
       >
-        <button
-          type="button"
+        <Button
+          size="xs"
+          variant="outline"
           data-testid="dock-pillars-back"
           onClick={back}
-          className="inline-flex min-h-6 shrink-0 items-center gap-1 whitespace-nowrap border border-fin-border bg-transparent px-1.5 font-mono text-ui-micro font-semibold uppercase tracking-[0.06em] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
-          style={{ "border-radius": "4px" }}
+          className="shrink-0"
         >
-          <span aria-hidden="true">←</span>
+          <IconArrowLeft size={12} />
           <span>Back to chain</span>
-        </button>
+        </Button>
 
         <div
           ref={(node) => (tabStripRef = node)}
@@ -304,17 +305,17 @@ export function DockPillarsView(props: {
             {quotesLive() ? "LIVE" : "STALE"}
           </Text>
         </Show>
-        <button
-          type="button"
+        <ActionIcon
+          variant="subtle"
+          size="xs"
           aria-label="Refresh options pillars"
           title="Refresh options pillars"
           data-testid="dock-pillars-refresh"
           onClick={() => void refreshDashboard()}
           disabled={refreshing()}
-          className="inline-flex min-h-6 min-w-6 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 font-mono text-ui-micro leading-none text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text disabled:cursor-not-allowed disabled:opacity-50"
         >
           <IconRefresh size={14} aria-hidden="true" />
-        </button>
+        </ActionIcon>
         <Show when={warningLine()}>
           <Text
             size="xs"
@@ -344,12 +345,11 @@ export function DockPillarsView(props: {
                 aria-pressed={selectedExpiry() === expiry.date}
                 data-testid={`dock-pillars-expiry-${expiry.date}`}
                 onClick={() => chooseExpiry(expiry.date)}
-                className={`inline-flex min-h-6 shrink-0 items-center border px-1 font-mono text-ui-micro tabular-nums leading-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text ${
+                className={`inline-flex min-h-6 shrink-0 items-center rounded-sm border px-1 font-mono text-ui-micro tabular-nums leading-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text ${
                   selectedExpiry() === expiry.date
                     ? "border-fin-primary bg-fin-surface-alt text-fin-text"
                     : "border-fin-border bg-transparent text-fin-text-muted hover:text-fin-text"
                 }`}
-                style={{ "border-radius": "4px" }}
               >
                 {selectedExpiryLabel(expiry.date, expiry.dte, " ")}
               </button>

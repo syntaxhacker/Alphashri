@@ -21,6 +21,7 @@ import {
   attachSectorPanel,
   detachSectorPanel,
   sectorMarketFromContext,
+  sectorMarketLabel,
   switchSectorMarket,
   useSectorPanelState,
 } from "./sectorPanelStore";
@@ -132,7 +133,7 @@ function SectorHeatmapPanel(props: { ctx: Accessor<DockPanelContext> }) {
           data={SECTOR_STOCK_METRICS}
         />
         <Text size="xs" c="dimmed" className="min-w-0 truncate">
-          {state().market}
+          {sectorMarketLabel(state().market)}
         </Text>
       </ToolbarRow>
 

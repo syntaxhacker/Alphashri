@@ -434,7 +434,7 @@ export const Range52View = (props: VisRenderProps & { rangeMode?: Range52Mode })
             {freshness()}
           </Text>
         </Box>
-        <Box className="flex-shrink-0" title="Measure distance and touch age from this side">
+        <Box className="flex-shrink-0">
           <SegmentedControl
             value={side()}
             onChange={changeSide}
@@ -563,7 +563,7 @@ export const Range52View = (props: VisRenderProps & { rangeMode?: Range52Mode })
             </For>
           </Box>
         </Show>
-        <Box className="min-w-0 flex-1" title="Distance to the 52-week level">
+        <Box className="min-w-0 flex-1">
           <Select
             size="xs"
             value={distance()}
@@ -573,7 +573,7 @@ export const Range52View = (props: VisRenderProps & { rangeMode?: Range52Mode })
             data-testid="range52-nearness-select"
           />
         </Box>
-        <Box className="flex-shrink-0" title="Sort order for the range list">
+        <Box className="flex-shrink-0">
           <Select
             size="xs"
             h={24}

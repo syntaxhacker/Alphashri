@@ -63,7 +63,7 @@ function BiasBadge(props: { bias: DeskBias; side: "bull" | "bear" }) {
         "padding-right": "6px",
         "padding-top": "1px",
         "padding-bottom": "1px",
-        "border-radius": "9999px",
+        "border-radius": "4px",
         border: `1px solid ${alpha(accent, 0.5)}`,
         "background-color": alpha(accent, 0.12),
       }}

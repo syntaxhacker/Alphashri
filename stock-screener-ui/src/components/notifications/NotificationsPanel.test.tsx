@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor, fireEvent } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
 import { formatSurgeMove, NotificationsPanel } from "./NotificationsPanel";
@@ -211,15 +212,17 @@ describe("NotificationsPanel", () => {
     expect(symbol.tagName).toBe("BUTTON");
     expect(symbol).toHaveAttribute("aria-label", "Open RELIANCE chart");
 
-    await fireEvent.click(symbol);
+    const user = userEvent.setup();
+    await user.click(symbol);
     expect(dock.open).toHaveBeenCalledWith("RELIANCE");
 
     dock.open.mockClear();
-    await fireEvent.keyDown(symbol, { key: "Enter" });
+    symbol.focus();
+    await user.keyboard("{Enter}");
     expect(dock.open).toHaveBeenCalledWith("RELIANCE");
 
     dock.open.mockClear();
-    await fireEvent.keyDown(symbol, { key: " " });
+    await user.keyboard(" ");
     expect(dock.open).toHaveBeenCalledWith("RELIANCE");
   });
 });

@@ -65,6 +65,35 @@ describe("EmptyState", () => {
     expect(state).toHaveAttribute("data-empty-layout", "row");
     expect(state.className).toContain("items-center");
   });
+
+  it("renders a retry and keeps the retry copy when onRetry is supplied", () => {
+    const onRetry = vi.fn();
+    render(() => (<EmptyState kind="failed" onRetry={onRetry} data-testid="failed" />), { wrapper: Wrapper });
+    expect(screen.getByTestId("failed")).toHaveTextContent("retry, it is usually transient");
+    fireEvent.click(screen.getByTestId("failed-retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the retry instruction when there is no retry control", () => {
+    render(() => (<EmptyState kind="failed" data-testid="failed" />), { wrapper: Wrapper });
+    const state = screen.getByTestId("failed");
+    expect(state).toHaveTextContent("The request failed");
+    expect(state).not.toHaveTextContent("retry, it is usually transient");
+    expect(screen.queryByTestId("failed-retry")).toBeNull();
+  });
+
+  it("never offers two recovery controls", () => {
+    render(() => (
+      <EmptyState
+        kind="failed"
+        onRetry={() => {}}
+        action={<button data-testid="custom-recovery">Reload</button>}
+        data-testid="failed"
+      />
+    ), { wrapper: Wrapper });
+    expect(screen.getByTestId("custom-recovery")).toBeInTheDocument();
+    expect(screen.queryByTestId("failed-retry")).toBeNull();
+  });
 });
 
 describe("ErrorAlert", () => {
@@ -108,5 +137,38 @@ describe("ErrorAlert", () => {
     expect(alert).toHaveTextContent("Load failed");
     fireEvent.click(screen.getByTestId("load-error-retry"));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Retry from onRetry alone, without withRetry", () => {
+    const onRetry = vi.fn();
+    render(() => (<ErrorAlert data-testid="solo" message="Nope" onRetry={onRetry} />), { wrapper: Wrapper });
+    fireEvent.click(screen.getByTestId("solo-retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts an Error object without ever rendering [object Object]", () => {
+    render(() => (<ErrorAlert data-testid="typed" message={new TypeError("bad payload")} />), { wrapper: Wrapper });
+    const alert = screen.getByTestId("typed");
+    expect(alert).toHaveTextContent("TypeError");
+    expect(alert).toHaveTextContent("bad payload");
+    expect(alert).not.toHaveTextContent("[object Object]");
+  });
+
+  it("replaces an already-stringified [object Object] with readable copy", () => {
+    render(() => (<ErrorAlert data-testid="stringified" message="[object Object]" />), { wrapper: Wrapper });
+    const alert = screen.getByTestId("stringified");
+    expect(alert).toHaveTextContent("Unknown error");
+    expect(alert).not.toHaveTextContent("[object Object]");
+  });
+
+  it("puts optional diagnostics behind a collapsed Technical detail disclosure", () => {
+    render(() => (
+      <ErrorAlert data-testid="detailed" message="Broken" detail="POST /feed → 503" />
+    ), { wrapper: Wrapper });
+    const detail = screen.getByTestId("detailed-detail") as HTMLDetailsElement;
+    expect(detail.open).toBe(false);
+    expect(detail).toHaveTextContent("Technical detail");
+    expect(detail).toHaveTextContent("POST /feed → 503");
+    expect(screen.getByTestId("detailed-hint")).toHaveTextContent(/technical detail/i);
   });
 });

@@ -72,9 +72,15 @@ const PRESET_OPTIONS = [
   })),
 ];
 
+const SCORING_FALLBACK_MESSAGE =
+  "Advanced scoring is unavailable; using basic ranking.";
+
 const VALUE_WARNING_LABELS: Record<string, string> = {
   cache_unavailable: "Price cache unavailable — live scan",
-  scoring_engine_unavailable: "Scoring engine unavailable — ranks may be incomplete",
+  // Older payloads/cached frames still carry the snake_case code; map it to
+  // the same human sentence the API now sends so a machine name never shows.
+  scoring_engine_unavailable: SCORING_FALLBACK_MESSAGE,
+  [SCORING_FALLBACK_MESSAGE]: SCORING_FALLBACK_MESSAGE,
 };
 
 function formatValueAsOf(raw: string | null | undefined): string {

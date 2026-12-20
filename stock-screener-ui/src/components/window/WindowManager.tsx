@@ -1,6 +1,5 @@
 import { createEffect, createMemo, createSignal, Index, onCleanup, onMount, Show } from "solid-js";
 import type { Accessor, JSX } from "solid-js";
-import { Text } from "@/ui";
 import type { DockPanelContext, DockPanelSpec } from "../dock/types";
 import {
   DEFAULT_WINDOW_SIZE,
@@ -162,9 +161,6 @@ export function WindowManager(props: WindowManagerProps) {
         data-testid="window-manager-toolbar"
         class="flex h-8 shrink-0 items-center gap-2 border-b border-fin-border px-2"
       >
-        <Text size="xs" fw={700}>
-          DESK
-        </Text>
         <button
           type="button"
           data-testid="window-fit-all"

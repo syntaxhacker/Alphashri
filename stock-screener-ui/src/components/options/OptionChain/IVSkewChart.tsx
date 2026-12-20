@@ -116,14 +116,14 @@ export function buildIvSkewOption(
     series: [
       buildSmileLineSeries({
         name: "Call OTM IV",
-        color: palette.INFO,
+        color: palette.CHART_SERIES[0],
         data: ce,
         lineWidth: 3,
         wing: { mode: "markPoint", caption: "CE", end: ceEnd },
       }),
       buildSmileLineSeries({
         name: "Put OTM IV",
-        color: palette.WARNING,
+        color: palette.CHART_SERIES[1],
         data: pe,
         lineWidth: 3,
         wing: { mode: "markPoint", caption: "PE", end: peEnd },

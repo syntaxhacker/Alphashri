@@ -11,6 +11,40 @@ import { API_BASE } from "@/api/config";
 
 const MONO = "font-mono tabular-nums text-ui-micro";
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Error fields on a queue row are declared as strings but come from untyped
+ * JSON, so a `.slice` on them can throw. Coerce to text first, then clip.
+ */
+function errorText(value: unknown, max: number): string {
+  let text = "";
+  if (typeof value === "string") text = value;
+  else if (value instanceof Error) text = value.message;
+  else if (isRecord(value)) {
+    for (const key of ["message", "detail", "error"]) {
+      const nested = value[key];
+      if (typeof nested === "string" && nested.trim()) {
+        text = nested;
+        break;
+      }
+    }
+    if (!text) {
+      try {
+        const json = JSON.stringify(value);
+        if (json && json !== "{}") text = json;
+      } catch {
+        text = "";
+      }
+    }
+  } else if (value != null) {
+    text = String(value);
+  }
+  return text.length > max ? text.slice(0, max) : text;
+}
+
 interface ProcessResult {
   status?: string;
   processed?: number;
@@ -181,7 +215,7 @@ export function NewsQueuePanel() {
                         <Text size="xs" fw={500}>ID {r().article_id}</Text>
                       </ToolbarRow>
                       <Text size="xs" c="dimmed">{(r().headline || "").slice(0, 80)}</Text>
-                      <Text size="xs" c="error">{(r().error || "").slice(0, 200)}</Text>
+                      <Text size="xs" c="error">{errorText(r().error, 200)}</Text>
                     </Stack>
                   }
                 >
@@ -213,7 +247,7 @@ export function NewsQueuePanel() {
                 <For each={vm().failures}>
                   {(f) => (
                     <Text size="xs" c="dimmed">
-                      [{f.article_id}] {(f.headline || "").slice(0, 60)} — {f.error?.slice(0, 120)}
+                      [{f.article_id}] {(f.headline || "").slice(0, 60)} — {errorText(f.error, 120)}
                     </Text>
                   )}
                 </For>

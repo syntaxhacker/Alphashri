@@ -49,7 +49,6 @@ export const EditableSetup: Story = {
               setup={setup()}
               spot={SPOT}
               ltpOf={localLtp}
-              glow
               onUpdateLeg={(setupId, legId, patch: Partial<SetupLeg>) =>
                 setSetup((prev) =>
                   prev.id === setupId

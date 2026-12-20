@@ -326,7 +326,7 @@ export function Window(props: WindowProps) {
       role="region"
       aria-label={props.state.title}
       tabindex="0"
-      class={`flex flex-col overflow-hidden bg-fin-surface shadow-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text ${
+      class={`flex flex-col overflow-hidden bg-fin-surface shadow-[var(--elevation-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text ${
         props.stacked ? "w-full shrink-0" : ""
       } ${
         // The width change keeps "which window is active" readable without colour.
@@ -370,7 +370,7 @@ export function Window(props: WindowProps) {
         </Show>
         <span
           title={props.state.title}
-          class="min-w-0 flex-1 truncate text-ui-micro font-bold uppercase tracking-wide text-fin-text"
+          class="min-w-0 flex-1 truncate text-ui-micro font-bold text-fin-text"
         >
           {props.state.title}
         </span>
@@ -387,7 +387,7 @@ export function Window(props: WindowProps) {
             fallback={
               <div class="flex h-full items-center justify-center p-2">
                 <Text size="xs" c="dimmed">
-                  Unknown panel: {props.state.type}
+                  This panel isn’t available.
                 </Text>
               </div>
             }

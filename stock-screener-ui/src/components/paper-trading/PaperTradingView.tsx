@@ -316,12 +316,7 @@ function HeaderSection(props: {
           gap={8}
           wrap={false}
           clip
-          className="paper-header-section [flex:0_0_auto] mb-1 shrink-0"
-          style={{
-            "padding-left": "12px",
-            "padding-right": "12px",
-            "flex-shrink": 0,
-          }}
+          className="paper-header-section mb-1 shrink-0 px-3"
         >
           <PaperTradingTabs state={props.state} onViewChange={props.actions.handleViewChange} />
           {filters()}

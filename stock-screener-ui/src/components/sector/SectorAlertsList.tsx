@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js";
 import { Box, Text } from "@/ui";
 import type { SectorAlert } from "./sectorUtils";
-import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
+import { formatSectorPercentage as formatPercentage, SECTOR_MOVE_ALERT_THRESHOLD } from "./sectorUtils";
 import { NEGATIVE, POSITIVE } from "@/ui/palette";
 
 export interface SectorAlertsListProps {
@@ -23,7 +23,7 @@ export function SectorAlertsList(props: SectorAlertsListProps) {
           className="flex flex-col items-center justify-center gap-0.5 p-2"
         >
           <Text size="xs" c="dimmed" ta="center">
-            No new 0.30% sector moves this poll.
+            No new {formatPercentage(SECTOR_MOVE_ALERT_THRESHOLD, 2, false)} sector moves this poll.
           </Text>
           <Text className="text-ui-micro text-fin-text-muted">
             Alerts compare consecutive refreshes.

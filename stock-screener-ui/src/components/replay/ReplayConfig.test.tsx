@@ -126,7 +126,7 @@ describe("ReplayConfig", () => {
     expect(screen.queryByText(/Trading holiday/)).not.toBeInTheDocument();
   });
 
-  it("renders date range labels at the 11px type-scale floor", () => {
+  it("renders date range labels", () => {
     render(() => <UIProvider>
         <ReplayConfigBar
           config={defaultConfig}
@@ -138,8 +138,8 @@ describe("ReplayConfig", () => {
         />
       </UIProvider>,
     );
-    expect(screen.getByText("From")).toHaveClass("text-ui-micro");
-    expect(screen.getByText("To")).toHaveClass("text-ui-micro");
+    expect(screen.getByText("From")).toHaveClass("text-fin-text-muted");
+    expect(screen.getByText("To")).toHaveClass("text-fin-text-muted");
   });
 
   it("does NOT render Strategy Select (removed — bot has strategies)", () => {

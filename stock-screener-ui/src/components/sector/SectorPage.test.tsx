@@ -383,11 +383,10 @@ describe("SectorPage", () => {
     expect(screen.getByText("70 DOWN")).toBeInTheDocument();
   });
 
-  it("renders page title and description", () => {
+  it("renders page title", () => {
     mockFetchSectorPerformance.mockReturnValue(new Promise(() => {}));
     render(() => <SectorPage />);
     expect(screen.getByText("Sector Dashboard")).toBeInTheDocument();
-    expect(screen.getByText("Real-time sector performance and technical strength.")).toBeInTheDocument();
   });
 
   it("renders market selector segmented control", () => {

@@ -79,6 +79,9 @@ export function TradeStatsGrid(props: TradeStatsGridProps) {
   const isRunning = () => props.isRunning;
   const showEmpty = () => props.trades.length === 0 && !isRunning();
   const stats = createMemo(() => computeTradeStats(props.trades, props.summary));
+  // A win rate with no decided trades is an absence, not a bad result: painting
+  // it red would read as a losing streak on an empty book.
+  const hasDecidedTrades = () => stats().winners + stats().losers > 0;
 
   return (
     <Show
@@ -90,7 +93,7 @@ export function TradeStatsGrid(props: TradeStatsGridProps) {
             <CompactStat
               label="Win Rate"
               value={`${stats().winRate.toFixed(1)}%`}
-              tone={stats().winRate >= 50 ? "success" : "error"}
+              tone={!hasDecidedTrades() ? "default" : stats().winRate >= 50 ? "success" : "error"}
             />
             <CompactStat
               label="Profit Factor"
@@ -112,13 +115,13 @@ export function TradeStatsGrid(props: TradeStatsGridProps) {
           </CompactStatGrid>
 
           <Show when={props.progressBar}>
-            {(progressBar) => <Progress value={progressBar().percent} size="sm" animated style={progressBar().style} />}
+            {(progressBar) => <Progress value={progressBar().percent} size="sm" style={progressBar().style} />}
           </Show>
         </Stack>
       }
     >
       <Box data-testid={props.testId}>
-        <Text c="dimmed" ta="center">
+        <Text c="dimmed">
           {props.emptyText}
         </Text>
       </Box>

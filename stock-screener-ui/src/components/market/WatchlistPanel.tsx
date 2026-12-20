@@ -1238,18 +1238,26 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
               </Text>
             ) : null}
             {quote?.fno && !quote.etf ? (
-              <Box className="inline-flex flex-shrink-0">
-                <Badge size="xs" variant="light" color="info" data-testid={`watchlist-fno-${item.symbol}`}>
-                  F&O
-                </Badge>
-              </Box>
+              <Badge
+                size="xs"
+                variant="light"
+                color="info"
+                className="shrink-0"
+                data-testid={`watchlist-fno-${item.symbol}`}
+              >
+                F&O
+              </Badge>
             ) : null}
             {quote?.etf ? (
-              <Box className="inline-flex flex-shrink-0">
-                <Badge size="xs" variant="light" color="default" data-testid={`watchlist-etf-${item.symbol}`}>
-                  ETF
-                </Badge>
-              </Box>
+              <Badge
+                size="xs"
+                variant="light"
+                color="default"
+                className="shrink-0"
+                data-testid={`watchlist-etf-${item.symbol}`}
+              >
+                ETF
+              </Badge>
             ) : null}
             <Badge
               size="xs"
@@ -1537,7 +1545,7 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
   ];
 
   const usaPicker = (
-    <div className="relative inline-block" style={{ width: "220px" }}>
+    <div className="relative inline-block w-[220px]">
       <TextInput
         size="xs"
         value={usaQuery()}
@@ -1824,11 +1832,8 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
       </Show>
 
       <Show when={!isLoading() && !storeError() && items().length === 0}>
-        <div
-          data-testid="watchlist-empty"
-          className="flex flex-1 items-center justify-center p-4"
-        >
-          <Text size="sm" fw={600}>
+        <div data-testid="watchlist-empty" className="p-4">
+          <Text size="xs" c="dimmed">
             No symbols yet — add one above
           </Text>
         </div>
@@ -1839,11 +1844,8 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
           triggeredOnly() && !isLoading() && !storeError() && items().length > 0 && rows().length === 0
         }
       >
-        <div
-          data-testid="watchlist-triggered-empty"
-          className="flex flex-1 items-center justify-center p-4"
-        >
-          <Text size="sm" fw={600}>
+        <div data-testid="watchlist-triggered-empty" className="p-4">
+          <Text size="xs" c="dimmed">
             No triggered alerts yet
           </Text>
         </div>
@@ -1890,12 +1892,10 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
                 role="dialog"
                 aria-label={`All alerts for ${popoverItem.symbol}`}
                 data-testid={`watchlist-alerts-popover-${popoverItem.symbol}`}
-                className="fixed z-50 w-[264px] rounded border border-fin-border bg-fin-surface p-2"
+                className="fixed z-50 max-h-[70vh] w-[264px] overflow-auto rounded border border-fin-border bg-fin-surface p-2"
                 style={{
                   left: `${popover.left}px`,
                   top: `${popover.top}px`,
-                  "max-height": "70vh",
-                  overflow: "auto",
                 }}
               >
                 <div className="flex min-w-0 items-center gap-1">
@@ -1922,12 +1922,7 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
                       rule;
                     return (
                       <div className="flex min-w-0 items-center gap-2 border-t border-fin-border py-1">
-                        <Text
-                          size="xs"
-                          truncate
-                          title={ruleSummary(rule, currency)}
-                          className="min-w-0 flex-1"
-                        >
+                        <Text size="xs" truncate className="min-w-0 flex-1">
                           {ruleSummary(rule, currency)}
                         </Text>
                         <span className="shrink-0" onClick={(event) => event.stopPropagation()}>

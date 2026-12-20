@@ -96,6 +96,40 @@ describe("renderHeader", () => {
     expect(numeric.style.position).toBe("sticky");
     expect(numeric.style.top).toBe("0px");
   });
+
+  test("honours a roving tab stop and moves between sortable headers with Left/Right/Home/End", () => {
+    const toggleSort = vi.fn();
+    const ctx = makeCtx({
+      toggleSort,
+      headerTabIndex: (id) => (id === "v" ? 0 : -1),
+    });
+    renderWithProviders(() =>
+      <table><thead><tr>
+        {renderHeader(col(), ctx)}
+        {renderHeader(col({ id: "v2", header: "Second" }), ctx)}
+        {renderHeader(col({ id: "static", header: "Static", enableSorting: false }), ctx)}
+      </tr></thead></table>,
+    );
+
+    const [first, second, fixed] = screen.getAllByRole("columnheader");
+    expect(first).toHaveAttribute("tabindex", "0");
+    expect(second).toHaveAttribute("tabindex", "-1");
+    expect(fixed).not.toHaveAttribute("tabindex");
+
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(second);
+    // Home/End stay inside the sortable set; the static header is not a stop.
+    fireEvent.keyDown(second, { key: "End" });
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(second, { key: "Home" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(first);
+
+    fireEvent.keyDown(first, { key: "Enter" });
+    expect(toggleSort).toHaveBeenCalledWith("v");
+  });
 });
 
 describe("renderRow", () => {
@@ -169,6 +203,39 @@ describe("renderRow", () => {
     fireEvent.keyDown(row, { key: " " });
     expect(onRowClick).toHaveBeenCalledTimes(3);
     expect(onRowClick).toHaveBeenCalledWith({ v: 1, label: "SBIN" });
+  });
+
+  test("honours a roving row tab stop and moves focus with ArrowUp/Down and Home/End", () => {
+    const onRowClick = vi.fn();
+    const ctx = makeCtx({
+      props: { data: [], columns: [], onRowClick, getRowTestId: (row) => `rover-${row.label}` },
+      rowTabIndex: (index) => (index === 0 ? 0 : -1),
+    });
+    const slots = [
+      rowSlot({ v: 1, label: "A" }, 0),
+      rowSlot({ v: 2, label: "B" }, 1),
+      rowSlot({ v: 3, label: "C" }, 2),
+    ];
+    renderWithProviders(() =>
+      <table><tbody>{slots.map((slot) => renderRow(slot, ctx))}</tbody></table>,
+    );
+
+    const [a, b, c] = ["A", "B", "C"].map((label) => screen.getByTestId(`rover-${label}`));
+    expect(a).toHaveAttribute("tabindex", "0");
+    expect(b).toHaveAttribute("tabindex", "-1");
+
+    a.focus();
+    fireEvent.keyDown(a, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(b);
+    fireEvent.keyDown(b, { key: "End" });
+    expect(document.activeElement).toBe(c);
+    fireEvent.keyDown(c, { key: "Home" });
+    expect(document.activeElement).toBe(a);
+    fireEvent.keyDown(a, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(a);
+
+    fireEvent.keyDown(a, { key: "Enter" });
+    expect(onRowClick).toHaveBeenCalledWith({ v: 1, label: "A" });
   });
 
   test("does not hijack Enter/Space on a nested copy button", () => {

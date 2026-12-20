@@ -20,7 +20,7 @@ export type { OiPoint };
  *
  * The headline is the 1-MINUTE delta: the poller bursts to 3 s cadence, so two
  * neighbouring samples are often identical and a 10 s-only read shows 0 while a
- * 9M unwind just happened. The 10 s pace and a ⚡ BURST chip cover the instant.
+ * 9M unwind just happened. The 10 s pace and a BURST chip cover the instant.
  */
 
 const RIBBON_BARS = 45;
@@ -132,7 +132,7 @@ export function Nifty10sStrip(props: Nifty10sStripProps) {
           style={{ color: palette.WARNING, "font-weight": 800, "letter-spacing": "0.06em", "flex-shrink": 0 }}
           title={`last 10 s: CE ${fmtDelta(d10.ce)} · PE ${fmtDelta(d10.pe)}`}
         >
-          ⚡ BURST
+          BURST
         </span>
       </Show>
       <span

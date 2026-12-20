@@ -316,7 +316,7 @@ function UnusualFilterPill(props: {
       type="button"
       data-testid={props.testId}
       onClick={props.onClick}
-      class="rounded-full px-[8px] py-[2px] text-ui-micro font-bold cursor-pointer whitespace-nowrap shrink-0 border border-solid"
+      class="rounded-sm px-[8px] py-[2px] text-ui-micro font-bold cursor-pointer whitespace-nowrap shrink-0 border border-solid"
       style={{
         "border-color": props.active ? palette.UNUSUAL_PILL_ACTIVE : palette.UNUSUAL_PILL_BORDER,
         "background-color": props.active ? hexToRgba(palette.UNUSUAL_PILL_ACTIVE, 0.18) : "transparent",

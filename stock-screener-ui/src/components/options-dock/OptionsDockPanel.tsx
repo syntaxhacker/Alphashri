@@ -12,8 +12,7 @@ import {
   type JSX,
 } from "solid-js";
 import { RouterContext } from "@solidjs/router";
-import { ActionIcon, Box, Button, Modal, Text, Tooltip, useMediaQuery } from "@/ui";
-import * as palette from "@/ui/palette";
+import { ActionIcon, Box, Button, Modal, Skeleton, Text, Tooltip, useMediaQuery } from "@/ui";
 import {
   IconArrowsMaximize,
   IconArrowsMinimize,
@@ -822,16 +821,7 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
             when={optionsDockState.expiries.length > 0}
             fallback={
               <Show when={optionsDockState.status === "loading"}>
-                <Box
-                  aria-hidden="true"
-                  data-testid="options-dock-header-skeleton"
-                  style={{
-                    height: "10px",
-                    width: "84px",
-                    "border-radius": "2px",
-                    "background-color": palette.BORDER,
-                  }}
-                />
+                <Skeleton data-testid="options-dock-header-skeleton" h={10} w={84} radius="xs" />
               </Show>
             }
           >
@@ -894,28 +884,27 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
               </Box>
             </Show>
             <Tooltip label="Option paper positions">
-              <Box
-                component="button"
-                type="button"
+              <Button
+                size="sm"
+                variant="outline"
                 aria-label="Open option paper positions"
                 data-testid="options-positions-chip"
                 onClick={() => setPositionsOpen(true)}
-                className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-fin border border-fin-border-default bg-transparent px-2 font-mono text-ui-micro leading-[14px] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
+                className="whitespace-nowrap font-mono"
               >
                 POSITIONS {openPaperPositions().length} · {formatSignedPnl(paperPnl())}
-              </Box>
+              </Button>
             </Tooltip>
             <Tooltip label="Refresh">
-              <Box
-                component="button"
-                type="button"
+              <ActionIcon
+                variant="subtle"
+                size="sm"
                 aria-label="Refresh option chain"
                 data-testid="options-refresh"
                 onClick={() => void refresh()}
-                className="inline-flex h-[30px] w-[30px] items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-primary"
               >
                 <IconRefresh size={12} />
-              </Box>
+              </ActionIcon>
             </Tooltip>
             <Tooltip
               label={
@@ -926,24 +915,23 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
                     : "Maximize"
               }
             >
-              <Box
-                component="button"
-                type="button"
+              <ActionIcon
+                variant="subtle"
+                size="sm"
                 aria-label={maximized() ? "Restore options dock" : "Maximize options dock"}
                 data-testid="options-maximize"
                 // The pillars and the contract chart own the full-screen size;
                 // un-maximizing here would shrink the chart. Back is the exit.
                 disabled={pillarsOpen() || contractChart() !== null}
                 onClick={() => setMaximized((v) => !v)}
-                className="inline-flex h-[30px] w-[30px] items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-primary disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {maximized() ? <IconArrowsMinimize size={12} /> : <IconArrowsMaximize size={12} />}
-              </Box>
+              </ActionIcon>
             </Tooltip>
             <Tooltip label="Close">
-              <Box
-                component="button"
-                type="button"
+              <ActionIcon
+                variant="subtle"
+                size="sm"
                 aria-label="Close options dock"
                 data-testid="options-close"
                 onClick={() => {
@@ -953,10 +941,9 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
                   abortAnalytics();
                   props.onClose?.();
                 }}
-                className="inline-flex h-[30px] w-[30px] items-center justify-center border-0 bg-transparent p-0 text-fin-text-muted hover:text-fin-negative"
               >
                 <IconX size={12} />
-              </Box>
+              </ActionIcon>
             </Tooltip>
           </Box>
         </Box>
@@ -1077,17 +1064,16 @@ export function OptionsDockPanel(props: { onClose?: () => void }) {
                   </Tooltip>
                   <Show when={!isStrikeOrder()}>
                     <Tooltip label="Reset to strike order">
-                      <Box
-                        component="button"
-                        type="button"
+                      <Button
+                        size="sm"
+                        variant="outline"
                         aria-label="Reset to strike order"
                         data-testid="options-chain-reset-sort"
                         onClick={() => setChainSorting([...DEFAULT_CHAIN_SORTING])}
-                        className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-fin border border-fin-border-default bg-transparent px-2 font-mono text-ui-micro leading-[14px] text-fin-text-muted hover:text-fin-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text"
                       >
                         <IconRotate size={12} />
                         <span className="hidden sm:inline">Strike</span>
-                      </Box>
+                      </Button>
                     </Tooltip>
                   </Show>
                   <Show when={isNarrow()}>
