@@ -986,11 +986,18 @@ def _stub_global_feed(
     return calls
 
 
+def _stub_us_session(monkeypatch, *, market_open, session="2026-12-18"):
+    """Pin the US session clock used by the chart badge."""
+    from market_data.providers import sessions as us_sessions
+
+    monkeypatch.setattr(us_sessions, "session_date", lambda: session)
+    monkeypatch.setattr(us_sessions, "is_us_open", lambda now=None: market_open)
+
+
 def _stub_yahoo_path(monkeypatch, frame, *, cache_frame=None, calls=None):
-    """Fake the US Yahoo stack: provider, session label and disk cache."""
+    """Fake the US Yahoo stack: provider and disk cache."""
     import chart_patterns.us_cache as us_cache
     from market_data.providers import registry as us_registry
-    from market_data.providers import sessions as us_sessions
 
     calls = [] if calls is None else calls
 
@@ -1003,7 +1010,6 @@ def _stub_yahoo_path(monkeypatch, frame, *, cache_frame=None, calls=None):
             return frame.copy()
 
     monkeypatch.setattr(us_registry, "provider_for", lambda market: FakeYahooProvider())
-    monkeypatch.setattr(us_sessions, "session_date", lambda: "2026-01-02")
     monkeypatch.setattr(
         us_cache, "get_us_candles", lambda symbol, timeframe: cache_frame
     )
@@ -1016,6 +1022,7 @@ def test_us_chart_prefers_upstox_global_for_index(cp_client, monkeypatch):
     """A mapped GLOBAL_INDEX symbol is served by Upstox, not Yahoo."""
     import chart_patterns.us_cache as us_cache
 
+    _stub_us_session(monkeypatch, market_open=True)
     upstox_calls = _stub_global_feed(monkeypatch, frame=_make_df(30))
 
     def _no_cache(*args, **kwargs):
@@ -1056,6 +1063,7 @@ def test_us_chart_upstox_chip_reflects_vendor_delay(
     cp_client, monkeypatch, latency, chip
 ):
     """The chip shows the vendor delay; request time never makes it live."""
+    _stub_us_session(monkeypatch, market_open=True)
     _stub_global_feed(
         monkeypatch, frame=_make_df(15), latency_seconds=latency, request_ms=8.0
     )
@@ -1076,6 +1084,7 @@ def test_us_chart_upstox_chip_reflects_vendor_delay(
 
 def test_us_chart_falls_back_to_yahoo_on_upstox_global_error(cp_client, monkeypatch):
     """UpstoxGlobalError falls back to the existing Yahoo path, labelled."""
+    _stub_us_session(monkeypatch, market_open=True)
     _stub_global_feed(monkeypatch, fail=True)
     yahoo_calls = _stub_yahoo_path(monkeypatch, _make_df(40))
 
@@ -1089,6 +1098,7 @@ def test_us_chart_falls_back_to_yahoo_on_upstox_global_error(cp_client, monkeypa
     assert yahoo_calls == [("DJI", "1D")]
     assert body["source"] == "yahoo"
     assert body["feed"] == "yahoo"
+    assert body["market_open"] is True
     assert body["candles"]
     assert body["as_of"]
     # Yahoo advertises no feed delay: unknown, never the call time.
@@ -1099,6 +1109,7 @@ def test_us_chart_falls_back_to_yahoo_on_upstox_global_error(cp_client, monkeypa
 
 def test_us_chart_source_label_present_for_non_global_symbol(cp_client, monkeypatch):
     """Every US chart payload carries a source label, even a cached Yahoo one."""
+    _stub_us_session(monkeypatch, market_open=True)
     _stub_global_feed(monkeypatch, mapping={})  # pin: AAPL is not a global index
     frame = _make_df(20)
     _stub_yahoo_path(monkeypatch, frame, cache_frame=frame)
@@ -1116,6 +1127,27 @@ def test_us_chart_source_label_present_for_non_global_symbol(cp_client, monkeypa
     # A disk-cache serve has neither a vendor delay nor a request time.
     assert body["latency_seconds"] is None
     assert body["request_ms"] is None
+
+
+def test_us_chart_closed_market_badge_names_last_session(cp_client, monkeypatch):
+    """A closed market never claims a forming bar or a live feed delay."""
+    _stub_us_session(monkeypatch, market_open=False, session="2026-12-18")
+    _stub_global_feed(monkeypatch, mapping={})
+    frame = _make_df(20)
+    _stub_yahoo_path(monkeypatch, frame, cache_frame=frame)
+
+    resp = cp_client.get(
+        "/api/chart-patterns/symbol/AAPL/chart",
+        params={"market": "usa", "timeframe": "1D"},
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["market_open"] is False
+    assert body["session_date"] == "2026-12-18"
+    assert body["delay_label"] == "last session 2026-12-18 · delayed"
+    assert "forming" not in body["delay_label"]
+    assert "live" not in body["delay_label"]
 
 
 def test_chart_extras_partial_last_flag_suppresses_tail_cross_unit():

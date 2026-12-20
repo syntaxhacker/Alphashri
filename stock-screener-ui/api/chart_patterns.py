@@ -4544,6 +4544,11 @@ def _upstox_global_timing(module, target, frame) -> tuple:
     return _coerce_seconds(latency), _coerce_seconds(request_ms)
 
 
+def _us_closed_delay_label(session: Optional[str]) -> str:
+    """Badge for a closed market: the last session is delayed, not forming."""
+    return f"last session {session} · delayed" if session else "last session · delayed"
+
+
 def _us_latency_label(feed_label: str, latency_seconds: Optional[float]) -> str:
     """Chip text for a feed: ``Upstox · 20s delayed`` / ``Upstox · 2m delayed``.
 
@@ -4849,6 +4854,11 @@ async def _us_symbol_chart(
         session = session_fn() if callable(session_fn) else session_fn
     except Exception:  # noqa: BLE001 - session label is informational
         session = None
+    try:
+        open_fn = us_sessions.is_us_open
+        market_open = bool(open_fn()) if callable(open_fn) else False
+    except Exception:  # noqa: BLE001 - closed is the safe badge when unknown
+        market_open = False
 
     def _meta(name: str, default: str) -> str:
         value = getattr(provider, name, None)
@@ -4866,13 +4876,20 @@ async def _us_symbol_chart(
         hits = block["hits"]
         overlays = block["live_overlays"]
 
-    if source == _US_SOURCE_UPSTOX:
-        feed = upstox_feed or _US_SOURCE_UPSTOX
+    feed = (
+        (upstox_feed or _US_SOURCE_UPSTOX)
+        if source == _US_SOURCE_UPSTOX
+        else _meta("feed", _US_DEFAULT_FEED)
+    )
+    if not market_open:
+        # Closed market: no bar is forming and no feed delay is meaningful,
+        # so the badge names the last session instead of claiming one.
+        delay_label = _us_closed_delay_label(session)
+    elif source == _US_SOURCE_UPSTOX:
         # The chip is built from the vendor delay: a delayed feed must never
         # read as live, and an unknown delay must not either.
         delay_label = _us_latency_label("Upstox", latency_seconds)
     else:
-        feed = _meta("feed", _US_DEFAULT_FEED)
         delay_label = _meta("delay_label", _US_DEFAULT_DELAY_LABEL)
     # `as_of` describes the last displayed bar. `latency_seconds` is the
     # vendor's advertised feed delay; `request_ms` is call time, diagnostic
@@ -4890,6 +4907,7 @@ async def _us_symbol_chart(
         "feed": feed,
         "delay_label": delay_label,
         "session_date": session,
+        "market_open": market_open,
         "source": source,
         "as_of": as_of,
         "latency_seconds": latency_seconds,
@@ -5012,7 +5030,10 @@ class SymbolChartResponse(BaseModel):
     )
     market_open: Optional[bool] = Field(
         default=None,
-        description="Holiday-aware NSE session state at response time.",
+        description=(
+            "Holiday-aware market session state at response time (NSE for "
+            "India, NYSE for US)."
+        ),
     )
     cache_through: Optional[str] = Field(
         default=None,

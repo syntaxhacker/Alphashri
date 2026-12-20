@@ -340,8 +340,8 @@ def test_unknown_latency_is_conservative_not_live(client) -> None:
         ("s&p 500", "S&P"),
         ("DJI", "DOW JONES"),
         ("dji", "DOW JONES"),
-        ("NDX", "US Tech 100"),
-        ("ndx", "US Tech 100"),
+        ("NDX", "NDX"),
+        ("ndx", "ndx"),
         ("US30", "US 30"),
         ("us30", "US 30"),
         ("GIFT NIFTY", "GIFT NIFTY"),
@@ -352,9 +352,37 @@ def test_canonical_global_symbol(app_symbol: str, canonical: str) -> None:
     assert mod.canonical_global_symbol(app_symbol) == canonical
 
 
+def test_ndx_does_not_resolve_to_ixix(client) -> None:
+    """US Tech 100 (IXIX) is the Nasdaq Composite; NDX must stay on Yahoo."""
+    seen: list[str] = []
+
+    def key_resolver(name: str):
+        seen.append(name)
+        # Mirrors global_instruments: the vendor label still maps to IXIX,
+        # but NDX/NASDAQ 100 are not aliases for it.
+        if name in ("US Tech 100", "NASDAQ COMPOSITE"):
+            return "GLOBAL_INDEX|IXIX"
+        return None
+
+    provider = UpstoxGlobalProvider(
+        client=client,
+        token=TOKEN,
+        key_resolver=key_resolver,
+        record_resolver=lambda name: None,
+    )
+
+    assert mod.canonical_global_symbol("NDX") == "NDX"
+    assert mod.canonical_global_symbol("ndx") == "ndx"
+    with pytest.raises(UpstoxGlobalError, match="unknown global instrument"):
+        provider.fetch_global_ltp(["NDX"])
+    assert seen == ["NDX"]
+    assert "US Tech 100" not in seen
+    client.get.assert_not_called()
+
+
 @pytest.mark.parametrize(
     ("app_symbol", "canonical"),
-    [("DJI", "DOW JONES"), ("S&P 500", "S&P"), ("NDX", "US Tech 100"), ("US30", "US 30")],
+    [("DJI", "DOW JONES"), ("S&P 500", "S&P"), ("US30", "US 30")],
 )
 def test_alias_is_applied_before_key_resolution(
     client, app_symbol: str, canonical: str
@@ -653,15 +681,27 @@ def test_market_screen_reads_per_key_quote_envelopes(monkeypatch, client) -> Non
     from api.market_screen import snapshot as snap
     import market_data.global_instruments as instruments
 
-    keys = {name: f"GLOBAL|{name}" for name, _ in snap.US_INDEX_ROWS}
+    key_by_alias = {
+        alias: f"GLOBAL|{name}"
+        for name, _symbol, aliases in snap.US_INDEX_ROWS
+        for alias in aliases
+    }
+    records = {
+        alias: {"instrument_key": key, "latency": "120 Seconds"}
+        for alias, key in key_by_alias.items()
+    }
     monkeypatch.setattr(
-        instruments, "global_instrument_key", lambda name: keys.get(name)
+        instruments, "global_instrument_key", lambda name: key_by_alias.get(name)
+    )
+    monkeypatch.setattr(
+        instruments, "global_instrument", lambda name: records.get(name)
     )
     monkeypatch.setattr(mod.httpx, "Client", MagicMock(return_value=client))
     monkeypatch.setattr(mod, "get_upstox_token", lambda: TOKEN)
     monkeypatch.setattr(
         mod, "_default_record_resolver", lambda name: {"latency": "120 Seconds"}
     )
+    keys = sorted(set(key_by_alias.values()))
     client.get.return_value = response(
         success(
             {
@@ -670,19 +710,19 @@ def test_market_screen_reads_per_key_quote_envelopes(monkeypatch, client) -> Non
                     "instrument_token": key,
                     "ohlc": {"close": 99.0},
                 }
-                for index, key in enumerate(keys.values())
+                for index, key in enumerate(keys)
             }
         )
     )
 
     rows = snap._upstox_global_index_rows("2026-12-20T00:00:00+05:30")
 
-    assert {row["name"] for row in rows} == {name for name, _ in snap.US_INDEX_ROWS}
+    assert {row["name"] for row in rows} == {
+        name for name, _symbol, _aliases in snap.US_INDEX_ROWS
+    }
     assert {row["source"] for row in rows} == {"upstox_global"}
-    assert all(
-        row["latency_seconds"] >= snap.GLOBAL_INDEX_MIN_LATENCY_SECONDS
-        for row in rows
-    )
+    # The instruments record declares 120 s; the row must carry it, not 0.
+    assert all(row["latency_seconds"] == 120.0 for row in rows)
     assert all(row["delayed"] is True for row in rows)
 
 

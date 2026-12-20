@@ -69,10 +69,13 @@ DEFAULT_LATENCY_SECONDS = 120.0
 
 #: App-facing symbol -> the name/trading symbol stored in the Upstox global
 #: instruments file.  Keys are matched case-insensitively.
+#:
+#: ``NDX`` is deliberately absent: Upstox's "US Tech 100" (IXIX) tracks the
+#: Nasdaq Composite (^IXIC), not the Nasdaq-100, so a Nasdaq-100 request must
+#: stay on Yahoo instead of being routed to the Composite.
 SYMBOL_ALIASES: dict[str, str] = {
     "s&p 500": "S&P",
     "dji": "DOW JONES",
-    "ndx": "US Tech 100",
     "us30": "US 30",
 }
 
@@ -175,9 +178,10 @@ RecordResolver = Callable[[str], Mapping[str, Any] | None]
 def canonical_global_symbol(symbol: Any) -> str:
     """Map an app symbol to the name stored in the instruments file.
 
-    ``S&P 500``/``DJI``/``NDX``/``US30`` become ``S&P``/``DOW JONES``/
-    ``US Tech 100``/``US 30``; matching is case-insensitive and every other
-    value is returned with whitespace collapsed.
+    ``S&P 500``/``DJI``/``US30`` become ``S&P``/``DOW JONES``/``US 30``;
+    matching is case-insensitive and every other value (including ``NDX``,
+    which is not the vendor's Nasdaq Composite) is returned with whitespace
+    collapsed.
     """
     text = " ".join(str(symbol or "").split())
     return SYMBOL_ALIASES.get(text.casefold(), text)

@@ -10,6 +10,15 @@ is picked up on the next download.
 The parsed array is cached in memory for the process lifetime and written to a
 local JSON copy under ``experiments/data/`` (git-ignored). If the download
 fails, the local copy is used instead.
+
+Vendor labels are not always honest. Upstox labels ``GLOBAL_INDEX|IXIX`` as
+"US Tech 100", but its levels track the Nasdaq Composite, not the Nasdaq-100:
+on 2026-12-18 IXIX closed 24,811.59 against ^IXIC 24,888.18 and ^NDX
+27,826.76, the 2026 IXIX/^IXIC level ratio averaged 1.0008 (stdev 0.0022) versus
+0.9000 (stdev 0.0133) for IXIX/^NDX, and daily-return correlation was 0.979
+versus 0.957. :func:`global_instrument` therefore exposes IXIX as
+"NASDAQ COMPOSITE" (the vendor label is preserved as ``vendor_name`` and still
+accepted as a lookup alias), while "NASDAQ 100"/"NDX" do not resolve to it.
 """
 from __future__ import annotations
 
@@ -46,6 +55,19 @@ CACHE_PATH = (
 
 DOWNLOAD_TIMEOUT_SECONDS = 30.0
 
+#: Vendor display name (normalised) -> the identity the feed actually tracks.
+#: IXIX is labelled "US Tech 100" but behaves like the Nasdaq Composite; see
+#: the module docstring for the level/return evidence. This is a label fix,
+#: not a key: the instrument_key is still read from the vendor file.
+_IDENTITY_NAMES = {
+    "us tech 100": "NASDAQ COMPOSITE",
+}
+
+#: Extra accurate aliases, keyed by the corrected name (normalised).
+_IDENTITY_ALIASES = {
+    "nasdaq composite": ("NASDAQ", "^IXIC"),
+}
+
 _lock = threading.Lock()
 _records: Optional[list[dict]] = None
 _index: Optional[dict[str, dict]] = None
@@ -56,21 +78,45 @@ def _normalise(value: object) -> str:
     return " ".join(str(value or "").split()).casefold()
 
 
-def _build_index(records: list[dict]) -> dict[str, dict]:
-    """Map normalised ``name`` and ``trading_symbol`` to their record.
+def _resolved_record(record: dict) -> dict:
+    """Return ``record`` with a corrected identity name when the vendor label
+    is known to be misleading (``vendor_name`` keeps the original label)."""
+    vendor_name = record.get("name")
+    resolved_name = _IDENTITY_NAMES.get(_normalise(vendor_name))
+    if resolved_name is None:
+        return record
+    resolved = dict(record)
+    resolved["vendor_name"] = vendor_name
+    resolved["name"] = resolved_name
+    return resolved
 
-    Trading symbols are added last so an exact ticker wins over another
-    record's display name when both normalise to the same token.
+
+def _build_index(records: list[dict]) -> dict[str, dict]:
+    """Map normalised names/aliases and ``trading_symbol`` to their record.
+
+    Both the vendor label and the corrected identity resolve to the same
+    record. Trading symbols are added last so an exact ticker wins over
+    another record's display name when both normalise to the same token.
     """
     index: dict[str, dict] = {}
-    for record in records:
-        token = _normalise(record.get("name"))
-        if token:
-            index.setdefault(token, record)
-    for record in records:
+    entries = [(record, _resolved_record(record)) for record in records]
+    for record, resolved in entries:
+        resolved_name = _normalise(resolved.get("name"))
+        tokens = [
+            _normalise(record.get("name")),
+            resolved_name,
+            *(
+                _normalise(alias)
+                for alias in _IDENTITY_ALIASES.get(resolved_name, ())
+            ),
+        ]
+        for token in tokens:
+            if token:
+                index.setdefault(token, resolved)
+    for record, resolved in entries:
         token = _normalise(record.get("trading_symbol"))
         if token:
-            index[token] = record
+            index[token] = resolved
     return index
 
 
@@ -138,11 +184,13 @@ def _reset_cache() -> None:
 
 
 def load_global_instruments() -> list[dict]:
-    """Return the global instruments records, downloading them at most once.
+    """Return the vendor records, downloading them at most once.
 
-    A failed download falls back to the local cached copy. If neither is
-    available the result is ``[]`` and nothing is latched, so a later call can
-    retry instead of being stuck empty for the process lifetime.
+    Records are returned exactly as published (vendor names included); use
+    :func:`global_instrument` for the identity-corrected view. A failed
+    download falls back to the local cached copy. If neither is available the
+    result is ``[]`` and nothing is latched, so a later call can retry instead
+    of being stuck empty for the process lifetime.
     """
     global _records, _index
 
@@ -179,9 +227,11 @@ def load_global_instruments() -> list[dict]:
 def global_instrument(name: str) -> Optional[dict]:
     """Return the record whose ``trading_symbol`` or ``name`` matches ``name``.
 
-    Matching ignores case and repeated whitespace. The record is returned as
-    stored in the file (``latency``, ``segment``, session fields included).
-    Returns ``None`` for an unknown name.
+    Matching ignores case and repeated whitespace. ``name`` is the corrected
+    identity when the vendor label is misleading (``vendor_name`` keeps the
+    original), and all other fields are as stored in the file (``latency``,
+    ``segment``, session fields included). Returns ``None`` for an unknown
+    name.
     """
     token = _normalise(name)
     if not token:

@@ -113,20 +113,21 @@ _FNO_SYMBOLS: frozenset[str] = fno_symbols()
 _ETF_SYMBOLS: frozenset[str] = etf_symbols()
 
 #: US index rows shown beside the US equity scan, in display order:
-#: ``(display name, row symbol)``. The display name is the key
-#: ``market_data.global_instruments.global_instrument_key`` resolves to an
-#: Upstox global instrument. Ids are display ids, not data keys.
-US_INDEX_ROWS: tuple[tuple[str, str], ...] = (
-    ("Dow Jones", "DJI"),
-    ("S&P 500", "SPX"),
-    ("US Tech 100", "NDX"),
-    ("US 30", "US30"),
+#: ``(display name, row symbol, lookup aliases)``. Aliases are tried in order
+#: against the Upstox global instruments table (``name`` or ``trading_symbol``)
+#: so a vendor spelling cannot make a row silently vanish: the S&P record is
+#: named ``S&P`` with trading symbol ``^GSPC``, not ``S&P 500``. The first
+#: alias of each row is the vendor symbol. ``US 30`` resolves to the Dow cash
+#: index (``^DJI``) -- the same instrument its TradingView fallback shows --
+#: not the vendor's ``DOW FUTURES`` record. ``IXIX`` is labelled "US Tech 100"
+#: by the vendor but tracks the NASDAQ COMPOSITE (see global_instruments), so
+#: its row is named for the composite and never presented as the Nasdaq-100.
+US_INDEX_ROWS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("Dow Jones", "DJI", ("^DJI", "DOW JONES")),
+    ("S&P 500", "SPX", ("^GSPC", "S&P 500", "SPX", "S&P")),
+    ("NASDAQ COMPOSITE", "IXIC", ("IXIX", "NASDAQ COMPOSITE", "US Tech 100")),
+    ("US 30", "US30", ("^DJI", "US 30")),
 )
-
-#: Upstox serves global indices on a ~2 minute delay. A global row never
-#: claims a better latency than this, whatever the payload says: a delayed
-#: index must never be presented as live.
-GLOBAL_INDEX_MIN_LATENCY_SECONDS = 120
 
 #: Existing-source (TradingView) ticker per US index row, used only when the
 #: Upstox global source fails. TV serves one Dow series, so ``Dow Jones`` and
@@ -134,7 +135,8 @@ GLOBAL_INDEX_MIN_LATENCY_SECONDS = 120
 _TV_US_INDEX_TICKERS: dict[str, str] = {
     "Dow Jones": "TVC:DJI",
     "S&P 500": "TVC:SPX",
-    "US Tech 100": "TVC:NDX",
+    # The composite, matching the IXIX identity -- not TVC:NDX.
+    "NASDAQ COMPOSITE": "TVC:IXIC",
     "US 30": "TVC:DJI",
 }
 
@@ -435,7 +437,8 @@ def _fetch_frame_with_heal(universe: str, limit: int):
 # in the envelope's ``indices`` list instead of polluting the screener rows,
 # filters and breadth aggregates. Each row carries its own ``source`` and
 # ``latency_seconds`` -- the envelope's ``as_of``/``update_mode`` describe the
-# stock frame only. Global index quotes are ~120 s delayed and are never
+# stock frame only. Global index quotes carry the vendor-advertised feed
+# delay (20 s for the US indices, 120 s for GIFT NIFTY) and are never
 # labelled live.
 
 _QUOTE_PRICE_FIELDS = ("last_price", "ltp", "last", "price", "close")
@@ -495,12 +498,48 @@ def _iso_timestamp(value: Any) -> str | None:
     return stamp.astimezone(IST).isoformat()
 
 
-def _global_latency_seconds(quote: Any) -> int:
-    """Declared delay for a global row, floored at the ~120 s source delay."""
-    reported = _num(_first_present(quote, _QUOTE_LATENCY_FIELDS))
+def _default_global_latency_seconds() -> float:
+    """Provider's conservative delay for a record with no parseable latency."""
+    try:
+        from market_data.providers.upstox_global import DEFAULT_LATENCY_SECONDS
+
+        return float(DEFAULT_LATENCY_SECONDS)
+    except Exception:
+        return 120.0
+
+
+def _record_latency_seconds(record: Any) -> float | None:
+    """Vendor-advertised feed delay from a global instruments record.
+
+    Parsed by the provider's own ``parse_latency_seconds`` ("20 Seconds",
+    "120 Seconds", ...) so the instruments table stays the single source of
+    the delay. None when the record or parser is unavailable.
+    """
+    if not isinstance(record, dict):
+        return None
+    try:
+        from market_data.providers.upstox_global import parse_latency_seconds
+
+        return parse_latency_seconds(record.get("latency"))
+    except Exception:
+        return None
+
+
+def _global_latency_seconds(quote: Any, record: Any = None) -> float:
+    """Feed delay for a global row, never a floor and never "live".
+
+    The instruments record is the single source of the advertised delay
+    (US indices 20 s, GIFT NIFTY 120 s); the quote envelope is only read when
+    the record carries no parseable latency, and an unknown feed falls back to
+    the provider's conservative default. There is no minimum: a 20 s feed
+    reports 20 s.
+    """
+    reported = _record_latency_seconds(record)
     if reported is None:
-        return GLOBAL_INDEX_MIN_LATENCY_SECONDS
-    return max(GLOBAL_INDEX_MIN_LATENCY_SECONDS, int(round(reported)))
+        reported = _num(_first_present(quote, _QUOTE_LATENCY_FIELDS))
+    if reported is None:
+        reported = _default_global_latency_seconds()
+    return round(max(0.0, float(reported)), 3)
 
 
 def _quote_payload(quote: Any) -> Any:
@@ -524,17 +563,22 @@ def _quote_payload(quote: Any) -> Any:
 
 
 def _global_quote_row(
-    name: str, symbol: str, quote: Any, fetched_at: str
+    name: str,
+    symbol: str,
+    quote: Any,
+    fetched_at: str,
+    record: Any = None,
 ) -> dict[str, Any] | None:
     """One US index row from an Upstox global quote (None when unusable).
 
     A row without a positive level is dropped rather than shipped as a
     placeholder. Enveloped and flat provider payloads both read through
-    ``_quote_payload``. ``latency_seconds`` is never below
-    ``GLOBAL_INDEX_MIN_LATENCY_SECONDS`` and ``delayed`` is always true, so a
-    global index can never render as live. ``as_of`` is the source stamp when
-    the payload carries one, else the fetch time, with the declared latency
-    telling a consumer how old the level may be.
+    ``_quote_payload``. ``latency_seconds`` is the vendor-advertised delay
+    (the instruments ``record``, then the quote envelope, then the provider
+    default) and ``delayed`` is always true, so a global index can never
+    render as live. ``as_of`` is the source stamp when the payload carries
+    one, else the fetch time, with the declared latency telling a consumer
+    how old the level may be.
     """
     if isinstance(quote, (int, float)) and not isinstance(quote, bool):
         quote = {"last_price": quote}
@@ -554,7 +598,7 @@ def _global_quote_row(
         elif previous:
             change = (price / previous - 1) * 100
     as_of = _iso_timestamp(_first_present(quote, _QUOTE_AS_OF_FIELDS)) or fetched_at
-    latency = _global_latency_seconds(quote)
+    latency = _global_latency_seconds(quote, record)
     return {
         "symbol": symbol,
         "name": name,
@@ -593,6 +637,58 @@ def _quotes_by_key(quotes: Any, keys: list[str]) -> dict[str, Any]:
     return {}
 
 
+def _global_instrument_lookups():
+    """Lazy ``(key lookup, record lookup)`` from ``market_data.global_instruments``.
+
+    Either may be None when the module (or that name) is absent: the source is
+    optional and the caller must fall back rather than fail.
+    """
+    try:
+        import market_data.global_instruments as global_instruments
+    except Exception:
+        return None, None
+    return (
+        getattr(global_instruments, "global_instrument_key", None),
+        getattr(global_instruments, "global_instrument", None),
+    )
+
+
+def _resolve_index_instrument(
+    aliases: tuple[str, ...],
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Resolve one index row to ``(instrument key, instruments record)``.
+
+    Aliases are tried in order, so the vendor symbol wins over a display
+    spelling. A key-only table still resolves (the record stays None) and a
+    record-only table still resolves (the key is read from the record), so one
+    missing lookup cannot drop the row.
+    """
+    key_fn, record_fn = _global_instrument_lookups()
+    if key_fn is None and record_fn is None:
+        return None, None
+    for alias in aliases:
+        key = None
+        record = None
+        if key_fn is not None:
+            try:
+                key = key_fn(alias)
+            except Exception:
+                key = None
+        if record_fn is not None:
+            try:
+                record = record_fn(alias)
+            except Exception:
+                record = None
+        if key or record:
+            if not key and isinstance(record, dict):
+                key = record.get("instrument_key")
+            return (
+                str(key) if key else None,
+                dict(record) if isinstance(record, dict) else None,
+            )
+    return None, None
+
+
 def _upstox_global_index_rows(fetched_at: str) -> list[dict[str, Any]]:
     """US index rows from Upstox global quotes; ``[]`` when the source fails.
 
@@ -600,42 +696,41 @@ def _upstox_global_index_rows(fetched_at: str) -> list[dict[str, Any]]:
     (which pulls the Upstox client) and this module must stay importable when
     it is absent. Every failure -- missing module, unknown instrument,
     transport error, empty payload -- returns ``[]`` so the caller can fall
-    back to the existing TradingView source.
+    back to the existing TradingView source. Rows are keyed by vendor symbol
+    through ``US_INDEX_ROWS`` aliases, and each row carries the latency of its
+    own instruments record.
     """
     try:
-        from market_data.global_instruments import global_instrument_key
         from market_data.providers.upstox_global import fetch_global_quotes
     except Exception as exc:  # provider not installed: fall back
         log.debug("upstox global index source unavailable: %s", exc)
         return []
 
-    key_by_name: dict[str, str] = {}
-    for name, _symbol in US_INDEX_ROWS:
-        try:
-            key = global_instrument_key(name)
-        except Exception:
-            key = None
+    resolved: dict[str, tuple[str, dict[str, Any] | None]] = {}
+    for name, _symbol, aliases in US_INDEX_ROWS:
+        key, record = _resolve_index_instrument(aliases)
         if key:
-            key_by_name[name] = str(key)
-    if not key_by_name:
+            resolved[name] = (key, record)
+    if not resolved:
         return []
 
+    keys = list(dict.fromkeys(key for key, _record in resolved.values()))
     try:
-        quotes = fetch_global_quotes(list(key_by_name.values()))
+        quotes = fetch_global_quotes(keys)
     except Exception as exc:
         log.warning("upstox global index quote fetch failed: %s", exc)
         return []
 
-    by_key = _quotes_by_key(quotes, list(key_by_name.values()))
+    by_key = _quotes_by_key(quotes, keys)
     rows: list[dict[str, Any]] = []
-    for name, symbol in US_INDEX_ROWS:
-        key = key_by_name.get(name)
+    for name, symbol, _aliases in US_INDEX_ROWS:
+        key, record = resolved.get(name, (None, None))
         if key is None:
             continue
         quote = by_key.get(key)
         if quote is None and isinstance(quotes, dict):
             quote = quotes.get(name)  # provider keyed by display name
-        row = _global_quote_row(name, symbol, quote, fetched_at)
+        row = _global_quote_row(name, symbol, quote, fetched_at, record)
         if row is not None:
             rows.append(row)
     return rows
@@ -686,7 +781,7 @@ def _tv_us_index_rows(fetched_at: str) -> list[dict[str, Any]]:
         str(raw.get("name")): raw for raw in records if isinstance(raw, dict)
     }
     rows: list[dict[str, Any]] = []
-    for name, symbol in US_INDEX_ROWS:
+    for name, symbol, _aliases in US_INDEX_ROWS:
         raw = by_ticker.get(_TV_US_INDEX_TICKERS[name])
         if raw is None:
             continue
@@ -711,30 +806,41 @@ def _tv_us_index_rows(fetched_at: str) -> list[dict[str, Any]]:
     return rows
 
 
-#: Index rows are cached for the global source's own delay: a ~120 s-delayed
-#: quote cannot be fresher, so a shorter TTL only adds upstream load.
-_INDEX_CACHE_TTL_SEC = float(GLOBAL_INDEX_MIN_LATENCY_SECONDS)
+#: Cache the rows for the US index feed's advertised delay: refetching a
+#: 20 s-delayed quote faster only adds upstream load. The delay is still
+#: declared per row, so a slower instrument (GIFT NIFTY, 120 s) stays honest.
+_INDEX_CACHE_TTL_SEC = 20.0
 _index_cache: dict[str, Any] = {"stored_at": 0.0, "rows": []}
 _index_lock = threading.Lock()
 
 
 def _us_index_rows() -> list[dict[str, Any]]:
-    """US index quote rows: Upstox global preferred, TradingView fallback.
+    """US index quote rows: Upstox global preferred, TradingView per row.
 
-    Upstox rows win whenever the global source yields a usable quote;
-    otherwise the existing TradingView source is scanned. Every row states its
-    ``source``, ``as_of`` and ``latency_seconds``, and global rows are never
-    labelled live. Results (including a total failure) are cached for
-    ``_INDEX_CACHE_TTL_SEC`` so a 2 s client poll cannot hammer either source.
+    Each row prefers its Upstox quote and falls back to the existing
+    TradingView source independently, so one unresolved vendor symbol cannot
+    silently drop a row while the others stay on Upstox. Every row states its
+    ``source``, ``as_of`` and ``latency_seconds``; global rows always carry
+    ``delayed: true`` and are never labelled live. Results (including a total
+    failure) are cached for ``_INDEX_CACHE_TTL_SEC`` so a 2 s client poll
+    cannot hammer either source.
     """
     now = time.time()
     with _index_lock:
         if now - float(_index_cache["stored_at"]) < _INDEX_CACHE_TTL_SEC:
             return [dict(row) for row in _index_cache["rows"]]
     fetched_at = datetime.now(IST).isoformat()
-    rows = _upstox_global_index_rows(fetched_at)
-    if not rows:
-        rows = _tv_us_index_rows(fetched_at)
+    rows_by_name: dict[str, dict[str, Any]] = {}
+    for row in _upstox_global_index_rows(fetched_at):
+        rows_by_name.setdefault(row["name"], row)
+    if len(rows_by_name) < len(US_INDEX_ROWS):
+        for row in _tv_us_index_rows(fetched_at):
+            rows_by_name.setdefault(row["name"], row)  # per-row fallback
+    rows = [
+        rows_by_name[name]
+        for name, _symbol, _aliases in US_INDEX_ROWS
+        if name in rows_by_name
+    ]
     with _index_lock:
         _index_cache["stored_at"] = time.time()
         _index_cache["rows"] = rows

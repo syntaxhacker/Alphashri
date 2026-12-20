@@ -158,6 +158,35 @@ def test_lookup_is_case_and_whitespace_insensitive(monkeypatch, query, expected_
     assert gi.global_instrument_key(query) == expected_key
 
 
+def test_us_tech_100_is_relabelled_as_nasdaq_composite_not_nasdaq_100(monkeypatch):
+    _serve_payload(monkeypatch)
+
+    record = gi.global_instrument("US Tech 100")
+    assert record is not None
+    # Vendor truth is preserved, but the misleading label is corrected.
+    assert record["vendor_name"] == "US Tech 100"
+    assert record["name"] == "NASDAQ COMPOSITE"
+    assert record["trading_symbol"] == "IXIX"
+    assert record["segment"] == "GLOBAL_INDEX"
+    assert record["instrument_key"] == "GLOBAL_INDEX|IXIX"
+
+    # The raw vendor file is untouched by the relabel.
+    raw = next(
+        row for row in gi.load_global_instruments()
+        if row["trading_symbol"] == "IXIX"
+    )
+    assert raw["name"] == "US Tech 100"
+
+    # Accurate aliases resolve to IXIX; Nasdaq-100 names must not.
+    assert gi.global_instrument_key("NASDAQ COMPOSITE") == "GLOBAL_INDEX|IXIX"
+    assert gi.global_instrument_key("nasdaq") == "GLOBAL_INDEX|IXIX"
+    assert gi.global_instrument_key("^IXIC") == "GLOBAL_INDEX|IXIX"
+    assert gi.global_instrument("NASDAQ 100") is None
+    assert gi.global_instrument("NDX") is None
+    assert gi.global_instrument_key("NASDAQ 100") is None
+    assert gi.global_instrument_key("NDX") is None
+
+
 def test_unknown_name_returns_none(monkeypatch):
     _serve_payload(monkeypatch)
 
