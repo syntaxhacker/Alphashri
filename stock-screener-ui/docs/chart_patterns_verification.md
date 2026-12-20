@@ -113,7 +113,7 @@ mocked in-spec with DTOs matching CONTRACT §5.
 
 - `patterns-page` renders.
 - Universe bar (`patterns-universe-bar`) and scan-again (`patterns-scan-again`) are visible.
-- Stat strip (`patterns-stats`) renders the summary values (`scanned/patterns/in_view/confirmed/bull_bear/data_through`).
+- Stat strip (`patterns-stats`) renders the three decision counters (`scanned` or `Seeded` in live scope / `confirmed` / `bull_bear`) plus one muted `Last candle … IST · Last scan …` line (`data_through` / `last_scan`); row counts are owned by the active surface's Showing/TF headers, not duplicated in the strip.
 - The timeframe select changes value.
 - The filter rail filters the card grid (card count drops).
 - At least one `patterns-card` renders.

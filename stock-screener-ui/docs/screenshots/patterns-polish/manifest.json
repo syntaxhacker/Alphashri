@@ -1,7 +1,7 @@
 {
   "feature": "patterns-polish",
   "route": "/patterns",
-  "head": "73072519fe128fb0b4ae67d6bb12800d32aa9c1e",
+  "head": "1759c55e7e503bf5ec7f58ae543a4b76e9d49f07",
   "viewports": [1600],
   "sha256": {
     "patterns-tfmenu-close-1600.png": "eb1bc6eab62655a3c6adee5253f968b7a4ba2ce8387ab1a4cc1df692b07afca2",
