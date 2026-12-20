@@ -1,7 +1,7 @@
 {
   "feature": "snapshot-streaming",
   "route": "/screener?tab=market&view=vis&vis=range52",
-  "head": "c03b5651f98e7dcdda6e9246f5b1d33bbf6c57cf",
+  "head": "ba283aa0c4090c7a5a4b86dc3145ce97648a39ef",
   "viewports": [
     1600
   ],
