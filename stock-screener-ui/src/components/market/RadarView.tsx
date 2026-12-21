@@ -35,7 +35,7 @@ import {
   on,
   onCleanup,
 } from "solid-js";
-import { Box, Button, Skeleton, Text, ToolbarRow, useMediaQuery } from "@/ui";
+import { Box, Button, Skeleton, Text, ToolbarRow, typeSize, useMediaQuery } from "@/ui";
 import {
   alpha,
   CHART_AXIS,
@@ -663,7 +663,7 @@ export function RadarView(props: VisRenderProps) {
               <Box className="min-w-0 overflow-x-auto" data-testid="radar-table-wrap">
                 <table
                   className="w-full border-collapse font-mono tabular-nums"
-                  style={{ "font-size": "12px" }}
+                  style={{ "font-size": `${typeSize("micro")}px` }}
                   data-testid="radar-table"
                 >
                   <thead>

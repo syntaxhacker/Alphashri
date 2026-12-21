@@ -13,6 +13,7 @@ import {
   BORDER,
   CREAM,
   BROWN_DARK,
+  MARKET_HEATMAP_STOPS as PALETTE_MARKET_HEATMAP_STOPS,
   SURFACE_ALT,
   TEXT,
   TEXT_ON_ACCENT,
@@ -375,24 +376,12 @@ function hexToRgb(hex: string): Rgb {
 }
 
 /**
- * Market-local stops. The shared RAMP_* stops are byte-pinned by the NSE and
- * sector builder snapshots, so the market map owns its own ramp: a vivid
- * diverging red -> raised-surface neutral -> emerald scale tuned for the dark
- * terminal. Higher chroma at every stop than the legacy token fades, which
- * desaturated into mud across the wide day-change domain; the neutral stays
- * SURFACE_ALT so a flat tile still blends with the panel behind it.
+ * Market-local stops, re-exported from the palette (the single colour source;
+ * the guard forbids hex literals outside it). The shared RAMP_* stops are
+ * byte-pinned by the NSE and sector builder snapshots, so the market map uses
+ * its own vivid diverging ramp: red -> raised-surface neutral -> emerald.
  */
-export const MARKET_HEATMAP_STOPS = [
-  "#D92B3F",
-  "#B92E44",
-  "#8A3347",
-  "#572F3B",
-  SURFACE_ALT,
-  "#1E4A39",
-  "#1D6A4A",
-  "#1B905F",
-  "#29C37E",
-] as const;
+export const MARKET_HEATMAP_STOPS = PALETTE_MARKET_HEATMAP_STOPS;
 const VIRIDIS_RGB: Rgb[] = MARKET_HEATMAP_STOPS.map(hexToRgb);
 const VIRIDIS_LAST = VIRIDIS_RGB.length - 1;
 
