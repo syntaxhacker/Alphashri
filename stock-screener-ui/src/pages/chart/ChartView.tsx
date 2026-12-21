@@ -713,6 +713,11 @@ function useSymbolPatternChartSolid(args: {
       .catch(fail);
   };
 
+  // Seed + start the fetch during setup, not in a post-render effect: a
+  // prefetched open must paint candles on the very first frame instead of
+  // flashing the skeleton for the render -> effect gap.
+  load();
+  let primed = false;
   createEffect(() => {
     // Track every input the fetch depends on; re-runs when any of them change.
     args.symbol();
@@ -721,6 +726,11 @@ function useSymbolPatternChartSolid(args: {
     args.fromDate();
     args.market();
     args.universe();
+    // The setup call above already loaded this first frame.
+    if (!primed) {
+      primed = true;
+      return;
+    }
     load();
   });
 
@@ -1031,7 +1041,9 @@ const ChartView = () => {
   // dispose and recreate it (createChart, every series, markers, zone
   // primitive, overlay canvas, ResizeObservers). The body already paints its
   // own skeleton while candles are empty and clears the series via setData([]).
-  const [hasPainted, setHasPainted] = createSignal(false);
+  // A seeded frame is already painted on the first render; starting from the
+  // actual candle count keeps the loader out of that frame.
+  const [hasPainted, setHasPainted] = createSignal(chart.state().candles.length > 0);
   createEffect(() => {
     if (chart.state().candles.length > 0) setHasPainted(true);
   });

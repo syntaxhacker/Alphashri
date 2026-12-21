@@ -2,6 +2,7 @@ import { Show, splitProps, type JSX } from "solid-js";
 import { ActionIcon, Box, CopyButton, Text, Tooltip, cn } from "@/ui";
 import { IconChartCandle, IconCheck, IconCopy, IconExternalLink, IconChartArea } from "./Icons";
 import { displaySymbol, tradingViewChartUrl } from "@/config/tvSymbols";
+import { useChartPrefetch } from "@/hooks/useChartPrefetch";
 import { isUsMarket, useSymbolDock, type SymbolDockMode } from "./symbolDockContext";
 
 // `solid-js` does not re-export JSX.CSSProperties from its package root.
@@ -155,8 +156,29 @@ export function SymbolLink(props: SymbolLinkProps) {
     if (stopPropagation()) event.stopPropagation();
   };
 
-  const handlePreview = (event: MouseEvent) => previewHandler()?.(label(), event);
-  const handlePreviewEnd = () => previewEndHandler()?.(label());
+  // Intent prefetch for the /chart route: hovering/focusing/pressing a row
+  // warms the exact frame ChartView seeds from. Hosts that own their prefetch
+  // (Patterns at a non-default timeframe) keep it authoritative.
+  const chartPrefetch = useChartPrefetch({
+    symbol: () => label(),
+    market: () => (isUsMarket(local.market) ? "usa" : undefined),
+    enabled: () => !local.onChartPrefetch,
+  });
+
+  const handlePreview = (event: MouseEvent) => {
+    chartPrefetch.prefetch();
+    // Row hover also warms the dock's lazy chart module: the chunk download
+    // overlaps think time, without a wrong-timeframe data fetch.
+    dock.prefetchChartModule?.();
+    previewHandler()?.(label(), event);
+  };
+  const handlePreviewEnd = () => {
+    chartPrefetch.cancel();
+    previewEndHandler()?.(label());
+  };
+  const handleIntentDown = () => chartPrefetch.prefetch(true);
+  const handleIntentFocus = () => chartPrefetch.prefetch();
+  const handleIntentBlur = () => chartPrefetch.cancel();
   const handleChartPrefetch = () => {
     // Host prop is authoritative for its surface (it knows the surface's
     // timeframe/market). Firing the global dock prefetch alongside it joins
@@ -195,6 +217,9 @@ export function SymbolLink(props: SymbolLinkProps) {
       data-testid={local.testId ? `${local.testId}-wrap` : undefined}
       onMouseEnter={handlePreview}
       onMouseLeave={handlePreviewEnd}
+      onFocusIn={handleIntentFocus}
+      onFocusOut={handleIntentBlur}
+      onPointerDown={handleIntentDown}
       className={cn("flex min-w-0 items-center gap-[2px]", local.className)}
       style={local.style}
     >

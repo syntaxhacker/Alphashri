@@ -270,16 +270,19 @@ function chartPayload(overrides: Partial<ChartPayload> = {}): ChartPayload {
   };
 }
 
-function renderPage(initial = "/chart/TEST") {
+function renderPage(initial = "/chart/TEST", container?: HTMLElement) {
   const history = createMemoryHistory();
   history.set({ value: initial });
-  const rendered = render(() => (
-    <UIProvider>
-      <MemoryRouter history={history}>
-        <Route path="/chart/:symbol?" component={ChartView} />
-      </MemoryRouter>
-    </UIProvider>
-  ));
+  const rendered = render(
+    () => (
+      <UIProvider>
+        <MemoryRouter history={history}>
+          <Route path="/chart/:symbol?" component={ChartView} />
+        </MemoryRouter>
+      </UIProvider>
+    ),
+    container ? { container } : undefined,
+  );
   return { ...rendered, history };
 }
 
@@ -1121,6 +1124,48 @@ describe("ChartView freshness contract", () => {
         "Falling Wedge",
       ),
     );
+    __resetFullscreenChartCacheForTests();
+  });
+
+  it("never mounts the skeleton when a frame is already seeded", async () => {
+    const { prefetchSymbolChart, __resetFullscreenChartCacheForTests } = await import(
+      "@/pages/patterns/patternsFullscreen"
+    );
+    __resetFullscreenChartCacheForTests();
+    await prefetchSymbolChart("TEST", { timeframe: "1D", detectPatterns: false });
+    // Revalidation never lands inside this test: only the seed can paint.
+    vi.mocked(fetchSymbolChart).mockImplementation(() => new Promise(() => {}));
+
+    // The loader is written and removed inside the same task, so polling the
+    // DOM after render would miss it; record every node the page ever adds.
+    // A pre-attached container is rendered into directly, so the first pass is
+    // observable (a freshly created container is mounted after that pass).
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const flashed: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => {
+          if (!(node instanceof HTMLElement)) return;
+          if (
+            node.matches('[data-testid="chart-loading"]') ||
+            node.querySelector('[data-testid="chart-loading"]')
+          ) {
+            flashed.push("chart-loading");
+          }
+        });
+      }
+    });
+    observer.observe(container, { childList: true, subtree: true });
+
+    renderPage("/chart/TEST", container);
+    await Promise.resolve();
+    observer.disconnect();
+
+    expect(flashed).toEqual([]);
+    expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument();
+    expect(screen.getByTestId("chart-view")).toHaveAttribute("data-candle-timeframe", "1D");
+    container.remove();
     __resetFullscreenChartCacheForTests();
   });
 
