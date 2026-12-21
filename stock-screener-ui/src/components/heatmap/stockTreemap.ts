@@ -115,6 +115,42 @@ export function treemapSizeWeight(metric: string, raw: number): number {
   return metric === "relative_volume" ? Math.sqrt(magnitude) : magnitude;
 }
 
+/**
+ * Below this many tiles a share ceiling is meaningless: equalizing a handful
+ * of tiles is worse than one outlier, so small maps keep their exact areas.
+ */
+const MIN_TILES_FOR_SIZE_CEILING = 10;
+
+/**
+ * Water-fill a per-tile ceiling so no tile owns more than `share` of the map.
+ *
+ * Finds the smallest set of largest tiles to cap and one threshold `c` such
+ * that `c / (capped + rest) == share`, never capping below a tile that is
+ * already smaller. When the target is unreachable (a tiny map), every tile is
+ * levelled to the mean - the most even map possible - instead of collapsing
+ * the small tiles under a shrinking ceiling.
+ */
+export function capTileWeights(values: number[], share: number): number[] {
+  if (!(share > 0 && share < 1) || values.length < MIN_TILES_FOR_SIZE_CEILING) return values;
+  const total = values.reduce((sum, value) => sum + Math.max(value, 0), 0);
+  if (total <= 0) return values;
+  const sorted = values.map((value) => Math.max(value, 0)).sort((a, b) => b - a);
+  let rest = total;
+  for (let capped = 1; capped <= sorted.length; capped++) {
+    rest -= sorted[capped - 1]!;
+    const denominator = 1 - share * capped;
+    if (denominator <= 0) break;
+    const ceiling = (share * rest) / denominator;
+    // Only a positive ceiling at or above the next-largest tile leaves it
+    // untouched; a non-positive one means the target is unreachable.
+    if (ceiling > 0 && ceiling >= (sorted[capped] ?? 0)) {
+      return values.map((value) => Math.min(Math.max(value, 0), ceiling));
+    }
+  }
+  const mean = total / values.length;
+  return values.map(() => mean);
+}
+
 export function buildStockTreemapOption(
   stocks: HeatmapStock[],
   metric: string,
@@ -122,6 +158,8 @@ export function buildStockTreemapOption(
   isDark: boolean,
   style: StockTreemapStyle,
   sizeBy: TreemapSizing = "uniform",
+  /** Opt-in ceiling on one tile's share of the map (0-1). Absent = untouched. */
+  sizeCapShare?: number,
 ) {
   const activeMetric = resolveStockMetric(metrics, metric);
   const metricKey = activeMetric.value;
@@ -177,6 +215,19 @@ export function buildStockTreemapOption(
       itemStyle: { color },
     }];
   });
+
+  // Optional anti-dominance ceiling: one mega-cap row must not swallow the map.
+  // Only the drawn area changes - the datum keeps its true mcap/price/metric
+  // for tooltips and labels.
+  if (sizeCapShare != null) {
+    const capped = capTileWeights(
+      data.map((datum) => Number(datum.value) || 0),
+      sizeCapShare,
+    );
+    capped.forEach((value, index) => {
+      data[index]!.value = value;
+    });
+  }
 
   // ECharts holds array order when `sort: false` (set below), so sorting here
   // is both the emitted order and the on-screen layout. Array#sort is stable:

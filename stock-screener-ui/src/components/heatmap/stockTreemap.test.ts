@@ -17,6 +17,7 @@ import {
   resolveStockMetric,
   safeFmt,
   treemapSizeWeight,
+  capTileWeights,
   type MetricConfig,
   type StockTreemapStyle,
 } from "./stockTreemap";
@@ -417,6 +418,34 @@ describe("relative_volume sqrt sizing (V455 Option A)", () => {
     expect(treemapSizeWeight("change_pct", -3.25)).toBe(3.25);
     expect(treemapSizeWeight("change_pct", 100)).toBe(100);
     expect(treemapSizeWeight("rsi", 70)).toBe(70);
+  });
+
+  test("capTileWeights bounds one tile's share without shrinking the rest", () => {
+    // Below the minimum tile count the ceiling is a no-op.
+    expect(capTileWeights([1000, 10, 10], 1 / 3)).toEqual([1000, 10, 10]);
+
+    const values = [1000, ...Array.from({ length: 19 }, () => 10)];
+    const capped = capTileWeights(values, 1 / 3);
+    const total = capped.reduce((sum, value) => sum + value, 0);
+    expect(Math.max(...capped) / total).toBeLessThanOrEqual(1 / 3 + 1e-9);
+    // Only the dominant tile moved; every small tile keeps its exact weight.
+    expect(capped.slice(1)).toEqual(values.slice(1));
+    expect(capped[0]).toBeLessThan(1000);
+
+    // Order is preserved (index-aligned with the input).
+    expect(capped.indexOf(Math.max(...capped))).toBe(0);
+
+    // An unreachable target levels every tile to the mean instead of zeroing.
+    const tiny = capTileWeights([1000, ...Array.from({ length: 9 }, () => 10)], 0.05);
+    expect(tiny).toEqual(Array.from({ length: 10 }, () => 109));
+
+    // Degenerate inputs pass through untouched.
+    expect(capTileWeights([], 1 / 3)).toEqual([]);
+    expect(capTileWeights(values, 0)).toEqual(values);
+    expect(capTileWeights(values, 1)).toEqual(values);
+    expect(capTileWeights(Array.from({ length: 12 }, () => 0), 1 / 3)).toEqual(
+      Array.from({ length: 12 }, () => 0),
+    );
   });
 
   test("builder weights for relative_volume are sqrt-transformed; zero floors at 1% of smallest transformed; null dropped", () => {

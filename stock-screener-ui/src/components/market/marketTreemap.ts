@@ -906,6 +906,14 @@ export function sectorOf(value: unknown): string {
 }
 
 /**
+ * Ceiling on one tile's share of the market map. A single mega-cap row (or a
+ * sector block in the grouped view) otherwise swallows the treemap and every
+ * other tile becomes a sliver. Applied by both market builders; the NSE and
+ * sector heatmaps call the shared builder without it and stay identical.
+ */
+export const MARKET_TILE_MAX_SHARE = 1 / 3;
+
+/**
  * Builds the nested treemap from the shared builder's flat tiles. The shared
  * function is called unchanged (with its sort flag off — sorting is done here
  * per sector), so the NSE and sector heatmaps keep their exact output. Tile
@@ -926,6 +934,7 @@ export function buildSectorTreemapOption(
     isDark,
     { ...style, sortTilesByValueDesc: false },
     "metric",
+    MARKET_TILE_MAX_SHARE,
   );
 
   const tiles = (flat.series[0].data ?? []) as SectorTreemapTile[];

@@ -120,7 +120,7 @@ function trackChartInstance(delta: 1 | -1): void {
 
 const CANDLE_UP = palette.MARKER_BORDER;
 const CANDLE_DOWN = palette.SCALE_BLUE[6] ?? palette.NEGATIVE;
-const PARTIAL_OPACITY = 0.4;
+const PARTIAL_OPACITY = 0.9;
 
 /** Crosses are noise past a dozen; keep the most recent visible ones. */
 export const MAX_VISIBLE_CROSSES = 12;
@@ -2306,8 +2306,9 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     if (candleSignature !== lastCandleSignature) {
       candlesChanged = true;
       lastCandleSignature = candleSignature;
-      // lightweight-charts supports per-bar colour overrides: fade the still
-      // forming bar so it reads as provisional without disturbing closed candles.
+      // lightweight-charts supports per-bar colour overrides: keep the still
+      // forming bar only slightly muted (0.9, not the old 0.4 wash) so it stays
+      // bright and readable while the badge marks it provisional.
       const partial = partialTime();
       const candleData =
         partial == null

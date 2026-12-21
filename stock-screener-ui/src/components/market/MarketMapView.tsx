@@ -35,6 +35,7 @@ import {
   marketColorRampCss,
   MARKET_COLOR_SCALE_NOTE,
   MARKET_HEATMAP_STOPS,
+  MARKET_TILE_MAX_SHARE,
   marketMetricOptions,
   marketTileColor,
   marketTileTextColor,
@@ -1802,6 +1803,7 @@ export function MarketMapView(props: MarketMapViewProps) {
       colorScheme() === "dark",
       TREEMAP_STYLE,
       "metric",
+      MARKET_TILE_MAX_SHARE,
     );
     layoutCache = { key, option };
     return option;
