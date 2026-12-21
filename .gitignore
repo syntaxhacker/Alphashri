@@ -62,6 +62,7 @@ data_cache/
 *.json
 !package.json
 !stock-screener-ui/knip.json
+!stock-screener-ui/data/us_themes.json
 !stock-screener-ui/api/value_scan/presets.json
 !stock-screener-ui/docs/screenshots/*/manifest.json
 !historical_sector_cycles/rotation_dashboard_data.json

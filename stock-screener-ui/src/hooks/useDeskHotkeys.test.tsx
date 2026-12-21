@@ -49,6 +49,15 @@ describe("isTypingTarget", () => {
 });
 
 describe("useDeskHotkeys", () => {
+  test("a held key does not repeat its action", () => {
+    const cbs: DeskHotkeyCallbacks = { onToggleDesk: vi.fn() };
+    renderHarness(cbs);
+    fireEvent.keyDown(window, { key: "d" });
+    fireEvent.keyDown(window, { key: "d", repeat: true });
+    fireEvent.keyDown(window, { key: "d", repeat: true });
+    expect(cbs.onToggleDesk).toHaveBeenCalledTimes(1);
+  });
+
   test("letter and Escape keys fire their callbacks and nothing else", () => {
     const cbs: DeskHotkeyCallbacks = {
       onToggleDesk: vi.fn(),

@@ -3,7 +3,7 @@ import { Portal } from "solid-js/web";
 import { cn } from "../cn";
 import { FOCUS_RING_INSET } from "../selection";
 import { TYPE_CLASS, typeSize } from "../typography";
-import { Checkbox } from "./Checkbox";
+import { IconCheck } from "../icons";
 import { createFieldA11y } from "./fieldError";
 import { fieldBox, fieldHeight } from "./fieldScale";
 import * as palette from "../palette";
@@ -620,16 +620,43 @@ export function MultiSelect(props: UIMultiSelectProps) {
                   // would unmount the menu before click commits. Scoped to the
                   // row (not the listbox) so its scrollbar stays draggable.
                   onMouseDown={(e) => e.preventDefault()}
-                  className={cn(highlighted() === i() ? "bg-fin-surface-alt" : "")}
+                  // The option is the widget: selection is its own click, not a
+                  // nested control's. The combobox keeps focus and tracks the
+                  // cursor through aria-activedescendant.
+                  onClick={() => {
+                    if (opt.disabled || known.disabled) return;
+                    toggle(opt.value);
+                  }}
+                  className={cn(
+                    "flex w-full items-center gap-2 px-3 py-2 text-xs",
+                    opt.disabled || known.disabled
+                      ? "cursor-not-allowed opacity-50"
+                      : "cursor-pointer select-none",
+                    highlighted() === i() ? "bg-fin-surface-alt" : "",
+                  )}
                 >
-                  <label className="flex items-center gap-2 cursor-pointer select-none w-full px-3 py-2 text-xs disabled:opacity-50 disabled:cursor-not-allowed">
-                    <Checkbox
-                      checked={selectedSet().has(opt.value)}
-                      onChange={() => toggle(opt.value)}
-                      disabled={opt.disabled || known.disabled}
-                    />
-                    {opt.label}
-                  </label>
+                  {/* Decorative: a real checkbox here would be a second
+                      interactive control nested inside the option. */}
+                  <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center">
+                    <span
+                      data-part="multiselect-option-mark"
+                      className="flex h-4 w-4 items-center justify-center rounded-[4px] border transition-colors"
+                      style={{
+                        "border-color": selectedSet().has(opt.value)
+                          ? "var(--color-fin-primary)"
+                          : "var(--color-fin-border-control)",
+                        "background-color": selectedSet().has(opt.value)
+                          ? "var(--color-fin-primary)"
+                          : "var(--color-fin-surface)",
+                        "color": "var(--color-fin-bg)",
+                      }}
+                    >
+                      <Show when={selectedSet().has(opt.value)}>
+                        <IconCheck size={12} aria-hidden="true" />
+                      </Show>
+                    </span>
+                  </span>
+                  {opt.label}
                 </li>
               )}</For>
             )}

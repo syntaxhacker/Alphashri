@@ -757,15 +757,21 @@ export function buildMarketFilterChips(
 
   push(rangeChip("price", "LTP", filters.priceMin, filters.priceMax, ""));
   push(rangeChip("day", "Day", filters.dayChangeMin, filters.dayChangeMax, "%"));
-  push(
-    rangeChip(
-      "mcap",
-      "MCap",
-      filters.mcapMinCr,
-      filters.mcapMaxCr,
-      marketCapUnitLabel(descriptor),
-    ),
-  );
+  // The cap range is the one chip the US cannot honour: mcap_min/max are not
+  // sent for USD universes (US-floor decision on buildSnapshotFilterParams),
+  // so a "$x B–$y B" chip would claim a bound the snapshot never receives.
+  // Cap tiers still narrow US rows and keep their own chips.
+  if (descriptor.currency !== "USD") {
+    push(
+      rangeChip(
+        "mcap",
+        "MCap",
+        filters.mcapMinCr,
+        filters.mcapMaxCr,
+        marketCapUnitLabel(descriptor),
+      ),
+    );
+  }
   push(rangeChip("rsi", "RSI", filters.rsiMin, filters.rsiMax, ""));
   push(rangeChip("relvol", "RelVol", filters.relVolMin, filters.relVolMax, ""));
   push(rangeChip("gap", "Gap", filters.gapMin, filters.gapMax, "%"));

@@ -61,6 +61,7 @@ import {
   resetBacktestState,
   applyPatternStrategy,
   setProgress,
+  setChartLoading,
 } from "../../state/backtest";
 import { paramsToPatternStrategy, patternComboExpression } from "../../config/patternStrategy";
 import { timeframeLabel } from "../../config/backtestTimeframes";
@@ -733,10 +734,19 @@ function useBacktestActions(
     const seq = ++tfRequestSeq;
     setSelectedTf(val);
     const tfNum = val ? parseInt(val, 10) : undefined;
-    const result = await fetchChartData(
-      symbol,
-      tfNum != null && !Number.isNaN(tfNum) ? tfNum : undefined,
-    );
+    // The page owns the interaction's loading state: the API module also sets
+    // it, but a mocked fetch must not be the only writer or the tab strip
+    // silently swaps candles with no feedback.
+    setChartLoading(true);
+    let result: Awaited<ReturnType<typeof fetchChartData>>;
+    try {
+      result = await fetchChartData(
+        symbol,
+        tfNum != null && !Number.isNaN(tfNum) ? tfNum : undefined,
+      );
+    } finally {
+      setChartLoading(false);
+    }
     // Ignore stale/out-of-order responses after a newer selection.
     if (seq !== tfRequestSeq) return;
     if (!result) {

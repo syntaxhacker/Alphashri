@@ -10,11 +10,8 @@ on the pre-consolidation code by design.
 import asyncio
 import importlib
 import inspect
-import os
 from datetime import datetime, timedelta
 from unittest.mock import patch
-
-os.environ.setdefault("CI_MODE", "1")
 
 import pandas as pd
 import pytest
@@ -25,6 +22,12 @@ from api import debug_api
 from trading import week52_utils
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _ci_mode(monkeypatch):
+    """Set CI_MODE per test so it cannot leak to unrelated modules via xdist."""
+    monkeypatch.setenv("CI_MODE", "1")
 
 
 def _frame(highs, back=1):

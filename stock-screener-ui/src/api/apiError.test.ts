@@ -253,6 +253,9 @@ describe("isAbortError / asApiError", () => {
   test("asApiError marks an abort with the aborted kind", () => {
     const wrapped = asApiError(new DOMException("Aborted", "AbortError"), "fallback");
     expect(wrapped.kind).toBe("aborted");
+    // The wrapped abort keeps its identity: callers check isAbortError after
+    // wrapping and must not treat a cancelled request as a failure.
+    expect(isAbortError(wrapped)).toBe(true);
   });
 });
 

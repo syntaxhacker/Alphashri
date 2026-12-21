@@ -385,6 +385,10 @@ export function tileLogoSizePx(input: {
  * Content signature of exactly what the treemap builders read from a row:
  * identity fields plus every metric value. Fresh poll arrays with identical
  * values produce the same key, so cached options survive them.
+ *
+ * `sector` is the grouped builder's grouping key (a reclassification must
+ * rebuild the sector option even when no metric moved) and `price` is read by
+ * the tile tooltip; both are part of the content, not just the row identity.
  */
 function stocksSignature(
   rows: readonly MarketTreemapRow[],
@@ -393,7 +397,7 @@ function stocksSignature(
   return (rows ?? [])
     .map(
       (row) =>
-        `${row.symbol}:${row.name}:${row.logoid ?? ""}:${metricList
+        `${row.symbol}:${row.name}:${row.sector}:${row.price}:${row.logoid ?? ""}:${metricList
           .map((metric) => getRawMetricValue(row, metric.value))
           .join(",")}`,
     )
@@ -947,10 +951,19 @@ function MarketTreemapCanvas(props: {
       </Box>
     ) : null,
   );
+  // Props are a lazy proxy and a spread can be backed by a mergeProps memo
+  // over a function source (the grouped canvas's props are). Reading a prop
+  // from inside a cleanup re-evaluates that source while this owner is being
+  // cleaned, which can mark this same owner stale and re-enter its update:
+  // the outer cleanNode loop then reads a null cleanups array. Keep the
+  // latest slot callback in a local refreshed by the tracked effect and
+  // never touch `props` from the cleanup.
+  let onLegend = props.onLegend;
   createEffect(() => {
-    props.onLegend?.(legendNode());
+    onLegend = props.onLegend;
+    onLegend?.(legendNode());
   });
-  onCleanup(() => props.onLegend?.(null));
+  onCleanup(() => onLegend?.(null));
 
   return (
     <Box data-testid="market-map" className="flex-1 min-w-0 min-h-0 flex flex-col">
@@ -1404,18 +1417,31 @@ function SectorTreemapCanvas(props: {
     return names;
   };
   // TreeNode exposes only `name`, and the Other count/chunking changes between
-  // polls as the tail size changes — match any "Other (n)" or chunked
-  // "Other k (n)" segment flexibly.
-  const isOtherName = (name: unknown): boolean =>
-    typeof name === "string" && /^Other(?:\s\d+)?\s*\(/.test(name);
+  // polls as the tail size changes. The chunk ordinal ("Other 2") is the
+  // identity that survives a re-chunk; the "(n)" count is not.
+  const otherChunkKey = (name: unknown): string | null => {
+    if (typeof name !== "string") return null;
+    const match = /^(Other(?:\s\d+)?)\s*\(/.exec(name);
+    return match ? match[1]! : null;
+  };
+  const isOtherName = (name: unknown): boolean => otherChunkKey(name) !== null;
   const nodeByPath = (seriesIndex: number, segments: string[]) => {
     let node = chart?.getModel?.()?.getSeriesByIndex?.(seriesIndex)?.getData?.()?.tree?.root;
     if (!node) return null;
     for (const segment of segments) {
-      node = node?.children?.find(
-        (child: { name?: unknown }) =>
-          child?.name === segment || (isOtherName(segment) && isOtherName(child?.name)),
-      );
+      const children: Array<{ name?: unknown }> = node?.children ?? [];
+      // Exact name first: an unchanged chunk must never be re-picked by shape.
+      let child = children.find((candidate) => candidate?.name === segment);
+      if (!child && isOtherName(segment)) {
+        // Re-chunked tail: prefer the same chunk ordinal, then any Other. The
+        // old code took the first Other, so a drilled Other 2 restored into
+        // Other 1 whenever chunk 1 still existed.
+        const key = otherChunkKey(segment);
+        child =
+          children.find((candidate) => otherChunkKey(candidate?.name) === key) ??
+          children.find((candidate) => isOtherName(candidate?.name));
+      }
+      node = child;
       if (!node) return null;
     }
     return node ?? null;
@@ -1624,10 +1650,15 @@ function SectorTreemapCanvas(props: {
       </Box>
     ) : null,
   );
+  // Same lazy-proxy hazard as MarketTreemapCanvas: never read `props` while
+  // this owner is being cleaned (the grouped spread's mergeProps source would
+  // re-run the sector builder and re-enter this update).
+  let onLegend = props.onLegend;
   createEffect(() => {
-    props.onLegend?.(legendNode());
+    onLegend = props.onLegend;
+    onLegend?.(legendNode());
   });
-  onCleanup(() => props.onLegend?.(null));
+  onCleanup(() => onLegend?.(null));
 
   return (
     <Box className="flex-1 min-w-0 min-h-0 flex flex-col" data-testid={props.testId}>
@@ -1655,15 +1686,17 @@ function SectorTreemapCanvas(props: {
 }
 
 /**
- * Theme membership survives remounts: the curated map rarely changes and the
- * Vis view remounts on every toggle. An exhausted DB pool makes the endpoint
- * fail soft to an empty list, so an empty answer is retried, never cached.
+ * Theme membership survives remounts: the curated taxonomy rarely changes and
+ * the Vis view remounts on every toggle. Keyed by market because India and the
+ * US have separate memberships. An exhausted DB pool makes the endpoint fail
+ * soft to an empty list, so an empty answer is retried, never cached.
  */
-let themeMembershipCache: Map<string, string[]> | null = null;
+const themeMembershipCache = new Map<string, Map<string, string[]>>();
+const EMPTY_THEME_MEMBERSHIP = new Map<string, string[]>();
 
 /** Test-only: drops the cross-mount theme membership cache. */
 export function resetThemeMembershipCache(): void {
-  themeMembershipCache = null;
+  themeMembershipCache.clear();
 }
 
 export function MarketMapView(props: MarketMapViewProps) {
@@ -1685,34 +1718,39 @@ export function MarketMapView(props: MarketMapViewProps) {
     props.defaultGroupBy ?? "none",
   );
   const grouped = createMemo(() => groupBy() !== "none");
-  // Theme grouping needs the server's DB-backed membership (curated themes are
-  // India-only). Fetched once, lazily, the first time theme mode is chosen, and
-  // cached across mounts: an exhausted DB pool makes the endpoint fail soft to
-  // an empty list, so an empty/failed answer is retryable instead of silently
-  // rendering an empty map.
-  const [themeMembership, setThemeMembership] = createSignal<Map<string, string[]>>(
-    themeMembershipCache ?? new Map(),
-  );
-  const [themeVersion, setThemeVersion] = createSignal(themeMembershipCache ? 1 : 0);
-  const [themeLoadFailed, setThemeLoadFailed] = createSignal(false);
+  // Theme grouping needs the server's curated membership: India is DB-backed,
+  // the US taxonomy is file-backed, so the request carries the market. Fetched
+  // lazily the first time theme mode is chosen for a market, and cached across
+  // mounts: an empty/failed answer is retryable instead of silently rendering
+  // an empty map.
+  const themeMarket = () => (props.currency === "USD" ? "us" : "india");
+  const [themeVersion, setThemeVersion] = createSignal(0);
+  const [themeFailures, setThemeFailures] = createSignal<Record<string, boolean>>({});
   const [themeRetry, setThemeRetry] = createSignal(0);
+  const themeMembership = createMemo<Map<string, string[]>>(() => {
+    void themeVersion();
+    return themeMembershipCache.get(themeMarket()) ?? EMPTY_THEME_MEMBERSHIP;
+  });
+  const themeLoadFailed = () => Boolean(themeFailures()[themeMarket()]);
   createEffect(() => {
     void themeRetry();
-    if (groupBy() !== "theme" || themeVersion() > 0 || themeLoadFailed()) return;
+    const market = themeMarket();
+    if (groupBy() !== "theme" || themeMembershipCache.has(market) || themeLoadFailed()) return;
     const controller = new AbortController();
-    void fetchThemeMembership(controller.signal)
+    void fetchThemeMembership(controller.signal, market)
       .then((membership) => {
         if (controller.signal.aborted) return;
         if (membership.size === 0) {
-          setThemeLoadFailed(true);
+          setThemeFailures((prev) => ({ ...prev, [market]: true }));
           return;
         }
-        themeMembershipCache = membership;
-        setThemeMembership(membership);
+        themeMembershipCache.set(market, membership);
         setThemeVersion((v) => v + 1);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setThemeLoadFailed(true);
+        if (!controller.signal.aborted) {
+          setThemeFailures((prev) => ({ ...prev, [market]: true }));
+        }
       });
     onCleanup(() => controller.abort());
   });
@@ -1941,15 +1979,13 @@ export function MarketMapView(props: MarketMapViewProps) {
               onChange={(checked) => chooseGroup(checked ? "sector" : "none")}
               data-testid="market-map-group"
             />
-            <Show when={props.currency !== "USD"}>
-              <Checkbox
-                size="xs"
-                label="Theme"
-                checked={groupBy() === "theme"}
-                onChange={(checked) => chooseGroup(checked ? "theme" : "none")}
-                data-testid="market-map-group-theme"
-              />
-            </Show>
+            <Checkbox
+              size="xs"
+              label="Theme"
+              checked={groupBy() === "theme"}
+              onChange={(checked) => chooseGroup(checked ? "theme" : "none")}
+              data-testid="market-map-group-theme"
+            />
             <Switch
               size="xs"
               label="Logos"
@@ -2000,7 +2036,7 @@ export function MarketMapView(props: MarketMapViewProps) {
           option on every flat render. */}
       <Show when={grouped() && !expanded()}>
         <Show
-          when={groupBy() !== "theme" || themeVersion() > 0}
+          when={groupBy() !== "theme" || themeMembership().size > 0}
           fallback={
             <Box
               className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center gap-2 p-4 text-center"
@@ -2013,7 +2049,7 @@ export function MarketMapView(props: MarketMapViewProps) {
                 <Button
                   size="xs"
                   onClick={() => {
-                    setThemeLoadFailed(false);
+                    setThemeFailures((prev) => ({ ...prev, [themeMarket()]: false }));
                     setThemeRetry((n) => n + 1);
                   }}
                   data-testid="market-map-theme-retry"

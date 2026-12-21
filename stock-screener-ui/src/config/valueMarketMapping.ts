@@ -24,6 +24,9 @@ const UNIVERSE_TO_VALUE_MARKET: Readonly<Record<MarketUniverse, MappedValueMarke
   sensex: "india",
   nse_fo: "india",
   us: "usa",
+  us_sp500: "usa",
+  us_nasdaq: "usa",
+  us_dow: "usa",
 };
 
 /**

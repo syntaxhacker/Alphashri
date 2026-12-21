@@ -120,10 +120,6 @@ function optionRow(label: string): HTMLElement {
   return row;
 }
 
-function optionInput(label: string): HTMLInputElement {
-  return optionRow(label).querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-}
-
 async function openMenu(): Promise<HTMLElement> {
   fireEvent.focus(screen.getByRole("combobox"));
   const menu = await screen.findByRole("listbox");
@@ -140,7 +136,7 @@ describe("MultiSelect — portalled listbox selection", () => {
   test("a mousedown inside the listbox does not dismiss it", async () => {
     render(() => <SectorHarness />);
     await openMenu();
-    fireEvent.mouseDown(optionInput("Financials"));
+    fireEvent.mouseDown(optionRow("Financials"));
     expect(listboxEl()).not.toBeNull();
   });
 
@@ -148,8 +144,8 @@ describe("MultiSelect — portalled listbox selection", () => {
     const onChange = vi.fn();
     render(() => <SectorHarness onChange={onChange} />);
     await openMenu();
-    fireEvent.mouseDown(optionInput("Financials"));
-    fireEvent.click(optionInput("Financials"));
+    fireEvent.mouseDown(optionRow("Financials"));
+    fireEvent.click(optionRow("Financials"));
     expect(onChange).toHaveBeenCalledWith(["financials"]);
     expect(chipLabels()).toEqual(["Financials"]);
     expect(listboxEl()).not.toBeNull();
@@ -159,12 +155,34 @@ describe("MultiSelect — portalled listbox selection", () => {
     const onChange = vi.fn();
     render(() => <SectorHarness onChange={onChange} />);
     await openMenu();
-    fireEvent.mouseDown(optionInput("Financials"));
-    fireEvent.click(optionInput("Financials"));
-    fireEvent.mouseDown(optionInput("Energy"));
-    fireEvent.click(optionInput("Energy"));
+    fireEvent.mouseDown(optionRow("Financials"));
+    fireEvent.click(optionRow("Financials"));
+    fireEvent.mouseDown(optionRow("Energy"));
+    fireEvent.click(optionRow("Energy"));
     expect(onChange).toHaveBeenLastCalledWith(["financials", "energy"]);
     expect(chipLabels()).toEqual(["Financials", "Energy"]);
+  });
+
+  test("a disabled option row is announced disabled and never toggles", async () => {
+    const onChange = vi.fn();
+    render(() => (
+      <MultiSelect
+        data={[
+          { value: "it", label: "IT", disabled: true },
+          { value: "banks", label: "Banks" },
+        ]}
+        onChange={onChange}
+      />
+    ));
+    await openMenu();
+
+    const disabled = optionRow("IT");
+    expect(disabled).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(disabled);
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.click(optionRow("Banks"));
+    expect(onChange).toHaveBeenCalledWith(["banks"]);
   });
 
   test("deselecting an option removes only that chip", async () => {
@@ -172,11 +190,11 @@ describe("MultiSelect — portalled listbox selection", () => {
     render(() => <SectorHarness onChange={onChange} />);
     await openMenu();
     for (const label of ["Financials", "Energy"]) {
-      fireEvent.mouseDown(optionInput(label));
-      fireEvent.click(optionInput(label));
+      fireEvent.mouseDown(optionRow(label));
+      fireEvent.click(optionRow(label));
     }
-    fireEvent.mouseDown(optionInput("Financials"));
-    fireEvent.click(optionInput("Financials"));
+    fireEvent.mouseDown(optionRow("Financials"));
+    fireEvent.click(optionRow("Financials"));
     expect(onChange).toHaveBeenLastCalledWith(["energy"]);
     expect(chipLabels()).toEqual(["Energy"]);
   });
@@ -211,7 +229,7 @@ describe("MultiSelect — portalled listbox selection", () => {
 });
 
 /**
- * The option row is a non-focusable <li> around a label + checkbox. A real
+ * The option row is a non-focusable <li> that owns its own click. A real
  * press on it therefore runs the browser's focus change: the query input
  * blurs with `relatedTarget = null`, and the blur-close unmounted the listbox
  * before the click could commit. The row has to cancel that press.
@@ -231,7 +249,7 @@ describe("MultiSelect — pressing an option row keeps the menu mounted", () => 
 
     // A closed menu has no row left for the click to land on.
     expect(listboxEl()).not.toBeNull();
-    fireEvent.click(optionInput("Financials"));
+    fireEvent.click(optionRow("Financials"));
     expect(onChange).toHaveBeenCalledWith(["financials"]);
     expect(chipLabels()).toEqual(["Financials"]);
   });
@@ -440,8 +458,8 @@ describe("MultiSelect — control scale and states", () => {
     render(() => <SectorHarness onChange={onChange} />);
     await openMenu();
     for (const label of ["Financials", "Energy"]) {
-      fireEvent.mouseDown(optionInput(label));
-      fireEvent.click(optionInput(label));
+      fireEvent.mouseDown(optionRow(label));
+      fireEvent.click(optionRow(label));
     }
     expect(chipLabels()).toEqual(["Financials", "Energy"]);
 

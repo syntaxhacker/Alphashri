@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
-import { createSignal, type JSX } from "solid-js";
+import { batch, createSignal, type JSX } from "solid-js";
 import { UIProvider } from "@/ui";
 
 vi.setConfig({ testTimeout: 15000 });
@@ -35,6 +35,36 @@ vi.mock("../../components/market/useMarketSnapshotSolid", () => ({
 
 const mockUseMarketSnapshot = vi.mocked(useMarketSnapshotSolid);
 const mockIsLiveUniverse = vi.mocked(isLiveUniverse);
+
+// Extra universes borrow hub entries; the real hub would open a network poll
+// (ECONNREFUSED in CI, where no dev API answers). Same inert entry as the
+// panel suite.
+vi.mock("../../components/window/panels/marketSnapshotHub", () => ({
+  acquireMarketSnapshot: vi.fn(() => ({
+    hook: {
+      snapshot: () => null,
+      rows: () => [],
+      total: () => 0,
+      updateMode: () => null,
+      asOf: () => null,
+      isLoading: () => false,
+      error: () => null,
+      refresh: vi.fn(),
+      lastUpdated: () => null,
+      stale: () => false,
+      ageSec: () => null,
+      warming: () => false,
+      snapshotVersion: () => null,
+      applyExternalFrame: () => false,
+    },
+    refs: 1,
+    dispose: vi.fn(),
+    streamHealthy: () => false,
+    streamVersion: () => null,
+  })),
+  releaseMarketSnapshot: vi.fn(),
+  marketSnapshotStreamState: () => ({ healthy: () => false, version: () => null }),
+}));
 
 const mockLookupPatterns = vi.hoisted(() => vi.fn());
 vi.mock("../../api/patternLookup", () => ({
@@ -245,13 +275,57 @@ function r(jsx: () => JSX.Element) {
   return render(() => <UIProvider>{jsx()}</UIProvider>);
 }
 
-const universeSelect = () =>
-  screen.getByTestId("market-universe-select").querySelector("select") as HTMLSelectElement;
+const universeRoot = () => screen.getByTestId("market-universe-select");
+const universeInput = () => universeRoot().querySelector("input") as HTMLInputElement;
+const universeListbox = () =>
+  document.getElementById(universeInput().getAttribute("aria-controls") ?? "") as HTMLElement | null;
+const universeOptionLabels = () =>
+  [...(universeListbox()?.querySelectorAll('[role="option"]') ?? [])].map(
+    (option) => option.textContent?.trim() ?? "",
+  );
+const universeTagLabels = () =>
+  [...universeRoot().querySelectorAll('[data-part="multiselect-tag"]')].map(
+    (tag) => tag.querySelector("span")?.textContent ?? "",
+  );
+
+function fullUniverseLabel(short: string): string {
+  const labels = universeOptionLabels();
+  return labels.find((label) => label === short) ??
+    labels.find((label) => label.split(" · ").pop() === short) ??
+    short;
+}
+
+function optionFor(label: string): HTMLElement {
+  const option = [
+    ...(universeListbox()?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
+  ].find((candidate) => (candidate.textContent?.trim() ?? "") === label);
+  if (!option) throw new Error(`No universe option ${label}`);
+  return option;
+}
+
+/** Batches add-then-remove so effects only see the final selection. */
+function setUniverses(shorts: string[]) {
+  fireEvent.focus(universeInput());
+  const wanted = shorts.map(fullUniverseLabel);
+  const current = universeTagLabels();
+  const toggles = [
+    ...wanted.filter((label) => !current.includes(label)),
+    ...universeOptionLabels().filter(
+      (label) => current.includes(label) && !wanted.includes(label),
+    ),
+  ];
+  batch(() => {
+    for (const label of toggles) {
+      // The option row is the widget (its inner checkbox was removed for
+      // nested-interactive a11y), so click the option itself.
+      fireEvent.click(optionFor(label));
+    }
+  });
+  fireEvent.keyDown(universeInput(), { key: "Escape" });
+}
 
 function chooseUniverse(label: string) {
-  const select = universeSelect();
-  const option = Array.from(select.options).find((o) => o.textContent === label);
-  fireEvent.input(select, { target: { value: option?.value ?? label } });
+  setUniverses([label]);
 }
 
 afterEach(cleanup);
@@ -565,6 +639,29 @@ describe("MarketScreenerPage", () => {
     const call = mockUseMarketSnapshot.mock.calls.at(0)?.[0];
     expect(typeof call).toBe("function");
     expect((call as unknown as () => string)()).toBe("nse_fo");
+  });
+
+  test("?universe= restores a single universe (backward compatible)", async () => {
+    window.history.replaceState({}, "", "/screener?universe=nifty50");
+    r(() => <MarketScreenerPage />);
+    await waitFor(() => expect(universeTagLabels()).toEqual(["India · Nifty 50"]));
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty50");
+  });
+
+  test("?universe= accepts a comma list, keeps order and drops unknown ids", async () => {
+    window.history.replaceState({}, "", "/screener?universe=bogus,us_sp500,nifty50");
+    r(() => <MarketScreenerPage />);
+    await waitFor(() =>
+      expect(universeTagLabels()).toEqual(["USA · S&P 500", "India · Nifty 50"]),
+    );
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("us_sp500");
+  });
+
+  test("an empty ?universe= falls back to the All NSE default", async () => {
+    window.history.replaceState({}, "", "/screener?universe=");
+    r(() => <MarketScreenerPage />);
+    await waitFor(() => expect(universeTagLabels()).toEqual(["India · All NSE"]));
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("all_equity");
   });
 
   test("delayed update mode shows the Delayed badge, not Live", () => {

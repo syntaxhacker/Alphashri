@@ -26,6 +26,7 @@ import {
 import { Portal } from "@/ui/layout/Portal";
 import * as palette from "@/ui/palette";
 import { containBackground } from "@/ui/overlay/backgroundContainment";
+import { lockBodyScroll } from "@/ui/overlay/scrollLock";
 import { IconSettings, IconX } from "../common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import { TZ_IST } from "@/config/constants";
@@ -1027,41 +1028,45 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
   };
 
   // Ack-on-view (PLAN §3.1): opening marks the visible unread ids read, once
-  // per open — store-backed via one ackAll bounded by the newest visible id
-  // (plan §2.4 read-all). The explicit Mark-all button covers the rest.
+  // per open - and again only when newer unread rows land while it stays open
+  // (the catch-up poll is issued after the ack, so the first pass usually sees
+  // an empty store). Store-backed via one ackAll bounded by the newest visible
+  // id (plan §2.4 read-all). The explicit Mark-all button covers the rest.
+  let ackedThroughId: number | null = null;
   createEffect(
     on(
       () => props.opened,
       (opened, wasOpened) => {
         if (!opened || wasOpened === true) return;
+        ackedThroughId = null;
         seedDraft();
         setShowPrefs(false);
-        const unreadIds = allEvents().filter((event) => !event.read).map((event) => event.id);
-        const acknowledge = (): Promise<unknown> => {
-          if (unreadIds.length === 0) return Promise.resolve();
-          if (props.onAcknowledgeVisible) {
-            props.onAcknowledgeVisible(unreadIds);
-            return Promise.resolve();
-          }
-          if (storeMode()) {
-            const numeric = unreadIds.filter(
-              (id): id is number => typeof id === "number" && Number.isFinite(id),
-            );
-            if (numeric.length > 0) return notifier.ackAll(Math.max(...numeric));
-          }
-          return Promise.resolve();
-        };
-        // Ack first, refresh second: a refresh issued before the ack commits
-        // can resolve afterwards and re-publish the pre-ack rows and count,
-        // resurrecting the badge until the next 15 s poll.
-        if (storeMode()) {
-          void acknowledge().finally(() => void notifier.pollOnce());
-        } else {
-          void acknowledge();
-        }
       },
     ),
   );
+  createEffect(() => {
+    if (!props.opened) return;
+    const unreadIds = allEvents().filter((event) => !event.read).map((event) => event.id);
+    if (unreadIds.length === 0) return;
+    const numeric = unreadIds.filter(
+      (id): id is number => typeof id === "number" && Number.isFinite(id),
+    );
+    const newest = numeric.length > 0 ? Math.max(...numeric) : null;
+    // Already acked these rows: the post-ack republish (now read) arrives with
+    // the same bound, so this guard stops the ack/poll feedback loop.
+    if (newest !== null && newest === ackedThroughId) return;
+    if (props.onAcknowledgeVisible) {
+      props.onAcknowledgeVisible(unreadIds);
+      if (newest !== null) ackedThroughId = newest;
+      return;
+    }
+    if (!storeMode() || newest === null) return;
+    ackedThroughId = newest;
+    // Ack first, refresh second: a refresh issued before the ack commits can
+    // resolve afterwards and re-publish the pre-ack rows and count,
+    // resurrecting the badge until the next 15 s poll.
+    void notifier.ackAll(newest).finally(() => void notifier.pollOnce());
+  });
 
   // Prefs load lazily on first gear-open (store-backed); an untouched draft
   // reseeds when the loaded record lands so defaults never shadow saved prefs.
@@ -1346,12 +1351,11 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
       }
     };
     document.addEventListener("keydown", onDocKey, true);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseScroll = lockBodyScroll();
     onCleanup(() => {
       window.cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onDocKey, true);
-      document.body.style.overflow = previousOverflow;
+      releaseScroll();
       // Restore the background before focusing the opener: it may have been
       // inert while this drawer was on top.
       releaseBackground?.();

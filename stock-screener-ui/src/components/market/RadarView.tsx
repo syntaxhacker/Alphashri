@@ -17,11 +17,11 @@
  * so each axis is normalized to its own extent and the axis label prints the
  * value it covers (`±x%`). Rings stay at 25/50/75/100% of each axis.
  *
- * Data: `fetchSectorGroups` per period (classify "sector"), all six in
- * parallel behind one AbortController, with a 30s per-(market, period)
- * in-module cache because the endpoint's group payload is itself cached
- * server-side. Values are also printed as text in the table under the chart,
- * so the polygons never carry information colour alone.
+ * Data: ONE `fetchSectorGroupsMultiPeriod` call (classify "sector") returns all
+ * six periods from a single server-side frame fetch, behind one
+ * AbortController, with a 5-minute per-market in-module cache because the
+ * radar re-mounts on every Vis switch. Values are also printed as text in the
+ * table under the chart, so the polygons never carry information colour alone.
  */
 import {
   For,
@@ -51,8 +51,9 @@ import {
   VIZ_PANEL,
   VIZ_TEXT,
 } from "@/ui/palette";
-import { fetchSectorGroups } from "@/api/sector";
-import type { SectorGroup, SectorGroupsPayload } from "@/types/sector";
+import { fetchSectorGroupsMultiPeriod } from "@/api/sector";
+import type { SectorGroupsMultiPeriodPayload } from "@/api/sector";
+import type { SectorGroup } from "@/types/sector";
 import type { VisRenderProps } from "./MarketMapView";
 import { formatSignedPct, isFiniteNumber } from "./vis/visScale";
 import { VisFrame, VisTitle } from "./vis/VisFrame";
@@ -63,17 +64,19 @@ export type RadarPeriod = (typeof RADAR_PERIODS)[number];
 
 /** Five polygons is the readable limit; the prototype says the same. */
 export const RADAR_SERIES_LIMIT = 5;
-/** The groups endpoint is server-cached; a short client TTL only de-dupes mounts. */
-export const RADAR_CACHE_TTL_MS = 30_000;
+/**
+ * The radar re-mounts on every Vis switch and the server frame is shared
+ * across consumers, so a 5-minute per-market TTL avoids re-requesting the
+ * whole multi-period payload on each toggle.
+ */
+export const RADAR_CACHE_TTL_MS = 5 * 60_000;
 
 interface RadarCacheEntry {
   at: number;
-  payload: SectorGroupsPayload;
+  payload: SectorGroupsMultiPeriodPayload;
 }
 
 const radarCache = new Map<string, RadarCacheEntry>();
-
-const cacheKey = (market: string, period: RadarPeriod): string => `${market}:${period}`;
 
 /** Test-only: drop the in-module group cache between renders. */
 export function clearRadarCache(): void {
@@ -165,8 +168,6 @@ const HEIGHT = 420;
 const CENTER_X = WIDTH / 2;
 const CENTER_Y = 212;
 const RADIUS = 148;
-/** Display cap: the radar is the hero of the body; the panel is ~1390px wide. */
-const MAX_DISPLAY_WIDTH = 800;
 const LABEL_GAP = 24;
 const RING_STEPS = [25, 50, 75, 100] as const;
 const AXIS_COUNT = RADAR_PERIODS.length;
@@ -224,8 +225,8 @@ export function RadarView(props: VisRenderProps) {
 
   const load = async () => {
     const id = ++requestSeq;
-    // A market switch or a retry supersedes the previous batch: one
-    // controller per load, all aborted together on the next load or unmount.
+    // A market switch or a retry supersedes the previous request: one
+    // controller per load, aborted on the next load or unmount.
     for (const controller of controllers) controller.abort();
     controllers.clear();
     const controller = new AbortController();
@@ -235,27 +236,24 @@ export function RadarView(props: VisRenderProps) {
     const startedAt = Date.now();
 
     try {
-      const entries = await Promise.all(
-        RADAR_PERIODS.map(async (period): Promise<[RadarPeriod, SectorGroupsPayload]> => {
-          const key = cacheKey(currentMarket, period);
-          const cached = radarCache.get(key);
-          if (cached && startedAt - cached.at < RADAR_CACHE_TTL_MS) {
-            return [period, cached.payload];
-          }
-          const payload = await fetchSectorGroups({
-            classify: "sector",
-            period,
-            market: currentMarket,
-            signal: controller.signal,
-          });
-          radarCache.set(key, { at: Date.now(), payload });
-          return [period, payload];
-        }),
-      );
+      const cached = radarCache.get(currentMarket);
+      let payload: SectorGroupsMultiPeriodPayload;
+      if (cached && startedAt - cached.at < RADAR_CACHE_TTL_MS) {
+        payload = cached.payload;
+      } else {
+        payload = await fetchSectorGroupsMultiPeriod({
+          periods: [...RADAR_PERIODS],
+          classify: "sector",
+          market: currentMarket,
+          signal: controller.signal,
+        });
+        radarCache.set(currentMarket, { at: Date.now(), payload });
+      }
       if (disposed || id !== requestSeq) return;
       const next: Partial<Record<RadarPeriod, readonly SectorGroup[]>> = {};
-      for (const [period, payload] of entries) {
-        next[period] = Array.isArray(payload?.groups) ? payload.groups : [];
+      for (const period of RADAR_PERIODS) {
+        const groups = payload?.groups_by_period?.[period];
+        next[period] = Array.isArray(groups) ? groups : [];
       }
       setGroupsByPeriod(next);
       setPhase({ status: "ready" });
@@ -307,9 +305,18 @@ export function RadarView(props: VisRenderProps) {
     reducedMotion()
       ? ""
       : `
-    .radar-series { animation: radar-${uid}-in 360ms ${MOTION_EASING_STANDARD} both; }
-    @keyframes radar-${uid}-in { from { opacity: 0; } }
+    .radar-series { animation: radar-${uid}-in 420ms ${MOTION_EASING_STANDARD} both; transform-box: view-box; transform-origin: ${CENTER_X}px ${CENTER_Y}px; }
+    @keyframes radar-${uid}-in { from { opacity: 0; transform: scale(0.55); } }
   `;
+
+  // Legend hover isolates one series (the prototype's emphasis): the others
+  // dim on the shape elements, not the animated group, so the CSS enter
+  // animation and the hover opacity never fight over one property.
+  const [hoveredSeries, setHoveredSeries] = createSignal<string | null>(null);
+  const dimmed = (name: string): number => {
+    const hovered = hoveredSeries();
+    return hovered !== null && hovered !== name ? 0.22 : 1;
+  };
 
   const chartAriaLabel = (): string =>
     `Radar chart of the top ${series().length} sectors by 1-day change across ${AXIS_COUNT} period axes (${RADAR_PERIODS.join(", ")}). ` +
@@ -400,24 +407,35 @@ export function RadarView(props: VisRenderProps) {
             data-testid="radar-body"
             data-reduced-motion={reducedMotion() ? "true" : "false"}
           >
-            {/* One centred column keeps the chart, legend and table on the same
-                measure instead of stretching the table across a 4K pane. */}
+            {/* The chart is the hero: it fills the body instead of letterboxing
+                inside a centred 860px column. The table keeps its own scroll. */}
             <Box
               className="flex flex-col gap-2"
-              style={{ width: "100%", "max-width": "860px", margin: "0 auto" }}
+              style={{ width: "100%" }}
               data-testid="radar-content"
             >
-              <Box className="flex justify-center">
+              <Box
+                className="flex min-h-0 flex-1 justify-center"
+                style={{
+                  // Fills the body but never balloons: a 4K pane keeps the radar
+                  // at a readable hero size instead of stretching the radii.
+                  width: "100%",
+                  "max-width": "980px",
+                  "max-height": "560px",
+                  margin: "0 auto",
+                }}
+              >
                 <svg
                   role="img"
                   aria-label={chartAriaLabel()}
                   viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+                  preserveAspectRatio="xMidYMid meet"
                   data-testid="radar-chart"
                   data-axis-maxes={maxima().join(",")}
                   style={{
                     width: "100%",
-                    "max-width": `${MAX_DISPLAY_WIDTH}px`,
-                    height: "auto",
+                    height: "100%",
+                    "min-height": "320px",
                     display: "block",
                     "font-family": MONO,
                     "font-variant-numeric": "tabular-nums",
@@ -593,6 +611,7 @@ export function RadarView(props: VisRenderProps) {
                             stroke-width={1.9}
                             stroke-linejoin="round"
                             stroke-linecap="round"
+                            opacity={dimmed(entry.name)}
                             data-testid="radar-polygon"
                           >
                             <title>{seriesSummary(entry)}</title>
@@ -606,6 +625,7 @@ export function RadarView(props: VisRenderProps) {
                                 fill={entry.color}
                                 stroke={VIZ_BG}
                                 stroke-width={1.2}
+                                opacity={dimmed(entry.name)}
                                 data-testid="radar-vertex"
                               />
                             )}
@@ -630,6 +650,8 @@ export function RadarView(props: VisRenderProps) {
                       role="listitem"
                       data-testid="radar-legend-item"
                       data-series={entry.name}
+                      onMouseEnter={() => setHoveredSeries(entry.name)}
+                      onMouseLeave={() => setHoveredSeries(null)}
                     >
                       <svg width="18" height="10" aria-hidden="true" style={{ "flex-shrink": 0 }}>
                         <rect

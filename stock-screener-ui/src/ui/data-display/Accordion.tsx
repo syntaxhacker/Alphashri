@@ -1,4 +1,4 @@
-import { createContext, createMemo, createSignal, createUniqueId, Show, splitProps, useContext } from "solid-js";
+import { createContext, createEffect, createMemo, createSignal, createUniqueId, Show, splitProps, useContext } from "solid-js";
 import { cn } from "../cn";
 import { IconChevronDown } from "../icons";
 import { FOCUS_RING_INSET } from "../selection";
@@ -17,8 +17,11 @@ type AccordionItemContextValue = {
   value: string;
   expanded: () => boolean;
   toggle: () => void;
-  controlId: string;
-  panelId: string;
+  /** Resolved ids: a custom id on either half is honoured by both ARIA links. */
+  controlId: () => string;
+  panelId: () => string;
+  registerControlId: (id: string | undefined) => void;
+  registerPanelId: (id: string | undefined) => void;
 };
 
 const AccordionContext = createContext<AccordionContextValue | null>(null);
@@ -121,6 +124,13 @@ export function AccordionItem(props: UIAccordionItemProps) {
   const uid = createUniqueId();
   const controlId = `${uid}-control`;
   const panelId = `${uid}-panel`;
+  // Custom ids are declared on each half independently, so the resolved ids
+  // live here: a custom control id must still be the panel's aria-labelledby
+  // (and vice versa), never a dangling IDREF to the generated one.
+  const [controlIdOverride, setControlIdOverride] = createSignal<string | undefined>();
+  const [panelIdOverride, setPanelIdOverride] = createSignal<string | undefined>();
+  const resolvedControlId = () => controlIdOverride() ?? controlId;
+  const resolvedPanelId = () => panelIdOverride() ?? panelId;
 
   const toggle = () => {
     if (multiple()) {
@@ -146,7 +156,17 @@ export function AccordionItem(props: UIAccordionItemProps) {
   );
 
   return (
-    <AccordionItemContext.Provider value={{ value: itemValue, expanded, toggle, controlId, panelId }}>
+    <AccordionItemContext.Provider
+      value={{
+        value: itemValue,
+        expanded,
+        toggle,
+        controlId: resolvedControlId,
+        panelId: resolvedPanelId,
+        registerControlId: setControlIdOverride,
+        registerPanelId: setPanelIdOverride,
+      }}
+    >
       <div
         id={known.id}
         className={itemCls}
@@ -162,7 +182,8 @@ export function AccordionItem(props: UIAccordionItemProps) {
 
 export function AccordionControl(props: UIAccordionControlProps) {
   const [known, rest] = splitProps(props, ["children", "className", "style", "id", "data-testid"]);
-  const { expanded, toggle, controlId, panelId } = useAccordionItemContext();
+  const { expanded, toggle, controlId, panelId, registerControlId } = useAccordionItemContext();
+  createEffect(() => registerControlId(known.id));
   const { chevronPosition, disableChevronRotation } = useAccordionContext();
   const isLeft = createMemo(() => chevronPosition() === "left");
 
@@ -178,9 +199,9 @@ export function AccordionControl(props: UIAccordionControlProps) {
   return (
     <button
       type="button"
-      id={known.id ?? controlId}
+      id={controlId()}
       aria-expanded={expanded()}
-      aria-controls={panelId}
+      aria-controls={panelId()}
       className={cls}
       style={known.style as Record<string, string | undefined>}
       data-testid={known["data-testid"]}
@@ -200,13 +221,14 @@ export function AccordionControl(props: UIAccordionControlProps) {
 
 export function AccordionPanel(props: UIAccordionPanelProps) {
   const [known, rest] = splitProps(props, ["children", "className", "style", "id", "data-testid"]);
-  const { expanded, controlId, panelId } = useAccordionItemContext();
+  const { expanded, controlId, panelId, registerPanelId } = useAccordionItemContext();
+  createEffect(() => registerPanelId(known.id));
   const cls = cn("ui-accordion-panel", "px-3 pt-1 pb-2 text-ui-body text-fin-text-muted", known.className);
   return (
     <div
-      id={known.id ?? panelId}
+      id={panelId()}
       role="region"
-      aria-labelledby={controlId}
+      aria-labelledby={controlId()}
       hidden={!expanded()}
       className={cls}
       style={known.style as Record<string, string | undefined>}

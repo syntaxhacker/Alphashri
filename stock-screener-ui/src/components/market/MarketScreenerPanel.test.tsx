@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen, cleanup, within, waitFor } from "@solidjs/testing-library";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
-import { createMemo, createSignal, type Accessor, type JSX } from "solid-js";
+import { batch, createMemo, createSignal, type Accessor, type JSX } from "solid-js";
 import { UIProvider } from "@/ui";
 import { MarketScreenerPanel, marketSortToSortEntry, sortEntryToMarketSort } from "./MarketScreenerPanel";
 import { valueScan } from "../../api/valueScan";
@@ -17,6 +17,7 @@ import {
   marketMetricOptions,
 } from "./marketTreemap";
 import { getPanelSpec } from "../window/panelRegistry";
+import { acquireMarketSnapshot } from "../window/panels/marketSnapshotHub";
 import type { DockPanelContext } from "../dock/types";
 import type { ValueRow, ValueScanResponse } from "../../api/valueScan";
 import { SymbolDockContext, type SymbolDockApi } from "../common/symbolDockContext";
@@ -47,12 +48,28 @@ vi.mock("./useMarketSnapshotSolid", () => ({
   isLiveUniverse: marketMocks.isLiveUniverse,
 }));
 
-// The panel only acquires hub entries for stream lifetime (entry data is
-// unused); the real hub would open live SSE connections + reconnect timers
-// that leak across tests and kill the worker. Fake the lifetime surface.
+// The panel acquires hub entries for stream lifetime (and one data entry per
+// extra universe); the real hub would open live SSE connections + reconnect
+// timers that leak across tests and kill the worker. Fake the lifetime surface
+// with an inert hook that carries no rows.
 vi.mock("../window/panels/marketSnapshotHub", () => ({
   acquireMarketSnapshot: vi.fn(() => ({
-    hook: undefined,
+    hook: {
+      snapshot: () => null,
+      rows: () => [],
+      total: () => 0,
+      updateMode: () => null,
+      asOf: () => null,
+      isLoading: () => false,
+      error: () => null,
+      refresh: vi.fn(),
+      lastUpdated: () => null,
+      stale: () => false,
+      ageSec: () => null,
+      warming: () => false,
+      snapshotVersion: () => null,
+      applyExternalFrame: () => false,
+    },
     refs: 1,
     dispose: vi.fn(),
     streamHealthy: () => false,
@@ -88,6 +105,7 @@ const mockDeleteUserConfig = vi.mocked(deleteUserConfig);
 
 const mockUseMarketSnapshot = vi.mocked(useMarketSnapshotSolid);
 const mockIsLiveUniverse = vi.mocked(isLiveUniverse);
+const mockAcquireMarketSnapshot = vi.mocked(acquireMarketSnapshot);
 
 const watchlistMocks = vi.hoisted(() => ({ bulkAdd: vi.fn() }));
 
@@ -642,6 +660,17 @@ function hookResult(overrides: HookOverrides = {}) {
   };
 }
 
+/** Inert hub entry: one hook per universe whose rows a test can stub. */
+function hubEntry(rows: MarketRow[] = []) {
+  return {
+    hook: hookResult({ rows, total: rows.length }),
+    refs: 1,
+    dispose: vi.fn(),
+    streamHealthy: () => false,
+    streamVersion: () => null,
+  };
+}
+
 // Build the panel inside render's root so component onCleanup runs on cleanup.
 // Passing an already-created JSX element leaves it ownerless, which keeps the
 // ref-counted `useTablePrefs` store alive and leaks its debounced PUT across tests.
@@ -666,19 +695,71 @@ async function ungroupMap() {
   );
 }
 
-const universeSelect = () =>
-  screen.getByTestId("market-universe-select").querySelector("select") as HTMLSelectElement;
+const universeRoot = () => screen.getByTestId("market-universe-select");
+const universeInput = () => universeRoot().querySelector("input") as HTMLInputElement;
+const universeListbox = () =>
+  document.getElementById(universeInput().getAttribute("aria-controls") ?? "") as HTMLElement | null;
+const universeOptionLabels = () =>
+  [...(universeListbox()?.querySelectorAll('[role="option"]') ?? [])].map(
+    (option) => option.textContent?.trim() ?? "",
+  );
+/** Tags are the selected values; the inner span is the label (the button is ×). */
+const universeTagLabels = () =>
+  [...universeRoot().querySelectorAll('[data-part="multiselect-tag"]')].map(
+    (tag) => tag.querySelector("span")?.textContent ?? "",
+  );
+
+/** Short descriptor label -> grouped option label ("Nifty 50" -> "India · Nifty 50"). */
+function fullUniverseLabel(short: string): string {
+  const labels = universeOptionLabels();
+  return labels.find((label) => label === short) ??
+    labels.find((label) => label.split(" · ").pop() === short) ??
+    short;
+}
+
+function optionFor(label: string): HTMLElement {
+  const option = [
+    ...(universeListbox()?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
+  ].find((candidate) => (candidate.textContent?.trim() ?? "") === label);
+  if (!option) throw new Error(`No universe option ${label}`);
+  return option;
+}
+
+/**
+ * Makes the picker hold exactly `shorts`. Both clicks run in one batch so the
+ * panel's effects see the final set, never the transient default+new pair.
+ */
+function setUniverses(shorts: string[]) {
+  fireEvent.focus(universeInput());
+  const wanted = shorts.map(fullUniverseLabel);
+  const current = universeTagLabels();
+  const toggles = [
+    ...wanted.filter((label) => !current.includes(label)),
+    ...universeOptionLabels().filter(
+      (label) => current.includes(label) && !wanted.includes(label),
+    ),
+  ];
+  batch(() => {
+    for (const label of toggles) {
+      // The option row is the widget (its inner checkbox was removed for
+      // nested-interactive a11y), so click the option itself.
+      fireEvent.click(optionFor(label));
+    }
+  });
+  fireEvent.keyDown(universeInput(), { key: "Escape" });
+}
 
 function chooseUniverse(label: string) {
-  const select = universeSelect();
-  const option = Array.from(select.options).find((o) => o.textContent === label);
-  fireEvent.input(select, { target: { value: option?.value ?? label } });
+  setUniverses([label]);
 }
 
 afterEach(cleanup);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // clearAllMocks keeps implementations, so restore the hub's inert entry
+  // after a test that stubbed per-universe rows.
+  mockAcquireMarketSnapshot.mockImplementation(() => hubEntry());
   spotlightMocks.paletteProps = null;
   // Recents mocks keep custom implementations across tests; reset the two
   // inflow spies to their faithful defaults so seeds cannot leak.
@@ -745,31 +826,147 @@ beforeEach(() => {
   mockDeleteUserConfig.mockResolvedValue({ scope: "market.filters", deleted: true });
 });
 
-describe("MarketScreenerPanel — universe dropdown", () => {
-  test("is a native select exposing all nine universes, including USA after picking Nifty 50", () => {
+describe("MarketScreenerPanel — universe multi-select", () => {
+  test("renders the market-prefixed grouped options, including every US index", () => {
     r(() => <MarketScreenerPanel />);
     const field = screen.getByTestId("market-universe-select");
-    expect(field.querySelector("input")).toBeNull();
-    const select = universeSelect();
-    expect(select).toHaveAttribute("aria-label", "Market universe");
-    expect(Array.from(select.options, (option) => option.textContent)).toEqual([
-      "All NSE",
-      "Nifty 500",
-      "Nifty 50",
-      "NIFTY 100",
-      "NIFTY 200",
-      "Bank Nifty",
-      "Sensex",
-      "F&O",
-      "USA",
-    ]);
+    expect(field.querySelector("select")).toBeNull();
+    expect(universeInput()).toHaveAttribute("aria-label", "Market universe");
+    expect(universeTagLabels()).toEqual(["India · All NSE"]);
 
-    chooseUniverse("Nifty 50");
-    expect(select).toHaveValue("nifty50");
-    // The old searchable input kept its chosen label as the query, so a second
-    // open filtered the list down to Nifty 50 and USA disappeared.
-    expect(Array.from(select.options, (option) => option.textContent)).toContain("USA");
+    fireEvent.focus(universeInput());
+    expect(universeOptionLabels()).toEqual([
+      "India · All NSE",
+      "India · Nifty 500",
+      "India · Nifty 50",
+      "India · NIFTY 100",
+      "India · NIFTY 200",
+      "India · Bank Nifty",
+      "India · Sensex",
+      "India · F&O",
+      "USA",
+      "USA · S&P 500",
+      "USA · Nasdaq-100",
+      "USA · Dow 30",
+    ]);
+    // The menu is not a filtered echo of the current pick: USA stays visible.
+    expect(universeOptionLabels()).toContain("USA");
+  });
+
+  test("selecting a second universe merges rows deduped by symbol (first universe wins)", async () => {
+    const DUP_PRIMARY = row("DUP", { name: "Primary Dup" });
+    const DUP_US = row("DUP", { name: "US Dup", currency: "USD" });
+    const AAPL = row("AAPL", { name: "Apple", currency: "USD", exchange: "NASDAQ" });
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({ rows: [row("RELIANCE"), DUP_PRIMARY], total: 2 }),
+    );
+    mockAcquireMarketSnapshot.mockImplementation((u) =>
+      hubEntry(u === "us_sp500" ? [AAPL, DUP_US] : []),
+    );
+
+    r(() => <MarketScreenerPanel />);
+    setUniverses(["All NSE", "S&P 500"]);
+
+    expect(universeTagLabels()).toEqual(["India · All NSE", "USA · S&P 500"]);
+    await waitFor(() => expect(screen.getByTestId("market-row-AAPL")).toBeInTheDocument());
+    expect(screen.getByTestId("market-row-RELIANCE")).toBeInTheDocument();
+    // The duplicate symbol renders once and keeps the first universe's row.
+    expect(screen.getAllByTestId("market-row-DUP")).toHaveLength(1);
+    expect(screen.getByTestId("market-row-DUP")).toHaveTextContent("Primary Dup");
+    // Honest merged unique count (2 + 2 - 1), never the sum of totals (4).
+    expect(screen.getByTestId("market-result-count")).toHaveTextContent("3 / 3");
+    expect(screen.getByTestId("market-result-count").getAttribute("title")).toContain(
+      "merged unique rows across 2 universes",
+    );
+  });
+
+  test("unchecking the last universe restores the All NSE default", () => {
+    r(() => <MarketScreenerPanel />);
+    fireEvent.focus(universeInput());
+    // The option row is the widget (the inner checkbox was removed for
+    // nested-interactive a11y).
+    fireEvent.click(optionFor("India · All NSE"));
+
+    expect(universeTagLabels()).toEqual(["India · All NSE"]);
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("all_equity");
+  });
+
+  test("is keyboard operable: ArrowDown highlights, Enter toggles", () => {
+    r(() => <MarketScreenerPanel />);
+    const input = universeInput();
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: "ArrowDown" }); // All NSE
+    fireEvent.keyDown(input, { key: "ArrowDown" }); // Nifty 500
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(universeTagLabels()).toEqual(["India · All NSE", "India · Nifty 500"]);
+  });
+
+  test("writes the comma-separated ?universe= param in pick order", () => {
+    r(() => <MarketScreenerPanel />);
+    setUniverses(["All NSE", "S&P 500"]);
+    expect(routerMocks.navigate).toHaveBeenLastCalledWith(
+      "/?universe=all_equity,us_sp500",
+      { replace: true },
+    );
+  });
+
+  test("initialUniverses seeds the picker (first entry is primary)", () => {
+    renderPanel({ initialUniverses: ["nifty50", "us_sp500"] });
+    expect(universeTagLabels()).toEqual(["India · Nifty 50", "USA · S&P 500"]);
     expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty50");
+  });
+
+  test("saved config restores its single universe and the primary round-trips", async () => {
+    const savedNifty = serializeMarketConfig({
+      ...defaultMarketConfig(),
+      universe: "nifty500",
+      railCollapsed: false,
+    });
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: savedNifty,
+    });
+    renderPanel();
+    await waitFor(() => expect(universeTagLabels()).toEqual(["India · Nifty 500"]));
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty500");
+
+    // Switching the primary to a US index writes a different v1 payload (the
+    // saved-config wire owns one universe; the URL owns the full list).
+    setUniverses(["S&P 500"]);
+    await waitFor(() => expect(mockPutUserConfig).toHaveBeenCalled(), { timeout: 4000 });
+    const saved = mockPutUserConfig.mock.calls.at(-1)![1] as Record<string, unknown>;
+    expect(saved.universe).toBe("us_sp500");
+
+    cleanup();
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: saved,
+    });
+    renderPanel();
+    await waitFor(() => expect(universeTagLabels()).toEqual(["USA · S&P 500"]));
+  }, 10000);
+
+  test("a ?universe= list wins over the saved config", async () => {
+    mockGetUserConfig.mockResolvedValue({
+      scope: "market.filters",
+      version: 1,
+      saved: true,
+      updated_at: "2026-11-15T09:41:22.192Z",
+      config: serializeMarketConfig({ ...defaultMarketConfig(), universe: "nifty500" }),
+    });
+    renderPanel({ initialUniverses: ["us_sp500"] });
+    await waitFor(() =>
+      expect(mockUseMarketSnapshot.mock.calls[0]?.[1]?.enabled?.()).toBe(true),
+    );
+    expect(universeTagLabels()).toEqual(["USA · S&P 500"]);
+    expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("us_sp500");
   });
 });
 
@@ -1168,7 +1365,8 @@ describe("MarketScreenerPanel ↔ market heatmap — one metric control", () => 
     // The lazy desk panel resolves after the host's much larger module graph;
     // under a loaded CI box its chunk can take several seconds.
     const panel = await screen.findByTestId("market-heatmap-panel", {}, { timeout: 8000 });
-    // The page owns one dropdown; the panel owns one (plus its universe select).
+    // The page owns one dropdown; the desk panel owns its own two. The Market
+    // universe picker is a MultiSelect now, so it contributes no native select.
     expect(pageToolbar.querySelectorAll("select")).toHaveLength(1);
     expect(panel.querySelectorAll("select")).toHaveLength(2);
     expect(screen.queryByTestId("market-heatmap-color-metric")).toBeNull();
@@ -1972,7 +2170,7 @@ describe("MarketScreenerPanel — saved filters", () => {
       // Fails on the buggy code: the mirror's pre-hydration write closes the
       // latch, so nifty50 and its persisted filters are discarded.
       expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty50");
-      expect(universeSelect()).toHaveValue("nifty50");
+      expect(universeTagLabels()).toEqual(["India · Nifty 50"]);
       expect(screen.getByTestId("market-filter-chip-rsi")).toHaveTextContent("RSI ≥ 60");
       // SMA 20 is the second chip — behind the inline overflow (§8.3).
       expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
@@ -2551,16 +2749,18 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     );
     expect(mcapHeader()).toContain("MCAP $B");
     expect(screen.getByTestId("market-filter-chip-capTier:large")).toBeInTheDocument();
-    // MCap/RSI/sector chips sit behind the inline overflow (§8.3).
+    // RSI/sector chips sit behind the inline overflow (§8.3). The saved ₹ Cr
+    // cap bound is deliberately not chipped for USD: the snapshot drops it.
     expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-filter-chip-mcap")).toBeNull();
     expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("us");
-    // The reset effect must not fire on a later tick either: all four
-    // restored filters still count after settling.
+    // The reset effect must not fire on a later tick either: all three
+    // restorable filters still count after settling.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.getByTestId("market-filter-count")).toHaveTextContent("4");
+    expect(screen.getByTestId("market-filter-count")).toHaveTextContent("3");
   });
 
-  test("USA chips use $B and US tier thresholds; India chips stay byte-identical", async () => {
+  test("USA keeps $B tier chips and never claims the India-only cap range; India chips stay byte-identical", async () => {
     mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: US_ROWS, total: US_ROWS.length }));
     r(() => <MarketScreenerPanel />);
     await selectUniverse("USA");
@@ -2568,16 +2768,18 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     // open the rail explicitly before driving its controls.
     fireEvent.click(screen.getByTestId("market-rail-toggle"));
 
-    setNumber("market-filter-mcap-min", "10");
+    // The cap range is a ₹ Cr bound and mcap_min/max are dropped for USD, so
+    // the rail disables it with a reason and no MCap chip may claim it.
+    expect(screen.getByTestId("market-filter-mcap-min-input")).toBeDisabled();
+    expect(screen.getByTestId("market-filter-mcap-unavailable")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("market-cap-large"));
 
-    // Cap chip is first inline; MCap sits behind the overflow (§8.3) — its
-    // $B unit is proven by the cap chip + count, the MCap gate by filtering.
+    // Cap chip is first inline; the $B unit is proven by the tier threshold.
     expect(screen.getByTestId("market-filter-chip-capTier:large")).toHaveTextContent(
       /^Cap: Large 10–200B$/,
     );
-    expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
-    expect(screen.getByTestId("market-filter-count")).toHaveTextContent("2");
+    expect(screen.queryByTestId("market-filter-chip-mcap")).toBeNull();
+    expect(screen.getByTestId("market-filter-count")).toHaveTextContent("1");
 
     await selectUniverse("All NSE");
     setNumber("market-filter-mcap-min", "10");
@@ -6018,4 +6220,3 @@ describe("MarketScreenerPanel — spotlight palette wiring", () => {
     expect(screen.getByTestId("market-members-retry")).toBeInTheDocument();
   });
 });
-

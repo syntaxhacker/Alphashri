@@ -275,9 +275,18 @@ class TestRunnerReplayMode:
         import inspect
         assert isinstance(inspect.getattr_static(MultiStrategyRunner, '_load_bot_config'), staticmethod)
 
-    def test_load_bot_config_by_uuid_raises_on_missing(self):
+    def test_load_bot_config_by_uuid_raises_on_missing(self, test_engine, monkeypatch):
         """_load_bot_config_by_uuid raises ValueError when bot not found."""
+        from sqlalchemy.orm import sessionmaker
+
         from trading.runner_core import MultiStrategyRunner
+
+        # The loader opens its own session; point it at an empty in-memory
+        # schema instead of the ambient file DB (empty on CI, migrated locally).
+        monkeypatch.setattr(
+            "trading.runner_core._get_session_local",
+            lambda: sessionmaker(bind=test_engine),
+        )
 
         with pytest.raises(ValueError, match="uuid not-found not found"):
             MultiStrategyRunner._load_bot_config_by_uuid("not-found")

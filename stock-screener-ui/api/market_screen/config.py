@@ -8,10 +8,11 @@ the universe name, so a new universe is one registry entry.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from api.tv import FRAME_LIMIT, INTRADAY_CHANGE_FIELDS, USA_EXCHANGES
+from api.us_index_members import us_index_label
 
 from .fields import EXTRA_COLUMNS
 
@@ -141,6 +142,11 @@ class UniverseSpec:
     tickers: bool = False
     #: NSE F&O/ETF tag sets only apply to the India universes.
     use_nse_tags: bool = False
+    #: US index membership id (``api.us_index_members.US_INDICES``). When set,
+    #: the US scan rows are intersected with that index's members.
+    us_index_id: str | None = None
+    #: Display label for universe pickers/descriptions; None means the id.
+    label: str | None = None
 
 
 RANK_TIERS = CapTierSpec(
@@ -158,6 +164,29 @@ USD_TIERS = CapTierSpec(
     ),
 )
 
+_US_SPEC = UniverseSpec(
+    tv_market="america",
+    columns=tuple(US_COLUMNS),
+    currency="USD",
+    cap_tiers=USD_TIERS,
+    # Never fabricate a rupee figure for a USD-quoted listing.
+    mcap_outputs=(("market_cap_cr", None), ("marketCapUsdB", 1e9)),
+    server_filters=(TYPE_STOCK_FILTER,),
+    allowed_exchanges=frozenset(USA_EXCHANGES),
+    require_stock_type=True,
+    exclude_symbol_pattern=US_EXCLUDE_SYMBOL_PATTERN,
+    exclude_name_pattern=US_EXCLUDE_NAME_PATTERN,
+)
+
+#: US index slices: the same america frame and US contract, intersected with
+#: one index's membership. The ids are market-screen vocabulary; labels come
+#: from ``US_INDICES`` so they cannot drift from the membership registry.
+US_INDEX_UNIVERSES: dict[str, str] = {
+    "us_sp500": "SP500",
+    "us_nasdaq": "NASDAQ100",
+    "us_dow": "DOW30",
+}
+
 _SCAN_UNIVERSES: dict[str, UniverseSpec] = {
     "all_equity": UniverseSpec(
         tv_market="india",
@@ -168,19 +197,20 @@ _SCAN_UNIVERSES: dict[str, UniverseSpec] = {
         server_filters=(NSE_TYPE_FILTER, NSE_EXCHANGE_FILTER),
         use_nse_tags=True,
     ),
-    "us": UniverseSpec(
-        tv_market="america",
-        columns=tuple(US_COLUMNS),
-        currency="USD",
-        cap_tiers=USD_TIERS,
-        # Never fabricate a rupee figure for a USD-quoted listing.
-        mcap_outputs=(("market_cap_cr", None), ("marketCapUsdB", 1e9)),
-        server_filters=(TYPE_STOCK_FILTER,),
-        allowed_exchanges=frozenset(USA_EXCHANGES),
-        require_stock_type=True,
-        exclude_symbol_pattern=US_EXCLUDE_SYMBOL_PATTERN,
-        exclude_name_pattern=US_EXCLUDE_NAME_PATTERN,
-    ),
+    "us": _US_SPEC,
+    **{
+        universe_id: replace(
+            _US_SPEC,
+            us_index_id=index_id,
+            label=us_index_label(index_id) or index_id,
+            # The index is the authority on its constituents: ADRs are TV
+            # type "dr" (ASML, ARM, PDD in the Nasdaq-100), so the stock-only
+            # server filter must not trim an index scan. Exchange hygiene and
+            # the membership predicate still apply locally.
+            server_filters=(),
+        )
+        for universe_id, index_id in US_INDEX_UNIVERSES.items()
+    },
 }
 
 #: Constituent/NSE-FO universes share one spec; members come from get_universe().

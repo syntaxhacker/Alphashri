@@ -5,6 +5,24 @@ import { describe, expect, test } from "vitest";
 import { Accordion } from "./Accordion";
 
 describe("Accordion", () => {
+  test("custom ids on control and panel keep the ARIA linkage", () => {
+    render(() => (
+      <Accordion defaultValue="x">
+        <Accordion.Item value="x">
+          <Accordion.Control id="my-control">Title</Accordion.Control>
+          <Accordion.Panel id="my-panel">Body</Accordion.Panel>
+        </Accordion.Item>
+      </Accordion>
+    ));
+
+    const control = screen.getByRole("button", { name: "Title" });
+    const panel = screen.getByRole("region");
+    expect(control).toHaveAttribute("id", "my-control");
+    expect(control).toHaveAttribute("aria-controls", "my-panel");
+    expect(panel).toHaveAttribute("id", "my-panel");
+    expect(panel).toHaveAttribute("aria-labelledby", "my-control");
+  });
+
   test("controlled value changes reach the control, chevron and panel", () => {
     const [value, setValue] = createSignal<string | string[] | null>(null);
 

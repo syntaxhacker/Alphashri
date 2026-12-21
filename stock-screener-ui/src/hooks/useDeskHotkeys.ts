@@ -51,6 +51,9 @@ export function useDeskHotkeys(callbacks: DeskHotkeyCallbacks): void {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (isTypingTarget(event.target)) return;
+      // A held key repeats; only the first press acts. Without this, holding D
+      // toggles the desk every repeat and a held 5 can retrigger the 15m chord.
+      if (event.repeat) return;
       const c = ref.current;
       const key = event.key;
       const lower = key.toLowerCase();

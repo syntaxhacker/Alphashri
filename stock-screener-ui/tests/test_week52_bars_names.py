@@ -6,10 +6,6 @@ under a "days" name. The canonical names are ``min_bars_since_52w_high`` /
 API payloads, ORM attribute) and are normalised to the canonical name on
 output. Numeric values are unchanged — calibration was already in bars.
 """
-import os
-
-os.environ.setdefault("CI_MODE", "1")
-
 import pytest
 
 from api.strat_api.strat_models import StrategyCreate, StrategyUpdate
@@ -22,6 +18,12 @@ from trading.week52_chaser_signals import Week52ChaserSignalGenerator
 from trading.week52_target_signals import Week52TargetSignalGenerator
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _ci_mode(monkeypatch):
+    """Set CI_MODE per test so it cannot leak to unrelated modules via xdist."""
+    monkeypatch.setenv("CI_MODE", "1")
 
 
 # --- signal-generator config dicts: canonical, legacy, precedence ---

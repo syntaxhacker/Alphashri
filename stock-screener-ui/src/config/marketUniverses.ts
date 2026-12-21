@@ -103,6 +103,38 @@ export const MARKET_UNIVERSE_DESCRIPTORS: readonly MarketUniverseDescriptor[] = 
     mcapField: "marketCapUsdB",
     capTiers: USD_TIERS,
   },
+  // US index slices: the same US contract, filtered by index membership on the
+  // backend (api/market_screen/config.py US_INDEX_UNIVERSES).
+  {
+    value: "us_sp500",
+    label: "S&P 500",
+    currency: CURRENCIES.USD.code,
+    currencySymbol: CURRENCIES.USD.symbol,
+    capUnit: CURRENCIES.USD.mcapSuffix,
+    priceLocale: CURRENCIES.USD.grouping,
+    mcapField: "marketCapUsdB",
+    capTiers: USD_TIERS,
+  },
+  {
+    value: "us_nasdaq",
+    label: "Nasdaq-100",
+    currency: CURRENCIES.USD.code,
+    currencySymbol: CURRENCIES.USD.symbol,
+    capUnit: CURRENCIES.USD.mcapSuffix,
+    priceLocale: CURRENCIES.USD.grouping,
+    mcapField: "marketCapUsdB",
+    capTiers: USD_TIERS,
+  },
+  {
+    value: "us_dow",
+    label: "Dow 30",
+    currency: CURRENCIES.USD.code,
+    currencySymbol: CURRENCIES.USD.symbol,
+    capUnit: CURRENCIES.USD.mcapSuffix,
+    priceLocale: CURRENCIES.USD.grouping,
+    mcapField: "marketCapUsdB",
+    capTiers: USD_TIERS,
+  },
 ];
 
 /** Class tiers across every descriptor, derived from their own `category` flag. */
@@ -126,11 +158,71 @@ export function marketUniverseDescriptor(
     MARKET_UNIVERSE_DESCRIPTORS[0];
 }
 
+/** The market a universe belongs to, derived from its currency descriptor. */
+export function marketUniverseMarket(
+  universe: MarketUniverse | string | null | undefined,
+): "India" | "USA" {
+  return marketUniverseDescriptor(universe).currency === CURRENCIES.USD.code ? "USA" : "India";
+}
+
+/**
+ * Flat option list for the universe picker. The design system's MultiSelect has
+ * no group headers, so grouping travels in the label prefix instead:
+ * `India · Nifty 50`, `USA · S&P 500`. The broad US universe keeps its bare
+ * `USA` label rather than reading `USA · USA`.
+ */
+export function marketUniverseOptions(): { value: MarketUniverse; label: string }[] {
+  return MARKET_UNIVERSE_DESCRIPTORS.map((descriptor) => {
+    const market = marketUniverseMarket(descriptor.value);
+    return {
+      value: descriptor.value,
+      label: descriptor.label === market ? market : `${market} · ${descriptor.label}`,
+    };
+  });
+}
+
+/**
+ * Comma-separated universe ids (`?universe=`), order preserved: the first id is
+ * the panel's primary universe (the one the filter rail describes). Unknown ids
+ * and duplicates are dropped, so a stale or hand-edited link degrades to the
+ * ids this build still ships.
+ */
+export function parseMarketUniverseList(raw: string | null | undefined): MarketUniverse[] {
+  if (!raw) return [];
+  const out: MarketUniverse[] = [];
+  const seen = new Set<string>();
+  for (const part of raw.split(",")) {
+    const id = part.trim().toLowerCase();
+    if (!id || seen.has(id) || !BY_VALUE.has(id as MarketUniverse)) continue;
+    seen.add(id);
+    out.push(id as MarketUniverse);
+  }
+  return out;
+}
+
+/**
+ * A selection is never empty: unchecking the last option restores the default
+ * (the first descriptor, All NSE) instead of leaving the page universe-less.
+ */
+export function normalizeMarketUniverseList(
+  values: readonly (MarketUniverse | string)[] | null | undefined,
+): MarketUniverse[] {
+  const parsed = parseMarketUniverseList((values ?? []).join(","));
+  return parsed.length > 0 ? parsed : [MARKET_UNIVERSE_DESCRIPTORS[0].value];
+}
+
+/** Inverse of parse: the shareable `?universe=` value (a single id stays bare). */
+export function formatMarketUniverseList(values: readonly MarketUniverse[]): string {
+  return values.join(",");
+}
+
 /** Rows carry their own currency — the cell never has to ask which tab it is on. */
 export function descriptorForCurrency(
   currency: string | null | undefined,
 ): MarketUniverseDescriptor {
-  return currency === "USD"
+  // One currency vocabulary: currencyFor trims, uppercases and accepts "$",
+  // so "usd" or "$" cannot silently fall back to the INR descriptor.
+  return currencyFor(currency).code === CURRENCIES.USD.code
     ? marketUniverseDescriptor("us")
     : MARKET_UNIVERSE_DESCRIPTORS[0];
 }

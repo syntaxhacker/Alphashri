@@ -127,8 +127,8 @@ export function createReportHandlers(s: StoreState) {
       })
       .catch((error) => {
         // A failed frame is indistinguishable from "no frame" to the caller,
-        // which leaves the previous frame on screen under a new playhead.
-        // Keep the fail-soft behaviour, but never swallow the failure silently.
+        // so callers must not advance the playhead on null: keep the
+        // fail-soft behaviour, but never swallow the failure silently.
         console.warn("[report] replay frame failed to load", inflightKey, error);
         return null;
       });
@@ -456,12 +456,34 @@ export function createReportHandlers(s: StoreState) {
     }
   };
 
-  const scrubReplay = (rawIndex: number) => {
+  // Move the playhead only once the target frame is available (real, cached
+  // or fetched): a rejected frame fetch leaves the playhead on the minute the
+  // screen is actually showing instead of relabelling the previous report.
+  const selectReplayIndex = (rawIndex: number, stopPlaying: boolean): Promise<boolean> => {
     const current = s.replay();
-    if (!current) return;
+    if (!current) return Promise.resolve(false);
     const clamped = Math.max(0, Math.min(current.snapshots.length - 1, Math.floor(rawIndex)));
-    setReplayPlaying(false);
-    setReplayIndex(clamped);
+    if (stopPlaying) setReplayPlaying(false);
+    if (clamped === s.replayIndex()) return Promise.resolve(true);
+    const frame = current.snapshots[clamped];
+    if (!frame) {
+      setReplayIndex(clamped);
+      return Promise.resolve(true);
+    }
+    if (frame.report !== REPLAY_STUB_REPORT || mut.replayFrameCache.has(frame.t)) {
+      setReplayIndex(clamped);
+      return Promise.resolve(true);
+    }
+    const requestId = ++mut.replayFrameReq;
+    return loadReplayFrame(date(), frame.t).then((loaded) => {
+      if (requestId !== mut.replayFrameReq || !loaded) return false;
+      setReplayIndex(clamped);
+      return true;
+    });
+  };
+
+  const scrubReplay = (rawIndex: number) => {
+    void selectReplayIndex(rawIndex, true);
   };
 
   const toggleReplayPlay = () => {
@@ -476,12 +498,9 @@ export function createReportHandlers(s: StoreState) {
       return;
     }
     if (current && s.replayIndex() >= current.snapshots.length - 1) {
-      const first = current.snapshots[0];
-      setReplayIndex(0);
-      if (first && first.report !== REPLAY_STUB_REPORT) {
-        applyReplayFrame(first.report, first.sensex ?? null);
-      }
-      setReplayPlaying(true);
+      void selectReplayIndex(0, false).then((applied) => {
+        if (applied) setReplayPlaying(true);
+      });
       return;
     }
     setReplayPlaying(true);
@@ -495,8 +514,7 @@ export function createReportHandlers(s: StoreState) {
       (snapshot) => String(snapshot.t).slice(11, 19) >= target,
     );
     if (nextIndex < 0) return;
-    setReplayPlaying(false);
-    setReplayIndex(nextIndex);
+    void selectReplayIndex(nextIndex, true);
   };
 
   const resetContext = () => {
@@ -545,6 +563,7 @@ export function createReportHandlers(s: StoreState) {
     load,
     refresh,
     snapshot,
+    selectReplayIndex,
     scrubReplay,
     toggleReplayPlay,
     breakReplayAt,

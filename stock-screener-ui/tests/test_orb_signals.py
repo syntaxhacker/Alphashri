@@ -29,6 +29,9 @@ from trading.orb_signals import (
 )
 
 
+# PR tier: these run in the fast shards, not only nightly.
+pytestmark = pytest.mark.unit
+
 @pytest.fixture(autouse=True)
 def reset_global_state():
     """Reset any global module state before and after each test."""
@@ -179,8 +182,11 @@ class TestORBSignal:
 class TestORBSignalGeneratorInit:
     """Tests for ORBSignalGenerator initialization."""
 
-    def test_init_default_values(self):
-        """Test initialization with default values."""
+    def test_init_default_values(self, monkeypatch):
+        """Test initialization with default values (no DB config)."""
+        # The seeded dev DB has a strategy config (SL 0.4%), so the fallback
+        # defaults must be exercised with the config path disabled explicitly.
+        monkeypatch.setattr("trading.orb_signals._config_available", False)
         generator = ORBSignalGenerator()
 
         assert generator.or_minutes == 45
@@ -1180,12 +1186,22 @@ class TestDisplaySignals:
         ]
 
         generator.display_signals(signals)
+        out = capsys.readouterr().out
+        # The table is the only readout: assert the header, both rows and the
+        # formatted values instead of the old no-exception smoke.
+        assert "ORB Signals (2)" in out
+        assert "TEST1" in out and "TEST2" in out
+        assert "₹100.00" in out and "₹99.00" in out and "₹102.00" in out
+        assert "1.50%" in out
+        # The Notes column wraps inside its cell, so assert single words.
+        assert "Breakout" in out and "below OR low" in out
 
-    def test_display_signals_empty_list(self):
+    def test_display_signals_empty_list(self, capsys):
         """Test displaying empty signal list."""
         generator = ORBSignalGenerator()
 
         generator.display_signals([])
+        assert "No signals to display" in capsys.readouterr().out
 
 
 

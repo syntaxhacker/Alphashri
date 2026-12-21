@@ -25,12 +25,17 @@ export function useCopyFeedback(resetMs: number = COPY_FEEDBACK_MS): CopyFeedbac
   const [copyMsg, setCopyMsg] = createSignal<string | null>(null);
   const [copyFailed, setCopyFailed] = createSignal(false);
   let timer: number | null = null;
+  let disposed = false;
 
   onCleanup(() => {
+    disposed = true;
     if (timer != null) window.clearTimeout(timer);
   });
 
   const flash = (message: string, failed: boolean) => {
+    // A clipboard promise can resolve after unmount; installing a timer then
+    // would leak one that the cleanup already ran past.
+    if (disposed) return;
     setCopyMsg(message);
     setCopyFailed(failed);
     if (timer != null) window.clearTimeout(timer);

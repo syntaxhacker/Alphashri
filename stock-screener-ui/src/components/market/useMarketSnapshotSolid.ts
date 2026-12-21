@@ -13,6 +13,7 @@ import {
 import type { MarketRow, MarketSnapshot, MarketUniverse } from "../../types/marketScreener";
 import { isMarketOpenNow } from "../../state/holidays";
 import { isUsMarketOpen } from "../../utils/marketClock";
+import { marketUniverseDescriptor } from "../../config/marketUniverses";
 
 /** A snapshot fetch that has not answered within this window is failed as timed out. */
 export const MARKET_SNAPSHOT_TIMEOUT_MS = 15_000;
@@ -61,7 +62,9 @@ export interface UseMarketSnapshotResult {
 
 /** Whether `u`'s cash session is open right now (holiday-aware for India). */
 export function isLiveUniverse(u: MarketUniverse): boolean {
-  return u === "us" ? isUsMarketOpen() : isMarketOpenNow();
+  // By the universe's market, not one literal id: every USD universe (us,
+  // us_sp500, us_nasdaq, us_dow) runs on the ET clock, never the IST one.
+  return marketUniverseDescriptor(u).currency === "USD" ? isUsMarketOpen() : isMarketOpenNow();
 }
 
 /** Entry-wise equality: a rebuilt record with the same entries is the same request. */

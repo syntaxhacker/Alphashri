@@ -133,11 +133,15 @@ export function createDecisionView(store: NiftyReportStore, narrow: Accessor<boo
 
   // The backend does not ship a previous close, so the header change is measured
   // from the session open (`ohlc.open`) and says so — a "change" against an
-  // invented prev-close would be a lie on every gap day.
+  // invented prev-close would be a lie on every gap day. Without candles the
+  // backend synthesises a flat OHLC at spot, so `open` is not a real session
+  // open and the change must read "no data" instead of a fake +0.00%.
   const sessionChange = createMemo(() => {
     const current = report();
-    const open = current?.ohlc?.open ?? 0;
-    if (!current || open <= 0 || !Number.isFinite(current.spot)) return null;
+    if (!current) return null;
+    const hasCandles = (current.intraday?.length ?? 0) > 0 || (current.candles?.length ?? 0) > 0;
+    const open = current.ohlc?.open ?? 0;
+    if (!hasCandles || open <= 0 || !Number.isFinite(current.spot)) return null;
     const pts = current.spot - open;
     return { pts, pct: (pts / open) * 100 };
   });

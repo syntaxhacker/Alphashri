@@ -71,3 +71,38 @@ def members_for_us_index(index_id: str) -> list[str] | None:
     if members is None:
         return None
     return list(members)
+
+
+def us_index_label(index_id: str) -> str | None:
+    """Display label from ``US_INDICES``, or None for an unknown id."""
+    wanted = str(index_id or "").strip().upper()
+    for entry in US_INDICES:
+        if entry["id"] == wanted:
+            return entry["label"]
+    return None
+
+
+def member_symbol_key(symbol: object) -> str:
+    """Canonical matching key for a US listing symbol.
+
+    Membership data spells class shares ``BRK.B`` (Wikipedia) or ``BRK/B``
+    (some vendors) while TradingView's normalised symbol drops the dot
+    (``BRKB``), so separators carry no identity: uppercase the symbol and
+    drop whitespace, ``/``, ``.``, ``-`` and ``_``.
+    """
+    text = "".join(str(symbol or "").split()).upper()
+    for separator in ("/", ".", "-", "_"):
+        text = text.replace(separator, "")
+    return text
+
+
+def member_keys_for_us_index(index_id: str) -> frozenset[str] | None:
+    """Membership as canonical matching keys, or None when unavailable.
+
+    None means the index id is unknown or the snapshot data could not be
+    loaded; callers must degrade rather than treat it as an empty index.
+    """
+    members = members_for_us_index(index_id)
+    if members is None:
+        return None
+    return frozenset(member_symbol_key(symbol) for symbol in members)

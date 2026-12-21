@@ -16,18 +16,18 @@ export function formatCurrency(
   precision: number = 0,
   currency: CurrencyCode = "INR",
 ): string {
-  if (amount === undefined || amount === null || isNaN(amount)) return "0";
+  if (amount === undefined || amount === null || !Number.isFinite(amount)) return "0";
   const spec = currencyFor(currency);
   return `${spec.symbol}${spec.formatFixed(amount, precision)}`;
 }
 
 export function formatCurrencyIN(amount: number | undefined | null): string {
-  if (amount === undefined || amount === null || isNaN(amount)) return "0";
+  if (amount === undefined || amount === null || !Number.isFinite(amount)) return "0";
   return amount.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 }
 
 export function formatNumber(value: number | undefined | null): string {
-  if (value === undefined || value === null || isNaN(value)) return "0";
+  if (value === undefined || value === null || !Number.isFinite(value)) return "0";
   const absValue = Math.abs(value);
   const sign = value < 0 ? "-" : "";
 
@@ -46,10 +46,12 @@ export function formatCurrencyCompact(
   currency: CurrencyCode = "INR",
 ): string {
   const spec = currencyFor(currency);
-  return `${spec.symbol}${spec.compact(amount ?? 0)}`;
+  const safe = amount != null && Number.isFinite(amount) ? amount : 0;
+  return `${spec.symbol}${spec.compact(safe)}`;
 }
 
 export function formatPnl(value: number, currency: CurrencyCode = "INR"): string {
+  if (!Number.isFinite(value)) return "—";
   const sign = value >= 0 ? "+" : "";
   return `${sign}${currencyFor(currency).symbol}${(value / 1000).toFixed(1)}K`;
 }

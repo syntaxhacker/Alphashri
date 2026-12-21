@@ -11,7 +11,10 @@ export type MarketUniverse =
   | "banknifty"
   | "sensex"
   | "nse_fo"
-  | "us";
+  | "us"
+  | "us_sp500"
+  | "us_nasdaq"
+  | "us_dow";
 
 /** Derived from the descriptor registries; never a second literal vocabulary. */
 export type MarketCapTier = CapTierKey;

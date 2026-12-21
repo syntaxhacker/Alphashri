@@ -10,6 +10,7 @@ import {
   PREMOVE_ALERT_COOLDOWN_MS,
   PREMOVE_FLIP_WINDOW_MS,
   BLAST_TRAIL_MAX,
+  REPLAY_PLAY_MS,
   SESSION_CLOSE_POLL_MS,
 } from "./niftyReportStore.types";
 
@@ -1542,6 +1543,63 @@ describe("createNiftyReportStore", () => {
     expect(replay.snapshots.every((frame) => frame.report === REPLAY_STUB_REPORT)).toBe(true);
 
     dispose();
+  });
+
+  const startRejectedFrameReplay = async () => {
+    const meta: NiftyReplayMeta = {
+      date: "2026-11-18",
+      count: 2,
+      interval_sec: 60,
+      gap_reasons: {},
+      frames: [
+        { t: "2026-11-18T10:00:00+05:30", spot: 24_500 },
+        { t: "2026-11-18T10:01:00+05:30", spot: 24_510 },
+      ],
+    };
+    vi.mocked(api.fetchNiftyReplayMeta).mockResolvedValue(meta);
+    vi.mocked(api.fetchNiftyByDate).mockResolvedValue(liveReport());
+    vi.mocked(api.fetchNiftyReplayFrame).mockRejectedValue(new Error("frame down"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let store!: NiftyReportStore;
+    let dispose!: () => void;
+    createRoot((disposeRoot) => {
+      dispose = disposeRoot;
+      store = createNiftyReportStore();
+      store.selection.setMode("eod");
+      store.selection.setDate(meta.date);
+      startNiftyReportEffects(store);
+    });
+    await vi.waitFor(() => expect(store.replay.replay()).not.toBeNull());
+    vi.mocked(api.fetchNiftyReplayFrame).mockClear();
+    warn.mockClear();
+    return { store, dispose, warn };
+  };
+
+  test("a rejected replay frame fetch keeps the playhead on the shown minute", async () => {
+    const { store, dispose, warn } = await startRejectedFrameReplay();
+    try {
+      store.replay.scrub(1);
+      await vi.waitFor(() => expect(warn).toHaveBeenCalled());
+      expect(store.replay.index()).toBe(0);
+    } finally {
+      warn.mockRestore();
+      dispose();
+    }
+  });
+
+  test("playback does not advance past a frame that failed to load", async () => {
+    const { store, dispose, warn } = await startRejectedFrameReplay();
+    vi.useFakeTimers();
+    try {
+      store.replay.setPlaying(true);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(REPLAY_PLAY_MS);
+      expect(store.replay.index()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      warn.mockRestore();
+      dispose();
+    }
   });
 
   // Quiet arming contract: trail always appends on spell fire; there is no

@@ -318,7 +318,7 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
             symbol={props.selectedSymbol!}
             strategyId={props.strategyId}
             chartData={currentChartData()}
-            isLoading={props.chartLoading && !currentChartData()}
+            isLoading={props.chartLoading}
             onTradeClick={props.onTradeClick}
             holidays={props.holidays}
             zoomValue={props.zoomValue}

@@ -56,6 +56,46 @@ describe("iterateSse", () => {
     ]);
   });
 
+  it("parses CRLF frames, including a separator split across chunks", async () => {
+    const frames = await collect(
+      iterateSse(
+        sseResponse([
+          `event: a\r\ndata: 1\r\n\r\nevent: b\r\ndata: 2\r`,
+          `\n\r\n`,
+        ]),
+      ),
+    );
+    expect(frames).toEqual([
+      { event: "a", data: "1" },
+      { event: "b", data: "2" },
+    ]);
+  });
+
+  it("treats a bare field line as an empty value", async () => {
+    const frames = await collect(iterateSse(sseResponse([`data\n\n`])));
+    expect(frames).toEqual([{ event: "message", data: "" }]);
+  });
+
+  it("stops silently when aborted mid-stream", async () => {
+    const controller = new AbortController();
+    const stream = new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(`data: first\n\n`));
+        // Never closes on its own: the abort must end the iteration.
+      },
+    });
+    const response = { ok: true, status: 200, body: stream } as unknown as Response;
+    const seen: SseFrame[] = [];
+    const run = (async () => {
+      for await (const frame of iterateSse(response, { signal: controller.signal })) {
+        seen.push(frame);
+        controller.abort();
+      }
+    })();
+    await run;
+    expect(seen).toEqual([{ event: "message", data: "first" }]);
+  });
+
   it("reassembles an event split across chunks", async () => {
     const frames = await collect(
       iterateSse(sseResponse([`event: progress\ndata: {"p`, `ercy": 50}\n\n`])),

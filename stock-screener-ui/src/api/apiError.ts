@@ -345,6 +345,9 @@ export async function apiErrorFromResponse(
 
 export function isAbortError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
+  // An abort may already be wrapped by asApiError (kind "aborted"): keep its
+  // identity so callers do not treat a cancelled request as a failure.
+  if (error instanceof ApiError && error.kind === "aborted") return true;
   if ((error as { name?: unknown }).name !== "AbortError") return false;
   return (
     error instanceof Error ||

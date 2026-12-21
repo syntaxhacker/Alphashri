@@ -494,7 +494,9 @@ export function maxPain(chain: readonly { strike: number; ceOi: number; peOi: nu
       else if (row.strike > candidate) payout += peOi * (row.strike - candidate);
     }
 
-    if (payout < bestPayout) {
+    // Ties resolve to the lowest strike (documented), so an unsorted
+    // all-zero chain returns its smallest strike, not its first row.
+    if (payout < bestPayout || (payout === bestPayout && (best === null || candidate < best))) {
       bestPayout = payout;
       best = candidate;
     }

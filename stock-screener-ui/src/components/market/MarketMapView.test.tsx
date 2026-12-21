@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
 import {
   MARKET_VIEW_OPTIONS,
@@ -1279,10 +1279,35 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     expect(theme().checked).toBe(false);
   });
 
-  test("theme grouping is not offered for the US universe", async () => {
+  test("theme grouping is offered for the US universe and fetches US membership", async () => {
+    themeMembershipMock.mockResolvedValue(new Map([["A", ["US AI"]]]));
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} currency="USD" />);
     expect(screen.getByTestId("market-map-group")).toBeInTheDocument();
-    expect(screen.queryByTestId("market-map-group-theme")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("market-map-group-theme"));
+    await vi.waitFor(() => expect(groupedData()[0]?.name).toBe("US AI"));
+    // The membership request carries the US market, not India's.
+    expect(themeMembershipMock).toHaveBeenCalledWith(expect.anything(), "us");
+  });
+
+  test("India and US theme memberships stay separate across mode switches", async () => {
+    themeMembershipMock.mockClear();
+    themeMembershipMock.mockImplementation((_signal: AbortSignal, market: string) =>
+      Promise.resolve(
+        market === "us"
+          ? new Map([["A", ["US AI"]]])
+          : new Map([["A", ["Defence"]]]),
+      ),
+    );
+    const [currency, setCurrency] = createSignal<"INR" | "USD">("INR");
+    await renderMap(() => (
+      <MarketMapView rows={[row("A", 100, 55)]} currency={currency()} />
+    ));
+    fireEvent.click(screen.getByTestId("market-map-group-theme"));
+    await vi.waitFor(() => expect(groupedData()[0]?.name).toBe("Defence"));
+
+    batch(() => setCurrency("USD"));
+    await vi.waitFor(() => expect(groupedData()[0]?.name).toBe("US AI"));
+    expect(themeMembershipMock).toHaveBeenCalledTimes(2);
   });
 
   test("Group by Sector switches the builder: parents, children and Other chunks", async () => {
@@ -1407,6 +1432,75 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     );
     expect(overlayRestore.targetNode.name).toBe("Other (2)");
     expect(overlayRestore.targetNode).toBe(findOtherNode(treeRootFor(1)));
+  });
+
+  test("a poll restores the drilled Other chunk ordinal after the tail is re-chunked", async () => {
+    const mk = (changes: number[]): MarketRow[] =>
+      changes.map((change, i) => ({ ...row(`S${i}`, 100, 50), change }));
+    const [rows, setRows] = createSignal<MarketRow[]>(mk([...Array(20).fill(5), 4, 4]));
+    await renderGrouped(() => <MarketMapView rows={rows()} />);
+
+    const treeRootFor = (seriesIndex: number) =>
+      captured.chart.getModel().getSeriesByIndex(seriesIndex).getData().tree.root;
+    const otherChunks = (node: any): any[] => {
+      const out: any[] = [];
+      const walk = (n: any) => {
+        for (const child of n?.children ?? []) {
+          if (typeof child?.name === "string" && child.name.startsWith("Other")) out.push(child);
+          else walk(child);
+        }
+      };
+      walk(node);
+      return out;
+    };
+    const chunk = (ordinal: string) =>
+      otherChunks(treeRootFor(0)).find((n) => n.name.startsWith(`${ordinal} `));
+
+    await vi.waitFor(() =>
+      expect(otherChunks(treeRootFor(0)).map((n) => n.name)).toEqual([
+        "Other 1 (1)",
+        "Other 2 (1)",
+      ]),
+    );
+
+    captured.chart.__setViewRoot(0, chunk("Other 2"));
+    captured.dispatchActions.length = 0;
+
+    // Re-chunk the tail: [4,2,2,2] splits as [4] and [2,2], so the drilled
+    // chunk 2 changes its count while chunk 1 still exists. A first-Other
+    // match would restore into chunk 1.
+    setRows(mk([...Array(20).fill(5), 4, 2, 2, 2]));
+    await vi.waitFor(() =>
+      expect(
+        captured.dispatchActions.some(
+          (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
+        ),
+      ).toBe(true),
+    );
+    const restore = captured.dispatchActions.find(
+      (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
+    );
+    expect(restore.targetNode.name).toBe("Other 2 (2)");
+    expect(restore.targetNode).toBe(chunk("Other 2"));
+    expect(restore.targetNode).not.toBe(chunk("Other 1"));
+  });
+
+  test("a sector reclassification alone rebuilds the grouped option", async () => {
+    const [rows, setRows] = createSignal<MarketRow[]>([
+      { ...row("A", 100, 50), sector: "Energy", change: 3 },
+      { ...row("B", 100, 50), sector: "Energy", change: 2 },
+    ]);
+    await renderGrouped(() => <MarketMapView rows={rows()} />);
+    expect(groupedData().map((p) => p.name)).toEqual(["Energy"]);
+
+    // Only the sector changes: same symbols, caps, prices and metric values.
+    setRows([
+      { ...row("A", 100, 50), sector: "IT", change: 3 },
+      { ...row("B", 100, 50), sector: "Energy", change: 2 },
+    ]);
+    await vi.waitFor(() =>
+      expect(groupedData().map((p) => p.name)).toEqual(["IT", "Energy"]),
+    );
   });
 
   test("expanding opens the grouped fullscreen overlay and Escape closes it", async () => {
@@ -1582,5 +1676,45 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     } finally {
       restoreIdle();
     }
+  });
+
+  test("a drastic row-set change in grouped mode releases the legend slot once, without re-reading lazy props during cleanup", async () => {
+    // Props are a lazy proxy: a JSX spread can be backed by a mergeProps memo
+    // over a function source (the grouped canvas's `groupedCanvasProps` is).
+    // Reading a prop inside a cleanup re-evaluates that source while the owner
+    // is being cleaned, which re-enters the owner's own update and double
+    // disposes it (the browser crash this guards: "Cannot read properties of
+    // null (reading '0')" in solid's cleanNode). Count reads through a getter
+    // so the contract is checkable in happy-dom, which does not reproduce the
+    // reentrant throw itself.
+    let propReads = 0;
+    const onLegend = vi.fn();
+    const lazyProps = () => ({
+      get onLegend() {
+        propReads++;
+        return onLegend;
+      },
+    });
+    const [rows, setRows] = createSignal<MarketRow[]>([row("A", 100, 55), row("B", 200, 65)]);
+    const view = render(() => (
+      <UIProvider>
+        <MarketMapView rows={rows()} {...lazyProps()} />
+      </UIProvider>
+    ));
+    fireEvent.click(groupCheckbox());
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("market-map-grouped-canvas")).toBeInTheDocument(),
+    );
+
+    const big = Array.from({ length: 400 }, (_, i) => row(`S${i}`, 100 + i, 30 + (i % 50)));
+    // Queue the row change and unmount in one batch: the grouped props memo is
+    // still stale when the canvas owner is disposed, which is exactly the
+    // browser's state when a universe switch lands mid-cleanup.
+    const readsBeforeUnmount = propReads;
+    batch(() => {
+      setRows(big);
+      view.unmount();
+    });
+    expect(propReads).toBe(readsBeforeUnmount);
   });
 });

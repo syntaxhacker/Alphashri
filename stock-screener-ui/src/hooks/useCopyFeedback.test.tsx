@@ -64,3 +64,21 @@ describe("useCopyFeedback", () => {
     await waitFor(() => expect(screen.getByTestId("copy-msg")).toHaveTextContent("Copied 1 symbol"));
   });
 });
+
+describe("useCopyFeedback disposal", () => {
+  test("a clipboard promise resolving after unmount installs no timer or toast", async () => {
+    let resolveWrite!: () => void;
+    writeText.mockReturnValue(
+      new Promise<void>((resolve) => {
+        resolveWrite = resolve;
+      }),
+    );
+    const view = render(() => <Harness />);
+    const copy = api!.copySymbols([{ symbol: "TCS" }]);
+    view.unmount();
+    resolveWrite();
+    await copy;
+    // Disposed: no post-unmount state flip and no orphan timeout.
+    expect(api!.copyMsg()).toBeNull();
+  });
+});

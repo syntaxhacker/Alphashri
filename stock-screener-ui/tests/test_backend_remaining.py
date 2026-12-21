@@ -21,9 +21,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import config
-
 IST = config.IST
 
+
+# PR tier: these run in the fast shards, not only nightly.
+pytestmark = pytest.mark.unit
 
 class TestOrphanBotDetection:
     """Test orphan bot detection and cleanup."""
@@ -37,20 +39,15 @@ class TestOrphanBotDetection:
         assert pid == 12345
 
     def test_orphan_detection(self):
-        """Test that a stale PID with no process is detected as orphan."""
-        with patch("cache.redis_client.get_redis_client") as mock_get:
-            mock_redis = MagicMock()
-            mock_get.return_value = mock_redis
-            mock_redis.get.return_value = "99999"
+        """A stale PID with no process is detected as dead, not as running."""
+        import os
 
-            from api.bots_api.bots_router import get_bot_pid
-            pid = get_bot_pid(1, 1)
-            if pid:
-                import os
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
-                    assert True
+        from api.bots_api.bots_router import _is_pid_alive
+
+        # A PID that cannot exist: orphaned Redis state must not look alive.
+        assert _is_pid_alive(999999999) is False
+        # The test process itself is alive (the positive branch).
+        assert _is_pid_alive(os.getpid()) is True
 
 
 class TestReplayCache:

@@ -62,10 +62,13 @@ def _universe_description() -> str:
     """Build the Query docs from the registry so they cannot drift from it."""
     options = []
     for uid in ALLOWED_UNIVERSES:
-        label = uid
+        spec = UNIVERSES[uid]
+        label = f"{uid} ({spec.label})" if spec.label else uid
         if uid == _DEFAULT_UNIVERSE:
             label += " (default)"
-        if UNIVERSES[uid].currency == "USD":
+        if spec.us_index_id:
+            label += " (US index members)"
+        elif spec.currency == "USD":
             label += " (US large/mid/small caps listed on NASDAQ/NYSE/AMEX)"
         options.append(label)
     excluded = ", ".join(sorted(UNSERVABLE_UNIVERSES))

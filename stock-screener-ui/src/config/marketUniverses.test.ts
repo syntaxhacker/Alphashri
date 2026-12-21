@@ -29,13 +29,16 @@ describe("MARKET_UNIVERSE_DESCRIPTORS", () => {
           "nifty200",
           "nse_fo",
           "us",
+          "us_sp500",
+          "us_nasdaq",
+          "us_dow",
           "banknifty",
           "sensex",
         ] as MarketUniverse[]
       ).sort(),
     );
-    expect(new Set(MARKET_UNIVERSE_DESCRIPTORS.map((d) => d.value)).size).toBe(9);
-    expect(new Set(MARKET_UNIVERSE_DESCRIPTORS.map((d) => d.label)).size).toBe(9);
+    expect(new Set(MARKET_UNIVERSE_DESCRIPTORS.map((d) => d.value)).size).toBe(12);
+    expect(new Set(MARKET_UNIVERSE_DESCRIPTORS.map((d) => d.label)).size).toBe(12);
   });
 
   test("frontend descriptor ids match the backend ALLOWED_UNIVERSES registry", () => {
@@ -52,6 +55,9 @@ describe("MARKET_UNIVERSE_DESCRIPTORS", () => {
       "nse_fo",
       "sensex",
       "us",
+      "us_dow",
+      "us_nasdaq",
+      "us_sp500",
     ];
     expect(values).toEqual(expected);
   });
@@ -161,6 +167,10 @@ describe("descriptor resolution", () => {
 
   test("descriptorForCurrency maps USD to the US descriptor and everything else to India", () => {
     expect(descriptorForCurrency("USD")).toBe(usa);
+    // The one currency vocabulary: case, whitespace and the "$" glyph all
+    // resolve to USD instead of silently falling back to the INR descriptor.
+    expect(descriptorForCurrency("usd")).toBe(usa);
+    expect(descriptorForCurrency(" $ ")).toBe(usa);
     expect(descriptorForCurrency("INR")).toBe(MARKET_UNIVERSE_DESCRIPTORS[0]);
     expect(descriptorForCurrency(null)).toBe(MARKET_UNIVERSE_DESCRIPTORS[0]);
     expect(descriptorForCurrency(undefined)).toBe(MARKET_UNIVERSE_DESCRIPTORS[0]);

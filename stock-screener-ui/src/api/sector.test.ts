@@ -10,8 +10,13 @@ vi.mock("./config", () => ({
 }));
 
 import { fetchWithAuth } from "../state/auth";
-import { fetchSectorPerformance } from "./sector";
+import {
+  fetchSectorGroupsMultiPeriod,
+  fetchSectorPerformance,
+  fetchThemeMembership,
+} from "./sector";
 import type { SectorResponse } from "../types/sector";
+import type { SectorGroupsMultiPeriodPayload } from "./sector";
 
 const mockedFetch = vi.mocked(fetchWithAuth);
 
@@ -165,5 +170,120 @@ describe("fetchSectorPerformance", () => {
     const result = await fetchSectorPerformance();
 
     expect(result.sectors).toEqual([]);
+  });
+});
+
+describe("fetchSectorGroupsMultiPeriod", () => {
+  const mockData: SectorGroupsMultiPeriodPayload = {
+    classify: "sector",
+    market: "india",
+    periods: ["1D", "1W"],
+    last_updated: "2024-01-01T10:00:00Z",
+    groups_by_period: {
+      "1D": [{ name: "IT", change: 1.2, stock_count: 3, advances: 2, declines: 1 }],
+      "1W": [{ name: "IT", change: -0.4, stock_count: 3, advances: 1, declines: 2 }],
+    },
+  };
+
+  it("requests every period in one call and returns the per-period groups", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => mockData,
+    } as Response);
+
+    const result = await fetchSectorGroupsMultiPeriod({
+      periods: ["1D", "1W"],
+      market: "india",
+    });
+
+    expect(result).toEqual(mockData);
+    const [url, init] = mockedFetch.mock.calls[0]!;
+    const parsed = new URL(String(url));
+    expect(parsed.pathname).toBe("/api/sector/groups");
+    expect(parsed.searchParams.get("classify")).toBe("sector");
+    expect(parsed.searchParams.get("market")).toBe("india");
+    expect(parsed.searchParams.get("limit")).toBe("800");
+    expect(parsed.searchParams.get("periods")).toBe("1D,1W");
+    expect(parsed.searchParams.get("period")).toBeNull();
+    expect(init).toEqual({ signal: undefined });
+  });
+
+  it("passes classify, limit and AbortSignal through", async () => {
+    const signal = new AbortController().signal;
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => mockData,
+    } as Response);
+
+    await fetchSectorGroupsMultiPeriod({
+      periods: ["1D", "1W"],
+      classify: "industry",
+      market: "america",
+      limit: 500,
+      signal,
+    });
+
+    const parsed = new URL(String(mockedFetch.mock.calls[0]![0]));
+    expect(parsed.searchParams.get("classify")).toBe("industry");
+    expect(parsed.searchParams.get("market")).toBe("america");
+    expect(parsed.searchParams.get("limit")).toBe("500");
+    expect(mockedFetch.mock.calls[0]![1]).toEqual({ signal });
+  });
+
+  it("throws with the server detail on a non-ok response", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      json: async () => ({ detail: { code: "invalid_period", detail: "Unknown period '5Y'." } }),
+    } as Response);
+
+    await expect(fetchSectorGroupsMultiPeriod({ periods: ["1D"] })).rejects.toThrow(
+      "Unknown period '5Y'.",
+    );
+  });
+});
+
+describe("fetchThemeMembership", () => {
+  it("defaults to the India market and maps each symbol to its theme names", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        themes: [
+          { slug: "defence", name: "Defence", symbols: ["HAL", " bel "] },
+          { slug: "railways", name: "Railways", symbols: ["HAL"] },
+        ],
+      }),
+    } as Response);
+
+    const result = await fetchThemeMembership();
+
+    expect(String(mockedFetch.mock.calls[0]![0])).toBe(
+      "http://localhost:8765/api/sector/themes/members?market=india",
+    );
+    expect(result.get("HAL")).toEqual(["Defence", "Railways"]);
+    expect(result.get("BEL")).toEqual(["Defence"]);
+  });
+
+  it("requests the US membership for the USA universe and passes the signal", async () => {
+    const signal = new AbortController().signal;
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ themes: [] }),
+    } as Response);
+
+    const result = await fetchThemeMembership(signal, "us");
+
+    const [url, init] = mockedFetch.mock.calls[0]!;
+    expect(new URL(String(url)).searchParams.get("market")).toBe("us");
+    expect(init).toEqual({ signal });
+    expect(result.size).toBe(0);
+  });
+
+  it("throws with the server detail on a non-ok response", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      json: async () => ({ detail: "boom" }),
+    } as Response);
+
+    await expect(fetchThemeMembership()).rejects.toThrow("boom");
   });
 });

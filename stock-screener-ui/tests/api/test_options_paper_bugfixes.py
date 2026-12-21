@@ -6,14 +6,11 @@ in-memory only: no network, no ``db/alphashri.db``, no report artifacts.
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
 
 import pytest
-
-os.environ.setdefault("CI_MODE", "1")
 
 from api_server_fastapi import app  # noqa: E402
 from api.options_paper import service  # noqa: E402
@@ -33,6 +30,12 @@ EXPIRY = "2026-11-23"
 DAY = "2026-11-18"
 ENTRY_TS = f"{DAY}T09:47:00+05:30"
 BASE = datetime(2026, 11, 20, 9, 15, tzinfo=IST)
+
+
+@pytest.fixture(autouse=True)
+def _ci_mode(monkeypatch):
+    """Set CI_MODE per test so it cannot leak to unrelated modules via xdist."""
+    monkeypatch.setenv("CI_MODE", "1")
 
 
 @pytest.fixture(autouse=True)

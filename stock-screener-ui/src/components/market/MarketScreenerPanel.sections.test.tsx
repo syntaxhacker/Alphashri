@@ -445,11 +445,22 @@ describe("MarketScreenerPanel — Sections tab", () => {
   test("an america section row forwards the \"usa\" label to selectAndOpen", async () => {
     mocks.sections = [section("vwap-reclaim")];
     renderPanel(() => <MarketScreenerPanel />);
-    const select = screen
+    const input = screen
       .getByTestId("market-universe-select")
-      .querySelector("select") as HTMLSelectElement;
-    const usa = Array.from(select.options).find((o) => o.textContent === "USA");
-    fireEvent.input(select, { target: { value: usa?.value ?? "us" } });
+      .querySelector("input") as HTMLInputElement;
+    fireEvent.focus(input);
+    const listbox = document.getElementById(input.getAttribute("aria-controls")!)!;
+    const option = (label: string) =>
+      [...listbox.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (candidate) => candidate.textContent?.trim() === label,
+      )!;
+    // Pick USA, then drop the default so USA is the primary universe. The
+    // option row is the widget (the inner checkbox was removed for
+    // nested-interactive a11y).
+    const clickOption = (label: string) => fireEvent.click(option(label));
+    clickOption("USA");
+    clickOption("India · All NSE");
+    fireEvent.keyDown(input, { key: "Escape" });
     await openSectionsTab();
 
     const table = await screen.findByTestId("section-table");

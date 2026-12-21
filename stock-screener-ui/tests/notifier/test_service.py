@@ -4208,6 +4208,60 @@ def test_tick_index_constituent_move_cap_per_tick(session, monkeypatch):
     assert db_count(session) == 2
 
 
+def test_tick_index_constituent_move_fair_budget_across_users(session, monkeypatch, caplog):
+    notifier_service.bust_index_alert_cache()
+    uid_a = _watch_user(session, "idxmove-fair-a@test.com")
+    uid_b = _watch_user(session, "idxmove-fair-b@test.com")
+    for uid, prefix in ((uid_a, "mv-a"), (uid_b, "mv-b")):
+        _seed_index_alerts(
+            session,
+            uid,
+            [
+                {
+                    "id": f"{prefix}-{n}",
+                    "index": "NIFTY",
+                    "kind": "constituent_move",
+                    "direction": "any",
+                    "enabled": True,
+                    "cooldown_sec": 60,
+                    # Distinct thresholds keep the loader's identity dedupe
+                    # from collapsing the five rules into one.
+                    "threshold_pct": 0.1 + n * 0.05,
+                    "window_min": 5,
+                }
+                for n in range(5)
+            ],
+        )
+    from chart_patterns.universes import get_universe
+
+    # Ten alerts share ten evaluations/emits: exactly one each. The old
+    # first-come loop let uid_a's first alert swallow the whole budget, so
+    # uid_b's alerts were never even evaluated.
+    monkeypatch.setattr(notifier_service, "CONSTITUENT_MOVE_MAX_EVALUATED_PER_TICK", 10)
+    monkeypatch.setattr(notifier_service, "CONSTITUENT_MOVE_MAX_EMITS_PER_TICK", 10)
+    store = InMemoryDetectorStateStore()
+    with caplog.at_level(logging.WARNING, logger="api.notifier.service"):
+        summary = tick_index_detectors(
+            session,
+            store,
+            now=at(9, 10, 0),
+            session_open=True,
+            index_rows={"^NSEI": _nifty_row(25797.0)},
+            constituent_changes={sym: 1.0 for sym in get_universe("nifty50")},
+        )
+    assert summary["index_constituent_evaluated"] == 10
+    assert summary["index_constituent_candidates"] == 10
+    assert summary["index_constituent_capped"] is True
+    rows = session.query(NotifierEvent).all()
+    by_user: dict[int, int] = {}
+    for row in rows:
+        by_user[row.user_id] = by_user.get(row.user_id, 0) + 1
+    assert by_user == {uid_a: 5, uid_b: 5}
+    assert "starved_alerts=10" in caplog.text
+    assert f"{uid_a}:mv-a-" in caplog.text
+    assert f"{uid_b}:mv-b-" in caplog.text
+
+
 def test_tick_index_level_alert_unchanged_with_constituent_entries(session):
     uid = _watch_user(session, "idxlevel-unchanged@test.com")
     entries = [

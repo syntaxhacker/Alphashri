@@ -20,6 +20,9 @@ type TabsContextValue = {
   panelIdFor: (value: string) => string;
   isPanelMounted: (value: string) => boolean;
   registerPanel: (value: string) => () => void;
+  /** Roving tab stop: the active tab, or the first enabled one when none is. */
+  tabStopValue: () => string | undefined;
+  registerTab: (entry: { value: string; disabled: () => boolean }) => () => void;
 };
 
 const TabsContext = createContext<TabsContextValue | null>(null);
@@ -81,6 +84,21 @@ export function Tabs(props: UITabsProps) {
       return next;
     });
   };
+  // Roving tab stop needs list-level knowledge: with no value (or a disabled
+  // active tab) every tab would be tabIndex -1 and the strip unreachable.
+  const [registeredTabs, setRegisteredTabs] = createSignal<
+    Array<{ value: string; disabled: () => boolean }>
+  >([]);
+  const registerTab = (entry: { value: string; disabled: () => boolean }) => {
+    setRegisteredTabs((prev) => [...prev, entry]);
+    return () => setRegisteredTabs((prev) => prev.filter((item) => item !== entry));
+  };
+  const tabStopValue = createMemo(() => {
+    const tabs = registeredTabs();
+    const active = tabs.find((tab) => tab.value === activeValue());
+    if (active && !active.disabled()) return active.value;
+    return tabs.find((tab) => !tab.disabled())?.value;
+  });
   const ctxValue: TabsContextValue = {
     value: activeValue,
     onChange: handleChange,
@@ -89,6 +107,8 @@ export function Tabs(props: UITabsProps) {
     panelIdFor,
     isPanelMounted: (value) => mountedPanels().has(value),
     registerPanel,
+    tabStopValue,
+    registerTab,
   };
 
   const cls = cn(
@@ -115,12 +135,15 @@ export function Tabs(props: UITabsProps) {
 
 export function TabsList(props: UITabsProps) {
   const [known, rest] = splitProps(props, ["orientation", "children", "className", "style", "id", "data-testid"]);
-  const { onChange } = useTabsContext();
+  const { onChange, orientation } = useTabsContext();
+  // The list follows the Tabs orientation from context unless it sets its own;
+  // reading only its own prop gave a vertical layout with horizontal keys.
+  const vertical = () => (known.orientation ?? orientation()) === "vertical";
 
   const handleKeyDown = (e: KeyboardEvent) => {
-    const vertical = known.orientation === "vertical";
-    const previousKey = vertical ? "ArrowUp" : "ArrowLeft";
-    const nextKey = vertical ? "ArrowDown" : "ArrowRight";
+    const verticalNow = vertical();
+    const previousKey = verticalNow ? "ArrowUp" : "ArrowLeft";
+    const nextKey = verticalNow ? "ArrowDown" : "ArrowRight";
     if (e.key !== previousKey && e.key !== nextKey && e.key !== "Home" && e.key !== "End") return;
     e.preventDefault();
     const list = e.currentTarget as HTMLElement;
@@ -143,11 +166,11 @@ export function TabsList(props: UITabsProps) {
 
   const cls = cn(
     "ui-tabs-list",
-    known.orientation === "vertical" ? "flex flex-col" : "flex flex-row items-stretch",
+    vertical() ? "flex flex-col" : "flex flex-row items-stretch",
     // Flat navigation strip: one rule under the whole row, active tab marked by
     // an accent underline landing on it. Pass `className="border-b-0"` (plus an
     // inline border-bottom-width:0) when a surrounding bar owns the rule.
-    known.orientation === "vertical"
+    vertical()
       ? "gap-0 min-h-0 border-r border-fin-border"
       : "gap-0 min-h-[30px] border-b border-fin-border",
     known.className,
@@ -159,7 +182,7 @@ export function TabsList(props: UITabsProps) {
       role="tablist"
       // WAI-ARIA: horizontal is the default, so only the vertical case needs the
       // attribute. Emitting "horizontal" is redundant noise on every tab strip.
-      aria-orientation={known.orientation === "vertical" ? "vertical" : undefined}
+      aria-orientation={vertical() ? "vertical" : undefined}
       className={cls}
       style={known.style as Record<string, string | undefined>}
       data-testid={known["data-testid"]}
@@ -184,9 +207,10 @@ export function Tab(props: UITabProps) {
     "id",
     "data-testid",
   ]);
-  const { value, onChange, orientation, tabIdFor, panelIdFor, isPanelMounted } = useTabsContext();
+  const { value, onChange, orientation, tabIdFor, panelIdFor, isPanelMounted, registerTab, tabStopValue } = useTabsContext();
   const active = createMemo(() => value() === known.value);
   const vertical = createMemo(() => orientation() === "vertical");
+  onCleanup(registerTab({ value: known.value, disabled: () => known.disabled === true }));
 
   const handleClick = () => {
     if (known.disabled) return;
@@ -220,7 +244,7 @@ export function Tab(props: UITabProps) {
       data-value={known.value}
       data-active={active() ? "true" : undefined}
       disabled={known.disabled}
-      tabIndex={active() ? 0 : -1}
+      tabIndex={tabStopValue() === known.value ? 0 : -1}
       className={cls()}
       style={known.style as Record<string, string | undefined>}
       onClick={handleClick}

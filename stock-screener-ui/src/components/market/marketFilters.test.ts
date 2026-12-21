@@ -715,14 +715,15 @@ describe("universe descriptors in filters", () => {
     expect(capTierOptions("us").some((o) => o.category)).toBe(false);
   });
 
-  test("MCap chips use the descriptor's unit, not a hardcoded ₹ Cr", () => {
-    expect(buildMarketFilterChips(filters({ mcapMinCr: 10 }), "us")).toEqual([
-      { key: "mcap", label: "MCap ≥ 10 B" },
-    ]);
+  test("the cap-range chip is India-only: no USD chip for a bound the snapshot drops", () => {
+    // mcap_min/max are omitted for USD universes (US-floor decision), so a
+    // "$x B" chip would claim a filter that is never applied.
+    expect(buildMarketFilterChips(filters({ mcapMinCr: 10 }), "us")).toEqual([]);
+    expect(buildMarketFilterChips(filters({ mcapMinCr: 500, mcapMaxCr: 2000 }), "us")).toEqual([]);
+    expect(countActiveMarketFilters(filters({ mcapMaxCr: 200 }), "us")).toBe(0);
     expect(buildMarketFilterChips(filters({ mcapMinCr: 5000 }))).toEqual([
       { key: "mcap", label: "MCap ≥ 5000 Cr" },
     ]);
-    expect(countActiveMarketFilters(filters({ mcapMaxCr: 200 }), "us")).toBe(1);
   });
 
   test("cap-tier chips show the US threshold", () => {

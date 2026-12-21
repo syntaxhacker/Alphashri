@@ -221,6 +221,20 @@ def test_stream_connected_without_cached_frame_has_null_version(client, monkeypa
     )
 
 
+@pytest.mark.parametrize("universe", ["us_sp500", "us_nasdaq", "us_dow"])
+def test_stream_accepts_us_index_slice_universes(client, monkeypatch, universe):
+    monkeypatch.setattr(market_stream, "STREAM_MAX_SEC", 0.2)
+    monkeypatch.setattr(market_stream, "HEARTBEAT_SEC", 0.05)
+    monkeypatch.delenv("MARKET_SNAPSHOT_SSE_ENABLED", raising=False)
+    response = client.get("/api/market/snapshot/stream", params={"universe": universe})
+    assert response.status_code == 200
+    frames = _parse_frames(response.text)
+    assert frames[0] == (
+        "connected",
+        {"universe": universe, "version": None, "as_of": None, "heartbeat_sec": 0.05},
+    )
+
+
 def test_current_version_picks_newest_window_per_universe():
     assert market_stream.current_version("all_equity") is None
     _seed_cache(as_of="2026-12-11T09:00:00+05:30", stored_at=100.0, window=50)
@@ -435,6 +449,62 @@ def test_singleflight_completion_publishes_to_subscriber(monkeypatch):
             assert delta["sequence"] > payload["sequence"]
         finally:
             market_stream.unsubscribe(sub)
+
+    asyncio.run(_scenario())
+
+
+def test_us_index_slice_deltas_stay_on_their_own_cache_key(monkeypatch):
+    """A delta for one US index slice chains on and publishes to its own key."""
+    monkeypatch.delenv("MARKET_SNAPSHOT_SSE_ENABLED", raising=False)
+    seeded = {
+        "us_sp500": [{"symbol": "AAA", "close": 100.0}, {"symbol": "BBB", "close": 200.0}],
+        "us_dow": [{"symbol": "ZZZ", "close": 10.0}, {"symbol": "YYY", "close": 20.0}],
+    }
+    for universe, rows in seeded.items():
+        _seed_cache(universe=universe, as_of=f"{universe}-v1")
+        with _cache_lock:
+            _cache[(universe, MAX_LIMIT)]["rows"] = rows
+
+    def _compute(universe, limit):
+        if universe == "us_sp500":
+            rows = [
+                {"symbol": "AAA", "close": 101.0},
+                {"symbol": "BBB", "close": 200.0},
+            ]
+            return rows, "streaming", "us_sp500-v2", time.time(), None
+        rows = [{"symbol": "ZZZ", "close": 11.0}, {"symbol": "YYY", "close": 20.0}]
+        return rows, "streaming", "us_dow-v2", time.time(), None
+
+    monkeypatch.setattr(snapshot_mod, "_compute_once", _compute)
+
+    async def _scenario():
+        sp500 = market_stream.subscribe("us_sp500")
+        dow = market_stream.subscribe("us_dow")
+        try:
+            snapshot_mod._run_singleflight(
+                ("us_sp500", MAX_LIMIT), "us_sp500", MAX_LIMIT
+            )
+            item = await asyncio.wait_for(sp500.queue.get(), timeout=2)
+            assert item["event"] == "snapshot_delta"
+            assert item["payload"]["base_version"] == "us_sp500-v1"
+            assert [row["symbol"] for row in item["payload"]["upserts"]] == ["AAA"]
+            await asyncio.sleep(0.02)
+            assert dow.queue.empty()
+            with _cache_lock:
+                assert [
+                    row["symbol"] for row in _cache[("us_dow", MAX_LIMIT)]["rows"]
+                ] == ["ZZZ", "YYY"]
+
+            snapshot_mod._run_singleflight(("us_dow", MAX_LIMIT), "us_dow", MAX_LIMIT)
+            dow_item = await asyncio.wait_for(dow.queue.get(), timeout=2)
+            assert dow_item["event"] == "snapshot_delta"
+            assert dow_item["payload"]["base_version"] == "us_dow-v1"
+            assert [row["symbol"] for row in dow_item["payload"]["upserts"]] == ["ZZZ"]
+            await asyncio.sleep(0.02)
+            assert sp500.queue.empty()
+        finally:
+            market_stream.unsubscribe(sp500)
+            market_stream.unsubscribe(dow)
 
     asyncio.run(_scenario())
 

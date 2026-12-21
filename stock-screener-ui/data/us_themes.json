@@ -1,0 +1,145 @@
+[
+  {
+    "slug": "magnificent-seven",
+    "name": "Magnificent Seven",
+    "category": "Technology",
+    "description": "The seven US mega-cap technology leaders that dominate index weights.",
+    "source": "curated; Wikipedia 'Magnificent Seven' (Big Tech), fetched 2026-12-21",
+    "symbols": ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "META", "TSLA"]
+  },
+  {
+    "slug": "ai-semiconductors",
+    "name": "AI & Semiconductors",
+    "category": "Technology",
+    "description": "Chip designers and manufacturers driving AI compute.",
+    "source": "curated; GICS 'Semiconductors & Semiconductor Equipment' constituents of the S&P 500 / Nasdaq-100",
+    "symbols": [
+      "NVDA", "AMD", "AVGO", "TSM", "ASML", "MU", "INTC", "QCOM", "ARM",
+      "MRVL", "AMAT", "LRCX", "KLAC", "SNPS", "CDNS", "ADI", "TXN", "ON", "MPWR"
+    ]
+  },
+  {
+    "slug": "semiconductor-equipment",
+    "name": "Semiconductor Equipment",
+    "category": "Technology",
+    "description": "Lithography, deposition, inspection and test tool makers.",
+    "source": "curated; GICS 'Semiconductor Materials & Equipment' group",
+    "symbols": ["AMAT", "LRCX", "KLAC", "ASML", "TER", "MKSI", "ONTO", "ACLS", "UCTT", "AEIS"]
+  },
+  {
+    "slug": "cybersecurity",
+    "name": "Cybersecurity",
+    "category": "Technology",
+    "description": "Endpoint, network, identity and cloud security vendors.",
+    "source": "curated; company primary business per SEC filings; Gartner security market segments",
+    "symbols": ["CRWD", "PANW", "FTNT", "ZS", "S", "OKTA", "CYBR", "TENB", "QLYS", "RPD", "NET"]
+  },
+  {
+    "slug": "cloud-saas",
+    "name": "Cloud & SaaS",
+    "category": "Technology",
+    "description": "Cloud infrastructure and subscription software platforms.",
+    "source": "curated; GICS 'Software & IT Services' + cloud infrastructure operators",
+    "symbols": [
+      "MSFT", "AMZN", "GOOGL", "CRM", "NOW", "SNOW", "DDOG", "MDB", "NET",
+      "WDAY", "ADBE", "ORCL", "TEAM", "ZS", "HUBS", "TWLO"
+    ]
+  },
+  {
+    "slug": "quantum-computing",
+    "name": "Quantum Computing",
+    "category": "Technology",
+    "description": "Quantum hardware pure plays plus large-cap companies with quantum programs.",
+    "source": "curated; quantum-computing pure plays + 10-K disclosed quantum programs",
+    "symbols": ["IONQ", "RGTI", "QBTS", "QUBT", "ARQQ", "IBM", "GOOGL", "MSFT", "NVDA", "AMZN"]
+  },
+  {
+    "slug": "fintech-payments",
+    "name": "Fintech & Payments",
+    "category": "Financial",
+    "description": "Card networks, payment processors, brokers and digital lenders.",
+    "source": "curated; GICS 'Transaction & Payment Processing Services' + digital brokerages",
+    "symbols": [
+      "V", "MA", "PYPL", "FISV", "COIN", "SOFI", "HOOD", "NU", "GPN", "FIS",
+      "TOST", "AFRM", "MQ", "UPST", "XYZ"
+    ]
+  },
+  {
+    "slug": "us-banks",
+    "name": "US Banks",
+    "category": "Financial",
+    "description": "Money-center, regional and custodian banks.",
+    "source": "curated; GICS 'Banks' group (S&P 500 members)",
+    "symbols": ["JPM", "BAC", "C", "WFC", "GS", "MS", "SCHW", "USB", "PNC", "TFC", "COF", "BNY", "STT", "FITB"]
+  },
+  {
+    "slug": "defence-aerospace",
+    "name": "Defence & Aerospace",
+    "category": "Industrials",
+    "description": "Prime contractors, defence electronics and government services.",
+    "source": "curated; GICS 'Aerospace & Defense' (S&P 500 members)",
+    "symbols": [
+      "LMT", "RTX", "NOC", "GD", "BA", "LHX", "HII", "LDOS", "BAH", "CACI",
+      "SAIC", "KTOS", "AVAV", "TXT", "TDG", "HEI"
+    ]
+  },
+  {
+    "slug": "space",
+    "name": "Space",
+    "category": "Industrials",
+    "description": "Launch, satellite and space infrastructure operators and contractors.",
+    "source": "curated; space pure plays + NASA/DoD space segments in company filings",
+    "symbols": [
+      "RKLB", "PL", "RDW", "IRDM", "VSAT", "BA", "LMT", "NOC", "HON",
+      "ASTR", "SPCE", "GSAT", "ASTS"
+    ]
+  },
+  {
+    "slug": "clean-energy",
+    "name": "Clean Energy",
+    "category": "Energy",
+    "description": "Solar, storage, wind and renewable utilities.",
+    "source": "curated; GICS 'Renewable Electricity' + solar/storage company segments",
+    "symbols": ["ENPH", "FSLR", "SEDG", "RUN", "NEE", "PLUG", "BE", "ARRY", "CWEN", "HASI", "AY", "NXT", "GEV"]
+  },
+  {
+    "slug": "nuclear-uranium",
+    "name": "Nuclear & Uranium",
+    "category": "Energy",
+    "description": "Uranium miners, fuel processors, SMR developers and nuclear operators.",
+    "source": "curated; World Nuclear Association uranium producers + nuclear operators/SMR developers",
+    "symbols": ["CCJ", "LEU", "NXE", "UEC", "DNN", "OKLO", "SMR", "NNE", "CEG", "VST", "BWXT", "LTBR", "PEG"]
+  },
+  {
+    "slug": "energy-oil-gas",
+    "name": "Oil & Gas",
+    "category": "Energy",
+    "description": "Integrated majors, E&Ps, services and midstream.",
+    "source": "curated; GICS 'Oil, Gas & Consumable Fuels' (S&P 500 members)",
+    "symbols": ["XOM", "CVX", "COP", "SLB", "EOG", "OXY", "MPC", "PSX", "VLO", "HAL", "BKR", "WMB", "KMI", "OKE"]
+  },
+  {
+    "slug": "biotech",
+    "name": "Biotech",
+    "category": "Healthcare",
+    "description": "Large-cap biopharma and clinical-stage gene/RNA medicine.",
+    "source": "curated; GICS 'Biotechnology' group (Nasdaq Biotechnology components)",
+    "symbols": ["AMGN", "GILD", "VRTX", "REGN", "MRNA", "BIIB", "ILMN", "ALNY", "SRPT", "CRSP", "NTLA", "BMRN", "INCY"]
+  },
+  {
+    "slug": "ev-charging",
+    "name": "EV & Charging",
+    "category": "Consumer",
+    "description": "Electric vehicle makers and charging networks.",
+    "source": "curated; EV automakers + charging network operators (company segments)",
+    "symbols": ["TSLA", "RIVN", "LCID", "NIO", "XPEV", "LI", "F", "GM", "CHPT", "EVGO", "BLNK", "QS"]
+  },
+  {
+    "slug": "retail-ecommerce",
+    "name": "Retail & E-commerce",
+    "category": "Consumer",
+    "description": "E-commerce platforms, big-box, discount and specialty retail.",
+    "source": "curated; GICS Consumer Discretionary/Staples retail groups (S&P 500 members)",
+    "symbols": ["AMZN", "WMT", "COST", "TGT", "HD", "LOW", "SHOP", "ETSY", "EBAY", "DG", "DLTR", "BBY", "NKE", "SBUX"]
+  }
+]

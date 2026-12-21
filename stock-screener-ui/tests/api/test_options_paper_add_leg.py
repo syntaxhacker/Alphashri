@@ -5,12 +5,9 @@ every leg and the replay engine receives the per-leg times. No network.
 """
 from __future__ import annotations
 
-import os
 from datetime import datetime
 
 import pytest
-
-os.environ.setdefault("CI_MODE", "1")
 
 from api_server_fastapi import app  # noqa: E402
 from api.auth import get_current_user  # noqa: E402
@@ -42,6 +39,12 @@ QUOTES = {
     (DAY2, "09:52"): [(82.5, 3.0, 0.8), (85.0, 1.1, 1.6), (87.5, 0.0, 2.2)],
     (DAY2, "09:53"): [(82.5, 3.0, 0.8), (85.0, 1.1, 1.6), (87.5, 0.5, 2.2)],
 }
+
+
+@pytest.fixture(autouse=True)
+def _ci_mode(monkeypatch):
+    """Set CI_MODE per test so it cannot leak to unrelated modules via xdist."""
+    monkeypatch.setenv("CI_MODE", "1")
 
 
 @pytest.fixture(autouse=True)

@@ -5,6 +5,52 @@ import { describe, expect, test, vi } from "vitest";
 import { Tabs } from "./Tabs";
 
 describe("Tabs", () => {
+  test("with no active tab the first enabled tab is the tab stop", () => {
+    render(() => (
+      <Tabs>
+        <Tabs.List>
+          <Tabs.Tab value="a" disabled>
+            Alpha
+          </Tabs.Tab>
+          <Tabs.Tab value="b">Beta</Tabs.Tab>
+          <Tabs.Tab value="c">Gamma</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+    ));
+    const tabs = screen.getAllByRole("tab");
+    // All -1 would make the strip unreachable by keyboard.
+    expect(tabs[0]).toHaveAttribute("tabindex", "-1");
+    expect(tabs[1]).toHaveAttribute("tabindex", "0");
+    expect(tabs[2]).toHaveAttribute("tabindex", "-1");
+  });
+
+  test("the active tab owns the tab stop once selected", () => {
+    render(() => (
+      <Tabs value="c">
+        <Tabs.List>
+          <Tabs.Tab value="a">Alpha</Tabs.Tab>
+          <Tabs.Tab value="b">Beta</Tabs.Tab>
+          <Tabs.Tab value="c">Gamma</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+    ));
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((tab) => tab.getAttribute("tabindex"))).toEqual(["-1", "-1", "0"]);
+  });
+
+  test("the list inherits its orientation from the Tabs context", () => {
+    render(() => (
+      <Tabs defaultValue="a" orientation="vertical">
+        <Tabs.List data-testid="list">
+          <Tabs.Tab value="a">Alpha</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+    ));
+    const list = screen.getByTestId("list");
+    expect(list).toHaveAttribute("aria-orientation", "vertical");
+    expect(list.className).toContain("flex-col");
+  });
+
   test("exposes tablist/tab/tabpanel roles and selects the default tab", () => {
     render(() => (
       <Tabs defaultValue="a" data-testid="tabs">

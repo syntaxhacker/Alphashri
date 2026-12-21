@@ -159,12 +159,14 @@ vi.mock("./BacktestChart", async (importOriginal) => {
       symbol: string;
       strategyId?: string | null;
       highlightedTradeId?: number | null;
+      isLoading?: boolean;
     }) => {
       const el = document.createElement("div");
       el.setAttribute("data-testid", "echarts-container");
       createEffect(() => {
         el.setAttribute("data-symbol", props.symbol);
         el.setAttribute("data-strategy", props.strategyId ?? "");
+        el.setAttribute("data-loading", props.isLoading ? "true" : "false");
         el.setAttribute(
           "data-highlighted-trade",
           props.highlightedTradeId == null ? "" : String(props.highlightedTradeId),
@@ -753,6 +755,31 @@ describe("BacktestPage chart timeframe changes", () => {
 
     await waitFor(() => expect(vi.mocked(fetchChartData)).toHaveBeenCalledWith("NETWEB", 15));
     expect(screen.getByTestId("chart-tab-tf-NETWEB")).toHaveTextContent("15m");
+  });
+
+  it("shows a loading status when the timeframe changes over an existing chart", async () => {
+    seedTwoSymbolResults();
+    mountPage(false);
+    await waitFor(() =>
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-symbol", "NETWEB"),
+    );
+    // A slow TF fetch: the old chart must not sit there silently.
+    let release!: (value: never) => void;
+    vi.mocked(fetchChartData).mockReturnValueOnce(
+      new Promise((resolve) => {
+        release = resolve as never;
+      }) as never,
+    );
+    await changeTf("15");
+    // The old chart stays mounted but reports the pending TF load instead of
+    // silently swapping candles.
+    await waitFor(() =>
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-loading", "true"),
+    );
+    release(null as never);
+    await waitFor(() =>
+      expect(screen.getByTestId("echarts-container")).toHaveAttribute("data-loading", "false"),
+    );
   });
 
   it("reverts the selector and surfaces an error when the timeframe fetch fails", async () => {

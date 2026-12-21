@@ -99,7 +99,11 @@ function expectNoTileBorder(tile: HTMLElement): void {
   }
 }
 
-type GroupHandler = (params: { period?: string; classify?: string }) => Promise<SectorGroupsPayload>;
+type GroupHandler = (params: {
+  period?: string;
+  classify?: string;
+  market?: string;
+}) => Promise<SectorGroupsPayload>;
 type DetailHandler = (slug: string) => Promise<{
   theme: { slug: string; name: string; category: string | null; description: string; member_count: number };
   constituents: string[];
@@ -114,15 +118,20 @@ type DetailHandler = (slug: string) => Promise<{
 }>;
 
 const state = vi.hoisted(() => ({
-  calls: [] as Array<{ classify?: string; period?: string; signal?: AbortSignal }>,
+  calls: [] as Array<{ classify?: string; period?: string; market?: string; signal?: AbortSignal }>,
   detailCalls: [] as Array<{ slug: string; signal?: AbortSignal }>,
   groupsHandler: null as GroupHandler | null,
   detailHandler: null as DetailHandler | null,
 }));
 
 vi.mock("@/api/sector", () => ({
-  fetchSectorGroups: (params: { classify?: string; period?: string; signal?: AbortSignal } = {}) => {
-    state.calls.push({ classify: params.classify, period: params.period, signal: params.signal });
+  fetchSectorGroups: (params: { classify?: string; period?: string; market?: string; signal?: AbortSignal } = {}) => {
+    state.calls.push({
+      classify: params.classify,
+      period: params.period,
+      market: params.market,
+      signal: params.signal,
+    });
     return state.groupsHandler
       ? state.groupsHandler(params)
       : Promise.resolve(groupPayload((params.period as SectorPeriod) ?? "1D"));
@@ -1436,15 +1445,25 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(screen.queryByTestId("theme-board-legend")).not.toBeInTheDocument();
   });
 
-  test("empty groups in the USA universe explain themes are India-only, not a period problem", async () => {
+  test("empty groups in the USA universe use the generic copy, not India-only guidance", async () => {
     state.groupsHandler = () => Promise.resolve({ ...groupPayload(), groups: [] });
     renderBoard(vi.fn(), [], [], "USD");
     const empty = await screen.findByTestId("theme-board-empty");
-    expect(empty).toHaveTextContent("Themes are available for the India universe");
-    expect(empty.textContent?.trim()).toBe("Themes are available for the India universe");
-    expect(empty.textContent).not.toContain("No themes for this period.");
-    expect(screen.queryByText("No themes for this period.")).not.toBeInTheDocument();
+    expect(empty.textContent?.trim()).toBe("No themes for this period.");
+    expect(empty).not.toHaveTextContent("Themes are available for the India universe");
     expect(screen.queryByTestId("theme-board")).not.toBeInTheDocument();
+  });
+
+  test("the USA universe requests america theme groups", async () => {
+    renderBoard(vi.fn(), [], [], "USD");
+    await screen.findByTestId("theme-board");
+    expect(state.calls[0]).toMatchObject({ classify: "theme", market: "america" });
+  });
+
+  test("the India universe requests india theme groups", async () => {
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    expect(state.calls[0]).toMatchObject({ classify: "theme", market: "india" });
   });
 
   test("empty groups in the India universe keep the exact period copy", async () => {

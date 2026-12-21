@@ -4,10 +4,6 @@ The LevelBook/UI contract is calendar days for ``days_ago``. Strategy gates were
 calibrated in trading bars, so they keep the bar count under an explicit
 ``bars_since_52w_high`` name; these tests fail if the two units are swapped.
 """
-import os
-
-os.environ.setdefault("CI_MODE", "1")
-
 import pandas as pd
 import pytest
 
@@ -17,6 +13,12 @@ from trading.week52.snapshot import build_52w_daily_snapshot
 from trading.week52_chaser_signals import Week52ChaserSignalGenerator
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _ci_mode(monkeypatch):
+    """Set CI_MODE per test so it cannot leak to unrelated modules via xdist."""
+    monkeypatch.setenv("CI_MODE", "1")
 
 
 def _frame(highs, start="2026-01-05"):

@@ -290,6 +290,33 @@ class TestSectorEndpoints:
             sector_module._group_cache.clear()
 
 
+class TestUSThemeHelpers:
+    """US theme membership matches the america frame like US index members."""
+
+    def test_symbol_key_matches_class_share_spellings(self):
+        assert sector_module._us_theme_symbol_key("BRK.B") == "BRKB"
+        assert sector_module._us_theme_symbol_key("BRK-B") == "BRKB"
+        assert sector_module._us_theme_symbol_key("brk/b") == "BRKB"
+        assert sector_module._us_theme_symbol_key("aapl") == "AAPL"
+        assert sector_module._us_theme_symbol_key("") == ""
+
+    def test_validate_membership_case_insensitive_and_drops_unknown(self, caplog):
+        df = pd.DataFrame({'name': ['aapl', 'BRK.B']})
+        validated = sector_module._validate_us_theme_membership(
+            df, {"t1": {"AAPL", "brk/b", "NOPE"}, "t2": {"NOPE2"}}
+        )
+        assert validated == {"t1": {"AAPL", "brk/b"}}
+        assert "NOPE" in caplog.text
+        assert "t2" not in validated
+
+    def test_validate_membership_empty_or_unknown_frame_returns_empty(self):
+        assert sector_module._validate_us_theme_membership(pd.DataFrame(), {"t": {"AAPL"}}) == {}
+        assert sector_module._validate_us_theme_membership(None, {"t": {"AAPL"}}) == {}
+        assert sector_module._validate_us_theme_membership(
+            pd.DataFrame({'name': ['XYZ']}), {"t": {"AAPL"}}
+        ) == {}
+
+
 class TestSectorSnapshotDelta:
     """avg_change_delta/surging diff consecutive fresh snapshots per market."""
 

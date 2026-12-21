@@ -174,6 +174,7 @@ export function Switch(props: SwitchProps) {
       <input
         type="checkbox"
         role="switch"
+        {..._rest}
         checked={isOn()}
         disabled={known.disabled}
         name={known.name}
@@ -189,11 +190,18 @@ export function Switch(props: SwitchProps) {
           FOCUS_RING,
         )}
         onChange={handleChange}
+        onClick={known.onClick}
         onPointerDown={() => setPressed(true)}
         onPointerUp={() => setPressed(false)}
         onPointerLeave={() => setPressed(false)}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
+        onMouseEnter={(event: MouseEvent) => {
+          setHovered(true);
+          known.onMouseEnter?.(event);
+        }}
+        onMouseLeave={(event: MouseEvent) => {
+          setHovered(false);
+          known.onMouseLeave?.(event);
+        }}
       />
       <span aria-hidden="true" data-part="switch-knob" style={knobStyle()} />
     </span>
