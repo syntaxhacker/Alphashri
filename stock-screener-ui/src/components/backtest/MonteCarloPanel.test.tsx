@@ -80,7 +80,7 @@ describe("MonteCarloPanel", () => {
 
     expect(screen.getByTestId("mc-stats")).toHaveClass(
       "grid-cols-2",
-      "@[400px]:grid-cols-4",
+      "@[560px]:grid-cols-4",
     );
 
     expect(screen.getByTestId("mc-prob-profit")).toHaveTextContent("68.0%");
@@ -100,7 +100,7 @@ describe("MonteCarloPanel", () => {
     expect(screen.getByTestId("mc-axis")).toHaveTextContent(
       "p5 -₹1.2K · p50 +₹4.2K · p95 +₹9.8K",
     );
-    expect(screen.getByTestId("mc-axis")).toHaveClass("h-8", "@[400px]:h-4");
+    expect(screen.getByTestId("mc-axis")).toHaveClass("h-8", "@[560px]:h-4");
     expect(screen.getByTestId("mc-axis-summary")).toHaveAttribute("tabindex", "0");
     expect(screen.getByTestId("mc-worst-final")).toHaveTextContent("min -₹5.2K");
     expect(screen.getByTestId("mc-best-final")).toHaveTextContent("max +₹11.8K");
@@ -114,7 +114,7 @@ describe("MonteCarloPanel", () => {
     render(() => <MonteCarloPanel summary={makeSummary()} />, { wrapper: Wrapper });
 
     const stats = screen.getByTestId("mc-stats");
-    expect(stats).toHaveClass("grid-cols-2", "@[400px]:grid-cols-4");
+    expect(stats).toHaveClass("grid-cols-2", "@[560px]:grid-cols-4");
 
     const shortLabel = screen.getByTestId("mc-prob-profit-label-short");
     expect(shortLabel).toHaveTextContent("Win %");
@@ -127,7 +127,70 @@ describe("MonteCarloPanel", () => {
     expect(screen.getByTestId("mc-max-dd-label-short")).toHaveTextContent("DD p50");
 
     const axis = screen.getByTestId("mc-axis");
-    expect(axis).toHaveClass("h-8", "flex-wrap", "@[400px]:h-4", "@[400px]:flex-nowrap");
+    expect(axis).toHaveClass("h-8", "flex-wrap", "@[560px]:h-4", "@[560px]:flex-nowrap");
+  });
+
+  it("reflows the stat cards below 560px and wraps labels instead of truncating them", () => {
+    render(() => <MonteCarloPanel summary={makeSummary()} />, { wrapper: Wrapper });
+
+    // At ~440px a 4-up row leaves ~93px per label: "MAX DD (P50)" is 87.6px,
+    // i.e. at the edge of the ellipsis. The 2x2 grid keeps >200px per cell.
+    const stats = screen.getByTestId("mc-stats");
+    expect(stats).toHaveClass("grid-cols-2", "@[560px]:grid-cols-4");
+    expect(stats).not.toHaveClass("@[400px]:grid-cols-4");
+
+    // Even in an unexpected narrow cell the label wraps, never clips.
+    const label = screen.getByTestId("mc-prob-profit-label-full").parentElement!;
+    expect(label.style.whiteSpace).not.toBe("nowrap");
+    expect(label.style.textOverflow).not.toBe("ellipsis");
+    expect(label.style.overflowWrap).toBe("anywhere");
+  });
+
+  it("anchors each histogram bar in a stretched wrapper so its % height resolves", () => {
+    render(() => <MonteCarloPanel summary={makeSummary()} />, { wrapper: Wrapper });
+
+    const bars = screen.getAllByTestId("mc-histogram-bar");
+    expect(bars.length).toBeGreaterThan(0);
+    for (const bar of bars) {
+      // % heights only resolve against a definite containing block; the
+      // wrapper stretches to the chart's full height and the bar sits at its
+      // bottom. As a direct flex child of an items-end row the % was auto,
+      // so every bar collapsed to the 2px min-height.
+      expect(bar.style.position).toBe("absolute");
+      expect(bar.style.bottom).toMatch(/^0(px)?$/);
+      const wrapper = bar.parentElement!;
+      expect(wrapper).toHaveAttribute("data-testid", "mc-histogram-bin");
+      expect(wrapper).toHaveClass("self-stretch");
+      expect(wrapper.style.position).toBe("relative");
+    }
+  });
+
+  it("fills a definite-height parent so the histogram can flex to the stage", () => {
+    render(() => <MonteCarloPanel summary={makeSummary()} />, { wrapper: Wrapper });
+
+    expect(screen.getByTestId("mc-panel").style.height).toBe("100%");
+    expect(screen.getByTestId("mc-summary")).toHaveClass("h-full", "min-h-0", "flex-col");
+  });
+
+  it("states the pooled sample and the per-trade expectancy unit", () => {
+    render(
+      () => <MonteCarloPanel summary={makeSummary()} tradeCount={38} symbolCount={2} />,
+      { wrapper: Wrapper },
+    );
+
+    expect(screen.getByTestId("mc-scope")).toHaveTextContent(
+      "pooled 38 trades across 2 symbols",
+    );
+    expect(screen.getByTestId("mc-scope")).toHaveTextContent("expectancy is per trade");
+    expect(screen.getByTestId("mc-expectancy-unit")).toHaveTextContent("/trade");
+  });
+
+  it("falls back to the summary horizon for the pooled trade count", () => {
+    // makeSummary().horizon is 20; the backtest section sends the pooled
+    // trade count as the horizon, so N stays honest without a new caller prop.
+    render(() => <MonteCarloPanel summary={makeSummary()} />, { wrapper: Wrapper });
+
+    expect(screen.getByTestId("mc-scope")).toHaveTextContent("pooled 20 trades");
   });
 
   it("labels the axis ends and the drawdown percentile", () => {

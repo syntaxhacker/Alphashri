@@ -658,10 +658,26 @@ describe("TradeHistoryTable rendering", () => {
     render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
       wrapper: Wrapper,
     });
-    // GP=130, GL=50 → PF 2.6; expectancy 80/3 = ₹27; avgW 65, avgL -50.
+    // GP=130, GL=50 → PF 2.6; expectancy 80/3 = ₹26.67; avgW 65, avgL -50.
     expect(screen.getByTestId("trade-summary-pf")).toHaveTextContent("2.6");
-    expect(screen.getByTestId("trade-summary-expectancy")).toHaveTextContent("₹27");
+    expect(screen.getByTestId("trade-summary-expectancy")).toHaveTextContent("₹26.67");
     expect(screen.getByTestId("trade-summary-avgwl")).toHaveTextContent("₹65 / ₹-50");
+  });
+
+  test("summary ₹ values share one formatter: Indian grouping and fractional precision (D4)", () => {
+    const trades = [
+      makeTrade({ net_pnl: 10000, trading_costs: 0 }),
+      makeTrade({ net_pnl: -10000, trading_costs: 0 }),
+      makeTrade({ net_pnl: -12.6, trading_costs: 0 }),
+    ];
+    render(() => <TradeHistoryTable symbol="TCS" trades={trades} {...defaultProps} />, {
+      wrapper: Wrapper,
+    });
+    // Total -12.6 over 3 trades: the old 0-decimal formatter read ₹-4.
+    expect(screen.getByTestId("trade-summary-expectancy")).toHaveTextContent("₹-4.2");
+    // Same formatter, so the separators are there too: ₹10,000 / ₹-5,006.3.
+    expect(screen.getByTestId("trade-summary-avgwl")).toHaveTextContent("₹10,000 / ₹-5,006.3");
+    expect(screen.getByTestId("trade-summary-pnl")).toHaveTextContent("₹-12.6");
   });
 
   test("filtered summary pairs wrap whole with nowrap label/value pairs (rail-ux)", () => {
@@ -978,9 +994,10 @@ describe("trade-level costs/gross/cumulative/SL-TP columns", () => {
     expect(screen.getByTestId("trade-gross-1")).toHaveTextContent("₹120");
     expect(screen.getByTestId("trade-costs-1")).toHaveTextContent("₹7.50");
     // Cum follows the canonical net (gross − costs), not the stored net_pnl:
-    // 120 − 7.5 = 112.5, then −40 − 2 = −42 → 70.5.
-    expect(screen.getByTestId("trade-cum-1")).toHaveTextContent("₹113");
-    expect(screen.getByTestId("trade-cum-2")).toHaveTextContent("₹71");
+    // 120 − 7.5 = 112.5, then −40 − 2 = −42 → 70.5. The shared formatter keeps
+    // the fractional rupee instead of silently rounding it away.
+    expect(screen.getByTestId("trade-cum-1")).toHaveTextContent("₹112.5");
+    expect(screen.getByTestId("trade-cum-2")).toHaveTextContent("₹70.5");
     expect(screen.getByTestId("trade-sl-1")).toHaveTextContent("₹90");
     expect(screen.getByTestId("trade-tp-1")).toHaveTextContent("₹130");
     expect(screen.queryByTestId("trade-sl-2")).not.toBeInTheDocument();

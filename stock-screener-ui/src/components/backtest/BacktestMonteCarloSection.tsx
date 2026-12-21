@@ -38,6 +38,8 @@ export function BacktestMonteCarloSection(props: BacktestMonteCarloSectionProps)
   const [error, setError] = createSignal<string | null>(null);
 
   const tradePnl = createMemo(() => tradePnlInExitOrder(props.trades, props.includeCosts));
+  // The simulation pools every displayed trade, so the panel can state its sample.
+  const symbolCount = createMemo(() => new Set(props.trades.map((t) => t.symbol)).size);
   let controller: AbortController | null = null;
   let requestSeq = 0;
 
@@ -118,7 +120,13 @@ export function BacktestMonteCarloSection(props: BacktestMonteCarloSectionProps)
         />
       }
     >
-      <MonteCarloPanel summary={summary()} loading={simulating()} error={error()} />
+      <MonteCarloPanel
+        summary={summary()}
+        loading={simulating()}
+        error={error()}
+        tradeCount={tradePnl().length}
+        symbolCount={symbolCount()}
+      />
     </Show>
   );
 }

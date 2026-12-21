@@ -24,6 +24,9 @@ export const EQUITY_CHART_HEIGHT = 260;
 const inrFmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 const fmtInr = (v: number): string => `₹${inrFmt.format(Math.abs(v))}`;
 const fmtSignedInr = (v: number): string => `${v < 0 ? "-" : ""}${fmtInr(v)}`;
+/** Compact ₹ with the sign before the symbol ("-₹1.2K"), matching the strip header. */
+const fmtCompactSignedInr = (v: number): string =>
+  `${v < 0 ? "-" : ""}${formatCurrencyCompact(Math.abs(v))}`;
 
 // Tooltip timestamps: the session date alone is ambiguous when several trades
 // close on the same day, so intraday points also show their IST clock time.
@@ -186,10 +189,23 @@ export function maxDrawdownPctText(maxDrawdown: number, pct: number): string {
   return `${pct.toFixed(1)}% of peak P&L`;
 }
 
+/** Compact-strip ₹ scale: the line's real extent, always including the zero
+ *  baseline the dashed markLine marks. A flat line gets a 1₹ span so the axis
+ *  stays valid (min < max). */
+export function compactEquityExtent(
+  points: readonly EquityCurvePoint[],
+): { min: number; max: number } {
+  if (points.length === 0) return { min: 0, max: 1 };
+  const min = Math.min(0, ...points.map((p) => p.equity));
+  const max = Math.max(0, ...points.map((p) => p.equity));
+  return min === max ? { min, max: min + 1 } : { min, max };
+}
+
 /**
  * Single-grid ECharts option: equity is the line, drawdown the shaded area
- * beneath it (one x axis, two ₹ y axes). Compact mode drops the axes for the
- * in-page sparkline strip; the tooltip stays either way.
+ * beneath it (one x axis, two ₹ y axes). Compact mode keeps the in-page
+ * sparkline strip's ₹ scale and start/end dates but drops the axis names,
+ * header and the drawdown labels; the tooltip stays either way.
  */
 export function buildEquityCurveOption(
   series: EquityCurveSeries,
@@ -216,6 +232,11 @@ export function buildEquityCurveOption(
   const drawdownStep = niceDrawdownInterval(series.maxDrawdown);
   const drawdownMax =
     series.maxDrawdown > 0 ? Math.ceil(series.maxDrawdown / drawdownStep) * drawdownStep : 1;
+  // Compact strip keeps no gutters for a title, but it does keep a tiny ₹ scale
+  // (left) and a start/end date axis (bottom), so the shape is decodable
+  // without hovering. The extent is the line's real range, not a nice rounding.
+  const compactExtent = compactEquityExtent(points);
+  const compactSpan = compactExtent.max - compactExtent.min;
 
   return {
     animation: false,
@@ -242,18 +263,30 @@ export function buildEquityCurveOption(
       },
     },
     grid: [
-      // One plot band: no legend row, no pane-title rows. Compact keeps the
-      // full host height as plot by dropping every gutter.
+      // One plot band: no legend row, no pane-title rows. Compact keeps almost
+      // the full host height as plot: only the tiny left ₹ labels and the
+      // bottom date axis get a gutter.
       compact
-        ? { left: 0, right: 0, top: 2, bottom: 2, containLabel: false }
+        ? { left: 48, right: 6, top: 8, bottom: 14, containLabel: false }
         : { left: 56, right: 56, top: 18, bottom: 24, containLabel: true },
     ],
     xAxis: [
       {
         type: "category" as const,
         data: labels,
-        show: !compact,
-        axisLabel: { ...axisLabel, hideOverlap: true, formatter: dedupeTick },
+        axisLine: { show: !compact },
+        axisLabel: compact
+          ? {
+              ...axisLabel,
+              margin: 2,
+              hideOverlap: false,
+              // Keep the two ends only: the first and last session dates read
+              // as an inline start→end axis; the middle would collide at 12px.
+              alignMinLabel: "left" as const,
+              alignMaxLabel: "right" as const,
+              interval: (index: number) => index === 0 || index === labels.length - 1,
+            }
+          : { ...axisLabel, hideOverlap: true, formatter: dedupeTick },
         axisTick: { show: false },
         splitLine: { show: false },
       },
@@ -267,12 +300,24 @@ export function buildEquityCurveOption(
         nameTextStyle: { ...axisName, align: "left" as const },
         // Real min only: ECharts' nice-tick rounding pushed a positive-only
         // equity curve below ₹0, implying a loss that never happened.
-        ...(Math.min(0, ...points.map((p) => p.equity)) === 0 ? { min: 0 } : {}),
-        splitLine,
+        ...(compact
+          ? { min: compactExtent.min, max: compactExtent.max, interval: compactSpan, splitNumber: 1 }
+          : Math.min(0, ...points.map((p) => p.equity)) === 0
+            ? { min: 0 }
+            : {}),
+        splitLine: compact ? { show: false } : splitLine,
         axisLine: { show: false },
         axisTick: { show: false },
         axisLabel: compact
-          ? { show: false }
+          ? {
+              ...axisLabel,
+              margin: 2,
+              // Exactly two ticks (min/max), pinned inside the strip instead of
+              // centred on its edge so the 12px text is never clipped.
+              verticalAlignMinLabel: "bottom" as const,
+              verticalAlignMaxLabel: "top" as const,
+              formatter: (v: number) => fmtCompactSignedInr(v),
+            }
           : { ...axisLabel, formatter: (v: number) => formatCurrencyCompact(v) },
       },
       {

@@ -253,7 +253,6 @@ function Section(props: { title: string; buckets: EdgeBucket[]; note?: string; b
 }
 
 interface SideChip {
-  short: string;
   label: string;
   count?: number;
   netPnl: number;
@@ -351,9 +350,9 @@ export function BacktestEdgePanel(props: {
   const sideChips = createMemo<SideChip[]>(() => {
     const buckets = sides();
     const find = (re: RegExp) => buckets.find((b) => re.test(`${b.key} ${b.label}`));
-    const mk = (short: string, label: string, b: EdgeBucket | undefined): SideChip | null =>
-      b ? { short, label, count: b.count, netPnl: b.netPnl } : null;
-    return [mk("L", "Long", find(/long/i)), mk("S", "Short", find(/short/i))].filter(
+    const mk = (label: string, b: EdgeBucket | undefined): SideChip | null =>
+      b ? { label, count: b.count, netPnl: b.netPnl } : null;
+    return [mk("Long", find(/long/i)), mk("Short", find(/short/i))].filter(
       (c): c is SideChip => c !== null,
     );
   });
@@ -475,7 +474,7 @@ export function BacktestEdgePanel(props: {
                         }}
                       >
                         <Text span size="xs" c="dimmed" fw={700} style={{ "line-height": 1, ...TABULAR }}>
-                          {`${c.short} ${c.count ?? "?"}`}
+                          {`${c.label} ${c.count ?? "?"}`}
                         </Text>
                       </span>
                     </>
@@ -498,6 +497,26 @@ export function BacktestEdgePanel(props: {
           </Show>
 
           <Box style={{ "margin-top": "4px", "min-width": 0 }}>
+            {/* One compact column key for every bucket row: the right-hand
+                numbers are net ₹ / trade count / win rate, 120px wide total to
+                sit exactly over the row's three numeric cells (56+4+24+4+32). */}
+            <Show when={hours().length > 0 || weekdays().length > 0 || holds().length > 0}>
+              <Box
+                className="flex items-center"
+                style={{ height: "12px", "min-width": 0, gap: "4px" }}
+                data-testid="edge-columns-header"
+                title="Right columns: net ₹ · trades · win rate"
+              >
+                <div style={{ flex: "1 1 auto", "min-width": 0 }} />
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  style={{ flex: "0 0 120px", width: "120px", "text-align": "right", "line-height": "12px", ...TABULAR }}
+                >
+                  net · n · win
+                </Text>
+              </Box>
+            </Show>
             <Section title="Time of day" buckets={hours()} note={hourNote()} best={best()} worst={worst()} />
             <Section title="Weekday" buckets={weekdays()} />
             <Section title="Hold" buckets={holds()} />

@@ -22,6 +22,7 @@ vi.mock("../../utils/loadEcharts", () => ({ loadEcharts: mocks.load }));
 import {
   BacktestEquityCurve,
   buildEquityCurveOption,
+  compactEquityExtent,
   deriveEquityCurve,
   maxDrawdownPctText,
   niceDrawdownInterval,
@@ -178,14 +179,52 @@ describe("buildEquityCurveOption", () => {
     expect(opt.series[0].yAxisIndex).toBe(1);
   });
 
-  test("compact sparkline drops axes and grid gutters but keeps the series", () => {
+  test("compact sparkline keeps the ₹ scale and the start/end dates, drops only the axis names", () => {
     const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE), { compact: true }) as any;
-    expect(opt.grid[0]).toMatchObject({ left: 0, right: 0, top: 2, bottom: 2 });
-    expect(opt.xAxis[0].show).toBe(false);
+    expect(opt.grid[0]).toMatchObject({ left: 48, right: 6, top: 8, bottom: 14 });
     expect(opt.yAxis.map((a: any) => a.name)).toEqual([undefined, undefined]);
-    expect(opt.yAxis[0].axisLabel.show).toBe(false);
+    // Equity scale labels the line's real extent (zero baseline included).
+    expect(opt.yAxis[0].min).toBe(-50);
+    expect(opt.yAxis[0].max).toBe(100);
+    expect(opt.yAxis[0].interval).toBe(150);
+    expect(opt.yAxis[0].axisLabel.formatter(-50)).toBe("-₹50");
+    expect(opt.yAxis[0].axisLabel.formatter(100)).toBe("₹100");
+    // Edge labels are pinned inside the strip so the 12px text is not clipped.
+    expect(opt.yAxis[0].axisLabel.verticalAlignMinLabel).toBe("bottom");
+    expect(opt.yAxis[0].axisLabel.verticalAlignMaxLabel).toBe("top");
+    // The drawdown axis stays unlabelled in the strip.
     expect(opt.yAxis[1].axisLabel.show).toBe(false);
+    // Dates: only the two ends are labelled, aligned to their edges.
+    const interval = opt.xAxis[0].axisLabel.interval;
+    expect(opt.xAxis[0].data.map((value: string, i: number) => interval(i, value))).toEqual([
+      true,
+      false,
+      false,
+      true,
+    ]);
+    expect(opt.xAxis[0].axisLabel.alignMinLabel).toBe("left");
+    expect(opt.xAxis[0].axisLabel.alignMaxLabel).toBe("right");
+    expect(opt.xAxis[0].axisLine.show).toBe(false);
     expect(opt.series[1].data).toEqual([0, 100, -50, 50]);
+  });
+
+  test("compactEquityExtent anchors at ₹0 and never returns a zero span", () => {
+    expect(compactEquityExtent(deriveEquityCurve(FIXTURE).points)).toEqual({ min: -50, max: 100 });
+    const winners = deriveEquityCurve([
+      trade({ exit_time: "2026-01-05T04:30:00Z", net_pnl: 100 }),
+      trade({ exit_time: "2026-01-06T04:30:00Z", net_pnl: 50 }),
+    ]).points;
+    expect(compactEquityExtent(winners)).toEqual({ min: 0, max: 150 });
+    const losers = deriveEquityCurve([
+      trade({ exit_time: "2026-01-05T04:30:00Z", net_pnl: -50 }),
+      trade({ exit_time: "2026-01-06T04:30:00Z", net_pnl: -50 }),
+    ]).points;
+    expect(compactEquityExtent(losers)).toEqual({ min: -100, max: 0 });
+    const flat = deriveEquityCurve([
+      trade({ exit_time: "2026-01-05T04:30:00Z", net_pnl: 0 }),
+    ]).points;
+    expect(compactEquityExtent(flat)).toEqual({ min: 0, max: 1 });
+    expect(compactEquityExtent([])).toEqual({ min: 0, max: 1 });
   });
 
   test("tooltip names the drawdown denominator, not just the hover title", () => {
@@ -306,7 +345,8 @@ describe("BacktestEquityCurve component", () => {
     expect(host.style.height).toBe("72px");
     await vi.waitFor(() => expect(mocks.setOption).toHaveBeenCalled());
     const opt = mocks.setOption.mock.calls[0]![0] as any;
-    expect(opt.grid[0]).toMatchObject({ left: 0, right: 0, top: 2, bottom: 2 });
+    expect(opt.grid[0]).toMatchObject({ left: 48, right: 6, top: 8, bottom: 14 });
+    expect(opt.yAxis[0].axisLabel.formatter(100)).toBe("₹100");
   });
 
   test("compact empty state keeps the same reserved height", () => {

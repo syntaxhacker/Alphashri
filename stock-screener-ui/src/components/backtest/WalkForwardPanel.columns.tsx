@@ -2,6 +2,7 @@ import { Text } from "@/ui";
 import type { TableColumnDef } from "../common/TanStackTable";
 import type { WalkForwardWindowSummary } from "../../types/walkforward";
 import { formatPnl, getPnLTextColor } from "../../utils/ui-helpers";
+import { formatChartTimestamp } from "../../utils/istChartTime";
 
 // Window-table columns extracted verbatim from the walk-forward panel draft:
 // table-structure.test.ts forbids a new inline `const columns` in a consumer
@@ -93,12 +94,11 @@ export function buildWalkForwardColumns(): TableColumnDef<WalkForwardWindowRow>[
       size: 122,
       meta: { align: "left" },
       cell: ({ row }) => {
-        const text = row.original.test_start_time
-          ? fmtWindowTime(row.original.test_start_time)
-          : "";
+        const iso = row.original.test_start_time ?? "";
+        const text = iso ? formatChartTimestamp(iso) : "";
         return (
           <div class="flex min-w-0 items-center justify-start">
-            <Text ta="left" truncate title={text} className="min-w-0 font-mono tabular-nums">
+            <Text ta="left" truncate title={iso} className="min-w-0 font-mono tabular-nums">
               {text}
             </Text>
           </div>

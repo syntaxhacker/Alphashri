@@ -4,7 +4,7 @@ import { IconX, IconDownload, IconFilterOff, IconChartCandle } from "@/component
 import { BadgeCell, NumCell, TextCell } from "@/components/common/tableCells";
 import type { TableColumnDef } from "../common/TanStackTable";
 import type { Trade } from "../../types/backtest";
-import { formatDateTimeHuman, formatDuration, getPnLTextColor } from "../../utils/ui-helpers";
+import { formatCurrencyIN, formatDateTimeHuman, formatDuration, getPnLTextColor } from "../../utils/ui-helpers";
 import { TINT_LOSS_ROW } from "../../config/colors";
 import * as palette from "@/ui/palette";
 import { TanStackTable } from "../common/TanStackTable";
@@ -200,16 +200,22 @@ export function sortTrades(trades: Trade[], column: string, direction: "asc" | "
   return sortTradeRows(trades, column, direction);
 }
 
-// One currency formatter per precision: the same ₹ value must not read
-// `₹100` in one column and `₹100.00` in the next. A value that rounds to zero
-// never renders its minus sign.
-const inr = (digits: 0 | 2) => (value: number) => {
-  const fixed = value.toFixed(digits);
-  const normalised = digits === 0 ? (fixed === "-0" ? "0" : fixed) : fixed === "-0.00" ? "0.00" : fixed;
-  return `₹${normalised}`;
+/**
+ * One ₹ formatter for summary values (P&L, expectancy, avg win/loss, Cum):
+ * the shared Indian-grouped number formatter with up to two decimals, so
+ * ₹3,988 keeps its separators and ₹-4.2 is never rounded to ₹-4. A value that
+ * rounds to zero never renders its minus sign.
+ */
+const formatInr = (value: number) => {
+  const grouped = formatCurrencyIN(value);
+  return `₹${grouped === "-0" ? "0" : grouped}`;
 };
-const formatInr = inr(0);
-const formatPrice = inr(2);
+
+/** Prices keep a fixed two decimals (legacy INR spec output, ungrouped). */
+const formatPrice = (value: number) => {
+  const fixed = value.toFixed(2);
+  return `₹${fixed === "-0.00" ? "0.00" : fixed}`;
+};
 
 /** Signed percentage: the sign carries the P&L direction. */
 const formatPct = (value: number) => {

@@ -398,12 +398,11 @@ describe("WalkForwardPanel results", () => {
     expect(screen.getByText("Win").getAttribute("title")).toBe("Window");
     const firstRow = screen.getByTestId("wfo-window-row-NETWEB-0");
     expect(firstRow).toHaveTextContent("NETWEB");
-    expect(firstRow).toHaveTextContent("2026-01-19 09:15");
-    // The full 16-char timestamp is both visible and in the title.
+    // Short shared date-time label on screen, full ISO timestamp in the title.
     const testStartCell = firstRow.querySelectorAll("td")[2];
-    expect(testStartCell.textContent?.trim()).toBe("2026-01-19 09:15");
+    expect(testStartCell.textContent?.trim()).toBe("19 Jan, 09:15");
     expect(testStartCell.querySelector("[title]")?.getAttribute("title")).toBe(
-      "2026-01-19 09:15",
+      "2026-01-19T09:15:00",
     );
     expect(screen.getByTestId("wfo-window-row-NETWEB-1")).toBeInTheDocument();
     // Cell wrappers match meta alignment (D14 pattern): text/dates left, numerics right.

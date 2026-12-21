@@ -209,7 +209,7 @@ import {
   setError,
   setVariations,
 } from "../../state/backtest";
-import { fetchChartData, fetchProgress, fetchStrategies, fetchVariations, runBacktest } from "../../api/backtest";
+import { fetchChartData, fetchProgress, fetchStrategies, fetchVariations, getLastBacktestRunCapture, runBacktest } from "../../api/backtest";
 import { loadHolidays } from "../../state/holidays";
 import { compressToEncodedURIComponent } from "lz-string";
 
@@ -1054,6 +1054,22 @@ describe("BacktestPage stale-results badge (U08)", () => {
     expect(screen.getByTestId("run-provenance-line")).not.toHaveTextContent("OTHER");
   });
 
+  it("formats the run timestamp in provenance instead of printing the raw ISO stamp", async () => {
+    seedTwoSymbolResults();
+    vi.mocked(runBacktest).mockResolvedValue({} as never);
+    vi.mocked(getLastBacktestRunCapture).mockReturnValueOnce({
+      run_time: "2026-12-20T21:04:31.718684Z",
+    } as never);
+    mountPage(false);
+    openStage("results");
+    fireEvent.click(screen.getByTestId("toolbar-run-btn"));
+    await waitFor(() => expect(vi.mocked(runBacktest)).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.getByTestId("run-provenance-line")).toHaveTextContent("21 Dec 2026, 02:34"),
+    );
+    expect(screen.getByTestId("run-provenance-line")).not.toHaveTextContent("T21:04:31");
+  });
+
   it("labels results loaded from saved history as such, and still marks them stale", async () => {
     // No in-page run: the artifacts are seeded from the loaded results, the
     // same path BacktestHistory uses after applying a saved config.
@@ -1415,10 +1431,13 @@ describe("BacktestPage Monte Carlo panel", () => {
     expect(await screen.findByTestId("mc-section-empty")).toHaveTextContent(
       "Run a backtest with trades",
     );
-    // The stage owns sizing, so the body carries no inline height cap.
+    // The stage owns sizing, so the body carries no inline height cap - but
+    // it must be a definite height for the histogram's flex: 1 to resolve.
     const body = screen.getByTestId("panel-body-montecarlo");
     expect(body.style.height).toBe("");
     expect(body.style.maxHeight).toBe("");
+    expect(body).toHaveClass("h-full", "min-h-0");
+    expect(body).not.toHaveClass("min-h-full");
 
     fireEvent.click(screen.getByTestId("panel-toggle-walkforward"));
     expect(screen.queryByTestId("mc-section-empty")).not.toBeInTheDocument();
@@ -1697,6 +1716,22 @@ describe("BacktestPage M6 phase 2", () => {
     fireEvent.click(screen.getByTestId("reset-layout-confirm-btn"));
     expect(screen.getByTestId("panel-toggle-chart")).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByTestId("reset-layout-confirm")).not.toBeInTheDocument();
+  });
+
+  it("uses the stage's verbatim tab labels in the robustness index summary", async () => {
+    localStorage.setItem("alphashri.backtest.layout.v2", JSON.stringify({ railWidth: 440 }));
+    mountPage(false);
+    fireEvent.click(screen.getByTestId("run-index-toggle"));
+    await waitFor(() => expect(screen.getByTestId("run-index-body")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("run-index-row-robustness"));
+    expect(screen.getByTestId("run-index-row-summary-robustness")).toHaveTextContent(
+      "Walk-forward",
+    );
+    fireEvent.click(screen.getByTestId("run-index-row-montecarlo"));
+    expect(screen.getByTestId("run-index-row-summary-robustness")).toHaveTextContent(
+      "Monte Carlo",
+    );
   });
 
   it("hides low-priority index summaries below a 440px rail and keeps badges", async () => {

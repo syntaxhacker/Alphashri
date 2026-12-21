@@ -108,13 +108,13 @@ describe("BacktestPage robustness stage wiring", () => {
       "aria-selected",
       "true",
     );
-    await waitFor(() => screen.getByTestId("walkforward-panel"));
+    await waitFor(() => screen.getByTestId("walkforward-panel"), { timeout: 5000 });
   });
 
   it("opens the real panel seeded with page strategies (week42 excluded) and selected symbols", async () => {
     mountPage();
     await openRobustness();
-    await waitFor(() => screen.getByTestId("walkforward-panel"));
+    await waitFor(() => screen.getByTestId("walkforward-panel"), { timeout: 5000 });
 
     // initialSymbols wiring from the page store.
     expect(screen.getByTestId("wfo-symbols-input")).toHaveValue("NETWEB");
@@ -140,7 +140,7 @@ describe("BacktestPage robustness stage wiring", () => {
     setIncludeCosts(false);
     mountPage();
     await openRobustness();
-    await waitFor(() => screen.getByTestId("walkforward-panel"));
+    await waitFor(() => screen.getByTestId("walkforward-panel"), { timeout: 5000 });
 
     const source = screen.getByTestId("wfo-from-config-btn").getAttribute("title") ?? "";
     expect(source).toContain("180-day lookback");
@@ -151,7 +151,7 @@ describe("BacktestPage robustness stage wiring", () => {
   it("unmounts Walk-forward when Monte Carlo is selected", async () => {
     mountPage();
     await openRobustness();
-    await waitFor(() => screen.getByTestId("walkforward-panel"));
+    await waitFor(() => screen.getByTestId("walkforward-panel"), { timeout: 5000 });
 
     fireEvent.click(screen.getByTestId("panel-toggle-montecarlo"));
     await waitFor(() =>

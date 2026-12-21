@@ -9,6 +9,13 @@ export interface MonteCarloPanelProps {
   summary: MonteCarloSummary | null;
   loading?: boolean;
   error?: string | null;
+  /**
+   * Pooled trades the simulation sampled. Defaults to `summary.horizon`,
+   * which the backtest section sets to the pooled trade count.
+   */
+  tradeCount?: number;
+  /** Symbols those trades came from, when the caller knows it. */
+  symbolCount?: number;
 }
 
 const MICRO = typeSize("micro");
@@ -88,24 +95,29 @@ export function monteCarloBarStyle(low: number, high: number) {
   };
 }
 
-/** One 32px stat cell: micro label over a mono value, no hint line. */
+/**
+ * One stat cell: micro label over a mono value, no hint line.
+ *
+ * The cell has a floor, not a fixed height: a label that cannot fit wraps
+ * (the alternative, an ellipsis, hides which stat it is) and the row grows.
+ */
 function StatCell(props: {
   label: string;
   shortLabel: string;
   value: string;
   testId: string;
   tone?: "success" | "error" | "warning";
-  first?: boolean;
+  /** Optional unit rendered after the value, e.g. "/trade". */
+  unit?: string;
 }) {
   return (
     <Box
       data-testid={props.testId}
       className="flex min-w-0 flex-col justify-center"
       style={{
-        height: "32px",
-        padding: "0 8px",
-        "border-left": props.first ? undefined : "1px solid var(--color-fin-border)",
-        overflow: "hidden",
+        "min-height": "32px",
+        padding: "2px 8px",
+        "background-color": "var(--color-fin-surface)",
       }}
     >
       <Text
@@ -116,9 +128,7 @@ function StatCell(props: {
           "line-height": "12px",
           "text-transform": "uppercase",
           "letter-spacing": "0.06em",
-          "white-space": "nowrap",
-          overflow: "hidden",
-          "text-overflow": "ellipsis",
+          "overflow-wrap": "anywhere",
         }}
       >
         <span class="hidden @[400px]:inline" data-testid={`${props.testId}-label-full`}>
@@ -140,6 +150,18 @@ function StatCell(props: {
         }}
       >
         {props.value}
+        <Show when={props.unit}>
+          <span
+            data-testid={`${props.testId}-unit`}
+            style={{
+              "font-size": `${MICRO}px`,
+              "margin-left": "2px",
+              color: "var(--color-fin-text-muted)",
+            }}
+          >
+            {props.unit}
+          </span>
+        </Show>
       </Text>
     </Box>
   );
@@ -238,19 +260,33 @@ function Histogram(props: { summary: MonteCarloSummary }) {
         >
           <For each={displayBins()}>
             {(bin) => (
+              // The wrapper stretches to the chart's full height, giving the
+              // bar a definite containing block: a % height inside the
+              // align-items:flex-end row would otherwise resolve to auto and
+              // collapse every bar to its 2px min-height.
               <div
-                role="img"
-                aria-label={`${formatMoney(bin.low)} to ${formatMoney(bin.high)}: ${bin.count} simulations`}
-                title={`${formatMoney(bin.low)} – ${formatMoney(bin.high)}: ${bin.count}`}
-                data-testid="mc-histogram-bar"
-                class="min-w-0 flex-1 rounded-xs"
-                style={{
-                  height: bin.count > 0 ? `${Math.max(2, barHeight(bin.count))}%` : "0",
-                  "min-height": bin.count > 0 ? "2px" : "0",
-                  "min-width": "4px",
-                  ...monteCarloBarStyle(bin.low, bin.high),
-                }}
-              />
+                data-testid="mc-histogram-bin"
+                class="min-w-0 flex-1 self-stretch"
+                style={{ position: "relative", "min-width": "4px" }}
+              >
+                <div
+                  role="img"
+                  aria-label={`${formatMoney(bin.low)} to ${formatMoney(bin.high)}: ${bin.count} simulations`}
+                  title={`${formatMoney(bin.low)} – ${formatMoney(bin.high)}: ${bin.count}`}
+                  data-testid="mc-histogram-bar"
+                  class="rounded-xs"
+                  style={{
+                    position: "absolute",
+                    left: "0",
+                    right: "0",
+                    bottom: "0",
+                    height: bin.count > 0 ? `${Math.max(2, barHeight(bin.count))}%` : "0",
+                    "min-height": bin.count > 0 ? "2px" : "0",
+                    "min-width": "4px",
+                    ...monteCarloBarStyle(bin.low, bin.high),
+                  }}
+                />
+              </div>
             )}
           </For>
           {/* Distribution markers: a median line with short p5/p95 ticks. */}
@@ -293,14 +329,14 @@ function Histogram(props: { summary: MonteCarloSummary }) {
         </div>
         <Box
           data-testid="mc-axis"
-          className="flex h-8 min-w-0 flex-wrap items-center justify-between gap-x-2 font-mono @[400px]:h-4 @[400px]:flex-nowrap"
+          className="flex h-8 min-w-0 flex-wrap items-center justify-between gap-x-2 font-mono @[560px]:h-4 @[560px]:flex-nowrap"
           style={{ "line-height": "16px" }}
         >
           <Text
             size="xs"
             c="dimmed"
             data-testid="mc-worst-final"
-            className="order-2 shrink-0 @[400px]:order-1"
+            className="order-2 shrink-0 @[560px]:order-1"
             style={{ "white-space": "nowrap" }}
           >
             min {formatMoney(props.summary.worst_final_pnl)}
@@ -310,7 +346,7 @@ function Histogram(props: { summary: MonteCarloSummary }) {
             role="group"
             aria-label={`Final P&L percentiles: p5 ${formatMoney(finalPnl().p5)}, p50 ${formatMoney(finalPnl().p50)}, p95 ${formatMoney(finalPnl().p95)}`}
             tabIndex={0}
-            className="order-1 w-full min-w-0 focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary @[400px]:order-2 @[400px]:w-auto @[400px]:flex-1"
+            className="order-1 w-full min-w-0 focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary @[560px]:order-2 @[560px]:w-auto @[560px]:flex-1"
           >
             <Text
               size="xs"
@@ -337,11 +373,30 @@ function Histogram(props: { summary: MonteCarloSummary }) {
   );
 }
 
-function SummaryBody(props: { summary: MonteCarloSummary }) {
+function SummaryBody(props: {
+  summary: MonteCarloSummary;
+  tradeCount?: number;
+  symbolCount?: number;
+}) {
   const framing = () =>
     `${props.summary.n_sims.toLocaleString("en-IN")} ${methodLabel(props.summary.method).toLowerCase()} paths · ${
       props.summary.seed == null ? "random seed" : `seed ${props.summary.seed}`
     } · p5-p95 = middle 90%`;
+
+  /**
+   * The simulation samples trades pooled across the run's symbols, not one
+   * symbol's ledger. `horizon` is the effective trades per path, which the
+   * backtest section sets to the pooled trade count, so it is an honest
+   * fallback for N; M is only known when the caller passes it.
+   */
+  const sampleScope = (): string | null => {
+    const trades = props.tradeCount ?? props.summary.horizon;
+    if (trades == null || !Number.isFinite(trades)) return null;
+    const count = Math.round(trades).toLocaleString("en-IN");
+    return props.symbolCount == null
+      ? `pooled ${count} trades across symbols`
+      : `pooled ${count} trades across ${props.symbolCount} ${props.symbolCount === 1 ? "symbol" : "symbols"}`;
+  };
 
   const assumptions = () => {
     const parts: string[] = [];
@@ -366,7 +421,7 @@ function SummaryBody(props: { summary: MonteCarloSummary }) {
 
   return (
     <Box
-      className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
+      className="@container flex h-full min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
       data-testid="mc-summary"
       role="region"
       aria-label="Monte Carlo simulation"
@@ -374,10 +429,10 @@ function SummaryBody(props: { summary: MonteCarloSummary }) {
     >
       <Box
         data-testid="mc-stats"
-        className="grid grid-cols-2 @[400px]:grid-cols-4"
+        className="grid grid-cols-2 gap-px @[560px]:grid-cols-4"
+        style={{ "background-color": "var(--color-fin-border)" }}
       >
         <StatCell
-          first
           label="Prob profit"
           shortLabel="Win %"
           value={formatProbability(props.summary.prob_profit)}
@@ -394,6 +449,7 @@ function SummaryBody(props: { summary: MonteCarloSummary }) {
           label="Expectancy"
           shortLabel="Expect"
           value={formatMoney(props.summary.expectancy_mean)}
+          unit="/trade"
           tone={toneFor(props.summary.expectancy_mean)}
           testId="mc-expectancy"
         />
@@ -404,6 +460,18 @@ function SummaryBody(props: { summary: MonteCarloSummary }) {
           testId="mc-max-dd"
         />
       </Box>
+      <Show when={sampleScope()}>
+        {(scope) => (
+          <Text
+            size="xs"
+            c="dimmed"
+            data-testid="mc-scope"
+            style={{ "line-height": "16px" }}
+          >
+            {scope()} · expectancy is per trade
+          </Text>
+        )}
+      </Show>
       <Box className="flex min-w-0 items-center gap-1" style={{ height: "16px" }}>
         <Text
           size="xs"
@@ -441,7 +509,10 @@ function SummaryBody(props: { summary: MonteCarloSummary }) {
 
 export function MonteCarloPanel(props: MonteCarloPanelProps) {
   return (
-    <CompactPanel testId="mc-panel" scrollable>
+    // height:100% keeps a definite height for the histogram's flex:1 when the
+    // stage gives the panel one (the stage body owns the other half of that
+    // chain); min-height alone would leave % bar heights unresolved.
+    <CompactPanel testId="mc-panel" scrollable style={{ height: "100%" }}>
       <Show when={props.error}>
         {(error) => (
           <Alert
@@ -484,7 +555,13 @@ export function MonteCarloPanel(props: MonteCarloPanelProps) {
             </Text>
           }
         >
-          {(summary) => <SummaryBody summary={summary} />}
+          {(summary) => (
+            <SummaryBody
+              summary={summary}
+              tradeCount={props.tradeCount}
+              symbolCount={props.symbolCount}
+            />
+          )}
         </Show>
       </Show>
     </CompactPanel>

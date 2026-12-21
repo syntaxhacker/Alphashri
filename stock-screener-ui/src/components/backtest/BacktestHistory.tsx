@@ -434,6 +434,10 @@ export function BacktestHistory(props: BacktestHistoryProps) {
   const countLabel = () =>
     `${history().length} backtest${history().length === 1 ? "" : "s"} saved`;
 
+  // First load with nothing to keep on screen. The header count stays quiet
+  // while this is true: the centred labelled loader is the only loading cue.
+  const initialLoading = () => loading() && history().length === 0;
+
   return (
     <Stack
       id="backtest-history"
@@ -444,8 +448,8 @@ export function BacktestHistory(props: BacktestHistoryProps) {
         className="flex min-w-0 flex-nowrap items-center justify-between gap-2 shrink-0"
         data-testid="history-header"
       >
-        <Text size="sm" c="dimmed" truncate className="min-w-0 flex-1" title={countLabel()}>
-          {loading() && history().length === 0 ? "Loading history…" : countLabel()}
+        <Text size="sm" c="dimmed" truncate className="min-w-0 flex-1" title={initialLoading() ? undefined : countLabel()}>
+          {initialLoading() ? "" : countLabel()}
         </Text>
         <Group
           gap={8}
@@ -529,12 +533,13 @@ export function BacktestHistory(props: BacktestHistoryProps) {
         )}
       </Show>
       <Switch>
-        <Match when={loading() && history().length === 0}>
+        <Match when={initialLoading()}>
           <div class="flex min-h-0 flex-1 items-center justify-center">
             <InlineLoader
               data-testid="backtest-history-loading"
               className="backtest-history-loading"
               size="md"
+              message="Loading history…"
             />
           </div>
         </Match>

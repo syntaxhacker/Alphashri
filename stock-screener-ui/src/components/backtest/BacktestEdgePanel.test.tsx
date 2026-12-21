@@ -71,8 +71,8 @@ describe("BacktestEdgePanel", () => {
     expect(screen.getByTestId("edge-section-weekday")).toBeInTheDocument();
     expect(screen.getByTestId("edge-section-hold")).toBeInTheDocument();
     // Side is a header chip pair; exit reason is the mix bar (no stats here).
-    expect(screen.getByTestId("edge-side-chips")).toHaveTextContent("L 1");
-    expect(screen.getByTestId("edge-side-chips")).toHaveTextContent("S 1");
+    expect(screen.getByTestId("edge-side-chips")).toHaveTextContent("Long 1");
+    expect(screen.getByTestId("edge-side-chips")).toHaveTextContent("Short 1");
     expect(screen.queryByTestId("edge-section-side")).not.toBeInTheDocument();
     expect(screen.queryByTestId("edge-section-exit-reason")).not.toBeInTheDocument();
     // No meta subline anywhere: PF/expectancy live in the row title.
@@ -131,8 +131,8 @@ describe("BacktestEdgePanel", () => {
       expect.stringContaining("Worst by symbol: SBILIFE"),
     );
     const chips = screen.getByTestId("edge-side-chips");
-    expect(chips).toHaveTextContent("L 12");
-    expect(chips).toHaveTextContent("S 3");
+    expect(chips).toHaveTextContent("Long 12");
+    expect(chips).toHaveTextContent("Short 3");
     expect(chips).toHaveAttribute("title", "Long +₹1234 (12 trades) · Short ₹-456 (3 trades)");
     expect(chips).toHaveAttribute("aria-label", expect.stringContaining("Long 12"));
     const mix = screen.getByTestId("edge-exits-mix");
@@ -150,6 +150,56 @@ describe("BacktestEdgePanel", () => {
     expect(pnlFill?.style.backgroundColor).toBeTruthy();
     expect(segments[0].style.backgroundColor).not.toBe(pnlFill!.style.backgroundColor);
     expect(segments[1].style.backgroundColor).not.toBe(segments[0].style.backgroundColor);
+  });
+
+  test("D3: side chips spell the side and keep net ₹ in the tooltip", () => {
+    const trades = [makeTrade({ net_pnl: 30 })];
+    const stats = {
+      edge: {
+        by_side: [
+          { key: "LONG", label: "Long", count: 20, wins: 11, losses: 9, net_pnl: -84 },
+          { key: "SHORT", label: "Short", count: 3, wins: 1, losses: 2, net_pnl: -12 },
+        ],
+      },
+    };
+    render(() => <BacktestEdgePanel symbol="NETWEB" trades={trades} stats={stats} />, { wrapper: Wrapper });
+    const chips = screen.getByTestId("edge-side-chips");
+    // The chip text itself must be readable; "L 20" hid its meaning in a title.
+    expect(chips).toHaveTextContent("Long 20");
+    expect(chips).toHaveTextContent("Short 3");
+    expect(chips).not.toHaveTextContent("L 20");
+    // Net ₹ per side stays available in the chip tooltip.
+    const longChip = chips.querySelector<HTMLElement>('[title^="Long:"]')!;
+    expect(longChip).toHaveAttribute("title", "Long: 20 trades · ₹-84 net");
+    expect(chips).toHaveAttribute("title", "Long ₹-84 (20 trades) · Short ₹-12 (3 trades)");
+  });
+
+  test("D10: bucket rows carry one compact column header", () => {
+    render(() => <BacktestEdgePanel symbol="NETWEB" trades={[makeTrade()]} />, { wrapper: Wrapper });
+    const header = screen.getByTestId("edge-columns-header");
+    expect(header).toHaveTextContent("net · n · win");
+    expect(header).toHaveAttribute("title", "Right columns: net ₹ · trades · win rate");
+    // One header serves all three sections and sits above the first one.
+    const panel = screen.getByTestId("edge-panel");
+    const order = [
+      ...panel.querySelectorAll('[data-testid="edge-columns-header"], [data-testid^="edge-section-"]'),
+    ].map((el) => el.getAttribute("data-testid"));
+    expect(order[0]).toBe("edge-columns-header");
+    expect(order.filter((id) => id === "edge-columns-header")).toHaveLength(1);
+    // The key is exactly as wide as the row's three numeric cells: 56+4+24+4+32.
+    expect(header.querySelector("p")!.style.width).toBe("120px");
+    // No bucket rows → no header to explain.
+    cleanup();
+    render(
+      () => (
+        <BacktestEdgePanel
+          symbol="NETWEB"
+          trades={[makeTrade({ entry_time: undefined, hold_duration_minutes: undefined } as never)]}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.queryByTestId("edge-columns-header")).not.toBeInTheDocument();
   });
 
   test("under filters the mix falls back to the filtered exit buckets", () => {

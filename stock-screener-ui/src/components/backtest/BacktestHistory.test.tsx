@@ -489,6 +489,29 @@ describe("BacktestHistory", () => {
     await waitFor(() => expect(fetchBacktestHistory).toHaveBeenCalledTimes(2));
   });
 
+  it("shows one labelled loading cue and keeps the header count quiet while loading", async () => {
+    let resolveHistory!: (value: BacktestHistoryItem[]) => void;
+    fetchBacktestHistory.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveHistory = resolve)),
+    );
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    const loader = await screen.findByTestId("backtest-history-loading");
+    // The centred loader itself carries the label: spinner + text is one cue.
+    expect(loader).toHaveTextContent("Loading history…");
+    // The header repeats neither the cue nor a count before data lands.
+    const headerText = screen.getByTestId("history-header").querySelector("p") as HTMLElement;
+    expect(headerText.textContent).toBe("");
+    expect(screen.queryByText("0 backtests saved")).not.toBeInTheDocument();
+    resolveHistory([item]);
+    expect(await screen.findByText("ORB Best")).toBeInTheDocument();
+    expect(screen.getByText("1 backtest saved")).toBeInTheDocument();
+    expect(screen.queryByTestId("backtest-history-loading")).not.toBeInTheDocument();
+  });
+
   it("compacts P&L to the amount so it fits 96px, with the exact value in the title and return in the detail", async () => {
     render(() => (
       <Wrapper>

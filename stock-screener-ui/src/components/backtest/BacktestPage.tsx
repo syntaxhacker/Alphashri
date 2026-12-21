@@ -1286,7 +1286,9 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
       `${snap.days}d`,
       ...(tf ? [tf] : []),
       `Costs ${snap.includeCosts ? "on" : "off"}`,
-      ...(snap.runTime ? [snap.runTime] : []),
+      // The API returns an ISO stamp with microseconds; the provenance line is
+      // read by people, so format it like the history provenance (IST, minutes).
+      ...(snap.runTime ? [formatHistorySavedAt(snap.runTime) ?? snap.runTime] : []),
     ];
     return parts.join(" · ");
   });
@@ -1407,7 +1409,9 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
         : "no run",
       trades: hasTrades() ? `${trades} trade${trades === 1 ? "" : "s"}` : "no trades",
       edge: hasTrades() ? edgeBadge() ?? "no edge" : "no trades",
-      robustness: layout.robustnessTab() === "walkforward" ? "walk-forward" : "monte carlo",
+      robustness:
+        ROBUSTNESS_ITEMS.find((item) => item.id === layout.robustnessTab())?.label ??
+        layout.robustnessTab(),
     };
   });
 
@@ -2052,7 +2056,9 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                   </div>
                 </Show>
                 <Show when={layout.robustnessTab() === "montecarlo"}>
-                  <div data-testid="panel-body-montecarlo" class="min-h-full">
+                  {/* Definite height: the panel's histogram uses flex: 1,
+                      which cannot resolve against min-h-full. */}
+                  <div data-testid="panel-body-montecarlo" class="h-full min-h-0">
                     <BacktestMonteCarloSection
                       trades={actions.runPooledTrades()}
                       includeCosts={includeCosts()}
