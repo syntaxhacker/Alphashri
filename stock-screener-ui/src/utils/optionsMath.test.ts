@@ -667,6 +667,25 @@ describe("dteYearsBetween", () => {
     expect(years).toBeCloseTo(15 / (365 * 24 * 60), 9);
   });
 
+  test("anchors a date-only expiry at 15:30 IST, not UTC midnight", () => {
+    // 09:15 IST → 15:30 IST leaves 6h15m, even though the date-only expiry's
+    // UTC midnight already passed 3h45m ago.
+    expect(dteYearsBetween("2026-11-17T09:15:00+05:30", "2026-11-17")).toBeCloseTo(
+      375 / (365 * 24 * 60),
+      9,
+    );
+    // A date-only pair stays whole days apart (both anchored at the close).
+    expect(dteYearsBetween("2026-11-17", "2026-11-18")).toBeCloseTo(1 / 365, 9);
+  });
+
+  test("minYears is the floor, so a pricing grid can ask for exact zero", () => {
+    expect(dteYearsBetween("2026-11-17T16:00:00+05:30", "2026-11-17", 0)).toBe(0);
+    expect(dteYearsBetween("2026-11-17T09:15:00+05:30", "2026-11-17", 0)).toBeCloseTo(
+      375 / (365 * 24 * 60),
+      9,
+    );
+  });
+
   test("floors same-day, past and invalid expiries at the 15-minute model floor", () => {
     expect(dteYearsBetween("2026-11-17T10:00:00Z", "2026-11-17T09:00:00Z")).toBe(MIN);
     expect(dteYearsBetween("2026-11-17T10:00:00Z", "2026-11-16T10:00:00Z")).toBe(MIN);

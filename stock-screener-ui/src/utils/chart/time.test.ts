@@ -58,6 +58,17 @@ describe("toEpochSeconds", () => {
     expect(result).toBe(Date.UTC(2026, 9, 12, 3, 45, 0, 123) / 1000);
   });
 
+  it("truncates microsecond fractions when pinning to a zone", () => {
+    // Python's default isoformat() emits 6 fraction digits; only the first 3
+    // survive as milliseconds.
+    expect(toEpochSeconds("2026-05-04T09:15:00.123456")).toBe(
+      Date.UTC(2026, 4, 4, 3, 45, 0, 123) / 1000,
+    );
+    expect(toEpochSeconds("2026-05-04 09:15:00.123456789", TZ_US)).toBe(
+      Date.UTC(2026, 4, 4, 13, 15, 0, 123) / 1000,
+    );
+  });
+
   it("handles HH:MM without seconds", () => {
     const result = toEpochSeconds("2026-10-12 09:15");
     expect(result).toBe(Date.UTC(2026, 9, 12, 3, 45, 0) / 1000);
@@ -119,6 +130,19 @@ describe("toEpochMs", () => {
     // 1e12 ms = 1e9 seconds ≈ 2001-09-09
     expect(toEpochMs(1e12)).toBe(1e12); // treated as ms
     expect(toEpochMs(1e12 - 1)).toBe((1e12 - 1) * 1000); // treated as seconds
+  });
+
+  it("pins microsecond naive stamps to the requested zone, never the host", () => {
+    expect(toEpochMs("2026-05-04T09:15:00.123456")).toBe(Date.UTC(2026, 4, 4, 3, 45, 0, 123));
+    expect(toEpochMs("2026-05-04 09:15:00.123456", TZ_US)).toBe(
+      Date.UTC(2026, 4, 4, 13, 15, 0, 123),
+    );
+  });
+
+  it("never host-parses an ISO-datetime-shaped string it cannot pin", () => {
+    // 13 fraction digits is outside the supported 1-9 range; the host parser
+    // must not silently read it in the runner's timezone.
+    expect(toEpochMs("2026-05-04T09:15:00.1234567890123")).toBeNaN();
   });
 });
 
@@ -279,5 +303,12 @@ describe("sessionDateKey", () => {
     expect(sessionDateKey("")).toBeNull();
     expect(sessionDateKey("   ")).toBeNull();
     expect(sessionDateKey("not-a-date")).toBeNull();
+  });
+
+  it("keys a naive microsecond stamp to its session date", () => {
+    expect(sessionDateKey("2026-05-04T09:15:00.123456")).toBe("2026-05-04");
+    expect(sessionDateKey("2026-05-04 09:15:00.123456", TZ_US)).toBe("2026-05-04");
+    // Late-evening microseconds must not roll the IST date backwards or forwards.
+    expect(sessionDateKey("2026-05-04T23:59:59.999999")).toBe("2026-05-04");
   });
 });

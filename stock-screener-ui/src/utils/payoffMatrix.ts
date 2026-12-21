@@ -23,6 +23,7 @@
  */
 
 import {
+  dteYearsBetween,
   netPremiumOf,
   normalCdf,
   payoffAt,
@@ -52,7 +53,8 @@ export interface PayoffMatrixInput {
   iv?: number | null;
   /** Default 0.065 (flat RBI-repo-like rate, disclosed approximation). */
   rate?: number;
-  /** ISO date used for T per expiry. Defaults to today's UTC calendar day. */
+  /** ISO date used for T per expiry. Defaults to today's UTC calendar day.
+   * Date-only values mean that day's 15:30 IST close; timestamps keep their time. */
   asOf?: string;
 }
 
@@ -101,7 +103,6 @@ export interface PayoffMatrix {
 
 const DEFAULT_RANGE_PCT = 0.08;
 const DEFAULT_RATE = 0.065;
-const DAYS_PER_YEAR = 365;
 const MAX_ROWS = 41;
 /** Money is not meaningful below 1e-6 — also clears float noise at far sentinels. */
 const SNAP = 1e6;
@@ -233,6 +234,17 @@ export function parseIsoDate(value: unknown): number | null {
   return ms;
 }
 
+/**
+ * A usable asOf: the caller's timestamp (date-only, naive or offset ISO) or
+ * today's UTC date. Timestamps are kept intact — `dteYearsBetween` resolves
+ * them to an IST instant, so slicing them to a date would throw away hours.
+ */
+function resolveAsOf(value: unknown): string {
+  return typeof value === "string" && value.trim() !== ""
+    ? value.trim()
+    : new Date().toISOString().slice(0, 10);
+}
+
 function sanitizeExpiries(values: unknown): string[] {
   if (!Array.isArray(values)) return [];
   const out: string[] = [];
@@ -243,13 +255,6 @@ function sanitizeExpiries(values: unknown): string[] {
     out.push(raw);
   }
   return out.sort();
-}
-
-function dteYears(asOf: string, expiry: string): number {
-  const a = parseIsoDate(asOf);
-  const e = parseIsoDate(expiry);
-  if (a == null || e == null) return 0;
-  return Math.max(0, (e - a) / (24 * 60 * 60 * 1000 * DAYS_PER_YEAR));
 }
 
 function nearestIndex(strikes: readonly number[], spot: number): number | null {
@@ -393,9 +398,7 @@ export function buildPayoffMatrix(input: PayoffMatrixInput): PayoffMatrix {
   const netDebit = -netPremiumOf(pureLegs);
 
   const spot = finite(input.spot, 0);
-  const asOf = parseIsoDate(input.asOf) != null
-    ? (input.asOf as string)
-    : new Date().toISOString().slice(0, 10);
+  const asOf = resolveAsOf(input.asOf);
   const iv =
     typeof input.iv === "number" && Number.isFinite(input.iv) && input.iv > 0 ? input.iv : null;
   const rate = Number.isFinite(input.rate) ? (input.rate as number) : DEFAULT_RATE;
@@ -413,7 +416,7 @@ export function buildPayoffMatrix(input: PayoffMatrixInput): PayoffMatrix {
 
   let pop: number | null = null;
   if (iv != null && spot > 0 && expiries.length > 0) {
-    const probability = probabilityOfProfit(pureLegs, spot, iv, dteYears(asOf, expiries[0]));
+    const probability = probabilityOfProfit(pureLegs, spot, iv, dteYearsBetween(asOf, expiries[0]));
     if (Number.isFinite(probability.pop)) {
       pop = Math.min(1, Math.max(0, snap(probability.pop)));
     }
@@ -423,7 +426,7 @@ export function buildPayoffMatrix(input: PayoffMatrixInput): PayoffMatrix {
     expiries.map((expiry) => {
       const intrinsic = snap(payoffAt(strike, pureLegs));
       const rawTimeValue =
-        iv == null ? null : netTimeValue(strike, dteYears(asOf, expiry), iv, rate, pureLegs);
+        iv == null ? null : netTimeValue(strike, dteYearsBetween(asOf, expiry, 0), iv, rate, pureLegs);
       const timeValue =
         rawTimeValue != null && Number.isFinite(rawTimeValue) ? snap(rawTimeValue) : null;
       const rawPnl = intrinsic + (timeValue ?? 0);
@@ -630,11 +633,17 @@ export function buildPayoffTable(
     tickLabel: String(Number(strike.toFixed(2))),
   }));
 
-  const asOf = parseIsoDate(input?.asOf) != null
-    ? (input.asOf as string)
-    : new Date().toISOString().slice(0, 10);
+  const asOf = resolveAsOf(input?.asOf);
+  // Column labels are whole-day rungs: keep a date-only grid date while the
+  // matrix still sees the full timestamp for T.
+  const asOfDate =
+    parseIsoDate(asOf) != null
+      ? asOf
+      : parseIsoDate(asOf.slice(0, 10)) != null
+        ? asOf.slice(0, 10)
+        : new Date().toISOString().slice(0, 10);
   const expiries: PayoffTableExpiry[] = sanitizeDteSteps(input?.dteSteps).map((dte) => {
-    const date = addDaysIso(asOf, dte);
+    const date = addDaysIso(asOfDate, dte);
     const ms = parseIsoDate(date);
     return {
       date,

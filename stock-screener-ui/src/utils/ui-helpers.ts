@@ -246,21 +246,18 @@ export function formatDateTimeCompact(isoStr: string): string {
 export function formatTradeTime(isoStr: string): string {
   if (!isoStr) return "-";
 
-  try {
-    const date = new Date(isoStr);
+  const date = new Date(isoStr);
+  if (!Number.isFinite(date.getTime())) return "-";
 
-    const day = date.getDate();
-    const month = shortMonthName(date.getMonth() + 1);
-    const year = date.getFullYear();
+  const day = date.getDate();
+  const month = shortMonthName(date.getMonth() + 1);
+  const year = date.getFullYear();
 
-    const hours = String(date.getHours()).padStart(2, "0");
-    const minutes = String(date.getMinutes()).padStart(2, "0");
-    const seconds = String(date.getSeconds()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  const seconds = String(date.getSeconds()).padStart(2, "0");
 
-    return `${day} ${month} ${year}, ${hours}:${minutes}:${seconds}`;
-  } catch {
-    return "-";
-  }
+  return `${day} ${month} ${year}, ${hours}:${minutes}:${seconds}`;
 }
 
 /**
@@ -559,6 +556,7 @@ export function clamp(value: number, min: number, max: number): number {
  * `3 h ago`, `2 d ago`. The spaced style used by scan stats/progress panels.
  */
 export function formatAgeLong(ms: number): string {
+  if (!Number.isFinite(ms)) return "-";
   const mins = Math.floor(ms / 60_000);
   if (mins <= 0) return "just now";
   if (mins < 60) return `${mins} min ago`;
@@ -568,22 +566,19 @@ export function formatAgeLong(ms: number): string {
 }
 
 export function formatTimeAgo(isoString: string): string {
-  try {
-    const date = new Date(isoString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMs / 3600000);
-    const diffDays = Math.floor(diffMs / 86400000);
+  const date = new Date(isoString);
+  if (!Number.isFinite(date.getTime())) return "-";
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffMins = Math.floor(diffMs / 60000);
+  const diffHours = Math.floor(diffMs / 3600000);
+  const diffDays = Math.floor(diffMs / 86400000);
 
-    if (diffMins < 1) return "just now";
-    if (diffMins < 60) return `${diffMins}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    if (diffDays < 7) return `${diffDays}d ago`;
-    return date.toLocaleDateString();
-  } catch {
-    return "";
-  }
+  if (diffMins < 1) return "just now";
+  if (diffMins < 60) return `${diffMins}m ago`;
+  if (diffHours < 24) return `${diffHours}h ago`;
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return date.toLocaleDateString();
 }
 
 export function getStrategyTypeFromName(name: string | undefined | null): string | null {

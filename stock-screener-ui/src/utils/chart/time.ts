@@ -34,7 +34,13 @@ export const MARKET_TIME_ZONE: Readonly<Record<ChartMarket, string>> = {
 
 const HAS_OFFSET_RE = /[zZ]$|[+-]\d{2}:?\d{2}$/;
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const NAIVE_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
+/**
+ * Naive ISO-ish datetime, with up to nanosecond fractions (Python's default
+ * `isoformat()` emits microseconds). Fractions are truncated to milliseconds.
+ */
+const NAIVE_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?$/;
+/** Anything that looks like an ISO datetime without an offset must never reach the host parser. */
+const ISO_DATETIME_SHAPE_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
 
 const isIst = (timeZone: string): boolean => timeZone === TZ_IST;
 
@@ -195,6 +201,10 @@ export function toEpochMs(time: string | number, timeZone: string = TZ_IST): num
       : zonedNaiveToEpochMs(s, timeZone);
     return Number.isNaN(ms) ? NaN : ms;
   }
+
+  // ISO-datetime-shaped strings are never handed to the host parser: without
+  // an explicit offset the runtime would read them in the host timezone.
+  if (ISO_DATETIME_SHAPE_RE.test(s)) return NaN;
 
   // Other formats → best effort against the host, as before.
   const ms = new Date(s).getTime();

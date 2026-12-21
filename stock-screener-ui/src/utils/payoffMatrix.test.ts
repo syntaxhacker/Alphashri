@@ -218,6 +218,21 @@ describe("buildPayoffMatrix — time value and DTE", () => {
     expect(m.cells[0][0].intrinsic).toBeCloseTo(-5, 6);
   });
 
+  test("an intraday asOf gives a same-day expiry its remaining time to 15:30 IST", () => {
+    const m = buildPayoffMatrix(
+      base({
+        legs: [leg("BUY", "CE", 100, 5, 1)],
+        strikes: [100],
+        expiries: ["2026-11-23"],
+        asOf: "2026-11-23T09:15:00+05:30",
+        iv: 0.2,
+      }),
+    );
+    // 09:15 → 15:30 is 6h15m left. Before the shared IST anchor this was a
+    // whole-day 0 and the cell collapsed onto intrinsic.
+    expect(m.cells[0][0].timeValue).toBeGreaterThan(0);
+  });
+
   test("IV present: POP is finite; IV absent: POP and time value are null", () => {
     const withIv = buildPayoffMatrix(
       base({ legs: [leg("BUY", "CE", 100, 5)], strikes: [100], iv: 0.2 }),
