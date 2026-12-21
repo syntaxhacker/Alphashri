@@ -36,6 +36,36 @@ vi.mock("../../components/market/useMarketSnapshotSolid", () => ({
 const mockUseMarketSnapshot = vi.mocked(useMarketSnapshotSolid);
 const mockIsLiveUniverse = vi.mocked(isLiveUniverse);
 
+// Extra universes borrow hub entries; the real hub would open a network poll
+// (ECONNREFUSED in CI, where no dev API answers). Same inert entry as the
+// panel suite.
+vi.mock("../../components/window/panels/marketSnapshotHub", () => ({
+  acquireMarketSnapshot: vi.fn(() => ({
+    hook: {
+      snapshot: () => null,
+      rows: () => [],
+      total: () => 0,
+      updateMode: () => null,
+      asOf: () => null,
+      isLoading: () => false,
+      error: () => null,
+      refresh: vi.fn(),
+      lastUpdated: () => null,
+      stale: () => false,
+      ageSec: () => null,
+      warming: () => false,
+      snapshotVersion: () => null,
+      applyExternalFrame: () => false,
+    },
+    refs: 1,
+    dispose: vi.fn(),
+    streamHealthy: () => false,
+    streamVersion: () => null,
+  })),
+  releaseMarketSnapshot: vi.fn(),
+  marketSnapshotStreamState: () => ({ healthy: () => false, version: () => null }),
+}));
+
 const mockLookupPatterns = vi.hoisted(() => vi.fn());
 vi.mock("../../api/patternLookup", () => ({
   PATTERN_LOOKUP_MAX_SYMBOLS: 500,
@@ -286,8 +316,9 @@ function setUniverses(shorts: string[]) {
   ];
   batch(() => {
     for (const label of toggles) {
-      const checkbox = optionFor(label).querySelector<HTMLInputElement>('input[type="checkbox"]');
-      fireEvent.click(checkbox!);
+      // The option row is the widget (its inner checkbox was removed for
+      // nested-interactive a11y), so click the option itself.
+      fireEvent.click(optionFor(label));
     }
   });
   fireEvent.keyDown(universeInput(), { key: "Escape" });
