@@ -4,7 +4,7 @@ import { Box, SegmentedControl, Text } from "@/ui";
 import { VIZ_BG, VIZ_GRID, VIZ_MUTED, VIZ_PANEL, VIZ_SCALE_PNL, VIZ_TEXT } from "@/ui/palette";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
-import { formatSignedPct, isFiniteNumber } from "./vis/visScale";
+import { formatSignedPct, isFiniteNumber, robustScaleMax } from "./vis/visScale";
 
 /**
  * Market → Vis "52W breadth": a horizontal bar chart (the D3 gallery "Bar
@@ -119,6 +119,21 @@ export function breadthBarColor(mode: BreadthMode, ratio: number): string {
 const pctText = (value: number): string => `${value.toFixed(1)}%`;
 const rowKey = (sector: string): string => sector.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
+/**
+ * Shared bar-length extent for the active measure: the largest shipped share
+ * (floor 1), with a robust ceiling so one sector pinned near an extreme cannot
+ * flatten every other bar. No dominating share leaves the plain max, so normal
+ * data is unchanged; a bar past the ceiling clamps to the rail while its
+ * printed percentage stays exact.
+ */
+export function sectorBreadthExtent(
+  rows: readonly SectorBreadthRow[],
+  mode: BreadthMode,
+): number {
+  const value = (row: SectorBreadthRow) => (mode === "high" ? row.nearHighPct : row.nearLowPct);
+  return Math.max(1, robustScaleMax(rows.map(value)) ?? 0);
+}
+
 export function Sector52BreadthView(props: VisRenderProps) {
   // Same ruling as the sector-tailwind rows: `useNavigate` throws without a
   // Router ancestor, so bare renders (unit tests) get inert rows instead of
@@ -132,12 +147,15 @@ export function Sector52BreadthView(props: VisRenderProps) {
   // Universe-level aggregates only — the filtered rows are never re-aggregated.
   const breadth = createMemo(() => sectorBreadthFromAggregates(props.aggregates));
   const sortedBreadth = createMemo(() => sortSectorBreadth(breadth(), mode()));
-  const extent = createMemo(() =>
+  const rawExtent = createMemo(() =>
     Math.max(
       1,
       ...sortedBreadth().map((row) => (mode() === "high" ? row.nearHighPct : row.nearLowPct)),
     ),
   );
+  const extent = createMemo(() => sectorBreadthExtent(sortedBreadth(), mode()));
+  /** True only while the anti-dominance ceiling actually shortens the scale. */
+  const extentCapped = createMemo(() => extent() < rawExtent());
 
   return (
     <VisFrame testId="sector-52w-breadth-view">
@@ -156,6 +174,17 @@ export function Sector52BreadthView(props: VisRenderProps) {
           data-testid="sector-52w-breadth-toggle"
         />
         <Box className="flex-1 min-w-0" />
+        <Show when={extentCapped()}>
+          <Text
+            span
+            size="xs"
+            c={VIZ_MUTED}
+            className="whitespace-nowrap"
+            data-testid="sector-52w-breadth-scale-note"
+          >
+            scale capped at {pctText(extent())}
+          </Text>
+        </Show>
         <Text span size="xs" c={VIZ_MUTED} data-testid="sector-52w-breadth-count">
           {breadth().length} sectors
         </Text>

@@ -286,6 +286,37 @@ describe("SectorPeriodView — sector × period heatmap (backend aggregates)", (
     expect(sectorPeriodAggregateExtent({ sector_period: { rows: AGGREGATE_ROWS, extent: 20 } })).toBe(20);
   });
 
+  test("one extreme sector caps a column's colour scale; cell text stays exact", () => {
+    const ordinary = Array.from({ length: 10 }, (_, index) => ({
+      sector: `S${index}`,
+      n: 5,
+      cells: [{ period: "1D", median: index + 1, n: 5 }],
+    }));
+    // No outlier: the column keeps its exact max extent, no cap marker.
+    renderView({ sector_period: ordinary });
+    expect(screen.getByTestId("sector-period-head-extent-1D")).toHaveTextContent("±10.00%");
+    expect(screen.queryByTestId("sector-period-scale-note")).not.toBeInTheDocument();
+    cleanup();
+
+    renderView({
+      sector_period: [
+        ...ordinary,
+        { sector: "Boom", n: 5, cells: [{ period: "1D", median: 1000, n: 5 }] },
+      ],
+    });
+    // Drawn domain clamps to p90 (10), the header says so, and the cell still
+    // prints the exact shipped median.
+    expect(screen.getByTestId("sector-period-head-extent-1D")).toHaveTextContent(
+      "±10.00% (cap)",
+    );
+    expect(screen.getByTestId("sector-period-scale-note")).toHaveTextContent("1D raw ±1000.00%");
+    expect(screen.getByTestId("sector-period-value-boom-1D")).toHaveTextContent("+1000.00%");
+    expect(screen.getByTestId("sector-period-cell-s9-1D")).toHaveAttribute(
+      "data-fill",
+      sectorPeriodColor(10, 10),
+    );
+  });
+
   test("fill hue is monotonic in the median across the global domain", () => {
     const medians = [-4, -2, -1, 0, 1, 2, 4];
     const greenMinusRed = medians.map((median) => {

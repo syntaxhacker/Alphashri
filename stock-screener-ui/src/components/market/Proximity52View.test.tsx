@@ -26,6 +26,7 @@ import {
   proximity52GhostAlpha,
   proximity52InitialXWindow,
   proximity52PointSize,
+  proximity52SizePeak,
   proximity52TrailingHighBefore,
   proximity52X,
   selectProximity52PathPoints,
@@ -201,6 +202,17 @@ describe("Proximity52View — sign mapping (verified shipped-field semantics)", 
     expect(proximity52PointSize(1000, 1000)).toBe(26);
     expect(proximity52PointSize(250, 1000)).toBe(16.5);
     expect(proximity52PointSize(null, 1000)).toBe(10);
+  });
+
+  test("one mega-cap caps the bubble peak; ordinary rows keep the exact max", () => {
+    const rows = Array.from({ length: 10 }, (_, index) =>
+      row(`S${index}`, { to52wHighPct: -1, change: 1, marketCapCr: index + 1 }),
+    );
+    expect(proximity52SizePeak(rows)).toEqual({ peak: 10, capped: false });
+    expect(proximity52SizePeak([...rows, row("BIG", { to52wHighPct: -1, change: 1, marketCapCr: 1_000_000 })])).toEqual({
+      peak: 10,
+      capped: true,
+    });
   });
 });
 

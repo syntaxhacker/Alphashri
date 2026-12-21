@@ -15,9 +15,11 @@ import {
   formatChange,
   formatRelVol,
   relVolColor,
+  relVolColorExtent,
   relVolPct,
   relVolTextColor,
   relVolTooltip,
+  relVolTrackMax,
   selectRelVolRows,
 } from "./RelVolView";
 
@@ -152,6 +154,34 @@ describe("RelVolView", () => {
     const threshold = screen.getAllByTestId("relvol-threshold")[0];
     expect(threshold).toHaveAttribute("data-threshold-pct", "58.824%");
     expect(screen.getByTestId("relvol-threshold-label")).toHaveTextContent("2×");
+  });
+
+  test("one extreme multiple caps the track and colour scales; ordinary rows keep the exact max", () => {
+    const ordinary = Array.from({ length: 10 }, (_, index) =>
+      row(`O${index}`, { relativeVolume: index + 1, change: index + 1 }),
+    );
+    // No domination: both robust ceilings are the plain maxima.
+    expect(relVolTrackMax(ordinary)).toBe(10);
+    expect(relVolColorExtent(ordinary)).toBe(10);
+
+    const dominated = [...ordinary, row("BIG", { relativeVolume: 1000, change: 1000 })];
+    // p90 of 1..10 + 1000 is 10, so the outlier clamps to the rail.
+    expect(relVolTrackMax(dominated)).toBe(10);
+    expect(relVolColorExtent(dominated)).toBe(10);
+
+    renderView(dominated);
+    expect(screen.getByTestId("relvol-track-scale-note")).toHaveTextContent(
+      "track scale capped at 10.0×",
+    );
+    expect(screen.getByTestId("relvol-color-scale-note")).toHaveTextContent(
+      "colour scale capped at ±10.00%",
+    );
+    // The printed multiple stays exact even though the track is clamped.
+    expect(within(findRow("BIG")).getByTestId("relvol-value")).toHaveTextContent("1000.0×");
+    expect(within(findRow("O0")).getByTestId("relvol-dot")).toHaveAttribute(
+      "data-dot-pct",
+      "10.000%",
+    );
   });
 
   test("dot uses the P&L ramp but change text uses readable semantic ink", () => {

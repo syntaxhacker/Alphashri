@@ -5,7 +5,7 @@ import { fetchWeek52Bulk, type Week52BulkResponse } from "@/api/levels";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisTitle, VIS_EMPTY_CLASS } from "./vis/VisFrame";
-import { isFiniteNumber as finite } from "./vis/visScale";
+import { isFiniteNumber as finite, robustScaleMax } from "./vis/visScale";
 import {
   DEFAULT_RANGE52_SORT_MODE,
   RANGE52_FILTERS,
@@ -245,13 +245,23 @@ export const Range52View = (props: VisRenderProps & { rangeMode?: Range52Mode })
     resetCap();
   };
 
-  const extent = createMemo(() => {
+  const rawExtent = createMemo(() => {
     let max = 1;
     for (const row of filtered()) {
       if (finite(row.change)) max = Math.max(max, Math.abs(row.change));
     }
     return max;
   });
+  const extent = createMemo(() =>
+    Math.max(
+      1,
+      robustScaleMax(
+        filtered().map((row) => (finite(row.change) ? Math.abs(row.change) : null)),
+      ) ?? 0,
+    ),
+  );
+  /** True only while the anti-dominance ceiling actually shortens the dot-colour scale. */
+  const extentCapped = createMemo(() => extent() < rawExtent());
   const quadrantOption = createMemo(() => buildRange52QuadrantOption(sorted(), side(), narrow()));
   const quadrantStats = createMemo(() => selectRange52Points(sorted(), side()));
   const quadrantLegend = createMemo(() => quadrantLegendEntries(quadrantStats().points));
@@ -788,6 +798,9 @@ export const Range52View = (props: VisRenderProps & { rangeMode?: Range52Mode })
                     data-testid="range52-quadrant-area-note"
                   >
                     area ∝ √market cap
+                    <Show when={quadrantStats().sizeCapped}>
+                      {` · capped at ₹${Math.round(quadrantStats().sizePeak).toLocaleString("en-IN")} Cr`}
+                    </Show>
                   </Text>
                   <Text
                     span
@@ -980,6 +993,16 @@ export const Range52View = (props: VisRenderProps & { rangeMode?: Range52Mode })
             >
               showing {visible().length} of {sorted().length}
             </Text>
+            <Show when={extentCapped()}>
+              <Text
+                size="xs"
+                c={VIZ_MUTED}
+                className="whitespace-nowrap font-mono tabular-nums"
+                data-testid="range52-dot-scale-note"
+              >
+                dot colour capped at ±{extent().toFixed(2)}%
+              </Text>
+            </Show>
             <Show when={moreAvailable()}>
               <Button
                 size="xs"

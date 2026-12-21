@@ -743,6 +743,26 @@ describe("trend chart builders", () => {
     expect(trendPointSize(0, 1000)).toBe(10);
   });
 
+  test("one mega-cap cannot pin every bubble: the radius peak is capped", () => {
+    const seed = (symbol: string, cap: number) =>
+      toAlignmentRow(row(symbol, { close: 110, sma200: 100, change: 1, marketCapCr: cap }));
+    const rows = Array.from({ length: 10 }, (_, index) => seed(`C${index}`, index + 1));
+    const normal = buildTrendScatterPoints(rows);
+    // No domination: the peak is the plain maximum cap.
+    expect(normal.sizeCapped).toBe(false);
+    expect(normal.sizePeak).toBe(10);
+
+    const dominated = buildTrendScatterPoints([...rows, seed("BIG", 1_000_000)]);
+    expect(dominated.sizeCapped).toBe(true);
+    expect(dominated.sizePeak).toBe(10);
+    // The true cap stays on the point; only the drawn radius is clamped.
+    expect(dominated.points.find((point) => point.sym === "BIG")!.cap).toBe(1_000_000);
+    expect(dominated.points.find((point) => point.sym === "C0")!.symbolSize).toBe(
+      trendPointSize(1, 10),
+    );
+    expect(trendPointSize(1, 10)).toBeGreaterThan(trendPointSize(1, 1_000_000));
+  });
+
   test("buildTrendScatterPoints excludes null legs and carries no symbol label fields", () => {
     const rows = [
       ...Array.from({ length: 15 }, (_, i) =>

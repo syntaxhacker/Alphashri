@@ -270,6 +270,7 @@ export function SectorPeriodView(props: SectorPeriodViewProps) {
           testIdPrefix="sector-period"
           firstColumnLabel="Sector"
           className="flex-1 min-h-0"
+          capExtent
         />
       </Show>
 
@@ -279,7 +280,7 @@ export function SectorPeriodView(props: SectorPeriodViewProps) {
         data-testid="sector-period-note"
       >
         <Text span size="xs" c={VIZ_MUTED} data-testid="sector-period-note-text">
-          median by sector · n = quoted names · colour scaled per column (see ± in headers)
+          median by sector · n = quoted names · colour scaled per column (see ± in headers) · (cap) = scale capped at p90
         </Text>
       </Box>
     </Box>

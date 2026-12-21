@@ -27,6 +27,7 @@ import { displaySymbol } from "@/config/tvSymbols";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { marketColorRampCss, marketTileColor } from "./marketTreemap";
+import { robustScaleMax } from "./vis/visScale";
 import { fetchSectorGroups } from "@/api/sector";
 import { fetchThemeDetail } from "@/api/rotation";
 import type { SectorGroup, SectorPeriod } from "@/types/sector";
@@ -85,6 +86,18 @@ export function themeBarGeometry(change: number, extent: number): { left: string
   return finite(change) < 0
     ? { left: `${(50 - t * 50).toFixed(3)}%`, width }
     : { left: "50%", width };
+}
+
+/**
+ * Shared bar-length and colour extent: the largest |change| (floor 0.5), with a
+ * robust ceiling so one outlier theme cannot flatten every other bar. With no
+ * dominating value the ceiling is the plain maximum, so normal boards are
+ * unchanged. A bar past the ceiling clamps to the rail; its printed change
+ * stays exact.
+ */
+export function themeExtent(groups: readonly Pick<SectorGroup, "change">[]): number {
+  const magnitudes = groups.map((group) => Math.abs(finite(group.change)));
+  return Math.max(0.5, robustScaleMax(magnitudes) ?? 0);
 }
 
 /** Backend timestamps are UTC; the desk clock is IST, like every other UI time. */
@@ -349,9 +362,12 @@ export function ThemeBoard(props: VisRenderProps) {
       (a, b) => finite(b.change) - finite(a.change) || a.name.localeCompare(b.name),
     ),
   );
-  const extent = createMemo(() =>
+  const rawExtent = createMemo(() =>
     Math.max(0.5, ...displayGroups().map((group) => Math.abs(finite(group.change)))),
   );
+  const extent = createMemo(() => themeExtent(displayGroups()));
+  /** True only while the anti-dominance ceiling actually shortens the scale. */
+  const extentCapped = createMemo(() => extent() < rawExtent());
   const selectedKey = () => {
     const group = selected();
     return group ? themeSlug(group) : null;
@@ -842,6 +858,17 @@ export function ThemeBoard(props: VisRenderProps) {
             <Text span size="xs" class="whitespace-nowrap" c={VIZ_MUTED}>
               bar = {period()} change · length = |change|
             </Text>
+            <Show when={extentCapped()}>
+              <Text
+                span
+                size="xs"
+                class="whitespace-nowrap"
+                c={VIZ_MUTED}
+                data-testid="theme-board-scale-capped"
+              >
+                scale capped at ±{extentText(extent())}
+              </Text>
+            </Show>
             <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-breadth-legend">
               {BREADTH_LEGEND}
             </Text>
@@ -867,6 +894,17 @@ export function ThemeBoard(props: VisRenderProps) {
           <Text span size="xs" c={VIZ_MUTED}>
             bar = {period()} change · length = |change| · {BREADTH_LEGEND}
           </Text>
+          <Show when={extentCapped()}>
+            <Text
+              span
+              size="xs"
+              c={VIZ_MUTED}
+              class="whitespace-nowrap"
+              data-testid="theme-board-scale-capped"
+            >
+              scale capped at ±{extentText(extent())}
+            </Text>
+          </Show>
         </ToolbarRow>
       </Show>
       </Show>
