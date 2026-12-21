@@ -3,6 +3,8 @@ import {
   MarketScreenerPanel,
   type MarketScreenerPanelProps,
 } from "../../components/market/MarketScreenerPanel";
+import { parseMarketUniverseList } from "../../config/marketUniverses";
+import type { MarketUniverse } from "../../types/marketScreener";
 
 /**
  * The shell parses `?view=` against its own (older) vocabulary, so this route
@@ -20,6 +22,19 @@ function urlSector(): string | undefined {
   if (typeof window === "undefined") return undefined;
   const raw = new URLSearchParams(window.location.search).get("sector");
   return raw?.trim() ? raw.trim() : undefined;
+}
+
+/**
+ * `?universe=` is a comma-separated list, first = primary. Unknown ids are
+ * dropped and an empty value falls back to the saved config/default, so a
+ * hand-edited or retired id never blanks the page; a single id stays valid.
+ */
+function urlUniverses(): MarketUniverse[] | undefined {
+  if (typeof window === "undefined") return undefined;
+  const parsed = parseMarketUniverseList(
+    new URLSearchParams(window.location.search).get("universe"),
+  );
+  return parsed.length > 0 ? parsed : undefined;
 }
 
 /** Route target for the Market tab in the Screener page (`/screener/market`). */
@@ -40,6 +55,7 @@ export function MarketScreenerPage(props: MarketScreenerPanelProps = {}) {
     <MarketScreenerPanel
       {...props}
       initialView={initialView}
+      initialUniverses={urlUniverses() ?? props.initialUniverses}
       initialSector={"initialSector" in props ? props.initialSector : urlSector()}
     />
   );

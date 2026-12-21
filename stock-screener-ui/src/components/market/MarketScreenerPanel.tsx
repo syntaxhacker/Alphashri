@@ -20,6 +20,7 @@ import {
   Button,
   Badge,
   Checkbox,
+  MultiSelect,
   Paper,
   SegmentedControl,
   Select,
@@ -36,11 +37,16 @@ import {
 } from "@/ui";
 import { IconAlertCircle, IconFilter, IconPlus, IconRefresh, IconSearch, IconX } from "../common/Icons";
 import { formatNumberIN, formatPercentage, formatTimeOnlyIst } from "@/utils/ui-helpers";
-import { MARKET_UNIVERSES, MARKET_SYMBOLS_MAX, DEFAULT_MARKET_UNIVERSE } from "../../api/marketScreener";
+import { MARKET_SYMBOLS_MAX, DEFAULT_MARKET_UNIVERSE } from "../../api/marketScreener";
 import { searchSymbols, type SymbolResult } from "../../api/symbols";
 import type { SortEntry, TableColumnDef as ColumnDef } from "../common/TanStackTable";
 import type { MarketRow, MarketUniverse } from "../../types/marketScreener";
-import { marketUniverseDescriptor } from "../../config/marketUniverses";
+import {
+  formatMarketUniverseList,
+  marketUniverseDescriptor,
+  marketUniverseOptions,
+  normalizeMarketUniverseList,
+} from "../../config/marketUniverses";
 import {
   buildMarketFilterChips,
   countActiveMarketFilters,
@@ -580,7 +586,9 @@ const NARROW_LOCKED_COLUMNS: string[] = [...MARKET_PRIMARY_IDS];
 
 const STALE_AFTER_MS = 15 * 60 * 1000;
 const STALE_CLOCK_MS = 30 * 1000;
-const UNIVERSE_OPTIONS = MARKET_UNIVERSES.map((o) => ({ value: o.value, label: o.label }));
+// One flat, market-prefixed option list: the design system's MultiSelect has no
+// group headers, so `India · …` / `USA · …` is what groups the two markets.
+const UNIVERSE_OPTIONS = marketUniverseOptions();
 
 // The in-app chart has two data paths: the NSE dock for Indian listings and the
 // US provider (selected by `?market=usa`) for NASDAQ/NYSE/AMEX. The symbol is
@@ -883,6 +891,11 @@ export interface MarketScreenerPanelProps {
    */
   initialSector?: string;
   /**
+   * Universes from `?universe=` (comma-separated, first = primary). Absent or
+   * empty falls back to the saved config, then to the All NSE default.
+   */
+  initialUniverses?: readonly MarketUniverse[];
+  /**
    * Wire layout override. `"columns"` (the default) requests `columns-v1`;
    * `"json"` requests the legacy rows envelope. Tests pass this explicitly.
    */
@@ -896,7 +909,21 @@ export interface MarketScreenerPanelProps {
 }
 
 export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
-  const [universe, setUniverse] = createSignal<MarketUniverse>(DEFAULT_MARKET_UNIVERSE);
+  // The picker is a multi-select, but most of this panel is still single-market:
+  // the FIRST selected universe is the primary one that owns filters, chips,
+  // currency, spotlight and the saved config; the rest only contribute merged
+  // snapshot rows. `?universe=` seeds the list; the saved config restores one.
+  // Entry-wise equality: re-applying the same list (hydration, normalization)
+  // must not notify and re-render every row.
+  const sameUniverseList = (a: MarketUniverse[], b: MarketUniverse[]) =>
+    a.length === b.length && a.every((value, index) => value === b[index]);
+  const [universes, setUniverses] = createSignal<MarketUniverse[]>(
+    normalizeMarketUniverseList(props.initialUniverses),
+    { equals: sameUniverseList },
+  );
+  const universe = (): MarketUniverse => universes()[0] ?? DEFAULT_MARKET_UNIVERSE;
+  // A URL list is an explicit instruction: hydration must not overwrite it.
+  const hasUrlUniverses = (props.initialUniverses?.length ?? 0) > 0;
   const [search, setSearch] = createSignal("");
   // Committed search tokens (exact-symbol filter). Session-local like
   // `search` — never persisted — and capped at the backend's symbols max.
@@ -1372,8 +1399,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       invalidateSpotlightIndexLoad();
       // Announce the hydrated universe to the reset effect before the signal
       // moves: restoring nifty500 must not wipe the sectors restored with it.
-      prevUniverse = value.universe;
-      setUniverse(value.universe);
+      // A `?universe=` list is authoritative, so it is left untouched.
+      if (!hasUrlUniverses) {
+        prevUniverse = value.universe;
+        setUniverses([value.universe]);
+      }
       setFilters(restoredFilters);
       setViewMode(value.view);
       // The saved field is now called `sizeBy` on the wire (with `colorBy` kept
@@ -1572,6 +1602,57 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     onCleanup(() => releaseMarketSnapshot(entry));
   });
 
+  // Multi-universe data: the primary hook above owns the filtered snapshot of
+  // the FIRST universe; every additional selection borrows one data entry from
+  // the same hub (one SSE/poll per universe, ref-counted — never a second
+  // stream per universe). Entries are diffed so adding or reordering a
+  // universe keeps the streams already held.
+  const extraEntries = new Map<MarketUniverse, ReturnType<typeof acquireMarketSnapshot>>();
+  const [extraEntriesVersion, setExtraEntriesVersion] = createSignal(0);
+  createEffect(() => {
+    const wanted = primarySnapshotEnabled() ? universes().slice(1) : [];
+    const wantedSet = new Set(wanted);
+    let changed = false;
+    const removed = [...extraEntries.keys()].filter((u) => !wantedSet.has(u));
+    for (const u of removed) {
+      releaseMarketSnapshot(extraEntries.get(u)!);
+      extraEntries.delete(u);
+      changed = true;
+    }
+    for (const u of wanted) {
+      if (extraEntries.has(u)) continue;
+      extraEntries.set(u, acquireMarketSnapshot(u, { deferCacheUntilEnabled: true }));
+      changed = true;
+    }
+    if (changed) setExtraEntriesVersion((v) => v + 1);
+  });
+  onCleanup(() => {
+    for (const entry of extraEntries.values()) releaseMarketSnapshot(entry);
+    extraEntries.clear();
+  });
+
+  // One row per symbol across every selected universe: primary rows first,
+  // then each additional universe in pick order, so a duplicate symbol keeps
+  // its first (primary) listing. The merged length is the honest unique count
+  // the toolbar reports instead of a sum of overlapping universe totals.
+  const mergedRows = createMemo<MarketRow[]>(() => {
+    extraEntriesVersion();
+    const bySymbol = new Map<string, MarketRow>();
+    const push = (row: MarketRow) => {
+      const symbol = row.symbol?.trim();
+      if (!symbol || bySymbol.has(symbol)) return;
+      bySymbol.set(symbol, row);
+    };
+    for (const row of rows()) push(row);
+    for (const u of universes().slice(1)) {
+      const entry = extraEntries.get(u);
+      if (!entry) continue;
+      for (const row of entry.hook.rows()) push(row);
+    }
+    return [...bySymbol.values()];
+  });
+  const mergedTotal = createMemo(() => mergedRows().length);
+
   // Push bridging: the demoted 60s safety poll would otherwise lag hub
   // delta frames by up to a minute. A hub stream version the direct hook
   // has not applied yet triggers one conditional refresh; the fetch lands
@@ -1596,7 +1677,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // has. Any rows/universe/themes change re-runs this effect and its cleanup
   // drops the pending build, so only the settled frame is indexed + cached.
   createEffect(() => {
-    const currentRows = rows();
+    const currentRows = mergedRows();
     const u = spotlightUniverse();
     const themeInputs = spotlightThemes();
     if (currentRows.length === 0) return;
@@ -1612,8 +1693,8 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       const prev = untrack(spotlightIndex);
       const built =
         prev && prev.universe === u
-          ? updateSpotlightIndex(prev, untrack(rows), opts)
-          : buildSpotlightIndex(untrack(rows), opts);
+          ? updateSpotlightIndex(prev, untrack(mergedRows), opts)
+          : buildSpotlightIndex(untrack(mergedRows), opts);
       setSpotlightIndex(built);
       saveSpotlightCache(built);
     }, 250);
@@ -1691,7 +1772,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     };
     return sortMarketRows(
       surfacedRows(
-        rows(),
+        mergedRows(),
         surfacedFilters,
         spotlightThemeMembers(),
         loadedIndex && loadedIndex.id === f.indexId ? loadedIndex.members : null,
@@ -1744,15 +1825,28 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // the signal to fall back to deriving them from the loaded rows.
   const sectors = createMemo(() => {
     const facetSectors = snapshot()?.sectors;
-    return facetSectors && facetSectors.length > 0 ? facetSectors : marketSectors(rows());
+    return facetSectors && facetSectors.length > 0 ? facetSectors : marketSectors(mergedRows());
   });
   const tierCounts = createMemo(() => {
     const facetCounts = snapshot()?.capTierCounts;
     return facetCounts && Object.keys(facetCounts).length > 0
       ? facetCounts
-      : countByCapTier(rows());
+      : countByCapTier(mergedRows());
   });
-  const totalBeforeFilter = createMemo(() => snapshot()?.totalBeforeFilter ?? total());
+  // The denominator under the match count. One universe keeps the backend's
+  // pre-filter total; a merged view states its unique-row count instead of
+  // summing overlapping universes.
+  const totalBeforeFilter = createMemo(() =>
+    universes().length > 1 ? mergedTotal() : (snapshot()?.totalBeforeFilter ?? total()),
+  );
+  /** Toolbar denominator: the pre-filter total, or the merged unique count. */
+  const loadedTotal = () => totalBeforeFilter() || mergedRows().length;
+  const resultCountTitle = () =>
+    `${formatNumberIN(matchCount())} of ${formatNumberIN(loadedTotal())} loaded rows match${
+      universes().length > 1
+        ? ` (merged unique rows across ${universes().length} universes)`
+        : ` (universe total ${formatNumberIN(loadedTotal())})`
+    }`;
 
   // Status-bar legend slot (UX plan §8.3): the heatmap registers its footer
   // legend here instead of spending a band inside main. Cleared whenever the
@@ -1793,7 +1887,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     const time = asOf() ? ` · as of ${formatTimeOnlyIst(asOf()!)}` : "";
     return viewMode() === "vis"
       ? `${label} · ${formatNumberIN(matchCount())} stocks${time}`
-      : `${label} · ${formatNumberIN(rows().length)} rows${time}`;
+      : `${label} · ${formatNumberIN(mergedRows().length)} rows${time}`;
   };
   const sortSummaryText = (): string => {
     // Derived from the state that actually orders the grid — the table
@@ -2248,6 +2342,30 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     });
   };
 
+  // `?universe=` is the shareable form of the picker: comma-separated in pick
+  // order (first = primary), backward compatible with a single id. The saved
+  // config still carries the primary only (v1 wire), so a multi selection
+  // round-trips through the URL.
+  const writeUniverseSearchParam = (values: MarketUniverse[]) => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const joined = formatMarketUniverseList(values);
+    if ((params.get("universe") ?? "") === joined) return;
+    params.set("universe", joined);
+    // Keep the list readable in the address bar; the parser accepts both.
+    const query = params.toString().replaceAll("%2C", ",");
+    navigate(`${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`, {
+      replace: true,
+    });
+  };
+
+  /** The picker's one setter: empty is impossible (default restored) and the URL follows. */
+  const applyUniverses = (next: readonly string[]) => {
+    const normalized = normalizeMarketUniverseList(next);
+    setUniverses(normalized);
+    writeUniverseSearchParam(normalized);
+  };
+
   const resetFilters = () => {
     invalidateSpotlightIndexLoad();
     setFilters(defaultMarketFilters());
@@ -2540,13 +2658,15 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           </Box>
         </Show>
         <Box className="flex-shrink-0">
-          <Select
-            value={universe()}
-            onChange={(v) => v && setUniverse(v as MarketUniverse)}
+          <MultiSelect
+            value={universes()}
+            onChange={applyUniverses}
             data={UNIVERSE_OPTIONS}
             size="xs"
             h={28}
-            w={120}
+            w={240}
+            clearable
+            placeholder="Add universe"
             aria-label="Market universe"
             data-testid="market-universe-select"
           />
@@ -2663,11 +2783,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             size="xs"
             c="dimmed"
             truncate
-            title={`${formatNumberIN(matchCount())} of ${formatNumberIN(totalBeforeFilter() || rows().length)} loaded rows match (universe total ${formatNumberIN(totalBeforeFilter() || rows().length)})`}
+            title={resultCountTitle()}
             data-testid="market-result-count"
             className={`${dockOpen() ? "hidden " : ""}font-numeric whitespace-nowrap max-[639px]:hidden${isNarrow() ? "" : " max-[1399px]:hidden"}`}
           >
-            {formatNumberIN(matchCount())} / {formatNumberIN(totalBeforeFilter() || rows().length)}
+            {formatNumberIN(matchCount())} / {formatNumberIN(loadedTotal())}
           </Text>
         </Show>
         {/* Breadth cluster (§8.3): inline short form at ≥1024px; the full
@@ -2986,7 +3106,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           <Button
             size="xs"
             variant="subtle"
-            onClick={() => setUniverse("nifty500")}
+            onClick={() => applyUniverses(["nifty500"])}
             data-testid="market-warming-switch"
           >
             Switch to Nifty 500
