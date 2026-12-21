@@ -590,203 +590,203 @@ function FullscreenPanel(props: {
     props.livePrice != null && (props.marketOpen ?? isMarketOpenNow());
 
   return (
-    <Box
-      data-testid="patterns-fullscreen-panel"
-      className="flex h-full min-w-0 flex-col overflow-y-auto"
-    >
-      <Box className="flex flex-col gap-3 px-4 py-4">
-        <Box className="flex flex-col gap-2">
-          <Box data-testid="patterns-panel-identity" className="flex min-w-0 items-center gap-2">
-            <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
-            <SymbolTvLink
-              symbol={props.hit.symbol}
-              testId="patterns-chart-symbol-link"
-              className="min-w-0 flex-1"
-            >
-              <Text fw={600} className="truncate text-ui-label leading-none">
-                {props.hit.symbol}
-              </Text>
-            </SymbolTvLink>
-          </Box>
-          <Box
-            data-testid="patterns-panel-meta"
-            className="flex min-w-0 flex-wrap items-center justify-between gap-2"
-          >
-            {/* The name wraps to two lines beside the shrink-0 badges instead
-                of truncating to a stub ("Ascending Cha…") at rail width; the
-                6rem floor lets the badges drop to their own line on narrower
-                rails, and `title` stays as the very-narrow last resort. */}
-            <Text
-              size="xs"
-              c="dimmed"
-              title={props.hit.pattern_name}
-              className="min-w-24 flex-1 line-clamp-2 text-ui-micro"
-            >
-              {props.hit.pattern_name}
-            </Text>
-            <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-2">
-              <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
-              <QualityBadge quality={props.hit.quality} />
+    <Box className="flex h-full min-h-0 min-w-0 flex-col">
+      <Box
+        data-testid="patterns-fullscreen-panel"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      >
+        <Box className="flex flex-col gap-3 px-4 py-4">
+          <Box className="flex flex-col gap-2">
+            <Box data-testid="patterns-panel-identity" className="flex min-w-0 items-center gap-2">
+              <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
+              <SymbolTvLink
+                symbol={props.hit.symbol}
+                testId="patterns-chart-symbol-link"
+                className="min-w-0 flex-1"
+              >
+                <Text fw={600} className="truncate text-ui-label leading-none">
+                  {props.hit.symbol}
+                </Text>
+              </SymbolTvLink>
             </Box>
-          </Box>
-          {/* The date anchor + relative age get their own stacked line: in
-              the symbol row a shrink-0 age squeezed long symbols (RELIANCE)
-              to a truncated stub at rail width. */}
-          <Text
-            size="xs"
-            c="dimmed"
-            className="min-w-0 truncate font-mono tabular-nums text-ui-micro"
-            data-testid="patterns-panel-age"
-            title={patternAgeTooltip(props.hit)}
-          >
-            {props.hit.timeframe} · {patternAgeLabel(props.hit)}
-          </Text>
-        </Box>
-
-        <Box
-          className="flex flex-col gap-3"
-          data-testid="patterns-panel-quote-row"
-        >
-          <Box className="flex min-w-0 flex-col gap-2">
-            <Text
-              size="xs"
-              c="dimmed"
-              className="text-ui-micro uppercase tracking-[0.4px]"
-              data-testid="patterns-close-label"
+            <Box
+              data-testid="patterns-panel-meta"
+              className="flex min-w-0 flex-wrap items-center justify-between gap-2"
             >
-              {closeLabel()}
-              <Show when={series().isPartial}>
-                <span
-                  data-testid="patterns-close-partial"
-                  className="ml-1 normal-case tracking-normal"
-                  style={{ color: WARNING }}
-                >
-                  (live)
-                </span>
-              </Show>
-            </Text>
-            <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-close-price-row">
-              <Text fw={600} className="min-w-0 font-mono tabular-nums text-ui-heading leading-none">
-                {formatChartPrice(series().close, props.market)}
-              </Text>
+              {/* The name wraps to two lines beside the shrink-0 badges instead
+                  of truncating to a stub ("Ascending Cha…") at rail width; the
+                  6rem floor lets the badges drop to their own line on narrower
+                  rails, and `title` stays as the very-narrow last resort. */}
               <Text
                 size="xs"
-                fw={600}
-                className="shrink-0 font-mono tabular-nums text-ui-micro"
-                c={series().changePct != null ? getPnLTextColor(series().changePct!) : undefined}
+                c="dimmed"
+                title={props.hit.pattern_name}
+                className="min-w-24 flex-1 line-clamp-2 text-ui-micro"
               >
-                {series().changePct != null ? formatPercentage(series().changePct!, 2) : "—"}
+                {props.hit.pattern_name}
               </Text>
-            </Box>
-            <Show when={showLiveQuote()}>
-              <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-ltp-line">
-                <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
-                  LTP
-                </Text>
-                <Text fw={600} className="font-mono tabular-nums text-ui-label leading-none">
-                  {formatChartPrice(props.livePrice!, props.market)}
-                </Text>
-                <Text
-                  size="xs"
-                  fw={600}
-                  className="font-mono tabular-nums text-ui-micro"
-                  c={props.liveChange != null ? getPnLTextColor(props.liveChange) : undefined}
-                  data-testid="patterns-ltp-change"
-                >
-                  {props.liveChange != null ? formatPercentage(props.liveChange, 2) : "—"}
-                </Text>
+              <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-2">
+                <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
+                <QualityBadge quality={props.hit.quality} />
               </Box>
-            </Show>
-          </Box>
-          <Show when={props.hit.confidence != null}>
-            <Box
-              className="flex w-full min-w-0 flex-col gap-2"
-              data-testid="patterns-confidence"
+            </Box>
+            {/* The date anchor + relative age get their own stacked line: in
+                the symbol row a shrink-0 age squeezed long symbols (RELIANCE)
+                to a truncated stub at rail width. */}
+            <Text
+              size="xs"
+              c="dimmed"
+              className="min-w-0 truncate font-mono tabular-nums text-ui-micro"
+              data-testid="patterns-panel-age"
+              title={patternAgeTooltip(props.hit)}
             >
-              <Box className="flex items-baseline justify-between gap-2">
-                <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
-                  Confidence
+              {props.hit.timeframe} · {patternAgeLabel(props.hit)}
+            </Text>
+          </Box>
+
+          <Box
+            className="flex flex-col gap-3"
+            data-testid="patterns-panel-quote-row"
+          >
+            <Box className="flex min-w-0 flex-col gap-2">
+              <Text
+                size="xs"
+                c="dimmed"
+                className="text-ui-micro uppercase tracking-[0.4px]"
+                data-testid="patterns-close-label"
+              >
+                {closeLabel()}
+                <Show when={series().isPartial}>
+                  <span
+                    data-testid="patterns-close-partial"
+                    className="ml-1 normal-case tracking-normal"
+                    style={{ color: WARNING }}
+                  >
+                    (live)
+                  </span>
+                </Show>
+              </Text>
+              <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-close-price-row">
+                <Text fw={600} className="min-w-0 font-mono tabular-nums text-ui-heading leading-none">
+                  {formatChartPrice(series().close, props.market)}
                 </Text>
                 <Text
                   size="xs"
                   fw={600}
                   className="shrink-0 font-mono tabular-nums text-ui-micro"
-                  data-testid="patterns-confidence-value"
+                  c={series().changePct != null ? getPnLTextColor(series().changePct!) : undefined}
                 >
-                  {formatScore(props.hit.confidence)}%
+                  {series().changePct != null ? formatPercentage(series().changePct!, 2) : "—"}
                 </Text>
               </Box>
+              <Show when={showLiveQuote()}>
+                <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-ltp-line">
+                  <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
+                    LTP
+                  </Text>
+                  <Text fw={600} className="font-mono tabular-nums text-ui-label leading-none">
+                    {formatChartPrice(props.livePrice!, props.market)}
+                  </Text>
+                  <Text
+                    size="xs"
+                    fw={600}
+                    className="font-mono tabular-nums text-ui-micro"
+                    c={props.liveChange != null ? getPnLTextColor(props.liveChange) : undefined}
+                    data-testid="patterns-ltp-change"
+                  >
+                    {props.liveChange != null ? formatPercentage(props.liveChange, 2) : "—"}
+                  </Text>
+                </Box>
+              </Show>
+            </Box>
+            <Show when={props.hit.confidence != null}>
               <Box
-                className="h-1 w-full overflow-hidden rounded-full bg-fin-surface-alt"
-                data-testid="patterns-confidence-bar"
+                className="flex w-full min-w-0 flex-col gap-2"
+                data-testid="patterns-confidence"
               >
+                <Box className="flex items-baseline justify-between gap-2">
+                  <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
+                    Confidence
+                  </Text>
+                  <Text
+                    size="xs"
+                    fw={600}
+                    className="shrink-0 font-mono tabular-nums text-ui-micro"
+                    data-testid="patterns-confidence-value"
+                  >
+                    {formatScore(props.hit.confidence)}%
+                  </Text>
+                </Box>
                 <Box
-                  className="h-full rounded-full"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, props.hit.confidence ?? 0))}%`,
-                    "background-color": PRIMARY,
-                  }}
-                />
+                  className="h-1 w-full overflow-hidden rounded-full bg-fin-surface-alt"
+                  data-testid="patterns-confidence-bar"
+                >
+                  <Box
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, props.hit.confidence ?? 0))}%`,
+                      "background-color": PRIMARY,
+                    }}
+                  />
+                </Box>
               </Box>
+            </Show>
+          </Box>
+          <Show when={props.impliedMoveReadout}>
+            <Box data-testid="patterns-implied-move" className="min-w-0">
+              <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
+                {props.impliedMoveReadout}
+              </Text>
+            </Box>
+          </Show>
+          <Show when={props.oiLevelsReadout}>
+            <Box data-testid="patterns-oi-levels" className="min-w-0">
+              <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
+                {props.oiLevelsReadout}
+              </Text>
             </Box>
           </Show>
         </Box>
-        <Show when={props.impliedMoveReadout}>
-          <Box data-testid="patterns-implied-move" className="min-w-0">
-            <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
-              {props.impliedMoveReadout}
+
+        <Show when={!props.docked && props.hits && props.onSelectHit}>
+          <Box className="border-t border-fin-border px-4 py-3">
+            <FullscreenPatternList
+              hits={props.hits!}
+              activeKey={activeKey()}
+              onSelect={props.onSelectHit!}
+            />
+          </Box>
+        </Show>
+
+        <Show when={props.hit.notes}>
+          <Box className="flex flex-col gap-2 border-t border-fin-border px-4 py-3">
+            <SectionLabel>Notes</SectionLabel>
+            <Text
+              size="xs"
+              c="dimmed"
+              className="text-ui-micro leading-relaxed [text-wrap:pretty] [overflow-wrap:anywhere]"
+              data-testid="patterns-notes-text"
+            >
+              {props.hit.notes}
             </Text>
           </Box>
         </Show>
-        <Show when={props.oiLevelsReadout}>
-          <Box data-testid="patterns-oi-levels" className="min-w-0">
-            <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
-              {props.oiLevelsReadout}
-            </Text>
-          </Box>
-        </Show>
-      </Box>
-
-      <Show when={!props.docked && props.hits && props.onSelectHit}>
-        <Box className="border-t border-fin-border px-4 py-3">
-          <FullscreenPatternList
-            hits={props.hits!}
-            activeKey={activeKey()}
-            onSelect={props.onSelectHit!}
-          />
-        </Box>
-      </Show>
-
-      <Show when={props.hit.notes}>
-        <Box className="flex flex-col gap-2 border-t border-fin-border px-4 py-3">
-          <SectionLabel>Notes</SectionLabel>
-          <Text
-            size="xs"
-            c="dimmed"
-            className="text-ui-micro leading-relaxed [text-wrap:pretty] [overflow-wrap:anywhere]"
-            data-testid="patterns-notes-text"
-          >
-            {props.hit.notes}
-          </Text>
-        </Box>
-      </Show>
-
-      <Show
-        when={props.docked}
-        fallback={
-          props.hit.family === "harmonic" ? (
+        <Show when={!props.docked}>
+          {props.hit.family === "harmonic" ? (
             <HarmonicKeyPointLegend hit={props.hit} market={props.market} />
           ) : (
             <KeyPointLegend hit={props.hit} />
-          )
-        }
-      >
+          )}
+        </Show>
+        <PivotList pivots={props.hit.pivots} market={props.market} />
+      </Box>
+      <Show when={props.docked}>
         {/* Docked panels are ~250px tall: the full grid sits below the fold.
-            Pin one compact row to the scrollport bottom so the pivot labels
-            stay visible without scrolling. */}
+            The compact row is a footer outside the scrollport so it never
+            covers the last readout line at rest. */}
         <Box
           data-testid="patterns-key-point-legend-pinned"
-          className="sticky bottom-0 z-[2] flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-fin-border bg-fin-bg px-4 py-1 font-mono text-ui-micro"
+          className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-fin-border bg-fin-bg px-4 py-1 font-mono text-ui-micro"
         >
           <span className="uppercase tracking-[0.4px] text-fin-text-muted">Keys</span>
           <For each={props.hit.key_points ?? []}>
@@ -806,7 +806,6 @@ function FullscreenPanel(props: {
           </For>
         </Box>
       </Show>
-      <PivotList pivots={props.hit.pivots} market={props.market} />
     </Box>
   );
 }

@@ -165,12 +165,16 @@ export function PatternCard(props: PatternCardProps) {
             className="max-w-full shrink-0"
             style={{ "min-width": "72px" }}
           />
+          {/* The name is the row's flexible item and never ellipsizes: it
+              wraps (breaking long tokens) so the whole pattern name stays
+              readable even at four grid columns, while the symbol keeps its
+              shrink-0/72px floor. Status/score/Details live below and cannot
+              squeeze this row. */}
           <Text
             size="xs"
             c="dimmed"
-            truncate
             title={hit().pattern_name}
-            className="min-w-0 flex-1"
+            className="min-w-0 flex-1 break-words"
             style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
           >
             {hit().pattern_name}

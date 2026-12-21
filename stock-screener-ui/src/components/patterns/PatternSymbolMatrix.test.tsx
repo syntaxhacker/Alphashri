@@ -305,7 +305,7 @@ describe("PatternSymbolMatrix", () => {
       "patterns-matrix-row-AAA",
       "patterns-matrix-row-BBB",
     ]);
-    for (const header of ["Symbol", "LTP", "Chg %", "5m", "1D", "1W", "Score", "Pos %", "Patterns"]) {
+    for (const header of ["Symbol", "LTP", "Chg %", "5m", "1D", "1W", "Score", "Patterns"]) {
       expect(within(table).getAllByText(header).length).toBeGreaterThanOrEqual(1);
     }
   });
@@ -323,8 +323,9 @@ describe("PatternSymbolMatrix", () => {
     expect(cellsA[4]).toHaveTextContent("▼");
     expect(cellsA[5]).toHaveTextContent("—");
     expect(cellsA[6]).toHaveTextContent("82.5");
-    // best hit is a reversal, so range_pos is not a real base metric.
-    expect(cellsA[7]).toHaveTextContent("—");
+    // No base hit in the window: Pos % is dropped rather than shipped as dashes.
+    expect(within(rowAEl).queryByTestId("patterns-matrix-pos-AAA")).not.toBeInTheDocument();
+    expect(cellsA[7]).toHaveTextContent("Double Bottom 5m");
 
     const rowBEl = screen.getByTestId("patterns-matrix-row-BBB");
     const cellsB = within(rowBEl).getAllByRole("cell");
@@ -334,7 +335,7 @@ describe("PatternSymbolMatrix", () => {
     expect(cellsB[4]).toHaveTextContent("—");
     expect(cellsB[5]).toHaveTextContent("▲");
     expect(cellsB[6]).toHaveTextContent("66.4");
-    expect(cellsB[7]).toHaveTextContent("—");
+    expect(cellsB[7]).toHaveTextContent("Ascending Triangle 1W");
   });
 
   test("crafted row: symbol+name, grouped LTP, signed change, TF glyph/chip and formatted score/pos", () => {
@@ -426,6 +427,40 @@ describe("PatternSymbolMatrix", () => {
     expect(screen.getByTestId("patterns-matrix-pos-REV")).toHaveTextContent("—");
   });
 
+  test("drops the Pos % column when no visible row carries a base position", () => {
+    // range_pos comes only from the consolidation detector; every other
+    // pattern leaves it null. A window with no base hit must not ship a
+    // column that is nothing but dashes.
+    const { rowA, rowB } = fixtureRows();
+    render(() => <PatternSymbolMatrix rows={[rowA, rowB]} timeframes={["5m", "1D", "1W"]} onSelect={vi.fn()} />);
+    const table = screen.getByTestId("patterns-symbol-matrix");
+    expect(within(table).queryByText("Pos %")).not.toBeInTheDocument();
+    expect(screen.queryByTestId(/patterns-matrix-pos-/)).not.toBeInTheDocument();
+  });
+
+  test("a non-base range_pos alone does not bring the Pos % column back", () => {
+    // Reversal hits can carry a raw range_pos, but it describes no base range.
+    const reversalHit = makeHit({ id: 32, symbol: "REV", range_pos: 0 });
+    const row = makeRow({ symbol: "REV", hits: [reversalHit], best: reversalHit, hit_count: 1 });
+    render(() => <PatternSymbolMatrix rows={[row]} timeframes={["1D"]} onSelect={vi.fn()} />);
+    expect(screen.queryByText("Pos %")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-matrix-pos-REV")).not.toBeInTheDocument();
+  });
+
+  test("the Pos % header explains that only consolidation bases have a position", () => {
+    const baseHit = makeHit({
+      id: 31,
+      symbol: "BASE",
+      pattern_id: "consolidation",
+      pattern_name: "Consolidation",
+      range_pos: 62,
+    });
+    const row = makeRow({ symbol: "BASE", hits: [baseHit], best: baseHit, hit_count: 1 });
+    render(() => <PatternSymbolMatrix rows={[row]} timeframes={["1D"]} onSelect={vi.fn()} />);
+    expect(screen.getByTestId("patterns-matrix-pos-BASE")).toHaveTextContent("62%");
+    expect(screen.getByText("Pos %").getAttribute("title")).toMatch(/consolidation/i);
+  });
+
   test("slim matrix hit without candle info renders its cell and makes no missing-candles claim", () => {
     // Slim whitelist hits never carry `candles`, so their candle state is
     // unknown — the cell renders (with its chip) and no marker claims otherwise.
@@ -499,7 +534,7 @@ describe("PatternSymbolMatrix", () => {
     render(() => <PatternSymbolMatrix rows={[rowA, rowB]} timeframes={["5m", "1D", "1W"]} onSelect={onSelect} />);
 
     const rowAEl = screen.getByTestId("patterns-matrix-row-AAA");
-    const patternsCell = within(rowAEl).getAllByRole("cell")[8];
+    const patternsCell = within(rowAEl).getAllByRole("cell")[7];
     const chips = Array.from(patternsCell.querySelectorAll("button")).map((el) => el.textContent);
     expect(chips).toEqual(["Double Bottom 5m", "Head and Shoulders 1D"]);
 
@@ -678,7 +713,8 @@ describe("PatternSymbolMatrix", () => {
     expect(onSelect).toHaveBeenCalledWith(strong5m);
     const cells = within(screen.getByTestId("patterns-matrix-row-STR")).getAllByRole("cell");
     expect(cells[5]).toHaveTextContent("90.0");
-    expect(cells[6]).toHaveTextContent("—");
+    expect(cells[6]).toHaveTextContent("Strong 5m 5m");
+    expect(cells[6]).toHaveTextContent("Strong 1D 1D");
   });
 
   test("equal conviction keeps the first hit as best while chips still sort by status", () => {
@@ -708,7 +744,7 @@ describe("PatternSymbolMatrix", () => {
     fireEvent.click(screen.getByTestId("patterns-matrix-row-TIE"));
     expect(onSelect).toHaveBeenCalledWith(forming);
     const cells = within(screen.getByTestId("patterns-matrix-row-TIE")).getAllByRole("cell");
-    const chips = Array.from(cells[7].querySelectorAll("button")).map((el) => el.textContent);
+    const chips = Array.from(cells[6].querySelectorAll("button")).map((el) => el.textContent);
     expect(chips).toEqual(["Tie Beta 1D", "Tie Alpha 5m"]);
   });
 
@@ -747,9 +783,9 @@ describe("PatternSymbolMatrix", () => {
     const cells = within(screen.getByTestId("patterns-matrix-row-CCC")).getAllByRole("cell");
     expect(cells[3]).toHaveTextContent("▲2");
     expect(within(cells[3]).getByTitle("2 patterns · latest: Latest")).toBeInTheDocument();
-    const chips = Array.from(cells[7].querySelectorAll("button")).map((el) => el.textContent);
+    const chips = Array.from(cells[6].querySelectorAll("button")).map((el) => el.textContent);
     expect(chips).toEqual(["Latest 5m", "Daily 1D"]);
-    expect(within(cells[7]).queryByText("+1")).not.toBeInTheDocument();
+    expect(within(cells[6]).queryByText("+1")).not.toBeInTheDocument();
   });
 
   test("filters rows, scores and chips to the selected timeframes", () => {
@@ -760,8 +796,7 @@ describe("PatternSymbolMatrix", () => {
     const cells = within(screen.getByTestId("patterns-matrix-row-AAA")).getAllByRole("cell");
     expect(cells[3]).toHaveTextContent("▼");
     expect(cells[4]).toHaveTextContent("55.0");
-    expect(cells[5]).toHaveTextContent("—");
-    const chips = Array.from(cells[6].querySelectorAll("button")).map((el) => el.textContent);
+    const chips = Array.from(cells[5].querySelectorAll("button")).map((el) => el.textContent);
     expect(chips).toEqual(["Head and Shoulders 1D"]);
   });
 
@@ -795,7 +830,7 @@ describe("PatternSymbolMatrix", () => {
     const { rowA, rowB } = fixtureRows();
     render(() => <PatternSymbolMatrix rows={[rowA, rowB]} timeframes={["5m", "1D", "1W"]} onSelect={vi.fn()} />);
     const table = screen.getByTestId("patterns-symbol-matrix");
-    expect(table.style.minWidth).toBe(`${Math.max(720, 9 * 76)}px`);
+    expect(table.style.minWidth).toBe(`${Math.max(720, 8 * 76)}px`);
     const panel = table.closest(".paper-tanstack-container") as HTMLElement;
     expect(panel.style.maxHeight).toBe("");
     expect(panel.style.flex).toContain("1 1 0%");
@@ -847,7 +882,16 @@ describe("PatternSymbolMatrix", () => {
 
   test("header alignment matches the columns", () => {
     const { rowA } = fixtureRows();
-    render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["5m", "1D"]} onSelect={vi.fn()} />);
+    // A base hit keeps the conditional Pos % column in the table.
+    const baseHit = makeHit({
+      id: 33,
+      symbol: "BASE",
+      pattern_id: "consolidation",
+      pattern_name: "Consolidation",
+      range_pos: 50,
+    });
+    const baseRow = makeRow({ symbol: "BASE", hits: [baseHit], best: baseHit, hit_count: 1 });
+    render(() => <PatternSymbolMatrix rows={[rowA, baseRow]} timeframes={["5m", "1D"]} onSelect={vi.fn()} />);
     const table = screen.getByTestId("patterns-symbol-matrix");
     const header = (label: string) => within(table).getByText(label).closest("th") as HTMLElement;
     expect(header("Symbol").style.textAlign).toBe("left");
@@ -897,7 +941,7 @@ describe("PatternSymbolMatrix identity and filtering", () => {
     expect(after.visibleRowsBuilds).toBe(1);
     expect(after.symbolCellRenders).toBe(1);
     expect(after.tfGlyphRenders).toBe(3);
-    expect(after.numTextRenders).toBe(4);
+    expect(after.numTextRenders).toBe(3);
     expect(after.patternChipRenders).toBe(1);
     const bCells = within(screen.getByTestId("patterns-matrix-row-BBB")).getAllByRole("cell");
     expect(bCells[1]).toHaveTextContent("₹999.00");
@@ -916,8 +960,8 @@ describe("PatternSymbolMatrix identity and filtering", () => {
     expect(after.visibleRowsBuilds).toBe(1);
     expect(screen.queryByTestId("patterns-matrix-row-BBB")).not.toBeInTheDocument();
     const cells = within(screen.getByTestId("patterns-matrix-row-AAA")).getAllByRole("cell");
-    expect(cells).toHaveLength(7);
-    const chips = Array.from(cells[6].querySelectorAll("button")).map((el) => el.textContent);
+    expect(cells).toHaveLength(6);
+    const chips = Array.from(cells[5].querySelectorAll("button")).map((el) => el.textContent);
     expect(chips).toEqual(["Head and Shoulders 1D"]);
   });
 

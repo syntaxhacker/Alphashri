@@ -430,7 +430,7 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
               <tr>
                 <th
                   scope="col"
-                  className="sticky left-0 top-0 z-20 border-b border-fin-border bg-fin-surface px-2 py-1 text-left font-semibold text-fin-text"
+                  className="sticky left-0 top-0 z-20 min-w-32 border-b border-fin-border bg-fin-surface px-2 py-1 text-left font-semibold text-fin-text"
                 >
                   Symbol
                 </th>
@@ -462,6 +462,10 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                     );
                   }}
                 </For>
+                {/* Full-width spacer: leftover table width lands here instead
+                    of stretching the TF columns (one populated TF otherwise
+                    takes the whole remaining width). */}
+                <th aria-hidden="true" className="w-full border-b border-fin-border" />
               </tr>
             </thead>
             <tbody>
@@ -527,7 +531,7 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                                   </span>
                                 }
                               >
-                                <span className="flex flex-col items-center gap-1">
+                                <span className="flex w-full max-w-40 flex-col items-center gap-1">
                                   <For each={hits().slice(0, MAX_CHIPS_PER_CELL)}>
                                     {(hit) => <HitChip hit={hit} onSelect={props.onSelect} />}
                                   </For>
@@ -547,6 +551,8 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                         );
                       }}
                     </For>
+                    {/* Mirrors the header spacer so row rules span the table. */}
+                    <td aria-hidden="true" className="w-full border-b border-fin-border" />
                   </tr>
                 )}
               </For>

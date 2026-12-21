@@ -107,6 +107,10 @@ describe("PatternCard", () => {
     expect(name).toHaveAttribute("title", "Falling Wedge");
     expect(name.className).toContain("min-w-0");
     expect(name.className).toContain("flex-1");
+    // The name must never ellipsize at four grid columns: it wraps instead,
+    // so a long pattern name stays fully readable (status text lives below).
+    expect(name.className).not.toContain("truncate");
+    expect(name.className).toContain("break-words");
 
     const symbol = screen.getByTestId("patterns-card-tv-IRCON-falling_wedge-wrap");
     expect(symbol.className).toContain("shrink-0");

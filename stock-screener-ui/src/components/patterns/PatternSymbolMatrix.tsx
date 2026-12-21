@@ -403,8 +403,24 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
     if (row.best) props.onSelect(row.best);
   };
 
+  // `range_pos` is only produced by the consolidation detector (a base hit);
+  // every other pattern leaves it null. A window without a single base
+  // position would render the Pos % column as nothing but dashes, so it is
+  // dropped entirely instead. A memo (not a plain read) keeps the columns memo
+  // from rebuilding on row churn while the boolean stays unchanged.
+  const hasPosValues = createMemo(() =>
+    visibleRows().some(
+      (row) =>
+        row.best != null &&
+        isBaseHit(row.best) &&
+        row.best.range_pos != null &&
+        Number.isFinite(row.best.range_pos),
+    ),
+  );
+
   // Cell renderers read the volatile props (selection, chip callbacks) only when
-  // invoked, so this memo depends solely on the ordered timeframe list.
+  // invoked, so this memo depends solely on the ordered timeframe list (plus
+  // the Pos % presence boolean, which only notifies when it flips).
   const columns = createMemo<TableColumnDef<PatternMatrixRow>[]>(() => {
     matrixStats.columnsBuilds += 1;
     const tfColumns: TableColumnDef<PatternMatrixRow>[] = orderedTimeframes().map((tf) => ({
@@ -474,32 +490,39 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
           <NumText value={ctx.row.original.best?.confidence} format={formatScore} />
         ),
       },
-      {
-        id: "pos",
-        header: () => (
-          <abbr
-            title="Position within the pattern's price range, 0% at the low and 100% at the high."
-            className="cursor-help no-underline"
-          >
-            Pos %
-          </abbr>
-        ),
-        accessorFn: (row) => row.best?.range_pos ?? null,
-        size: 64,
-        meta: { align: "right" },
-        cell: (ctx) => {
-          const best = ctx.row.original.best;
-          return (
-            <NumText
-              // accessorFn stays numeric for sorting; only the rendered cell
-              // is gated because non-base rows have no meaningful range_pos.
-              value={isBaseHit(best) ? best?.range_pos : null}
-              format={formatRangePos}
-              testId={`patterns-matrix-pos-${ctx.row.original.symbol}`}
-            />
-          );
-        },
-      },
+      // Shown only when the loaded window actually carries a base position:
+      // a full column of dashes teaches nothing (see `hasPosValues`).
+      ...(hasPosValues()
+        ? [
+            {
+              id: "pos",
+              header: () => (
+                <abbr
+                  title="Position within a consolidation base's price range: 0% at the base low, 100% at the base high. Only consolidation patterns have a base range, so every other pattern shows a dash."
+                  className="cursor-help no-underline"
+                >
+                  Pos %
+                </abbr>
+              ),
+              accessorFn: (row: PatternMatrixRow) => row.best?.range_pos ?? null,
+              size: 64,
+              meta: { align: "right" },
+              cell: (ctx) => {
+                const best = ctx.row.original.best;
+                return (
+                  <NumText
+                    // accessorFn stays numeric for sorting; only the rendered
+                    // cell is gated because non-base rows have no meaningful
+                    // range_pos.
+                    value={isBaseHit(best) ? best?.range_pos : null}
+                    format={formatRangePos}
+                    testId={`patterns-matrix-pos-${ctx.row.original.symbol}`}
+                  />
+                );
+              },
+            } satisfies TableColumnDef<PatternMatrixRow>,
+          ]
+        : []),
       {
         id: "patterns",
         header: "Patterns",
