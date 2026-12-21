@@ -168,8 +168,6 @@ const HEIGHT = 420;
 const CENTER_X = WIDTH / 2;
 const CENTER_Y = 212;
 const RADIUS = 148;
-/** Display cap: the radar is the hero of the body; the panel is ~1390px wide. */
-const MAX_DISPLAY_WIDTH = 800;
 const LABEL_GAP = 24;
 const RING_STEPS = [25, 50, 75, 100] as const;
 const AXIS_COUNT = RADAR_PERIODS.length;
@@ -400,24 +398,25 @@ export function RadarView(props: VisRenderProps) {
             data-testid="radar-body"
             data-reduced-motion={reducedMotion() ? "true" : "false"}
           >
-            {/* One centred column keeps the chart, legend and table on the same
-                measure instead of stretching the table across a 4K pane. */}
+            {/* The chart is the hero: it fills the body instead of letterboxing
+                inside a centred 860px column. The table keeps its own scroll. */}
             <Box
               className="flex flex-col gap-2"
-              style={{ width: "100%", "max-width": "860px", margin: "0 auto" }}
+              style={{ width: "100%" }}
               data-testid="radar-content"
             >
-              <Box className="flex justify-center">
+              <Box className="flex min-h-0 flex-1 justify-center">
                 <svg
                   role="img"
                   aria-label={chartAriaLabel()}
                   viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+                  preserveAspectRatio="xMidYMid meet"
                   data-testid="radar-chart"
                   data-axis-maxes={maxima().join(",")}
                   style={{
                     width: "100%",
-                    "max-width": `${MAX_DISPLAY_WIDTH}px`,
-                    height: "auto",
+                    height: "100%",
+                    "min-height": "320px",
                     display: "block",
                     "font-family": MONO,
                     "font-variant-numeric": "tabular-nums",
