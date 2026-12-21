@@ -389,6 +389,19 @@ def test_themes_list(theme_client):
     assert by_slug["defence"]["description"] == "Defence makers"
 
 
+def test_theme_members_bulk(theme_client):
+    # The heatmap's Group by theme reads the whole symbol -> themes map in one
+    # request. "members" must not be parsed as a slug (route order).
+    resp = theme_client.get("/api/sector/themes/members")
+    assert resp.status_code == 200
+    themes = resp.json()["themes"]
+    assert [t["slug"] for t in themes] == ["defence", "railways"]
+    by_slug = {t["slug"]: t for t in themes}
+    assert by_slug["defence"]["name"] == "Defence"
+    assert by_slug["defence"]["symbols"] == ["BEL", "HAL"]  # sorted
+    assert by_slug["railways"]["symbols"] == sorted(by_slug["railways"]["symbols"])
+
+
 def test_theme_detail_and_404(theme_client):
     with patch.object(sector_module, "_fetch_group_data", return_value=pd.DataFrame()):
         resp = theme_client.get("/api/sector/themes/defence")

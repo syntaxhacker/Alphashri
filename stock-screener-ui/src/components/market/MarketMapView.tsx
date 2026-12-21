@@ -13,6 +13,7 @@ import {
 import { Box, Checkbox, Modal, Select, Switch, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { displaySymbol } from "@/config/tvSymbols";
+import { fetchThemeMembership } from "@/api/sector";
 import { VIS_EMPTY_FILL_CLASS } from "./vis/VisFrame";
 import type { HeatmapStock } from "@/api/heatmap";
 import {
@@ -1663,8 +1664,29 @@ export function MarketMapView(props: MarketMapViewProps) {
   // sector grouping by default, through `defaultGroupBy` at its registry
   // entry. The signals live here like the map's other transient controls.
   const showGroupControls = () => props.showGroupControls ?? props.showSizeControl !== false;
-  const [groupBy, setGroupBy] = createSignal<"none" | "sector">(props.defaultGroupBy ?? "none");
-  const grouped = createMemo(() => groupBy() === "sector");
+  const [groupBy, setGroupBy] = createSignal<"none" | "sector" | "theme">(
+    props.defaultGroupBy ?? "none",
+  );
+  const grouped = createMemo(() => groupBy() !== "none");
+  // Theme grouping needs the server's DB-backed membership (curated themes are
+  // India-only). Fetched once, lazily, the first time theme mode is chosen.
+  const [themeMembership, setThemeMembership] = createSignal<Map<string, string[]>>(new Map());
+  const [themeVersion, setThemeVersion] = createSignal(0);
+  const [themeLoadFailed, setThemeLoadFailed] = createSignal(false);
+  createEffect(() => {
+    if (groupBy() !== "theme" || themeVersion() > 0 || themeLoadFailed()) return;
+    const controller = new AbortController();
+    void fetchThemeMembership(controller.signal)
+      .then((membership) => {
+        if (controller.signal.aborted) return;
+        setThemeMembership(membership);
+        setThemeVersion((v) => v + 1);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setThemeLoadFailed(true);
+      });
+    onCleanup(() => controller.abort());
+  });
   const [logosOn, setLogosOn] = createSignal(true);
   const [expanded, setExpanded] = createSignal(false);
   const [groupedWidth, setGroupedWidth] = createSignal<number | undefined>(undefined);
@@ -1696,6 +1718,26 @@ export function MarketMapView(props: MarketMapViewProps) {
   const colorMetric = () => (isMarketSizeMetric(props.colorBy) ? localColor() : metric());
 
   const stocks = createMemo(() => (props.rows ?? EMPTY).map((row) => toTreemapRow(row, props.currency)));
+  // Rows fed to the grouped builder: sector mode groups by the row's own
+  // sector; theme mode re-labels each row with every theme it belongs to, so
+  // each theme is complete (a stock in two themes appears under both). Stocks
+  // outside every curated theme stay visible under "Unclassified".
+  const groupedRows = createMemo(() => {
+    const rows = stocks();
+    if (groupBy() !== "theme") return rows;
+    const membership = themeMembership();
+    const out: MarketTreemapRow[] = [];
+    for (const row of rows) {
+      const key = String(row.symbol ?? "").split(":").pop()?.trim().toUpperCase() ?? "";
+      const themes = membership.get(key);
+      if (!themes || themes.length === 0) {
+        out.push({ ...row, sector: "Unclassified" });
+        continue;
+      }
+      for (const theme of themes) out.push({ ...row, sector: theme });
+    }
+    return out;
+  });
   // The builder resolves the selected metric from this list: it must carry every
   // dropdown option, not just the five legacy size metrics, or a Valuation pick
   // silently falls back to the first metric's area.
@@ -1766,14 +1808,16 @@ export function MarketMapView(props: MarketMapViewProps) {
     | { key: string; value: ReturnType<typeof buildSectorTreemapOption> }
     | undefined;
   const groupedBuilt = () => {
-    const rowsNow = stocks();
+    const rowsNow = groupedRows();
     const metricList = metrics();
     const dark = colorScheme() === "dark";
     const width = groupedWidth();
     const height = groupedHeight();
     // Content signature, not row identity: a poll hands back fresh objects
     // with identical values and the sector builder must not re-run for them.
-    const key = [metric(), dark, width ?? "", height ?? "", stockSignature()].join("#");
+    // Mode and theme version are part of the key: the same rows group (and
+    // duplicate) differently in theme mode.
+    const key = [groupBy(), themeVersion(), metric(), dark, width ?? "", height ?? "", stockSignature()].join("#");
     if (groupedCache && groupedCache.key === key) return groupedCache.value;
     const value = buildSectorTreemapOption(
       rowsNow,
@@ -1787,7 +1831,9 @@ export function MarketMapView(props: MarketMapViewProps) {
     return value;
   };
   const groupedCountText = () =>
-    `${groupedBuilt().stockCount} stocks · ${groupedBuilt().sectorCount} sectors`;
+    groupBy() === "theme"
+      ? `${stocks().length} stocks · ${groupedBuilt().sectorCount} themes`
+      : `${groupedBuilt().stockCount} stocks · ${groupedBuilt().sectorCount} sectors`;
 
   const chooseMetric = (value: string | null) => {
     if (!isMarketSizeMetric(value)) return;
@@ -1796,9 +1842,9 @@ export function MarketMapView(props: MarketMapViewProps) {
   };
 
   const chooseGroup = (value: string | null) => {
-    if (value !== "none" && value !== "sector") return;
+    if (value !== "none" && value !== "sector" && value !== "theme") return;
     // Leaving grouped mode closes its fullscreen overlay with the canvas.
-    if (value !== "sector") setExpanded(false);
+    if (value === "none") setExpanded(false);
     setGroupBy(value);
   };
 
@@ -1849,11 +1895,20 @@ export function MarketMapView(props: MarketMapViewProps) {
           <Show when={showGroupControls()}>
             <Checkbox
               size="xs"
-              label="Group by sector"
-              checked={grouped()}
+              label="Sector"
+              checked={groupBy() === "sector"}
               onChange={(checked) => chooseGroup(checked ? "sector" : "none")}
               data-testid="market-map-group"
             />
+            <Show when={props.currency !== "USD"}>
+              <Checkbox
+                size="xs"
+                label="Theme"
+                checked={groupBy() === "theme"}
+                onChange={(checked) => chooseGroup(checked ? "theme" : "none")}
+                data-testid="market-map-group-theme"
+              />
+            </Show>
             <Switch
               size="xs"
               label="Logos"

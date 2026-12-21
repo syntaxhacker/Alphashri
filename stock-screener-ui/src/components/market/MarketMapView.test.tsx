@@ -43,6 +43,11 @@ const captured = vi.hoisted(() => ({
   chart: null as any,
   dispatchActions: [] as any[],
 }));
+const themeMembershipMock = vi.hoisted(() => vi.fn());
+vi.mock("@/api/sector", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/sector")>();
+  return { ...actual, fetchThemeMembership: themeMembershipMock };
+});
 vi.mock("@/utils/loadEcharts", () => ({
   loadEcharts: async () => ({
     init: () => {
@@ -373,7 +378,8 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
     expect(select()).toHaveAccessibleName("Size the map by");
     const group = screen.getByTestId("market-map-group");
     expect(group).toHaveAttribute("type", "checkbox");
-    expect(group).toHaveAccessibleName("Group by sector");
+    expect(group).toHaveAccessibleName("Sector");
+    expect(screen.getByTestId("market-map-group-theme")).toHaveAccessibleName("Theme");
   });
 
   test("the native select renders five optgroups in the requested order", async () => {
@@ -1198,6 +1204,47 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     );
     expect(groupCheckbox().checked).toBe(true);
     expect(screen.getByTestId("market-map-grouped-canvas")).toBeInTheDocument();
+  });
+
+  test("theme grouping labels parents by theme and keeps each theme complete", async () => {
+    themeMembershipMock.mockResolvedValue(
+      new Map([
+        ["A", ["Defence"]],
+        ["B", ["Defence", "PSU Banks"]],
+      ]),
+    );
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 65)]} />);
+    fireEvent.click(screen.getByTestId("market-map-group-theme"));
+    await vi.waitFor(() =>
+      expect(groupedData().some((p) => p.sectorParent === true)).toBe(true),
+    );
+    expect(groupedData().map((p) => p.name).sort()).toEqual(["Defence", "PSU Banks"]);
+    // A stock in two themes appears under each, so every theme is complete.
+    expect(groupedData().find((p) => p.name === "Defence")!.children).toHaveLength(2);
+    expect(groupedData().find((p) => p.name === "PSU Banks")!.children).toHaveLength(1);
+    // The counter reports unique stocks, not the duplicated tile sum.
+    expect(screen.getByTestId("market-map-count")).toHaveTextContent("2 stocks · 2 themes");
+  });
+
+  test("sector and theme grouping are mutually exclusive", async () => {
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} />);
+    const sector = () => screen.getByTestId("market-map-group") as HTMLInputElement;
+    const theme = () => screen.getByTestId("market-map-group-theme") as HTMLInputElement;
+    expect(sector().checked).toBe(false);
+    expect(theme().checked).toBe(false);
+    fireEvent.click(sector());
+    expect(sector().checked).toBe(true);
+    fireEvent.click(theme());
+    expect(theme().checked).toBe(true);
+    expect(sector().checked).toBe(false);
+    fireEvent.click(theme());
+    expect(theme().checked).toBe(false);
+  });
+
+  test("theme grouping is not offered for the US universe", async () => {
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} currency="USD" />);
+    expect(screen.getByTestId("market-map-group")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-map-group-theme")).not.toBeInTheDocument();
   });
 
   test("Group by Sector switches the builder: parents, children and Other chunks", async () => {
