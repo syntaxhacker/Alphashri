@@ -1180,12 +1180,22 @@ class TestDisplaySignals:
         ]
 
         generator.display_signals(signals)
+        out = capsys.readouterr().out
+        # The table is the only readout: assert the header, both rows and the
+        # formatted values instead of the old no-exception smoke.
+        assert "ORB Signals (2)" in out
+        assert "TEST1" in out and "TEST2" in out
+        assert "₹100.00" in out and "₹99.00" in out and "₹102.00" in out
+        assert "1.50%" in out
+        # The Notes column wraps inside its cell, so assert its first words.
+        assert "Breakout above" in out and "below OR low" in out
 
-    def test_display_signals_empty_list(self):
+    def test_display_signals_empty_list(self, capsys):
         """Test displaying empty signal list."""
         generator = ORBSignalGenerator()
 
         generator.display_signals([])
+        assert "No signals to display" in capsys.readouterr().out
 
 
 
