@@ -13,15 +13,22 @@
  * Playwright + axe, keyboard walkthrough).
  */
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import axe from "axe-core";
 import { afterEach, describe, expect, test } from "vitest";
+import { Accordion } from "@/ui/data-display/Accordion";
+import { Menu } from "@/ui/data-display/Menu";
 import { Tab, Tabs, TabsList, TabsPanel } from "@/ui/data-display/Tabs";
+import { Tree } from "@/ui/data-display/Tree";
+import { DatePicker } from "@/ui/dates/DatePicker";
 import { Alert } from "@/ui/feedback/Alert";
 import { Button } from "@/ui/inputs/Button";
+import { MultiSelect } from "@/ui/inputs/MultiSelect";
 import { Select } from "@/ui/inputs/Select";
+import { Switch } from "@/ui/inputs/Switch";
 import { TextInput } from "@/ui/inputs/TextInput";
 import { Modal } from "@/ui/overlay/Modal";
+import { Popover, PopoverDropdown, PopoverTarget } from "@/ui/overlay/Popover";
 
 // The global setup already cleans up, but keep this file self-contained so it
 // is hermetic even if run with a different setup config.
@@ -68,9 +75,10 @@ function renderSmoke() {
 
 /**
  * Known baseline exceptions: axe rule id -> reason it is tolerated.
- * Empty today: the six smoke states produce zero serious/critical violations.
- * A future exception must be named here with a reason and a narrow selector;
- * never disable the whole suite or lower the impact threshold to hide it.
+ * Empty today: the composite, Modal and the widened primitive matrix all
+ * produce zero serious/critical violations. A future exception must be named
+ * here with a reason and a narrow selector; never disable the whole suite or
+ * lower the impact threshold to hide it.
  */
 const KNOWN_BASELINE_EXCEPTIONS: Readonly<Record<string, string>> = Object.freeze({});
 
@@ -169,5 +177,238 @@ describe("design-system a11y smoke", () => {
         help: violation.help,
       }));
     expect(unexpected).toEqual([]);
+  });
+
+  /**
+   * The interactive primitives the original composite left outside the gate.
+   * Each case owns its render so a violation names the primitive that caused
+   * it, and each runs the same WCAG A/AA axe bar as the composite above.
+   *
+   * No case is skipped. Menu, Popover, Tree and Accordion render in place;
+   * Switch and DatePicker are plain controls; MultiSelect's listbox is
+   * portalled to <body>, so its axe target is document.body rather than the
+   * render container (scanning the container alone would miss the listbox).
+   * Placement maths depends on real layout and is not asserted here — this
+   * gate covers the accessibility tree, not pixels.
+   */
+  type PrimitiveCase = {
+    name: string;
+    render: () => void | Promise<void>;
+    assert: () => void;
+  };
+
+  const PRIMITIVE_CASES: readonly PrimitiveCase[] = [
+    {
+      name: "Menu",
+      render: () => {
+        render(() => (
+          <Menu opened closeOnClickOutside={false} closeOnItemClick={false} onChange={() => undefined}>
+            <Menu.Target>
+              <Button>Bulk actions</Button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Label>Paper positions</Menu.Label>
+              <Menu.Item>Replay fills</Menu.Item>
+              <Menu.Item disabled>Close selected</Menu.Item>
+              <Menu.Divider />
+              <Menu.Item>Save view</Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        ));
+      },
+      assert: () => {
+        const trigger = screen.getByRole("button", { name: "Bulk actions" });
+        expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+        expect(trigger).toHaveAttribute("aria-expanded", "true");
+        expect(screen.getByRole("menu")).toBeInTheDocument();
+        expect(screen.getAllByRole("menuitem")).toHaveLength(3);
+        expect(screen.getByRole("menuitem", { name: "Close selected" })).toHaveAttribute("aria-disabled", "true");
+        expect(screen.getByRole("separator")).toBeInTheDocument();
+      },
+    },
+    {
+      name: "Popover",
+      render: () => {
+        render(() => (
+          <Popover opened onChange={() => undefined}>
+            <PopoverTarget>
+              <button type="button">Open settings</button>
+            </PopoverTarget>
+            <PopoverDropdown>
+              <Button size="xs">Apply</Button>
+            </PopoverDropdown>
+          </Popover>
+        ));
+      },
+      assert: () => {
+        const trigger = screen.getByRole("button", { name: "Open settings" });
+        expect(trigger).toHaveAttribute("aria-haspopup", "dialog");
+        expect(trigger).toHaveAttribute("aria-expanded", "true");
+        const dropdownId = trigger.getAttribute("aria-controls");
+        expect(dropdownId).toBeTruthy();
+        expect(document.getElementById(dropdownId!)).toContainElement(
+          screen.getByRole("button", { name: "Apply" }),
+        );
+      },
+    },
+    {
+      name: "MultiSelect",
+      render: async () => {
+        render(() => (
+          <MultiSelect
+            label="Sectors"
+            data={[
+              { value: "it", label: "IT" },
+              { value: "banks", label: "Banks" },
+            ]}
+            value={["it"]}
+            onChange={() => undefined}
+            clearable
+            description="Frozen sector list"
+          />
+        ));
+        fireEvent.focus(screen.getByRole("combobox"));
+        await screen.findByRole("listbox");
+      },
+      assert: () => {
+        const combo = screen.getByRole("combobox", { name: "Sectors" });
+        const listbox = screen.getByRole("listbox");
+        expect(combo).toHaveAttribute("aria-expanded", "true");
+        expect(combo).toHaveAttribute("aria-controls", listbox.id);
+        const options = screen.getAllByRole("option");
+        expect(options).toHaveLength(2);
+        expect(options[0]).toHaveAttribute("aria-selected", "true");
+        expect(options[1]).toHaveAttribute("aria-selected", "false");
+        // Regression the widened gate caught: an option must be one widget,
+        // never a wrapper around a second focusable control (nested-interactive).
+        for (const option of options) {
+          expect(option.querySelector("input, button, a[href], [tabindex]")).toBeNull();
+        }
+      },
+    },
+    {
+      name: "Switch",
+      render: () => {
+        render(() => (
+          <Switch label="Live quotes" description="Stream prices during market hours" defaultChecked />
+        ));
+      },
+      assert: () => {
+        const control = screen.getByRole("switch", { name: /Live quotes/ });
+        expect(control).toBeChecked();
+        const describedBy = control.getAttribute("aria-describedby");
+        expect(describedBy).toBeTruthy();
+        expect(document.getElementById(describedBy!)).toHaveTextContent("Stream prices during market hours");
+      },
+    },
+    {
+      name: "Tree",
+      render: () => {
+        render(() => (
+          <Tree
+            data={[
+              {
+                value: "a",
+                label: "Alpha",
+                children: [
+                  { value: "a1", label: "Alpha One" },
+                  { value: "a2", label: "Alpha Two", children: [{ value: "a21", label: "Alpha Two Deep" }] },
+                ],
+              },
+              { value: "b", label: "Beta", disabled: true },
+            ]}
+            expanded={["a"]}
+            {...({ "aria-label": "Universe tree" } as Record<string, unknown>)}
+          />
+        ));
+      },
+      assert: () => {
+        expect(screen.getByRole("tree", { name: "Universe tree" })).toBeInTheDocument();
+        expect(screen.getAllByRole("treeitem")).toHaveLength(4);
+        expect(screen.getByRole("group")).toBeInTheDocument();
+        const alpha = screen.getAllByRole("treeitem")[0];
+        expect(alpha).toHaveAttribute("aria-expanded", "true");
+        expect(alpha).toHaveAttribute("aria-level", "1");
+        expect(screen.getByText("Beta").closest('[role="treeitem"]')).toHaveAttribute("aria-disabled", "true");
+      },
+    },
+    {
+      name: "Accordion",
+      render: () => {
+        render(() => (
+          <Accordion defaultValue="filters">
+            <Accordion.Item value="filters">
+              <Accordion.Control>Filters</Accordion.Control>
+              <Accordion.Panel>Applied filters</Accordion.Panel>
+            </Accordion.Item>
+            <Accordion.Item value="risk">
+              <Accordion.Control>Risk controls</Accordion.Control>
+              <Accordion.Panel>Limits</Accordion.Panel>
+            </Accordion.Item>
+          </Accordion>
+        ));
+      },
+      assert: () => {
+        const control = screen.getByRole("button", { name: "Filters" });
+        expect(control).toHaveAttribute("aria-expanded", "true");
+        const panel = screen.getByRole("region");
+        expect(panel).toHaveTextContent("Applied filters");
+        expect(panel).toHaveAttribute("aria-labelledby", control.id);
+        expect(control).toHaveAttribute("aria-controls", panel.id);
+      },
+    },
+    {
+      name: "DatePicker",
+      render: () => {
+        render(() => (
+          <DatePicker
+            placeholder="Expiry date"
+            value={new Date(2026, 3, 20)}
+            onChange={() => undefined}
+            clearable
+            minDate={new Date(2026, 0, 1)}
+            maxDate={new Date(2026, 11, 31)}
+          />
+        ));
+      },
+      assert: () => {
+        const input = screen.getByLabelText("Expiry date");
+        expect(input.tagName).toBe("INPUT");
+        expect(input).toHaveAttribute("type", "date");
+        expect(input).toHaveAttribute("min", "2026-01-01");
+        expect(input).toHaveAttribute("max", "2026-12-31");
+        expect(screen.getByRole("button", { name: "Clear date" })).toBeInTheDocument();
+      },
+    },
+  ];
+
+  describe("widened primitive matrix", () => {
+    for (const primitive of PRIMITIVE_CASES) {
+      test(`${primitive.name}: semantic contract and zero serious/critical axe violations`, async () => {
+        await primitive.render();
+        primitive.assert();
+
+        // document.body, not the render container: MultiSelect portals its
+        // listbox there, and a container-only scan would silently skip it.
+        const result = await axe.run(document.body, {
+          runOnly: { type: "tag", values: [...WCAG_TAGS] },
+        });
+
+        // Guard against a false green: axe must have executed rules here.
+        const executedRules = [...result.passes, ...result.violations, ...result.incomplete];
+        expect(executedRules.length).toBeGreaterThan(5);
+
+        const unexpected = result.violations
+          .filter((violation) => violation.impact === "serious" || violation.impact === "critical")
+          .filter((violation) => !(violation.id in KNOWN_BASELINE_EXCEPTIONS))
+          .map((violation) => ({
+            id: violation.id,
+            impact: violation.impact,
+            targets: violation.nodes.map((node) => node.target.join(" ")),
+            help: violation.help,
+          }));
+        expect(unexpected).toEqual([]);
+      });
+    }
   });
 });

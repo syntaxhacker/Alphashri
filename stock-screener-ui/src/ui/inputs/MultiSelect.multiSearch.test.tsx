@@ -51,19 +51,18 @@ const chipLabels = () =>
     (chip) => chip.firstElementChild?.textContent ?? "",
   );
 
-function optionInput(label: string): HTMLInputElement {
+function optionRow(label: string): HTMLElement {
   const row = [...document.querySelectorAll<HTMLElement>('li[role="option"]')].find((li) =>
     li.textContent?.includes(label),
   );
-  const input = row?.querySelector<HTMLInputElement>('input[type="checkbox"]');
-  if (!input) throw new Error(`option ${label} not rendered`);
-  return input;
+  if (!row) throw new Error(`option ${label} not rendered`);
+  return row;
 }
 
 function pickOption(label: string) {
-  const input = optionInput(label);
-  fireEvent.mouseDown(input);
-  fireEvent.click(input);
+  const row = optionRow(label);
+  fireEvent.mouseDown(row);
+  fireEvent.click(row);
 }
 
 async function flushMicrotasks() {
