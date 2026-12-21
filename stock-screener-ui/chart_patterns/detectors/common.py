@@ -578,7 +578,16 @@ def compute_levels(
     k = max(float(k), 0.0)
     cap = k * max(float(atr_val), 0.0)
 
+    # A measured move must land on a real, positive price. A pattern taller
+    # than its own breakout level would project the bearish target through
+    # zero (a spike frame can do this), so cap the height and keep a small
+    # positive floor under the target -- the same documented floor idea as
+    # ``curve_cup``. The reward uses the capped height, so ``rr`` stays
+    # consistent with the target actually emitted.
+    floor = max(1e-2, 1e-3 * abs(entry))
+
     if direction == "bearish":
+        height = min(height, max(entry - floor, 0.0))
         target = entry - height
         raw_stop = float(opposite_extreme)
         stop = min(raw_stop, entry + cap) if cap > 0 else raw_stop
@@ -879,6 +888,11 @@ def make_hit(
     target, stop, rr = compute_levels(
         direction, breakout_level, pattern_height, opposite_extreme, atr_val
     )
+    # A non-positive or non-finite target is not a price: keep the hit but
+    # clamp it to a small positive floor and drop the (meaningless) rr.
+    if not math.isfinite(float(target)) or float(target) <= 0:
+        target = max(1e-2, 1e-3 * abs(float(breakout_level)))
+        rr = None
     close = df["close"].to_numpy(dtype=float, copy=False)
     if status is None:
         if base_days is not None:

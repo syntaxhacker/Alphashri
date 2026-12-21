@@ -571,6 +571,47 @@ def test_compute_levels_rejects_non_positive_rr():
     assert rr is None
 
 
+def test_compute_levels_floors_bearish_target_above_zero():
+    """A pattern taller than its breakout level must not project below zero."""
+    target, stop, rr = compute_levels("bearish", 100.0, 403.0, 183.0, atr_val=54.6)
+    assert target == pytest.approx(0.1)  # documented floor: max(1e-2, 1e-3*entry)
+    assert stop > 100.0
+    assert rr == pytest.approx((100.0 - target) / (stop - 100.0))
+
+
+def _spike_frame():
+    close = np.full(80, 100.0)
+    close[40] = 500.0
+    return frame(close)
+
+
+def test_spike_frame_targets_stay_positive_and_rr_consistent():
+    """Every detector's measured-move target is a real price on a spike frame.
+
+    The single 500 spike makes a bearish span far taller than its breakout
+    level, which used to project the target through zero while rr stayed
+    positive (v_top target -102 rr 5.51, bearish_engulfing target -303.5
+    rr 4.77).
+    """
+    hits = _hits_on(_spike_frame())
+    assert hits
+    checked = 0
+    for hit in hits:
+        assert hit.target > 0, f"{hit.pattern_id} target {hit.target} <= 0"
+        if hit.rr is None:
+            continue
+        checked += 1
+        if hit.direction == "bearish":
+            reward = hit.breakout_level - hit.target
+            risk = hit.stop - hit.breakout_level
+        else:
+            reward = hit.target - hit.breakout_level
+            risk = hit.breakout_level - hit.stop
+        assert risk > 0, f"{hit.pattern_id} stop on the wrong side"
+        assert hit.rr == pytest.approx(reward / risk, rel=1e-2), hit.pattern_id
+    assert checked, "no hit carried an rr to check"
+
+
 def test_pattern_hit_base_days_defaults_to_none():
     from chart_patterns.detectors.common import PatternHit
 

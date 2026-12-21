@@ -121,6 +121,55 @@ def test_abcd_bearish_complete():
     assert hits[0].direction == "bearish"
 
 
+@pytest.mark.parametrize(
+    "fn,prices",
+    [
+        (harmonics.detect_gartley, GARTLEY_UP),
+        (harmonics.detect_abcd, ABCD_UP),
+    ],
+)
+def test_completed_harmonic_survives_reversal_leg_after_d(fn, prices):
+    """A confirmed D must stay visible once the reversal leg appends a pivot.
+
+    ``_zigzag`` appends the running extreme as a provisional pivot after every
+    confirmed one, so a detector that only inspects the last window shifts past
+    the real pattern as soon as the leg off D starts.
+    """
+    base = fn(zigzag_frame(anchors(prices)), {}) or []
+    assert len(base) == 1
+    for extension in ([prices[-1] + 28.6], [prices[-1] + 28.6, 110.0]):
+        hits = fn(zigzag_frame(anchors(prices + extension)), {}) or []
+        assert len(hits) == 1, f"pattern lost after extension {extension}"
+        hit = hits[0]
+        assert hit.pattern_id == base[0].pattern_id
+        assert hit.end_date == base[0].end_date
+        assert hit.pivots == base[0].pivots
+
+
+@pytest.mark.parametrize(
+    "fn,prices",
+    [
+        (harmonics.detect_gartley, GARTLEY_UP),
+        (harmonics.detect_abcd, ABCD_UP),
+    ],
+)
+def test_harmonic_levels_are_causal_at_pattern_end(fn, prices):
+    """Stop/status/target must not depend on bars after the D pivot."""
+    base = fn(zigzag_frame(anchors(prices)), {}) or []
+    assert len(base) == 1
+    # Rally past D, then fall back below it: the frame-end close is now on the
+    # wrong side of D and the frame-end ATR differs from the ATR at D.
+    extended = fn(zigzag_frame(anchors(prices + [prices[-1] + 28.6, 110.0])), {})
+    assert len(extended) == 1
+    a, b = base[0], extended[0]
+    assert (a.target, a.stop, a.rr, a.status) == (
+        b.target,
+        b.stop,
+        b.rr,
+        b.status,
+    )
+
+
 def test_gartley_rejects_wrong_b_ratio():
     # B/XA = (200-170)/100 = 0.30, outside the Gartley 0.618 ± 0.05 band.
     prices = [100.0, 200.0, 170.0, 185.0, 121.4]

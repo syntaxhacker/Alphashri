@@ -70,6 +70,7 @@ import pandas as pd
 from .. import features as F
 from .common import (
     PROXIMITY_PCT,
+    atr_value_at,
     classify_status,
     iso_ts,
     make_hit,
@@ -345,16 +346,23 @@ def _pivot_dict(df: pd.DataFrame, p: _Pivot) -> dict:
 def _complete_status(
     df: pd.DataFrame, d_price: float, direction: str, end_pos: int
 ) -> str:
-    """Confirmed when D was touched and the last close is on the favorable side."""
-    close = float(df["close"].iloc[-1])
-    favorable = close >= d_price if direction == "bullish" else close <= d_price
+    """Confirmed when D was touched and the close at D is on the favorable side.
+
+    Every frame-derived input is anchored at ``end_pos`` (the D pivot), never at
+    the frame end: a decided hit must not change when later bars arrive.
+    """
+    close = df["close"].to_numpy(dtype=float, copy=False)
+    at_d = float(close[int(max(0, min(end_pos, close.size - 1)))])
+    favorable = at_d >= d_price if direction == "bullish" else at_d <= d_price
     if favorable:
         return "confirmed"
-    return classify_status(df, d_price, direction, end_pos, tol=PROXIMITY_PCT)
+    return classify_status(
+        df, d_price, direction, end_pos, tol=PROXIMITY_PCT, as_of=end_pos
+    )
 
 
-def _stop_buffer(df: pd.DataFrame, d_price: float) -> float:
-    atr_val = float(F.atr_value(df))
+def _stop_buffer(df: pd.DataFrame, d_price: float, end_pos: int) -> float:
+    atr_val = float(atr_value_at(df, end_pos))
     if atr_val > 0:
         return STOP_ATR_MULT * atr_val
     # Degenerate ATR (flat frame): keep a small non-zero buffer so stop > D risk-wise.
@@ -379,7 +387,7 @@ def _build_hit(
     # Include the actual (possibly projected) D point in both the pivot list
     # and the envelope drawing.
     start_pos = points[0].idx
-    buffer = _stop_buffer(df, d_price)
+    buffer = _stop_buffer(df, d_price, end_pos)
     opposite = d_price - buffer if direction == "bullish" else d_price + buffer
     height = abs(b_price - d_price)
     if height <= 0:
@@ -434,8 +442,14 @@ def _xabcd_impl(df: pd.DataFrame, pattern_id: str) -> list:
         return []
 
     # --- complete X,A,B,C,D -------------------------------------------------
-    if len(pivots) >= 5:
-        pts = pivots[-5:]
+    # Newest window first, over every 5-pivot run.  The zigzag appends the
+    # running extreme as a provisional pivot after each confirmed one, so
+    # inspecting only ``pivots[-5:]`` loses a completed pattern as soon as the
+    # reversal leg off D starts (the window shifts to [A,B,C,D,provisional]).
+    # Scanning backwards finds D again while a provisional final window still
+    # lets a freshly completed D (no reversal yet) be reported.
+    for end_i in range(len(pivots) - 1, 3, -1):
+        pts = pivots[end_i - 4 : end_i + 1]
         dir_info = _direction_for_complete(pts)
         if dir_info is not None:
             direction, sign = dir_info
@@ -564,8 +578,11 @@ def _abcd_impl(df: pd.DataFrame) -> list:
     cd_range = (1.0 - ABCD_CD_TOL, 1.0 + ABCD_CD_TOL)
 
     # --- complete A,B,C,D ---------------------------------------------------
-    if len(pivots) >= 4:
-        pts = pivots[-4:]
+    # Newest window first over every 4-pivot run (see the XABCD note above):
+    # a confirmed D stays visible after the reversal leg appends a provisional
+    # pivot, while the provisional window still serves a fresh D.
+    for end_i in range(len(pivots) - 1, 2, -1):
+        pts = pivots[end_i - 3 : end_i + 1]
         dir_info = _direction_for_complete(pts)
         if dir_info is not None:
             direction, sign = dir_info
