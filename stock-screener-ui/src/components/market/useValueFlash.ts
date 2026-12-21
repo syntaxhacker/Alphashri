@@ -19,7 +19,16 @@ import { NEGATIVE, POSITIVE, TEXT } from "@/ui/palette";
 
 export type ValueFlashDirection = "up" | "down" | "flat";
 
-export const VALUE_FLASH_DURATION_MS = 340;
+/**
+ * Total tint lifetime. 340 ms (the old value) left the change visible for
+ * barely a fifth of a second on a dense table; a tick arrives at most every
+ * couple of seconds, so a longer flash never piles up.
+ */
+export const VALUE_FLASH_DURATION_MS = 900;
+/** Share of the duration the tint holds before it starts resolving to the ink. */
+export const VALUE_FLASH_HOLD_RATIO = 0.55;
+/** Slide/fade stays brisk; only the tint is stretched to a readable hold. */
+export const VALUE_FLASH_MOTION_MS = 340;
 export const VALUE_FLASH_STAGGER_MS = 4;
 /** At most this many column groups animate at once; the rest land instantly. */
 export const MAX_CONCURRENT_VALUE_FLASHES = 6;
@@ -200,13 +209,17 @@ function startGroup(
   );
 
   let run: FlashRun | undefined;
+  const holdMs = Math.round(VALUE_FLASH_DURATION_MS * VALUE_FLASH_HOLD_RATIO);
+  const fadeMs = VALUE_FLASH_DURATION_MS - holdMs;
   const handle = animate(elements, {
-    translateY: { from: 3, to: 0 },
-    opacity: { from: 0.55, to: 1 },
-    color: (_target, index) => ({
-      from: tints[index ?? 0],
-      to: inks[index ?? 0],
-    }),
+    translateY: { from: 3, to: 0, duration: VALUE_FLASH_MOTION_MS },
+    opacity: { from: 0.55, to: 1, duration: VALUE_FLASH_MOTION_MS },
+    // Hold the direction tint, then resolve to the semantic ink: a single
+    // fade-out was over before the eye could attribute it to a row.
+    color: (_target, index) => [
+      { from: tints[index ?? 0], to: tints[index ?? 0], duration: holdMs },
+      { to: inks[index ?? 0], duration: fadeMs },
+    ],
     duration: VALUE_FLASH_DURATION_MS,
     ease: "out(3)",
     delay: stagger(VALUE_FLASH_STAGGER_MS),
