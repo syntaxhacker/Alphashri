@@ -190,7 +190,9 @@ def test_snapshot_returns_only_index_members(
     args, kwargs = mock_tv.call_args
     assert args[0] == "america"
     assert kwargs["columns"] == US_COLUMNS
-    assert kwargs["filters"] == [TYPE_STOCK_FILTER]
+    # The index is the authority on its constituents: no stock-only server
+    # filter, or ADR members (type "dr") would never reach the membership gate.
+    assert kwargs["filters"] == []
     assert kwargs["limit"] == MAX_LIMIT
 
 
@@ -276,3 +278,33 @@ def test_unknown_universe_still_400(client, mock_tv):
     response = client.get("/api/market/snapshot?universe=us_russell")
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "invalid_universe"
+
+
+def test_index_slice_keeps_adr_members_the_us_hygiene_would_drop(
+    client, mock_tv, monkeypatch
+):
+    # ASML/ARM/PDD are TV type "dr": the stock-only hygiene excludes them from
+    # the plain US universe, but an index is the authority on its constituents.
+    monkeypatch.setattr(
+        "api.us_index_members.members_for_us_index",
+        lambda index_id: ["AAPL", "ASML"],
+    )
+    mock_tv.return_value = _us_frame(
+        [
+            _us_row("AAPL", "NASDAQ", 2.5e12),
+            _us_row("ASML", "NASDAQ", 3.0e11, type_="dr"),
+        ]
+    )
+
+    slice_resp = client.get(
+        "/api/market/snapshot", params={"universe": "us_nasdaq", "limit": 100}
+    )
+    assert slice_resp.status_code == 200
+    assert {r["symbol"] for r in slice_resp.json()["rows"]} == {"AAPL", "ASML"}
+    # The scan itself must not ask TV for stocks only, or ADRs never arrive.
+    assert mock_tv.call_args.kwargs["filters"] == []
+
+    _cache.clear()
+    us_resp = client.get("/api/market/snapshot", params={"universe": "us", "limit": 100})
+    assert us_resp.status_code == 200
+    assert {r["symbol"] for r in us_resp.json()["rows"]} == {"AAPL"}

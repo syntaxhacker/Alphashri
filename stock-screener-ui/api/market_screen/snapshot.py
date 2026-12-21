@@ -367,7 +367,10 @@ def _apply_frame_filters(
     keep = pd.Series(True, index=df.index)
     if spec.allowed_exchanges is not None and "exchange" in df.columns:
         keep &= df["exchange"].astype(str).str.upper().isin(spec.allowed_exchanges)
-    if spec.require_stock_type and "type" in df.columns:
+    # A US index is the authority on its constituents: ADRs (type "dr") are
+    # real members (ASML, ARM, PDD in the Nasdaq-100), so the stock-only
+    # hygiene must not trim an index slice.
+    if spec.require_stock_type and spec.us_index_id is None and "type" in df.columns:
         keep &= df["type"].astype(str).str.lower().eq("stock")
     if spec.exclude_symbol_pattern and "name" in df.columns:
         keep &= ~df["name"].astype(str).str.contains(

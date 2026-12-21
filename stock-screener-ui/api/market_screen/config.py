@@ -203,6 +203,11 @@ _SCAN_UNIVERSES: dict[str, UniverseSpec] = {
             _US_SPEC,
             us_index_id=index_id,
             label=us_index_label(index_id) or index_id,
+            # The index is the authority on its constituents: ADRs are TV
+            # type "dr" (ASML, ARM, PDD in the Nasdaq-100), so the stock-only
+            # server filter must not trim an index scan. Exchange hygiene and
+            # the membership predicate still apply locally.
+            server_filters=(),
         )
         for universe_id, index_id in US_INDEX_UNIVERSES.items()
     },
