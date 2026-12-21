@@ -12,7 +12,7 @@ import { DemoStack } from "../app/StoryFrame";
 
 // Full-surface stories for the two catalyst-store consumers on Home
 // (HomeMonitorView.tsx, SessionPulseBar.tsx), previously recorded only as
-// excluded in the shell-home-news CoverageNotes: neither takes a data prop —
+// excluded from the story lane: neither takes a data prop —
 // both read useCatalystToday(), the singleton store that fetches
 // /api/catalysts/today on first acquire and re-polls every 30s. Their unit
 // tests vi.mock @/state/catalystStore (and the panel registry), which
@@ -287,7 +287,7 @@ const meta: Meta = {
           "The two Home surfaces that read the shared catalyst singleton: HomeMonitorView (catalyst radar region mounting the real " +
           "registered catalyst.radar panel, sector pulse, sector leaders, session plan checks, catalyst news) and SessionPulseBar " +
           "(clock, index quotes, breadth, VIX, sector/RS, catalyst counts, alerts, feed status). Both were previously recorded only " +
-          "as excluded in the shell-home-news CoverageNotes — zero-data-prop consumers of useCatalystToday(), which fetches " +
+          "as excluded from the story lane — zero-data-prop consumers of useCatalystToday(), which fetches " +
           "/api/catalysts/today on first acquire and re-polls every 30s. Here each mounts over the real singleton after " +
           "__resetCatalystStore() + clearHomeDerivedCache(), and the one polled path is answered at the window.fetch boundary that " +
           "fetchWithAuth funnels into (src/state/auth.ts), with a frozen snapshot payload (as_of stamped minutes before mount so " +
