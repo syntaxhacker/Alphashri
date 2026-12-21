@@ -45,7 +45,11 @@ export function toTreemapRow(row: MarketRow, currency?: CurrencyCode): MarketTre
     symbol: typeof safeRow.symbol === "string" ? safeRow.symbol : "",
     name: typeof safeRow.name === "string" ? safeRow.name : "",
     sector: typeof safeRow.sector === "string" ? safeRow.sector : "—",
-    market_cap: cap != null && cap > 0 ? cap * spec.mcapScale : 0,
+    // A missing cap stays missing instead of becoming a real 0: the colour
+    // domain (getRawMetricValue) must exclude it, and the shared builder
+    // already floors only the tile area. HeatmapStock types the field as
+    // number, so the runtime null is asserted through that shared contract.
+    market_cap: (cap != null && cap > 0 ? cap * spec.mcapScale : null) as number,
     pe_ratio: num(safeRow.peRatio) ?? Number.NaN,
     pb_ratio: num(safeRow.pbRatio),
     dividend_yield: num(safeRow.dividendYield),
@@ -394,8 +398,10 @@ const VIRIDIS_LAST = VIRIDIS_RGB.length - 1;
 
 /** t is the 0..100 position on the ramp; NaN degrades to the mid stop. */
 export function marketLerpRgb(t: number): string {
-  if (!Number.isFinite(t)) return `rgb(${VIRIDIS_RGB[8]!.join(",")})`;
-  const scaled = (Math.min(Math.max(t, 0), 100) / 100) * VIRIDIS_LAST;
+  // A non-finite position has no side: land on the neutral midpoint (50),
+  // never on the last (strong green) stop.
+  const position = Number.isFinite(t) ? t : 50;
+  const scaled = (Math.min(Math.max(position, 0), 100) / 100) * VIRIDIS_LAST;
   const index = Math.min(Math.floor(scaled), VIRIDIS_LAST - 1);
   const p = scaled - index;
   const a = VIRIDIS_RGB[index]!;

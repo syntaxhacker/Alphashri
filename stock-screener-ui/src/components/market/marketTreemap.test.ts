@@ -1209,6 +1209,17 @@ describe("colour domain — backend aggregates with visible-range fallback", () 
     expect(sample).toEqual({ min: -43, max: 12026, clampedLow: false, clampedHigh: false });
   });
 
+  test("a cap-less row does not move the fallback market-cap domain", () => {
+    const capped = toTreemapRow(base);
+    const capLess = toTreemapRow(noFundamentals);
+    expect(capLess.market_cap).toBeNull();
+    const alone = marketColorDomain([capped] as HeatmapStock[], "market_cap");
+    const mixed = marketColorDomain([capped, capLess] as HeatmapStock[], "market_cap");
+    expect(mixed).toEqual(alone);
+    // The domain is the real cap's, not 0..cap.
+    expect(mixed.min).toBeGreaterThan(0);
+  });
+
   test("an invalid or missing-metric aggregate bound falls back to the visible range", () => {
     const nan = marketColorDomain(asStocks(CLEAN), "perf_1m", {
       perf_1m: { min: Number.NaN, max: 10 },
@@ -1314,6 +1325,7 @@ describe("red-green market ramp — token-derived spec", () => {
     }
     // Midpoint is the raised surface — the neutral anchor, not a tinted hue.
     expect(marketLerpRgb(50), "ramp midpoint must be stop 4").toBe(specRgb("#1F242D"));
+    expect(marketLerpRgb(Number.NaN), "NaN must degrade to the midpoint").toBe(marketLerpRgb(50));
     const mid = specRgb(RED_GREEN_SPEC[4]!);
     const midInk = pickTextColor(mid, TEXT_ON_ACCENT);
     expect(contrastRatio(midInk, mid), `${midInk} on ${mid}`).toBeGreaterThanOrEqual(4.5);
@@ -1653,18 +1665,20 @@ describe("degenerate treemap rows and formatters", () => {
     const out = toTreemapRow(null as unknown as MarketRow);
     expect(out.symbol).toBe("");
     expect(out.sector).toBe("—");
-    expect(out.market_cap).toBe(0);
+    // Missing/invalid caps stay missing (null), never a real 0 that would
+    // enter the colour domain as a data point.
+    expect(out.market_cap).toBeNull();
     expect(Number.isNaN(out.price)).toBe(true);
     expect(out.rsi).toBeNull();
     const peFmt = MARKET_METRICS.find((m) => m.value === "pe_ratio")!.fmt;
     expect(peFmt(out.pe_ratio)).toBe("—");
 
-    expect(toTreemapRow({ ...base, marketCapCr: -5000 }).market_cap).toBe(0);
+    expect(toTreemapRow({ ...base, marketCapCr: -5000 }).market_cap).toBeNull();
     expect(
       toTreemapRow({ ...base, currency: "USD", marketCapCr: null, marketCapUsdB: -3 }, "USD")
         .market_cap,
-    ).toBe(0);
-    expect(toTreemapRow({ ...base, marketCapCr: 0 }).market_cap).toBe(0);
+    ).toBeNull();
+    expect(toTreemapRow({ ...base, marketCapCr: 0 }).market_cap).toBeNull();
   });
 
   test("a missing-symbol tile tied on area does not crash the nested build or its narrow formatter", () => {

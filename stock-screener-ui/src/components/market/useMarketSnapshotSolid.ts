@@ -54,7 +54,7 @@ export interface UseMarketSnapshotResult {
   /**
    * Applies a pushed full/delta frame without a network fetch.
    * Returns `true` when the frame was applied, `false` when it was stale,
-   * out-of-sequence, or based on a different version.
+   * or based on a different version.
    */
   applyExternalFrame: (frame: SnapshotFullFrame | SnapshotDeltaFrame) => boolean;
 }
@@ -146,9 +146,6 @@ export function useMarketSnapshotSolid(
   );
   let requestedUniverse = universe();
   let abortController: AbortController | null = null;
-  // Sequence of the last applied pushed frame; `null` until one lands. A REST
-  // fetch carries no sequence, so it never reseeds this.
-  let lastAppliedSequence: number | null = null;
   let lastDeltaPersistAt = 0;
   // Timeout/warming timers of the in-flight fetch, cleared when a pushed frame
   // supersedes it so a late timeout cannot error over applied data.
@@ -273,7 +270,6 @@ export function useMarketSnapshotSolid(
       const cached = readCachedMarketSnapshot(u);
       setSnapshot(cached);
       setStale(cached !== null);
-      lastAppliedSequence = null;
       setSnapshotVersion(
         (cached as MarketSnapshotWithVersion | null)?.version ?? cached?.asOf ?? null,
       );
@@ -375,15 +371,11 @@ export function useMarketSnapshotSolid(
     const currentVersion = untrack(snapshotVersion);
     const current = untrack(snapshot);
     // Stale/duplicate guard: versions compare lexically (backend versions are
-    // `as_of`-ordered), and sequence must move strictly forward.
+    // `as_of`-ordered). Sequence is deliberately NOT tracked here: it restarts
+    // on a server restart and a rejected delta would otherwise wedge every
+    // later one, while `base_version === currentVersion` is the integrity
+    // invariant that actually protects the merge.
     if (currentVersion && frameVersion <= currentVersion) return false;
-    const sequence =
-      typeof frame.sequence === "number" && Number.isFinite(frame.sequence)
-        ? frame.sequence
-        : null;
-    if (sequence !== null && lastAppliedSequence !== null && sequence <= lastAppliedSequence) {
-      return false;
-    }
     const isFull = Array.isArray((frame as SnapshotFullFrame).rows);
     let next: MarketSnapshotWithVersion;
     if (isFull) {
@@ -394,17 +386,12 @@ export function useMarketSnapshotSolid(
       if (delta.base_version && currentVersion && delta.base_version !== currentVersion) {
         return false;
       }
-      // A gap means a frame was missed; applying on a wrong base corrupts rows.
-      // The hub turns the same condition into its resync path.
-      if (
-        sequence !== null &&
-        lastAppliedSequence !== null &&
-        sequence !== lastAppliedSequence + 1
-      ) {
-        return false;
-      }
       next = mergeSnapshotDelta(current, delta);
     }
+    // A pushed frame is live data. mergeSnapshotDelta spreads `prev`, so a
+    // cached stale snapshot would otherwise keep stale=true until the next
+    // REST fetch (up to the safety-poll interval).
+    next.stale = false;
     // A pushed frame supersedes any in-flight REST fetch: clear its timers so
     // the fetch-timeout cannot error over the applied frame, and let the
     // version guard in the fetch handler drop its (older) response.
@@ -412,7 +399,6 @@ export function useMarketSnapshotSolid(
     inFlightFetchTimers = [];
     setSnapshot(next);
     setSnapshotVersion(frameVersion);
-    if (sequence !== null) lastAppliedSequence = sequence;
     setStale(Boolean(next.stale));
     setError(null);
     setIsLoading(false);
