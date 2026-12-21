@@ -24,11 +24,11 @@ export type ValueFlashDirection = "up" | "down" | "flat";
  * barely a fifth of a second on a dense table; a tick arrives at most every
  * couple of seconds, so a longer flash never piles up.
  */
-export const VALUE_FLASH_DURATION_MS = 900;
+export const VALUE_FLASH_DURATION_MS = 1400;
 /** Share of the duration the tint holds before it starts resolving to the ink. */
-export const VALUE_FLASH_HOLD_RATIO = 0.55;
+export const VALUE_FLASH_HOLD_RATIO = 0.6;
 /** Slide/fade stays brisk; only the tint is stretched to a readable hold. */
-export const VALUE_FLASH_MOTION_MS = 340;
+export const VALUE_FLASH_MOTION_MS = 400;
 export const VALUE_FLASH_STAGGER_MS = 4;
 /** At most this many column groups animate at once; the rest land instantly. */
 export const MAX_CONCURRENT_VALUE_FLASHES = 6;
