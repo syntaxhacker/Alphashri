@@ -3548,6 +3548,10 @@ def tick_index_detectors(
     """
     now_ist = _now_ist(now)
     store = _buffered_store(db, store)
+    # One namespace preload for every index state key this tick touches: the
+    # limbs then serve get/put from memory and flush the changed rows once,
+    # instead of a PK get + commit per (alert, constituent).
+    store.preload(["index:", "indexlevel:", "indexconst:"])
     summary: dict[str, Any] = {
         "skipped": False,
         "reason": None,
