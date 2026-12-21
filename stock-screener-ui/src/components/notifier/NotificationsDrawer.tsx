@@ -26,6 +26,7 @@ import {
 import { Portal } from "@/ui/layout/Portal";
 import * as palette from "@/ui/palette";
 import { containBackground } from "@/ui/overlay/backgroundContainment";
+import { lockBodyScroll } from "@/ui/overlay/scrollLock";
 import { IconSettings, IconX } from "../common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import { TZ_IST } from "@/config/constants";
@@ -1346,12 +1347,11 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
       }
     };
     document.addEventListener("keydown", onDocKey, true);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseScroll = lockBodyScroll();
     onCleanup(() => {
       window.cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onDocKey, true);
-      document.body.style.overflow = previousOverflow;
+      releaseScroll();
       // Restore the background before focusing the opener: it may have been
       // inert while this drawer was on top.
       releaseBackground?.();

@@ -3,6 +3,7 @@ import { cn } from "../cn";
 import { CloseButton } from "../misc/CloseButton";
 import * as palette from "../palette";
 import { alpha } from "../alpha";
+import { lockBodyScroll } from "./scrollLock";
 import { containBackground } from "./backgroundContainment";
 import { pushModalLayer } from "./layerStack";
 import type { UIModalProps, UISize } from "../types";
@@ -224,13 +225,12 @@ export function Modal(props: ModalProps) {
       }
     };
     document.addEventListener("keydown", onDocKey, true);
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseScroll = lockBodyScroll();
     if (dialog) registerDialog(dialog);
     onCleanup(() => {
       window.cancelAnimationFrame(frame);
       document.removeEventListener("keydown", onDocKey, true);
-      document.body.style.overflow = previousOverflow;
+      releaseScroll();
       // Restore the background before focusing the opener: it may have been
       // inert while this dialog was on top.
       if (dialog) unregisterDialog(dialog);
