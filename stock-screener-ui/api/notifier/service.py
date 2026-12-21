@@ -1696,8 +1696,8 @@ def _normalise_index_alert_entries(raw: Any) -> list[dict[str, Any]]:
     Accepts loader-shaped entry dicts, stored alert items carrying a
     ``user_id``, ``(user_id, item)`` pairs, a ``{"items": [...]}`` payload,
     or a ``{user_id: [items]}`` mapping. Bad entries drop alone; disabled
-    alerts drop; output is deterministically sorted (the tick cap then
-    truncates in that order).
+    alerts drop; output is deterministically sorted (the tick then shares its
+    caps fairly across the sorted alerts).
     """
     candidates: list[tuple[Any, Any]] = []
 
@@ -1959,6 +1959,66 @@ def _normalise_constituent_changes(raw: Any) -> dict[str, float]:
     return changes
 
 
+def _fair_alert_order(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Round-robin alerts across owners so one user cannot monopolise a tick.
+
+    Entries arrive deterministically sorted (owner, index, kind, ...). Grouping
+    preserves that order inside each owner; interleaving then gives every owner
+    a turn before any owner gets a second one.
+    """
+    by_owner: dict[Any, list[dict[str, Any]]] = {}
+    for entry in entries:
+        by_owner.setdefault(entry.get("user_id"), []).append(entry)
+    groups = list(by_owner.values())
+    ordered: list[dict[str, Any]] = []
+    depth = max((len(group) for group in groups), default=0)
+    for position in range(depth):
+        for group in groups:
+            if position < len(group):
+                ordered.append(group[position])
+    return ordered
+
+
+def _fair_share(total: int, slots: int, offset: int = 0) -> list[int]:
+    """Split ``total`` as evenly as possible over ``slots``.
+
+    The one-unit remainder rotates with ``offset`` so that, when the budget is
+    smaller than the number of slots, every slot is first in line eventually
+    instead of the same low-sorted ones starving forever.
+    """
+    if slots <= 0:
+        return []
+    total = max(0, int(total))
+    base, extra = divmod(total, slots)
+    offset %= slots
+    return [base + (1 if (i - offset) % slots < extra else 0) for i in range(slots)]
+
+
+def _fair_job_shares(
+    total: int, jobs: list[tuple[dict[str, Any], list[str]]], bucket: int
+) -> list[int]:
+    """Per-alert share of ``total``: split across owners, then inside each owner.
+
+    Two levels keep a scarce budget from landing on one user's alerts just
+    because that user sorts first: every owner gets a share before any owner
+    gets a second one, then that owner's alerts split it evenly. The remainder
+    rotates per bucket so consecutive ticks do not always favour the same ones.
+    """
+    positions_by_owner: dict[Any, list[int]] = {}
+    for position, (entry, _symbols) in enumerate(jobs):
+        positions_by_owner.setdefault(entry.get("user_id"), []).append(position)
+    groups = list(positions_by_owner.values())
+    shares = [0] * len(jobs)
+    owner_shares = _fair_share(
+        total, len(groups), bucket % len(groups) if groups else 0
+    )
+    for group, owner_share in zip(groups, owner_shares):
+        alert_shares = _fair_share(owner_share, len(group), bucket % len(group))
+        for position, share in zip(group, alert_shares):
+            shares[position] = share
+    return shares
+
+
 def _evaluate_constituent_move_alerts(
     store: Any,
     entries: list[dict[str, Any]],
@@ -1975,7 +2035,14 @@ def _evaluate_constituent_move_alerts(
     canonical-params fingerprint (a changed rule reseeds). Candidates are
     stamped with ``indexconst:{user}:{alert}:{symbol}:{5m bucket}`` so the
     unique dedupe key is the cross-process backstop. Returns ``(candidates,
-    evaluated, capped)``; the caps bound a 50-constituent fan-out per tick.
+    evaluated, capped)``.
+
+    The caps are a shared budget, not a first-come prize: alerts are ordered
+    round-robin across owners and each alert gets an equal share of both
+    ``max_evaluated`` and ``max_emits`` (the remainder rotates per 5m bucket).
+    An alert that exhausts its share keeps its detector state untouched, so
+    the crossing is retried on a later tick instead of being lost behind a
+    higher-ranked alert. A single alert still receives the full caps.
     """
     if max_evaluated is None:
         max_evaluated = CONSTITUENT_MOVE_MAX_EVALUATED_PER_TICK
@@ -1985,14 +2052,23 @@ def _evaluate_constituent_move_alerts(
     evaluated = 0
     capped = False
     members_by_index: dict[str, set[str]] = {}
-    bucket = int(now_ist.timestamp()) // 300
-    for entry in entries:
+    jobs: list[tuple[dict[str, Any], list[str]]] = []
+    for entry in _fair_alert_order(entries):
         index = str(entry.get("index") or "")
         if index not in members_by_index:
             members_by_index[index] = _constituent_symbols_for_index(index)
         members = members_by_index[index]
         if not members:
             continue
+        symbols = [symbol for symbol in sorted(members) if symbol in changes]
+        if symbols:
+            jobs.append((entry, symbols))
+    bucket = int(now_ist.timestamp()) // 300
+    eval_shares = _fair_job_shares(max_evaluated, jobs, bucket)
+    emit_shares = _fair_job_shares(max_emits, jobs, bucket)
+    starved: list[tuple[Any, str, int]] = []
+    for (entry, symbols), eval_share, emit_share in zip(jobs, eval_shares, emit_shares):
+        index = str(entry.get("index") or "")
         uid = entry["user_id"]
         alert_id = str(entry["alert_id"])
         threshold = float(entry["threshold_pct"])
@@ -2007,14 +2083,16 @@ def _evaluate_constituent_move_alerts(
             "cooldown_sec": entry["cooldown_sec"],
             "enabled": True,
         }
-        for symbol in sorted(members):
-            if evaluated >= max_evaluated or len(candidates) >= max_emits:
-                capped = True
+        used_eval = 0
+        used_emit = 0
+        hit_cap = False
+        for symbol in symbols:
+            if used_eval >= eval_share or used_emit >= emit_share:
+                hit_cap = True
                 break
-            change = changes.get(symbol)
-            if change is None:
-                continue
+            used_eval += 1
             evaluated += 1
+            change = changes[symbol]
             state_key = f"indexconst:{uid}:{alert_id}:{symbol}"
             prev = store.get(state_key, now=now_ist)
             if isinstance(prev, Mapping) and prev.get("fingerprint") != entry["fingerprint"]:
@@ -2039,6 +2117,11 @@ def _evaluate_constituent_move_alerts(
             if not isinstance(new_state, Mapping) or not new_state:
                 continue
             found_list = [found] if isinstance(found, Mapping) else list(found or [])
+            if len(found_list) > emit_share - used_emit:
+                # Never advance state for a crossing we cannot emit: the next
+                # tick re-detects it instead of silently losing it.
+                hit_cap = True
+                break
             # No seed row for a non-crossing first sight: the detector emits on
             # the first crossing anyway, so persisting a seed for every
             # constituent on every tick would only add writes.
@@ -2071,16 +2154,23 @@ def _evaluate_constituent_move_alerts(
                 if not clone.get("occurred_at"):
                     clone["occurred_at"] = now_ist
                 candidates.append(clone)
-        if capped:
-            break
+                used_emit += 1
+        if hit_cap:
+            capped = True
+            starved.append((uid, alert_id, len(symbols) - used_eval))
     if capped:
+        detail = ",".join(f"{uid}:{aid}" for uid, aid, _left in starved[:20])
+        if len(starved) > 20:
+            detail += f",...(+{len(starved) - 20})"
         logger.warning(
             "notifier index constituent alerts capped evaluated=%d emitted=%d "
-            "max_evaluated=%d max_emits=%d",
+            "max_evaluated=%d max_emits=%d starved_alerts=%d starved=%s",
             evaluated,
             len(candidates),
             max_evaluated,
             max_emits,
+            len(starved),
+            detail,
         )
     return candidates, evaluated, capped
 
