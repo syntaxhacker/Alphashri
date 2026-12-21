@@ -38,6 +38,12 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 
 from .detectors import (
+    CONSTITUENT_MOVE_DEFAULT_THRESHOLD_PCT,
+    CONSTITUENT_MOVE_MAX_EMITS_PER_TICK,
+    CONSTITUENT_MOVE_MAX_EVALUATED_PER_TICK,
+    CONSTITUENT_MOVE_MAX_THRESHOLD_PCT,
+    CONSTITUENT_MOVE_SUPPORTED_WINDOWS,
+    CONSTITUENT_MOVE_WINDOW_MIN,
     NIFTY500_MOVE_5M_PCT,
     PATTERN_BREAKOUT_HIGH_SCORE,
     PATTERN_BREAKOUT_MIN_SCORE,
@@ -55,8 +61,10 @@ from .detectors import (
     detect_watch_sma_completed,
     detect_52w_eod_reconcile,
     detect_52w_touch,
+    detect_constituent_move,
     detect_index_move,
     detect_index_level_cross,
+    index_constituent_fingerprint,
     index_level_fingerprint,
     detect_pattern_transitions,
     detect_nifty500_move,
@@ -1675,6 +1683,7 @@ def _index_alert_sort_key(entry: Mapping[str, Any]) -> tuple:
     return (
         uid_key,
         str(entry.get("index") or ""),
+        str(entry.get("kind") or "level"),
         float(entry.get("level") or 0.0),
         str(entry.get("direction") or ""),
         str(entry.get("alert_id") or ""),
@@ -1734,13 +1743,54 @@ def _normalise_index_alert_entries(raw: Any) -> list[dict[str, Any]]:
         canonical = canonical_index_id(alert_map)
         if canonical is None or canonical not in _INDEX_CANONICAL_IDS:
             continue
-        level = _watch_finite(alert_map.get("level", alert_map.get("threshold")))
-        if level is None or level <= 0:
+        kind_raw = alert_map.get("kind")
+        kind = str(kind_raw or "level").strip().lower().replace("-", "_")
+        kind = {"constituent": "constituent_move", "move": "constituent_move"}.get(kind, kind)
+        if kind not in ("level", "constituent_move"):
             continue
-        dir_raw = str(alert_map.get("direction") or "any").strip().lower()
-        direction = {"up": "above", "down": "below", "both": "any", "crosses": "any"}.get(dir_raw, dir_raw)
-        if direction not in ("any", "above", "below"):
-            continue
+        level: Optional[float] = None
+        threshold_pct: Optional[float] = None
+        window_min: Optional[int] = None
+        if kind == "level":
+            level = _watch_finite(alert_map.get("level", alert_map.get("threshold")))
+            if level is None or level <= 0:
+                continue
+            dir_raw = str(alert_map.get("direction") or "any").strip().lower()
+            direction = {"up": "above", "down": "below", "both": "any", "crosses": "any"}.get(
+                dir_raw, dir_raw
+            )
+            if direction not in ("any", "above", "below"):
+                continue
+            fingerprint = index_level_fingerprint(canonical, float(level), direction)
+        else:
+            threshold_raw = alert_map.get("threshold_pct")
+            if threshold_raw is None:
+                threshold_pct = CONSTITUENT_MOVE_DEFAULT_THRESHOLD_PCT
+            else:
+                threshold_pct = _watch_finite(threshold_raw)
+                if threshold_pct is None:
+                    continue
+            if not (0 < threshold_pct <= CONSTITUENT_MOVE_MAX_THRESHOLD_PCT):
+                continue
+            window_raw = alert_map.get("window_min")
+            if window_raw is None:
+                window_min = CONSTITUENT_MOVE_WINDOW_MIN
+            else:
+                window_value = _watch_finite(window_raw)
+                if window_value is None or window_value != int(window_value):
+                    continue
+                window_min = int(window_value)
+            if window_min not in CONSTITUENT_MOVE_SUPPORTED_WINDOWS:
+                continue
+            dir_raw = str(alert_map.get("direction") or "any").strip().lower()
+            direction = {"above": "up", "below": "down", "both": "any", "crosses": "any"}.get(
+                dir_raw, dir_raw
+            )
+            if direction not in ("any", "up", "down"):
+                continue
+            fingerprint = index_constituent_fingerprint(
+                canonical, direction, threshold_pct, window_min
+            )
         cooldown_raw = alert_map.get("cooldown_sec")
         if cooldown_raw is None:
             cooldown_sec = 900
@@ -1762,11 +1812,14 @@ def _normalise_index_alert_entries(raw: Any) -> list[dict[str, Any]]:
                 "user_id": uid,
                 "alert_id": alert_id,
                 "index": canonical,
-                "level": float(level),
+                "kind": kind,
+                "level": float(level) if level is not None else None,
                 "direction": direction,
                 "enabled": True,
                 "cooldown_sec": cooldown_sec,
-                "fingerprint": index_level_fingerprint(canonical, float(level), direction),
+                "threshold_pct": threshold_pct,
+                "window_min": window_min,
+                "fingerprint": fingerprint,
             }
         )
     entries.sort(key=_index_alert_sort_key)
@@ -1857,6 +1910,179 @@ def load_index_alerts(db: Any, now: Optional[datetime] = None) -> list[dict[str,
         }
     )
     return entries
+
+
+#: Canonical index id -> chart_patterns universe id. This is the existing
+#: static constituent source used by the rest of the backend; the notifier
+#: never keeps its own symbol list.
+_INDEX_CONSTITUENT_UNIVERSE = {"NIFTY": "nifty50", "BANKNIFTY": "banknifty"}
+
+
+def _constituent_symbols_for_index(index: Any) -> set[str]:
+    """Constituent symbols for a canonical index id (empty on load failure)."""
+    key = str(index or "").strip().upper()
+    universe_id = _INDEX_CONSTITUENT_UNIVERSE.get(key)
+    if not universe_id:
+        return set()
+    try:
+        from chart_patterns.universes import get_universe
+
+        symbols = get_universe(universe_id)
+    except Exception:
+        logger.warning(
+            "notifier index constituent load failed index=%s", key, exc_info=True
+        )
+        return set()
+    return {str(s).strip().upper() for s in (symbols or []) if str(s).strip()}
+
+
+def _normalise_constituent_changes(raw: Any) -> dict[str, float]:
+    """``{symbol: change_5m}`` from a mapping (floats or rows) or row iterable."""
+    changes: dict[str, float] = {}
+    if raw is None:
+        return changes
+    if isinstance(raw, Mapping):
+        for symbol, value in raw.items():
+            sym = str(symbol or "").strip().upper()
+            raw_value = value.get("change_5m") if isinstance(value, Mapping) else value
+            change = _watch_finite(raw_value)
+            if sym and change is not None:
+                changes[sym] = change
+        return changes
+    for row in raw:
+        if not isinstance(row, Mapping):
+            continue
+        sym = str(row.get("symbol") or "").strip().upper()
+        change = _watch_finite(row.get("change_5m"))
+        if sym and change is not None:
+            changes[sym] = change
+    return changes
+
+
+def _evaluate_constituent_move_alerts(
+    store: Any,
+    entries: list[dict[str, Any]],
+    changes: Mapping[str, float],
+    now_ist: datetime,
+    expires: datetime,
+    *,
+    max_evaluated: Optional[int] = None,
+    max_emits: Optional[int] = None,
+) -> tuple[list[dict], int, bool]:
+    """Evaluate ``constituent_move`` index alerts against this tick's 5m changes.
+
+    One state row per (user, alert, symbol) carries the cooldown and the
+    canonical-params fingerprint (a changed rule reseeds). Candidates are
+    stamped with ``indexconst:{user}:{alert}:{symbol}:{5m bucket}`` so the
+    unique dedupe key is the cross-process backstop. Returns ``(candidates,
+    evaluated, capped)``; the caps bound a 50-constituent fan-out per tick.
+    """
+    if max_evaluated is None:
+        max_evaluated = CONSTITUENT_MOVE_MAX_EVALUATED_PER_TICK
+    if max_emits is None:
+        max_emits = CONSTITUENT_MOVE_MAX_EMITS_PER_TICK
+    candidates: list[dict] = []
+    evaluated = 0
+    capped = False
+    members_by_index: dict[str, set[str]] = {}
+    bucket = int(now_ist.timestamp()) // 300
+    for entry in entries:
+        index = str(entry.get("index") or "")
+        if index not in members_by_index:
+            members_by_index[index] = _constituent_symbols_for_index(index)
+        members = members_by_index[index]
+        if not members:
+            continue
+        uid = entry["user_id"]
+        alert_id = str(entry["alert_id"])
+        threshold = float(entry["threshold_pct"])
+        rule = {
+            "id": alert_id,
+            "alert_id": alert_id,
+            "index": index,
+            "kind": "constituent_move",
+            "threshold_pct": threshold,
+            "direction": entry["direction"],
+            "window_min": entry["window_min"],
+            "cooldown_sec": entry["cooldown_sec"],
+            "enabled": True,
+        }
+        for symbol in sorted(members):
+            if evaluated >= max_evaluated or len(candidates) >= max_emits:
+                capped = True
+                break
+            change = changes.get(symbol)
+            if change is None:
+                continue
+            evaluated += 1
+            state_key = f"indexconst:{uid}:{alert_id}:{symbol}"
+            prev = store.get(state_key, now=now_ist)
+            if isinstance(prev, Mapping) and prev.get("fingerprint") != entry["fingerprint"]:
+                prev = None
+            try:
+                new_state, found = detect_constituent_move(
+                    prev,
+                    {"symbol": symbol, "change_5m": change},
+                    rule,
+                    now_ist,
+                )
+            except Exception:
+                logger.warning(
+                    "notifier index constituent detector failed index=%s user_id=%s alert_id=%s symbol=%s",
+                    index,
+                    uid,
+                    alert_id,
+                    symbol,
+                    exc_info=True,
+                )
+                continue
+            if not isinstance(new_state, Mapping) or not new_state:
+                continue
+            found_list = [found] if isinstance(found, Mapping) else list(found or [])
+            # No seed row for a non-crossing first sight: the detector emits on
+            # the first crossing anyway, so persisting a seed for every
+            # constituent on every tick would only add writes.
+            if prev is not None or found_list:
+                state_to_put = dict(new_state)
+                state_to_put["fingerprint"] = entry["fingerprint"]
+                store.put(state_key, state_to_put, expires_at=expires)
+            for cand in found_list:
+                if not isinstance(cand, Mapping):
+                    continue
+                clone = dict(cand)
+                clone["user_id"] = uid
+                clone["dedupe_key"] = f"indexconst:{uid}:{alert_id}:{symbol}:{bucket}"
+                clone["event_type"] = "index_constituent_move"
+                clone["entity_kind"] = "symbol"
+                clone["entity_id"] = symbol
+                clone["symbol"] = symbol
+                payload = (
+                    dict(clone.get("payload"))
+                    if isinstance(clone.get("payload"), Mapping)
+                    else {}
+                )
+                payload.setdefault("index", index)
+                payload["alert_id"] = alert_id
+                payload["threshold_pct"] = threshold
+                payload["window_min"] = entry["window_min"]
+                payload["direction_rule"] = entry["direction"]
+                payload["bucket"] = bucket
+                clone["payload"] = payload
+                if not clone.get("occurred_at"):
+                    clone["occurred_at"] = now_ist
+                candidates.append(clone)
+        if capped:
+            break
+    if capped:
+        logger.warning(
+            "notifier index constituent alerts capped evaluated=%d emitted=%d "
+            "max_evaluated=%d max_emits=%d",
+            evaluated,
+            len(candidates),
+            max_evaluated,
+            max_emits,
+        )
+    return candidates, evaluated, capped
 
 
 def _resolve_watch_grouped(
@@ -2445,6 +2671,21 @@ def _last_close_by_symbol_from_rows(rows: Any) -> dict[str, float]:
     return closes
 
 
+def _change_5m_by_symbol_from_rows(rows: Any) -> dict[str, float]:
+    """{symbol: change_5m} from one snapshot envelope's rows (same tick only)."""
+    changes: dict[str, float] = {}
+    for row in rows or []:
+        if not isinstance(row, Mapping):
+            continue
+        symbol = str(row.get("symbol") or "").strip().upper()
+        if not symbol:
+            continue
+        value = _watch_finite(row.get("change_5m"))
+        if value is not None:
+            changes[symbol] = value
+    return changes
+
+
 def _near_price_move(row: Mapping[str, Any]) -> bool:
     """Persist a first-sight price-move seed only near the retreat band.
 
@@ -2838,6 +3079,7 @@ def tick_snapshot_detectors(
 
     rows = envelope.get("rows") or []
     last_close_by_symbol = _last_close_by_symbol_from_rows(rows)
+    change_5m_by_symbol = _change_5m_by_symbol_from_rows(rows)
     aggregates = envelope.get("aggregates") or {}
     sector_flow = aggregates.get("sector_flow") or [] if isinstance(aggregates, Mapping) else []
     # 52W references are an India-only source today; the explicit
@@ -3213,6 +3455,7 @@ def tick_snapshot_detectors(
             "suppressed": suppressed,
             "by_type": by_type,
             "last_close_by_symbol": last_close_by_symbol,
+            "change_5m_by_symbol": change_5m_by_symbol,
             "sr_universe": len(sr_universe),
             "sr_dropped": sr_dropped,
             "sr_near": sr_near_count,
@@ -3241,6 +3484,7 @@ def tick_index_detectors(
     index_alerts: Optional[Any] = None,
     index_alert_load_fn: Optional[Callable[..., Any]] = None,
     index_level_fn: Optional[Callable[..., Any]] = None,
+    constituent_changes: Optional[Any] = None,
 ) -> dict:
     """One tick of #6: sample whitelisted index ``change_percent`` rows.
 
@@ -3253,10 +3497,15 @@ def tick_index_detectors(
     ``SNAPSHOT_UNIVERSE`` (its spec's ``tv_market`` is india) unless
     ``session_open`` is injected.
 
-    After the index-move limb, per-user index level alerts (V854) evaluate
-    against the same normalized rows: entries resolve from ``index_alerts``
-    / ``index_alert_load_fn`` when injected, else :func:`load_index_alerts`;
+    After the index-move limb, per-user index alerts (V854) evaluate against
+    the same normalized rows: entries resolve from ``index_alerts`` /
+    ``index_alert_load_fn`` when injected, else :func:`load_index_alerts`;
     any loader failure skips only this limb that tick.
+
+    ``constituent_changes`` ({symbol: change_5m}, or snapshot rows) feeds the
+    ``constituent_move`` alert kind: each constituent of the alert's index is
+    checked against its threshold/direction with a per-(alert, symbol)
+    cooldown and the user/alert/symbol/5m-bucket dedupe key.
     """
     now_ist = _now_ist(now)
     store = _buffered_store(db, store)
@@ -3274,6 +3523,9 @@ def tick_index_detectors(
         "index_alerts_evaluated": 0,
         "index_alert_load_failed": False,
         "index_level_load_failed": False,
+        "index_constituent_candidates": 0,
+        "index_constituent_evaluated": 0,
+        "index_constituent_capped": False,
     }
     if session_open is None:
         # Index session is the India equity session.
@@ -3340,14 +3592,16 @@ def tick_index_detectors(
             )
         else:
             raw_level_entries = load_index_alerts(db, now_ist)
-        level_entries = _normalise_index_alert_entries(raw_level_entries)
+        alert_entries = _normalise_index_alert_entries(raw_level_entries)
     except Exception:
         logger.warning(
             "notifier index alerts load failed; skipping index level limb", exc_info=True
         )
-        level_entries = []
+        alert_entries = []
         level_load_failed = True
 
+    level_entries = [e for e in alert_entries if e.get("kind", "level") == "level"]
+    constituent_entries = [e for e in alert_entries if e.get("kind") == "constituent_move"]
     _release_read_txn(db)
     if level_entries and not level_load_failed:
         level_fn = index_level_fn or globals().get("detect_index_level_cross")
@@ -3453,6 +3707,24 @@ def tick_index_detectors(
                 store.put(state_key, state_to_put, expires_at=expires)
     candidates.extend(level_candidates)
 
+    # --- Index constituent-move alerts: same loader, own cap/state ----------
+    constituent_candidates: list[dict] = []
+    constituent_evaluated = 0
+    constituent_capped = False
+    if constituent_entries and not level_load_failed:
+        constituent_changes_map = _normalise_constituent_changes(constituent_changes)
+        if constituent_changes_map:
+            constituent_candidates, constituent_evaluated, constituent_capped = (
+                _evaluate_constituent_move_alerts(
+                    store,
+                    constituent_entries,
+                    constituent_changes_map,
+                    now_ist,
+                    expires,
+                )
+            )
+    candidates.extend(constituent_candidates)
+
     store.replay()
     created, duplicates, suppressed, created_events = _emit_candidates(
         db, candidates, now_ist
@@ -3477,9 +3749,12 @@ def tick_index_detectors(
             "by_type": by_type,
             "index_level_candidates": len(level_candidates),
             "index_level_evaluated": level_evaluated,
-            "index_alerts_evaluated": level_evaluated,
+            "index_alerts_evaluated": level_evaluated + constituent_evaluated,
             "index_alert_load_failed": level_load_failed,
             "index_level_load_failed": level_load_failed,
+            "index_constituent_candidates": len(constituent_candidates),
+            "index_constituent_evaluated": constituent_evaluated,
+            "index_constituent_capped": constituent_capped,
         }
     )
     return summary
@@ -4403,6 +4678,13 @@ def run_notifier_tick(
         results["snapshot"] = {"skipped": True, "reason": "error"}
     # Index limb shares the snapshot cadence; with no rows injected it skips
     # without fetching, so sync callers/tests never await the async provider.
+    # The snapshot tick's change_5m map feeds constituent_move index alerts.
+    snapshot_result = results.get("snapshot")
+    constituent_changes: dict[str, float] = {}
+    if isinstance(snapshot_result, Mapping):
+        raw_changes = snapshot_result.get("change_5m_by_symbol")
+        if isinstance(raw_changes, Mapping):
+            constituent_changes = dict(raw_changes)
     try:
         results["index"] = tick_index_detectors(
             db,
@@ -4411,6 +4693,7 @@ def run_notifier_tick(
             index_rows=index_rows,
             ticker_fn=ticker_fn,
             session_open=session_open,
+            constituent_changes=constituent_changes,
         )
     except Exception:
         db.rollback()
@@ -4419,7 +4702,6 @@ def run_notifier_tick(
     # Same-cycle closes from the snapshot limb feed the pattern gate; an
     # explicitly injected map (direct callers/tests) still wins per symbol.
     derived_close: dict[str, float] = {}
-    snapshot_result = results.get("snapshot")
     if isinstance(snapshot_result, Mapping):
         derived = snapshot_result.get("last_close_by_symbol")
         if isinstance(derived, Mapping):
@@ -4552,10 +4834,14 @@ async def notifier_loop(
             # same-cycle snapshot closes are the only live evidence the
             # breakout pct gate may use (empty when skipped/stale).
             last_close_by_symbol: dict[str, float] = {}
+            change_5m_by_symbol: dict[str, float] = {}
             if isinstance(snapshot_summary, Mapping):
                 derived = snapshot_summary.get("last_close_by_symbol")
                 if isinstance(derived, Mapping):
                     last_close_by_symbol = dict(derived)
+                derived_changes = snapshot_summary.get("change_5m_by_symbol")
+                if isinstance(derived_changes, Mapping):
+                    change_5m_by_symbol = dict(derived_changes)
             # US watch limb only (V807): own session + own isolation, like
             # the index limb below. Its summary is deliberately discarded:
             # US closes must never feed tick_pattern_detectors (india
@@ -4587,8 +4873,8 @@ async def notifier_loop(
                     await asyncio.to_thread(
                         _run_tick_in_session,
                         factory,
-                        lambda db, _rows=fetched_index_rows: tick_index_detectors(
-                            db, index_rows=_rows
+                        lambda db, _rows=fetched_index_rows, _changes=change_5m_by_symbol: tick_index_detectors(
+                            db, index_rows=_rows, constituent_changes=_changes
                         ),
                     )
                 except Exception:

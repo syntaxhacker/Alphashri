@@ -1573,6 +1573,72 @@ def test_index_alerts_other_user_isolation(auth_client, db):
     assert auth_client.get(INDEX_ALERTS_URL).json()["items"] == [item_a]
 
 
+def _index_move_alert(alert_id="idx-move-1", index="NIFTY", direction="any", **overrides):
+    item = {
+        "id": alert_id,
+        "index": index,
+        "kind": "constituent_move",
+        "direction": direction,
+        "enabled": True,
+        "cooldown_sec": None,
+        "threshold_pct": 0.5,
+        "window_min": 5,
+    }
+    item.update(overrides)
+    return item
+
+
+def test_index_alerts_constituent_move_roundtrip_and_defaults(auth_client):
+    item = _index_move_alert()
+    saved = auth_client.put(INDEX_ALERTS_URL, json={"items": [item]})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["items"] == [item]
+    assert auth_client.get(INDEX_ALERTS_URL).json()["items"] == [item]
+
+    # Omitted threshold/window resolve to the named defaults.
+    defaulted = _index_move_alert(alert_id="idx-move-2")
+    defaulted.pop("threshold_pct")
+    defaulted.pop("window_min")
+    saved_default = auth_client.put(INDEX_ALERTS_URL, json={"items": [defaulted]})
+    assert saved_default.status_code == 200, saved_default.text
+    out = saved_default.json()["items"][0]
+    assert out["threshold_pct"] == 0.02
+    assert out["window_min"] == 5
+    assert out["kind"] == "constituent_move"
+    assert "level" not in out
+
+
+def test_index_alerts_level_and_constituent_move_coexist(auth_client):
+    level = _index_alert(alert_id="lvl-1", level=25790.0)
+    move = _index_move_alert(alert_id="mv-1")
+    saved = auth_client.put(INDEX_ALERTS_URL, json={"items": [level, move]})
+    assert saved.status_code == 200, saved.text
+    # Level rows keep the legacy shape exactly (no kind/threshold/window).
+    assert saved.json()["items"] == [level, move]
+
+
+def test_index_alerts_constituent_move_validation_codes(auth_client):
+    cases = [
+        (_index_move_alert(threshold_pct=0), "invalid_threshold"),
+        (_index_move_alert(threshold_pct=-1), "invalid_threshold"),
+        (_index_move_alert(threshold_pct=50.1), "invalid_threshold"),
+        (_index_move_alert(window_min=15), "unsupported_window"),
+        (_index_move_alert(kind="bogus"), "invalid_kind"),
+    ]
+    for item, detail in cases:
+        response = auth_client.put(INDEX_ALERTS_URL, json={"items": [item]})
+        assert response.status_code == 422, (item, response.text)
+        assert response.json()["detail"] == detail
+
+
+def test_index_alerts_constituent_move_bad_direction_422(auth_client):
+    response = auth_client.put(
+        INDEX_ALERTS_URL, json={"items": [_index_move_alert(direction="sideways")]}
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == "invalid_alert_params"
+
+
 def test_india_universe_symbols_evil_symbol_str_returns_none_and_put_503(
     auth_client, monkeypatch
 ):

@@ -45,6 +45,7 @@ EXPECTED_IDS = [
     "watch_price_cross",
     "index_move_spike",
     "index_level_cross",
+    "index_constituent_move",
     "pattern_failed",
     "pattern_breakout",
     "sr_level_touch",
@@ -67,10 +68,10 @@ LOADER_KEYS = {
 class TestNotifierCatalog:
     def test_event_types_len_unique_and_order(self):
         assert isinstance(EVENT_TYPES, tuple)
-        assert len(EVENT_TYPES) == 17
+        assert len(EVENT_TYPES) == 18
         ids = [entry.id for entry in EVENT_TYPES]
         assert ids == EXPECTED_IDS
-        assert len(set(ids)) == 17
+        assert len(set(ids)) == 18
 
     def test_event_type_entries_are_frozen_dataclasses(self):
         for entry in EVENT_TYPES:
@@ -332,3 +333,27 @@ class TestNotifierCatalog:
         assert entry.default_enabled is True
         assert entry.default_severity == "warning"
         assert entry.thresholds == {}
+
+    def test_index_constituent_move_entry_binds_detector_defaults(self):
+        from api.notifier.detectors import (
+            CONSTITUENT_MOVE_COOLDOWN_SEC,
+            CONSTITUENT_MOVE_DEFAULT_SEVERITY,
+            CONSTITUENT_MOVE_DEFAULT_THRESHOLD_PCT,
+            CONSTITUENT_MOVE_MAX_EMITS_PER_TICK,
+            CONSTITUENT_MOVE_MAX_THRESHOLD_PCT,
+            CONSTITUENT_MOVE_WINDOW_MIN,
+        )
+
+        entry = CATALOG_BY_ID["index_constituent_move"]
+        assert entry is get_event_type("index_constituent_move")
+        assert entry.label == "Index constituent move"
+        assert entry.entity_kind == "symbol"
+        assert entry.default_enabled is True
+        assert entry.default_severity == CONSTITUENT_MOVE_DEFAULT_SEVERITY == "warning"
+        assert entry.thresholds == {
+            "default_threshold_pct": CONSTITUENT_MOVE_DEFAULT_THRESHOLD_PCT,
+            "max_threshold_pct": CONSTITUENT_MOVE_MAX_THRESHOLD_PCT,
+            "window_min": CONSTITUENT_MOVE_WINDOW_MIN,
+            "cooldown_sec": CONSTITUENT_MOVE_COOLDOWN_SEC,
+            "max_emits_per_tick": CONSTITUENT_MOVE_MAX_EMITS_PER_TICK,
+        }

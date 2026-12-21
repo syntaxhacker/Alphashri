@@ -1666,8 +1666,15 @@ components:
           title: Id
         index:
           title: Index
+        kind:
+          default: level
+          title: Kind
         level:
           title: Level
+        threshold_pct:
+          title: Threshold Pct
+        window_min:
+          title: Window Min
       title: IndexAlertIn
       type: object
     IndexAlertOut:
@@ -1693,12 +1700,28 @@ components:
         index:
           title: Index
           type: string
+        kind:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Kind
         level:
+          anyOf:
+          - type: number
+          - type: 'null'
           title: Level
-          type: number
+        threshold_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Threshold Pct
+        window_min:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Window Min
       required:
       - index
-      - level
       title: IndexAlertOut
       type: object
     IndexAlertsIn:
@@ -4895,7 +4918,7 @@ components:
           anyOf:
           - type: boolean
           - type: 'null'
-          description: Holiday-aware NSE session state at response time.
+          description: Holiday-aware market session state at response time (NSE for India, NYSE for US).
           title: Market Open
         note:
           anyOf:

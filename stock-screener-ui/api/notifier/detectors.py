@@ -165,6 +165,16 @@ __all__ = [
     "INDEX_LEVEL_DEFAULT_SEVERITY",
     "detect_index_level_cross",
     "index_level_fingerprint",
+    "CONSTITUENT_MOVE_DEFAULT_THRESHOLD_PCT",
+    "CONSTITUENT_MOVE_MAX_THRESHOLD_PCT",
+    "CONSTITUENT_MOVE_WINDOW_MIN",
+    "CONSTITUENT_MOVE_SUPPORTED_WINDOWS",
+    "CONSTITUENT_MOVE_COOLDOWN_SEC",
+    "CONSTITUENT_MOVE_MAX_EMITS_PER_TICK",
+    "CONSTITUENT_MOVE_MAX_EVALUATED_PER_TICK",
+    "CONSTITUENT_MOVE_DEFAULT_SEVERITY",
+    "index_constituent_fingerprint",
+    "detect_constituent_move",
 ]
 
 # --------------------------------------------------------------------------- #
@@ -4173,3 +4183,178 @@ def detect_index_level_cross(
             )
         )
     return state, candidates
+
+
+# --------------------------------------------------------------------------- #
+# Index constituent move (per-user index alert kind; 5-min change)
+# --------------------------------------------------------------------------- #
+#: 0.02% (2 bps) is the requested default and is very noisy on live tape;
+#: kept as one named constant plus a per-alert override so it stays tunable.
+CONSTITUENT_MOVE_DEFAULT_THRESHOLD_PCT = 0.02
+CONSTITUENT_MOVE_MAX_THRESHOLD_PCT = 50.0
+CONSTITUENT_MOVE_WINDOW_MIN = 5
+CONSTITUENT_MOVE_SUPPORTED_WINDOWS = (5,)
+CONSTITUENT_MOVE_COOLDOWN_SEC = INDEX_LEVEL_COOLDOWN_SEC
+#: Defensive caps: an index alert fans out over every constituent.
+CONSTITUENT_MOVE_MAX_EMITS_PER_TICK = 10
+CONSTITUENT_MOVE_MAX_EVALUATED_PER_TICK = 1000
+CONSTITUENT_MOVE_DEFAULT_SEVERITY = "warning"
+
+_CONSTITUENT_DIRECTIONS = ("any", "up", "down")
+_CONSTITUENT_DIRECTION_ALIASES = {"above": "up", "below": "down", "both": "any", "crosses": "any"}
+
+
+def index_constituent_fingerprint(
+    index: Any, direction: Any, threshold_pct: Any, window_min: Any
+) -> str:
+    """sha256(index, direction, threshold, window)[:16] canonical-JSON form."""
+    canonical = json.dumps(
+        {
+            "index": _index_level_canonical(index),
+            "direction": str(direction or "any").strip().lower(),
+            "threshold_pct": _finite(threshold_pct),
+            "window_min": _finite(window_min),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+
+
+def detect_constituent_move(
+    prev_state: Optional[Mapping[str, Any]],
+    row: Mapping[str, Any],
+    rule: Any = None,
+    now: Optional[datetime] = None,
+    *,
+    threshold_pct: Optional[float] = None,
+    direction: Optional[str] = None,
+    index: Optional[str] = None,
+    alert_id: Optional[str] = None,
+    cooldown_sec: Optional[float] = None,
+    window_min: Optional[int] = None,
+) -> tuple[dict, list[dict]]:
+    """One constituent row against a per-user index constituent-move alert.
+
+    Reads the same snapshot field the ``pct_move_5m`` watch kind does
+    (``change_5m``). Emits at most one ``index_constituent_move`` candidate
+    per call when ``|change_5m| >= threshold_pct`` matches the rule
+    direction (``any|up|down``). State is per (alert, symbol):
+    ``{side, last_emit_at_epoch, last_bucket, retreated, emit_count}``.
+
+    Re-emit rules mirror :func:`detect_nifty500_move`: first crossing, a side
+    flip, or the same side after the rule cooldown elapsed AND a retreat tick
+    was seen. The 5-min bucket in the dedupe key is the hard same-bucket
+    backstop; the service owns the final user/alert-prefixed dedupe key and
+    the persisted state fingerprint. Missing/non-finite ``change_5m`` never
+    emits or advances.
+    """
+    now_ist = _ist_dt(now) if now is not None else _ist_dt(datetime.now(IST))
+    state = dict(prev_state) if isinstance(prev_state, Mapping) else {}
+    symbol = str(row.get("symbol") or "").strip().upper() if isinstance(row, Mapping) else ""
+    if not symbol:
+        return state, []
+    change_5m = _finite(row.get("change_5m"))
+    if change_5m is None:
+        return state, []
+
+    thr = _finite(threshold_pct if threshold_pct is not None else _rule_get(rule, "threshold_pct"))
+    if thr is None:
+        thr = float(CONSTITUENT_MOVE_DEFAULT_THRESHOLD_PCT)
+    if thr <= 0 or thr > CONSTITUENT_MOVE_MAX_THRESHOLD_PCT:
+        return state, []
+
+    dir_raw = direction if direction is not None else _rule_get(rule, "direction", "any")
+    dir_norm = _CONSTITUENT_DIRECTION_ALIASES.get(
+        str(dir_raw or "any").strip().lower(), str(dir_raw or "any").strip().lower()
+    )
+    if dir_norm not in _CONSTITUENT_DIRECTIONS:
+        return state, []
+
+    window_raw = window_min if window_min is not None else _rule_get(rule, "window_min")
+    window_eff = int(_finite(window_raw)) if _finite(window_raw) is not None else CONSTITUENT_MOVE_WINDOW_MIN
+    if window_eff not in CONSTITUENT_MOVE_SUPPORTED_WINDOWS:
+        return state, []
+
+    if not _watch_enabled(rule):
+        return state, []
+
+    idx = _index_level_canonical(index or _rule_get(rule, "index") or _rule_get(rule, "symbol"))
+    aid = str(alert_id or _watch_alert_id(rule) or "").strip()
+    cooldown_eff = max(0.0, _watch_cooldown(rule, float(CONSTITUENT_MOVE_COOLDOWN_SEC)))
+    if cooldown_sec is not None:
+        explicit = _finite(cooldown_sec)
+        if explicit is not None:
+            cooldown_eff = max(0.0, explicit)
+
+    now_epoch = now_ist.timestamp()
+    bucket = int(now_epoch) // 300
+    prev_side = state.get("side") if state.get("side") in ("bullish", "bearish") else None
+    if prev_side is not None and abs(change_5m) < thr * PRICE_MOVE_RETREAT_FRACTION:
+        state["retreated"] = True
+    state["last_change_5m"] = change_5m
+
+    cur_side = "bullish" if change_5m > 0 else "bearish"
+    direction_ok = (
+        dir_norm == "any"
+        or (dir_norm == "up" and change_5m > 0)
+        or (dir_norm == "down" and change_5m < 0)
+    )
+    last_emit = _finite(state.get("last_emit_at_epoch"))
+    cooldown_elapsed = last_emit is None or now_epoch - last_emit >= cooldown_eff
+    same_bucket = state.get("last_bucket") == bucket
+    emit = (
+        abs(change_5m) >= thr
+        and direction_ok
+        and not same_bucket
+        and (
+            prev_side is None
+            or cur_side != prev_side
+            or (cooldown_elapsed and bool(state.get("retreated")))
+        )
+    )
+    if not emit:
+        return state, []
+
+    emit_count = int(_finite(state.get("emit_count")) or 0) + 1
+    state.update(
+        {
+            "side": cur_side,
+            "last_emit_at_epoch": now_epoch,
+            "last_bucket": bucket,
+            "retreated": False,
+            "emit_count": emit_count,
+        }
+    )
+    return state, [
+        _candidate(
+            now=now_ist,
+            event_type="index_constituent_move",
+            entity_kind="symbol",
+            entity_id=symbol,
+            symbol=symbol,
+            sector=str(row.get("sector") or "").strip() or None,
+            direction=cur_side,
+            severity=_watch_severity(rule, CONSTITUENT_MOVE_DEFAULT_SEVERITY),
+            title=f"{symbol} moved {change_5m:+.2f}% in 5m",
+            body=(
+                f"{symbol} moved {change_5m:+.2f}% in {window_eff}m"
+                f"{f' ({idx} constituent)' if idx else ''}, threshold {thr:g}%."
+            ),
+            payload={
+                "index": idx or None,
+                "symbol": symbol,
+                "change_5m": change_5m,
+                "threshold_pct": thr,
+                "direction": dir_norm,
+                "move_direction": cur_side,
+                "window_min": window_eff,
+                "bucket": bucket,
+                "alert_id": aid,
+                "emit_count": emit_count,
+                "constituent": True,
+            },
+            dedupe_key=f"indexconst:{aid or idx}:{symbol}:{bucket}",
+        )
+    ]

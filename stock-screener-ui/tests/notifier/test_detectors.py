@@ -28,6 +28,7 @@ from api.notifier.detectors import (  # noqa: E402
     detect_52w_touch,
     detect_index_move,
     detect_index_level_cross,
+    detect_constituent_move,
     detect_pattern_transitions,
     detect_pattern_trigger_cross,
     detect_price_move,
@@ -3325,3 +3326,103 @@ def test_pattern_trigger_cross_prev_side_through_exact_level():
     ) == (False, "above")
 
 
+
+
+# --------------------------------------------------------------------------- #
+# Index constituent move (per-user index alert kind; 5-min change)
+# --------------------------------------------------------------------------- #
+def constituent_rule(**overrides):
+    rule = {
+        "id": "mv-1",
+        "alert_id": "mv-1",
+        "index": "NIFTY",
+        "kind": "constituent_move",
+        "threshold_pct": 0.5,
+        "direction": "any",
+        "window_min": 5,
+        "cooldown_sec": 900,
+        "enabled": True,
+    }
+    rule.update(overrides)
+    return rule
+
+
+def constituent_row(change_5m, symbol="RELIANCE"):
+    return {"symbol": symbol, "change_5m": change_5m}
+
+
+def test_constituent_move_threshold_edge_and_direction():
+    # Exactly at threshold emits (>=); one basis point below does not.
+    _, at_edge = detect_constituent_move(
+        None, constituent_row(0.5), constituent_rule(), w_at(0)
+    )
+    assert len(at_edge) == 1
+    _, below = detect_constituent_move(
+        None, constituent_row(0.499), constituent_rule(), w_at(0)
+    )
+    assert below == []
+    _, down = detect_constituent_move(
+        None, constituent_row(-0.6), constituent_rule(direction="down"), w_at(0)
+    )
+    assert len(down) == 1 and down[0]["direction"] == "bearish"
+    _, wrong_side = detect_constituent_move(
+        None, constituent_row(-0.6), constituent_rule(direction="up"), w_at(0)
+    )
+    assert wrong_side == []
+    _, any_down = detect_constituent_move(
+        None, constituent_row(-0.6), constituent_rule(direction="any"), w_at(0)
+    )
+    assert len(any_down) == 1
+    # above/below fold onto up/down for this kind.
+    _, alias = detect_constituent_move(
+        None, constituent_row(0.6), constituent_rule(direction="above"), w_at(0)
+    )
+    assert len(alias) == 1
+
+
+def test_constituent_move_missing_change_never_emits_or_advances():
+    prev = {"side": "bullish", "last_emit_at_epoch": 1.0}
+    state, found = detect_constituent_move(
+        prev, constituent_row(None), constituent_rule(), w_at(0)
+    )
+    assert found == []
+    assert state == prev
+
+
+def test_constituent_move_cooldown_bucket_and_retreat_rearm():
+    rule = constituent_rule(cooldown_sec=900)
+    state, first = detect_constituent_move(None, constituent_row(0.8), rule, w_at(0))
+    assert len(first) == 1
+    bucket = first[0]["payload"]["bucket"]
+    assert first[0]["dedupe_key"] == f"indexconst:mv-1:RELIANCE:{bucket}"
+    # Same 5-min bucket: hard backstop, even while still above threshold.
+    state, same = detect_constituent_move(state, constituent_row(0.9), rule, w_at(60))
+    assert same == []
+    # New bucket but still above and no retreat tick: side/cooldown hold it.
+    state, no_retreat = detect_constituent_move(
+        state, constituent_row(0.9), rule, w_at(360)
+    )
+    assert no_retreat == []
+    # Retreat below the re-arm band, then a fresh crossing after cooldown.
+    state, retreat = detect_constituent_move(
+        state, constituent_row(0.1), rule, w_at(390)
+    )
+    assert retreat == [] and state["retreated"] is True
+    state, rearm = detect_constituent_move(state, constituent_row(0.8), rule, w_at(960))
+    assert len(rearm) == 1
+    assert rearm[0]["payload"]["emit_count"] == 2
+
+
+def test_constituent_move_direction_filter_and_param_guards():
+    _, wrong_side = detect_constituent_move(
+        None, constituent_row(0.6), constituent_rule(direction="down"), w_at(0)
+    )
+    assert wrong_side == []
+    _, bad_window = detect_constituent_move(
+        None, constituent_row(0.6), constituent_rule(window_min=15), w_at(0)
+    )
+    assert bad_window == []
+    _, bad_threshold = detect_constituent_move(
+        None, constituent_row(0.6), constituent_rule(threshold_pct=0), w_at(0)
+    )
+    assert bad_threshold == []

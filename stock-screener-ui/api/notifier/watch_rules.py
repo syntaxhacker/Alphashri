@@ -44,9 +44,19 @@ import re
 from dataclasses import dataclass
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_serializer, model_validator
 
-from .detectors import PRICE_MOVE_1M_COOLDOWN_SEC, PRICE_MOVE_1M_PCT, PRICE_MOVE_5M_PCT, PRICE_MOVE_COOLDOWN_SEC, PRICE_MOVE_DAY_PCT
+from .detectors import (
+    CONSTITUENT_MOVE_DEFAULT_THRESHOLD_PCT,
+    CONSTITUENT_MOVE_MAX_THRESHOLD_PCT,
+    CONSTITUENT_MOVE_SUPPORTED_WINDOWS,
+    CONSTITUENT_MOVE_WINDOW_MIN,
+    PRICE_MOVE_1M_COOLDOWN_SEC,
+    PRICE_MOVE_1M_PCT,
+    PRICE_MOVE_5M_PCT,
+    PRICE_MOVE_COOLDOWN_SEC,
+    PRICE_MOVE_DAY_PCT,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +103,11 @@ __all__ = [
     "INDEX_ALERTS_MAX_BYTES",
     "INDEX_ALERTS_SCOPE",
     "INDEX_ALERT_DEFAULT_COOLDOWN_SEC",
+    "INDEX_ALERT_KINDS",
+    "INDEX_ALERT_DEFAULT_THRESHOLD_PCT",
+    "INDEX_ALERT_MAX_THRESHOLD_PCT",
+    "INDEX_ALERT_WINDOW_MIN",
+    "INDEX_ALERT_SUPPORTED_WINDOWS",
     "ALLOWED_INDEXES",
     "ALLOWED_INDEX_SET",
     "IndexAlertItemV1",
@@ -101,6 +116,7 @@ __all__ = [
     "NotifierIndexAlertsV1",
     "NotifierIndexAlertItemV1",
     "NotifierIndexAlertsReadV1",
+    "index_alert_identity",
     "normalise_index_name",
     "canonical_index_name",
     "validate_index_alerts_payload",
@@ -766,7 +782,7 @@ def normalise_watchlist_payload(payload: Any) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
-# Index level alerts (V854; ``notifier.index_alerts`` scope)
+# Index alerts (V854 level; constituent_move added on the same scope)
 # --------------------------------------------------------------------------- #
 # Allowed indexes are the canonical ids of service._INDEX_TICKER_MAP values
 # ({"^NSEI": "NIFTY", "^NSEBANK": "BANKNIFTY"} — the map has no CNX500 entry,
@@ -778,8 +794,25 @@ INDEX_ALIASES = {"NSEI": "NIFTY", "NSEBANK": "BANKNIFTY"}
 MAX_INDEX_ALERTS = 20
 INDEX_ALERTS_MAX_BYTES = 65536
 INDEX_ALERT_DEFAULT_COOLDOWN_SEC = 900
+INDEX_ALERT_KINDS = ("level", "constituent_move")
+#: 0.02% is the requested default but is very noisy live; the constant (and
+#: the per-alert field) stay configurable so operators can raise it.
+INDEX_ALERT_DEFAULT_THRESHOLD_PCT = CONSTITUENT_MOVE_DEFAULT_THRESHOLD_PCT
+INDEX_ALERT_MAX_THRESHOLD_PCT = CONSTITUENT_MOVE_MAX_THRESHOLD_PCT
+INDEX_ALERT_WINDOW_MIN = CONSTITUENT_MOVE_WINDOW_MIN
+INDEX_ALERT_SUPPORTED_WINDOWS = CONSTITUENT_MOVE_SUPPORTED_WINDOWS
 
 IndexAlertDirection = Literal["any", "above", "below"]
+IndexConstituentDirection = Literal["any", "up", "down"]
+_INDEX_ALERT_DIRECTION_ALIASES = {
+    "level": {"up": "above", "down": "below", "both": "any", "crosses": "any"},
+    "constituent_move": {"above": "up", "below": "down", "both": "any", "crosses": "any"},
+}
+_INDEX_ALERT_DIRECTIONS = {
+    "level": ("any", "above", "below"),
+    "constituent_move": ("any", "up", "down"),
+}
+_INDEX_ALERT_KIND_ALIASES = {"constituent": "constituent_move", "move": "constituent_move"}
 
 
 def normalise_index_name(value: Any) -> Any:
@@ -793,18 +826,62 @@ def normalise_index_name(value: Any) -> Any:
 canonical_index_name = normalise_index_name
 
 
+def _normalise_index_kind(value: Any) -> Any:
+    if value is None:
+        return "level"
+    if isinstance(value, str):
+        text = value.strip().lower().replace("-", "_")
+        return _INDEX_ALERT_KIND_ALIASES.get(text, text)
+    return value
+
+
+def index_alert_identity(item: Any) -> tuple[Any, ...]:
+    """Stored uniqueness key: the legacy level triple, or the move tuple.
+
+    Level alerts keep ``(index, level, direction)`` exactly so pre-existing
+    stored payloads and duplicate checks are unchanged.
+    """
+    kind = getattr(item, "kind", None) or "level"
+    if kind == "constituent_move":
+        return (
+            getattr(item, "index", None),
+            kind,
+            getattr(item, "direction", None),
+            getattr(item, "threshold_pct", None),
+            getattr(item, "window_min", None),
+        )
+    return (
+        getattr(item, "index", None),
+        getattr(item, "level", None),
+        getattr(item, "direction", None),
+    )
+
+
 class IndexAlertItemV1(BaseModel):
-    """One per-user index level alert (V854)."""
+    """One per-user index alert (V854 level; constituent_move).
+
+    ``kind`` defaults to ``level`` so every pre-existing payload keeps its
+    exact meaning. Level alerts require a positive ``level`` and use
+    ``direction`` any/above/below; constituent_move alerts use
+    ``threshold_pct`` + ``window_min`` and direction any/up/down. The
+    serializer omits kind-only fields on level alerts (and ``level`` on move
+    alerts), so stored level payloads stay byte-identical.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1, max_length=MAX_ID_LENGTH)
     index: str
-    level: float = Field(gt=0)
-    direction: IndexAlertDirection = "any"
+    kind: str = "level"
+    level: Optional[float] = None
+    direction: str = "any"
     enabled: bool = True
     #: Null = default 900 s (see :func:`effective_index_alert_cooldown_sec`).
     cooldown_sec: Optional[int] = Field(default=None, ge=COOLDOWN_SEC_MIN, le=COOLDOWN_SEC_MAX)
+    #: constituent_move only; null resolves to the named default above.
+    threshold_pct: Optional[float] = None
+    #: constituent_move only; 5 (minutes) is the only supported window.
+    window_min: Optional[int] = None
 
     @field_validator("id", mode="before")
     @classmethod
@@ -823,6 +900,11 @@ class IndexAlertItemV1(BaseModel):
             raise ValueError(f"unsupported_index {value!r}")
         return value
 
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _kind_normalise(cls, value: Any) -> Any:
+        return _normalise_index_kind(value)
+
     @field_validator("level", mode="before")
     @classmethod
     def _level_not_bool(cls, value: Any) -> Any:
@@ -830,19 +912,81 @@ class IndexAlertItemV1(BaseModel):
             raise ValueError("invalid_level level must be a positive finite number")
         return value
 
+    @field_validator("threshold_pct", mode="before")
+    @classmethod
+    def _threshold_not_bool(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("invalid_threshold threshold_pct must be a positive finite number")
+        return value
+
+    @field_validator("window_min", mode="before")
+    @classmethod
+    def _window_not_bool(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("unsupported_window only window_min=5 is supported")
+        return value
+
     @field_validator("direction", mode="before")
     @classmethod
     def _direction_normalise(cls, value: Any) -> Any:
         if isinstance(value, str):
-            lowered = value.strip().lower()
-            return {"up": "above", "down": "below"}.get(lowered, lowered)
+            return value.strip().lower()
         return value
 
     @model_validator(mode="after")
-    def _finite(self) -> "IndexAlertItemV1":
-        if not math.isfinite(self.level):
-            raise ValueError("invalid_level level must be finite")
+    def _kind_rules(self) -> "IndexAlertItemV1":
+        if self.kind not in INDEX_ALERT_KINDS:
+            raise ValueError(f"invalid_kind kind must be one of {INDEX_ALERT_KINDS}")
+        self.direction = _INDEX_ALERT_DIRECTION_ALIASES[self.kind].get(
+            self.direction, self.direction
+        )
+        if self.direction not in _INDEX_ALERT_DIRECTIONS[self.kind]:
+            raise ValueError(
+                f"invalid_direction direction must be one of "
+                f"{_INDEX_ALERT_DIRECTIONS[self.kind]} for {self.kind}"
+            )
+        if self.kind == "level":
+            if self.level is None or not math.isfinite(self.level) or self.level <= 0:
+                raise ValueError("invalid_level level must be a positive finite number")
+            if self.threshold_pct is not None:
+                raise ValueError(
+                    "invalid_alert_params threshold_pct is only valid for constituent_move"
+                )
+            if self.window_min is not None:
+                raise ValueError(
+                    "invalid_alert_params window_min is only valid for constituent_move"
+                )
+        else:
+            if self.threshold_pct is None:
+                self.threshold_pct = INDEX_ALERT_DEFAULT_THRESHOLD_PCT
+            if (
+                not math.isfinite(self.threshold_pct)
+                or self.threshold_pct <= 0
+                or self.threshold_pct > INDEX_ALERT_MAX_THRESHOLD_PCT
+            ):
+                raise ValueError(
+                    f"invalid_threshold threshold_pct must be > 0 and "
+                    f"<= {INDEX_ALERT_MAX_THRESHOLD_PCT:g}"
+                )
+            if self.window_min is None:
+                self.window_min = INDEX_ALERT_WINDOW_MIN
+            if self.window_min not in INDEX_ALERT_SUPPORTED_WINDOWS:
+                raise ValueError(
+                    f"unsupported_window only window_min={INDEX_ALERT_WINDOW_MIN} "
+                    "is supported"
+                )
+            self.level = None
         return self
+
+    @model_serializer(mode="wrap")
+    def _dump_kind_fields(self, handler: Any) -> dict[str, Any]:
+        data = handler(self)
+        if self.kind == "level":
+            for key in ("kind", "threshold_pct", "window_min"):
+                data.pop(key, None)
+        else:
+            data.pop("level", None)
+        return data
 
 
 class IndexAlertsPayloadV1(BaseModel):
@@ -860,9 +1004,9 @@ class IndexAlertsPayloadV1(BaseModel):
             if item.id in ids:
                 raise ValueError(f"duplicate_alert duplicate alert id {item.id!r}")
             ids.add(item.id)
-            key = (item.index, item.level, item.direction)
+            key = index_alert_identity(item)
             if key in seen:
-                raise ValueError(f"duplicate_alert duplicate (index, level, direction) {key!r}")
+                raise ValueError(f"duplicate_alert duplicate alert {key!r}")
             seen.add(key)
         return self
 
@@ -934,7 +1078,7 @@ def normalise_index_alerts_payload(payload: Any) -> dict[str, Any]:
             continue
         if item.id in seen_ids:
             continue
-        key = (item.index, item.level, item.direction)
+        key = index_alert_identity(item)
         if key in seen_keys:
             continue
         seen_ids.add(item.id)

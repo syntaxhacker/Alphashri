@@ -20,6 +20,11 @@ sys.path.insert(0, str(ROOT))
 from api.notifier.detectors import PRICE_MOVE_1M_COOLDOWN_SEC, PRICE_MOVE_1M_PCT, PRICE_MOVE_5M_PCT, PRICE_MOVE_COOLDOWN_SEC, PRICE_MOVE_DAY_PCT  # noqa: E402
 from api.notifier.watch_rules import (  # noqa: E402
     ALL_KINDS,
+    INDEX_ALERT_DEFAULT_THRESHOLD_PCT,
+    INDEX_ALERT_MAX_THRESHOLD_PCT,
+    INDEX_ALERT_WINDOW_MIN,
+    IndexAlertItemV1,
+    IndexAlertsPayloadV1,
     KIND_ALIASES,
     KIND_REGISTRY,
     MAX_ALERTS_TOTAL,
@@ -35,6 +40,7 @@ from api.notifier.watch_rules import (  # noqa: E402
     effective_cooldown_sec,
     effective_threshold_pct,
     is_known_kind,
+    normalise_index_alerts_payload,
     normalise_watchlist_payload,
     validate_alert_params,
     validate_watchlist_payload,
@@ -756,3 +762,139 @@ class TestValidateAlertParamsConsistency:
             validate_alert_params(
                 "sma20_daily_cross", {"direction": "above", "period": 30}
             )
+
+
+class TestIndexAlertKinds:
+    """Index alerts: legacy level shape stays byte-identical; move kind adds fields."""
+
+    def _level(self, **extra):
+        item = {
+            "id": "lvl-1",
+            "index": "NIFTY",
+            "level": 25790.0,
+            "direction": "any",
+            "enabled": True,
+            "cooldown_sec": None,
+        }
+        item.update(extra)
+        return item
+
+    def _move(self, **extra):
+        item = {
+            "id": "mv-1",
+            "index": "NIFTY",
+            "kind": "constituent_move",
+            "direction": "any",
+            "enabled": True,
+            "cooldown_sec": None,
+        }
+        item.update(extra)
+        return item
+
+    def test_level_default_dump_is_legacy_byte_shape(self):
+        item = IndexAlertItemV1.model_validate(self._level())
+        assert item.kind == "level"
+        assert item.model_dump() == {
+            "id": "lvl-1",
+            "index": "NIFTY",
+            "level": 25790.0,
+            "direction": "any",
+            "enabled": True,
+            "cooldown_sec": None,
+        }
+        payload = IndexAlertsPayloadV1.model_validate({"items": [self._level()]})
+        assert payload.model_dump() == {
+            "items": [
+                {
+                    "id": "lvl-1",
+                    "index": "NIFTY",
+                    "level": 25790.0,
+                    "direction": "any",
+                    "enabled": True,
+                    "cooldown_sec": None,
+                }
+            ]
+        }
+
+    def test_constituent_defaults_and_dump(self):
+        item = IndexAlertItemV1.model_validate(self._move())
+        assert item.kind == "constituent_move"
+        assert item.threshold_pct == INDEX_ALERT_DEFAULT_THRESHOLD_PCT == 0.02
+        assert item.window_min == INDEX_ALERT_WINDOW_MIN == 5
+        assert item.level is None
+        dumped = item.model_dump()
+        assert "level" not in dumped
+        assert dumped["kind"] == "constituent_move"
+        assert dumped["threshold_pct"] == INDEX_ALERT_DEFAULT_THRESHOLD_PCT
+        assert dumped["window_min"] == INDEX_ALERT_WINDOW_MIN
+
+    def test_constituent_direction_aliases(self):
+        for raw, expected in (
+            ("above", "up"),
+            ("below", "down"),
+            ("up", "up"),
+            ("down", "down"),
+            ("both", "any"),
+            ("crosses", "any"),
+        ):
+            item = IndexAlertItemV1.model_validate(self._move(direction=raw))
+            assert item.direction == expected
+
+    def test_threshold_bounds(self):
+        for bad in (0, -1, 50.1, float("inf"), float("nan"), True):
+            with pytest.raises(ValidationError, match="invalid_threshold"):
+                IndexAlertItemV1.model_validate(self._move(threshold_pct=bad))
+        assert (
+            IndexAlertItemV1.model_validate(
+                self._move(threshold_pct=INDEX_ALERT_MAX_THRESHOLD_PCT)
+            ).threshold_pct
+            == INDEX_ALERT_MAX_THRESHOLD_PCT
+        )
+
+    def test_window_only_5_supported(self):
+        for bad in (0, 1, 15, -5, True):
+            with pytest.raises(ValidationError, match="unsupported_window"):
+                IndexAlertItemV1.model_validate(self._move(window_min=bad))
+        assert (
+            IndexAlertItemV1.model_validate(self._move(window_min=5)).window_min == 5
+        )
+
+    def test_unknown_kind_rejected(self):
+        with pytest.raises(ValidationError, match="invalid_kind"):
+            IndexAlertItemV1.model_validate({**self._move(), "kind": "bogus"})
+
+    def test_level_still_requires_level_and_rejects_move_fields(self):
+        with pytest.raises(ValidationError, match="invalid_level"):
+            IndexAlertItemV1.model_validate({"id": "x", "index": "NIFTY"})
+        with pytest.raises(ValidationError, match="invalid_alert_params"):
+            IndexAlertItemV1.model_validate(self._level(threshold_pct=1.0))
+        with pytest.raises(ValidationError, match="invalid_alert_params"):
+            IndexAlertItemV1.model_validate(self._level(window_min=5))
+
+    def test_payload_uniqueness_by_kind(self):
+        # Same index/direction but a different move threshold is not a dup.
+        IndexAlertsPayloadV1.model_validate(
+            {"items": [self._move(), self._move(id="mv-2", threshold_pct=1.0)]}
+        )
+        with pytest.raises(ValidationError, match="duplicate_alert"):
+            IndexAlertsPayloadV1.model_validate(
+                {"items": [self._move(), self._move(id="mv-2")]}
+            )
+        # A level rule and a move rule on the same index coexist.
+        IndexAlertsPayloadV1.model_validate(
+            {"items": [self._level(), self._move()]}
+        )
+
+    def test_tolerant_read_drops_bad_move_keeps_level(self):
+        payload = normalise_index_alerts_payload(
+            {
+                "items": [
+                    self._level(),
+                    {**self._move(id="bad"), "window_min": 15},
+                    self._move(id="good", threshold_pct=1.25),
+                ]
+            }
+        )
+        assert [item["id"] for item in payload["items"]] == ["lvl-1", "good"]
+        assert "kind" not in payload["items"][0]
+        assert payload["items"][1]["threshold_pct"] == 1.25
