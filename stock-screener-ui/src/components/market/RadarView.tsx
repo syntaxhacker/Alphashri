@@ -414,7 +414,17 @@ export function RadarView(props: VisRenderProps) {
               style={{ width: "100%" }}
               data-testid="radar-content"
             >
-              <Box className="flex min-h-0 flex-1 justify-center">
+              <Box
+                className="flex min-h-0 flex-1 justify-center"
+                style={{
+                  // Fills the body but never balloons: a 4K pane keeps the radar
+                  // at a readable hero size instead of stretching the radii.
+                  width: "100%",
+                  "max-width": "980px",
+                  "max-height": "560px",
+                  margin: "0 auto",
+                }}
+              >
                 <svg
                   role="img"
                   aria-label={chartAriaLabel()}
