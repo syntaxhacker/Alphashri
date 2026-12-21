@@ -1018,6 +1018,24 @@ describe("NotificationsDrawer store wiring (V503)", () => {
     expect(notifierMock.ackAll).toHaveBeenCalledWith(3);
   });
 
+  it("acks rows that land after the drawer opens, not just at open time", async () => {
+    const onAck = vi.fn();
+    const [events, setEvents] = createSignal<NotifierEvent[]>([]);
+    render(() => (
+      <UIProvider>
+        <NotificationsDrawer
+          opened
+          onClose={vi.fn()}
+          events={events()}
+          onAcknowledgeVisible={onAck}
+        />
+      </UIProvider>
+    ));
+    // The poll resolves after the open: the first pass saw nothing to ack.
+    setEvents([makeEvent({ id: 7 })] as never);
+    await waitFor(() => expect(onAck).toHaveBeenCalledWith([7]));
+  });
+
   it("finishes the ack-on-view before the catch-up poll (a late stale poll must not resurrect rows)", async () => {
     notifierMock.store.events = [makeStoreEvent({ id: 3 })] as never;
     notifierMock.store.unreadCount = 1;
