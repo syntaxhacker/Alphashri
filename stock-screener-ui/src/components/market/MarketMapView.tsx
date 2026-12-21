@@ -1669,15 +1669,17 @@ function SectorTreemapCanvas(props: {
 }
 
 /**
- * Theme membership survives remounts: the curated map rarely changes and the
- * Vis view remounts on every toggle. An exhausted DB pool makes the endpoint
- * fail soft to an empty list, so an empty answer is retried, never cached.
+ * Theme membership survives remounts: the curated taxonomy rarely changes and
+ * the Vis view remounts on every toggle. Keyed by market because India and the
+ * US have separate memberships. An exhausted DB pool makes the endpoint fail
+ * soft to an empty list, so an empty answer is retried, never cached.
  */
-let themeMembershipCache: Map<string, string[]> | null = null;
+const themeMembershipCache = new Map<string, Map<string, string[]>>();
+const EMPTY_THEME_MEMBERSHIP = new Map<string, string[]>();
 
 /** Test-only: drops the cross-mount theme membership cache. */
 export function resetThemeMembershipCache(): void {
-  themeMembershipCache = null;
+  themeMembershipCache.clear();
 }
 
 export function MarketMapView(props: MarketMapViewProps) {
@@ -1699,34 +1701,39 @@ export function MarketMapView(props: MarketMapViewProps) {
     props.defaultGroupBy ?? "none",
   );
   const grouped = createMemo(() => groupBy() !== "none");
-  // Theme grouping needs the server's DB-backed membership (curated themes are
-  // India-only). Fetched once, lazily, the first time theme mode is chosen, and
-  // cached across mounts: an exhausted DB pool makes the endpoint fail soft to
-  // an empty list, so an empty/failed answer is retryable instead of silently
-  // rendering an empty map.
-  const [themeMembership, setThemeMembership] = createSignal<Map<string, string[]>>(
-    themeMembershipCache ?? new Map(),
-  );
-  const [themeVersion, setThemeVersion] = createSignal(themeMembershipCache ? 1 : 0);
-  const [themeLoadFailed, setThemeLoadFailed] = createSignal(false);
+  // Theme grouping needs the server's curated membership: India is DB-backed,
+  // the US taxonomy is file-backed, so the request carries the market. Fetched
+  // lazily the first time theme mode is chosen for a market, and cached across
+  // mounts: an empty/failed answer is retryable instead of silently rendering
+  // an empty map.
+  const themeMarket = () => (props.currency === "USD" ? "us" : "india");
+  const [themeVersion, setThemeVersion] = createSignal(0);
+  const [themeFailures, setThemeFailures] = createSignal<Record<string, boolean>>({});
   const [themeRetry, setThemeRetry] = createSignal(0);
+  const themeMembership = createMemo<Map<string, string[]>>(() => {
+    void themeVersion();
+    return themeMembershipCache.get(themeMarket()) ?? EMPTY_THEME_MEMBERSHIP;
+  });
+  const themeLoadFailed = () => Boolean(themeFailures()[themeMarket()]);
   createEffect(() => {
     void themeRetry();
-    if (groupBy() !== "theme" || themeVersion() > 0 || themeLoadFailed()) return;
+    const market = themeMarket();
+    if (groupBy() !== "theme" || themeMembershipCache.has(market) || themeLoadFailed()) return;
     const controller = new AbortController();
-    void fetchThemeMembership(controller.signal)
+    void fetchThemeMembership(controller.signal, market)
       .then((membership) => {
         if (controller.signal.aborted) return;
         if (membership.size === 0) {
-          setThemeLoadFailed(true);
+          setThemeFailures((prev) => ({ ...prev, [market]: true }));
           return;
         }
-        themeMembershipCache = membership;
-        setThemeMembership(membership);
+        themeMembershipCache.set(market, membership);
         setThemeVersion((v) => v + 1);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setThemeLoadFailed(true);
+        if (!controller.signal.aborted) {
+          setThemeFailures((prev) => ({ ...prev, [market]: true }));
+        }
       });
     onCleanup(() => controller.abort());
   });
@@ -1955,15 +1962,13 @@ export function MarketMapView(props: MarketMapViewProps) {
               onChange={(checked) => chooseGroup(checked ? "sector" : "none")}
               data-testid="market-map-group"
             />
-            <Show when={props.currency !== "USD"}>
-              <Checkbox
-                size="xs"
-                label="Theme"
-                checked={groupBy() === "theme"}
-                onChange={(checked) => chooseGroup(checked ? "theme" : "none")}
-                data-testid="market-map-group-theme"
-              />
-            </Show>
+            <Checkbox
+              size="xs"
+              label="Theme"
+              checked={groupBy() === "theme"}
+              onChange={(checked) => chooseGroup(checked ? "theme" : "none")}
+              data-testid="market-map-group-theme"
+            />
             <Switch
               size="xs"
               label="Logos"
@@ -2014,7 +2019,7 @@ export function MarketMapView(props: MarketMapViewProps) {
           option on every flat render. */}
       <Show when={grouped() && !expanded()}>
         <Show
-          when={groupBy() !== "theme" || themeVersion() > 0}
+          when={groupBy() !== "theme" || themeMembership().size > 0}
           fallback={
             <Box
               className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center gap-2 p-4 text-center"
@@ -2027,7 +2032,7 @@ export function MarketMapView(props: MarketMapViewProps) {
                 <Button
                   size="xs"
                   onClick={() => {
-                    setThemeLoadFailed(false);
+                    setThemeFailures((prev) => ({ ...prev, [themeMarket()]: false }));
                     setThemeRetry((n) => n + 1);
                   }}
                   data-testid="market-map-theme-retry"

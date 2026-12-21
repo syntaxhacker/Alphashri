@@ -1610,6 +1610,39 @@ components:
       - declines
       title: GroupPerformanceItem
       type: object
+    GroupPerformanceMultiResponse:
+      description: Every requested period's groups from one shared frame fetch.
+      properties:
+        classify:
+          title: Classify
+          type: string
+        groups_by_period:
+          additionalProperties:
+            items:
+              $ref: '#/components/schemas/GroupPerformanceItem'
+            type: array
+          title: Groups By Period
+          type: object
+        last_updated:
+          format: date-time
+          title: Last Updated
+          type: string
+        market:
+          title: Market
+          type: string
+        periods:
+          items:
+            type: string
+          title: Periods
+          type: array
+      required:
+      - classify
+      - market
+      - periods
+      - last_updated
+      - groups_by_period
+      title: GroupPerformanceMultiResponse
+      type: object
     GroupPerformanceResponse:
       properties:
         classify:
@@ -16125,23 +16158,34 @@ paths:
       description: 'Market-cap-weighted average % change per sector/industry/theme group.
 
 
-        classify=theme ranks DB-backed curated themes (see /themes): the
+        Multi-period mode: pass ``periods=1D,1W,...`` to get every requested
 
-        TradingView frame is fetched with a wide limit so small-cap theme
+        period''s groups from one shared TradingView frame (one response cache
 
-        members are covered, and each theme aggregates over the members
+        entry for the whole set). Each period is aggregated exactly like the
 
-        present in the frame. Curated themes are India-only (seeded NSE
+        single-period path, so the values match per-period calls. Periods are
 
-        constituents), so classify=theme with market=america returns an
+        validated against the single-``period`` vocabulary; unknown ones are a
 
-        empty `groups` list without fetching: joining India membership to
+        structured 422 (``code: invalid_period``).
 
-        the US frame by bare symbol would collide on tickers like RBA
 
-        (RB Global) and fabricate 1-stock themes. The frontend keys its
+        classify=theme ranks curated themes (see /themes): the TradingView frame
 
-        India-only guidance off that empty payload.
+        is fetched with a wide limit so small-cap theme members are covered, and
+
+        each theme aggregates over the members present in the frame. India themes
+
+        are DB-backed (seeded NSE constituents); US themes come from the curated
+
+        ``data/us_themes.json`` taxonomy validated against the america frame, so
+
+        ``market=america`` returns US theme groups. When the US taxonomy is
+
+        unavailable the america theme payload stays an empty `groups` list. The
+
+        frontend keys its empty-state guidance off that payload.
 
 
         Fail-soft: returns an empty `groups` list on any error (never 500),
@@ -16165,6 +16209,16 @@ paths:
           pattern: ^(1D|1W|1M|3M|6M|YTD|1Y)$
           title: Period
           type: string
+      - description: Comma-separated periods (e.g. 1D,1W,1M,3M,6M,1Y). When set, one frame fetch serves every period and the multi-period response is returned instead of the single-period payload.
+        in: query
+        name: periods
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Comma-separated periods (e.g. 1D,1W,1M,3M,6M,1Y). When set, one frame fetch serves every period and the multi-period response is returned instead of the single-period payload.
+          title: Periods
       - in: query
         name: market
         required: false
@@ -16187,7 +16241,10 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GroupPerformanceResponse'
+                anyOf:
+                - $ref: '#/components/schemas/GroupPerformanceResponse'
+                - $ref: '#/components/schemas/GroupPerformanceMultiResponse'
+                title: Response Get Group Performance Api Sector Groups Get
           description: Successful Response
         '422':
           content:
@@ -16266,10 +16323,23 @@ paths:
 
         One request instead of one /themes/{slug} per theme (the heatmap''s Group by
 
-        theme needs the whole symbol -> themes map at once). Fail-soft: an
+        theme needs the whole symbol -> themes map at once). ``market=us`` (alias
 
-        unavailable DB returns an empty list, which callers already handle.'
+        ``america``) serves the curated US taxonomy; the default stays India, so
+
+        existing callers are unchanged. Fail-soft: an unavailable taxonomy returns
+
+        an empty list, which callers already handle.'
       operationId: list_theme_members_api_sector_themes_members_get
+      parameters:
+      - in: query
+        name: market
+        required: false
+        schema:
+          default: india
+          pattern: ^(india|america|us)$
+          title: Market
+          type: string
       responses:
         '200':
           content:
@@ -16277,6 +16347,12 @@ paths:
               schema:
                 $ref: '#/components/schemas/ThemeMembershipResponse'
           description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
       summary: List Theme Members
       tags:
       - sector
@@ -16284,7 +16360,12 @@ paths:
     get:
       description: 'Theme detail + sorted constituent symbols and quote-enriched members
 
-        (same TV frame the groups aggregate uses). 404 for unknown slug.'
+        (same TV frame the groups aggregate uses). 404 for unknown slug.
+
+
+        India themes resolve from the DB; a slug absent there is looked up in the
+
+        curated US taxonomy, whose quotes come from the america frame.'
       operationId: get_theme_detail_api_sector_themes__slug__get
       parameters:
       - in: path

@@ -318,25 +318,6 @@ def test_groups_classify_theme_end_to_end(theme_client):
     assert changes == sorted(changes, reverse=True)
 
 
-def test_groups_classify_theme_america_returns_empty_for_colliding_symbols(theme_client):
-    # Curated themes are India-only (NSE constituents). A US frame whose
-    # bare tickers collide with India members (e.g. RBA -> RB Global)
-    # must never surface as a spurious 1-stock India theme; the frontend
-    # keys its India-only guidance off this empty payload.
-    with patch.object(sector_module, "_fetch_group_data", return_value=_theme_df()) as mock_fetch:
-        resp = theme_client.get(
-            "/api/sector/groups",
-            params={"classify": "theme", "period": "1D", "market": "america"},
-        )
-        mock_fetch.assert_not_called()
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["classify"] == "theme"
-    assert data["period"] == "1D"
-    assert data["market"] == "america"
-    assert data["groups"] == []
-
-
 def test_groups_classify_theme_india_unchanged(theme_client):
     with patch.object(sector_module, "_fetch_group_data", return_value=_theme_df()):
         resp = theme_client.get(
@@ -511,3 +492,190 @@ def test_migration_revision_chain():
 
     vm = _load_module("validate_migrations", ROOT / "scripts" / "validate_migrations.py")
     assert vm.validate_migrations(versions_dir) is True
+
+
+# ===== US themes taxonomy (data/us_themes.json, frame-validated) =====
+
+US_MEMBERSHIP = (
+    {"us-ai": {"name": "US AI"}, "us-banks": {"name": "US Banks"}},
+    {"us-ai": {"AAPL", "MSFT", "GHOST"}, "us-banks": {"JPM", "BRK-B"}},
+)
+
+
+def _us_theme_df() -> pd.DataFrame:
+    """America-shaped frame: bare TV names, class shares dotted."""
+    return pd.DataFrame({
+        'name': ['AAPL', 'MSFT', 'NVDA', 'BRK.B', 'JPM', 'UNRELATED'],
+        'sector': ['Tech', 'Tech', 'Tech', 'Fin', 'Fin', 'Tech'],
+        'industry': ['HW', 'SW', 'HW', 'Bank', 'Bank', 'SW'],
+        'change': [1.0, 2.0, 3.0, 4.0, 5.0, 9.0],
+        'Perf.W': [1.0, 2.0, 3.0, 4.0, 5.0, 9.0],
+        'Perf.1M': [1.0, 2.0, 3.0, 4.0, 5.0, 9.0],
+        'Perf.3M': [1.0, 2.0, 3.0, 4.0, 5.0, 9.0],
+        'Perf.6M': [1.0, 2.0, 3.0, 4.0, 5.0, 9.0],
+        'Perf.YTD': [1.0, 2.0, 3.0, 4.0, 5.0, 9.0],
+        'Perf.Y': [1.0, 2.0, 3.0, 4.0, 5.0, 9.0],
+        'market_cap_basic': [100.0, 200.0, 300.0, 50.0, 400.0, 999.0],
+        'close': [10.0, 20.0, 30.0, 40.0, 50.0, 60.0],
+        'price_52_week_high': [12.0, 22.0, 32.0, 42.0, 52.0, 62.0],
+        'price_52_week_low': [8.0, 18.0, 28.0, 38.0, 48.0, 58.0],
+    })
+
+
+def _clear_us_taxonomy_cache():
+    sector_module._clear_us_theme_cache()
+
+
+def test_us_theme_file_shape():
+    raw = json.loads((ROOT / "data" / "us_themes.json").read_text(encoding="utf-8"))
+    assert isinstance(raw, list)
+    assert 12 <= len(raw) <= 18
+    slugs = [t["slug"] for t in raw]
+    assert len(slugs) == len(set(slugs))
+    for theme in raw:
+        assert theme["slug"] and theme["name"] and theme["category"]
+        assert isinstance(theme["description"], str)
+        assert theme["source"], theme["slug"]
+        symbols = theme["symbols"]
+        assert 5 <= len(symbols) <= 30, theme["slug"]
+        assert len(symbols) == len(set(symbols)), theme["slug"]
+        for symbol in symbols:
+            # US-listed bare tickers only: no exchange prefix, no lowercase.
+            assert symbol == symbol.strip().upper(), (theme["slug"], symbol)
+            assert ":" not in symbol, (theme["slug"], symbol)
+
+
+def test_parse_us_themes_normalizes_dedupes_and_skips_junk():
+    info, members = sector_module._parse_us_themes([
+        {"slug": "s", "name": "S", "symbols": ["aapl", "AAPL", "BRK.B", "brk/b", " "]},
+        {"slug": "", "name": "No slug", "symbols": ["X"]},
+        {"slug": "empty", "symbols": []},
+        "junk",
+    ])
+    assert set(info) == {"s"}
+    assert info["s"]["name"] == "S"
+    # Case-insensitive dedupe and class-share spelling variants collapse.
+    assert members["s"] == {"AAPL", "BRKB"}
+
+
+def test_load_us_theme_membership_is_cached_and_fail_soft(tmp_path, monkeypatch):
+    _clear_us_taxonomy_cache()
+    try:
+        info, members = sector_module._load_us_theme_membership()
+        assert info and members
+        # Cached: pointing the path at a missing file keeps serving the load.
+        monkeypatch.setattr(sector_module, "US_THEMES_PATH", tmp_path / "missing.json")
+        assert sector_module._load_us_theme_membership() == (info, members)
+        # After a cache clear the missing file is fail-soft, not a 500.
+        _clear_us_taxonomy_cache()
+        assert sector_module._load_us_theme_membership() == ({}, {})
+    finally:
+        _clear_us_taxonomy_cache()
+
+
+def test_groups_classify_theme_america_aggregates_us_membership(theme_client, caplog):
+    with patch.object(
+        sector_module, "_fetch_group_data", return_value=_us_theme_df()
+    ) as fetch, patch.object(
+        sector_module, "_load_us_theme_membership", return_value=US_MEMBERSHIP
+    ):
+        resp = theme_client.get(
+            "/api/sector/groups",
+            params={"classify": "theme", "period": "1D", "market": "america"},
+        )
+    fetch.assert_called_once_with("america", sector_module.THEME_FETCH_LIMIT)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["classify"] == "theme"
+    assert data["market"] == "america"
+    by_name = {g["name"]: g for g in data["groups"]}
+    assert set(by_name) == {"US AI", "US Banks"}
+    # US AI: (1*100 + 2*200)/300 = 1.67 ; GHOST is not in the frame.
+    assert by_name["US AI"]["change"] == 1.67
+    assert by_name["US AI"]["stock_count"] == 2
+    assert by_name["US AI"]["advances"] == 2
+    # BRK-B joins the frame's BRK.B via the shared class-share key.
+    assert by_name["US Banks"]["stock_count"] == 2
+    assert by_name["US Banks"]["change"] == round((5 * 400 + 4 * 50) / 450, 2)
+    # Unknown symbols are dropped with a log, never silently aggregated.
+    assert "GHOST" in caplog.text
+    assert [g["change"] for g in data["groups"]] == sorted(
+        [g["change"] for g in data["groups"]], reverse=True
+    )
+
+
+def test_groups_classify_theme_america_empty_when_us_taxonomy_unavailable(theme_client):
+    with patch.object(sector_module, "_fetch_group_data") as fetch, patch.object(
+        sector_module, "_load_us_theme_membership", return_value=({}, {})
+    ):
+        resp = theme_client.get(
+            "/api/sector/groups",
+            params={"classify": "theme", "period": "1D", "market": "america"},
+        )
+    fetch.assert_not_called()
+    assert resp.status_code == 200
+    assert resp.json()["groups"] == []
+
+
+def test_groups_classify_theme_america_multi_period_uses_us_membership(theme_client):
+    with patch.object(
+        sector_module, "_fetch_group_data", return_value=_us_theme_df()
+    ) as fetch, patch.object(
+        sector_module, "_load_us_theme_membership", return_value=US_MEMBERSHIP
+    ) as load:
+        resp = theme_client.get(
+            "/api/sector/groups",
+            params={
+                "classify": "theme", "market": "america", "periods": "1D,1W",
+            },
+        )
+    assert resp.status_code == 200
+    assert fetch.call_count == 1
+    assert load.call_count == 1
+    groups = resp.json()["groups_by_period"]
+    # 1D and 1W carry the same mocked values here, but both periods aggregate.
+    assert {g["name"] for g in groups["1D"]} == {"US AI", "US Banks"}
+    assert {g["name"] for g in groups["1W"]} == {"US AI", "US Banks"}
+
+
+def test_theme_members_market_param_default_vs_us(theme_client):
+    default = theme_client.get("/api/sector/themes/members")
+    assert default.status_code == 200
+    assert [t["slug"] for t in default.json()["themes"]] == ["defence", "railways"]
+
+    us = theme_client.get("/api/sector/themes/members", params={"market": "us"})
+    assert us.status_code == 200
+    us_themes = us.json()["themes"]
+    by_slug = {t["slug"]: t for t in us_themes}
+    assert "magnificent-seven" in by_slug
+    assert by_slug["magnificent-seven"]["name"] == "Magnificent Seven"
+    assert "AAPL" in by_slug["magnificent-seven"]["symbols"]
+    assert by_slug["magnificent-seven"]["symbols"] == sorted(
+        by_slug["magnificent-seven"]["symbols"]
+    )
+    # ``america`` is an accepted alias for the same US membership.
+    alias = theme_client.get("/api/sector/themes/members", params={"market": "america"})
+    assert alias.json() == us.json()
+
+
+def test_theme_members_market_param_rejects_unknown_market(theme_client):
+    resp = theme_client.get("/api/sector/themes/members", params={"market": "europe"})
+    assert resp.status_code == 422
+
+
+def test_us_theme_detail_falls_back_to_us_taxonomy(theme_client):
+    frame = _us_theme_df()
+    with patch.object(sector_module, "_fetch_group_data", return_value=frame) as fetch:
+        resp = theme_client.get("/api/sector/themes/magnificent-seven")
+    fetch.assert_called_once_with("america", sector_module.THEME_FETCH_LIMIT)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["theme"]["slug"] == "magnificent-seven"
+    assert data["theme"]["name"] == "Magnificent Seven"
+    assert data["theme"]["member_count"] == len(data["constituents"])
+    assert "AAPL" in data["constituents"]
+    by_symbol = {m["symbol"]: m for m in data["members"]}
+    assert by_symbol["AAPL"]["price"] == 10.0
+    assert by_symbol["AAPL"]["change"] == 1.0
+    # Members outside the frame stay listed with null quotes.
+    assert by_symbol["TSLA"]["price"] is None

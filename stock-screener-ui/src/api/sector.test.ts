@@ -10,7 +10,11 @@ vi.mock("./config", () => ({
 }));
 
 import { fetchWithAuth } from "../state/auth";
-import { fetchSectorGroupsMultiPeriod, fetchSectorPerformance } from "./sector";
+import {
+  fetchSectorGroupsMultiPeriod,
+  fetchSectorPerformance,
+  fetchThemeMembership,
+} from "./sector";
 import type { SectorResponse } from "../types/sector";
 import type { SectorGroupsMultiPeriodPayload } from "./sector";
 
@@ -235,5 +239,51 @@ describe("fetchSectorGroupsMultiPeriod", () => {
     await expect(fetchSectorGroupsMultiPeriod({ periods: ["1D"] })).rejects.toThrow(
       "Unknown period '5Y'.",
     );
+  });
+});
+
+describe("fetchThemeMembership", () => {
+  it("defaults to the India market and maps each symbol to its theme names", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        themes: [
+          { slug: "defence", name: "Defence", symbols: ["HAL", " bel "] },
+          { slug: "railways", name: "Railways", symbols: ["HAL"] },
+        ],
+      }),
+    } as Response);
+
+    const result = await fetchThemeMembership();
+
+    expect(String(mockedFetch.mock.calls[0]![0])).toBe(
+      "http://localhost:8765/api/sector/themes/members?market=india",
+    );
+    expect(result.get("HAL")).toEqual(["Defence", "Railways"]);
+    expect(result.get("BEL")).toEqual(["Defence"]);
+  });
+
+  it("requests the US membership for the USA universe and passes the signal", async () => {
+    const signal = new AbortController().signal;
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ themes: [] }),
+    } as Response);
+
+    const result = await fetchThemeMembership(signal, "us");
+
+    const [url, init] = mockedFetch.mock.calls[0]!;
+    expect(new URL(String(url)).searchParams.get("market")).toBe("us");
+    expect(init).toEqual({ signal });
+    expect(result.size).toBe(0);
+  });
+
+  it("throws with the server detail on a non-ok response", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      json: async () => ({ detail: "boom" }),
+    } as Response);
+
+    await expect(fetchThemeMembership()).rejects.toThrow("boom");
   });
 });

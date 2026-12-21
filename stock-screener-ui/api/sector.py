@@ -7,7 +7,7 @@ technical strength, and top movers.
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
-from typing import List, Dict, Optional, Any, Tuple, Union
+from typing import List, Dict, Optional, Any, Tuple, Union, Callable
 import asyncio
 import json
 import logging
@@ -22,7 +22,9 @@ import requests
 import config
 from config import IST
 from api.tv.cache import FrameDescriptor, invalidate, scan_frame_cached
+from api.tv.symbols import tv_name_to_symbol
 from api.sector_universe import NIFTY_SECTOR_INDICES, US_SECTOR_ETFS
+from api.us_index_members import member_symbol_key
 from api.upstox_token import get_upstox_token
 from db.database import SessionLocal
 from db.models.taxonomy import Theme, ThemeConstituent
@@ -1002,32 +1004,176 @@ def _load_theme_membership(db_session=None) -> Tuple[Dict[str, Dict[str, Any]], 
                 pass
 
 
+# ===== US themes taxonomy (file-backed) =====
+
+#: Curated US taxonomy, same shape as data/themes.json. Unlike India it is not
+#: DB-backed: the ``themes`` tables belong to the NSE taxonomy, so the US list
+#: ships as checked-in data and is matched against the america frame.
+US_THEMES_PATH = Path(__file__).resolve().parents[1] / "data" / "us_themes.json"
+
+_us_themes_cache: Optional[Tuple[Dict[str, Dict[str, Any]], Dict[str, set]]] = None
+_us_themes_lock = threading.Lock()
+
+
+def _normalize_us_theme_symbol(symbol: object) -> str:
+    """US listing ticker -> the scanner's bare ``name`` form.
+
+    ``tv_name_to_symbol`` strips exchange prefixes and class-share dots
+    (``BRK.B`` -> ``BRKB``), which is what the america frame's ``name``
+    column and the screener rows carry.
+    """
+    return tv_name_to_symbol(str(symbol or ""))
+
+
+def _us_theme_symbol_key(value: object) -> str:
+    """Canonical US matching key for a frame name or a curated member.
+
+    Mirrors US index-member matching (``member_symbol_key``): vendors spell
+    class shares ``BRK.B`` / ``BRK/B`` / ``BRK-B`` while the frame normalises
+    them differently, so separators carry no identity.
+    """
+    return member_symbol_key(_normalize_us_theme_symbol(value))
+
+
+def _parse_us_themes(raw: Any) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, set]]:
+    """Validate data/us_themes.json into ``(info, slug_to_members)``.
+
+    Entries without a slug or with no usable symbols are skipped; symbols are
+    normalised to the frame's bare ticker form and deduplicated.
+    """
+    if not isinstance(raw, list):
+        return {}, {}
+    info: Dict[str, Dict[str, Any]] = {}
+    slug_to_members: Dict[str, set] = {}
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        slug = str(item.get("slug") or "").strip()
+        if not slug:
+            continue
+        # Collapse spelling variants of the same listing (BRK.B / BRK-B)
+        # onto one canonical key, keeping the first display form.
+        by_key: Dict[str, str] = {}
+        for raw_symbol in item.get("symbols") or []:
+            symbol = _normalize_us_theme_symbol(raw_symbol)
+            if symbol:
+                by_key.setdefault(_us_theme_symbol_key(symbol), symbol)
+        members = set(by_key.values())
+        if not members:
+            continue
+        info[slug] = {
+            "name": str(item.get("name") or slug),
+            "category": item.get("category"),
+        }
+        slug_to_members[slug] = members
+    return info, slug_to_members
+
+
+def _load_us_theme_membership() -> Tuple[Dict[str, Dict[str, Any]], Dict[str, set]]:
+    """Load the curated US taxonomy once (fail-soft, cached).
+
+    Same ``(info, slug_to_members)`` shape as ``_load_theme_membership``. A
+    missing or invalid file yields ``({}, {})`` and is not cached, so a fixed
+    file is picked up without a restart.
+    """
+    global _us_themes_cache
+    with _us_themes_lock:
+        if _us_themes_cache is not None:
+            return _us_themes_cache
+    try:
+        raw = json.loads(US_THEMES_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        logger.warning("US theme taxonomy unavailable: %s", US_THEMES_PATH)
+        return {}, {}
+    parsed = _parse_us_themes(raw)
+    if parsed[1]:
+        with _us_themes_lock:
+            _us_themes_cache = parsed
+    return parsed
+
+
+def _clear_us_theme_cache() -> None:
+    """Drop the cached US taxonomy (tests / admin reload)."""
+    global _us_themes_cache
+    with _us_themes_lock:
+        _us_themes_cache = None
+
+
+def _validate_us_theme_membership(
+    df: Optional[pd.DataFrame],
+    slug_to_members: Dict[str, set],
+) -> Dict[str, set]:
+    """Drop curated US members that are not in the live america frame.
+
+    The curated file is never mutated: validation is a per-frame view, so a
+    symbol merely outside today's market-cap-capped frame returns when the
+    frame covers it again. Themes left with no members are omitted. The
+    dropped symbols are logged once per aggregation, like the India seed
+    reports unknown NSE symbols.
+    """
+    if not slug_to_members:
+        return {}
+    if df is None or df.empty or 'name' not in df.columns:
+        return {}
+    frame_keys = {
+        _us_theme_symbol_key(name) for name in df['name'].dropna().tolist()
+    }
+    frame_keys.discard("")
+    validated: Dict[str, set] = {}
+    dropped: set = set()
+    for slug, members in slug_to_members.items():
+        kept = {member for member in members if _us_theme_symbol_key(member) in frame_keys}
+        dropped |= set(members) - kept
+        if kept:
+            validated[slug] = kept
+    if dropped:
+        logger.warning(
+            "US theme members absent from the america frame (%d dropped): %s",
+            len(dropped),
+            ", ".join(sorted(dropped)),
+        )
+    return validated
+
+
+def _theme_membership_for_market(
+    market: str,
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, set]]:
+    """Curated theme membership for a market: India DB, US file."""
+    if market == "america":
+        return _load_us_theme_membership()
+    return _load_theme_membership()
+
+
 def _aggregate_theme_groups(
     df: pd.DataFrame,
     period_col: str,
     slug_to_members: Dict[str, set],
     slug_to_info: Optional[Dict[str, Dict[str, Any]]] = None,
+    symbol_key: Optional[Callable[[Any], str]] = None,
 ) -> List[GroupPerformanceItem]:
     """Market-cap-weighted average % change per theme, sorted desc.
 
     Same weighting/counting contract as ``_aggregate_groups`` but over
-    DB-backed theme membership (a stock may belong to several themes, so a
+    curated theme membership (a stock may belong to several themes, so a
     groupby on a frame column cannot be reused). Only members present in
     the frame contribute; themes with no frame coverage are skipped.
     The group ``name`` is the theme **display name** and ``slug`` the stable
-    key for /themes/{slug}. Fail-soft: returns [] on any error/empty input.
+    key for /themes/{slug}. ``symbol_key`` normalises frame names and members
+    before matching (US class shares); the default is the India uppercase
+    form. Fail-soft: returns [] on any error/empty input.
     """
     try:
         if df is None or df.empty or not slug_to_members:
             return []
         if 'name' not in df.columns or period_col not in df.columns:
             return []
+        key = symbol_key or (lambda value: str(value).strip().upper())
         df_unique = df.drop_duplicates(subset=['name']).copy()
         df_unique[period_col] = pd.to_numeric(df_unique[period_col], errors='coerce')
         df_unique['market_cap_basic'] = pd.to_numeric(
             df_unique['market_cap_basic'], errors='coerce'
         )
-        norm_names = df_unique['name'].astype(str).str.strip().str.upper()
+        norm_names = df_unique['name'].map(key)
 
         # Shared memberships mean a symbol can be claimed by several themes;
         # invert once and walk the frame once instead of re-filtering it per
@@ -1036,7 +1182,7 @@ def _aggregate_theme_groups(
         stats: Dict[str, List[Any]] = {}
         ordered_slugs: List[str] = []
         for slug, members in slug_to_members.items():
-            wanted = {str(m).strip().upper() for m in members}
+            wanted = {key(member) for member in members}
             if not wanted:
                 continue
             ordered_slugs.append(slug)
@@ -1120,6 +1266,30 @@ def _aggregate_theme_groups(
         return []
 
 
+def _aggregate_theme_groups_for_market(
+    df: pd.DataFrame,
+    period_col: str,
+    market: str,
+    slug_to_members: Dict[str, set],
+    slug_to_info: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> List[GroupPerformanceItem]:
+    """Theme aggregation under the market's own membership matching rules.
+
+    The US taxonomy is validated against the frame first (unknown symbols
+    dropped with a log) and matched through ``_us_theme_symbol_key`` so class
+    shares join; India keeps its exact uppercase matching.
+    """
+    if market != "america":
+        return _aggregate_theme_groups(df, period_col, slug_to_members, slug_to_info)
+    return _aggregate_theme_groups(
+        df,
+        period_col,
+        _validate_us_theme_membership(df, slug_to_members),
+        slug_to_info,
+        symbol_key=_us_theme_symbol_key,
+    )
+
+
 class ThemeSummary(BaseModel):
     slug: str
     name: str
@@ -1190,14 +1360,21 @@ class ThemeMembershipResponse(BaseModel):
 # Declared before /themes/{slug}: FastAPI matches in declaration order and
 # would otherwise read "members" as a slug.
 @router.get("/themes/members", response_model=ThemeMembershipResponse)
-def list_theme_members():
+def list_theme_members(
+    market: str = Query("india", pattern="^(india|america|us)$"),
+):
     """Every active theme with its sorted member symbols, for client-side grouping.
 
     One request instead of one /themes/{slug} per theme (the heatmap's Group by
-    theme needs the whole symbol -> themes map at once). Fail-soft: an
-    unavailable DB returns an empty list, which callers already handle.
+    theme needs the whole symbol -> themes map at once). ``market=us`` (alias
+    ``america``) serves the curated US taxonomy; the default stays India, so
+    existing callers are unchanged. Fail-soft: an unavailable taxonomy returns
+    an empty list, which callers already handle.
     """
-    info, slug_to_members = _load_theme_membership()
+    if market in ("us", "america"):
+        info, slug_to_members = _load_us_theme_membership()
+    else:
+        info, slug_to_members = _load_theme_membership()
     return ThemeMembershipResponse(
         themes=[
             ThemeMembership(
@@ -1230,25 +1407,28 @@ def _text_or_none(value: Any) -> Optional[str]:
     return text or None
 
 
-def _theme_members(symbols: List[str]) -> List[ThemeMember]:
+def _theme_members(symbols: List[str], market: str = "india") -> List[ThemeMember]:
     """Enrich members from the same wide TV frame /groups aggregates over.
 
     Fail-soft: any frame error (or a member absent from the frame) yields a
     member with null quote fields, never a dropped member.
     """
     by_symbol: Dict[str, Any] = {}
+    key = _us_theme_symbol_key if market == "america" else (
+        lambda value: str(value).strip().upper()
+    )
     try:
-        df = _fetch_group_data("india", THEME_FETCH_LIMIT)
+        df = _fetch_group_data(market, THEME_FETCH_LIMIT)
         if df is not None and not df.empty and 'name' in df.columns:
             for _, row in df.drop_duplicates(subset=['name']).iterrows():
-                key = str(row['name']).strip().upper()
-                if key and key not in by_symbol:
-                    by_symbol[key] = row
+                symbol_key = key(row['name'])
+                if symbol_key and symbol_key not in by_symbol:
+                    by_symbol[symbol_key] = row
     except Exception:
         logger.warning("theme detail quote frame unavailable", exc_info=True)
     members: List[ThemeMember] = []
     for symbol in symbols:
-        row = by_symbol.get(str(symbol).strip().upper())
+        row = by_symbol.get(key(symbol))
         if row is None:
             members.append(ThemeMember(symbol=symbol))
             continue
@@ -1271,14 +1451,32 @@ def _theme_members(symbols: List[str]) -> List[ThemeMember]:
 @router.get("/themes/{slug}", response_model=ThemeDetailResponse)
 def get_theme_detail(slug: str):
     """Theme detail + sorted constituent symbols and quote-enriched members
-    (same TV frame the groups aggregate uses). 404 for unknown slug."""
+    (same TV frame the groups aggregate uses). 404 for unknown slug.
+
+    India themes resolve from the DB; a slug absent there is looked up in the
+    curated US taxonomy, whose quotes come from the america frame.
+    """
     db = SessionLocal()
     try:
         theme = db.query(Theme).filter(
             Theme.slug == slug, Theme.is_active.is_(True)
         ).first()
         if theme is None:
-            raise HTTPException(status_code=404, detail=f"Unknown theme: {slug}")
+            us_info, us_members = _load_us_theme_membership()
+            if slug not in us_members:
+                raise HTTPException(status_code=404, detail=f"Unknown theme: {slug}")
+            us_symbols = sorted(us_members[slug])
+            return ThemeDetailResponse(
+                theme=ThemeSummary(
+                    slug=slug,
+                    name=(us_info.get(slug) or {}).get("name") or slug,
+                    category=(us_info.get(slug) or {}).get("category"),
+                    description="",
+                    member_count=len(us_symbols),
+                ),
+                constituents=us_symbols,
+                members=_theme_members(us_symbols, market="america"),
+            )
         rows = db.query(ThemeConstituent).filter(
             ThemeConstituent.theme_id == theme.id
         ).order_by(ThemeConstituent.symbol).all()
@@ -1303,17 +1501,29 @@ async def _fetch_group_multi_response(
     the gateway's cache/singleflight via ``_fetch_group_data``.
     """
     fetch_limit = THEME_FETCH_LIMIT if classify == "theme" else limit
+    theme_taxonomy: Optional[Tuple[Dict[str, Dict[str, Any]], Dict[str, set]]] = None
+    if classify == "theme":
+        # Curated membership is period-independent: load it once.
+        theme_taxonomy = await asyncio.to_thread(_theme_membership_for_market, market)
+        if market == "america" and not theme_taxonomy[1]:
+            return GroupPerformanceMultiResponse(
+                classify=classify,
+                market=market,
+                periods=periods,
+                last_updated=datetime.now(config.IST),
+                groups_by_period={period: [] for period in periods},
+            )
+
     df = await asyncio.to_thread(_fetch_group_data, market, fetch_limit)
 
     groups_by_period: Dict[str, List[GroupPerformanceItem]] = {}
     if df is None or df.empty:
         groups_by_period = {period: [] for period in periods}
     elif classify == "theme":
-        # DB-backed membership is period-independent: load it once.
-        info, slug_to_members = await asyncio.to_thread(_load_theme_membership)
+        info, slug_to_members = theme_taxonomy
         for period in periods:
-            groups_by_period[period] = _aggregate_theme_groups(
-                df, PERIOD_COLUMN_MAP[period], slug_to_members, info
+            groups_by_period[period] = _aggregate_theme_groups_for_market(
+                df, PERIOD_COLUMN_MAP[period], market, slug_to_members, info
             )
     else:
         for period in periods:
@@ -1358,30 +1568,20 @@ async def get_group_performance(
     validated against the single-``period`` vocabulary; unknown ones are a
     structured 422 (``code: invalid_period``).
 
-    classify=theme ranks DB-backed curated themes (see /themes): the
-    TradingView frame is fetched with a wide limit so small-cap theme
-    members are covered, and each theme aggregates over the members
-    present in the frame. Curated themes are India-only (seeded NSE
-    constituents), so classify=theme with market=america returns an
-    empty `groups` list without fetching: joining India membership to
-    the US frame by bare symbol would collide on tickers like RBA
-    (RB Global) and fabricate 1-stock themes. The frontend keys its
-    India-only guidance off that empty payload.
+    classify=theme ranks curated themes (see /themes): the TradingView frame
+    is fetched with a wide limit so small-cap theme members are covered, and
+    each theme aggregates over the members present in the frame. India themes
+    are DB-backed (seeded NSE constituents); US themes come from the curated
+    ``data/us_themes.json`` taxonomy validated against the america frame, so
+    ``market=america`` returns US theme groups. When the US taxonomy is
+    unavailable the america theme payload stays an empty `groups` list. The
+    frontend keys its empty-state guidance off that payload.
 
     Fail-soft: returns an empty `groups` list on any error (never 500),
     so the frontend Themes/Industry bar list degrades gracefully.
     """
     if periods is not None:
         requested = _parse_multi_periods(periods)
-        empty_groups = {requested_period: [] for requested_period in requested}
-        if classify == "theme" and market == "america":
-            return GroupPerformanceMultiResponse(
-                classify=classify,
-                market=market,
-                periods=requested,
-                last_updated=datetime.now(config.IST),
-                groups_by_period=empty_groups,
-            )
         # Distinct from every single-period key (a valid period never has a
         # comma) while sharing _group_cache, so test hooks clear both.
         cache_key = _make_group_cache_key(
@@ -1413,17 +1613,22 @@ async def get_group_performance(
                 market=market,
                 periods=requested,
                 last_updated=datetime.now(config.IST),
-                groups_by_period=empty_groups,
+                groups_by_period={requested_period: [] for requested_period in requested},
             )
 
-    if classify == "theme" and market == "america":
-        return GroupPerformanceResponse(
-            classify=classify,
-            period=period,
-            market=market,
-            last_updated=datetime.now(config.IST),
-            groups=[],
-        )
+    theme_taxonomy: Optional[Tuple[Dict[str, Dict[str, Any]], Dict[str, set]]] = None
+    if classify == "theme":
+        theme_taxonomy = await asyncio.to_thread(_theme_membership_for_market, market)
+        if market == "america" and not theme_taxonomy[1]:
+            # No US taxonomy: keep the documented empty payload instead of
+            # fabricating themes from the frame.
+            return GroupPerformanceResponse(
+                classify=classify,
+                period=period,
+                market=market,
+                last_updated=datetime.now(config.IST),
+                groups=[],
+            )
     try:
         cache_key = _make_group_cache_key(market, classify, period, limit)
         cached = _group_cache.get(cache_key)
@@ -1447,9 +1652,10 @@ async def get_group_performance(
 
         period_col = PERIOD_COLUMN_MAP[period]
         if classify == "theme":
-            # DB-backed theme membership; keep the query off the event loop.
-            info, slug_to_members = await asyncio.to_thread(_load_theme_membership)
-            groups = _aggregate_theme_groups(df, period_col, slug_to_members, info)
+            info, slug_to_members = theme_taxonomy
+            groups = _aggregate_theme_groups_for_market(
+                df, period_col, market, slug_to_members, info
+            )
         else:
             groups = _aggregate_groups(df, classify, period_col)
 

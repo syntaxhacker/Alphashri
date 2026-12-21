@@ -110,15 +110,22 @@ export interface ThemeMembershipPayload {
 /**
  * Symbol -> theme display names, for the heatmap's Group by theme.
  *
- * One bulk request: theme membership is DB-backed on the server (curated
- * themes are India-only), so the client never guesses it. A symbol may belong
- * to several themes and appears in each list; keys are uppercased and trimmed
- * so the market rows' symbols match regardless of exchange prefix casing.
+ * One bulk request: theme membership is curated on the server (India is
+ * DB-backed, the US taxonomy is file-backed), so the client never guesses it.
+ * A symbol may belong to several themes and appears in each list; keys are
+ * uppercased and trimmed so the market rows' symbols match regardless of
+ * exchange prefix casing. ``market`` defaults to India; pass ``us`` for the
+ * USA universe (the server also accepts ``america``).
  */
 export async function fetchThemeMembership(
   signal?: AbortSignal,
+  market: string = "india",
 ): Promise<Map<string, string[]>> {
-  const response = await fetchWithAuth(`${API_ENDPOINTS.SECTOR}/themes/members`, { signal });
+  const params = new URLSearchParams({ market });
+  const response = await fetchWithAuth(
+    `${API_ENDPOINTS.SECTOR}/themes/members?${params.toString()}`,
+    { signal },
+  );
   const payload = await jsonOrThrow<ThemeMembershipPayload>(
     response,
     "Failed to fetch theme membership",

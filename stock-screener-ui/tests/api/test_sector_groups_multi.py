@@ -154,12 +154,16 @@ def test_multi_period_theme_loads_membership_once(groups_client):
     assert load.call_count == 1
 
 
-def test_multi_period_theme_america_is_empty_without_fetch(groups_client):
+def test_multi_period_theme_america_aggregates_us_themes(groups_client):
+    # The US taxonomy is file-backed (data/us_themes.json): america themes are
+    # no longer short-circuited to empty, so the frame is fetched and each
+    # requested period gets its own aggregate list.
     with patch.object(sector_module, "_fetch_group_data", return_value=_sample_df()) as fetch:
         resp = groups_client.get(
             "/api/sector/groups",
             params={"classify": "theme", "market": "america", "periods": "1D,1W"},
         )
     assert resp.status_code == 200
-    assert resp.json()["groups_by_period"] == {"1D": [], "1W": []}
-    fetch.assert_not_called()
+    body = resp.json()["groups_by_period"]
+    assert set(body) == {"1D", "1W"}
+    assert fetch.called

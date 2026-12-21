@@ -1279,10 +1279,35 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     expect(theme().checked).toBe(false);
   });
 
-  test("theme grouping is not offered for the US universe", async () => {
+  test("theme grouping is offered for the US universe and fetches US membership", async () => {
+    themeMembershipMock.mockResolvedValue(new Map([["A", ["US AI"]]]));
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} currency="USD" />);
     expect(screen.getByTestId("market-map-group")).toBeInTheDocument();
-    expect(screen.queryByTestId("market-map-group-theme")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("market-map-group-theme"));
+    await vi.waitFor(() => expect(groupedData()[0]?.name).toBe("US AI"));
+    // The membership request carries the US market, not India's.
+    expect(themeMembershipMock).toHaveBeenCalledWith(expect.anything(), "us");
+  });
+
+  test("India and US theme memberships stay separate across mode switches", async () => {
+    themeMembershipMock.mockClear();
+    themeMembershipMock.mockImplementation((_signal: AbortSignal, market: string) =>
+      Promise.resolve(
+        market === "us"
+          ? new Map([["A", ["US AI"]]])
+          : new Map([["A", ["Defence"]]]),
+      ),
+    );
+    const [currency, setCurrency] = createSignal<"INR" | "USD">("INR");
+    await renderMap(() => (
+      <MarketMapView rows={[row("A", 100, 55)]} currency={currency()} />
+    ));
+    fireEvent.click(screen.getByTestId("market-map-group-theme"));
+    await vi.waitFor(() => expect(groupedData()[0]?.name).toBe("Defence"));
+
+    batch(() => setCurrency("USD"));
+    await vi.waitFor(() => expect(groupedData()[0]?.name).toBe("US AI"));
+    expect(themeMembershipMock).toHaveBeenCalledTimes(2);
   });
 
   test("Group by Sector switches the builder: parents, children and Other chunks", async () => {

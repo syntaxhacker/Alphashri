@@ -342,8 +342,8 @@ export function ThemeBoard(props: VisRenderProps) {
   });
 
   /** The panel's snapshot. India themes read the all-equity snapshot (curated
-   * members can sit outside the selected universe); US has no curated themes, so
-   * it must aggregate the selected US rows and never seed from India's
+   * members can sit outside the selected universe); the US board aggregates the
+   * selected US rows against the US taxonomy and never seeds from India's
    * all_equity snapshot. */
   const isUs = () => props.currency === "USD";
   const universe = () => {
@@ -787,18 +787,9 @@ export function ThemeBoard(props: VisRenderProps) {
                 className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center gap-1 p-4 text-center"
                 data-testid="theme-board-empty"
               >
-                <Show
-                  when={isUs()}
-                  fallback={
-                    <Text span size="sm" c={VIZ_MUTED}>
-                      No themes for this period.
-                    </Text>
-                  }
-                >
-                  <Text span size="sm" c={VIZ_MUTED}>
-                    Themes are available for the India universe
-                  </Text>
-                </Show>
+                <Text span size="sm" c={VIZ_MUTED}>
+                  No themes for this period.
+                </Text>
               </Box>
             }
           >
