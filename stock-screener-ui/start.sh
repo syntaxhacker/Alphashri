@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+# Shared helpers for developer tooling (paths, ports, python selection).
+# shellcheck source=scripts/dev/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/scripts/dev/lib.sh"
+
 cd "$(dirname "$0")"
 
 # ── Config ───────────────────────────────────────────────────────────
@@ -9,10 +13,13 @@ cd "$(dirname "$0")"
 # VITE_PROXY_TARGET only moves the vite dev proxy; the browser stays same-origin.
 # PORT/HOST are fallbacks when API_PORT/API_HOST are unset (explicit
 # API_PORT/API_HOST always wins); see .env.example listener-address note.
-API_PORT="${API_PORT:-${PORT:-8765}}"
+API_PORT="${API_PORT:-${PORT:-$DEV_API_PORT}}"
 API_HOST="${API_HOST:-${HOST:-127.0.0.1}}"
 UI_HOST="${UI_HOST:-127.0.0.1}"
-UI_PORT="${UI_PORT:-5173}"
+UI_PORT="${UI_PORT:-$DEV_UI_PORT}"
+# Client-side API URL (the app always talks to localhost, even when the
+# server binds another interface).
+API_BASE="http://localhost:${API_PORT}"
 API_LOG="${API_LOG:-logs/alphashri.log}"
 API_PID="/tmp/alphashri-api.pid"
 UI_PID="/tmp/alphashri-ui.pid"
@@ -105,7 +112,7 @@ wait_for() {
 kill_port() {
   local port="$1"
   local pids waited=0 pid descendants="" children="" child="" gpid=""
-  pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
+  pids="$(port_listener_pids "$port")"
   if [ -n "$pids" ]; then
     kill $pids 2>/dev/null || true
     # Give a graceful shutdown time to finish. Uvicorn has ~25 background
@@ -115,7 +122,7 @@ kill_port() {
     while [ -n "$pids" ] && [ "$waited" -lt 15 ]; do
       sleep 1
       waited=$((waited + 1))
-      pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
+      pids="$(port_listener_pids "$port")"
     done
     if [ -n "$pids" ]; then
       echo "  Port $port still held after ${waited}s; sending SIGKILL" >&2
@@ -256,7 +263,7 @@ start_backend() {
   # 60s (not 20s): on a loaded CI/Codespace box a sibling test shard can
   # saturate all cores and starve uvicorn startup past 20s, tripping the
   # caller's cleanup and killing a healthy just-started backend.
-  wait_for "API" "http://localhost:${API_PORT}/api/health" 60
+  wait_for "API" "$API_BASE/api/health" 60
 }
 
 start_frontend() {
@@ -272,16 +279,21 @@ start_frontend() {
   wait_for "UI" "http://${UI_HOST}:${UI_PORT}" 60
 }
 
+# Mint a QA bearer for the admin-gated bot endpoints; empty on failure.
+qa_login_token() {
+  curl -s -X POST "${API_BASE}/api/auth/login" \
+    -H 'Content-Type: application/json' \
+    -d "{\"email\":\"${QA_EMAIL}\",\"password\":\"${QA_PASS}\"}" \
+    | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null
+}
+
 stop_bots() {
   echo "  Stopping running bots..."
   # Internal stop-all is admin-gated; mint a QA bearer like start_bots does.
   # curl -f makes an auth/API failure fall through to the pgrep kill below.
   local token
-  token="$(curl -s -X POST "http://localhost:${API_PORT}/api/auth/login" \
-    -H 'Content-Type: application/json' \
-    -d "{\"email\":\"${QA_EMAIL}\",\"password\":\"${QA_PASS}\"}" \
-    | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null)"
-  if [ -z "$token" ] || ! curl -sf -X POST -H "Authorization: Bearer $token" "http://localhost:${API_PORT}/api/bots/internal/stop-all" > /dev/null 2>&1; then
+  token="$(qa_login_token)"
+  if [ -z "$token" ] || ! curl -sf -X POST -H "Authorization: Bearer $token" "$API_BASE/api/bots/internal/stop-all" > /dev/null 2>&1; then
     local bot_pids
     bot_pids="$(pgrep -f "runner_cli.py" 2>/dev/null || true)"
     if [ -n "$bot_pids" ]; then
@@ -297,15 +309,12 @@ stop_bots() {
 start_bots() {
   echo "  Starting all bots for QA user..."
   local token
-  token="$(curl -s -X POST "http://localhost:${API_PORT}/api/auth/login" \
-    -H 'Content-Type: application/json' \
-    -d "{\"email\":\"${QA_EMAIL}\",\"password\":\"${QA_PASS}\"}" \
-    | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null)"
+  token="$(qa_login_token)"
   if [ -z "$token" ]; then
     echo "  Failed to get auth token — skipping bot start"
     return 1
   fi
-  curl -s -L -H "Authorization: Bearer $token" "http://localhost:${API_PORT}/api/bots/" \
+  curl -s -L -H "Authorization: Bearer $token" "$API_BASE/api/bots/" \
     | python3 -c "
 import json,sys
 data = json.load(sys.stdin)
@@ -313,7 +322,7 @@ for b in data:
     print(b['id'])
 " 2>/dev/null | while read -r bot_id; do
     curl -s -X POST -H "Authorization: Bearer $token" \
-      "http://localhost:${API_PORT}/api/bots/${bot_id}/start" > /dev/null 2>&1
+      "$API_BASE/api/bots/${bot_id}/start" > /dev/null 2>&1
   done
   echo "  Done."
 }
@@ -345,7 +354,7 @@ show_status() {
   echo "── Alphashri Services ──"
   local ok=true
   if is_running "$API_PID"; then
-    echo "  API:       RUNNING (PID $(cat "$API_PID")) → http://localhost:$API_PORT"
+    echo "  API:       RUNNING (PID $(cat "$API_PID")) → $API_BASE"
   else
     echo "  API:       STOPPED"; ok=false
   fi
@@ -358,11 +367,8 @@ show_status() {
   # Internal status is admin-gated; mint a QA bearer like stop_bots does.
   # curl -f makes an auth/API failure fall through to the 0-running fallback.
   local token
-  token="$(curl -s -X POST "http://localhost:${API_PORT}/api/auth/login" \
-    -H 'Content-Type: application/json' \
-    -d "{\"email\":\"${QA_EMAIL}\",\"password\":\"${QA_PASS}\"}" \
-    | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null)"
-  bot_status="$(curl -sf -H "Authorization: Bearer $token" http://localhost:${API_PORT}/api/bots/internal/status 2>/dev/null || echo '{"running":0}')"
+  token="$(qa_login_token)"
+  bot_status="$(curl -sf -H "Authorization: Bearer $token" "$API_BASE/api/bots/internal/status" 2>/dev/null || echo '{"running":0}')"
   local bot_count
   bot_count="$(echo "$bot_status" | python3 -c "import json,sys; print(json.load(sys.stdin).get('running',0))" 2>/dev/null || echo "0")"
   if [ "$bot_count" -gt 0 ]; then
@@ -446,11 +452,8 @@ case "${1:-status}" in
       status)
         # Internal status is admin-gated; mint a QA bearer like stop_bots does.
         # curl -f makes an auth/API failure fall through to "API unreachable".
-        token="$(curl -s -X POST "http://localhost:${API_PORT}/api/auth/login" \
-          -H 'Content-Type: application/json' \
-          -d "{\"email\":\"${QA_EMAIL}\",\"password\":\"${QA_PASS}\"}" \
-          | python3 -c "import json,sys; print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null)"
-        curl -sf -H "Authorization: Bearer $token" "http://localhost:${API_PORT}/api/bots/internal/status" 2>/dev/null \
+        token="$(qa_login_token)"
+        curl -sf -H "Authorization: Bearer $token" "$API_BASE/api/bots/internal/status" 2>/dev/null \
           | python3 -c "import json,sys; d=json.load(sys.stdin); print(f'{d[\"running\"]} bot(s) running')" 2>/dev/null \
           || echo "API unreachable"
         ;;

@@ -66,17 +66,13 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=dev/lib.sh
+. "$SCRIPT_DIR/dev/lib.sh"
+APP_DIR="$(path_up "$SCRIPT_DIR" 1)"
 cd "$APP_DIR"
 
 # --- python: $PYTHON override, then repo venv, then python3 -------------
-if [ -n "${PYTHON:-}" ]; then
-  PY="$PYTHON"
-elif [ -x "$APP_DIR/.venv/bin/python" ]; then
-  PY="$APP_DIR/.venv/bin/python"
-else
-  PY="python3"
-fi
+PY="$(pick_python "$APP_DIR" python3 "${PYTHON:-}")"
 export PYTHONPATH="$APP_DIR:${PYTHONPATH:-}"
 export PYTHONUNBUFFERED=1
 

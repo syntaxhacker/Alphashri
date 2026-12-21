@@ -6,8 +6,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
-REPO_ROOT="$(cd -- "$PROJECT_ROOT/.." && pwd)"
+# shellcheck source=../dev/lib.sh
+. "$SCRIPT_DIR/../dev/lib.sh"
+PROJECT_ROOT="$(path_up "$SCRIPT_DIR" 2)"
+REPO_ROOT="$(path_up "$PROJECT_ROOT" 1)"
 LOG_FILE="$PROJECT_ROOT/logs/agri_refresh.log"
 BUILD_DIR="$REPO_ROOT/build"
 KEY_FILE="/workspaces/test-rag/token.txt"
@@ -79,8 +81,8 @@ if [ -n "$PYTHON_BIN" ] && [ ! -x "$PYTHON_BIN" ]; then
   printf 'ERROR: interpreter is not executable: %s\n' "$PYTHON_BIN" >&2
   exit 2
 fi
-if [ -z "$PYTHON_BIN" ] && [ -x "$PROJECT_ROOT/.venv/bin/python" ]; then
-  PYTHON_BIN="$PROJECT_ROOT/.venv/bin/python"
+if [ -z "$PYTHON_BIN" ]; then
+  PYTHON_BIN="$(pick_python "$PROJECT_ROOT" "")"
 fi
 if [ -z "$PYTHON_BIN" ] && [ -x "$TASK_VENV" ]; then
   PYTHON_BIN="$TASK_VENV"

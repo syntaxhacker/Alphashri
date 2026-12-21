@@ -35,23 +35,11 @@ from pathlib import Path
 # Script lives at <project>/scripts/ci/check_pytest_tiers.py.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-PR_MARKER = "unit and not slow"
-HEAVY_MARKER = (
-    "not (slow or slow_testcontainers or integration or contract "
-    "or e2e or testcontainers or postgres)"
-)
-
-# Directories pytest never runs in CI (heavy category or norecursedirs), so a
-# changed file there is not a silently-skipped PR test. Mirrors
-# scripts/test/run_changed.py and pytest.ini.
-SKIP_DIRS = (
-    "tests/integration/",
-    "tests/contract/",
-    "tests/e2e/",
-    "tests/testcontainers/",
-    "tests/needs_review/",
-    "tests/backtest/",
-    "tests/strategies/",
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ci_tiers import (  # noqa: E402
+    EXCLUDED_TEST_DIRS as SKIP_DIRS,
+    HEAVY_MARKER,
+    PR_MARKER,
 )
 
 
