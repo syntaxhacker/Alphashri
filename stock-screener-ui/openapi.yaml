@@ -5374,8 +5374,10 @@ components:
           title: Id
           type: integer
         initial_capital:
+          anyOf:
+          - type: number
+          - type: 'null'
           title: Initial Capital
-          type: number
         is_admin:
           default: false
           title: Is Admin
@@ -5384,7 +5386,6 @@ components:
       - id
       - email
       - display_name
-      - initial_capital
       - created_at
       title: UserResponse
       type: object
@@ -9938,13 +9939,13 @@ paths:
         GZipMiddleware still compresses against the request''s ``Accept-Encoding``.'
       operationId: market_snapshot_api_market_snapshot_get
       parameters:
-      - description: 'Universe: all_equity (default), us (US large/mid/small caps listed on NASDAQ/NYSE/AMEX), nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo. indices is intentionally unsupported (see UNSERVABLE_UNIVERSES in api/market_screen/config.py for why).'
+      - description: 'Universe: all_equity (default), us (US large/mid/small caps listed on NASDAQ/NYSE/AMEX), us_sp500 (S&P 500) (US index members), us_nasdaq (Nasdaq-100) (US index members), us_dow (Dow Jones Industrial Average) (US index members), nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo. indices is intentionally unsupported (see UNSERVABLE_UNIVERSES in api/market_screen/config.py for why).'
         in: query
         name: universe
         required: false
         schema:
           default: all_equity
-          description: 'Universe: all_equity (default), us (US large/mid/small caps listed on NASDAQ/NYSE/AMEX), nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo. indices is intentionally unsupported (see UNSERVABLE_UNIVERSES in api/market_screen/config.py for why).'
+          description: 'Universe: all_equity (default), us (US large/mid/small caps listed on NASDAQ/NYSE/AMEX), us_sp500 (S&P 500) (US index members), us_nasdaq (Nasdaq-100) (US index members), us_dow (Dow Jones Industrial Average) (US index members), nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo. indices is intentionally unsupported (see UNSERVABLE_UNIVERSES in api/market_screen/config.py for why).'
           title: Universe
           type: string
       - description: Max rows returned (1..4000).
@@ -10452,13 +10453,13 @@ paths:
         (gate off), 422 ``invalid_universe``.'
       operationId: snapshot_stream_api_market_snapshot_stream_get
       parameters:
-      - description: 'Universe: all_equity, us, nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo (default all_equity).'
+      - description: 'Universe: all_equity, us, us_sp500, us_nasdaq, us_dow, nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo (default all_equity).'
         in: query
         name: universe
         required: false
         schema:
           default: all_equity
-          description: 'Universe: all_equity, us, nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo (default all_equity).'
+          description: 'Universe: all_equity, us, us_sp500, us_nasdaq, us_dow, nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo (default all_equity).'
           title: Universe
           type: string
       responses:
@@ -11258,9 +11259,15 @@ paths:
 
         idle; ``event: resync`` with ``{"reason": "slow_consumer" |
 
-        "max_lifetime"}`` before a deliberate close. A no-cursor connect
+        "max_lifetime" | "replay_truncated"}`` before a deliberate close
 
-        does not replay history (the client''s initial poll seeded it).
+        (``replay_truncated`` when the resume cursor missed more than one
+
+        replay window, so the client refetches instead of skipping the gap).
+
+        A no-cursor connect does not replay history (the client''s initial
+
+        poll seeded it).
 
 
         Pre-stream failures are ordinary HTTP errors: 401 (auth dependency),

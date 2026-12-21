@@ -510,6 +510,22 @@ class TestGetCurrentUser:
         assert "created_at" in data
         assert "authtest" in data["email"]
 
+    def test_get_user_with_null_initial_capital(
+        self, client: TestClient, auth_headers: dict, db: Session
+    ):
+        """A fresh user has no capital: that is a null, never a 500."""
+        from db.models import User as UserModel
+
+        row = db.query(UserModel).filter(UserModel.email.like("%authtest%")).first()
+        assert row is not None
+        row.initial_capital = None
+        db.commit()
+
+        response = client.get("/api/auth/me", headers=auth_headers)
+
+        assert response.status_code == 200
+        assert response.json()["initial_capital"] is None
+
     def test_get_user_without_token_returns_401(
         self, client: TestClient
     ):

@@ -177,7 +177,9 @@ class UserResponse(BaseModel):
     id: int
     email: str
     display_name: Optional[str]
-    initial_capital: float
+    # The DB column is nullable (a fresh user has none): a required float made
+    # GET /me a 500 for such a user.
+    initial_capital: Optional[float] = None
     created_at: datetime
     is_admin: bool = False
 
