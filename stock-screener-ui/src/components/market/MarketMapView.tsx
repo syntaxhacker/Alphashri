@@ -10,7 +10,7 @@ import {
   onMount,
   type JSX,
 } from "solid-js";
-import { Box, Checkbox, Modal, Select, Switch, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
+import { Box, Button, Checkbox, Modal, Select, Switch, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import { fetchThemeMembership } from "@/api/sector";
@@ -34,6 +34,7 @@ import {
   marketColorDomain,
   marketColorRampCss,
   MARKET_COLOR_SCALE_NOTE,
+  MARKET_HEATMAP_STOPS,
   marketMetricOptions,
   marketTileColor,
   marketTileTextColor,
@@ -657,7 +658,7 @@ function MarketTreemapCanvas(props: {
     const mainLevels = [
       {
         ...level0,
-        color: palette.VIRIDIS_STOPS,
+        color: MARKET_HEATMAP_STOPS,
         colorMappingBy: "value",
         visualDimension: 1,
         visualMin: min,
@@ -1649,6 +1650,18 @@ function SectorTreemapCanvas(props: {
   );
 }
 
+/**
+ * Theme membership survives remounts: the curated map rarely changes and the
+ * Vis view remounts on every toggle. An exhausted DB pool makes the endpoint
+ * fail soft to an empty list, so an empty answer is retried, never cached.
+ */
+let themeMembershipCache: Map<string, string[]> | null = null;
+
+/** Test-only: drops the cross-mount theme membership cache. */
+export function resetThemeMembershipCache(): void {
+  themeMembershipCache = null;
+}
+
 export function MarketMapView(props: MarketMapViewProps) {
   const { colorScheme } = useColorScheme();
   const initialMetric: MarketSizeMetric = isMarketSizeMetric(props.sizeBy)
@@ -1669,16 +1682,28 @@ export function MarketMapView(props: MarketMapViewProps) {
   );
   const grouped = createMemo(() => groupBy() !== "none");
   // Theme grouping needs the server's DB-backed membership (curated themes are
-  // India-only). Fetched once, lazily, the first time theme mode is chosen.
-  const [themeMembership, setThemeMembership] = createSignal<Map<string, string[]>>(new Map());
-  const [themeVersion, setThemeVersion] = createSignal(0);
+  // India-only). Fetched once, lazily, the first time theme mode is chosen, and
+  // cached across mounts: an exhausted DB pool makes the endpoint fail soft to
+  // an empty list, so an empty/failed answer is retryable instead of silently
+  // rendering an empty map.
+  const [themeMembership, setThemeMembership] = createSignal<Map<string, string[]>>(
+    themeMembershipCache ?? new Map(),
+  );
+  const [themeVersion, setThemeVersion] = createSignal(themeMembershipCache ? 1 : 0);
   const [themeLoadFailed, setThemeLoadFailed] = createSignal(false);
+  const [themeRetry, setThemeRetry] = createSignal(0);
   createEffect(() => {
+    void themeRetry();
     if (groupBy() !== "theme" || themeVersion() > 0 || themeLoadFailed()) return;
     const controller = new AbortController();
     void fetchThemeMembership(controller.signal)
       .then((membership) => {
         if (controller.signal.aborted) return;
+        if (membership.size === 0) {
+          setThemeLoadFailed(true);
+          return;
+        }
+        themeMembershipCache = membership;
         setThemeMembership(membership);
         setThemeVersion((v) => v + 1);
       })
@@ -1969,13 +1994,39 @@ export function MarketMapView(props: MarketMapViewProps) {
           unevaluated while flat — an eager spread would rebuild the sector
           option on every flat render. */}
       <Show when={grouped() && !expanded()}>
-        {(_visible) => (
-          <SectorTreemapCanvas
-            {...groupedCanvasProps()}
-            testId="market-map-grouped"
-            emptyTestId="market-map-grouped-empty"
-          />
-        )}
+        <Show
+          when={groupBy() !== "theme" || themeVersion() > 0}
+          fallback={
+            <Box
+              className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center gap-2 p-4 text-center"
+              data-testid="market-map-theme-pending"
+            >
+              <Text span size="sm" c={palette.VIZ_MUTED}>
+                {themeLoadFailed() ? "Themes could not be loaded." : "Loading themes…"}
+              </Text>
+              <Show when={themeLoadFailed()}>
+                <Button
+                  size="xs"
+                  onClick={() => {
+                    setThemeLoadFailed(false);
+                    setThemeRetry((n) => n + 1);
+                  }}
+                  data-testid="market-map-theme-retry"
+                >
+                  Retry
+                </Button>
+              </Show>
+            </Box>
+          }
+        >
+          {(_visible) => (
+            <SectorTreemapCanvas
+              {...groupedCanvasProps()}
+              testId="market-map-grouped"
+              emptyTestId="market-map-grouped-empty"
+            />
+          )}
+        </Show>
       </Show>
       <Show when={grouped() && expanded()}>
         {(_visible) => (

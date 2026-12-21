@@ -29,6 +29,7 @@ import {
   suppressTinyFlatLabels,
   MARKET_SIZE_METRICS,
   MARKET_SIZE_METRIC_VALUES,
+  MARKET_HEATMAP_STOPS,
   isMarketSizeMetric,
   marketColorDomain,
   marketColorRampCss,
@@ -44,7 +45,6 @@ import {
 } from "./marketTreemap";
 import { currencyFor } from "@/config/currency";
 import {
-  VIRIDIS_STOPS,
   MARKET_RAMP_NEUTRAL,
   MARKET_RAMP_STRONG_GREEN,
   MARKET_RAMP_STRONG_RED,
@@ -504,7 +504,7 @@ describe("every metric paints with the red-green ramp, never a new hue", () => {
 
   test("the legend gradient is the 9-stop diverging ramp", () => {
     const css = marketColorRampCss();
-    for (const stop of VIRIDIS_STOPS) expect(css, `${stop} missing from the legend`).toContain(stop);
+    for (const stop of MARKET_HEATMAP_STOPS) expect(css, `${stop} missing from the legend`).toContain(stop);
     for (const stop of [MARKET_RAMP_STRONG_RED, MARKET_RAMP_NEUTRAL, MARKET_RAMP_STRONG_GREEN]) {
       expect(css).not.toContain(stop);
     }
@@ -1290,8 +1290,8 @@ describe("market ramp — intensity grows with magnitude", () => {
  * without a deliberate edit to this spec and to palette.ts.
  */
 const RED_GREEN_SPEC = [
-  "#e5606a", "#b4515b", "#82424c", "#51333c", "#1F242D",
-  "#23443d", "#27644c", "#2b835c", "#2fa36b",
+  "#D92B3F", "#B92E44", "#8A3347", "#572F3B", "#1F242D",
+  "#1E4A39", "#1D6A4A", "#1B905F", "#29C37E",
 ] as const;
 
 const specRgb = (hex: string): string => {
@@ -1342,7 +1342,7 @@ describe("red-green market ramp — token-derived spec", () => {
     const stocks = values.map((v, i) => ({ symbol: `S${i}`, perf_1m: v } as unknown as HeatmapStock));
     // Deliberately narrower than anything the rows compute: proves consumption.
     const domain = marketColorDomain(stocks, "perf_1m", { perf_1m: { min: -10, max: 10 } });
-    expect(marketTileColor("perf_1m", 12026, domain.min, domain.max)).toBe(specRgb("#2fa36b"));
+    expect(marketTileColor("perf_1m", 12026, domain.min, domain.max)).toBe(specRgb("#29C37E"));
     expect(domain.clampedHigh).toBe(true);
     expect(domain.max).toBeLessThan(100);
   });
@@ -1350,7 +1350,7 @@ describe("red-green market ramp — token-derived spec", () => {
   test("(f) the NSE and sector heatmaps keep their green/red fills byte-for-byte", () => {
     expect(getSignedMetricColor(-2.5, -2.5, 1.25)).toBe("rgb(168,41,50)");
     expect(getSignedMetricColor(1.25, -2.5, 1.25)).toBe("rgb(24,155,95)");
-    expect(marketTileColor("perf_1m", 43, -43, 43)).toBe(specRgb("#2fa36b"));
+    expect(marketTileColor("perf_1m", 43, -43, 43)).toBe(specRgb("#29C37E"));
   });
 });
 

@@ -7,6 +7,7 @@ import { UIProvider } from "@/ui";
 import {
   MARKET_VIEW_OPTIONS,
   MarketMapView,
+  resetThemeMembershipCache,
   TILE_LOGO_MAX_PX,
   TILE_LOGO_MIN_PX,
   TILE_LOGO_TOP_PADDING_PX,
@@ -23,12 +24,12 @@ import {
   marketLerpRgb,
   marketTileColor,
   MARKET_SIZE_METRICS,
+  MARKET_HEATMAP_STOPS,
   MIN_LABEL_WIDTH_PX,
   toTreemapRow,
   type MarketSizeMetric,
 } from "./marketTreemap";
 import { buildStockTreemapOption, getStockMetricRange } from "@/components/heatmap/stockTreemap";
-import { VIRIDIS_STOPS } from "@/ui/palette";
 import type { MarketRow } from "../../types/marketScreener";
 
 // ECharts cannot be inspected in happy-dom. Capture the option the primitive
@@ -181,7 +182,10 @@ beforeEach(() => {
   captured.dispatchActions = [];
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetThemeMembershipCache();
+});
 
 describe("MarketMapView — one Size by control, ranked tiles", () => {
   test("tiles are emitted largest-first by the selected metric, not by market cap", async () => {
@@ -285,7 +289,7 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
       const { min, max } = getStockMetricRange(rows.map((r) => toTreemapRow(r)), metric);
       // Verify level 0 has the viridis color mapping with correct visualDimension/visualMin/visualMax.
       const level0 = captured.option.series[0].levels[0];
-      expect(level0.color).toEqual(VIRIDIS_STOPS);
+      expect(level0.color).toEqual(MARKET_HEATMAP_STOPS);
       expect(level0.colorMappingBy).toBe("value");
       expect(level0.visualDimension).toBe(1);
       expect(level0.visualMin).toBeCloseTo(min, 5);
@@ -647,7 +651,7 @@ describe("flat heatmap label legibility", () => {
       // Level 0 has viridis color mapping with visualDimension: 1, so different
       // colorValues map to different colors. Verify the level config.
       const level0 = captured.option.series[0].levels[0];
-      expect(level0.color).toEqual(VIRIDIS_STOPS);
+      expect(level0.color).toEqual(MARKET_HEATMAP_STOPS);
       expect(level0.visualDimension).toBe(1);
       // Tiles have distinct colorValues (value[1]).
       const colorValues = suppressed.map((d) => (Array.isArray(d.value) ? d.value[1] : d.value));
@@ -672,7 +676,7 @@ describe("flat heatmap label legibility", () => {
     // Colour, tooltip datum and click identity survive the suppression.
     // Level 0 has viridis color mapping; verify it's configured.
     const level0 = captured.option.series[0].levels[0];
-    expect(level0.color).toEqual(VIRIDIS_STOPS);
+    expect(level0.color).toEqual(MARKET_HEATMAP_STOPS);
     expect(small.name).toMatch(/^S\d{4}$/);
     expect(small.metricValue).toBe("+1.0%");
   });
@@ -970,10 +974,10 @@ describe("MarketMapView — red-green legend states direction", () => {
     const style = bar.getAttribute("style")!;
     // Endpoint order is the semantic: negative red on the left, positive green
     // on the right, with the raised-surface neutral in the middle.
-    expect(style).toContain("#e5606a");
+    expect(style).toContain("#D92B3F");
     expect(style).toContain("#1F242D");
-    expect(style).toContain("#2fa36b");
-    expect(style.indexOf("#e5606a")).toBeLessThan(style.indexOf("#2fa36b"));
+    expect(style).toContain("#29C37E");
+    expect(style.indexOf("#D92B3F")).toBeLessThan(style.indexOf("#29C37E"));
   });
 });
 
@@ -1240,6 +1244,22 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     expect(screen.getByTestId("market-map-count")).toHaveTextContent(
       "1 themed stocks · 1 themes · 1 without theme",
     );
+  });
+
+  test("theme mode shows a retryable state when membership fails, then recovers", async () => {
+    themeMembershipMock.mockRejectedValueOnce(new Error("boom"));
+    await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} />);
+    fireEvent.click(screen.getByTestId("market-map-group-theme"));
+    const retry = await screen.findByTestId("market-map-theme-retry");
+    expect(screen.getByTestId("market-map-theme-pending")).toHaveTextContent(
+      "Themes could not be loaded.",
+    );
+    expect(screen.queryByTestId("market-map-grouped-canvas")).not.toBeInTheDocument();
+
+    themeMembershipMock.mockResolvedValueOnce(new Map([["A", ["Defence"]]]));
+    fireEvent.click(retry);
+    await vi.waitFor(() => expect(groupedData()[0]?.name).toBe("Defence"));
+    expect(screen.queryByTestId("market-map-theme-pending")).not.toBeInTheDocument();
   });
 
   test("sector and theme grouping are mutually exclusive", async () => {

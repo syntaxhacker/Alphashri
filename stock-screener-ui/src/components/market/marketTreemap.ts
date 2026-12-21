@@ -13,7 +13,6 @@ import {
   BORDER,
   CREAM,
   BROWN_DARK,
-  VIRIDIS_STOPS,
   SURFACE_ALT,
   TEXT,
   TEXT_ON_ACCENT,
@@ -373,10 +372,24 @@ function hexToRgb(hex: string): Rgb {
 
 /**
  * Market-local stops. The shared RAMP_* stops are byte-pinned by the NSE and
- * sector builder snapshots, so the market map owns its own ramp. Viridis is
- * monotone in luminance across all 17 stops: low → deep purple, high → yellow.
+ * sector builder snapshots, so the market map owns its own ramp: a vivid
+ * diverging red -> raised-surface neutral -> emerald scale tuned for the dark
+ * terminal. Higher chroma at every stop than the legacy token fades, which
+ * desaturated into mud across the wide day-change domain; the neutral stays
+ * SURFACE_ALT so a flat tile still blends with the panel behind it.
  */
-const VIRIDIS_RGB: Rgb[] = VIRIDIS_STOPS.map(hexToRgb);
+export const MARKET_HEATMAP_STOPS = [
+  "#D92B3F",
+  "#B92E44",
+  "#8A3347",
+  "#572F3B",
+  SURFACE_ALT,
+  "#1E4A39",
+  "#1D6A4A",
+  "#1B905F",
+  "#29C37E",
+] as const;
+const VIRIDIS_RGB: Rgb[] = MARKET_HEATMAP_STOPS.map(hexToRgb);
 const VIRIDIS_LAST = VIRIDIS_RGB.length - 1;
 
 /** t is the 0..100 position on the ramp; NaN degrades to the mid stop. */
@@ -459,7 +472,7 @@ export function marketTileTextColor(
 
 /** The exact red→green ramp used by the tiles, for the legend swatch. */
 export function marketColorRampCss(): string {
-  return `linear-gradient(to right, ${VIRIDIS_STOPS.join(", ")})`;
+  return `linear-gradient(to right, ${MARKET_HEATMAP_STOPS.join(", ")})`;
 }
 
 /**
