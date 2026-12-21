@@ -1,6 +1,8 @@
 import type { PatternHitDTO } from "@/types/chartPatterns";
 
 type SelectableHit = Pick<PatternHitDTO, "pattern_id" | "start_date" | "end_date" | "confidence">;
+/** Fields the newest-first order reads: `end_date` DESC, then confidence DESC. */
+type NewestOrderable = Pick<PatternHitDTO, "end_date" | "confidence">;
 
 export function hitsOverlap(a: SelectableHit, b: SelectableHit): boolean {
   const { start_date: as, end_date: ae } = a;
@@ -14,7 +16,7 @@ function samePatternKind(a: SelectableHit, b: SelectableHit): boolean {
 }
 
 /** Newest-first order used by the selection helpers: `end_date` DESC, then confidence DESC. */
-export function compareHitsNewest(a: SelectableHit, b: SelectableHit): number {
+export function compareHitsNewest(a: NewestOrderable, b: NewestOrderable): number {
   const ea = a.end_date ?? "";
   const eb = b.end_date ?? "";
   if (ea !== eb) return ea < eb ? 1 : -1;
@@ -39,10 +41,10 @@ export function sortHitsNewest<T extends SelectableHit>(hits: readonly T[]): T[]
  * element is the maximum under `compareHitsNewest`, and strict comparisons
  * keep the first occurrence on a full tie.
  */
-function newestHit<T extends SelectableHit>(hits: readonly T[]): T {
-  let best = hits[0];
-  for (let i = 1; i < hits.length; i += 1) {
-    if (compareHitsNewest(hits[i], best) < 0) best = hits[i];
+export function newestHit<T extends NewestOrderable>(hits: readonly T[]): T | null {
+  let best: T | null = null;
+  for (const hit of hits) {
+    if (best === null || compareHitsNewest(hit, best) < 0) best = hit;
   }
   return best;
 }
@@ -57,7 +59,8 @@ export function selectLastN<T extends SelectableHit>(
   // scan once for the maximum instead of sorting the whole payload.
   if (n === 1) {
     if (hits.length === 0) return [];
-    return [isHitsNewestFirst(hits) ? hits[0] : newestHit(hits)];
+    const best = isHitsNewestFirst(hits) ? hits[0] : newestHit(hits);
+    return best ? [best] : [];
   }
   // A newest-first payload (the boundary invariant) is already ordered; only
   // sort when the input actually violates it.

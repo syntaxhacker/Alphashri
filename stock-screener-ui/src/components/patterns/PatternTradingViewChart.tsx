@@ -54,6 +54,7 @@ import { MARKET_TIME_ZONE, toEpochSeconds, type ChartMarket } from "@/utils/char
 import { tvDateBadgeLabel, tvTickMarkFormatter, tvTimeFormatter } from "@/utils/tvTimeFormat";
 import type { ImpliedMove } from "@/hooks/useImpliedMove";
 import { displayStatusForHit, type DisplayTone } from "./patternDisplayStatus";
+import { harmonicKeyPointLabels } from "./harmonicLabels";
 
 export interface PatternTradingViewChartProps {
   hit: PatternHitDTO | null;
@@ -327,12 +328,11 @@ export function parseHarmonicRatios(notes: string | null | undefined): string[] 
   return ratios;
 }
 
-/** X/A/B/C/D for five-point harmonics, A/B/C/D for four-point ones. */
-export function harmonicKeyPointLabels(count: number): string[] {
-  if (count >= 5) return ["X", "A", "B", "C", "D", ...Array(Math.max(0, count - 5)).fill("")];
-  if (count === 4) return ["A", "B", "C", "D"];
-  return [];
-}
+/**
+ * X/A/B/C/D for harmonic key points. The letter map is shared with the
+ * ECharts fullscreen legend (`harmonicLabels.ts`).
+ */
+export { harmonicKeyPointLabels };
 
 /** Chart label for one key point: harmonic pivots use X/A/B/C/D. */
 export function keyPointDisplayLabel(
