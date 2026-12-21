@@ -7,7 +7,7 @@ technical strength, and top movers.
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
-from typing import List, Dict, Optional, Any, Tuple
+from typing import List, Dict, Optional, Any, Tuple, Union
 import asyncio
 import json
 import logging
@@ -808,8 +808,53 @@ class GroupPerformanceResponse(BaseModel):
     groups: List[GroupPerformanceItem]
 
 
+class GroupPerformanceMultiResponse(BaseModel):
+    """Every requested period's groups from one shared frame fetch."""
+
+    classify: str
+    market: str
+    periods: List[str]
+    last_updated: datetime
+    groups_by_period: Dict[str, List[GroupPerformanceItem]]
+
+
 def _make_group_cache_key(market: str, classify: str, period: str, limit: int) -> Tuple[str, str, str, int]:
     return (market, classify, period, limit)
+
+
+def _parse_multi_periods(raw: str) -> List[str]:
+    """Validate a comma-separated ``periods`` value against PERIOD_COLUMN_MAP.
+
+    Order is preserved and duplicates collapse. Unknown or empty input is a
+    structured 422 (same ``{code, detail}`` vocabulary as the router's other
+    client errors), never a silent partial result.
+    """
+    periods: List[str] = []
+    for token in raw.split(","):
+        period = token.strip().upper()
+        if not period or period in periods:
+            continue
+        if period not in PERIOD_COLUMN_MAP:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "invalid_period",
+                    "detail": (
+                        f"Unknown period {period!r}. Expected a comma-separated "
+                        f"subset of: {', '.join(PERIOD_COLUMN_MAP)}"
+                    ),
+                },
+            )
+        periods.append(period)
+    if not periods:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "invalid_period",
+                "detail": "At least one period is required (e.g. periods=1D,1W).",
+            },
+        )
+    return periods
 
 
 def _fetch_group_data(market: str, limit: int) -> pd.DataFrame:
@@ -1247,15 +1292,71 @@ def get_theme_detail(slug: str):
         db.close()
 
 
-@router.get("/groups", response_model=GroupPerformanceResponse)
+async def _fetch_group_multi_response(
+    market: str, classify: str, periods: List[str], limit: int
+) -> GroupPerformanceMultiResponse:
+    """Aggregate every requested period from ONE shared frame fetch.
+
+    Same weighting/counting code as the single-period path (``_aggregate_groups``
+    / ``_aggregate_theme_groups``), so a period's groups are identical whether
+    asked for alone or as part of a multi call. The frame itself is served by
+    the gateway's cache/singleflight via ``_fetch_group_data``.
+    """
+    fetch_limit = THEME_FETCH_LIMIT if classify == "theme" else limit
+    df = await asyncio.to_thread(_fetch_group_data, market, fetch_limit)
+
+    groups_by_period: Dict[str, List[GroupPerformanceItem]] = {}
+    if df is None or df.empty:
+        groups_by_period = {period: [] for period in periods}
+    elif classify == "theme":
+        # DB-backed membership is period-independent: load it once.
+        info, slug_to_members = await asyncio.to_thread(_load_theme_membership)
+        for period in periods:
+            groups_by_period[period] = _aggregate_theme_groups(
+                df, PERIOD_COLUMN_MAP[period], slug_to_members, info
+            )
+    else:
+        for period in periods:
+            groups_by_period[period] = _aggregate_groups(
+                df, classify, PERIOD_COLUMN_MAP[period]
+            )
+
+    return GroupPerformanceMultiResponse(
+        classify=classify,
+        market=market,
+        periods=periods,
+        last_updated=datetime.now(config.IST),
+        groups_by_period=groups_by_period,
+    )
+
+
+@router.get(
+    "/groups",
+    response_model=Union[GroupPerformanceResponse, GroupPerformanceMultiResponse],
+)
 async def get_group_performance(
     classify: str = Query("sector", pattern="^(sector|industry|theme)$"),
     period: str = Query("1D", pattern="^(1D|1W|1M|3M|6M|YTD|1Y)$"),
+    periods: Optional[str] = Query(
+        None,
+        description=(
+            "Comma-separated periods (e.g. 1D,1W,1M,3M,6M,1Y). When set, one "
+            "frame fetch serves every period and the multi-period response is "
+            "returned instead of the single-period payload."
+        ),
+    ),
     market: str = Query("india", pattern="^(india|america)$"),
     limit: int = Query(800, ge=100, le=1000),
 ):
     """
     Market-cap-weighted average % change per sector/industry/theme group.
+
+    Multi-period mode: pass ``periods=1D,1W,...`` to get every requested
+    period's groups from one shared TradingView frame (one response cache
+    entry for the whole set). Each period is aggregated exactly like the
+    single-period path, so the values match per-period calls. Periods are
+    validated against the single-``period`` vocabulary; unknown ones are a
+    structured 422 (``code: invalid_period``).
 
     classify=theme ranks DB-backed curated themes (see /themes): the
     TradingView frame is fetched with a wide limit so small-cap theme
@@ -1270,6 +1371,51 @@ async def get_group_performance(
     Fail-soft: returns an empty `groups` list on any error (never 500),
     so the frontend Themes/Industry bar list degrades gracefully.
     """
+    if periods is not None:
+        requested = _parse_multi_periods(periods)
+        empty_groups = {requested_period: [] for requested_period in requested}
+        if classify == "theme" and market == "america":
+            return GroupPerformanceMultiResponse(
+                classify=classify,
+                market=market,
+                periods=requested,
+                last_updated=datetime.now(config.IST),
+                groups_by_period=empty_groups,
+            )
+        # Distinct from every single-period key (a valid period never has a
+        # comma) while sharing _group_cache, so test hooks clear both.
+        cache_key = _make_group_cache_key(
+            market, classify, f"periods:{','.join(requested)}", limit
+        )
+        try:
+            cached = _group_cache.get(cache_key)
+            if cached is not None:
+                expires_at, dump = cached
+                if time.monotonic() < expires_at:
+                    return GroupPerformanceMultiResponse(**dump)
+                _group_cache.pop(cache_key, None)
+
+            response_obj = await _fetch_group_multi_response(
+                market, classify, requested, limit
+            )
+            _group_cache[cache_key] = (
+                time.monotonic() + GROUP_CACHE_TTL_SECONDS,
+                response_obj.model_dump(),
+            )
+            return response_obj
+        except Exception:
+            logger.exception(
+                "sector groups multi-period fetch failed classify=%s periods=%s market=%s; returning empty groups",
+                classify, requested, market,
+            )
+            return GroupPerformanceMultiResponse(
+                classify=classify,
+                market=market,
+                periods=requested,
+                last_updated=datetime.now(config.IST),
+                groups_by_period=empty_groups,
+            )
+
     if classify == "theme" and market == "america":
         return GroupPerformanceResponse(
             classify=classify,

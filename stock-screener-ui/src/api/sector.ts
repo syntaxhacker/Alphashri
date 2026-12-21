@@ -2,6 +2,7 @@ import { fetchWithAuth } from "../state/auth";
 import { jsonOrThrow } from "./utils/request";
 import type {
   SectorClassify,
+  SectorGroup,
   SectorGroupsPayload,
   SectorPeriod,
   SectorResponse,
@@ -45,6 +46,55 @@ export async function fetchSectorGroups({
     signal,
   });
   return jsonOrThrow<SectorGroupsPayload>(response, "Failed to fetch group performance");
+}
+
+/**
+ * Multi-period groups payload: every requested period's groups from ONE
+ * server-side frame fetch (see `GET /api/sector/groups?periods=...`).
+ */
+export interface SectorGroupsMultiPeriodPayload {
+  classify: SectorClassify;
+  market: string;
+  periods: SectorPeriod[];
+  last_updated: string;
+  groups_by_period: Partial<Record<SectorPeriod, SectorGroup[]>>;
+}
+
+export interface FetchSectorGroupsMultiPeriodParams {
+  periods: readonly SectorPeriod[];
+  classify?: SectorClassify;
+  market?: string;
+  limit?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Fetch several periods of group performance in one request.
+ *
+ * The server fetches the shared TradingView frame once and aggregates each
+ * period from it, so this replaces N parallel single-period calls (each of
+ * which could trigger its own scan on a cold cache).
+ */
+export async function fetchSectorGroupsMultiPeriod({
+  periods,
+  classify = "sector",
+  market = "india",
+  limit = 800,
+  signal,
+}: FetchSectorGroupsMultiPeriodParams): Promise<SectorGroupsMultiPeriodPayload> {
+  const params = new URLSearchParams({
+    classify,
+    periods: periods.join(","),
+    market,
+    limit: String(limit),
+  });
+  const response = await fetchWithAuth(`${API_ENDPOINTS.SECTOR}/groups?${params.toString()}`, {
+    signal,
+  });
+  return jsonOrThrow<SectorGroupsMultiPeriodPayload>(
+    response,
+    "Failed to fetch group performance",
+  );
 }
 
 export interface ThemeMembership {

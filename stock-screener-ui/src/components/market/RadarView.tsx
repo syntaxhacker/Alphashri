@@ -17,11 +17,11 @@
  * so each axis is normalized to its own extent and the axis label prints the
  * value it covers (`±x%`). Rings stay at 25/50/75/100% of each axis.
  *
- * Data: `fetchSectorGroups` per period (classify "sector"), all six in
- * parallel behind one AbortController, with a 30s per-(market, period)
- * in-module cache because the endpoint's group payload is itself cached
- * server-side. Values are also printed as text in the table under the chart,
- * so the polygons never carry information colour alone.
+ * Data: ONE `fetchSectorGroupsMultiPeriod` call (classify "sector") returns all
+ * six periods from a single server-side frame fetch, behind one
+ * AbortController, with a 5-minute per-market in-module cache because the
+ * radar re-mounts on every Vis switch. Values are also printed as text in the
+ * table under the chart, so the polygons never carry information colour alone.
  */
 import {
   For,
@@ -51,8 +51,9 @@ import {
   VIZ_PANEL,
   VIZ_TEXT,
 } from "@/ui/palette";
-import { fetchSectorGroups } from "@/api/sector";
-import type { SectorGroup, SectorGroupsPayload } from "@/types/sector";
+import { fetchSectorGroupsMultiPeriod } from "@/api/sector";
+import type { SectorGroupsMultiPeriodPayload } from "@/api/sector";
+import type { SectorGroup } from "@/types/sector";
 import type { VisRenderProps } from "./MarketMapView";
 import { formatSignedPct, isFiniteNumber } from "./vis/visScale";
 import { VisFrame, VisTitle } from "./vis/VisFrame";
@@ -63,17 +64,19 @@ export type RadarPeriod = (typeof RADAR_PERIODS)[number];
 
 /** Five polygons is the readable limit; the prototype says the same. */
 export const RADAR_SERIES_LIMIT = 5;
-/** The groups endpoint is server-cached; a short client TTL only de-dupes mounts. */
-export const RADAR_CACHE_TTL_MS = 30_000;
+/**
+ * The radar re-mounts on every Vis switch and the server frame is shared
+ * across consumers, so a 5-minute per-market TTL avoids re-requesting the
+ * whole multi-period payload on each toggle.
+ */
+export const RADAR_CACHE_TTL_MS = 5 * 60_000;
 
 interface RadarCacheEntry {
   at: number;
-  payload: SectorGroupsPayload;
+  payload: SectorGroupsMultiPeriodPayload;
 }
 
 const radarCache = new Map<string, RadarCacheEntry>();
-
-const cacheKey = (market: string, period: RadarPeriod): string => `${market}:${period}`;
 
 /** Test-only: drop the in-module group cache between renders. */
 export function clearRadarCache(): void {
@@ -224,8 +227,8 @@ export function RadarView(props: VisRenderProps) {
 
   const load = async () => {
     const id = ++requestSeq;
-    // A market switch or a retry supersedes the previous batch: one
-    // controller per load, all aborted together on the next load or unmount.
+    // A market switch or a retry supersedes the previous request: one
+    // controller per load, aborted on the next load or unmount.
     for (const controller of controllers) controller.abort();
     controllers.clear();
     const controller = new AbortController();
@@ -235,27 +238,24 @@ export function RadarView(props: VisRenderProps) {
     const startedAt = Date.now();
 
     try {
-      const entries = await Promise.all(
-        RADAR_PERIODS.map(async (period): Promise<[RadarPeriod, SectorGroupsPayload]> => {
-          const key = cacheKey(currentMarket, period);
-          const cached = radarCache.get(key);
-          if (cached && startedAt - cached.at < RADAR_CACHE_TTL_MS) {
-            return [period, cached.payload];
-          }
-          const payload = await fetchSectorGroups({
-            classify: "sector",
-            period,
-            market: currentMarket,
-            signal: controller.signal,
-          });
-          radarCache.set(key, { at: Date.now(), payload });
-          return [period, payload];
-        }),
-      );
+      const cached = radarCache.get(currentMarket);
+      let payload: SectorGroupsMultiPeriodPayload;
+      if (cached && startedAt - cached.at < RADAR_CACHE_TTL_MS) {
+        payload = cached.payload;
+      } else {
+        payload = await fetchSectorGroupsMultiPeriod({
+          periods: [...RADAR_PERIODS],
+          classify: "sector",
+          market: currentMarket,
+          signal: controller.signal,
+        });
+        radarCache.set(currentMarket, { at: Date.now(), payload });
+      }
       if (disposed || id !== requestSeq) return;
       const next: Partial<Record<RadarPeriod, readonly SectorGroup[]>> = {};
-      for (const [period, payload] of entries) {
-        next[period] = Array.isArray(payload?.groups) ? payload.groups : [];
+      for (const period of RADAR_PERIODS) {
+        const groups = payload?.groups_by_period?.[period];
+        next[period] = Array.isArray(groups) ? groups : [];
       }
       setGroupsByPeriod(next);
       setPhase({ status: "ready" });

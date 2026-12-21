@@ -4,11 +4,12 @@ import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { CHART_SERIES } from "@/ui/palette";
-import type { SectorGroupsPayload } from "@/types/sector";
+import type { SectorGroupsMultiPeriodPayload } from "@/api/sector";
 import type { VisRenderProps } from "./MarketMapView";
 import {
   clearRadarCache,
   formatAxisMax,
+  RADAR_CACHE_TTL_MS,
   RADAR_PERIODS,
   radarAxisMaxima,
   radarRadius,
@@ -16,14 +17,17 @@ import {
   RadarView,
 } from "./RadarView";
 
-const sectorMock = vi.hoisted(() => ({ fetchSectorGroups: vi.fn() }));
+const sectorMock = vi.hoisted(() => ({ fetchSectorGroupsMultiPeriod: vi.fn() }));
 
 vi.mock("@/api/sector", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/sector")>();
-  return { ...actual, fetchSectorGroups: sectorMock.fetchSectorGroups };
+  return {
+    ...actual,
+    fetchSectorGroupsMultiPeriod: sectorMock.fetchSectorGroupsMultiPeriod,
+  };
 });
 
-const mockedFetchGroups = sectorMock.fetchSectorGroups;
+const mockedFetchGroups = sectorMock.fetchSectorGroupsMultiPeriod;
 
 // The component reads the OS preference through matchMedia (useMediaQuery).
 const media = vi.hoisted(() => ({ reducedMotion: false }));
@@ -48,15 +52,7 @@ const SECTOR_RETURNS: Record<string, Record<string, number>> = {
   Metal: { "1D": -0.4, "1W": -0.9, "1M": -1.1, "3M": -2.2, "6M": -3.3, "1Y": -4.4 },
 };
 
-const payloadFor = (period: string, groups: SectorGroupsPayload["groups"]): SectorGroupsPayload => ({
-  classify: "sector",
-  period: period as SectorGroupsPayload["period"],
-  market: "india",
-  last_updated: "2026-12-21T10:00:00+05:30",
-  groups,
-});
-
-function defaultGroups(period: string): SectorGroupsPayload["groups"] {
+function defaultGroups(period: string): SectorGroupsMultiPeriodPayload["groups_by_period"][string] {
   return Object.entries(SECTOR_RETURNS).map(([name, returns]) => ({
     name,
     change: returns[period] ?? 0,
@@ -66,9 +62,28 @@ function defaultGroups(period: string): SectorGroupsPayload["groups"] {
   }));
 }
 
+function multiPayload(
+  market: string,
+  periods: readonly string[],
+  groupsFor: (period: string) => ReturnType<typeof defaultGroups> = defaultGroups,
+): SectorGroupsMultiPeriodPayload {
+  return {
+    classify: "sector",
+    market,
+    periods: periods as SectorGroupsMultiPeriodPayload["periods"],
+    last_updated: "2026-12-21T10:00:00+05:30",
+    groups_by_period: Object.fromEntries(
+      periods.map((period) => [period, groupsFor(period)]),
+    ) as SectorGroupsMultiPeriodPayload["groups_by_period"],
+  };
+}
+
 function mockDefaultGroups(): void {
   mockedFetchGroups.mockImplementation(async (params) =>
-    payloadFor(String(params?.period ?? "1D"), defaultGroups(String(params?.period ?? "1D"))),
+    multiPayload(
+      String(params?.market ?? "india"),
+      params?.periods ?? RADAR_PERIODS,
+    ),
   );
 }
 
@@ -95,11 +110,11 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("RadarView data", () => {
-  test("shows skeletons while the six period requests are in flight and aborts them on unmount", () => {
+  test("shows skeletons while the one multi-period request is in flight and aborts it on unmount", () => {
     let signal: AbortSignal | undefined;
     mockedFetchGroups.mockImplementation((params) => {
       signal = params?.signal;
-      return deferred<SectorGroupsPayload>().promise;
+      return deferred<SectorGroupsMultiPeriodPayload>().promise;
     });
 
     const { unmount } = renderView();
@@ -107,8 +122,8 @@ describe("RadarView data", () => {
     expect(screen.getByTestId("radar-loading")).toBeInTheDocument();
     expect(screen.getAllByTestId("radar-skeleton-row")).toHaveLength(4);
     expect(screen.queryByTestId("radar-chart")).not.toBeInTheDocument();
-    expect(mockedFetchGroups).toHaveBeenCalledTimes(RADAR_PERIODS.length);
-    // One AbortController covers the whole batch.
+    // ONE request for all six periods.
+    expect(mockedFetchGroups).toHaveBeenCalledTimes(1);
     expect(signal).toBeDefined();
     expect(signal!.aborted).toBe(false);
 
@@ -122,12 +137,12 @@ describe("RadarView data", () => {
 
     expect(await screen.findByTestId("radar-chart")).toBeInTheDocument();
 
-    // One parallel request per period, all sector-classified, different periods.
-    const periods = mockedFetchGroups.mock.calls.map((call) => call[0]!.period);
-    expect(periods).toEqual([...RADAR_PERIODS]);
-    for (const call of mockedFetchGroups.mock.calls) {
-      expect(call[0]).toMatchObject({ classify: "sector", market: "india" });
-    }
+    expect(mockedFetchGroups).toHaveBeenCalledTimes(1);
+    expect(mockedFetchGroups.mock.calls[0]![0]).toMatchObject({
+      classify: "sector",
+      market: "india",
+      periods: [...RADAR_PERIODS],
+    });
 
     // Legend: ranked by |1D|, the weakest sector (Metal) dropped, colour + name.
     const legend = screen.getAllByTestId("radar-legend-item");
@@ -182,7 +197,7 @@ describe("RadarView data", () => {
 
   test("renders the empty state when no period has a sector", async () => {
     mockedFetchGroups.mockImplementation(async (params) =>
-      payloadFor(String(params?.period ?? "1D"), []),
+      multiPayload(String(params?.market ?? "india"), params?.periods ?? RADAR_PERIODS, () => []),
     );
     renderView();
 
@@ -194,7 +209,7 @@ describe("RadarView data", () => {
     let failing = true;
     mockedFetchGroups.mockImplementation(async (params) => {
       if (failing) throw new Error("Sector groups unavailable");
-      return payloadFor(String(params?.period ?? "1D"), defaultGroups(String(params?.period ?? "1D")));
+      return multiPayload(String(params?.market ?? "india"), params?.periods ?? RADAR_PERIODS);
     });
     renderView();
 
@@ -205,8 +220,8 @@ describe("RadarView data", () => {
     fireEvent.click(screen.getByTestId("radar-retry"));
 
     expect(await screen.findByTestId("radar-chart")).toBeInTheDocument();
-    // Nothing was cached from the failed round: all six periods refetched.
-    expect(mockedFetchGroups).toHaveBeenCalledTimes(RADAR_PERIODS.length * 2);
+    // Nothing was cached from the failed round: the retry refetches once.
+    expect(mockedFetchGroups).toHaveBeenCalledTimes(2);
     expect(screen.queryByTestId("radar-error")).not.toBeInTheDocument();
   });
 
@@ -214,31 +229,32 @@ describe("RadarView data", () => {
     mockDefaultGroups();
     const { unmount } = renderView();
     await screen.findByTestId("radar-chart");
-    expect(mockedFetchGroups.mock.calls.every((call) => call[0]!.market === "india")).toBe(true);
+    expect(mockedFetchGroups.mock.calls[0]![0]!.market).toBe("india");
 
     unmount();
     renderView({ currency: "USD" });
     await screen.findByTestId("radar-chart");
-    const usCalls = mockedFetchGroups.mock.calls.filter((call) => call[0]!.market === "america");
-    expect(usCalls).toHaveLength(RADAR_PERIODS.length);
+    expect(mockedFetchGroups).toHaveBeenCalledTimes(2);
+    expect(mockedFetchGroups.mock.calls[1]![0]!.market).toBe("america");
   });
 
-  test("reuses the 30s per-(market, period) cache across remounts until it is cleared", async () => {
+  test("reuses the 5-minute per-market cache across remounts until it is cleared", async () => {
+    expect(RADAR_CACHE_TTL_MS).toBe(5 * 60_000);
     mockDefaultGroups();
     const first = renderView();
     await screen.findByTestId("radar-chart");
-    expect(mockedFetchGroups).toHaveBeenCalledTimes(RADAR_PERIODS.length);
+    expect(mockedFetchGroups).toHaveBeenCalledTimes(1);
     first.unmount();
 
     renderView();
     await screen.findByTestId("radar-chart");
-    expect(mockedFetchGroups).toHaveBeenCalledTimes(RADAR_PERIODS.length);
+    expect(mockedFetchGroups).toHaveBeenCalledTimes(1);
 
     clearRadarCache();
     cleanup();
     renderView();
     await screen.findByTestId("radar-chart");
-    expect(mockedFetchGroups).toHaveBeenCalledTimes(RADAR_PERIODS.length * 2);
+    expect(mockedFetchGroups).toHaveBeenCalledTimes(2);
   });
 });
 
