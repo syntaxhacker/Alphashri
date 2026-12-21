@@ -1,7 +1,7 @@
 {
   "feature": "settings-redesign",
   "route": "/settings",
-  "head": "5aba3a4167e4b52c61475c8b3c0b4ca025033f84",
+  "head": "60353787d951a4bc2991fdd85b940a47e919a64b",
   "viewports": [
     1600,
     390

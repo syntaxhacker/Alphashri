@@ -1,7 +1,7 @@
 {
   "feature": "backtest-a-plus-2",
   "route": "/backtest",
-  "head": "a15f4d665",
+  "head": "60353787d951a4bc2991fdd85b940a47e919a64b",
   "viewports": [1600],
   "sha256": {
     "chart-equity-open-after-1600.png": "b9aa5f22d29773ce7bf1eac5b6fbf997257ad3ef3c9d12cb66cd28aa3310b2b0",
