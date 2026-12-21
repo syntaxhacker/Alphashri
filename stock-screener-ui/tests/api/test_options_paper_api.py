@@ -1,14 +1,11 @@
 """API tests for the options paper book (in-memory SQLite, no network)."""
 from __future__ import annotations
 
-import os
 from datetime import datetime
 
 import pytest
 
 pytestmark = pytest.mark.unit
-
-os.environ.setdefault("CI_MODE", "1")
 
 from api_server_fastapi import app  # noqa: E402
 from api.auth import get_current_user  # noqa: E402
@@ -25,6 +22,12 @@ EXPIRY = "2026-11-23"
 SESSION = "2026-11-17"
 ENTRY_TS = f"{SESSION}T09:47:00+05:30"
 STRIKES = (82.5, 85.0)
+
+
+@pytest.fixture(autouse=True)
+def _ci_mode(monkeypatch):
+    """Set CI_MODE per test so it cannot leak to unrelated modules via xdist."""
+    monkeypatch.setenv("CI_MODE", "1")
 
 
 @pytest.fixture(autouse=True)

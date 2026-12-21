@@ -9,9 +9,6 @@ The numeric pins are deliberately literal float reprs: a reordered operand or
 an added round() changes the last ULP and must fail this file.
 """
 import importlib
-import os
-
-os.environ.setdefault("CI_MODE", "1")
 
 import pytest
 
@@ -26,6 +23,13 @@ from trading.week52.math import (
 )
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def _ci_mode(monkeypatch):
+    """Set CI_MODE per test so it cannot leak to unrelated modules via xdist."""
+    monkeypatch.setenv("CI_MODE", "1")
+
 
 SAMPLES = [
     (100.0, 95.0),

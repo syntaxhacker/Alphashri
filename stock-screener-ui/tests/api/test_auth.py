@@ -41,6 +41,9 @@ WEAK_PASSWORD = "123"
 INVALID_EMAIL = "invalid-email-format"
 
 
+# PR tier: these run in the fast shards, not only nightly.
+pytestmark = pytest.mark.unit
+
 class TestRegisterUser:
     """Tests for POST /api/auth/register endpoint."""
 

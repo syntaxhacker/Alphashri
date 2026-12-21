@@ -48,6 +48,9 @@ from api.auth import (
 )
 
 
+# PR tier: these run in the fast shards, not only nightly.
+pytestmark = pytest.mark.unit
+
 def fast_hash_password(password: str) -> str:
     """Fixture-only bcrypt hash at cost 4; production hashing is untouched.
 

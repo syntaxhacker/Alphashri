@@ -21,9 +21,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import config
-
 IST = config.IST
 
+
+# PR tier: these run in the fast shards, not only nightly.
+pytestmark = pytest.mark.unit
 
 class TestOrphanBotDetection:
     """Test orphan bot detection and cleanup."""

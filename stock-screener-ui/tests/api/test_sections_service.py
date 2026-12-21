@@ -16,7 +16,6 @@ import pandas as pd
 import pytest
 
 from api.tv import TvCookiesUnavailable
-
 if importlib.util.find_spec("api.sections.fields") is None:
     # The fields lane is a separate work stream; keep this module importable
     # until it lands. Real tests below replace all three names explicitly.
@@ -36,6 +35,9 @@ METRIC_FIELDS = {
     "change_5m": "change|5",
 }
 
+
+# PR tier: these run in the fast shards, not only nightly.
+pytestmark = pytest.mark.unit
 
 def _fields_for_sections(defs):
     fields = []

@@ -6,12 +6,9 @@ replay and per-contract marking. In-memory SQLite only, no network.
 """
 from __future__ import annotations
 
-import os
 from datetime import datetime
 
 import pytest
-
-os.environ.setdefault("CI_MODE", "1")
 
 import config  # noqa: E402
 from api_server_fastapi import app  # noqa: E402
@@ -28,6 +25,12 @@ SESSION = "2026-11-17"
 ENTRY_TS = f"{SESSION}T09:47:00+05:30"
 STRIKES = (82.5, 85.0)
 IST = config.IST
+
+
+@pytest.fixture(autouse=True)
+def _ci_mode(monkeypatch):
+    """Set CI_MODE per test so it cannot leak to unrelated modules via xdist."""
+    monkeypatch.setenv("CI_MODE", "1")
 
 
 @pytest.fixture(autouse=True)

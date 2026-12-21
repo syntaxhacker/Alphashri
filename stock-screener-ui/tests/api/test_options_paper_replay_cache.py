@@ -7,14 +7,11 @@ serve the exact payload a rebuild would produce today.
 from __future__ import annotations
 
 import json
-import os
 from datetime import datetime, timedelta
 
 import pytest
 
 pytestmark = pytest.mark.unit
-
-os.environ.setdefault("CI_MODE", "1")
 
 import config  # noqa: E402
 from api.options_paper import service  # noqa: E402
@@ -30,6 +27,12 @@ SESSION = "2026-11-17"
 ENTRY_TS = f"{SESSION}T09:47:00+05:30"
 END_TS = f"{SESSION}T09:50:00+05:30"
 STRIKES = (82.5, 85.0)
+
+
+@pytest.fixture(autouse=True)
+def _ci_mode(monkeypatch):
+    """Set CI_MODE per test so it cannot leak to unrelated modules via xdist."""
+    monkeypatch.setenv("CI_MODE", "1")
 
 
 @pytest.fixture(autouse=True)

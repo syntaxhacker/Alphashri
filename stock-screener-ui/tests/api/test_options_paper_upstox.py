@@ -7,13 +7,10 @@ repo's existing Upstox helpers (no second HTTP client, no hardcoded token).
 from __future__ import annotations
 
 import asyncio
-import os
 from datetime import datetime, timedelta
 
 import pytest
 from fastapi import HTTPException
-
-os.environ.setdefault("CI_MODE", "1")
 
 import config  # noqa: E402
 from api.options_paper import service  # noqa: E402
@@ -45,6 +42,12 @@ def _provider(resolve=None, fetch=None, enabled=True):
         fetch_candles=fetch if fetch is not None else (lambda *a: []),
         enabled=enabled,
     )
+
+
+@pytest.fixture(autouse=True)
+def _ci_mode(monkeypatch):
+    """Set CI_MODE per test so it cannot leak to unrelated modules via xdist."""
+    monkeypatch.setenv("CI_MODE", "1")
 
 
 @pytest.fixture(autouse=True)

@@ -75,7 +75,8 @@ class VolumeSurgeSignalGenerator(BaseSignalGenerator):
         notes = (
             f"Volume surge {vol_ratio:.1f}x avg | "
             f"Close ₹{cp:.2f} (upper {wick_close:.0f}% of range) | "
-            f"ADX {adx:.0f} | SL {self.sl_pct}% TP {self.tp_pct}%"
+            f"ADX {adx:.0f} | SL {self.sl_pct}% TP {self.tp_pct}%" if adx is not None
+            else f"ADX - | SL {self.sl_pct}% TP {self.tp_pct}%"
         )
 
         return self.create_signal(

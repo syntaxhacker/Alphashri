@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import importlib.util
-import os
 from datetime import datetime
 from pathlib import Path
 
@@ -10,8 +9,6 @@ import pytest
 import sqlalchemy as sa
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-
-os.environ.setdefault("CI_MODE", "1")
 
 from api.options_paper import service  # noqa: E402
 from api.options_paper.schemas import OptionPaperOrderRequest  # noqa: E402
@@ -26,6 +23,12 @@ ENTRY_TS = f"{SESSION}T09:47:00+05:30"
 STRIKES = (82.5, 85.0)
 COMMENT = "https://www.reddit.com/r/options/comments/abc123/irfc/ short note"
 NOTES = "dock order"
+
+
+@pytest.fixture(autouse=True)
+def _ci_mode(monkeypatch):
+    """Set CI_MODE per test so it cannot leak to unrelated modules via xdist."""
+    monkeypatch.setenv("CI_MODE", "1")
 
 
 @pytest.fixture(autouse=True)

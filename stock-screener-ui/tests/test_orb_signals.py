@@ -29,6 +29,9 @@ from trading.orb_signals import (
 )
 
 
+# PR tier: these run in the fast shards, not only nightly.
+pytestmark = pytest.mark.unit
+
 @pytest.fixture(autouse=True)
 def reset_global_state():
     """Reset any global module state before and after each test."""
