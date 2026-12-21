@@ -1434,6 +1434,75 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     expect(overlayRestore.targetNode).toBe(findOtherNode(treeRootFor(1)));
   });
 
+  test("a poll restores the drilled Other chunk ordinal after the tail is re-chunked", async () => {
+    const mk = (changes: number[]): MarketRow[] =>
+      changes.map((change, i) => ({ ...row(`S${i}`, 100, 50), change }));
+    const [rows, setRows] = createSignal<MarketRow[]>(mk([...Array(20).fill(5), 4, 4]));
+    await renderGrouped(() => <MarketMapView rows={rows()} />);
+
+    const treeRootFor = (seriesIndex: number) =>
+      captured.chart.getModel().getSeriesByIndex(seriesIndex).getData().tree.root;
+    const otherChunks = (node: any): any[] => {
+      const out: any[] = [];
+      const walk = (n: any) => {
+        for (const child of n?.children ?? []) {
+          if (typeof child?.name === "string" && child.name.startsWith("Other")) out.push(child);
+          else walk(child);
+        }
+      };
+      walk(node);
+      return out;
+    };
+    const chunk = (ordinal: string) =>
+      otherChunks(treeRootFor(0)).find((n) => n.name.startsWith(`${ordinal} `));
+
+    await vi.waitFor(() =>
+      expect(otherChunks(treeRootFor(0)).map((n) => n.name)).toEqual([
+        "Other 1 (1)",
+        "Other 2 (1)",
+      ]),
+    );
+
+    captured.chart.__setViewRoot(0, chunk("Other 2"));
+    captured.dispatchActions.length = 0;
+
+    // Re-chunk the tail: [4,2,2,2] splits as [4] and [2,2], so the drilled
+    // chunk 2 changes its count while chunk 1 still exists. A first-Other
+    // match would restore into chunk 1.
+    setRows(mk([...Array(20).fill(5), 4, 2, 2, 2]));
+    await vi.waitFor(() =>
+      expect(
+        captured.dispatchActions.some(
+          (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
+        ),
+      ).toBe(true),
+    );
+    const restore = captured.dispatchActions.find(
+      (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
+    );
+    expect(restore.targetNode.name).toBe("Other 2 (2)");
+    expect(restore.targetNode).toBe(chunk("Other 2"));
+    expect(restore.targetNode).not.toBe(chunk("Other 1"));
+  });
+
+  test("a sector reclassification alone rebuilds the grouped option", async () => {
+    const [rows, setRows] = createSignal<MarketRow[]>([
+      { ...row("A", 100, 50), sector: "Energy", change: 3 },
+      { ...row("B", 100, 50), sector: "Energy", change: 2 },
+    ]);
+    await renderGrouped(() => <MarketMapView rows={rows()} />);
+    expect(groupedData().map((p) => p.name)).toEqual(["Energy"]);
+
+    // Only the sector changes: same symbols, caps, prices and metric values.
+    setRows([
+      { ...row("A", 100, 50), sector: "IT", change: 3 },
+      { ...row("B", 100, 50), sector: "Energy", change: 2 },
+    ]);
+    await vi.waitFor(() =>
+      expect(groupedData().map((p) => p.name)).toEqual(["IT", "Energy"]),
+    );
+  });
+
   test("expanding opens the grouped fullscreen overlay and Escape closes it", async () => {
     await renderGrouped(() => <MarketMapView rows={[row("A", 100, 50)]} />);
     expect(screen.queryByTestId("market-map-grouped-fullscreen-modal")).not.toBeInTheDocument();

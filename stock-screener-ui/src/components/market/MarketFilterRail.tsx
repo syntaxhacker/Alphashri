@@ -55,13 +55,33 @@ export interface MarketFilterRailProps {
  * India's cap bound reads in thousands of crore (the legacy compact label);
  * USD reads straight in billions. The unit always travels with the currency so
  * a US bound can never acquire a crore suffix.
+ *
+ * The INR value keeps one decimal of a thousand-crore before trimming: a
+ * ₹500 Cr bound used to round to "₹1k Cr", a label ten times the filter it
+ * described. USD is already a whole $B number (or a typed decimal).
  */
 export function formatRailMcap(value: number, currency?: CurrencyCode): string {
   const spec = currencyFor(currency);
   if (spec.code === "INR") {
-    return `${spec.symbol}${Math.round(value / 1000)}k ${spec.mcapSuffix}`;
+    const thousands = Number((value / 1000).toFixed(1));
+    return `${spec.symbol}${thousands}k ${spec.mcapSuffix}`;
   }
   return `${spec.symbol}${value}${spec.mcapSuffix}`;
+}
+
+/**
+ * Slider domain for the cap range, in the universe's own unit. USD values are
+ * $B (the US descriptor's cap unit), so India's 0–500000 ₹ Cr axis would put a
+ * $3T name at 3000 of 500000 and make every thumb move a no-op. The US axis
+ * tops out above the largest listed name and keeps a $1B step so the small-cap
+ * rungs (0.3–2B) stay reachable.
+ */
+export function railMcapDomain(currency?: CurrencyCode): [number, number] {
+  return currencyFor(currency).code === "INR" ? [0, 500000] : [0, 3000];
+}
+
+export function railMcapStep(currency?: CurrencyCode): number {
+  return currencyFor(currency).code === "INR" ? 1000 : 1;
 }
 
 export function railPriceLabel(currency?: CurrencyCode): string {
@@ -119,6 +139,10 @@ export function MarketFilterRail(props: MarketFilterRailProps) {
   const tierCounts = () => props.tierCounts;
   const collapseLabel = () => props.collapseLabel ?? "Collapse filters";
   const universe = () => descriptorForCurrency(props.currency).value;
+  // The cap range is a ₹ Cr bound end to end: the snapshot omits mcap_min/max
+  // for USD universes (the US-floor decision in marketFilters), so rendering a
+  // live $B slider would be a silent no-op. Tiers are the US cap affordance.
+  const isUsd = () => currencyFor(props.currency).code === "USD";
   const capTierOpts = () => capTierOptions(descriptorForCurrency(props.currency).value);
   // Class tiers are not rungs above micro: keep them out of the size ladder so
   // the size checkboxes stay a contiguous, descending ladder. The split reads
@@ -196,16 +220,27 @@ export function MarketFilterRail(props: MarketFilterRailProps) {
 
         <RangeInput
           label="Mkt cap"
-          min={filters().mcapMinCr ?? null}
-          max={filters().mcapMaxCr ?? null}
+          min={isUsd() ? null : filters().mcapMinCr ?? null}
+          max={isUsd() ? null : filters().mcapMaxCr ?? null}
           onMinChange={(v) => props.onChange({ mcapMinCr: v })}
           onMaxChange={(v) => props.onChange({ mcapMaxCr: v })}
-          domain={[0, 500000]}
-          step={1000}
+          domain={railMcapDomain(props.currency)}
+          step={railMcapStep(props.currency)}
           formatValue={(v) => formatRailMcap(v, props.currency)}
           commitOnRelease
           testId="market-filter-mcap"
+          disabled={isUsd()}
         />
+        <Show when={isUsd()}>
+          <Text
+            size="xs"
+            c="dimmed"
+            data-testid="market-filter-mcap-unavailable"
+          >
+            Market-cap range is not available for US stocks; use the cap tiers
+            below.
+          </Text>
+        </Show>
 
         <ToggleGroup>
           <For each={sizeTierOpts()}>{(tier) => (

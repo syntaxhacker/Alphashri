@@ -454,11 +454,10 @@ describe("MarketScreenerPanel — Sections tab", () => {
       [...listbox.querySelectorAll<HTMLElement>('[role="option"]')].find(
         (candidate) => candidate.textContent?.trim() === label,
       )!;
-    // Pick USA, then drop the default so USA is the primary universe.
-    const clickOption = (label: string) =>
-      fireEvent.click(
-        option(label).querySelector<HTMLInputElement>('input[type="checkbox"]')!,
-      );
+    // Pick USA, then drop the default so USA is the primary universe. The
+    // option row is the widget (the inner checkbox was removed for
+    // nested-interactive a11y).
+    const clickOption = (label: string) => fireEvent.click(option(label));
     clickOption("USA");
     clickOption("India · All NSE");
     fireEvent.keyDown(input, { key: "Escape" });

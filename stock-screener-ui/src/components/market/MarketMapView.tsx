@@ -385,6 +385,10 @@ export function tileLogoSizePx(input: {
  * Content signature of exactly what the treemap builders read from a row:
  * identity fields plus every metric value. Fresh poll arrays with identical
  * values produce the same key, so cached options survive them.
+ *
+ * `sector` is the grouped builder's grouping key (a reclassification must
+ * rebuild the sector option even when no metric moved) and `price` is read by
+ * the tile tooltip; both are part of the content, not just the row identity.
  */
 function stocksSignature(
   rows: readonly MarketTreemapRow[],
@@ -393,7 +397,7 @@ function stocksSignature(
   return (rows ?? [])
     .map(
       (row) =>
-        `${row.symbol}:${row.name}:${row.logoid ?? ""}:${metricList
+        `${row.symbol}:${row.name}:${row.sector}:${row.price}:${row.logoid ?? ""}:${metricList
           .map((metric) => getRawMetricValue(row, metric.value))
           .join(",")}`,
     )
@@ -1413,18 +1417,31 @@ function SectorTreemapCanvas(props: {
     return names;
   };
   // TreeNode exposes only `name`, and the Other count/chunking changes between
-  // polls as the tail size changes — match any "Other (n)" or chunked
-  // "Other k (n)" segment flexibly.
-  const isOtherName = (name: unknown): boolean =>
-    typeof name === "string" && /^Other(?:\s\d+)?\s*\(/.test(name);
+  // polls as the tail size changes. The chunk ordinal ("Other 2") is the
+  // identity that survives a re-chunk; the "(n)" count is not.
+  const otherChunkKey = (name: unknown): string | null => {
+    if (typeof name !== "string") return null;
+    const match = /^(Other(?:\s\d+)?)\s*\(/.exec(name);
+    return match ? match[1]! : null;
+  };
+  const isOtherName = (name: unknown): boolean => otherChunkKey(name) !== null;
   const nodeByPath = (seriesIndex: number, segments: string[]) => {
     let node = chart?.getModel?.()?.getSeriesByIndex?.(seriesIndex)?.getData?.()?.tree?.root;
     if (!node) return null;
     for (const segment of segments) {
-      node = node?.children?.find(
-        (child: { name?: unknown }) =>
-          child?.name === segment || (isOtherName(segment) && isOtherName(child?.name)),
-      );
+      const children: Array<{ name?: unknown }> = node?.children ?? [];
+      // Exact name first: an unchanged chunk must never be re-picked by shape.
+      let child = children.find((candidate) => candidate?.name === segment);
+      if (!child && isOtherName(segment)) {
+        // Re-chunked tail: prefer the same chunk ordinal, then any Other. The
+        // old code took the first Other, so a drilled Other 2 restored into
+        // Other 1 whenever chunk 1 still existed.
+        const key = otherChunkKey(segment);
+        child =
+          children.find((candidate) => otherChunkKey(candidate?.name) === key) ??
+          children.find((candidate) => isOtherName(candidate?.name));
+      }
+      node = child;
       if (!node) return null;
     }
     return node ?? null;

@@ -8,6 +8,8 @@ import {
   formatRailMcap,
   formatRailPrice,
   hasFnoAffordance,
+  railMcapDomain,
+  railMcapStep,
   railPriceLabel,
 } from "./MarketFilterRail";
 import { defaultMarketFilters } from "./marketFilters";
@@ -27,6 +29,19 @@ describe("MarketFilterRail currency labels", () => {
     expect(formatRailPrice(1339.7, "USD")).toBe("$1339.7");
     expect(formatRailMcap(500, "USD")).toBe("$500B");
     expect(formatRailMcap(12.5, "USD")).toBe("$12.5B");
+  });
+
+  test("keeps a sub-thousand INR bound from rounding up to a full thousand crore", () => {
+    // 500 Cr used to print "₹1k Cr" — twice the bound it described.
+    expect(formatRailMcap(500)).toBe("₹0.5k Cr");
+    expect(formatRailMcap(1500)).toBe("₹1.5k Cr");
+  });
+
+  test("the cap axis is $B-native for USD and ₹ Cr for India", () => {
+    expect(railMcapDomain()).toEqual([0, 500000]);
+    expect(railMcapStep()).toBe(1000);
+    expect(railMcapDomain("USD")).toEqual([0, 3000]);
+    expect(railMcapStep("USD")).toBe(1);
   });
 
   test("renders the quote-currency price label without a new caller prop", () => {
@@ -253,6 +268,52 @@ describe("MarketFilterRail — sector TreeSelect", () => {
     expect(onChange2).toHaveBeenCalledWith({
       sectors: ["Technology Services", "Health Technology"],
     });
+  });
+});
+
+describe("MarketFilterRail cap range is ₹ Cr only", () => {
+  test("India keeps the live cap range on the ₹ Cr axis", () => {
+    render(() =>
+      createComponent(MarketFilterRail, {
+        filters: defaultMarketFilters(),
+        onChange: () => {},
+        sectors: [],
+      }),
+    );
+    expect(screen.queryByTestId("market-filter-mcap-unavailable")).toBeNull();
+    expect(screen.getByTestId("market-filter-mcap-min-input")).not.toBeDisabled();
+    expect(screen.getByTestId("market-filter-mcap-min-input")).toHaveAttribute("step", "1000");
+    expect(screen.getByTestId("market-filter-mcap-slider-min")).toHaveAttribute(
+      "aria-valuemax",
+      "500000",
+    );
+  });
+
+  test("USD disables the cap range with a reason and a $B-native axis", () => {
+    render(() =>
+      createComponent(MarketFilterRail, {
+        // A stale bound from a mover preset must not read as applied.
+        filters: { ...defaultMarketFilters(), mcapMinCr: 500 },
+        onChange: () => {},
+        sectors: [],
+        currency: "USD",
+      }),
+    );
+    expect(screen.getByTestId("market-filter-mcap-unavailable")).toHaveTextContent(
+      /not available for US stocks/,
+    );
+    expect(screen.getByTestId("market-filter-mcap-min-input")).toBeDisabled();
+    expect(screen.getByTestId("market-filter-mcap-max-input")).toBeDisabled();
+    expect(screen.getByTestId("market-filter-mcap-min-input")).toHaveAttribute("step", "1");
+    // India's 0–500000 axis put a $3T name at 3000; the US axis is $B-native.
+    expect(screen.getByTestId("market-filter-mcap-slider-min")).toHaveAttribute(
+      "aria-valuemax",
+      "3000",
+    );
+    expect(screen.getByTestId("market-filter-mcap-slider-min")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 });
 
