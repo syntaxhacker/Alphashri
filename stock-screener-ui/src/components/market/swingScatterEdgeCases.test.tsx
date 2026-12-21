@@ -13,6 +13,7 @@ import {
   swingAboveSma50,
   swingExtension,
   swingLabelPlacement,
+  swingSizePeak,
   SWING_EXTENSION_LIMIT,
   SWING_JITTER_X_MAX,
   SWING_JITTER_Y_MAX,
@@ -192,6 +193,17 @@ describe("SwingScatterView edge cases — single and zero eligible rows", () => 
     expect(data[0].sym).toBe("SOLO");
     expect(screen.getByTestId("swing-scatter-count")).toHaveTextContent("1 / 1");
     expect(screen.queryByTestId("swing-scatter-empty")).not.toBeInTheDocument();
+  });
+
+  test("one mega-cap caps the bubble peak; ordinary rows keep the exact max", () => {
+    const rows = Array.from({ length: 10 }, (_, index) =>
+      row(`S${index}`, { marketCapCr: index + 1 }),
+    );
+    expect(swingSizePeak(rows)).toEqual({ peak: 10, capped: false });
+    expect(swingSizePeak([...rows, row("BIG", { marketCapCr: 1_000_000 })])).toEqual({
+      peak: 10,
+      capped: true,
+    });
   });
 
   test("zero rows and all-ineligible rows both build an empty, fully counted result", () => {

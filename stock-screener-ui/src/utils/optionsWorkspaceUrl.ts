@@ -1,4 +1,5 @@
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
+import { isRecord } from "./isRecord";
 import {
   createDefaultOptionsWorkspaceState,
   type OptionLeg,
@@ -32,10 +33,6 @@ interface CompactState {
   c: OptionsChart;
   w: { d: number; i: number; r: number; s?: number };
   x: { l?: string; k?: number };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function finite(value: unknown): number | null {

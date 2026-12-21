@@ -311,7 +311,11 @@ export function BacktestEdgePanel(props: {
     return n !== undefined && n > 0 && n !== active().length ? "mismatch" : null;
   });
 
-  const total = createMemo(() => active().reduce((s, t) => s + t.net_pnl, 0));
+  // A trade without a finite net is unknown, not zero: skip it instead of
+  // letting Number(null) poison the header sum to ₹NaN.
+  const total = createMemo(() =>
+    active().reduce((s, t) => (Number.isFinite(t.net_pnl) ? s + t.net_pnl : s), 0),
+  );
   // The bucket rows may use canonical (cost-inclusive or gross) net from the
   // backend, so the header prefers the same source when it demonstrably covers
   // this trade set; otherwise it prints the stored net of the listed trades.

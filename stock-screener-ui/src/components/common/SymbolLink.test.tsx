@@ -7,6 +7,28 @@ import type { JSX } from "solid-js";
 import { SymbolLink } from "./SymbolLink";
 import { SymbolDockContext } from "./symbolDockContext";
 
+// The row-intent prefetch owns its own scheduler tests; here only the wiring
+// into SymbolLink's shared hover/focus/press path matters.
+const prefetchBox = vi.hoisted(() => ({
+  prefetch: vi.fn(),
+  cancel: vi.fn(),
+  options: null as null | {
+    symbol: () => string;
+    market: () => string | undefined;
+    enabled: () => boolean;
+  },
+}));
+vi.mock("@/hooks/useChartPrefetch", () => ({
+  useChartPrefetch: (options: NonNullable<typeof prefetchBox.options>) => {
+    prefetchBox.options = options;
+    return {
+      prefetch: prefetchBox.prefetch,
+      cancel: prefetchBox.cancel,
+      active: () => false,
+    };
+  },
+}));
+
 function r(jsx: JSX.Element) {
   return render(() => <UIProvider>{jsx}</UIProvider>);
 }
@@ -186,6 +208,37 @@ describe("SymbolLink", () => {
     fireEvent.focus(chart);
     await fireEvent.click(chart);
     expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  test("row hover/focus/press warm the chart intent and leaving cancels it", () => {
+    prefetchBox.prefetch.mockClear();
+    prefetchBox.cancel.mockClear();
+    r(<SymbolLink symbol="SBIN" testId="sym-tv" />);
+    const wrap = screen.getByTestId("sym-tv-wrap");
+    fireEvent.mouseEnter(wrap);
+    expect(prefetchBox.prefetch).toHaveBeenCalledTimes(1);
+    fireEvent.focusIn(wrap);
+    expect(prefetchBox.prefetch).toHaveBeenCalledTimes(2);
+    fireEvent.pointerDown(wrap);
+    expect(prefetchBox.prefetch).toHaveBeenLastCalledWith(true);
+    fireEvent.mouseLeave(wrap);
+    fireEvent.focusOut(wrap);
+    expect(prefetchBox.cancel).toHaveBeenCalledTimes(2);
+  });
+
+  test("the hook reads the display symbol, the US market and the host-prefetch gate", () => {
+    r(<SymbolLink symbol="NSE:SBIN" market="NSE" testId="sym-tv" />);
+    expect(prefetchBox.options?.symbol()).toBe("SBIN");
+    expect(prefetchBox.options?.market()).toBeUndefined();
+    expect(prefetchBox.options?.enabled()).toBe(true);
+
+    r(<SymbolLink symbol="AAPL" market="NASDAQ" testId="sym-tv" />);
+    expect(prefetchBox.options?.market()).toBe("usa");
+
+    // A host that owns its intent (Patterns at a non-default frame) keeps the
+    // route prefetch out of the way instead of warming the wrong frame.
+    r(<SymbolLink symbol="SBIN" testId="sym-tv" onChartPrefetch={vi.fn()} />);
+    expect(prefetchBox.options?.enabled()).toBe(false);
   });
 
   test("hover fires the preview intent and its end", async () => {

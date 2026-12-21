@@ -758,3 +758,70 @@ def test_float_integral_ids_rejected_but_signed_decimal_strings_accepted():
     assert notifier_stream.passes_prefs_filter(
         _ev(1, user_id="05"), _EXEMPT_PREFS, " +5 "
     ) is True
+
+
+# --------------------------------------------------------------------------- #
+# Audit fixes: connection lifetime + truncated resume replay
+# --------------------------------------------------------------------------- #
+def test_stream_releases_db_session_before_stream_body_starts(
+    auth_client, db, finite_stream, monkeypatch
+):
+    order = []
+    real_close = db.close
+
+    def tracking_close():
+        order.append("db_close")
+        return real_close()
+
+    monkeypatch.setattr(db, "close", tracking_close)
+    real_event_stream = notifier_stream.event_stream
+
+    async def tracking_event_stream(*args, **kwargs):
+        order.append("stream_start")
+        async for frame in real_event_stream(*args, **kwargs):
+            yield frame
+        order.append("stream_end")
+
+    monkeypatch.setattr(notifier_stream, "event_stream", tracking_event_stream)
+    response = auth_client.get("/api/notifications/stream")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    # The generator never touches the DB: the pooled connection must be
+    # released before the stream body runs, not at dependency teardown
+    # (which for StreamingResponse is after the body, up to 1800 s later).
+    assert order.index("db_close") < order.index("stream_start")
+    assert order.index("stream_start") < order.index("stream_end")
+
+
+def test_stream_resume_truncated_replay_signals_resync(
+    auth_client, db, finite_stream, monkeypatch
+):
+    monkeypatch.setattr(notifier_stream, "REPLAY_LIMIT", 3)
+    cursor_event = _seed_event(db, 0, minutes_ago=60)
+    seeded = [_seed_event(db, n, minutes_ago=50 - n * 10) for n in range(1, 6)]
+    response = auth_client.get(
+        "/api/notifications/stream",
+        params={"cursor": notifier_stream.encode_cursor_id(cursor_event.id)},
+    )
+    frames = _parse_frames(response.text)
+    assert frames[0][0] == "connected"
+    replayed = [data["id"] for name, _, data in frames if name == "notifier"]
+    assert replayed == [event.id for event in seeded[:3]]  # oldest page only
+    assert frames[-1] == ("resync", None, {"reason": "replay_truncated"})
+
+
+def test_stream_resume_exact_replay_limit_does_not_signal_truncation(
+    auth_client, db, finite_stream, monkeypatch
+):
+    monkeypatch.setattr(notifier_stream, "REPLAY_LIMIT", 3)
+    cursor_event = _seed_event(db, 0, minutes_ago=60)
+    seeded = [_seed_event(db, n, minutes_ago=50 - n * 10) for n in range(1, 4)]
+    response = auth_client.get(
+        "/api/notifications/stream",
+        params={"cursor": notifier_stream.encode_cursor_id(cursor_event.id)},
+    )
+    frames = _parse_frames(response.text)
+    replayed = [data["id"] for name, _, data in frames if name == "notifier"]
+    assert replayed == [event.id for event in seeded]
+    assert ("resync", None, {"reason": "replay_truncated"}) not in frames
+    assert frames[-1] == ("resync", None, {"reason": "max_lifetime"})

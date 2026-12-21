@@ -32,6 +32,7 @@ vi.mock("@/components/charts/EChartsHost", () => ({
 import {
   buildMarketFlowOption,
   flowModeValue,
+  flowScale,
   formatAmount,
   MarketFlowView,
   sectorFlowFromAggregates,
@@ -88,6 +89,43 @@ describe("MarketFlowView — ECharts option", () => {
     expect(markLine?.data).toEqual([expect.objectContaining({ xAxis: 0 })]);
     expect(markLine?.lineStyle?.color).toBe(palette.VIZ_MUTED);
     expect(option.xAxis.axisLabel?.color).toBe(palette.VIZ_MUTED);
+  });
+
+  test("one extreme sector caps the axis and bar, while its label keeps the exact amount", () => {
+    const ordinary = Array.from({ length: 10 }, (_, index) => ({
+      sector: `S${index}`,
+      turnover: 1000,
+      signed_turnover: index + 1,
+      positive_turnover: index + 1,
+      negative_turnover: 0,
+      median_change: 1,
+      advances: 1,
+      declines: 0,
+    }));
+    const plainGroups = sectorFlowFromAggregates(ordinary);
+    // No domination: the ceiling is the plain max, so the axis is today's.
+    expect(flowScale(plainGroups, "net")).toMatchObject({ maxAbs: 10, capped: false });
+    expect((buildMarketFlowOption(plainGroups, { mode: "net" }).xAxis as any).max).toBeCloseTo(
+      12.5,
+    );
+
+    const groups = sectorFlowFromAggregates([
+      ...ordinary,
+      { sector: "BIG", turnover: 1_000_000, signed_turnover: 100_000 },
+    ]);
+    const scale = flowScale(groups, "net");
+    expect(scale.capped).toBe(true);
+    expect(scale.maxAbs).toBe(10);
+    const option = buildMarketFlowOption(groups, { mode: "net" });
+    expect((option.xAxis as any).max).toBeCloseTo(12.5);
+    const data = (option.series as any[])[0].data;
+    const big = data.find((datum: any) => datum.name === "BIG");
+    // Drawn length is clamped at the ceiling; the label formatter reads the
+    // unclamped true value back.
+    expect(big.value).toBe(10);
+    expect((option.series as any[])[0].label.formatter({ data: big })).toBe(
+      formatAmount(100_000, "INR", true),
+    );
   });
 
   test("sign-based colours come from the semantic viz palette tokens, with no background track", () => {

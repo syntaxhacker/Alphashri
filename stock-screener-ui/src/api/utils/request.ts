@@ -76,6 +76,38 @@ export function buildUrl(
   return queryString ? `${API_BASE}${endpoint}?${queryString}` : `${API_BASE}${endpoint}`;
 }
 
+/**
+ * Read a response body as JSON without rejecting an empty body: an empty
+ * payload is `{}` (some 204-ish endpoints answer with no content), while a
+ * malformed body throws `<label> response was not valid JSON`. Prefers
+ * `response.text()` so the empty case is distinguishable from invalid JSON.
+ */
+export async function readJsonBody(response: Response, label: string): Promise<unknown> {
+  if (typeof response.text === "function") {
+    const raw = await response.text();
+    if (raw.trim() === "") return {};
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      throw new Error(`${label} response was not valid JSON`);
+    }
+  }
+  return response.json() as Promise<unknown>;
+}
+
+/**
+ * JSON headers for a body-carrying request: the caller's `init.headers` win
+ * over the default Content-Type. Kept a plain record because `fetchWithAuth`
+ * merges it with object spread (a `Headers` instance would spread to nothing).
+ */
+function jsonHeaders(init: RequestInit | undefined): Record<string, string> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  new Headers(init?.headers).forEach((value, key) => {
+    headers[key] = value;
+  });
+  return headers;
+}
+
 export async function apiGet<T>(
   endpoint: string,
   params?: Record<string, string | number | boolean>,
@@ -86,58 +118,71 @@ export async function apiGet<T>(
   if (!response.ok) {
     await handleApiError(response, `Request failed: ${response.statusText}`);
   }
-  return response.json();
+  return (await readJsonBody(response, `GET ${endpoint}`)) as T;
 }
 
-export async function apiPost<T>(endpoint: string, data?: unknown): Promise<T> {
+export async function apiPost<T>(
+  endpoint: string,
+  data?: unknown,
+  init?: RequestInit,
+): Promise<T> {
   const url = buildUrl(endpoint);
   const response = await fetchWithAuth(url, {
+    ...init,
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: jsonHeaders(init),
     body: data ? JSON.stringify(data) : undefined,
   });
   if (!response.ok) {
     await handleApiError(response, "POST request failed");
   }
-  return response.json();
+  return (await readJsonBody(response, `POST ${endpoint}`)) as T;
 }
 
-export async function apiPut<T>(endpoint: string, data?: unknown): Promise<T> {
+export async function apiPut<T>(
+  endpoint: string,
+  data?: unknown,
+  init?: RequestInit,
+): Promise<T> {
   const url = buildUrl(endpoint);
   const response = await fetchWithAuth(url, {
+    ...init,
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
+    headers: jsonHeaders(init),
     body: data ? JSON.stringify(data) : undefined,
   });
   if (!response.ok) {
     await handleApiError(response, "PUT request failed");
   }
-  return response.json();
+  return (await readJsonBody(response, `PUT ${endpoint}`)) as T;
 }
 
-export async function apiDelete<T>(endpoint: string): Promise<T> {
+export async function apiDelete<T>(endpoint: string, init?: RequestInit): Promise<T> {
   const url = buildUrl(endpoint);
   const response = await fetchWithAuth(url, {
+    ...init,
     method: "DELETE",
   });
   if (!response.ok) {
     await handleApiError(response, "DELETE request failed");
   }
-  return response.json();
+  return (await readJsonBody(response, `DELETE ${endpoint}`)) as T;
 }
 
 export async function apiPostAction<T>(
   endpoint: string,
   params?: Record<string, string | number | boolean>,
+  init?: RequestInit,
 ): Promise<T> {
   const url = buildUrl(endpoint, params);
   const response = await fetchWithAuth(url, {
+    ...init,
     method: "POST",
   });
   if (!response.ok) {
     await handleApiError(response, "Action failed");
   }
-  return response.json();
+  return (await readJsonBody(response, `POST ${endpoint}`)) as T;
 }
 
 // Re-export API_BASE for backward compatibility

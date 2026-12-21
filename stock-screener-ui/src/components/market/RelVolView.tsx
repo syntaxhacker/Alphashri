@@ -32,6 +32,7 @@ import {
   formatSignedPct as formatChange,
   isFiniteNumber as finite,
   pnlRampCss,
+  robustScaleMax,
   vizPnlColor as relVolColor,
 } from "./vis/visScale";
 
@@ -112,13 +113,37 @@ export function relVolPct(value: number | null, max: number): number {
   return Math.min(100, Math.max(0, (value / peak) * 100));
 }
 
+/**
+ * Shared track-length normaliser: the largest visible relative volume, with a
+ * robust ceiling so one extreme multiple cannot squash every other lollipop.
+ * No dominating value leaves the plain max, so normal data is unchanged; a
+ * track past the ceiling clamps to the rail while its printed × stays exact.
+ */
+export function relVolTrackMax(rows: readonly MarketRow[]): number {
+  return Math.max(0, robustScaleMax(rows.map((row) => row.relativeVolume ?? null)) ?? 0);
+}
+
+/** Shared colour extent: max |day change| (floor 0.5), robustly capped the same way. */
+export function relVolColorExtent(rows: readonly MarketRow[]): number {
+  return Math.max(
+    0.5,
+    robustScaleMax(
+      rows.map((row) => (finite(row.change) ? Math.abs(row.change) : null)),
+    ) ?? 0,
+  );
+}
+
 export function RelVolView(props: VisRenderProps) {
   const [filter, setFilter] = createSignal<string>("all");
   const rows = createMemo(() => props.rows ?? EMPTY);
   const selected = createMemo(() => selectRelVolRows(rows()));
   const filtered = createMemo(() => filterRelVolRows(selected(), filter()));
   const visible = createMemo(() => filtered().slice(0, REL_VOL_LIMIT));
-  const maxRelVol = createMemo(() => Math.max(0, ...visible().map((row) => row.relativeVolume ?? 0)));
+  const rawMaxRelVol = createMemo(() =>
+    Math.max(0, ...visible().map((row) => row.relativeVolume ?? 0)),
+  );
+  const maxRelVol = createMemo(() => relVolTrackMax(visible()));
+  const maxRelVolCapped = createMemo(() => maxRelVol() < rawMaxRelVol());
   const thresholdValue = createMemo(() =>
     Math.min(100, Math.max(0, (REL_VOL_THRESHOLD / (maxRelVol() || 1)) * 100)),
   );
@@ -127,13 +152,16 @@ export function RelVolView(props: VisRenderProps) {
   const thresholdLabelPct = createMemo(() =>
     `${Math.min(94, Math.max(6, thresholdValue())).toFixed(3)}%`,
   );
-  const extent = createMemo(() => {
+  const rawExtent = createMemo(() => {
     let max = 0.5;
     for (const row of visible()) {
       if (finite(row.change)) max = Math.max(max, Math.abs(row.change));
     }
     return max;
   });
+  const extent = createMemo(() => relVolColorExtent(visible()));
+  /** True only while the anti-dominance ceiling actually shortens the colour scale. */
+  const extentCapped = createMemo(() => extent() < rawExtent());
   const colorOf = (row: MarketRow) => relVolColor(row.change, extent());
   const pctOf = (row: MarketRow) => `${relVolPct(row.relativeVolume, maxRelVol()).toFixed(3)}%`;
   const tooltip = (row: MarketRow) => relVolTooltip(row, props.currency);
@@ -311,6 +339,26 @@ export function RelVolView(props: VisRenderProps) {
         >
           reference line at 2×
         </Text>
+        <Show when={maxRelVolCapped()}>
+          <Text
+            size="xs"
+            c={VIZ_MUTED}
+            className="whitespace-nowrap"
+            data-testid="relvol-track-scale-note"
+          >
+            track scale capped at {formatRelVol(maxRelVol())}
+          </Text>
+        </Show>
+        <Show when={extentCapped()}>
+          <Text
+            size="xs"
+            c={VIZ_MUTED}
+            className="whitespace-nowrap"
+            data-testid="relvol-color-scale-note"
+          >
+            colour scale capped at ±{extent().toFixed(2)}%
+          </Text>
+        </Show>
       </ToolbarRow>
     </VisFrame>
   );

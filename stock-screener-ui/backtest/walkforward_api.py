@@ -87,6 +87,7 @@ __all__ = [
     "handle_run_walkforward",
     "build_walkforward_cache_key",
     "build_walkforward_inmem_cache",
+    "resolve_warmup_for_cache",
     "_fetch_frame",
     "_resolve_adapter",
     "_canonical_strategy_id",
@@ -270,6 +271,23 @@ def _resolve_adapter_params(canonical_strategy_id: str, merged: Dict[str, Any]) 
 # --------------------------------------------------------------------------
 # Cache (mirrors build_backtest_cache_key / build_backtest_inmem_cache)
 # --------------------------------------------------------------------------
+
+def resolve_warmup_for_cache(body: Dict[str, Any]) -> tuple[Optional[int], Optional[int]]:
+    """Warmup values the handler will actually use, for the route cache key.
+
+    The route hashes a request before the handler runs, but the handler
+    defaults ``warmup_bars`` per strategy/timeframe (``_default_warmup_bars``).
+    Hashing the raw body would never match the payload stored under the
+    handler's key. Resolve through ``_parse_body`` so both keys agree by
+    construction; invalid bodies fall back to the raw values because the
+    handler rejects them before anything is cached.
+    """
+    try:
+        spec = _parse_body(body)
+    except ValueError:
+        return body.get("warmup_bars"), body.get("warmup_days")
+    return spec["warmup_bars"], spec["warmup_days"]
+
 
 def build_walkforward_cache_key(
     user_id: int,

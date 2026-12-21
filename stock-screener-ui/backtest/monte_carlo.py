@@ -18,6 +18,7 @@ Semantics
   final P&L (the input total) but a different path/drawdown.
 * Risk of ruin is evaluated on post-trade equity only: a simulation is
   ruined if equity ever falls ``<= ruin_threshold * initial_equity``.
+  ``ruin_threshold`` is a fraction of initial equity in ``[0, 1]``.
 * Max drawdown starts from the initial equity peak. Absolute is currency,
   percentage is ``abs / peak * 100`` (the peak is always > 0 because
   ``initial_equity > 0``).
@@ -196,8 +197,8 @@ def simulate_monte_carlo(
         raise ValueError("initial_equity must be positive")
 
     ruin_threshold = _as_finite_float("ruin_threshold", ruin_threshold)
-    if ruin_threshold < 0:
-        raise ValueError("ruin_threshold must be non-negative")
+    if not 0 <= ruin_threshold <= 1:
+        raise ValueError("ruin_threshold must be a fraction between 0 and 1")
 
     if horizon is not None:
         horizon = _as_int("horizon", horizon)

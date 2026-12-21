@@ -3,8 +3,12 @@ import { createEffect, onCleanup } from "solid-js";
 import { PollTimer, type PollTimerOptions } from "@/utils/timer";
 
 export interface UsePollingOptions {
-  /** Whether polling is active. Defaults to true. */
-  enabled?: boolean;
+  /**
+   * Whether polling is active. Defaults to true. Pass an accessor
+   * (`() => marketOpen()`) to have the interval re-armed when it changes;
+   * a plain boolean is frozen at mount, matching Solid's run-once props.
+   */
+  enabled?: boolean | (() => boolean);
   /** Invoke the callback once immediately on mount. Defaults to false. */
   immediate?: boolean;
   /** Pause the interval while the tab is hidden and resume on visible. Defaults to false. */
@@ -32,27 +36,36 @@ export function usePolling(
   opts: UsePollingOptions = {},
 ): void {
   const {
-    enabled = true,
     immediate = false,
     pauseWhenHidden = false,
     skipIfRunning = true,
   } = opts;
+  const enabledNow = () => {
+    const value = opts.enabled;
+    return typeof value === "function" ? value() : (value ?? true);
+  };
 
   const fnRef = { current: fn };
   fnRef.current = fn;
   const timer = new PollTimer(() => fnRef.current(), {
     skipIfRunning,
     pauseWhenHidden,
-    isEnabled: () => enabled,
+    isEnabled: enabledNow,
   } satisfies PollTimerOptions);
 
   createEffect(() => {
+    // Reading the accessor here subscribes the effect, so a live-enabled
+    // flip re-arms or stops the timer instead of keeping the mount value.
+    if (!enabledNow()) {
+      timer.stop();
+      return;
+    }
     timer.start(ms);
   });
   onCleanup(() => timer.stop());
 
   createEffect(() => {
-    if (!enabled || !immediate) return;
+    if (!enabledNow() || !immediate) return;
     timer.tick();
   });
 }

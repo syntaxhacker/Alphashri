@@ -3,6 +3,8 @@ export interface MaxPainPoint {
   maxPain: number | null | undefined;
 }
 
+import { strikeStepFromStrikes } from "./strikeGrid";
+
 interface MaxPainTouch<T extends MaxPainPoint> {
   index: number;
   point: T;
@@ -12,17 +14,7 @@ interface MaxPainTouch<T extends MaxPainPoint> {
 }
 
 export function maxPainTouchTol(report: { spot?: number; strikes?: Array<{ strike: number }> }): number {
-  const strikes = report.strikes ?? [];
-  if (strikes.length < 2) return 10;
-  const unique = Array.from(new Set(strikes.map((s) => s.strike)))
-    .filter((v) => v > 0)
-    .sort((a, b) => a - b);
-  let minDiff = Infinity;
-  for (let i = 1; i < unique.length; i++) {
-    const diff = unique[i] - unique[i - 1];
-    if (diff > 0 && diff < minDiff) minDiff = diff;
-  }
-  const strikeStep = Number.isFinite(minDiff) && minDiff > 0 ? minDiff : 50;
+  const strikeStep = strikeStepFromStrikes(report.strikes);
   return Math.max(1, Math.round(strikeStep * 0.2));
 }
 

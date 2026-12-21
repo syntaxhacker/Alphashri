@@ -430,6 +430,24 @@ export const RED_GREEN_HEATMAP_STOPS = [
 
 export const VIRIDIS_STOPS = RED_GREEN_HEATMAP_STOPS;
 
+// Market heatmap: a vivid diverging red → raised-surface neutral → emerald
+// ramp tuned for the dark terminal. Higher chroma at every stop than the
+// token fades above, which desaturated into mud across a wide day-change
+// domain; the neutral is the raised surface so a flat tile still blends with
+// the panel behind it. The NSE and sector heatmaps keep RED_GREEN_HEATMAP_STOPS
+// (their snapshots are byte-pinned), so this is the Market map's own source.
+export const MARKET_HEATMAP_STOPS = [
+  "#D92B3F",
+  "#B92E44",
+  "#8A3347",
+  "#572F3B",
+  SURFACE_ALT,
+  "#1E4A39",
+  "#1D6A4A",
+  "#1B905F",
+  "#29C37E",
+] as const;
+
 // Sector rotation (RRG quadrants + rotation status) — muted, never neon.
 export const ROTATION_LEADING = "#4C9A8F";
 export const ROTATION_IMPROVING = "#5B8DEF";

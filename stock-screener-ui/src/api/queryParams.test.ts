@@ -10,6 +10,7 @@ import {
   buildQueryString,
   normalizeFilterArray,
   normalizeSymbolList,
+  setNumberParam,
 } from "./queryParams";
 import { buildPatternsQuery, buildWatchQuery } from "./chartPatterns";
 
@@ -111,6 +112,34 @@ describe("appendParams", () => {
     ]);
     expect(params.get("k")).toBe("second");
     expect(params.getAll("k")).toEqual(["second"]);
+  });
+});
+
+describe("setNumberParam", () => {
+  it("omits undefined, NaN and ±Infinity so the server never sees max_pe=Infinity", () => {
+    const params = new URLSearchParams();
+    setNumberParam(params, "undefined", undefined);
+    setNumberParam(params, "nan", Number.NaN);
+    setNumberParam(params, "inf", Number.POSITIVE_INFINITY);
+    setNumberParam(params, "neg_inf", Number.NEGATIVE_INFINITY);
+    // A numeric input like 1e999 overflows to Infinity at runtime.
+    setNumberParam(params, "overflow", Number("1e999"));
+    expect(params.get("undefined")).toBeNull();
+    expect(params.get("nan")).toBeNull();
+    expect(params.get("inf")).toBeNull();
+    expect(params.get("neg_inf")).toBeNull();
+    expect(params.get("overflow")).toBeNull();
+    expect(params.toString()).toBe("");
+  });
+
+  it("keeps finite values including 0 and negatives", () => {
+    const params = new URLSearchParams();
+    setNumberParam(params, "zero", 0);
+    setNumberParam(params, "negative", -1.5);
+    setNumberParam(params, "integer", 42);
+    expect(params.get("zero")).toBe("0");
+    expect(params.get("negative")).toBe("-1.5");
+    expect(params.get("integer")).toBe("42");
   });
 });
 

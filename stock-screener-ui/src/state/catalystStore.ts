@@ -12,6 +12,7 @@
 
 import { createSignal, getOwner, onCleanup, type Accessor } from "solid-js";
 import { isAbortError } from "../api/apiError";
+import { homeMarketDescriptor } from "../config/homeMarket";
 import {
   CATALYST_DEFAULT_SECTOR,
   fetchCatalystsToday,
@@ -174,10 +175,8 @@ function accessor<T>(read: () => T): Accessor<T> {
 }
 
 function normalizeMarket(next: CatalystApiMarket): CatalystApiMarket {
-  const value = next.trim().toLowerCase();
-  return value === "america" || value === "usa" || value === "us"
-    ? "america"
-    : "india";
+  // FE/API market vocabularies meet in config/homeMarket (single alias source).
+  return homeMarketDescriptor(next).apiMarket;
 }
 
 function setMarket(next: CatalystApiMarket): void {

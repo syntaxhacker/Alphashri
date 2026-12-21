@@ -112,6 +112,10 @@ function setError(error: string | null): void {
 }
 
 export function setUnderlying(underlying: string): void {
+  // Invalidate any in-flight chain read: its post-await guard only knows this
+  // counter, so without the bump it would pass the guard and paint the old
+  // underlying's contracts and spot over the state just cleared below.
+  chainRequestId += 1;
   state = {
     ...state,
     selectedUnderlying: underlying,

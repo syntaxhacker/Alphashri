@@ -20,7 +20,7 @@ import {
   PIVOT_S1,
   PIVOT_52W_HIGH,
 } from "../../config/colors";
-import { candlePriceSpan, dedupeNearLevels, mapTrades } from "./BacktestChart";
+import { candlePriceSpan, dedupeNearLevels, mapTrades, RSI_STRATEGIES } from "./BacktestChart";
 import { DEFAULT_TRADE_FILTERS, canonicalSide, filterTrades, type TradeFilters } from "./tradeFilters";
 import { tradePatternLabel } from "./tradePattern";
 import {
@@ -136,11 +136,6 @@ function observeRow(el: Element, cb: (visible: boolean) => void): () => void {
 
 const EMPTY_LEVELS: MarkLineData[] = [];
 const EMPTY_PATTERN_LINES: PatternChartLine[] = [];
-
-// Only these adapters consume RSI (52w_chaser gates entries on it, rsi_thrust is
-// built on it); other strategies get no RSI pane — mirrors the all-trades gate in
-// BacktestChart, same set, so per-trade charts don't reserve a pane they never used.
-const RSI_STRATEGIES = new Set(["52w_chaser", "rsi_thrust"]);
 
 type Bar = { time: string; open: number; high: number; low: number; close: number; volume: number };
 type TradeWindow = { bars: Bar[]; rsiData?: { period: number; data: (number | null)[] } };

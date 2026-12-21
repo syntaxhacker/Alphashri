@@ -371,6 +371,31 @@ describe("pattern strategy catalog helpers", () => {
     });
   });
 
+  test("derived trade-plan defaults and bounds keep the backend's values", () => {
+    // Pins the generated-schema derivation to the values the UI shipped with.
+    expect(DEFAULT_PATTERN_TIMEFRAME).toBe("1D");
+    expect(DEFAULT_PATTERN_EXIT_MODE).toBe("hold");
+    expect(DEFAULT_PATTERN_RR_TARGET).toBe(2);
+    expect(MIN_PATTERN_RR_TARGET).toBe(0.5);
+    expect(MAX_PATTERN_RR_TARGET).toBe(5);
+    expect(DEFAULT_PATTERN_TRADE_PLAN).toEqual({
+      side: "auto",
+      holding_bars: 1,
+      stop_loss_pct: 0,
+      take_profit_pct: 0,
+      trade_size: 100,
+      timeframe: "1D",
+      exit_mode: "hold",
+      rr_target: 2,
+    });
+    expect(patternStrategyErrors(combo({
+      trade_plan: { ...DEFAULT_PATTERN_TRADE_PLAN, holding_bars: 61 },
+    }))).toContain("Hold sessions must be 1–60.");
+    expect(patternStrategyErrors(combo({
+      trade_plan: { ...DEFAULT_PATTERN_TRADE_PLAN, trade_size: 5001 },
+    }))).toContain("Trade size must be 1–5000.");
+  });
+
   test("W/M quick presets map to the catalog ids and keep auto side ambiguous for the combo", () => {
     const byId = Object.fromEntries(PATTERN_QUICK_PRESETS.map((preset) => [preset.id, preset]));
     expect(byId.w?.patternIds).toEqual(["w_pattern"]);

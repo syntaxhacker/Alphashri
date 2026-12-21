@@ -3,7 +3,8 @@ import { render, cleanup, fireEvent, screen } from "@solidjs/testing-library";
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import * as palette from "@/ui/palette";
-import { BacktestRightRail, clampRailWidth } from "./BacktestRightRail";
+import { BacktestRightRail } from "./BacktestRightRail";
+import { clampRailWidth } from "./useBacktestLayout";
 
 const originalInnerWidth = window.innerWidth;
 

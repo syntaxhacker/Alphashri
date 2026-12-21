@@ -745,6 +745,33 @@ describe("WalkForwardPanel Config seeding", () => {
     expect(screen.getByTestId("wfo-results")).toBeInTheDocument();
     expect(screen.getByTestId("wfo-stale-badge")).toBeInTheDocument();
   });
+
+  it("flags the displayed run stale when the Config symbols change", async () => {
+    const [symbols, setSymbols] = createSignal(["NETWEB"]);
+    mockedRun.mockResolvedValue(successResponse());
+    render(() => (
+      <UIProvider>
+        <WalkForwardPanel
+          strategies={[ORB, EMA, SR]}
+          initialSymbols={symbols()}
+          selectedStrategy="orb"
+          params={{ or_minutes: 45 }}
+          days={90}
+          includeCosts
+        />
+      </UIProvider>
+    ));
+
+    await fireEvent.click(screen.getByTestId("wfo-run-btn"));
+    await screen.findByTestId("wfo-results");
+    expect(screen.queryByTestId("wfo-stale-badge")).not.toBeInTheDocument();
+
+    setSymbols(["INFY"]);
+    await waitFor(() => expect(symbolsInput()).toHaveValue("INFY"));
+    // The echoed run still traded NETWEB: it cannot look current for INFY.
+    expect(screen.getByTestId("wfo-results")).toBeInTheDocument();
+    expect(screen.getByTestId("wfo-stale-badge")).toBeInTheDocument();
+  });
 });
 
 describe("WalkForwardPanel run attribution", () => {
@@ -778,7 +805,7 @@ describe("WalkForwardPanel run attribution", () => {
 
   it("renders the response config echo without a stale badge for a matching run", async () => {
     mockedRun.mockResolvedValue(successResponse());
-    mountPanel();
+    mountPanel({ initialSymbols: ["NETWEB"] });
     await fireEvent.click(screen.getByTestId("wfo-run-btn"));
 
     const config = await screen.findByTestId("wfo-run-config-line");

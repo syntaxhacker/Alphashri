@@ -7,7 +7,7 @@
  */
 
 import type { MarketUniverse } from "../types/marketScreener";
-import { marketUniverseDescriptor } from "./marketUniverses";
+import { marketUniverseDescriptor, type MarketCurrency } from "./marketUniverses";
 import { TZ_IST, TZ_IST_LABEL } from "./constants";
 
 export type HomeMarket = "india" | "usa";
@@ -27,7 +27,7 @@ export interface HomeMarketDescriptor {
   timezone: string;
   clockLabel: string;
   priceLocale: string;
-  currency: "INR" | "USD";
+  currency: MarketCurrency;
   defaultSymbol: string;
   benchmarkLabel: string;
   vixLabel: string;

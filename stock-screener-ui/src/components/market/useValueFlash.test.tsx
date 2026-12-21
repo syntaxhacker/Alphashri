@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   MAX_CONCURRENT_VALUE_FLASHES,
   VALUE_FLASH_DURATION_MS,
-  VALUE_FLASH_HOLD_RATIO,
   VALUE_FLASH_MOTION_MS,
   resetValueFlash,
   useValueFlash,
@@ -100,15 +99,11 @@ describe("useValueFlash", () => {
     expect(call.params.ease).toBe("out(3)");
     // The tint is held before it fades: motion stays brisk, colour is readable.
     expect(call.params.translateY.duration).toBe(VALUE_FLASH_MOTION_MS);
-    const colorKeyframes = call.params.color(undefined, 0) as Array<Record<string, unknown>>;
-    expect(colorKeyframes).toHaveLength(2);
-    expect(colorKeyframes[0].to).toBe(colorKeyframes[0].from);
-    expect(colorKeyframes[0].duration).toBe(
-      Math.round(VALUE_FLASH_DURATION_MS * VALUE_FLASH_HOLD_RATIO),
-    );
-    expect(colorKeyframes[1].duration).toBe(
-      VALUE_FLASH_DURATION_MS - Math.round(VALUE_FLASH_DURATION_MS * VALUE_FLASH_HOLD_RATIO),
-    );
+    const colorTween = call.params.color(undefined, 0) as Record<string, unknown>;
+    expect(Array.isArray(colorTween)).toBe(false);
+    expect(colorTween.ease).toBe("in(2)");
+    expect(typeof colorTween.from).toBe("string");
+    expect(typeof colorTween.to).toBe("string");
     expect(call.targets[0]).toHaveAttribute("data-flash-direction", "up");
 
     call.params.onComplete?.();

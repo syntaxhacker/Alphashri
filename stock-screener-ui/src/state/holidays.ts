@@ -1,5 +1,6 @@
 import { createSubscriber } from "./createSubscriber";
 import { fetchHolidays, fetchHolidayCheck } from "../api/holidays_api";
+import { isMarketOpenIst } from "../utils/marketClock";
 import type { MarketHoliday, HolidayCheck } from "../types/holidays";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
@@ -92,10 +93,10 @@ export function isMarketClosedToday(): boolean {
 
 export function isMarketOpenNow(now: Date = new Date()): boolean {
   if (typeof window !== "undefined" && (window as any).__E2E_MOCK_MARKET_OPEN__) return true;
-  const ist = dayjs(now).tz("Asia/Kolkata");
-  if (isTradingHoliday(ist.format("YYYY-MM-DD"))) return false;
-  const minutes = ist.hour() * 60 + ist.minute();
-  return minutes >= 9 * 60 + 15 && minutes < 15 * 60 + 30;
+  if (Number.isNaN(now.getTime())) return false;
+  if (isTradingHoliday(dayjs(now).tz("Asia/Kolkata").format("YYYY-MM-DD"))) return false;
+  // The 09:15–15:30 IST weekday window is marketClock's rule; only the holiday gate is ours.
+  return isMarketOpenIst(now);
 }
 
 export function isClearingHoliday(dateStr: string): boolean {

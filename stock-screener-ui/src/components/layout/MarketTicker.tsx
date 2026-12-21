@@ -594,7 +594,9 @@ export function MarketTicker(props: MarketTickerProps) {
   });
 
   usePolling(fetchTicker, POLL_INTERVAL_MS, {
-    enabled: enabled() && !closed(),
+    // An accessor, not a snapshot: the ticker must start when the market opens
+    // and stop when it closes, without a remount.
+    enabled: () => enabled() && !closed(),
     immediate: true,
     skipIfRunning: true,
     pauseWhenHidden: true,

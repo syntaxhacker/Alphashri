@@ -31,6 +31,8 @@ import {
 import { chartIndicatorPrefs, setChartIndicator } from "@/state/chartIndicators";
 import { isMarketOpenNow } from "@/state/holidays";
 import { CROSSES_LEGEND_NAME } from "./patternIndicatorData";
+import { harmonicKeyPointLabels } from "./harmonicLabels";
+import { newestHit } from "./selectLastN";
 import { PatternTradingViewChart } from "./PatternTradingViewChart";
 import { useImpliedMove, type ImpliedMove } from "@/hooks/useImpliedMove";
 import { SymbolTvLink } from "./SymbolTvLink";
@@ -147,26 +149,9 @@ function sameChartValue(a: unknown, b: unknown): boolean {
 
 /**
  * Newest hit by `end_date`, confidence as tie-break, first wins full ties.
- * Matches `selectLastN(hits, 1, true)` (with one slot overlap filtering has
- * nothing to reject) in O(n) without copying or sorting.
+ * Shared with `selectLastN` so the one-slot order has one implementation.
  */
-export function newestHit<T extends Pick<PatternHitDTO, "end_date" | "confidence">>(
-  hits: readonly T[],
-): T | null {
-  let best: T | null = null;
-  let bestEnd = "";
-  let bestConfidence = 0;
-  for (const hit of hits) {
-    const end = hit.end_date ?? "";
-    const confidence = hit.confidence ?? 0;
-    if (best === null || end > bestEnd || (end === bestEnd && confidence > bestConfidence)) {
-      best = hit;
-      bestEnd = end;
-      bestConfidence = confidence;
-    }
-  }
-  return best;
-}
+export { newestHit };
 
 /**
  * Bar change for the header. Daily/weekly/monthly keep the previous period
@@ -488,7 +473,6 @@ const COMPACT_CHIP_ORDER: readonly ChartIndicatorId[] = [
 ];
 
 /** Harmonic pivots read X/A/B/C/D; other families keep the backend label. */
-const HARMONIC_PIVOT_LABELS = ["X", "A", "B", "C", "D"];
 function harmonicPivotLabel(
   hit: Pick<PatternHitDTO, "family">,
   label: string,
@@ -496,7 +480,8 @@ function harmonicPivotLabel(
   count: number,
 ): string {
   if (hit.family !== "harmonic") return label;
-  const labels = count >= 5 ? HARMONIC_PIVOT_LABELS : HARMONIC_PIVOT_LABELS.slice(1);
+  // `padShort` keeps the historical A-B-C-D tail below four points.
+  const labels = harmonicKeyPointLabels(count, { padShort: true });
   return labels[index] ?? label;
 }
 

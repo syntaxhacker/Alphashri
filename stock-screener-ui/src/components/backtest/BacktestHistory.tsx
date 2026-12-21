@@ -30,12 +30,17 @@ import {
   setChartDataBatch,
   setSelectedChartSymbol,
   setSelectedVariationId,
+  setIncludeCosts,
   getBacktestState,
 } from "../../state/backtest";
 import { TanStackTable } from "../common/TanStackTable";
 import type { TableColumnDef } from "../common/TanStackTable";
 import { InlineLoader, EmptyState } from "../common/states";
-import { formatSignedPnl, getPnLTextColor } from "../../utils/ui-helpers";
+import {
+  formatPercentage,
+  formatSignedPnl,
+  getPnLTextColor,
+} from "../../utils/ui-helpers";
 import * as palette from "@/ui/palette";
 
 /**
@@ -64,6 +69,15 @@ function formatCompactDate(date: Date): string {
 function hasChartCandles(entry: SymbolChartData | RawChartPayload): boolean {
   const candles = (entry as { candles?: unknown }).candles;
   return Array.isArray(candles) && candles.length > 0;
+}
+
+/**
+ * Finite metric or null. History metrics come from DB-nullable columns
+ * (total_pnl, win_rate, ...) so a saved row can carry null where the type
+ * promises a number; callers render a dash instead of throwing on toFixed.
+ */
+function finiteMetric(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 /**
@@ -231,9 +245,30 @@ export function BacktestHistory(props: BacktestHistoryProps) {
     try {
       const details = await fetchBacktestDetails(id);
       if (details) {
+        // `parameters` mixes the strategy params with run-level values the save
+        // path injects (`days`, `include_costs`). Restore those through their own
+        // setters so the config form receives strategy params only, and the cost
+        // basis always matches the saved run: Summary/totals are stored on that
+        // basis, while Trades, the equity curve and Monte Carlo recompute from
+        // the live toggle.
+        const {
+          days: savedDays,
+          include_costs: savedIncludeCosts,
+          ...strategyParams
+        } = details.parameters;
+        const savedTotalsStats = (
+          details.totals as { stats?: { include_costs?: unknown } } | null | undefined
+        )?.stats;
+        const effectiveIncludeCosts =
+          typeof savedIncludeCosts === "boolean"
+            ? savedIncludeCosts
+            : savedTotalsStats?.include_costs;
         setSelectedStrategy(details.strategy_id);
-        setParams(details.parameters);
-        setDays(details.parameters.days || DEFAULT_DAYS);
+        setParams(strategyParams);
+        setDays(savedDays || DEFAULT_DAYS);
+        if (typeof effectiveIncludeCosts === "boolean") {
+          setIncludeCosts(effectiveIncludeCosts);
+        }
 
         if (details.variation_id) {
           const currentState = getBacktestState();
@@ -323,19 +358,24 @@ export function BacktestHistory(props: BacktestHistoryProps) {
       meta: { align: "right" },
       cell: ({ row }) => {
         const item = row.original;
-        const exact = `₹${item.metrics.total_pnl.toLocaleString()} (${item.metrics.total_pnl_pct.toFixed(2)}%)`;
+        const pnl = finiteMetric(item.metrics.total_pnl);
+        const pnlPct = finiteMetric(item.metrics.total_pnl_pct);
+        const exact =
+          pnl == null
+            ? "P&L unavailable"
+            : `₹${pnl.toLocaleString()}${pnlPct == null ? "" : ` (${pnlPct.toFixed(2)}%)`}`;
         return (
           <div class="flex min-w-0 items-center justify-end">
             <Text
               size="sm"
               fw={700}
-              c={getPnLTextColor(item.metrics.total_pnl)}
+              c={getPnLTextColor(pnl ?? Number.NaN)}
               ta="right"
               truncate
               title={exact}
               className="min-w-0 font-mono tabular-nums"
             >
-              {formatSignedPnl(item.metrics.total_pnl)}
+              {pnl == null ? "—" : formatSignedPnl(pnl)}
             </Text>
           </div>
         );
@@ -396,11 +436,12 @@ export function BacktestHistory(props: BacktestHistoryProps) {
   const renderHistoryDetail = (item: BacktestHistoryItem) => {
     const metrics = item.metrics;
     const symbols = item.symbols ?? [];
+    const trades = finiteMetric(metrics.total_trades);
     const details = [
-      { label: "Trades", value: String(metrics.total_trades) },
+      { label: "Trades", value: trades == null ? "—" : String(trades) },
       { label: "Symbols", value: symbols.length === 0 ? "No symbols" : symbols.join(", ") },
-      { label: "Win rate", value: `${metrics.win_rate.toFixed(1)}%` },
-      { label: "Return", value: `${metrics.total_pnl_pct.toFixed(1)}%` },
+      { label: "Win rate", value: formatPercentage(metrics.win_rate, 1, false) },
+      { label: "Return", value: formatPercentage(metrics.total_pnl_pct, 1, false) },
       { label: "Sharpe", value: metrics.sharpe_ratio != null ? metrics.sharpe_ratio.toFixed(2) : "—" },
       {
         label: "MaxDD",

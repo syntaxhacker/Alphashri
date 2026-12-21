@@ -18,6 +18,7 @@ import {
 import type { WindowLayout, WindowState } from "../../components/window/types";
 import { homeMarketDescriptor, type HomeMarket } from "@/config/homeMarket";
 import { isRecord } from "@/utils/isRecord";
+import { sanitizeSettingsBag } from "../sanitizeSettingsBag";
 
 /** Group labels come from the panel's source page, not from a HOME-specific id. */
 export const PAGE_LABEL: Record<DockPage, string> = {
@@ -273,58 +274,7 @@ export interface HomeWindowConfig {
   active: string;
 }
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-  if (!isRecord(value)) return false;
-  const proto = Object.getPrototypeOf(value) as unknown;
-  return proto === Object.prototype || proto === null;
-};
-
-/**
- * A settings bag crosses an untrusted boundary (saved config is editable and
- * may come from an older build). Keep only JSON scalars, arrays and plain
- * objects; strip functions, symbols, bigints, NaN/Infinity, Dates, Sets, Maps,
- * class instances and `undefined`. Depth/key/byte budgets bound a broken bag.
- * What is stripped is never written back — the unit tests name every case.
- */
-const SETTINGS_MAX_BYTES = 2048;
-const SETTINGS_MAX_DEPTH = 6;
-const SETTINGS_MAX_KEYS = 48;
-
-function jsonSafe(value: unknown, depth: number): unknown {
-  if (depth > SETTINGS_MAX_DEPTH) return undefined;
-  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
-  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  if (Array.isArray(value)) {
-    return value
-      .slice(0, SETTINGS_MAX_KEYS)
-      .map((item) => jsonSafe(item, depth + 1))
-      .filter((item) => item !== undefined);
-  }
-  if (isPlainObject(value)) {
-    const out: Record<string, unknown> = {};
-    let kept = 0;
-    for (const key of Object.keys(value)) {
-      if (kept >= SETTINGS_MAX_KEYS) break;
-      const safe = jsonSafe(value[key], depth + 1);
-      if (safe !== undefined) {
-        out[key] = safe;
-        kept += 1;
-      }
-    }
-    return out;
-  }
-  return undefined;
-}
-
-export function sanitizeSettingsBag(raw: unknown): Record<string, unknown> | undefined {
-  const safe = jsonSafe(raw, 0);
-  if (!isPlainObject(safe)) return undefined;
-  try {
-    return JSON.stringify(safe).length <= SETTINGS_MAX_BYTES ? safe : undefined;
-  } catch {
-    return undefined;
-  }
-}
+export { sanitizeSettingsBag };
 
 const slug = (name: string): string =>
   name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

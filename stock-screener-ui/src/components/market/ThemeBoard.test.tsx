@@ -21,7 +21,7 @@ import { marketTileColor } from "./marketTreemap";
 import type { SectorGroupsPayload, SectorPeriod } from "@/types/sector";
 import type { MarketRow } from "@/types/marketScreener";
 import type { CurrencyCode } from "@/config/currency";
-import { ThemeBoard, themeBarColor } from "./ThemeBoard";
+import { ThemeBoard, themeBarColor, themeBarGeometry, themeExtent } from "./ThemeBoard";
 
 const THEME_NAMES = [
   "AI Infrastructure",
@@ -1041,6 +1041,36 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
       (tick) => (tick as HTMLElement).style.getPropertyValue("left"),
     );
     expect(tickLefts).toEqual(["25%", "50%", "75%"]);
+  });
+
+  test("one outlier theme caps the shared scale; a normal board keeps the exact extent", async () => {
+    // Normal board: no domination, so the robust ceiling is the plain maximum.
+    expect(themeExtent(groupPayload().groups ?? [])).toBe(2.8);
+
+    // Ten flat themes plus one +100% theme: the ceiling lands on p90 (1%), so a
+    // normal bar keeps its full half-track instead of a ~0.5% sliver.
+    const dominated = [
+      ...Array.from({ length: 10 }, () => ({ change: 1 })),
+      { change: 100 },
+    ];
+    expect(themeExtent(dominated)).toBe(1);
+    expect(themeBarGeometry(1, themeExtent(dominated)).width).toBe("50.000%");
+
+    state.groupsHandler = () =>
+      Promise.resolve({
+        ...groupPayload(),
+        groups: [
+          ...(groupPayload().groups ?? []),
+          { ...groupPayload().groups![0]!, name: "Outlier Theme", slug: "outlier", change: 100 },
+        ],
+      });
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    expect(screen.getByTestId("theme-board-scale-capped")).toHaveTextContent(
+      "scale capped at ±2.6%",
+    );
+    // Only the drawn extent is capped: the row still prints the exact change.
+    expect(screen.getByTestId("theme-board-row-outlier")).toHaveTextContent("+100.00%");
   });
 
   test("scroll cue is overflow-conditioned at every width: desktop overflow shows it, a fitting board hides it, bottom clears it", async () => {

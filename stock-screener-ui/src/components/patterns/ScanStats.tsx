@@ -1,12 +1,13 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Box, Divider, Text } from "@/ui";
 import { cn } from "@/ui/cn";
 import { IconChevronDown } from "@/ui/icons";
 import type { JobDTO, PatternSummary } from "@/types/chartPatterns";
-import { fetchLiveStatus, isLiveUniverse, type LiveLoopStatus } from "@/state/chartPatterns";
+import { isLiveUniverse } from "@/state/chartPatterns";
 import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
 import { formatIstDateStamp } from "./datetime";
 import { usePatternsNarrow } from "./narrowLayout";
+import { useLiveStatus } from "./useLiveStatus";
 
 export interface ScanStatsProps {
   summary: PatternSummary | null;
@@ -131,28 +132,7 @@ export function ScanStats(props: ScanStatsProps) {
   // UniverseBar badge): any failure clears the signal so the cell falls
   // back to the Scanned stat below.
   const liveScope = () => isLiveUniverse(resolveUniverse(props.universe));
-  const [liveStatus, setLiveStatus] = createSignal<LiveLoopStatus | null>(null);
-  createEffect(() => {
-    if (!liveScope()) {
-      setLiveStatus(null);
-      return;
-    }
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const status = await fetchLiveStatus();
-        if (!cancelled) setLiveStatus(status);
-      } catch {
-        if (!cancelled) setLiveStatus(null);
-      }
-    };
-    void load();
-    const timer = window.setInterval(() => void load(), 60_000);
-    onCleanup(() => {
-      cancelled = true;
-      window.clearInterval(timer);
-    });
-  });
+  const liveStatus = useLiveStatus(liveScope);
   const seededValue = (): string | null => {
     if (!liveScope()) return null;
     const status = liveStatus();

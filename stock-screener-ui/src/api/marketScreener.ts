@@ -752,6 +752,17 @@ function isPlainSnapshotPayload(payload: unknown): payload is RawMarketSnapshot 
   return isRecord(payload) && Array.isArray(payload.rows);
 }
 
+/** Prose error carried by a 200 body that is not a snapshot envelope. */
+function snapshotPayloadMessage(payload: unknown, status: number): string {
+  if (isRecord(payload)) {
+    for (const key of ["detail", "message", "error"] as const) {
+      const value = payload[key];
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+  }
+  return `Market snapshot returned an invalid response (HTTP ${status})`;
+}
+
 /**
  * Last successful result per request URL, keyed by hash of the raw body.
  * Polls re-download the same multi-MB body while nothing changed; returning
@@ -878,7 +889,17 @@ export async function fetchMarketSnapshot(
     if (etag !== cached.etag) touchSnapshotPayload(cacheKey, cached, etag);
     return cached.result;
   }
-  const payload = JSON.parse(text) as unknown;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(text) as unknown;
+  } catch {
+    // A truncated body or a proxy HTML page must surface as a typed API error,
+    // never as a raw SyntaxError from JSON.parse.
+    throw new ApiError(
+      `Market snapshot response was not valid JSON (HTTP ${response.status})`,
+      response.status,
+    );
+  }
   let result: MarketSnapshot;
   // A columnar body is decoded even when the caller did not ask for it — mapping
   // it as plain rows would yield an empty table.
@@ -894,11 +915,9 @@ export async function fetchMarketSnapshot(
     // A 200 without either envelope used to map to an empty snapshot, so a proxy
     // error page or a truncated body rendered as "no rows for this universe".
     if (!isPlainSnapshotPayload(payload)) {
-      console.error(
-        `[api] Market snapshot returned no rows array (universe=${params.universe ?? DEFAULT_MARKET_UNIVERSE}, status=${response.status})`,
-      );
+      throw new ApiError(snapshotPayloadMessage(payload, response.status), response.status);
     }
-    result = mapMarketSnapshot(payload as RawMarketSnapshot);
+    result = mapMarketSnapshot(payload);
   }
   // Reached only on a fully-shaped success: errors and aborts never cache and
   // never evict the previous good entry for this key.

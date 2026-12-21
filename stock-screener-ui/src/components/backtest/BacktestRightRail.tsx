@@ -5,7 +5,7 @@ import type { JSX } from "solid-js";
 // gesture (rAF) and commits on release; 320 / 360 / 560 are the clamp points.
 
 import * as palette from "@/ui/palette";
-import { RAIL_DEFAULT_WIDTH, RAIL_MAX_WIDTH, RAIL_MIN_WIDTH } from "./useBacktestLayout";
+import { clampRailWidth, RAIL_DEFAULT_WIDTH, RAIL_MAX_WIDTH, RAIL_MIN_WIDTH } from "./useBacktestLayout";
 import { Box } from "@/ui";
 interface BacktestRightRailProps {
   width: number;
@@ -20,10 +20,6 @@ const RESIZER_WIDTH = 24;
 /** Reserve the full hit area so the focused fill never covers the first glyph. */
 const RESIZER_GUTTER = RESIZER_WIDTH;
 const VIEWPORT_SHARE = 0.45;
-
-export function clampRailWidth(width: number, maxWidth: number = RAIL_MAX_WIDTH): number {
-  return Math.min(maxWidth, Math.max(RAIL_MIN_WIDTH, width));
-}
 
 export function BacktestRightRail(props: BacktestRightRailProps) {
   let railRef: HTMLDivElement | undefined;

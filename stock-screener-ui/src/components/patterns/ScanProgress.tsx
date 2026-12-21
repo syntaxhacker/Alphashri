@@ -3,6 +3,7 @@ import { Badge, Box, Button, Progress, Text, Tooltip } from "@/ui";
 import type { JobDTO, ScanProvenance } from "@/types/chartPatterns";
 import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
 import { formatIstDateStamp } from "./datetime";
+import { universeLabelUpper } from "./universeLabels";
 
 /**
  * Fixed height of the banner variant (p-2 padding + border + one text line).
@@ -19,19 +20,9 @@ export interface ScanProgressProps {
   variant?: "block" | "banner" | "inline";
 }
 
-const UNIVERSE_LABELS: Record<string, string> = {
-  nifty50: "NIFTY 50",
-  nifty100: "NIFTY 100",
-  nifty200: "NIFTY 200",
-  nifty500: "NIFTY 500",
-  all_equity: "All NSE Equity",
-  all_equity_tradeable: "All NSE Tradeable Equity",
-  nse_fo: "NSE F&O",
-};
-
 function comboLabel(universe?: string, timeframe?: string): string {
   const id = universe ?? "";
-  const u = UNIVERSE_LABELS[id] ?? id.replace(/_/g, " ").toUpperCase();
+  const u = universeLabelUpper(id);
   const t = timeframe ?? "";
   return [u, t].filter(Boolean).join(" · ");
 }

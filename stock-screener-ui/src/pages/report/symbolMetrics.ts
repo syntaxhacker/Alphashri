@@ -11,6 +11,7 @@
 import type { NiftyReport, NiftyStrike, NiftyWall } from "@/types/niftyReport";
 import { flowNoiseFor as baseFlowNoiseFor } from "./niftyFlowRead";
 import { maxPainTouchTol as baseMaxPainTouchTol } from "./maxPainTouches";
+import { strikeStepFromStrikes } from "./strikeGrid";
 
 export interface SymbolMetrics {
   spot: number;
@@ -43,7 +44,6 @@ export interface SymbolMetrics {
   squeezeAtWallPts: number;
 }
 
-const DEFAULT_STRIKE_STEP = 50;
 const DEFAULT_LOT_SIZE = 1;
 const DEFAULT_FLOW_NOISE = 50_000;
 const DEFAULT_FLOW_NOISE_REL = 0.001;
@@ -54,19 +54,6 @@ const NIFTY_REF_SPOT = 22800;
 const NIFTY_SQUEEZE_RANGE_PTS = 120;
 const NIFTY_SQUEEZE_PRICE_BREAK_PTS = 10;
 const NIFTY_SQUEEZE_AT_WALL_PTS = 5;
-
-function deriveStrikeStep(strikes: readonly NiftyStrike[]): number {
-  const unique = Array.from(new Set(strikes.map((s) => s.strike)))
-    .filter((v) => v > 0)
-    .sort((a, b) => a - b);
-  if (unique.length < 2) return DEFAULT_STRIKE_STEP;
-  let minDiff = Infinity;
-  for (let i = 1; i < unique.length; i++) {
-    const diff = unique[i] - unique[i - 1];
-    if (diff > 0 && diff < minDiff) minDiff = diff;
-  }
-  return Number.isFinite(minDiff) && minDiff > 0 ? minDiff : DEFAULT_STRIKE_STEP;
-}
 
 function computeTotalOi(strikes: readonly NiftyStrike[]): number {
   let total = 0;
@@ -97,7 +84,7 @@ function resolveLotSize(report: NiftyReport): number {
 export function symbolMetrics(report: NiftyReport): SymbolMetrics {
   const spot = report.spot ?? 0;
   const strikes = report.strikes ?? [];
-  const strikeStep = deriveStrikeStep(strikes);
+  const strikeStep = strikeStepFromStrikes(strikes);
   const lotSize = resolveLotSize(report);
   const totalOi = computeTotalOi(strikes);
   const maxWallOi = computeMaxWallOi(report.walls);

@@ -371,6 +371,7 @@ async def event_stream(
     head_id: Optional[int] = None,
     replay_events: Sequence[Mapping[str, Any]] = (),
     cursor_id: Optional[int] = None,
+    replay_has_more: bool = False,
     heartbeat_sec: Optional[float] = None,
     max_sec: Optional[float] = None,
 ):
@@ -380,6 +381,12 @@ async def event_stream(
     subscribe-before-replay overlap (a buffered live copy of a replayed
     row) and, for a fresh no-cursor connect, anything at or below the
     head the client's initial poll already seeded.
+
+    ``replay_has_more`` means the resume cursor missed more events than the
+    replay window could carry. The stream then yields ``resync`` (reason
+    ``replay_truncated``) and closes instead of jumping to the live tail:
+    the client refetches from its cursor and reconnects, so no gap is
+    silently skipped.
     """
     hb = HEARTBEAT_SEC if heartbeat_sec is None else float(heartbeat_sec)
     limit = STREAM_MAX_SEC if max_sec is None else float(max_sec)
@@ -398,6 +405,9 @@ async def event_stream(
             seen.add(event_id)
             last_sent_id = max(last_sent_id, event_id)
             yield notifier_frame(event)
+        if replay_has_more:
+            yield resync_frame("replay_truncated")
+            return
         last_emit = time.monotonic()
         while True:
             if sub.overflowed:

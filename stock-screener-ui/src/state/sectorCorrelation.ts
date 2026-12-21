@@ -52,7 +52,13 @@ export function setCorrelationData(d: SectorCorrelationResponse) {
 /** A hung upstream must lose the race too, or this section stays loading. */
 export const CORRELATION_FETCH_TIMEOUT_MS = 15_000;
 
+// Switching market/lookback can overlap two fetches. Only the newest request
+// may publish: a slower older response must not overwrite its data, error or
+// loading state (the shared isLoading would flip false while the new one runs).
+let requestGeneration = 0;
+
 export async function fetchCorrelationData() {
+  const generation = ++requestGeneration;
   // Start and settle each publish one field-scoped notification instead of the
   // five global passes (loading true, error clear, data, error clear, loading
   // false) the old sequential setters produced.
@@ -75,12 +81,14 @@ export async function fetchCorrelationData() {
       }),
       timeout,
     ]);
+    if (generation !== requestGeneration) return;
     data = response;
     error = null;
     apiError = null;
     isLoading = false;
     notify(["data", "error", "apiError", "isLoading"]);
   } catch (err) {
+    if (generation !== requestGeneration) return;
     if (isAbortError(err)) {
       isLoading = false;
       notify(["isLoading"]);

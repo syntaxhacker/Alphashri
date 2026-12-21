@@ -22,6 +22,7 @@ import {
   RSI_ADX_MARK_LABEL_COLOR,
   RsiAdxScatterView,
   rsiAdxColor,
+  rsiAdxScales,
   rsiAdxSize,
   selectRsiAdxRows,
   sortRsiAdxByTrending,
@@ -329,6 +330,18 @@ describe("RsiAdxScatterView — interaction, empty state and size", () => {
     expect(rsiAdxSize(undefined, 5000)).toBe(RSI_ADX_FIXED_SIZE);
     expect(rsiAdxSize(Number.NaN, 5000)).toBe(RSI_ADX_FIXED_SIZE);
     expect(Number.isNaN(rsiAdxSize(null, 5000))).toBe(false);
+  });
+
+  test("one mega-cap caps the shared radius peak; ordinary rows keep the exact max", () => {
+    const rows = Array.from({ length: 10 }, (_, index) =>
+      row(`S${index}`, 50, 25, index + 1, index + 1),
+    );
+    // No domination: both robust peaks are the plain maxima.
+    expect(rsiAdxScales(rows)).toMatchObject({ sizePeak: 10, sizeCapped: false });
+    expect(rsiAdxScales([...rows, row("BIG", 50, 25, 1, 1_000_000)])).toMatchObject({
+      sizePeak: 10,
+      sizeCapped: true,
+    });
   });
 
   test("a null-cap row still emits a finite marker size in the rendered option", async () => {

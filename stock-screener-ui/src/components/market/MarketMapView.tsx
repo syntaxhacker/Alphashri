@@ -10,9 +10,10 @@ import {
   onMount,
   type JSX,
 } from "solid-js";
-import { Box, Modal, Select, Switch, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
+import { Box, Button, Checkbox, Modal, Select, Switch, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { displaySymbol } from "@/config/tvSymbols";
+import { fetchThemeMembership } from "@/api/sector";
 import { VIS_EMPTY_FILL_CLASS } from "./vis/VisFrame";
 import type { HeatmapStock } from "@/api/heatmap";
 import {
@@ -33,6 +34,8 @@ import {
   marketColorDomain,
   marketColorRampCss,
   MARKET_COLOR_SCALE_NOTE,
+  MARKET_HEATMAP_STOPS,
+  MARKET_TILE_MAX_SHARE,
   marketMetricOptions,
   marketTileColor,
   marketTileTextColor,
@@ -54,6 +57,7 @@ import { Sector52BreadthView } from "./Sector52BreadthView";
 import { RelVolView } from "./RelVolView";
 import { BarRaceView } from "./BarRaceView";
 import { SectorPeriodView, SECTOR_PERIODS } from "./SectorPeriodView";
+import { RadarView } from "./RadarView";
 import { CorrelationMatrixView } from "./CorrelationMatrixView";
 import { MarketFlowView } from "./MarketFlowView";
 // Connections is the heaviest visualization (sankey + tree selector + its own
@@ -93,6 +97,12 @@ export interface MarketMapViewProps {
    * heatmap is unchanged (grouping stays None there).
    */
   showGroupControls?: boolean;
+  /**
+   * Initial Group by value. The Vis heatmap passes "sector" from the view
+   * registry, so the screener opens grouped by sector; every other caller
+   * (window desk panel, direct renders) keeps the flat default.
+   */
+  defaultGroupBy?: "none" | "sector";
   /**
    * Registers the legend node into the panel's status-bar legend slot (UX
    * plan §8.3). Absent on direct renders, which keep the inline footer.
@@ -142,6 +152,7 @@ export const VIS_OPTIONS = [
   { value: "relvol", label: "Relative volume" },
   { value: "race", label: "Bar race" },
   { value: "sectorperiod", label: "Sector × period" },
+  { value: "radar", label: "Radar" },
   { value: "corrmatrix", label: "Correlation" },
   { value: "connections", label: "Connections" },
 ] as const;
@@ -253,7 +264,7 @@ export interface VisRenderProps {
 }
 
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
-  heatmap: (props) => <MarketMapView {...props} />,
+  heatmap: (props) => <MarketMapView {...props} defaultGroupBy="sector" />,
   themes: (props) => <ThemeBoard {...props} />,
   flow: (props) => <MarketFlowView {...props} />,
   range52: (props) => <Range52View {...props} rangeMode="range" />,
@@ -262,6 +273,7 @@ export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Eleme
   relvol: (props) => <RelVolView {...props} />,
   race: (props) => <BarRaceView {...props} />,
   sectorperiod: (props) => <SectorPeriodView {...props} periods={SECTOR_PERIODS} />,
+  radar: (props) => <RadarView {...props} />,
   corrmatrix: (props) => <CorrelationMatrixView {...props} />,
   connections: (props) => (
     <Suspense fallback={null}>
@@ -650,7 +662,7 @@ function MarketTreemapCanvas(props: {
     const mainLevels = [
       {
         ...level0,
-        color: palette.VIRIDIS_STOPS,
+        color: MARKET_HEATMAP_STOPS,
         colorMappingBy: "value",
         visualDimension: 1,
         visualMin: min,
@@ -712,16 +724,15 @@ function MarketTreemapCanvas(props: {
     const mainSeries = {
       ...props.built.series[0],
       top: TREEMAP_TOP_INSET_PX,
-      // Updates snap instead of animating: per-frame treemap relayout during
-      // a metric-switch animation was a chain of 50–150ms longtasks.
-      // animationDurationUpdate:0 alone is not a snap — TreemapView still
-      // reverts every tile to its old shape (0-area for entered nodes) and
-      // animates with a zero-duration track: Animator keyframe percents are
-      // time/maxTime = 0/0 NaN, which poisons shapes to NaN (logo-only blank
-      // frames after a metric switch). animation:false takes the
-      // renderFinally path, like the logo series below.
-      animation: false,
-      animationDurationUpdate: 0,
+      // Updates tween tile area/colour instead of snapping. A real non-zero
+      // duration matters: with animationDurationUpdate:0 the treemap update
+      // animation divides by a zero maxTime (NaN keyframe percents) and
+      // poisons shapes to NaN, leaving logo-only blank frames after a metric
+      // switch. The duration stays short so the per-frame relayout cannot
+      // grow into 50-150ms longtasks.
+      animation: true,
+      animationDurationUpdate: 240,
+      animationEasingUpdate: "cubicOut",
       levels: mainLevels,
       data: mainData,
     };
@@ -1484,8 +1495,16 @@ function SectorTreemapCanvas(props: {
     // Every setOption rebuilds the tree and resets the view root to it, so a
     // drill into Other would auto-return on the next poll without this.
     const drilled = viewRootPath(0);
-    chart?.setOption(next, { notMerge: true });
-    if (drilled.length) restoreRoot(0, drilled);
+    if (drilled.length) {
+      // Snap while drilled: the root restore must land in the same task as
+      // the option write, or tiles morph to the root and zoom back.
+      chart?.setOption(next, { notMerge: true });
+      restoreRoot(0, drilled);
+    } else {
+      // Merge at the root so ECharts tweens the tiles between polls instead
+      // of replaying the entrance animation on every update.
+      chart?.setOption(next);
+    }
     syncOverlayRoot();
   });
 
@@ -1635,6 +1654,18 @@ function SectorTreemapCanvas(props: {
   );
 }
 
+/**
+ * Theme membership survives remounts: the curated map rarely changes and the
+ * Vis view remounts on every toggle. An exhausted DB pool makes the endpoint
+ * fail soft to an empty list, so an empty answer is retried, never cached.
+ */
+let themeMembershipCache: Map<string, string[]> | null = null;
+
+/** Test-only: drops the cross-mount theme membership cache. */
+export function resetThemeMembershipCache(): void {
+  themeMembershipCache = null;
+}
+
 export function MarketMapView(props: MarketMapViewProps) {
   const { colorScheme } = useColorScheme();
   const initialMetric: MarketSizeMetric = isMarketSizeMetric(props.sizeBy)
@@ -1646,16 +1677,49 @@ export function MarketMapView(props: MarketMapViewProps) {
   // Grouping and logo painting are session-local display choices. They are
   // deliberately NOT written to the saved market config: that surface is the
   // filter/sort/size state shared with the window desk panel, whose heatmap
-  // must keep its flat, logos-on rendering, and a reload should return to
-  // the flat default every existing saved view already shows. The signals
-  // live here like the map's other transient controls.
-  const [groupBy, setGroupBy] = createSignal<"none" | "sector">("none");
-  const grouped = createMemo(() => groupBy() === "sector");
+  // must keep its flat, logos-on rendering. Only the Vis heatmap opts into
+  // sector grouping by default, through `defaultGroupBy` at its registry
+  // entry. The signals live here like the map's other transient controls.
+  const showGroupControls = () => props.showGroupControls ?? props.showSizeControl !== false;
+  const [groupBy, setGroupBy] = createSignal<"none" | "sector" | "theme">(
+    props.defaultGroupBy ?? "none",
+  );
+  const grouped = createMemo(() => groupBy() !== "none");
+  // Theme grouping needs the server's DB-backed membership (curated themes are
+  // India-only). Fetched once, lazily, the first time theme mode is chosen, and
+  // cached across mounts: an exhausted DB pool makes the endpoint fail soft to
+  // an empty list, so an empty/failed answer is retryable instead of silently
+  // rendering an empty map.
+  const [themeMembership, setThemeMembership] = createSignal<Map<string, string[]>>(
+    themeMembershipCache ?? new Map(),
+  );
+  const [themeVersion, setThemeVersion] = createSignal(themeMembershipCache ? 1 : 0);
+  const [themeLoadFailed, setThemeLoadFailed] = createSignal(false);
+  const [themeRetry, setThemeRetry] = createSignal(0);
+  createEffect(() => {
+    void themeRetry();
+    if (groupBy() !== "theme" || themeVersion() > 0 || themeLoadFailed()) return;
+    const controller = new AbortController();
+    void fetchThemeMembership(controller.signal)
+      .then((membership) => {
+        if (controller.signal.aborted) return;
+        if (membership.size === 0) {
+          setThemeLoadFailed(true);
+          return;
+        }
+        themeMembershipCache = membership;
+        setThemeMembership(membership);
+        setThemeVersion((v) => v + 1);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setThemeLoadFailed(true);
+      });
+    onCleanup(() => controller.abort());
+  });
   const [logosOn, setLogosOn] = createSignal(true);
   const [expanded, setExpanded] = createSignal(false);
   const [groupedWidth, setGroupedWidth] = createSignal<number | undefined>(undefined);
   const [groupedHeight, setGroupedHeight] = createSignal<number | undefined>(undefined);
-  const showGroupControls = () => props.showGroupControls ?? props.showSizeControl !== false;
   createEffect(
     on(
       () => props.sizeBy,
@@ -1683,6 +1747,32 @@ export function MarketMapView(props: MarketMapViewProps) {
   const colorMetric = () => (isMarketSizeMetric(props.colorBy) ? localColor() : metric());
 
   const stocks = createMemo(() => (props.rows ?? EMPTY).map((row) => toTreemapRow(row, props.currency)));
+  // Rows fed to the grouped builder: sector mode groups by the row's own
+  // sector; theme mode re-labels each row with every theme it belongs to, so
+  // each theme is complete (a stock in two themes appears under both). Stocks
+  // outside every curated theme are left out of the theme map - they would be
+  // ~92% of the area and bury the themes - and the counter discloses them.
+  const unthemedCount = createMemo(() => {
+    if (groupBy() !== "theme") return 0;
+    const membership = themeMembership();
+    return stocks().filter((row) => {
+      const key = String(row.symbol ?? "").split(":").pop()?.trim().toUpperCase() ?? "";
+      return !membership.get(key)?.length;
+    }).length;
+  });
+  const groupedRows = createMemo(() => {
+    const rows = stocks();
+    if (groupBy() !== "theme") return rows;
+    const membership = themeMembership();
+    const out: MarketTreemapRow[] = [];
+    for (const row of rows) {
+      const key = String(row.symbol ?? "").split(":").pop()?.trim().toUpperCase() ?? "";
+      const themes = membership.get(key);
+      if (!themes || themes.length === 0) continue;
+      for (const theme of themes) out.push({ ...row, sector: theme });
+    }
+    return out;
+  });
   // The builder resolves the selected metric from this list: it must carry every
   // dropdown option, not just the five legacy size metrics, or a Valuation pick
   // silently falls back to the first metric's area.
@@ -1713,6 +1803,7 @@ export function MarketMapView(props: MarketMapViewProps) {
       colorScheme() === "dark",
       TREEMAP_STYLE,
       "metric",
+      MARKET_TILE_MAX_SHARE,
     );
     layoutCache = { key, option };
     return option;
@@ -1753,14 +1844,16 @@ export function MarketMapView(props: MarketMapViewProps) {
     | { key: string; value: ReturnType<typeof buildSectorTreemapOption> }
     | undefined;
   const groupedBuilt = () => {
-    const rowsNow = stocks();
+    const rowsNow = groupedRows();
     const metricList = metrics();
     const dark = colorScheme() === "dark";
     const width = groupedWidth();
     const height = groupedHeight();
     // Content signature, not row identity: a poll hands back fresh objects
     // with identical values and the sector builder must not re-run for them.
-    const key = [metric(), dark, width ?? "", height ?? "", stockSignature()].join("#");
+    // Mode and theme version are part of the key: the same rows group (and
+    // duplicate) differently in theme mode.
+    const key = [groupBy(), themeVersion(), metric(), dark, width ?? "", height ?? "", stockSignature()].join("#");
     if (groupedCache && groupedCache.key === key) return groupedCache.value;
     const value = buildSectorTreemapOption(
       rowsNow,
@@ -1774,7 +1867,14 @@ export function MarketMapView(props: MarketMapViewProps) {
     return value;
   };
   const groupedCountText = () =>
-    `${groupedBuilt().stockCount} stocks · ${groupedBuilt().sectorCount} sectors`;
+    groupBy() === "theme"
+      ? [
+          `${stocks().length - unthemedCount()} themed stocks · ${groupedBuilt().sectorCount} themes`,
+          unthemedCount() > 0 ? `${unthemedCount()} without theme` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : `${groupedBuilt().stockCount} stocks · ${groupedBuilt().sectorCount} sectors`;
 
   const chooseMetric = (value: string | null) => {
     if (!isMarketSizeMetric(value)) return;
@@ -1783,9 +1883,9 @@ export function MarketMapView(props: MarketMapViewProps) {
   };
 
   const chooseGroup = (value: string | null) => {
-    if (value !== "none" && value !== "sector") return;
+    if (value !== "none" && value !== "sector" && value !== "theme") return;
     // Leaving grouped mode closes its fullscreen overlay with the canvas.
-    if (value !== "sector") setExpanded(false);
+    if (value === "none") setExpanded(false);
     setGroupBy(value);
   };
 
@@ -1834,22 +1934,22 @@ export function MarketMapView(props: MarketMapViewProps) {
             />
           </Show>
           <Show when={showGroupControls()}>
-            <Text size="xs" c="dimmed" className="whitespace-nowrap">
-              Group by
-            </Text>
-            <Select
+            <Checkbox
               size="xs"
-              w={110}
-              className="min-w-[110px]"
-              value={groupBy()}
-              onChange={chooseGroup}
-              data={[
-                { value: "none", label: "None" },
-                { value: "sector", label: "Sector" },
-              ]}
-              aria-label="Group the map by"
+              label="Sector"
+              checked={groupBy() === "sector"}
+              onChange={(checked) => chooseGroup(checked ? "sector" : "none")}
               data-testid="market-map-group"
             />
+            <Show when={props.currency !== "USD"}>
+              <Checkbox
+                size="xs"
+                label="Theme"
+                checked={groupBy() === "theme"}
+                onChange={(checked) => chooseGroup(checked ? "theme" : "none")}
+                data-testid="market-map-group-theme"
+              />
+            </Show>
             <Switch
               size="xs"
               label="Logos"
@@ -1899,13 +1999,39 @@ export function MarketMapView(props: MarketMapViewProps) {
           unevaluated while flat — an eager spread would rebuild the sector
           option on every flat render. */}
       <Show when={grouped() && !expanded()}>
-        {(_visible) => (
-          <SectorTreemapCanvas
-            {...groupedCanvasProps()}
-            testId="market-map-grouped"
-            emptyTestId="market-map-grouped-empty"
-          />
-        )}
+        <Show
+          when={groupBy() !== "theme" || themeVersion() > 0}
+          fallback={
+            <Box
+              className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center gap-2 p-4 text-center"
+              data-testid="market-map-theme-pending"
+            >
+              <Text span size="sm" c={palette.VIZ_MUTED}>
+                {themeLoadFailed() ? "Themes could not be loaded." : "Loading themes…"}
+              </Text>
+              <Show when={themeLoadFailed()}>
+                <Button
+                  size="xs"
+                  onClick={() => {
+                    setThemeLoadFailed(false);
+                    setThemeRetry((n) => n + 1);
+                  }}
+                  data-testid="market-map-theme-retry"
+                >
+                  Retry
+                </Button>
+              </Show>
+            </Box>
+          }
+        >
+          {(_visible) => (
+            <SectorTreemapCanvas
+              {...groupedCanvasProps()}
+              testId="market-map-grouped"
+              emptyTestId="market-map-grouped-empty"
+            />
+          )}
+        </Show>
       </Show>
       <Show when={grouped() && expanded()}>
         {(_visible) => (

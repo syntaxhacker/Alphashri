@@ -105,6 +105,66 @@ def test_all_losing_hits_ruin():
     assert out["longest_loss_streak_p95"] == 3.0
 
 
+def test_single_trade_is_degenerate_but_valid():
+    out = simulate_monte_carlo([-25.0], n_sims=5, seed=0)
+
+    assert out["horizon"] == 1
+    assert out["worst_final_pnl"] == out["best_final_pnl"] == -25.0
+    # With one sample every percentile is that sample.
+    assert set(out["percentiles"]["final_pnl"].values()) == {-25.0}
+    assert out["longest_loss_streak_median"] == 1.0
+
+
+def test_all_zero_pnl_is_degenerate_but_valid():
+    out = simulate_monte_carlo([0.0, 0.0, 0.0], n_sims=10, seed=0)
+
+    assert out["prob_profit"] == 0.0
+    assert out["risk_of_ruin"] == 0.0
+    assert out["worst_final_pnl"] == out["best_final_pnl"] == 0.0
+    assert out["expectancy_mean"] == 0.0
+    assert out["percentiles"]["max_drawdown_abs"]["p95"] == 0.0
+    assert out["percentiles"]["max_drawdown_pct"]["p95"] == 0.0
+    assert out["longest_loss_streak_p95"] == 0.0
+    assert sum(out["histogram"]["counts"]) == 10
+
+
+def test_n_sims_one_is_degenerate_but_valid():
+    out = simulate_monte_carlo(PNL, n_sims=1, seed=0)
+
+    assert out["n_sims"] == 1
+    assert sum(out["histogram"]["counts"]) == 1
+    for name in ("final_pnl", "max_drawdown_pct", "max_drawdown_abs"):
+        assert len(set(out["percentiles"][name].values())) == 1
+
+
+@pytest.mark.parametrize("method", ["bootstrap", "permutation"])
+def test_chunk_boundaries_do_not_change_results(monkeypatch, method):
+    import backtest.monte_carlo as mc
+
+    kwargs = dict(n_sims=17, method=method, seed=11)
+    monkeypatch.setattr(mc, "_CHUNK_ELEMENTS", 10**9)
+    single = simulate_monte_carlo(PNL, **kwargs)
+
+    # horizon 7 and 7 elements -> chunk size 1: every simulation is its own
+    # chunk, so any per-chunk RNG or accumulator drift shows up here.
+    monkeypatch.setattr(mc, "_CHUNK_ELEMENTS", 7)
+    chunked = simulate_monte_carlo(PNL, **kwargs)
+
+    assert chunked == single
+
+
+@pytest.mark.parametrize("threshold", [0.0, 0.5, 1.0])
+def test_ruin_threshold_accepts_unit_interval(threshold):
+    out = simulate_monte_carlo(PNL, n_sims=5, ruin_threshold=threshold)
+    assert out["ruin_threshold"] == threshold
+
+
+@pytest.mark.parametrize("bad", [1.5, 2.0])
+def test_rejects_ruin_threshold_above_one(bad):
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        simulate_monte_carlo(PNL, n_sims=10, ruin_threshold=bad)
+
+
 def test_ruin_threshold_boundary_is_inclusive():
     # Equity 500 == 0.5 * 1000 counts as ruin; 501 does not.
     at_line = simulate_monte_carlo([-500.0], n_sims=5, initial_equity=1000.0)

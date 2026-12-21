@@ -124,6 +124,34 @@ describe("createSubscriber", () => {
 
     expect(listener).toHaveBeenCalledTimes(1);
   });
+
+  it("a throwing subscriber does not stop the later subscribers", () => {
+    const { subscribe, notify } = createSubscriber();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const later = vi.fn();
+    subscribe(() => {
+      throw new Error("boom");
+    });
+    subscribe(later);
+
+    expect(() => notify()).not.toThrow();
+
+    expect(later).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it("does not visit a subscriber registered during delivery until the next notify", () => {
+    const { subscribe, notify } = createSubscriber();
+    const late = vi.fn();
+    subscribe(() => subscribe(late));
+
+    notify();
+    expect(late).not.toHaveBeenCalled();
+
+    notify();
+    expect(late).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("createFieldSubscriber", () => {
@@ -215,5 +243,49 @@ describe("createFieldSubscriber", () => {
 
     expect(global).toHaveBeenCalledTimes(1);
     expect(onLoading).not.toHaveBeenCalled();
+  });
+
+  it("a throwing global listener does not stop field listeners", () => {
+    const { subscribe, subscribeToFields, notify } = setup();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onLoading = vi.fn();
+    subscribe(() => {
+      throw new Error("boom");
+    });
+    subscribeToFields(["loading"], onLoading);
+
+    expect(() => notify(["loading"])).not.toThrow();
+
+    expect(onLoading).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it("a throwing field listener does not stop another field listener", () => {
+    const { subscribeToFields, notify } = setup();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const later = vi.fn();
+    subscribeToFields(["loading"], () => {
+      throw new Error("boom");
+    });
+    subscribeToFields(["loading"], later);
+
+    expect(() => notify(["loading"])).not.toThrow();
+
+    expect(later).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it("does not visit a global listener registered during delivery until the next notify", () => {
+    const { subscribe, notify } = setup();
+    const late = vi.fn();
+    subscribe(() => subscribe(late));
+
+    notify(["loading"]);
+    expect(late).not.toHaveBeenCalled();
+
+    notify(["loading"]);
+    expect(late).toHaveBeenCalledTimes(1);
   });
 });

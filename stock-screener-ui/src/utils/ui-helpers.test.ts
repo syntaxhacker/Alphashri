@@ -12,6 +12,7 @@ import {
   formatDateTimeHuman,
   formatDateTimeCompact,
   formatTradeTime,
+  formatAgeLong,
   formatDuration,
   formatElapsed,
   formatTimeOnly,
@@ -314,6 +315,24 @@ describe("formatTradeTime", () => {
 
   test("handles empty string", () => {
     expect(formatTradeTime("")).toBe("-");
+  });
+
+  test("handles an unparseable date instead of rendering NaN fields", () => {
+    expect(formatTradeTime("not-a-date")).toBe("-");
+  });
+});
+
+describe("formatAgeLong", () => {
+  test("formats finite millisecond deltas", () => {
+    expect(formatAgeLong(30_000)).toBe("just now");
+    expect(formatAgeLong(5 * 60_000)).toBe("5 min ago");
+    expect(formatAgeLong(3 * 3_600_000)).toBe("3 h ago");
+    expect(formatAgeLong(2 * 86_400_000)).toBe("2 d ago");
+  });
+
+  test("returns '-' for non-finite deltas instead of 'NaN d ago'", () => {
+    expect(formatAgeLong(Number.NaN)).toBe("-");
+    expect(formatAgeLong(Infinity)).toBe("-");
   });
 });
 
@@ -737,8 +756,8 @@ describe("formatTimeAgo", () => {
   });
 
   test("handles invalid dates", () => {
-    expect(formatTimeAgo("not-a-date")).toBe("Invalid Date");
-    expect(formatTimeAgo("")).toBe("Invalid Date");
+    expect(formatTimeAgo("not-a-date")).toBe("-");
+    expect(formatTimeAgo("")).toBe("-");
   });
 
   test("handles future dates", () => {

@@ -17,7 +17,7 @@ import { hasLogo, logoUrl } from "@/config/logos";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
-import { formatSignedPct, isFiniteNumber } from "./vis/visScale";
+import { formatSignedPct, isFiniteNumber, robustScaleMax } from "./vis/visScale";
 
 /**
  * Swing Desk "Extension × Strength": how far a name sits from its SMA20 (x, %)
@@ -595,6 +595,21 @@ const hasSwingInputs = (row: MarketRow): boolean =>
   swingExtension(row.close, row.sma20) !== null &&
   isFiniteNumber(row?.perf1m);
 
+const swingCapOf = (row: MarketRow): number =>
+  isFiniteNumber(row?.marketCapCr) && row.marketCapCr > 0 ? row.marketCapCr : 0;
+
+/**
+ * Robust bubble-radius peak for the plotted rows: one mega-cap must not pin
+ * every other circle to the minimum. No domination keeps the exact maximum,
+ * so normal data is unchanged; the true cap stays on the point.
+ */
+export function swingSizePeak(rows: MarketRow[]): { peak: number; capped: boolean } {
+  const caps = (rows ?? []).filter(hasSwingInputs).map(swingCapOf);
+  const max = Math.max(0, ...caps);
+  const peak = Math.max(0, robustScaleMax(caps) ?? 0);
+  return { peak, capped: peak < max };
+}
+
 /**
  * Eligible rows (close, a positive SMA20 and a 1M return) become points;
  * everything else is excluded and counted so the footer can disclose it.
@@ -608,21 +623,19 @@ export function buildSwingPoints(rows: MarketRow[], narrow = false): {
   const all = rows ?? [];
   const eligible = all.filter(hasSwingInputs);
   const pcts = percentileRanks(eligible.map((row) => row.perf1m as number));
-  const capOf = (row: MarketRow): number =>
-    isFiniteNumber(row?.marketCapCr) && row.marketCapCr > 0 ? row.marketCapCr : 0;
-  const maxCap = Math.max(0, ...eligible.map(capOf));
+  const sizePeak = swingSizePeak(eligible).peak;
   const points: SwingScatterPoint[] = eligible.map((row, i) => {
     const extension = swingExtension(row.close, row.sma20) as number;
     const above = swingAboveSma50(row);
     const fill = swingPointColor(above);
     const labelled = false;
-    const cap = capOf(row) > 0 ? row.marketCapCr : null;
+    const cap = swingCapOf(row) > 0 ? row.marketCapCr : null;
     return {
       name: row.symbol,
       id: row.symbol,
       sym: row.symbol,
       symbol: "circle",
-      symbolSize: swingPointSize(cap, maxCap),
+      symbolSize: swingPointSize(cap, sizePeak),
       cap,
       logoid: safeLogoid(row.logoid),
       company:
@@ -922,7 +935,11 @@ export function buildSwingPoints(rows: MarketRow[], narrow = false): {
     const clampedCx = loX > hiX ? ref.plotWidthPx / 2 : clamp(naturalCx, loX, hiX);
     point.labelDx = round3(clampedCx - centreX);
   }
-  return { points, excludedCount: all.length - eligible.length, total: all.length };
+  return {
+    points,
+    excludedCount: all.length - eligible.length,
+    total: all.length,
+  };
 }
 
 const escapeHtml = (value: string): string =>
@@ -1529,6 +1546,9 @@ export function SwingScatterView(props: VisRenderProps & { embedded?: boolean; t
         </Show>
         <Text span size="xs" c={VIZ_MUTED} data-testid="swing-scatter-axis-note">
           x: extension vs SMA20 % (clamped ±15%) · y: 1M percentile · labels: extremes, ≤3 per corner
+        </Text>
+        <Text span size="xs" c={VIZ_MUTED} data-testid="swing-scatter-size-note">
+          area ∝ √market cap{swingSizePeak(props.rows ?? []).capped ? " (scale capped at p90)" : ""}
         </Text>
         <Text span size="xs" c={VIZ_MUTED} data-testid="swing-scatter-excluded">
           excluded {built().excludedCount} · missing close/SMA20/1M return

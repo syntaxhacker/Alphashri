@@ -47,6 +47,7 @@ import {
   quadrantLabelPlacements,
   newHighBadgeTitle,
   quadrantPointNumbers,
+  range52PointSize,
   range52SortLabel,
   selectedTouchStatement,
   sideLastTouchDate,
@@ -664,6 +665,32 @@ describe("calendar-day contract (one unit: days, never bars)", () => {
     // The shared stats carry the same max the View captions use.
     expect(selectRange52Points(rowsFor(45), "high").yMax).toBe(60);
     expect(selectRange52Points([], "high").yMax).toBe(30);
+  });
+
+  test("bubble radius peak is capped so one mega-cap cannot pin every other bubble", () => {
+    const rows = Array.from({ length: 44 }, (_, index) =>
+      makeRow({ symbol: `S${index}`, marketCapCr: index + 1, highDaysAgo: 5 }),
+    );
+    const normal = selectRange52Points(rows, "high");
+    // No domination: the peak is the plain maximum cap.
+    expect(normal.sizeCapped).toBe(false);
+    expect(normal.sizePeak).toBe(44);
+    expect(normal.points.find((point) => point.sym === "S0")!.symbolSize).toBe(
+      range52PointSize(1, 44),
+    );
+
+    const dominated = selectRange52Points(
+      [...rows, makeRow({ symbol: "BIG", marketCapCr: 1_000_000, highDaysAgo: 5 })],
+      "high",
+    );
+    expect(dominated.sizeCapped).toBe(true);
+    expect(dominated.sizePeak).toBe(40);
+    // The true cap survives on the point; only the drawn radius is clamped.
+    expect(dominated.points.find((point) => point.sym === "BIG")!.cap).toBe(1_000_000);
+    expect(dominated.points.find((point) => point.sym === "S0")!.symbolSize).toBe(
+      range52PointSize(1, 40),
+    );
+    expect(range52PointSize(1, 40)).toBeGreaterThan(range52PointSize(1, 1_000_000));
   });
 
   test("wide label placer de-collides a <=90d cluster by planning on the data-driven y-max", () => {

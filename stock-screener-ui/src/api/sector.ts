@@ -46,3 +46,42 @@ export async function fetchSectorGroups({
   });
   return jsonOrThrow<SectorGroupsPayload>(response, "Failed to fetch group performance");
 }
+
+export interface ThemeMembership {
+  slug: string;
+  name: string;
+  symbols: string[];
+}
+
+export interface ThemeMembershipPayload {
+  themes: ThemeMembership[];
+}
+
+/**
+ * Symbol -> theme display names, for the heatmap's Group by theme.
+ *
+ * One bulk request: theme membership is DB-backed on the server (curated
+ * themes are India-only), so the client never guesses it. A symbol may belong
+ * to several themes and appears in each list; keys are uppercased and trimmed
+ * so the market rows' symbols match regardless of exchange prefix casing.
+ */
+export async function fetchThemeMembership(
+  signal?: AbortSignal,
+): Promise<Map<string, string[]>> {
+  const response = await fetchWithAuth(`${API_ENDPOINTS.SECTOR}/themes/members`, { signal });
+  const payload = await jsonOrThrow<ThemeMembershipPayload>(
+    response,
+    "Failed to fetch theme membership",
+  );
+  const bySymbol = new Map<string, string[]>();
+  for (const theme of payload.themes ?? []) {
+    for (const symbol of theme.symbols ?? []) {
+      const key = String(symbol).trim().toUpperCase();
+      if (!key) continue;
+      const list = bySymbol.get(key);
+      if (list) list.push(theme.name);
+      else bySymbol.set(key, [theme.name]);
+    }
+  }
+  return bySymbol;
+}

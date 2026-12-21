@@ -1,0 +1,265 @@
+import { createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js";
+import {
+  acquireMarketSnapshot,
+  releaseMarketSnapshot,
+  type MarketSnapshotEntry,
+} from "@/components/window/panels/marketSnapshotHub";
+import type { ChartCandle } from "@/types/chartPatterns";
+import type { MarketUniverse } from "@/types/marketScreener";
+import { normalizeSymbol } from "@/config/tvSymbols";
+import { lookbackMinutesForTimeframe } from "@/config/patterns";
+import { sessionDateKey, toEpochMs, type ChartMarket } from "@/utils/chart/time";
+import { isMarketOpenNow } from "@/state/holidays";
+import { isUsMarketOpen } from "@/utils/marketClock";
+
+/**
+ * One vendor-delayed market quote for the charted symbol.
+ *
+ * `delayLabel` is deliberately conservative: the market snapshot is a
+ * TradingView scan (and its global index rows ride an Upstox feed), so a quote
+ * never reads "live"/"real-time" here. The chart's own source chip is the place
+ * where a genuinely real-time (0s) feed can say so.
+ */
+export interface ChartLiveQuote {
+  /** Bare uppercase ticker the row matched. */
+  symbol: string;
+  /** Last traded price from the snapshot row. */
+  ltp: number;
+  /** Day change in percent, null when the row omits it. */
+  changePct: number | null;
+  /** Snapshot stamp (IST) the quote came from. */
+  asOf: string | null;
+  /** Honest vendor-delay wording, e.g. "TV 15m delayed". Never "live". */
+  delayLabel: string;
+}
+
+export interface UseChartLiveCandleOptions {
+  symbol: Accessor<string>;
+  /** Chart market; picks the snapshot universe and the session clock. */
+  market?: Accessor<ChartMarket>;
+  /** Historical replay/as-of frame: a live tick has no meaning there. */
+  replay?: Accessor<boolean>;
+  /** Session gate; defaults to the market-aware exchange clock. */
+  marketOpen?: Accessor<boolean>;
+  /** Snapshot universe; defaults to all_equity (India) / us (USA). */
+  universe?: Accessor<MarketUniverse>;
+}
+
+export interface UseChartLiveCandleResult {
+  /** Latest quote for the symbol, null while gated or absent from the frame. */
+  quote: Accessor<ChartLiveQuote | null>;
+  /** True while the hook holds a snapshot subscription (open, visible, live). */
+  active: Accessor<boolean>;
+}
+
+/** The session gate re-reads the exchange clock at this cadence. */
+export const SESSION_RECHECK_MS = 30_000;
+
+function documentVisible(): boolean {
+  if (typeof document === "undefined") return true;
+  return document.visibilityState !== "hidden" && !document.hidden;
+}
+
+/**
+ * Vendor-delay wording for a market snapshot. `update_mode` is the feed's own
+ * mode (`delayed_streaming_900`, `streaming`, …); a delayed mode yields its
+ * advertised delay, anything else stays a plain "TV delayed" because the
+ * snapshot is a scan even when the underlying feed streams. Never "live".
+ */
+export function quoteDelayLabel(updateMode?: string | null): string {
+  const mode = typeof updateMode === "string" ? updateMode.toLowerCase() : "";
+  const match = /delayed[^0-9]*(\d+)/.exec(mode);
+  const seconds = match ? Number(match[1]) : Number.NaN;
+  if (Number.isFinite(seconds) && seconds > 0) {
+    if (seconds < 60) return `TV ${Math.round(seconds)}s delayed`;
+    if (seconds < 3600) return `TV ${Math.round(seconds / 60)}m delayed`;
+    return `TV ${Math.round(seconds / 3600)}h delayed`;
+  }
+  return "TV delayed";
+}
+
+/**
+ * Subscribe to the shared market-snapshot hub for one symbol and expose its
+ * latest LTP/day change reactively.
+ *
+ * The hub (not this hook) owns the SSE connection and the snapshot poll:
+ * `streamOnly` borrows the stream lifetime without starting a second poll, so
+ * a chart page costs no extra market request while a data consumer (the
+ * breadth pill, spotlight, market panel) already drives the same universe
+ * entry. While the session is closed, the tab hidden, or a replay frame is
+ * open the entry is released entirely.
+ */
+export function useChartLiveCandle(
+  options: UseChartLiveCandleOptions,
+): UseChartLiveCandleResult {
+  const market = () => options.market?.() ?? "india";
+
+  const [visible, setVisible] = createSignal(documentVisible());
+  if (typeof document !== "undefined") {
+    const onVisibilityChange = () => setVisible(documentVisible());
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    onCleanup(() => document.removeEventListener("visibilitychange", onVisibilityChange));
+  }
+
+  // A plain clock read is not reactive; re-run the gate at a coarse cadence so
+  // a session that opens/closes while the chart is mounted flips it. Hosts
+  // that already hold the backend session state pass `marketOpen` instead.
+  const [clockTick, setClockTick] = createSignal(0);
+  if (!options.marketOpen) {
+    const timer = setInterval(() => setClockTick((n) => n + 1), SESSION_RECHECK_MS);
+    onCleanup(() => clearInterval(timer));
+  }
+  const marketOpen = () => {
+    clockTick();
+    const override = options.marketOpen;
+    if (override) return override();
+    return market() === "usa" ? isUsMarketOpen() : isMarketOpenNow();
+  };
+  const replay = () => options.replay?.() ?? false;
+
+  const active = createMemo(
+    () =>
+      Boolean(normalizeSymbol(options.symbol())) && !replay() && marketOpen() && visible(),
+  );
+
+  // One hub ref while active; `onCleanup` releases it on every gate flip and on
+  // unmount, so a closed market or hidden tab keeps no stream alive for us.
+  const [entry, setEntry] = createSignal<MarketSnapshotEntry | null>(null);
+  createEffect(() => {
+    if (!active()) return;
+    const universe =
+      options.universe?.() ?? (market() === "usa" ? ("us" as const) : ("all_equity" as const));
+    const acquired = acquireMarketSnapshot(universe, { streamOnly: true });
+    setEntry(acquired);
+    onCleanup(() => {
+      setEntry(null);
+      releaseMarketSnapshot(acquired);
+    });
+  });
+
+  const quote = createMemo<ChartLiveQuote | null>(() => {
+    const current = entry();
+    if (!current || !active()) return null;
+    const target = normalizeSymbol(options.symbol());
+    const row = current.hook.rows().find((candidate) => normalizeSymbol(candidate.symbol) === target);
+    const ltp = row?.close;
+    if (typeof ltp !== "number" || !Number.isFinite(ltp) || ltp <= 0) return null;
+    return {
+      symbol: target,
+      ltp,
+      changePct:
+        typeof row?.change === "number" && Number.isFinite(row.change) ? row.change : null,
+      asOf: current.hook.asOf() ?? current.hook.snapshot()?.asOf ?? null,
+      delayLabel: quoteDelayLabel(current.hook.updateMode()),
+    };
+  });
+
+  return { quote, active };
+}
+
+/** Exchange bucket a candle instant belongs to, as a comparable string. */
+function bucketKey(ms: number, minutes: number, timeZone: string): string | null {
+  const iso = new Date(ms).toISOString();
+  if (minutes >= 43_200) {
+    // Monthly bars: calendar month in the market zone.
+    const key = sessionDateKey(iso, timeZone);
+    return key ? key.slice(0, 7) : null;
+  }
+  if (minutes >= 10_080) {
+    // Weekly bars: Monday-anchored calendar week.
+    const key = sessionDateKey(iso, timeZone);
+    return key ? mondayOf(key) : null;
+  }
+  if (minutes >= 1_440) {
+    // Daily bars: the session date, not an epoch-day (an IST session starts
+    // on the previous UTC day).
+    return sessionDateKey(iso, timeZone);
+  }
+  return String(Math.floor(ms / (minutes * 60_000)));
+}
+
+/** Monday (`YYYY-MM-DD`) of the calendar week holding `dateKey`. */
+function mondayOf(dateKey: string): string {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const stamp = Date.UTC(year, month - 1, day);
+  if (!Number.isFinite(stamp)) return dateKey;
+  const weekday = new Date(stamp).getUTCDay(); // 0 = Sunday
+  return new Date(stamp - ((weekday + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Whether the last candle's bucket has rolled over by `nowMs`. */
+export function candleBucketRolled(
+  lastTimestamp: string,
+  timeframe: string,
+  timeZone: string,
+  nowMs: number = Date.now(),
+): boolean {
+  const lastMs = toEpochMs(lastTimestamp, timeZone);
+  if (!Number.isFinite(lastMs)) return false; // unknown stamp: patch in place, never append blindly
+  const minutes = lookbackMinutesForTimeframe(timeframe);
+  if (minutes == null) return nowMs - lastMs >= 60_000;
+  if (minutes < 1_440) {
+    // Intraday: the series' own bar grid is the anchor, so a 09:15-stamped
+    // 1h series rolls at 10:15 rather than at the epoch hour.
+    return nowMs >= lastMs + minutes * 60_000;
+  }
+  const last = bucketKey(lastMs, minutes, timeZone);
+  const now = bucketKey(nowMs, minutes, timeZone);
+  return last != null && now != null && last !== now;
+}
+
+/**
+ * Timestamp for a candle appended after a rollover. Intraday stays on the
+ * existing series' grid; daily/weekly/monthly use the current calendar bucket
+ * in the market zone (date-only, which the chart time helpers pin to that zone).
+ */
+export function liveBucketTimestamp(
+  lastTimestamp: string,
+  timeframe: string,
+  timeZone: string,
+  nowMs: number = Date.now(),
+): string {
+  const minutes = lookbackMinutesForTimeframe(timeframe);
+  if (minutes != null && minutes >= 1_440) {
+    const key = sessionDateKey(new Date(nowMs).toISOString(), timeZone);
+    if (!key) return new Date(nowMs).toISOString();
+    if (minutes >= 43_200) return `${key.slice(0, 7)}-01`;
+    if (minutes >= 10_080) return mondayOf(key);
+    return key;
+  }
+  const duration = (minutes ?? 1) * 60_000;
+  const lastMs = toEpochMs(lastTimestamp, timeZone);
+  const anchor = Number.isFinite(lastMs) ? lastMs : nowMs - (nowMs % duration);
+  const start = anchor + Math.floor((nowMs - anchor) / duration) * duration;
+  return new Date(start).toISOString();
+}
+
+/**
+ * Patch the last candle with a live LTP, or append a fresh one when its
+ * bucket has rolled over. High/low never shrink: an in-bucket tick keeps the
+ * running extremes and only moves the close. The previous array is returned
+ * unchanged when nothing moved, so the chart's data signature stays stable.
+ */
+export function applyLiveCandle(
+  candles: readonly ChartCandle[],
+  ltp: number,
+  timeframe: string,
+  timeZone: string,
+  nowMs: number = Date.now(),
+): ChartCandle[] {
+  const list = candles as ChartCandle[];
+  if (list.length === 0) return list;
+  if (typeof ltp !== "number" || !Number.isFinite(ltp) || ltp <= 0) return list;
+  const last = list[list.length - 1]!;
+
+  if (candleBucketRolled(last.t, timeframe, timeZone, nowMs)) {
+    const t = liveBucketTimestamp(last.t, timeframe, timeZone, nowMs);
+    if (t === last.t) return list; // same stamp: patching is safer than a duplicate bar
+    return [...list, { t, o: ltp, h: ltp, l: ltp, c: ltp, v: 0 }];
+  }
+
+  const high = Math.max(last.h, ltp);
+  const low = Math.min(last.l, ltp);
+  if (last.c === ltp && last.h === high && last.l === low) return list;
+  return [...list.slice(0, -1), { ...last, c: ltp, h: high, l: low }];
+}

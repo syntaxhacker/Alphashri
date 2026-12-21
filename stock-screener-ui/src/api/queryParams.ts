@@ -69,6 +69,16 @@ export function buildQueryString(entries: readonly QueryParamEntry[]): string {
   return qs ? `?${qs}` : "";
 }
 
+/** Set a numeric param only when it is finite (undefined/NaN/±Infinity are omitted). */
+export function setNumberParam(
+  params: URLSearchParams,
+  key: string,
+  value: number | undefined,
+): void {
+  if (value == null || !Number.isFinite(value)) return;
+  params.set(key, String(value));
+}
+
 /**
  * Normalize a free-text filter list: trim each item, drop empties,
  * de-duplicate preserving first occurrence. Accepts either an array (store

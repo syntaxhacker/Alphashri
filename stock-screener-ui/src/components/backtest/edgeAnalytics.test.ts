@@ -65,13 +65,17 @@ describe("bucketBy", () => {
       [
         makeTrade({ net_pnl: undefined as never }),
         makeTrade({ net_pnl: Number.NaN }),
+        makeTrade({ net_pnl: null as never }),
+        makeTrade({ net_pnl: "" as never }),
         makeTrade({ net_pnl: "10" as never }),
         makeTrade({ net_pnl: 5 }),
       ],
       () => ({ key: "a", label: "A", order: 0 }),
     );
+    // null/"" are unknown, not breakeven: they add no count and no 0-P&L bucket.
     // NaN/undefined never reach the sum (no ₹NaN), and "10" adds 10, not "10".
     expect(out[0]).toMatchObject({ count: 2, wins: 2, netPnl: 15 });
+    expect(out[0].breakeven).toBe(0);
     expect(Number.isFinite(out[0].netPnl)).toBe(true);
   });
 });
@@ -377,6 +381,24 @@ describe("bestWorstBySymbol (R51)", () => {
 
   test("empty pooled input yields nulls", () => {
     expect(bestWorstBySymbol([])).toEqual({ best: null, worst: null });
+  });
+
+  test("null/empty nets are unknown, never a zero-P&L contributor", () => {
+    // Number(null)/Number("") are 0: without the guard NULLONLY would become
+    // the "best" symbol and MIXED would count two trades.
+    const nullOnly = bestWorstBySymbol([
+      { symbol: "NULLONLY", net_pnl: null },
+      { symbol: "LOSS", net_pnl: -2 },
+    ]);
+    expect(nullOnly.best).toEqual({ symbol: "LOSS", count: 1, netPnl: -2 });
+    expect(nullOnly.worst).toEqual({ symbol: "LOSS", count: 1, netPnl: -2 });
+
+    const mixed = bestWorstBySymbol([
+      { symbol: "MIXED", net_pnl: null },
+      { symbol: "MIXED", net_pnl: "" },
+      { symbol: "MIXED", net_pnl: -5 },
+    ]);
+    expect(mixed.worst).toEqual({ symbol: "MIXED", count: 1, netPnl: -5 });
   });
 });
 

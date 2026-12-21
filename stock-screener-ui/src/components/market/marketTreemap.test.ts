@@ -29,6 +29,7 @@ import {
   suppressTinyFlatLabels,
   MARKET_SIZE_METRICS,
   MARKET_SIZE_METRIC_VALUES,
+  MARKET_HEATMAP_STOPS,
   isMarketSizeMetric,
   marketColorDomain,
   marketColorRampCss,
@@ -44,7 +45,6 @@ import {
 } from "./marketTreemap";
 import { currencyFor } from "@/config/currency";
 import {
-  VIRIDIS_STOPS,
   MARKET_RAMP_NEUTRAL,
   MARKET_RAMP_STRONG_GREEN,
   MARKET_RAMP_STRONG_RED,
@@ -504,7 +504,7 @@ describe("every metric paints with the red-green ramp, never a new hue", () => {
 
   test("the legend gradient is the 9-stop diverging ramp", () => {
     const css = marketColorRampCss();
-    for (const stop of VIRIDIS_STOPS) expect(css, `${stop} missing from the legend`).toContain(stop);
+    for (const stop of MARKET_HEATMAP_STOPS) expect(css, `${stop} missing from the legend`).toContain(stop);
     for (const stop of [MARKET_RAMP_STRONG_RED, MARKET_RAMP_NEUTRAL, MARKET_RAMP_STRONG_GREEN]) {
       expect(css).not.toContain(stop);
     }
@@ -812,7 +812,10 @@ describe("nested sector → stocks treemap", () => {
     // zoom/link branch, so "link" drills Other while leaf clicks keep
     // opening symbols with no zoom side effect.
     expect(series.nodeClick).toBe("link");
-    expect(series.animation).toBe(false);
+    // A real non-zero update duration: zero would NaN-poison the treemap
+    // update animation (see MarketMapView's setOption branch).
+    expect(series.animation).toBe(true);
+    expect(series.animationDurationUpdate).toBe(240);
     expect(series.leafDepth).toBe(2);
     expect(series.breadcrumb?.show).toBe(true);
     // Depth-3 tail stocks get the same stock level style as depth-2 leaves.
@@ -1206,6 +1209,17 @@ describe("colour domain — backend aggregates with visible-range fallback", () 
     expect(sample).toEqual({ min: -43, max: 12026, clampedLow: false, clampedHigh: false });
   });
 
+  test("a cap-less row does not move the fallback market-cap domain", () => {
+    const capped = toTreemapRow(base);
+    const capLess = toTreemapRow(noFundamentals);
+    expect(capLess.market_cap).toBeNull();
+    const alone = marketColorDomain([capped] as HeatmapStock[], "market_cap");
+    const mixed = marketColorDomain([capped, capLess] as HeatmapStock[], "market_cap");
+    expect(mixed).toEqual(alone);
+    // The domain is the real cap's, not 0..cap.
+    expect(mixed.min).toBeGreaterThan(0);
+  });
+
   test("an invalid or missing-metric aggregate bound falls back to the visible range", () => {
     const nan = marketColorDomain(asStocks(CLEAN), "perf_1m", {
       perf_1m: { min: Number.NaN, max: 10 },
@@ -1287,8 +1301,8 @@ describe("market ramp — intensity grows with magnitude", () => {
  * without a deliberate edit to this spec and to palette.ts.
  */
 const RED_GREEN_SPEC = [
-  "#e5606a", "#b4515b", "#82424c", "#51333c", "#1F242D",
-  "#23443d", "#27644c", "#2b835c", "#2fa36b",
+  "#D92B3F", "#B92E44", "#8A3347", "#572F3B", "#1F242D",
+  "#1E4A39", "#1D6A4A", "#1B905F", "#29C37E",
 ] as const;
 
 const specRgb = (hex: string): string => {
@@ -1311,6 +1325,7 @@ describe("red-green market ramp — token-derived spec", () => {
     }
     // Midpoint is the raised surface — the neutral anchor, not a tinted hue.
     expect(marketLerpRgb(50), "ramp midpoint must be stop 4").toBe(specRgb("#1F242D"));
+    expect(marketLerpRgb(Number.NaN), "NaN must degrade to the midpoint").toBe(marketLerpRgb(50));
     const mid = specRgb(RED_GREEN_SPEC[4]!);
     const midInk = pickTextColor(mid, TEXT_ON_ACCENT);
     expect(contrastRatio(midInk, mid), `${midInk} on ${mid}`).toBeGreaterThanOrEqual(4.5);
@@ -1339,7 +1354,7 @@ describe("red-green market ramp — token-derived spec", () => {
     const stocks = values.map((v, i) => ({ symbol: `S${i}`, perf_1m: v } as unknown as HeatmapStock));
     // Deliberately narrower than anything the rows compute: proves consumption.
     const domain = marketColorDomain(stocks, "perf_1m", { perf_1m: { min: -10, max: 10 } });
-    expect(marketTileColor("perf_1m", 12026, domain.min, domain.max)).toBe(specRgb("#2fa36b"));
+    expect(marketTileColor("perf_1m", 12026, domain.min, domain.max)).toBe(specRgb("#29C37E"));
     expect(domain.clampedHigh).toBe(true);
     expect(domain.max).toBeLessThan(100);
   });
@@ -1347,7 +1362,7 @@ describe("red-green market ramp — token-derived spec", () => {
   test("(f) the NSE and sector heatmaps keep their green/red fills byte-for-byte", () => {
     expect(getSignedMetricColor(-2.5, -2.5, 1.25)).toBe("rgb(168,41,50)");
     expect(getSignedMetricColor(1.25, -2.5, 1.25)).toBe("rgb(24,155,95)");
-    expect(marketTileColor("perf_1m", 43, -43, 43)).toBe(specRgb("#2fa36b"));
+    expect(marketTileColor("perf_1m", 43, -43, 43)).toBe(specRgb("#29C37E"));
   });
 });
 
@@ -1650,18 +1665,20 @@ describe("degenerate treemap rows and formatters", () => {
     const out = toTreemapRow(null as unknown as MarketRow);
     expect(out.symbol).toBe("");
     expect(out.sector).toBe("—");
-    expect(out.market_cap).toBe(0);
+    // Missing/invalid caps stay missing (null), never a real 0 that would
+    // enter the colour domain as a data point.
+    expect(out.market_cap).toBeNull();
     expect(Number.isNaN(out.price)).toBe(true);
     expect(out.rsi).toBeNull();
     const peFmt = MARKET_METRICS.find((m) => m.value === "pe_ratio")!.fmt;
     expect(peFmt(out.pe_ratio)).toBe("—");
 
-    expect(toTreemapRow({ ...base, marketCapCr: -5000 }).market_cap).toBe(0);
+    expect(toTreemapRow({ ...base, marketCapCr: -5000 }).market_cap).toBeNull();
     expect(
       toTreemapRow({ ...base, currency: "USD", marketCapCr: null, marketCapUsdB: -3 }, "USD")
         .market_cap,
-    ).toBe(0);
-    expect(toTreemapRow({ ...base, marketCapCr: 0 }).market_cap).toBe(0);
+    ).toBeNull();
+    expect(toTreemapRow({ ...base, marketCapCr: 0 }).market_cap).toBeNull();
   });
 
   test("a missing-symbol tile tied on area does not crash the nested build or its narrow formatter", () => {

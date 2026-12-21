@@ -5,6 +5,7 @@ import { IconArrowsMaximize, IconRefresh, IconX } from "@/ui/icons";
 import { fetchTimeframes, fetchSymbolChart } from "@/api/chartPatterns";
 import { getCachedSymbolChart } from "@/pages/patterns/patternsFullscreen";
 import { useLevelBook } from "@/hooks/useLevelBook";
+import { applyLiveCandle, useChartLiveCandle } from "@/hooks/useChartLiveCandle";
 import type {
   ChartCandle,
   ChartDataSource,
@@ -65,6 +66,9 @@ const EMPTY_STATE_TIMEFRAMES = ["1D", "1W", "1h", "15m"];
 
 /** A stale live chart retries its tail at this cadence while the session is open. */
 const LIVE_POLL_MS = 20_000;
+
+/** Slow full-frame revalidation while the session is open (self-heals candles/indicators). */
+const LIVE_REVALIDATE_MS = 60_000;
 
 /** Canonical frames offered when a timeframe returns no candles at all. */
 const NO_CANDLE_TIMEFRAMES = [
@@ -477,7 +481,7 @@ function useSymbolPatternChartSolid(args: {
     mounted = false;
   });
 
-  const load = (refresh = false) => {
+  const load = (refresh = false, detect = true, preservePatterns = false) => {
     const symbol = args.symbol();
     const timeframe = args.timeframe();
     if (!symbol) {
@@ -539,6 +543,7 @@ function useSymbolPatternChartSolid(args: {
       chart: ChartPayload,
       market: ChartMarket,
       fallbackNote?: string,
+      preservePatterns = false,
     ) => {
       if (!mounted || requestToken !== token) return;
       const hits = sortHitsNewest(chart.hits ?? []);
@@ -556,36 +561,45 @@ function useSymbolPatternChartSolid(args: {
         (degraded ? chart.note || chart.error || null : null) ||
         fallbackNote ||
         null;
-      setState({
-        symbol,
-        hit,
-        hits,
-        overlays: chart.overlays ?? [],
-        candles: chart.candles ?? [],
-        candlesTimeframe: timeframe,
-        indicators: chart.indicators ?? null,
-        srZones: chart.sr_zones ?? [],
-        loading: false,
-        error: null,
-        note: chart.note || chart.warning || chart.error || fallbackNote || null,
-        warning,
-        source: readHitSource(hit, chart),
-        market,
-        feed: isUS ? readMetaString(meta.feed) : null,
-        feedSource: isUS ? readMetaString(meta.source) : null,
-        latencySeconds: isUS ? readLatencySeconds(meta.latency_seconds) : null,
-        delayLabel: isUS ? readMetaString(meta.delay_label) : null,
-        sessionDate: isUS ? readMetaString(meta.session_date) : null,
-        dataSource,
-        stale,
-        appended: readBarCount(chart.appended),
-        updated: readBarCount(chart.updated),
-        marketOpen: chart.market_open === true,
-        cacheThrough: readMetaString(chart.cache_through),
-        latestBar: readMetaString(chart.latest_bar),
-        cacheAgeSec: readCacheAge(chart.cache_age_sec),
-        refreshing: chart.refreshing === true,
-        appliedAsOf: asOf,
+      setState((prev) => {
+        // A detection-off revalidation carries no pattern artifacts; keep the
+        // ones already painted instead of blanking the panel every 60s.
+        const keepPatterns =
+          preservePatterns &&
+          prev.symbol === symbol &&
+          hits.length === 0 &&
+          (chart.overlays?.length ?? 0) === 0;
+        return {
+          symbol,
+          hit: keepPatterns ? prev.hit : hit,
+          hits: keepPatterns ? prev.hits : hits,
+          overlays: keepPatterns ? prev.overlays : chart.overlays ?? [],
+          candles: chart.candles ?? [],
+          candlesTimeframe: timeframe,
+          indicators: chart.indicators ?? null,
+          srZones: chart.sr_zones ?? [],
+          loading: false,
+          error: null,
+          note: chart.note || chart.warning || chart.error || fallbackNote || null,
+          warning,
+          source: keepPatterns ? prev.source : readHitSource(hit, chart),
+          market,
+          feed: isUS ? readMetaString(meta.feed) : null,
+          feedSource: isUS ? readMetaString(meta.source) : null,
+          latencySeconds: isUS ? readLatencySeconds(meta.latency_seconds) : null,
+          delayLabel: isUS ? readMetaString(meta.delay_label) : null,
+          sessionDate: isUS ? readMetaString(meta.session_date) : null,
+          dataSource,
+          stale,
+          appended: readBarCount(chart.appended),
+          updated: readBarCount(chart.updated),
+          marketOpen: chart.market_open === true,
+          cacheThrough: readMetaString(chart.cache_through),
+          latestBar: readMetaString(chart.latest_bar),
+          cacheAgeSec: readCacheAge(chart.cache_age_sec),
+          refreshing: chart.refreshing === true,
+          appliedAsOf: asOf,
+        };
       });
     };
 
@@ -652,8 +666,8 @@ function useSymbolPatternChartSolid(args: {
     // no second fallback. The backend enables `detect_patterns` for the US
     // feed, so the returned hits/trend lines render like any other chart.
     if (market === "usa") {
-      void fetchSymbolChart(symbol, timeframe, { ...baseOptions, market: "usa", detectPatterns: true })
-        .then((chart) => applyChart(chart, market))
+      void fetchSymbolChart(symbol, timeframe, { ...baseOptions, market: "usa", detectPatterns: detect })
+        .then((chart) => applyChart(chart, market, undefined, preservePatterns))
         .catch(fail);
       return;
     }
@@ -672,8 +686,8 @@ function useSymbolPatternChartSolid(args: {
     void fetchSymbolChart(symbol, timeframe, { ...baseOptions, detectPatterns: false })
       .then((chart) => {
         if (!mounted || requestToken !== token) return;
-        if ((chart.hits?.length ?? 0) > 0) {
-          applyChart(chart, market);
+        if ((chart.hits?.length ?? 0) > 0 || !detect) {
+          applyChart(chart, market, undefined, preservePatterns);
           return;
         }
         // Paint phase-1 candles/indicators now; detection runs behind them.
@@ -699,6 +713,11 @@ function useSymbolPatternChartSolid(args: {
       .catch(fail);
   };
 
+  // Seed + start the fetch during setup, not in a post-render effect: a
+  // prefetched open must paint candles on the very first frame instead of
+  // flashing the skeleton for the render -> effect gap.
+  load();
+  let primed = false;
   createEffect(() => {
     // Track every input the fetch depends on; re-runs when any of them change.
     args.symbol();
@@ -707,6 +726,11 @@ function useSymbolPatternChartSolid(args: {
     args.fromDate();
     args.market();
     args.universe();
+    // The setup call above already loaded this first frame.
+    if (!primed) {
+      primed = true;
+      return;
+    }
     load();
   });
 
@@ -733,7 +757,13 @@ function useSymbolPatternChartSolid(args: {
   const selectHit = (hit: PatternHitDTO) =>
     setState((prev) => (prev.symbol === hit.symbol ? { ...prev, hit } : prev));
 
-  return { state, selectHit, reload: () => load(true) };
+  return {
+    state,
+    selectHit,
+    reload: () => load(true),
+    /** Full-frame refresh with pattern detection disabled (live self-heal). */
+    revalidate: () => load(true, false, true),
+  };
 }
 
 /** First value if the param arrived as a (repeated) array, else the string. */
@@ -840,13 +870,59 @@ const ChartView = () => {
     setImpliedMoveRefreshKey((key) => key + 1);
   };
 
+  // Live LTP from the shared market-snapshot hub (no second poll: the hub owns
+  // the stream). Gated to an open session, a visible tab and a live frame.
+  const live = useChartLiveCandle({
+    symbol,
+    market,
+    replay: () => asOf() != null || fromDate() != null,
+    marketOpen: () => chart.state().marketOpen,
+  });
+  const chartTimeZone = () => MARKET_TIME_ZONE[market()];
+  // Same paint path as a refresh (props -> chart data memo -> setData): only
+  // the forming candle moves, so pattern detection never re-runs on a tick.
+  const displayCandles = createMemo(() => {
+    const quote = live.quote();
+    // A route change can render one frame of the previous symbol's candles;
+    // never patch those with the new symbol's quote.
+    if (!quote || chart.state().symbol !== symbol()) return chart.state().candles;
+    return applyLiveCandle(
+      chart.state().candles,
+      quote.ltp,
+      chart.state().candlesTimeframe ?? timeframe(),
+      chartTimeZone(),
+    );
+  });
+
+  const lastDisplayCandle = createMemo(() => {
+    const candles = displayCandles();
+    return candles.length ? candles[candles.length - 1] : null;
+  });
+
+  // Slow full-frame revalidation while the session is open: the live patch
+  // keeps the last candle honest, this heals candles/indicators around it.
+  // Detection stays off - it is a refresh, not a new pattern read.
+  const liveSession = createMemo(() => chart.state().marketOpen && !chart.state().error);
+  createEffect(() => {
+    if (!liveSession() || asOf() != null || fromDate() != null) return;
+    const timer = setInterval(() => {
+      if (chart.state().loading) return;
+      chart.revalidate();
+    }, LIVE_REVALIDATE_MS);
+    onCleanup(() => clearInterval(timer));
+  });
+
   const livePrice = createMemo(() => {
     if (asOf()) return null;
+    const quote = live.quote();
+    if (quote) return quote.ltp;
     const candles = chart.state().candles;
     return candles.length ? candles[candles.length - 1]?.c ?? null : null;
   });
   const liveChange = createMemo(() => {
     if (asOf()) return null;
+    const quote = live.quote();
+    if (quote?.changePct != null) return quote.changePct;
     const price = livePrice();
     if (price == null) return null;
     // Day change must use the previous session close, not the previous
@@ -965,7 +1041,9 @@ const ChartView = () => {
   // dispose and recreate it (createChart, every series, markers, zone
   // primitive, overlay canvas, ResizeObservers). The body already paints its
   // own skeleton while candles are empty and clears the series via setData([]).
-  const [hasPainted, setHasPainted] = createSignal(false);
+  // A seeded frame is already painted on the first render; starting from the
+  // actual candle count keeps the loader out of that frame.
+  const [hasPainted, setHasPainted] = createSignal(chart.state().candles.length > 0);
   createEffect(() => {
     if (chart.state().candles.length > 0) setHasPainted(true);
   });
@@ -1033,6 +1111,10 @@ const ChartView = () => {
           data-appended={chart.state().appended}
           data-updated={chart.state().updated}
           data-refreshing={chart.state().refreshing ? "1" : "0"}
+          data-live-ltp={live.quote()?.ltp ?? ""}
+          data-live-delay={live.quote()?.delayLabel ?? ""}
+          data-last-bar={lastDisplayCandle()?.t ?? ""}
+          data-last-close={lastDisplayCandle()?.c ?? ""}
           class="flex min-h-0 w-full flex-1 flex-col overflow-x-hidden overflow-y-auto bg-fin-bg lg:overflow-hidden"
         >
         {/* One stage, two presentations: expanding only restyles this node.
@@ -1135,6 +1217,18 @@ const ChartView = () => {
               >
                 UPDATED
               </Badge>
+            </Show>
+            <Show when={live.quote()}>
+              {(quote) => (
+                <Badge
+                  size="xs"
+                  color="dimmed"
+                  data-testid="chart-live-quote"
+                  title={`${quote().symbol} LTP from the vendor-delayed market snapshot${quote().asOf ? ` (as of ${quote().asOf})` : ""} · never real-time`}
+                >
+                  {`LTP · ${quote().delayLabel}`}
+                </Badge>
+              )}
             </Show>
             <Show when={isUS()}>
               <Show when={usFeedLabel()}>
@@ -1254,7 +1348,7 @@ const ChartView = () => {
               hit={chart.state().hit}
               hits={chart.state().hits}
               onSelectHit={chart.selectHit}
-              candles={chart.state().candles}
+              candles={displayCandles()}
               overlays={chart.state().overlays}
               timeframe={timeframe()}
               indicators={chart.state().indicators}

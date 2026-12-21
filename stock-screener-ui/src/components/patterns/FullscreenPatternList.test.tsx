@@ -12,9 +12,11 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import {
   FullscreenPatternList,
+  fullscreenHitKey,
   newestHit,
   sortHitsNewest,
 } from "./FullscreenPatternList";
+import { compareHitsNewest } from "./selectLastN";
 import { PATTERNS_EMPTY_COPY } from "./patternFormat";
 
 function makeHit(overrides: Partial<PatternHitDTO> = {}): PatternHitDTO {
@@ -61,6 +63,37 @@ describe("sortHitsNewest", () => {
     const b = makeHit({ id: 2, end_date: "2026-09-26", bars_ago: 2, confidence: 50 });
     const c = makeHit({ id: 3, end_date: "2026-09-26", bars_ago: 2, confidence: 90 });
     expect(sortHitsNewest([a, b, c]).map((h) => h.id)).toEqual([3, 2, 1]);
+  });
+
+  test("newestHit uses the same documented tie-break as sortHitsNewest", () => {
+    const a = makeHit({ id: 1, end_date: "2026-09-26", bars_ago: 5, confidence: 60 });
+    const b = makeHit({ id: 2, end_date: "2026-09-26", bars_ago: 2, confidence: 50 });
+    const c = makeHit({ id: 3, end_date: "2026-09-26", bars_ago: 2, confidence: 90 });
+    // Full tie keeps the first occurrence (stable order), never a later one.
+    const d = makeHit({ id: 4, end_date: "2026-09-26", bars_ago: 2, confidence: 90 });
+    for (const payload of [[a, b, c], [c, b, a], [b, a, c], [c, d, b]]) {
+      expect(newestHit(payload)?.id).toBe(sortHitsNewest(payload)[0].id);
+    }
+    expect(newestHit([c, d])?.id).toBe(3);
+  });
+
+  test("id-less identity keeps two instances with the same start but different ends", () => {
+    const early = makeHit({ id: null as unknown as number, start_date: "2026-01-01", end_date: "2026-02-01" });
+    const late = makeHit({ id: null as unknown as number, start_date: "2026-01-01", end_date: "2026-03-01" });
+    expect(fullscreenHitKey(early)).not.toBe(fullscreenHitKey(late));
+    expect(fullscreenHitKey(late)).toContain("2026-03-01");
+  });
+
+  test("the fullscreen order and the selection order agree on every tie-break", () => {
+    const payload = [
+      makeHit({ id: 1, end_date: "2026-09-26", bars_ago: 5, confidence: 60 }),
+      makeHit({ id: 2, end_date: "2026-09-26", bars_ago: 2, confidence: 50 }),
+      makeHit({ id: 3, end_date: "2026-09-26", bars_ago: 2, confidence: 90 }),
+      makeHit({ id: 4, end_date: "2026-09-30", bars_ago: 9, confidence: 10 }),
+    ];
+    expect(sortHitsNewest(payload).map((h) => h.id)).toEqual(
+      [...payload].sort(compareHitsNewest).map((h) => h.id),
+    );
   });
 
   test("newestHit returns the first of the newest-first order (null when empty)", () => {

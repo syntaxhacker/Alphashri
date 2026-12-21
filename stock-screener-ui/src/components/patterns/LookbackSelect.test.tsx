@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { createSignal } from "solid-js";
 import { within, cleanup, render, screen, fireEvent } from "@solidjs/testing-library";
 import { LookbackSelect } from "./LookbackSelect";
 
@@ -70,6 +71,16 @@ describe("LookbackSelect", () => {
     for (const name of absent) {
       expect(screen.queryByRole("option", { name })).not.toBeInTheDocument();
     }
+  });
+
+  test("timeframe change updates the options ladder in place", () => {
+    const [timeframe, setTimeframe] = createSignal<string>("1M");
+    render(() => <LookbackSelect value={null} onChange={vi.fn()} timeframe={timeframe()} />);
+    expect(screen.getByRole("option", { name: "120" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "1000" })).not.toBeInTheDocument();
+
+    setTimeframe("1D");
+    expect(screen.getByRole("option", { name: "1000" })).toBeInTheDocument();
   });
 
   test("a custom TFSpec resolves its cap from minutes (weekly → no 1000)", () => {

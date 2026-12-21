@@ -373,6 +373,11 @@ vi.mock("./CorrelationMatrixView", () => ({
 vi.mock("./QuadrantView", () => ({
   QuadrantView: (props: any) => <div data-testid="market-quadrant-view" data-preset={props.quadrantPreset ?? "momentum"} />,
 }));
+// The radar fetches sector groups per period; registry wiring is what this
+// suite asserts, so the view renders as its identity node.
+vi.mock("./RadarView", () => ({
+  RadarView: () => <div data-testid="radar-view" />,
+}));
 
 const VIS_TEST_IDS: Record<string, string> = {
   Heatmap: "market-map-view",
@@ -383,6 +388,7 @@ const VIS_TEST_IDS: Record<string, string> = {
   "Quadrant": "market-quadrant-view",
   "Relative volume": "relvol-view",
   "Sector × period": "sector-period-view",
+  Radar: "radar-view",
   Correlation: "correlation-matrix-view",
 };
 
@@ -649,6 +655,15 @@ function r(jsx: () => JSX.Element) {
 type PanelProps = NonNullable<Parameters<typeof MarketScreenerPanel>[0]>;
 function renderPanel(props: Partial<PanelProps> = {}) {
   return r(() => <MarketScreenerPanel {...props} />);
+}
+
+/** Unchecks the Vis heatmap's "Group by sector" checkbox and waits for the flat canvas. */
+async function ungroupMap() {
+  const box = screen.getByTestId("market-map-group") as HTMLInputElement;
+  if (box.checked) fireEvent.click(box);
+  await waitFor(() =>
+    expect(screen.queryByTestId("market-map-grouped-canvas")).not.toBeInTheDocument(),
+  );
 }
 
 const universeSelect = () =>
@@ -1251,10 +1266,11 @@ describe("MarketScreenerPanel — views & presets", () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
-    expect(screen.getByTestId("market-map-canvas")).toBeInTheDocument();
+    // The Vis heatmap opens grouped by sector.
+    expect(screen.getByTestId("market-map-grouped-canvas")).toBeInTheDocument();
   });
 
-  test("the Vis selector cycles all eleven registered visualizations", async () => {
+  test("the Vis selector cycles all twelve registered visualizations", async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(await screen.findByTestId("market-vis-selector")).toBeInTheDocument();
@@ -1327,8 +1343,9 @@ describe("MarketScreenerPanel — views & presets", () => {
     const selector = screen.getByTestId("market-vis-selector");
     expect(within(selector).queryByText("Sector treemap")).not.toBeInTheDocument();
     expect(within(selector).getByText("Heatmap")).toHaveAttribute("aria-pressed", "true");
-    // Lands flat: grouping is a session-local heatmap choice, not a saved mode.
-    expect(screen.queryByTestId("market-map-grouped-canvas")).not.toBeInTheDocument();
+    // Grouping is session-local, not a saved mode: the "sector" vis hydrates as
+    // the heatmap's default sector grouping, not as a restored sector tab.
+    expect(screen.getByTestId("market-map-grouped-canvas")).toBeInTheDocument();
   });
 
   test("Size by is present only in heatmap mode, not Money flow; the selector stays mounted", async () => {
@@ -1350,6 +1367,7 @@ describe("MarketScreenerPanel — views & presets", () => {
       "Quadrant",
       "Relative volume",
       "Sector × period",
+      "Radar",
       "Correlation",
     ]) {
       fireEvent.click(within(selector()).getByText(label));
@@ -1444,8 +1462,7 @@ describe("MarketScreenerPanel — views & presets", () => {
     expect(await screen.findByTestId("market-vis-selector")).toBeInTheDocument();
 
     expect(await screen.findByTestId("market-map-view")).toBeInTheDocument();
-    const groupSelect = screen.getByTestId("market-map-group").querySelector("select") as HTMLSelectElement;
-    fireEvent.input(groupSelect, { target: { value: "sector" } });
+    // Sector grouping is the Vis heatmap default.
     expect(await screen.findByTestId("market-map-grouped-canvas")).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("market-map-grouped-expand"));
@@ -1774,7 +1791,7 @@ describe("MarketScreenerPanel — saved filters", () => {
 
     r(() => <MarketScreenerPanel />);
 
-    await screen.findByTestId("market-map");
+    await screen.findByTestId("market-map-view");
     // First inline chip (RSI) proves the saved filters hydrated in Vis too.
     expect(screen.getByTestId("market-filter-chip-rsi")).toBeInTheDocument();
     expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
@@ -2578,6 +2595,8 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
 
     const toggle = screen.getByTestId("market-view-toggle");
     await fireEvent.click(within(toggle).getByText("Vis"));
+    // Flat tiles carry the per-row label: uncheck the default grouping.
+    await ungroupMap();
     // Size by Market Cap: the tile's own label must price a USD row in $B.
     // An INR descriptor reads marketCapCr (null on USD rows) → "0".
     fireEvent.input(screen.getByTestId("market-map-metric").querySelector("select")!, {
@@ -3274,7 +3293,7 @@ describe("MarketScreenerPanel — map sizing metric (colorBy wire field)", () =>
     });
 
     r(() => <MarketScreenerPanel />);
-    await screen.findByTestId("market-map");
+    await screen.findByTestId("market-map-view");
 
     // The restored size metric wins over the sort-derived seed (mcap_desc ->
     // market_cap). A select still on market_cap means sizeBy never reached the
@@ -3375,22 +3394,25 @@ describe("MarketScreenerPanel — one hoisted Size by control in Vis mode", () =
     expect(within(screen.getByTestId("market-map-toolbar")).queryByTestId("market-map-metric")).toBeNull();
     expect(screen.getByTestId("market-map-group")).toBeInTheDocument();
 
-    fireEvent.input(sizeSelect(), { target: { value: "rsi" } });
-    expect(sizeSelect().value).toBe("rsi");
-    await waitFor(() => expect(lastOption()?.series?.[0]?.data?.[0]?.metricLabel).toBe("RSI"));
-
-    const groupSelect = screen.getByTestId("market-map-group").querySelector("select") as HTMLSelectElement;
-    fireEvent.input(groupSelect, { target: { value: "sector" } });
+    const groupBox = () => screen.getByTestId("market-map-group") as HTMLInputElement;
+    expect(groupBox().checked).toBe(true);
     expect(await screen.findByTestId("market-map-grouped-canvas")).toBeInTheDocument();
-    expect(screen.getAllByTestId("market-map-metric")).toHaveLength(1);
+
+    fireEvent.input(sizeSelect(), { target: { value: "rsi" } });
     expect(sizeSelect().value).toBe("rsi");
     await waitFor(() =>
       expect(lastOption()?.series?.[0]?.data?.[0]?.children?.[0]?.metricLabel).toBe("RSI"),
     );
 
-    fireEvent.input(sizeSelect(), { target: { value: "market_cap" } });
-    fireEvent.input(groupSelect, { target: { value: "none" } });
+    fireEvent.click(groupBox());
     expect(await screen.findByTestId("market-map-canvas")).toBeInTheDocument();
+    expect(screen.getAllByTestId("market-map-metric")).toHaveLength(1);
+    expect(sizeSelect().value).toBe("rsi");
+    await waitFor(() => expect(lastOption()?.series?.[0]?.data?.[0]?.metricLabel).toBe("RSI"));
+
+    fireEvent.input(sizeSelect(), { target: { value: "market_cap" } });
+    fireEvent.click(groupBox());
+    expect(await screen.findByTestId("market-map-grouped-canvas")).toBeInTheDocument();
     expect(sizeSelect().value).toBe("market_cap");
   });
 });
@@ -3402,6 +3424,8 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
   test("starts sized by day change and the config store's default echo does not reset it", async () => {
     r(() => <MarketScreenerPanel initialView="vis" />);
     await screen.findByTestId("market-vis-toolbar");
+    // The metric default is about sizing, not grouping: read the flat series.
+    await ungroupMap();
     expect(sizeSelect().value).toBe(DEFAULT_MARKET_SIZE_METRIC);
 
     await waitFor(() => expect(mockGetUserConfig).toHaveBeenCalled());

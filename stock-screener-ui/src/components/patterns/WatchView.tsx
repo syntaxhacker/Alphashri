@@ -34,6 +34,9 @@ import { formatFixed2, formatGroupedFixed2 } from "./patternFormat";
 import { PatternScrollRegion } from "./PatternScrollRegion";
 import { PATTERNS_NARROW_QUERY } from "./narrowLayout";
 import { formatChartPrice } from "./chartFormat";
+import { universeLabel } from "./universeLabels";
+
+export { universeLabel };
 
 export const WATCH_POLL_MS = 60000;
 export const WATCH_AUTO_REFRESH = false;
@@ -77,21 +80,6 @@ function writeDismissedWatch(keys: string[]): void {
   } catch {
     // Keep the in-memory exclusion when storage is unavailable.
   }
-}
-
-const WATCH_UNIVERSE_LABELS: Record<string, string> = {
-  nifty50: "NIFTY 50",
-  nifty100: "NIFTY 100",
-  nifty200: "NIFTY 200",
-  nifty500: "NIFTY 500",
-  all_equity: "All NSE Equity",
-  all_equity_tradeable: "All NSE Tradeable Equity",
-  live: "Live Intraday",
-  nse_fo: "NSE F&O",
-};
-
-export function universeLabel(universe: string): string {
-  return WATCH_UNIVERSE_LABELS[universe] ?? universe;
 }
 
 type WatchStreamMetaWithTotal = WatchStreamMeta & { total?: number | null };

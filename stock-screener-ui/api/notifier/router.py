@@ -301,16 +301,20 @@ class WatchlistOut(BaseModel):
 
 class IndexAlertIn(BaseModel):
     # Loose field types on purpose: semantic validation (unsupported_index /
-    # invalid_level / invalid_alert_params) is hand-rolled in the PUT handler
-    # so the spec'd detail codes win over FastAPI's generic schema errors.
+    # invalid_level / invalid_kind / invalid_threshold / unsupported_window /
+    # invalid_alert_params) is hand-rolled in the PUT handler so the spec'd
+    # detail codes win over FastAPI's generic schema errors.
     model_config = ConfigDict(extra="forbid")
 
     id: Optional[str] = Field(default=None, max_length=36)
     index: Any = None
+    kind: Any = "level"
     level: Any = None
     direction: Any = "any"
     enabled: Any = True
     cooldown_sec: Any = None
+    threshold_pct: Any = None
+    window_min: Any = None
 
 
 class IndexAlertsIn(BaseModel):
@@ -324,10 +328,15 @@ class IndexAlertsIn(BaseModel):
 class IndexAlertOut(BaseModel):
     id: Optional[str] = None
     index: str
-    level: float
+    level: Optional[float] = None
     direction: str = "any"
     enabled: bool = True
     cooldown_sec: Optional[int] = None
+    # Unset for level alerts (response_model_exclude_unset keeps the legacy
+    # payload byte-identical); present for constituent_move rows.
+    kind: Optional[str] = None
+    threshold_pct: Optional[float] = None
+    window_min: Optional[int] = None
 
 
 class IndexAlertsOut(BaseModel):
@@ -545,7 +554,7 @@ def _load_stream_head_and_replay(
     user: User,
     effective: dict[str, Any],
     cursor_id: Optional[int],
-) -> tuple[Optional[int], list[dict[str, Any]]]:
+) -> tuple[Optional[int], list[dict[str, Any]], bool]:
     base_query = (
         db.query(NotifierEvent, NotifierRead.read_at)
         .outerjoin(
@@ -558,18 +567,22 @@ def _load_stream_head_and_replay(
     head_row = base_query.order_by(NotifierEvent.id.desc()).first()
     head_id = head_row[0].id if head_row is not None else None
     replay: list[dict[str, Any]] = []
+    has_more = False
     if cursor_id is not None:
+        # One extra row distinguishes "exactly a full page" from "truncated":
+        # a truncated replay must not silently jump to the live tail.
         rows = (
             base_query.filter(NotifierEvent.id > cursor_id)
             .order_by(NotifierEvent.id.asc())
-            .limit(notifier_stream.REPLAY_LIMIT)
+            .limit(notifier_stream.REPLAY_LIMIT + 1)
             .all()
         )
+        has_more = len(rows) > notifier_stream.REPLAY_LIMIT
         replay = [
             {**_event_dict(event, read_at), "user_id": event.user_id}
-            for event, read_at in rows
+            for event, read_at in rows[: notifier_stream.REPLAY_LIMIT]
         ]
-    return head_id, replay
+    return head_id, replay, has_more
 
 
 @router.get("/stream", summary="Stream notifier events (SSE push transport)")
@@ -587,8 +600,11 @@ async def stream_events(
     dict) when a resume cursor is supplied, then live ``notifier``
     frames as ticks commit new rows. ``event: heartbeat`` every 15 s
     idle; ``event: resync`` with ``{"reason": "slow_consumer" |
-    "max_lifetime"}`` before a deliberate close. A no-cursor connect
-    does not replay history (the client's initial poll seeded it).
+    "max_lifetime" | "replay_truncated"}`` before a deliberate close
+    (``replay_truncated`` when the resume cursor missed more than one
+    replay window, so the client refetches instead of skipping the gap).
+    A no-cursor connect does not replay history (the client's initial
+    poll seeded it).
 
     Pre-stream failures are ordinary HTTP errors: 401 (auth dependency),
     404 ``notifier_sse_disabled`` (gate off), 400 ``invalid_cursor``.
@@ -611,15 +627,25 @@ async def stream_events(
     effective = await asyncio.to_thread(_effective_prefs, db, user.id)
     subscriber = notifier_stream.subscribe(user.id, copy.deepcopy(effective))
     try:
-        head_id, replay = await asyncio.to_thread(
+        head_id, replay, replay_has_more = await asyncio.to_thread(
             _load_stream_head_and_replay, db, user, effective, cursor_id
         )
     except Exception:
         notifier_stream.unsubscribe(subscriber)
         raise
+    # The generator never touches the DB, so release the pooled connection
+    # before the response starts. The get_db finalizer would otherwise keep
+    # it checked out for the whole stream (up to STREAM_MAX_SEC), and enough
+    # concurrent streams would exhaust DB_POOL_SIZE + overflow and block
+    # every other request.
+    await asyncio.to_thread(db.close)
     return StreamingResponse(
         notifier_stream.event_stream(
-            subscriber, head_id=head_id, replay_events=replay, cursor_id=cursor_id
+            subscriber,
+            head_id=head_id,
+            replay_events=replay,
+            cursor_id=cursor_id,
+            replay_has_more=replay_has_more,
         ),
         media_type="text/event-stream",
         # Same headers as api/paper/live_stream.py StreamingResponse.
@@ -1595,40 +1621,76 @@ def _normalise_stored_index_items(config: Any) -> list[dict[str, Any]]:
         if not isinstance(raw, dict):
             continue
         idx = _index_canonical(raw.get("index"))
-        level = _index_level_value(raw.get("level"))
+        kind = str(raw.get("kind") or "level").strip().lower().replace("-", "_")
+        kind = {"constituent": "constituent_move", "move": "constituent_move"}.get(kind, kind)
         direction = str(raw.get("direction") or "any").strip().lower()
-        direction = {"up": "above", "down": "below"}.get(direction, direction)
         alert_id = raw.get("id")
         cooldown = raw.get("cooldown_sec")
         if (
-            idx not in _index_allowed_set()
-            or level is None
-            or direction not in ("any", "above", "below")
+            kind not in ("level", "constituent_move")
+            or idx not in _index_allowed_set()
             or not isinstance(alert_id, str)
             or not alert_id.strip()
             or len(alert_id) > 36
             or (cooldown is not None and _watch_cooldown_error(cooldown) is not None)
         ):
             continue
-        key = (idx, level, direction)
-        if alert_id in seen_ids or key in seen_keys:
-            continue
-        seen_ids.add(alert_id)
-        seen_keys.add(key)
-        out.append(
-            {
+        enabled = raw.get("enabled") if isinstance(raw.get("enabled"), bool) else True
+        stored_cooldown = (
+            cooldown
+            if isinstance(cooldown, int) and not isinstance(cooldown, bool)
+            else None
+        )
+        if kind == "level":
+            level = _index_level_value(raw.get("level"))
+            direction = {"up": "above", "down": "below"}.get(direction, direction)
+            if level is None or direction not in ("any", "above", "below"):
+                continue
+            key = (idx, level, direction)
+            item = {
                 "id": alert_id,
                 "index": idx,
                 "level": level,
                 "direction": direction,
-                "enabled": raw.get("enabled") if isinstance(raw.get("enabled"), bool) else True,
-                "cooldown_sec": cooldown if isinstance(cooldown, int) and not isinstance(cooldown, bool) else None,
+                "enabled": enabled,
+                "cooldown_sec": stored_cooldown,
             }
-        )
+        else:
+            threshold = _index_level_value(raw.get("threshold_pct")) or 0.02
+            window = raw.get("window_min")
+            window = 5 if window is None else window
+            direction = {"above": "up", "below": "down"}.get(direction, direction)
+            if (
+                not (0 < threshold <= 50.0)
+                or window != 5
+                or direction not in ("any", "up", "down")
+            ):
+                continue
+            key = (idx, kind, direction, threshold, window)
+            item = {
+                "id": alert_id,
+                "index": idx,
+                "kind": kind,
+                "direction": direction,
+                "enabled": enabled,
+                "cooldown_sec": stored_cooldown,
+                "threshold_pct": threshold,
+                "window_min": window,
+            }
+        if alert_id in seen_ids or key in seen_keys:
+            continue
+        seen_ids.add(alert_id)
+        seen_keys.add(key)
+        out.append(item)
     return out
 
 
-@router.get("/index-alerts", response_model=IndexAlertsOut, summary="Read user index alerts")
+@router.get(
+    "/index-alerts",
+    response_model=IndexAlertsOut,
+    response_model_exclude_unset=True,
+    summary="Read user index alerts",
+)
 def get_index_alerts(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -1644,13 +1706,18 @@ def get_index_alerts(
     }
 
 
-@router.put("/index-alerts", response_model=IndexAlertsOut, summary="Save user index alerts")
+@router.put(
+    "/index-alerts",
+    response_model=IndexAlertsOut,
+    response_model_exclude_unset=True,
+    summary="Save user index alerts",
+)
 def put_index_alerts(
     body: IndexAlertsIn,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    raw_items = [item.model_dump() for item in body.items]
+    raw_items = [item.model_dump(exclude_unset=True) for item in body.items]
     wr = _watch_rules()
     payload: dict[str, Any] = {"items": raw_items}
     size = (
@@ -1664,6 +1731,10 @@ def put_index_alerts(
         )
 
     allowed = _index_allowed_set()
+    default_threshold = getattr(wr, "INDEX_ALERT_DEFAULT_THRESHOLD_PCT", 0.02)
+    max_threshold = getattr(wr, "INDEX_ALERT_MAX_THRESHOLD_PCT", 50.0)
+    default_window = getattr(wr, "INDEX_ALERT_WINDOW_MIN", 5)
+    supported_windows = tuple(getattr(wr, "INDEX_ALERT_SUPPORTED_WINDOWS", (5,)))
     items: list[dict[str, Any]] = []
     for raw in raw_items:
         alert_id = raw.get("id")
@@ -1673,24 +1744,92 @@ def put_index_alerts(
                 status_code=422,
                 content={"detail": "unsupported_index", "alert_id": alert_id if isinstance(alert_id, str) else None},
             )
-        level = _index_level_value(raw.get("level"))
-        if level is None:
+        kind_raw = raw.get("kind")
+        if kind_raw is None:
+            kind = "level"
+        elif isinstance(kind_raw, str):
+            kind = kind_raw.strip().lower().replace("-", "_")
+            kind = {"constituent": "constituent_move", "move": "constituent_move"}.get(kind, kind)
+        else:
+            kind = ""
+        if kind not in ("level", "constituent_move"):
             return JSONResponse(
                 status_code=422,
-                content={"detail": "invalid_level", "alert_id": alert_id if isinstance(alert_id, str) else None},
+                content={"detail": "invalid_kind", "alert_id": alert_id if isinstance(alert_id, str) else None},
             )
         direction_raw = raw.get("direction")
         if direction_raw is None:
             direction = "any"
         elif isinstance(direction_raw, str):
-            direction = {"up": "above", "down": "below"}.get(
-                direction_raw.strip().lower(), direction_raw.strip().lower()
-            )
+            direction = direction_raw.strip().lower()
         else:
             direction = ""
         errors: list[str] = []
-        if direction not in ("any", "above", "below"):
-            errors.append("direction must be any|above|below")
+        level: Optional[float] = None
+        threshold: Optional[float] = None
+        window: Optional[int] = None
+        if kind == "level":
+            level = _index_level_value(raw.get("level"))
+            if level is None:
+                return JSONResponse(
+                    status_code=422,
+                    content={"detail": "invalid_level", "alert_id": alert_id if isinstance(alert_id, str) else None},
+                )
+            direction = {"up": "above", "down": "below", "both": "any", "crosses": "any"}.get(
+                direction, direction
+            )
+            if direction not in ("any", "above", "below"):
+                errors.append("direction must be any|above|below")
+            if raw.get("threshold_pct") is not None:
+                errors.append("threshold_pct is only valid for constituent_move")
+            if raw.get("window_min") is not None:
+                errors.append("window_min is only valid for constituent_move")
+        else:
+            direction = {"above": "up", "below": "down", "both": "any", "crosses": "any"}.get(
+                direction, direction
+            )
+            if direction not in ("any", "up", "down"):
+                errors.append("direction must be any|up|down")
+            threshold_raw = raw.get("threshold_pct")
+            if threshold_raw is None:
+                threshold = float(default_threshold)
+            elif isinstance(threshold_raw, bool) or not isinstance(threshold_raw, (int, float)):
+                return JSONResponse(
+                    status_code=422,
+                    content={"detail": "invalid_threshold", "alert_id": alert_id if isinstance(alert_id, str) else None},
+                )
+            else:
+                threshold = float(threshold_raw)
+            if (
+                threshold is None
+                or not math.isfinite(threshold)
+                or threshold <= 0
+                or threshold > max_threshold
+            ):
+                return JSONResponse(
+                    status_code=422,
+                    content={"detail": "invalid_threshold", "alert_id": alert_id if isinstance(alert_id, str) else None},
+                )
+            window_raw = raw.get("window_min")
+            if window_raw is None:
+                window = int(default_window)
+            elif isinstance(window_raw, bool):
+                window = None
+            elif isinstance(window_raw, int):
+                window = window_raw
+            elif (
+                isinstance(window_raw, float)
+                and math.isfinite(window_raw)
+                and window_raw == int(window_raw)
+            ):
+                window = int(window_raw)
+            else:
+                window = None
+            if window not in supported_windows:
+                return JSONResponse(
+                    status_code=422,
+                    content={"detail": "unsupported_window", "alert_id": alert_id if isinstance(alert_id, str) else None},
+                )
         enabled = raw.get("enabled", True)
         if not isinstance(enabled, bool):
             errors.append("enabled must be a boolean")
@@ -1719,16 +1858,20 @@ def put_index_alerts(
                     "errors": errors,
                 },
             )
-        items.append(
-            {
-                "id": alert_id.strip(),  # type: ignore[union-attr]
-                "index": idx,
-                "level": level,
-                "direction": direction,
-                "enabled": enabled,
-                "cooldown_sec": cooldown,
-            }
-        )
+        item: dict[str, Any] = {
+            "id": alert_id.strip(),  # type: ignore[union-attr]
+            "index": idx,
+            "direction": direction,
+            "enabled": enabled,
+            "cooldown_sec": cooldown,
+        }
+        if kind == "level":
+            item["level"] = level
+        else:
+            item["kind"] = kind
+            item["threshold_pct"] = threshold
+            item["window_min"] = window
+        items.append(item)
 
     seen_ids: set[str] = set()
     seen_keys: set[tuple[Any, ...]] = set()
@@ -1738,7 +1881,16 @@ def put_index_alerts(
                 status_code=422, content={"detail": "duplicate_alert", "alert_id": item["id"]}
             )
         seen_ids.add(item["id"])
-        key = (item["index"], item["level"], item["direction"])
+        if item.get("kind") == "constituent_move":
+            key = (
+                item["index"],
+                item["kind"],
+                item["direction"],
+                item["threshold_pct"],
+                item["window_min"],
+            )
+        else:
+            key = (item["index"], item["level"], item["direction"])
         if key in seen_keys:
             return JSONResponse(
                 status_code=422, content={"detail": "duplicate_alert", "alert_id": item["id"]}
@@ -1769,6 +1921,12 @@ def put_index_alerts(
                 return JSONResponse(status_code=422, content={"detail": "too_many_alerts"})
             if "unsupported_index" in joined:
                 return JSONResponse(status_code=422, content={"detail": "unsupported_index"})
+            if "unsupported_window" in joined:
+                return JSONResponse(status_code=422, content={"detail": "unsupported_window"})
+            if "invalid_threshold" in joined:
+                return JSONResponse(status_code=422, content={"detail": "invalid_threshold"})
+            if "invalid_kind" in joined:
+                return JSONResponse(status_code=422, content={"detail": "invalid_kind"})
             if "invalid_level" in joined or "finite" in joined:
                 return JSONResponse(status_code=422, content={"detail": "invalid_level"})
             return JSONResponse(

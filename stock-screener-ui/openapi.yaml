@@ -1666,8 +1666,15 @@ components:
           title: Id
         index:
           title: Index
+        kind:
+          default: level
+          title: Kind
         level:
           title: Level
+        threshold_pct:
+          title: Threshold Pct
+        window_min:
+          title: Window Min
       title: IndexAlertIn
       type: object
     IndexAlertOut:
@@ -1693,12 +1700,28 @@ components:
         index:
           title: Index
           type: string
+        kind:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Kind
         level:
+          anyOf:
+          - type: number
+          - type: 'null'
           title: Level
-          type: number
+        threshold_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Threshold Pct
+        window_min:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Window Min
       required:
       - index
-      - level
       title: IndexAlertOut
       type: object
     IndexAlertsIn:
@@ -4895,7 +4918,7 @@ components:
           anyOf:
           - type: boolean
           - type: 'null'
-          description: Holiday-aware NSE session state at response time.
+          description: Holiday-aware market session state at response time (NSE for India, NYSE for US).
           title: Market Open
         note:
           anyOf:
@@ -5006,7 +5029,7 @@ components:
           type: string
         themes:
           items:
-            $ref: '#/components/schemas/ThemeMembership'
+            $ref: '#/components/schemas/api__symbol_taxonomy__ThemeMembership'
           title: Themes
           type: array
         tradability:
@@ -5088,23 +5111,16 @@ components:
       - symbol
       title: ThemeMember
       type: object
-    ThemeMembership:
+    ThemeMembershipResponse:
       properties:
-        category:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Category
-        name:
-          title: Name
-          type: string
-        slug:
-          title: Slug
-          type: string
+        themes:
+          items:
+            $ref: '#/components/schemas/api__sector__ThemeMembership'
+          title: Themes
+          type: array
       required:
-      - slug
-      - name
-      title: ThemeMembership
+      - themes
+      title: ThemeMembershipResponse
       type: object
     ThemeSummary:
       properties:
@@ -5693,6 +5709,43 @@ components:
       required:
       - items
       title: WatchlistOut
+      type: object
+    api__sector__ThemeMembership:
+      properties:
+        name:
+          title: Name
+          type: string
+        slug:
+          title: Slug
+          type: string
+        symbols:
+          items:
+            type: string
+          title: Symbols
+          type: array
+      required:
+      - slug
+      - name
+      - symbols
+      title: ThemeMembership
+      type: object
+    api__symbol_taxonomy__ThemeMembership:
+      properties:
+        category:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+        name:
+          title: Name
+          type: string
+        slug:
+          title: Slug
+          type: string
+      required:
+      - slug
+      - name
+      title: ThemeMembership
       type: object
   securitySchemes:
     bearerAuth:
@@ -16197,6 +16250,27 @@ paths:
                 $ref: '#/components/schemas/ThemeListResponse'
           description: Successful Response
       summary: List Themes
+      tags:
+      - sector
+  /api/sector/themes/members:
+    get:
+      description: 'Every active theme with its sorted member symbols, for client-side grouping.
+
+
+        One request instead of one /themes/{slug} per theme (the heatmap''s Group by
+
+        theme needs the whole symbol -> themes map at once). Fail-soft: an
+
+        unavailable DB returns an empty list, which callers already handle.'
+      operationId: list_theme_members_api_sector_themes_members_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThemeMembershipResponse'
+          description: Successful Response
+      summary: List Theme Members
       tags:
       - sector
   /api/sector/themes/{slug}:

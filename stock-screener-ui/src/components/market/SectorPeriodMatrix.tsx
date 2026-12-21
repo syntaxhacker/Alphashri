@@ -25,7 +25,7 @@ import {
   VIZ_TEXT,
 } from "@/ui/palette";
 import { compositeOver, pickTextColor } from "@/utils/contrast";
-import { formatSignedPct, vizPnlIndex } from "./vis/visScale";
+import { formatSignedPct, robustScaleMax, vizPnlIndex } from "./vis/visScale";
 import { ROTATION_PERIODS, type RotationRow } from "@/types/rotation";
 import { useVerticalScrollCue } from "@/components/sector/rotation/useVerticalScrollCue";
 
@@ -104,6 +104,34 @@ export function sectorPeriodExtents(
       if (!finite(cell.median)) continue;
       const id = cell.period.toUpperCase();
       if (id in extents) extents[id] = Math.max(extents[id]!, Math.abs(cell.median));
+    }
+  }
+  return extents;
+}
+
+/**
+ * Anti-dominance variant of {@link sectorPeriodExtents}: a column's extent is
+ * clamped to a robust ceiling (p90 of its |medians|) when one sector's median
+ * dwarfs the rest, so the other cells keep their colour spread. Without a
+ * dominating cell each column keeps its exact max. Cell text is untouched.
+ */
+export function sectorPeriodCappedExtents(
+  rows: readonly SectorPeriodRow[] | null | undefined,
+  periods: readonly SectorPeriodColumnInput[] | null | undefined,
+): Record<string, number> {
+  const extents = sectorPeriodExtents(rows, periods);
+  for (const col of normalizeSectorPeriods(periods)) {
+    const magnitudes: number[] = [];
+    for (const row of rows ?? []) {
+      for (const cell of row.cells ?? []) {
+        if (cell.period.toUpperCase() === col.id && finite(cell.median)) {
+          magnitudes.push(Math.abs(cell.median));
+        }
+      }
+    }
+    const robust = robustScaleMax(magnitudes);
+    if (robust !== null) {
+      extents[col.id] = Math.max(SECTOR_PERIOD_EXTENT_FLOOR, robust);
     }
   }
   return extents;
@@ -226,6 +254,8 @@ export interface SectorPeriodMatrixProps {
   defaultPeriod?: string;
   /** "per-period" (default) normalises each column to its own max |median|. */
   extentMode?: SectorPeriodExtentMode;
+  /** Clamp each per-period extent to a robust ceiling (Market's anti-dominance). */
+  capExtent?: boolean;
   /** Shared-mode domain override; absence computes the global max over rows. */
   sharedExtent?: number | null;
   testIdPrefix?: string;
@@ -268,7 +298,23 @@ export function SectorPeriodMatrix(props: SectorPeriodMatrixProps) {
           : sectorPeriodExtent(props.rows ?? []);
       return Object.fromEntries(cols().map((col) => [col.id, span]));
     }
-    return sectorPeriodExtents(props.rows ?? [], cols());
+    return props.capExtent
+      ? sectorPeriodCappedExtents(props.rows ?? [], cols())
+      : sectorPeriodExtents(props.rows ?? [], cols());
+  });
+  /**
+   * Columns whose drawn colour domain is actually clamped (never the text):
+   * only computed when the caller opts in, so Rotation stays untouched.
+   */
+  const cappedColumns = createMemo<Record<string, number>>(() => {
+    if (!props.capExtent || props.extentMode === "shared") return {};
+    const raw = sectorPeriodExtents(props.rows ?? [], cols());
+    const capped = extents();
+    const result: Record<string, number> = {};
+    for (const col of cols()) {
+      if ((capped[col.id] ?? 0) < (raw[col.id] ?? 0)) result[col.id] = raw[col.id]!;
+    }
+    return result;
   });
   const cue = useVerticalScrollCue();
   const template = () => `180px repeat(${cols().length}, minmax(72px, 120px))`;
@@ -418,7 +464,11 @@ export function SectorPeriodMatrix(props: SectorPeriodMatrixProps) {
                   type="button"
                   class="flex w-full min-w-0 cursor-pointer flex-col items-center justify-center gap-0 border-0 bg-transparent px-1 py-[2px] leading-tight"
                   style={{ color: active() ? VIZ_TEXT : VIZ_MUTED }}
-                  title={`Sort by ${col.id} ${active() && sortDir() === "asc" ? "descending" : "ascending"}`}
+                  title={`Sort by ${col.id} ${active() && sortDir() === "asc" ? "descending" : "ascending"}${
+                    cappedColumns()[col.id]
+                      ? ` · scale capped at ${extentText(extents()[col.id]!)}`
+                      : ""
+                  }`}
                   aria-label={`Sort by ${col.id}`}
                   data-sort-period={col.id}
                   data-sort-direction={active() ? sortDir() : undefined}
@@ -434,6 +484,7 @@ export function SectorPeriodMatrix(props: SectorPeriodMatrixProps) {
                     data-testid={`${prefix()}-head-extent-${col.id}`}
                   >
                     {extentText(extents()[col.id]!)}
+                    {cappedColumns()[col.id] ? " (cap)" : ""}
                   </span>
                 </button>
               </div>
@@ -502,6 +553,20 @@ export function SectorPeriodMatrix(props: SectorPeriodMatrixProps) {
           </Show>
         </div>
       </div>
+
+      <Show when={Object.keys(cappedColumns()).length > 0}>
+        <div
+          class="px-2 pb-1 text-ui-micro leading-tight"
+          style={{ color: VIZ_MUTED }}
+          data-testid={`${prefix()}-scale-note`}
+        >
+          (cap) colour scale capped at p90 ·{" "}
+          {cols()
+            .filter((col) => cappedColumns()[col.id])
+            .map((col) => `${col.id} raw ${extentText(cappedColumns()[col.id]!)}`)
+            .join(" · ")}
+        </div>
+      </Show>
 
       <Show when={props.showScrollCue && cue.overflowing() && !cue.atEnd()}>
         <div

@@ -2,6 +2,7 @@
 // timezone-aware (IST) and returns labelled buckets ready to render as bars.
 import type { Trade } from "../../types/backtest";
 import { canonicalSide } from "./tradeFilters";
+import { parseTradeTimeMs } from "./tradePnl";
 
 export interface EdgeBucket {
   key: string;
@@ -90,6 +91,19 @@ export interface SymbolPnl {
   netPnl: number;
 }
 
+/**
+ * Finite net from a loose payload field. `Number(null)` and `Number("")` are
+ * 0, which would count an unknown trade as breakeven and inflate the
+ * count/win-rate denominators; those (and NaN/undefined) are unknown instead.
+ * Numeric strings still coerce once so a legacy payload sums instead of
+ * concatenating.
+ */
+function finiteNet(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
 /** R51: best/worst net contributor by symbol over pooled raw trades. */
 export function bestWorstBySymbol(
   pooled: readonly { symbol?: unknown; net_pnl?: unknown }[],
@@ -98,8 +112,8 @@ export function bestWorstBySymbol(
   for (const t of pooled) {
     const symbol = typeof t.symbol === "string" ? t.symbol.trim() : "";
     if (!symbol) continue;
-    const net = Number(t.net_pnl);
-    if (!Number.isFinite(net)) continue;
+    const net = finiteNet(t.net_pnl);
+    if (net === null) continue;
     const cur = bySymbol.get(symbol) ?? { symbol, count: 0, netPnl: 0 };
     cur.count += 1;
     cur.netPnl += net;
@@ -191,8 +205,9 @@ export function bucketBy(
   for (const t of trades) {
     // Coerce once: a missing/NaN net would poison the bucket sum (₹NaN, NaN%
     // bar widths) and a numeric string would concatenate instead of adding.
-    const pnl = Number(t.net_pnl);
-    if (!Number.isFinite(pnl)) continue;
+    // null/"" are unknown, never breakeven.
+    const pnl = finiteNet(t.net_pnl);
+    if (pnl === null) continue;
     const k = keyFn(t);
     if (!k) continue;
     let b = map.get(k.key);
@@ -216,15 +231,10 @@ const dayFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", week
 
 function toDate(s: string | undefined): Date | null {
   if (!s) return null;
-  const text = s.trim();
-  if (!text) return null;
-  let iso = text.includes("T") ? text : text.replace(" ", "T");
-  // Date-only stamps are IST session dates (mirrors BacktestEquityCurve.parseTimeMs);
-  // pushing them through `${iso}+05:30` would produce an Invalid Date.
-  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) iso = `${iso}T00:00:00`;
-  const hasTz = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(iso);
-  const d = new Date(hasTz ? iso : `${iso}+05:30`);
-  return Number.isNaN(d.getTime()) ? null : d;
+  // One IST parsing rule for the whole area: naive stamps are IST wall time,
+  // date-only stamps are IST session dates (tradePnl.parseTradeTimeMs).
+  const ms = parseTradeTimeMs(s);
+  return ms == null ? null : new Date(ms);
 }
 
 export function entryHour(t: Trade): number | null {

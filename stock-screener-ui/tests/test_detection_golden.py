@@ -139,6 +139,10 @@ def test_golden_base_then_breakdown():
         ["triple_top", "confirmed", None, 94.5, 75.0, "2024-01-07", "2024-05-02"],
         ["one_two_three_reversal", "confirmed", None, 94.5, 73.7, "2024-01-07", "2024-05-02"],
         ["rectangle", "forming", None, 105.5, 73.6, "2024-03-19", "2024-04-12"],
+        # New after the harmonic window-search fix: a completed ABCD is still
+        # examined once D is confirmed (it used to vanish with the provisional
+        # pivot shifting the window).
+        ["abcd", "confirmed", None, 87.5, 70.4, "2024-04-12", "2024-05-04"],
         ["v_top", "confirmed", None, 100.0, 58.1, "2024-03-31", "2024-04-19"],
         ["v_bottom", "confirmed", None, 100.0, 56.9, "2024-03-19", "2024-04-07"],
         ["island_reversal", "confirmed", None, 90.5, 52.8, "2024-05-03", "2024-05-05"],
@@ -188,6 +192,9 @@ def test_golden_seeded_random_walk():
         ["one_two_three_reversal", "failed", None, 80.6204, 74.8, "2024-08-15", "2024-10-25"],
         ["one_two_three_reversal", "failed", None, 91.4521, 74.3, "2024-09-03", "2024-10-23"],
         ["triple_top", "confirmed", None, 100.556, 74.2, "2024-01-31", "2024-03-25"],
+        # New after the harmonic window-search fix (completed patterns are no
+        # longer skipped once D is confirmed).
+        ["abcd", "confirmed", None, 87.7207, 73.2, "2024-10-07", "2024-10-17"],
         ["w_pattern", "forming", None, 105.2006, 72.8, "2024-02-26", "2024-03-06"],
         ["falling_wedge", "confirmed", None, 86.7691, 69.2, "2024-07-01", "2024-09-13"],
         ["head_shoulders", "confirmed", None, 102.3557, 55.8, "2024-02-11", "2024-03-02"],

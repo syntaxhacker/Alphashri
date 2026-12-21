@@ -1,10 +1,21 @@
+/** A throwing listener must not stop the rest of the fan-out. */
+function deliverSafely(callback: () => void): void {
+  try {
+    callback();
+  } catch (error) {
+    console.error("Subscriber callback failed:", error);
+  }
+}
+
 export function createSubscriber() {
   const subscribers: Set<() => void> = new Set();
   let batchDepth = 0;
   let pending = false;
 
   function deliver() {
-    subscribers.forEach((callback) => callback());
+    // Copy first: a listener that subscribes during delivery must not be
+    // visited in the same pass (Set.forEach would).
+    for (const callback of Array.from(subscribers)) deliverSafely(callback);
   }
 
   function notify() {
@@ -65,7 +76,9 @@ export function createFieldSubscriber<K extends string>() {
   let pendingFields = new Set<K>();
 
   function deliver(fields?: readonly K[]): void {
-    for (const listener of globalListeners) listener();
+    // Snapshot each set: registrations made during delivery belong to the next
+    // notify, and one throwing listener must not skip the others.
+    for (const listener of Array.from(globalListeners)) deliverSafely(listener);
     if (!fields || fields.length === 0) return;
 
     const due = new Set<() => void>();
@@ -74,7 +87,7 @@ export function createFieldSubscriber<K extends string>() {
       if (!listeners) continue;
       for (const listener of listeners) due.add(listener);
     }
-    for (const listener of due) listener();
+    for (const listener of Array.from(due)) deliverSafely(listener);
   }
 
   function notify(fields?: readonly K[]): void {

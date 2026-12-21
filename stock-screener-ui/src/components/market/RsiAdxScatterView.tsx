@@ -16,7 +16,7 @@ import { hasLogo, logoUrl } from "@/config/logos";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
-import { formatSignedPct, pnlRampCss } from "./vis/visScale";
+import { formatSignedPct, pnlRampCss, robustScaleMax } from "./vis/visScale";
 
 /**
  * Market → Vis "RSI × ADX": a D3-gallery *Scatterplot* rendered with ECharts.
@@ -116,6 +116,27 @@ export function rsiAdxSize(cap: number | null | undefined, maxCap: number): numb
   return MIN_POINT_SIZE + (MAX_POINT_SIZE - MIN_POINT_SIZE) * Math.sqrt(clamp(cap / peak, 0, 1));
 }
 
+/**
+ * Shared scales for the plotted rows: √cap radius peak and change-colour
+ * extent, each robustly capped so one outlier cannot flatten the rest. No
+ * domination returns the plain maxima, so normal data is unchanged.
+ */
+export function rsiAdxScales(rows: MarketRow[]): {
+  sizePeak: number;
+  extent: number;
+  sizeCapped: boolean;
+  extentCapped: boolean;
+} {
+  const eligible = (rows ?? []).filter(hasIndicators);
+  const caps = eligible.map(capOf);
+  const changes = eligible.map((row) => Math.abs(finite(row.change)));
+  const maxCap = Math.max(0, ...caps);
+  const rawExtent = Math.max(0.5, ...changes);
+  const sizePeak = Math.max(0, robustScaleMax(caps) ?? 0);
+  const extent = Math.max(0.5, robustScaleMax(changes) ?? 0);
+  return { sizePeak, extent, sizeCapped: sizePeak < maxCap, extentCapped: extent < rawExtent };
+}
+
 /** Eligible rows (RSI + ADX present), largest caps first, capped for legibility. */
 export function selectRsiAdxRows(rows: MarketRow[], limit = MAX_RSI_ADX_POINTS) {
   const eligible = (rows ?? []).filter(hasIndicators);
@@ -196,8 +217,7 @@ export const RSI_ADX_NARROW_RAIL_PX = 101;
  */
 export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
   const eligible = (plotted ?? []).filter(hasIndicators);
-  const maxCap = Math.max(0, ...eligible.map(capOf));
-  const extent = Math.max(0.5, ...eligible.map((row) => Math.abs(finite(row.change))));
+  const { sizePeak, extent } = rsiAdxScales(eligible);
   // Series 1: every plotted row as a change-coloured circle. An image symbol
   // would discard that colour, so logos never replace a circle — they ride
   // in the overlay series below instead.
@@ -217,7 +237,7 @@ export function buildRsiAdxOption(plotted: MarketRow[], narrow = false) {
       adx: clamp(row.adx!, 0, 100),
       change,
       cap,
-      symbolSize: rsiAdxSize(cap, maxCap),
+      symbolSize: rsiAdxSize(cap, sizePeak),
       itemStyle: { color: rsiAdxColor(change ?? 0, extent) },
     };
   });
@@ -495,6 +515,8 @@ export function RsiAdxScatterView(props: VisRenderProps & { embedded?: boolean; 
   };
   const selection = createMemo(() => selectRsiAdxRows(props.rows ?? []));
   const trendingRows = createMemo(() => sortRsiAdxByTrending(selection().plotted));
+  /** Same capped scales the option builder draws with, for the legend text. */
+  const scales = createMemo(() => rsiAdxScales(selection().plotted));
   // Poll ticks arrive as fresh arrays/objects even when nothing changed.
   // Rebuild the (600-point) option only when a plotted value actually
   // differs; identical polls return the cached option reference, so the
@@ -637,10 +659,10 @@ export function RsiAdxScatterView(props: VisRenderProps & { embedded?: boolean; 
           data-testid="rsi-adx-scale"
         />
         <Text span size="xs" c={VIZ_MUTED} data-testid="rsi-adx-scale-note">
-          loss ← change → gain
+          loss ← change → gain{scales().extentCapped ? " (scale capped)" : ""}
         </Text>
         <Text span size="xs" c={VIZ_MUTED} data-testid="rsi-adx-size-note">
-          area ∝ √market cap
+          area ∝ √market cap{scales().sizeCapped ? " (scale capped)" : ""}
         </Text>
       </ToolbarRow>
     </>

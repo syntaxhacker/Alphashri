@@ -223,6 +223,14 @@ describe("PatternCard", () => {
     expect(view.getByTestId("mini-stub").parentElement!.className).not.toContain("opacity-60");
   });
 
+  test("1M hits are never aged: the M suffix is a month, not a minute", () => {
+    const view = render(() => (
+      <PatternCard hit={{ ...HIT, timeframe: "1M", end_date: "2026-08-01" }} nowMs={NOW_MS} />
+    ));
+    expect(view.queryByTestId("patterns-card-aged-IRCON")).not.toBeInTheDocument();
+    expect(view.getByTestId("mini-stub").parentElement!.className).not.toContain("opacity-60");
+  });
+
   test("unparseable end_date leaves the card unchanged (never aged)", () => {
     const view = render(() => (
       <PatternCard hit={{ ...HIT, timeframe: "5m", end_date: "not-a-date" }} nowMs={NOW_MS} />

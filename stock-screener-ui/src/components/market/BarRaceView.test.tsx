@@ -9,6 +9,7 @@ import { logoUrl, symbolLogoUrl } from "@/config/logos";
 import {
   BarRaceView,
   buildBarRaceOption,
+  raceScale,
   RACE_LOGO_SIZE_PX,
   RACE_METRICS,
   rankOf,
@@ -321,8 +322,49 @@ describe("buildBarRaceOption", () => {
     ).toContain("4.0×");
   });
 
-  test("context-reset frame snaps even when animation is requested", () => {
-    const before = selectRaceFrame(fixture(), "relvol", 20);
+  test("one outlier racer caps the axis and colour scale; ordinary frames keep dataMax", () => {
+    const ordinaryRows = Array.from({ length: 10 }, (_, index) =>
+      row(`R${index}`, { relativeVolume: index + 1, change: index + 1 }),
+    );
+    const ordinary = selectRaceFrame(ordinaryRows, "relvol", 20);
+    // No domination: today's exact scales (dataMax axis, plain colour extent).
+    expect(raceScale(ordinary)).toMatchObject({
+      axisCapped: false,
+      colorCapped: false,
+      xMax: null,
+      extent: 10,
+    });
+    const ordinaryOption: any = buildBarRaceOption(ordinary, {
+      animate: false,
+      reducedMotion: true,
+    });
+    expect(ordinaryOption.xAxis.max).toBe("dataMax");
+
+    const dominated = selectRaceFrame(
+      [...ordinaryRows, row("BIG", { relativeVolume: 1000, change: 1000 })],
+      "relvol",
+      20,
+    );
+    const scale = raceScale(dominated);
+    expect(scale.axisCapped).toBe(true);
+    expect(scale.xMax).toBe(10);
+    expect(scale.colorCapped).toBe(true);
+    expect(scale.extent).toBe(10);
+    const option: any = buildBarRaceOption(dominated, { animate: false, reducedMotion: true });
+    expect(option.xAxis.max).toBe(10);
+    // Only the drawn scale is clamped; the raced value stays exact.
+    expect(option.series[0].data.find((d: any) => d.symbol === "BIG").value).toBe(1000);
+    // A capped axis snaps instead of tweening (animated layout blanks at
+    // extreme ratios); the true values and ranks are still exact.
+    const animatedCapped: any = buildBarRaceOption(dominated, {
+      animate: true,
+      reducedMotion: false,
+    });
+    expect(animatedCapped.animation).toBe(false);
+    expect(animatedCapped.animationDurationUpdate).toBe(0);
+  });
+
+  test("context-reset frame snaps even when animation is requested", () => {    const before = selectRaceFrame(fixture(), "relvol", 20);
     const frame = selectRaceFrame([row("X1", { relativeVolume: 3 })], "relvol", 20, {
       symbols: before.displayed.map((e) => e.symbol),
       ranks: new Map(before.displayed.map((e) => [e.symbol, e.rank ?? 0])),

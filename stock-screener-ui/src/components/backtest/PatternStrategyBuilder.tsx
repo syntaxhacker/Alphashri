@@ -15,7 +15,9 @@ import * as palette from "@/ui/palette";
 import { PATTERN_FAMILIES } from "@/config/patternCatalog";
 import {
   CURRENT_PATTERN_COMBO_ID,
+  MAX_PATTERN_RR_TARGET,
   MAX_PATTERN_RULES,
+  MIN_PATTERN_RR_TARGET,
   PATTERN_EXIT_MODE_OPTIONS,
   PATTERN_MATCH_MODE_OPTIONS,
   PATTERN_QUICK_PRESETS,
@@ -58,6 +60,7 @@ import type {
   PatternTradeSide,
   SavedPatternStrategy,
 } from "../../types/patternStrategy";
+import { BACKEND_STRATEGY_PARAM_SCHEMA } from "../../config/backtestDefaults";
 
 export interface PatternStrategyBuilderProps {
   opened: boolean;
@@ -70,6 +73,25 @@ export interface PatternStrategyBuilderProps {
 
 const FIELD_LABEL =
   "text-ui-micro font-bold uppercase tracking-[0.5px] text-fin-text-muted";
+
+/**
+ * Backend-declared bounds for the pattern trade plan (pattern_trade get_params
+ * → generated BACKEND_STRATEGY_PARAM_SCHEMA). The builder clamps to exactly
+ * what the backend validates instead of restating the numbers here.
+ */
+const PATTERN_PLAN_PARAMS = new Map(
+  (BACKEND_STRATEGY_PARAM_SCHEMA["pattern_trade"] ?? []).map((param) => [param.key, param]),
+);
+
+function patternParamBounds(key: string): { min?: number; max?: number } {
+  const param = PATTERN_PLAN_PARAMS.get(key);
+  return { min: param?.min ?? undefined, max: param?.max ?? undefined };
+}
+
+function clampPatternParam(key: string, value: number): number {
+  const { min, max } = patternParamBounds(key);
+  return Math.min(max ?? Number.POSITIVE_INFINITY, Math.max(min ?? Number.NEGATIVE_INFINITY, value));
+}
 
 function directionColor(direction: "bullish" | "bearish" | "neutral"): string {
   if (direction === "bullish") return palette.POSITIVE;
@@ -707,8 +729,8 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                     <NumberInput
                       size="sm"
                       value={rrTarget()}
-                      min={0.5}
-                      max={5}
+                      min={MIN_PATTERN_RR_TARGET}
+                      max={MAX_PATTERN_RR_TARGET}
                       step={0.5}
                       decimalScale={1}
                       onChange={(value) => {
@@ -727,12 +749,15 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                   <NumberInput
                     size="sm"
                     value={draft().trade_plan.holding_bars}
-                    min={1}
-                    max={60}
+                    min={patternParamBounds("holding_bars").min}
+                    max={patternParamBounds("holding_bars").max}
                     step={1}
                     onChange={(value) =>
                       updateTradePlan({
-                        holding_bars: Math.min(60, Math.max(1, Math.trunc(Number(value) || 1))),
+                        holding_bars: clampPatternParam(
+                          "holding_bars",
+                          Math.trunc(Number(value) || 1),
+                        ),
                       })
                     }
                     aria-label="Hold sessions"
@@ -746,12 +771,15 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                   <NumberInput
                     size="sm"
                     value={draft().trade_plan.trade_size}
-                    min={1}
-                    max={5000}
+                    min={patternParamBounds("trade_size").min}
+                    max={patternParamBounds("trade_size").max}
                     step={1}
                     onChange={(value) =>
                       updateTradePlan({
-                        trade_size: Math.min(5000, Math.max(1, Math.trunc(Number(value) || 100))),
+                        trade_size: clampPatternParam(
+                          "trade_size",
+                          Math.trunc(Number(value) || 100),
+                        ),
                       })
                     }
                     aria-label="Trade size (quantity)"
@@ -765,12 +793,12 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                   <NumberInput
                     size="sm"
                     value={draft().trade_plan.stop_loss_pct}
-                    min={0}
-                    max={50}
+                    min={patternParamBounds("stop_loss_pct").min}
+                    max={patternParamBounds("stop_loss_pct").max}
                     step={0.25}
                     onChange={(value) =>
                       updateTradePlan({
-                        stop_loss_pct: Math.min(50, Math.max(0, Number(value) || 0)),
+                        stop_loss_pct: clampPatternParam("stop_loss_pct", Number(value) || 0),
                       })
                     }
                     aria-label="Stop loss percent"
@@ -784,12 +812,12 @@ export function PatternStrategyBuilder(props: PatternStrategyBuilderProps) {
                   <NumberInput
                     size="sm"
                     value={draft().trade_plan.take_profit_pct}
-                    min={0}
-                    max={100}
+                    min={patternParamBounds("take_profit_pct").min}
+                    max={patternParamBounds("take_profit_pct").max}
                     step={0.5}
                     onChange={(value) =>
                       updateTradePlan({
-                        take_profit_pct: Math.min(100, Math.max(0, Number(value) || 0)),
+                        take_profit_pct: clampPatternParam("take_profit_pct", Number(value) || 0),
                       })
                     }
                     aria-label="Take profit percent"

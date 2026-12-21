@@ -5,7 +5,7 @@ import * as state from "../state";
 import { subscribeToFields } from "../state";
 import { fetchData, setupAutoRefresh, loadScreeners } from "../api";
 import { useStoreFields } from "./useStoreSubscription";
-import { approachingStocksOf, touchedStocksOf } from "@/api/screenerQuery";
+import { approachingStocksOf, normalizeScreenerId, touchedStocksOf } from "@/api/screenerQuery";
 import { DEFAULT_SCREENER_MODE, DEFAULT_SCREENER_PROVIDER } from "@/config/constants";
 import type { ScreenerData } from "../types";
 
@@ -142,7 +142,7 @@ export function useScreenerState(initialScreener?: string) {
   };
 
   const onScreenerChange = (screenerId: string) => {
-    const cleanId = screenerId.replace(/^builtin:/, "");
+    const cleanId = normalizeScreenerId(screenerId);
     state.setActiveScreener(cleanId);
     fetchScreener(undefined, undefined, cleanId);
     setupAutoRefresh();

@@ -49,7 +49,7 @@ import type {
 } from "../types/optionsDashboard";
 import { API_ENDPOINTS } from "./config";
 import { requestJson } from "./optionsDock";
-import { finiteNumber, finiteText } from "./wireParse";
+import { finiteNumber, finiteText, firstPresent } from "./wireParse";
 
 export { OptionDockError, type DockErrorKind } from "./optionsDock";
 
@@ -63,14 +63,6 @@ function obj(value: unknown): Record<string, unknown> | null {
 
 function list(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
-}
-
-/** First non-null / non-undefined value; `0` and `false` are real values. */
-function pick(...values: unknown[]): unknown {
-  for (const value of values) {
-    if (value !== undefined && value !== null) return value;
-  }
-  return undefined;
 }
 
 // The dashboard also accepts finite numbers as text (e.g. numeric warning codes).
@@ -87,15 +79,15 @@ function bool(value: unknown): boolean | null {
 
 type Bag = Record<string, unknown>;
 const numOf = (bag: Bag | null, camel: string, snake?: string): number | null =>
-  finiteNumber(pick(bag?.[camel], bag?.[snake ?? camel]));
+  finiteNumber(firstPresent(bag?.[camel], bag?.[snake ?? camel]));
 const textOf = (bag: Bag | null, camel: string, snake?: string): string | null =>
-  text(pick(bag?.[camel], bag?.[snake ?? camel]));
+  text(firstPresent(bag?.[camel], bag?.[snake ?? camel]));
 const boolOf = (bag: Bag | null, camel: string, snake?: string): boolean | null =>
-  bool(pick(bag?.[camel], bag?.[snake ?? camel]));
+  bool(firstPresent(bag?.[camel], bag?.[snake ?? camel]));
 
 /** Read an array under either spelling; `[]` is a real (empty) array. */
 const arrayOf = (bag: Bag | null, camel: string, snake?: string): unknown[] =>
-  list(pick(bag?.[camel], bag?.[snake ?? camel]));
+  list(firstPresent(bag?.[camel], bag?.[snake ?? camel]));
 
 /** Copy a parallel numeric array element-by-element so nulls keep their slot. */
 function numArray(value: unknown): Array<number | null> {
@@ -194,16 +186,16 @@ function normalizeLevels(raw: unknown): Levels {
   const source = obj(raw) ?? {};
   const gex = obj(source.gex);
   const detail = (camel: string, snake: string): LevelDetail | null =>
-    levelDetail(pick(source[camel], source[snake]));
+    levelDetail(firstPresent(source[camel], source[snake]));
   return {
-    callWall: levelStrike(pick(source.callWall, source.call_wall)),
-    putWall: levelStrike(pick(source.putWall, source.put_wall)),
-    maxPain: levelStrike(pick(source.maxPain, source.max_pain)),
+    callWall: levelStrike(firstPresent(source.callWall, source.call_wall)),
+    putWall: levelStrike(firstPresent(source.putWall, source.put_wall)),
+    maxPain: levelStrike(firstPresent(source.maxPain, source.max_pain)),
     gex: {
       support: levelStrike(gex?.support),
       resistance: levelStrike(gex?.resistance),
-      fuelUp: levelStrike(pick(gex?.fuelUp, gex?.fuel_up)),
-      fuelDown: levelStrike(pick(gex?.fuelDown, gex?.fuel_down)),
+      fuelUp: levelStrike(firstPresent(gex?.fuelUp, gex?.fuel_up)),
+      fuelDown: levelStrike(firstPresent(gex?.fuelDown, gex?.fuel_down)),
     },
     details: {
       callWall: detail("callWall", "call_wall"),
@@ -212,8 +204,8 @@ function normalizeLevels(raw: unknown): Levels {
       gex: {
         support: levelDetail(gex?.support),
         resistance: levelDetail(gex?.resistance),
-        fuelUp: levelDetail(pick(gex?.fuelUp, gex?.fuel_up)),
-        fuelDown: levelDetail(pick(gex?.fuelDown, gex?.fuel_down)),
+        fuelUp: levelDetail(firstPresent(gex?.fuelUp, gex?.fuel_up)),
+        fuelDown: levelDetail(firstPresent(gex?.fuelDown, gex?.fuel_down)),
       },
     },
   };
@@ -310,7 +302,7 @@ function normalizePositioning(raw: unknown): Positioning {
     callWriterOi: numOf(source, "callWriterOi", "call_writer_oi"),
     putWriterOi: numOf(source, "putWriterOi", "put_writer_oi"),
     // The backend headline PCR is `pcr`; fixtures use `pcrOi`/`pcr_oi`.
-    pcrOi: finiteNumber(pick(source.pcrOi, source.pcr_oi, source.pcr)),
+    pcrOi: finiteNumber(firstPresent(source.pcrOi, source.pcr_oi, source.pcr)),
     pcrVolume: numOf(source, "pcrVolume", "pcr_volume"),
     initiativeRatio: numOf(source, "initiativeRatio", "initiative_ratio"),
     topStrikes: arrayOf(source, "topStrikes", "top_strikes")
@@ -333,8 +325,8 @@ function normalizePositioning(raw: unknown): Positioning {
     maxPain: numOf(source, "maxPain", "max_pain"),
     walls: walls
       ? {
-          callWall: detail(pick(walls.callWall, walls.call_wall)),
-          putWall: detail(pick(walls.putWall, walls.put_wall)),
+          callWall: detail(firstPresent(walls.callWall, walls.call_wall)),
+          putWall: detail(firstPresent(walls.putWall, walls.put_wall)),
         }
       : null,
     totals: totals
@@ -372,11 +364,11 @@ function normalizeDealerStrike(raw: unknown): DealerStrike | null {
 
 function normalizeDealer(raw: unknown): Dealer {
   const source = obj(raw) ?? {};
-  const rawFlip = pick(source.gammaFlip, source.gamma_flip);
+  const rawFlip = firstPresent(source.gammaFlip, source.gamma_flip);
   const flip = obj(rawFlip);
   return {
     netGex: numOf(source, "netGex", "net_gex"),
-    gammaFlip: finiteNumber(flip ? pick(flip.level, flip.strike) : rawFlip),
+    gammaFlip: finiteNumber(flip ? firstPresent(flip.level, flip.strike) : rawFlip),
     regime: textOf(source, "regime") ?? textOf(flip, "regime"),
     support: numOf(source, "support"),
     resistance: numOf(source, "resistance"),
@@ -398,7 +390,7 @@ function normalizeDealer(raw: unknown): Dealer {
         const row = obj(item);
         if (!row) return null;
         return {
-          dteDays: finiteNumber(pick(row.dteDays, row.dte_days, row.dte)),
+          dteDays: finiteNumber(firstPresent(row.dteDays, row.dte_days, row.dte)),
           theta: numOf(row, "theta"),
         };
       })
@@ -414,7 +406,7 @@ function normalizeLiquidity(raw: unknown): Liquidity {
   return {
     totalOi: numOf(source, "totalOi", "total_oi"),
     totalVolume: numOf(source, "totalVolume", "total_volume"),
-    avgSpreadPct: finiteNumber(pick(source.avgSpreadPct, source.avg_spread_pct, source.medianSpreadPct, source.median_spread_pct)),
+    avgSpreadPct: finiteNumber(firstPresent(source.avgSpreadPct, source.avg_spread_pct, source.medianSpreadPct, source.median_spread_pct)),
     liquidStrikes: numOf(source, "liquidStrikes", "liquid_strikes"),
     maxOiStrike: numOf(source, "maxOiStrike", "max_oi_strike"),
     score: numOf(source, "score"),
@@ -475,7 +467,7 @@ function normalizeRvTenor(raw: unknown): RvTenor | null {
   const row = obj(raw);
   if (!row) return null;
   return {
-    days: finiteNumber(pick(row.days, row.dte, row.dteDays)),
+    days: finiteNumber(firstPresent(row.days, row.dte, row.dteDays)),
     current: numOf(row, "current"),
     p10: numOf(row, "p10"),
     p25: numOf(row, "p25"),
@@ -551,13 +543,13 @@ function normalizeExpiry(raw: unknown, topSpot: number | null): DashboardExpiry 
   const rows = [...list(row.iv), ...list(row.points)];
   return {
     date,
-    dte: finiteNumber(pick(row.dteDays, row.dte)),
+    dte: finiteNumber(firstPresent(row.dteDays, row.dte)),
     spot,
     atmIv: numOf(row, "atmIv", "atm_iv"),
     rr25: numOf(metrics, "rr25"),
-    bf25: finiteNumber(pick(metrics?.fly25, row.bf25)),
+    bf25: finiteNumber(firstPresent(metrics?.fly25, row.bf25)),
     slope: numOf(metrics, "slope"),
-    fitR2: finiteNumber(pick(metrics?.r2, row.fitR2, row.fit_r2)),
+    fitR2: finiteNumber(firstPresent(metrics?.r2, row.fitR2, row.fit_r2)),
     n: numOf(metrics, "n"),
     points: normalizeIvRows(rows, spot),
     levels: normalizeLevels(row.levels),
@@ -681,12 +673,12 @@ export function normalizeDashboard(raw: unknown): OptionsDashboardData {
 
   // Levels live on the front expiry in the wire payload; the top level is a
   // convenience mirror used by some cached fixtures.
-  const rawLevels = pick(source.levels, obj(rawExpiries[0])?.levels);
+  const rawLevels = firstPresent(source.levels, obj(rawExpiries[0])?.levels);
 
   const rv = normalizeRv(source.rv);
 
   return {
-    symbol: text(pick(source.symbol, source.underlying))?.trim().toUpperCase() ?? "",
+    symbol: text(firstPresent(source.symbol, source.underlying))?.trim().toUpperCase() ?? "",
     spot,
     asOf: textOf(source, "asOf", "as_of"),
     quotesLive: boolOf(source, "quotesLive", "quotes_live") === true,

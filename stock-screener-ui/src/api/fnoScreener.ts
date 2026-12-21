@@ -6,6 +6,7 @@
 import { fetchWithAuth } from "../state/auth";
 import { API_BASE } from "@/api/config";
 import { apiErrorFromResponse, humanMessageForApiCode } from "./apiError";
+import { setNumberParam } from "./queryParams";
 
 const FNO_SCREENER_API = `${API_BASE}/api/options/screener`;
 
@@ -269,11 +270,6 @@ export const FNO_PUT_PRESETS: Record<FnoScreenerPutPreset, { label: string; desc
   put_value: { label: "Cheap IV", description: "Lowest implied-vol puts (IV ≤ 35)" },
   put_high_pop: { label: "High POP", description: "Highest probability-of-profit puts (POP ≥ 25)" },
 };
-
-function setNumberParam(params: URLSearchParams, key: string, value: number | undefined): void {
-  if (value === undefined || value === null || Number.isNaN(value)) return;
-  params.set(key, String(value));
-}
 
 /** Build the screener URL from params, omitting empty values (testable seam). */
 export function buildFnoScreenerUrl(params: FnoScreenerParams = {}): string {

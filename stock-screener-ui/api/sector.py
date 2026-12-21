@@ -1132,6 +1132,39 @@ def list_themes():
         db.close()
 
 
+class ThemeMembership(BaseModel):
+    slug: str
+    name: str
+    symbols: List[str]
+
+
+class ThemeMembershipResponse(BaseModel):
+    themes: List[ThemeMembership]
+
+
+# Declared before /themes/{slug}: FastAPI matches in declaration order and
+# would otherwise read "members" as a slug.
+@router.get("/themes/members", response_model=ThemeMembershipResponse)
+def list_theme_members():
+    """Every active theme with its sorted member symbols, for client-side grouping.
+
+    One request instead of one /themes/{slug} per theme (the heatmap's Group by
+    theme needs the whole symbol -> themes map at once). Fail-soft: an
+    unavailable DB returns an empty list, which callers already handle.
+    """
+    info, slug_to_members = _load_theme_membership()
+    return ThemeMembershipResponse(
+        themes=[
+            ThemeMembership(
+                slug=slug,
+                name=(info.get(slug) or {}).get("name") or slug,
+                symbols=sorted(members),
+            )
+            for slug, members in sorted(slug_to_members.items())
+        ]
+    )
+
+
 def _finite_or_none(value: Any) -> Optional[float]:
     try:
         number = float(value)

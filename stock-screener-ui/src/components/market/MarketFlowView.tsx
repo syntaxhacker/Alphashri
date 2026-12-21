@@ -30,7 +30,7 @@ import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS } from "./vis/VisFrame";
 import type { MarketRow } from "@/types/marketScreener";
 import { prefersReducedMotion } from "@/pages/options-replay/replayMotion";
-import { formatSignedPct, isFiniteNumber as finite, medianFinite } from "./vis/visScale";
+import { formatSignedPct, isFiniteNumber as finite, medianFinite, robustScaleMax } from "./vis/visScale";
 import {
   FLOW_REORDER_MS,
   FLOW_TWEEN_MS,
@@ -351,6 +351,24 @@ export function flowTooltip(
 /** Symmetric axis headroom so outside-end labels clear the longest bar (zero stays centred). */
 const FLOW_AXIS_PAD = 1.25;
 
+/**
+ * Shared bar/axis scale for one mode. The ceiling is the largest magnitude,
+ * robustly capped so one sector's turnover cannot flatten every other bar:
+ * no dominating sector leaves the plain max (today's exact axis), a dominated
+ * one clamps to p90. Printed labels and tooltips keep the true amount.
+ */
+export function flowScale(
+  groups: readonly SectorFlowGroup[],
+  mode: MoneyFlowMode,
+): { maxAbs: number; rawMaxAbs: number; capped: boolean } {
+  const magnitudes = groups.map((group) =>
+    mode === "net" ? Math.abs(group.signedTurnover) : flowModeValue(group, mode),
+  );
+  const rawMaxAbs = Math.max(1, ...magnitudes);
+  const maxAbs = Math.max(1, robustScaleMax(magnitudes) ?? 0);
+  return { maxAbs, rawMaxAbs, capped: maxAbs < rawMaxAbs };
+}
+
 export interface MarketFlowOptionOpts {
   currency?: CurrencyCode;
   mode?: MoneyFlowMode;
@@ -362,7 +380,10 @@ interface FlowDatum {
   /** Stable ECharts item identity: a sector keeps its bar across re-sorts. */
   id: string;
   name: string;
+  /** Drawn length (clamped to the shared ceiling). */
   value: number;
+  /** Exact amount for labels; never clamped. */
+  trueValue: number;
   sector: string;
   turnover: number;
   signedTurnover: number;
@@ -397,14 +418,12 @@ export function buildMarketFlowOption(
   const mode: MoneyFlowMode = opts.mode ?? "net";
   const animated = opts.animate ?? true;
   const isNet = mode === "net";
-  const maxAbs = Math.max(
-    1,
-    ...sortedGroups.map((g) => (isNet ? Math.abs(g.signedTurnover) : flowModeValue(g, mode))),
-  );
+  const { maxAbs } = flowScale(sortedGroups, mode);
   const extent = maxAbs * FLOW_AXIS_PAD;
   const data: FlowDatum[] = sortedGroups.map((g) => {
     const inflow = g.signedTurnover >= 0;
     const { positive, negative } = legsOf(g);
+    const trueValue = flowModeValue(g, mode);
     const color = isNet
       ? inflow
         ? VIZ_UP
@@ -417,7 +436,10 @@ export function buildMarketFlowOption(
     return {
       id: g.sector,
       name: g.sector,
-      value: flowModeValue(g, mode),
+      // Drawn length only: clamped to the shared ceiling, while the label and
+      // tooltip keep the exact amount (trueValue / the group fields).
+      value: Math.max(-maxAbs, Math.min(maxAbs, trueValue)),
+      trueValue,
       sector: g.sector,
       turnover: g.turnover,
       signedTurnover: g.signedTurnover,
@@ -436,8 +458,12 @@ export function buildMarketFlowOption(
     };
   });
   const labelFormatter = (params: { value?: unknown; data?: FlowDatum }): string => {
-    const raw = params?.data?.value;
-    const value = finite(params?.value as number | null) ? (params.value as number) : finite(raw) ? raw : 0;
+    const raw = params?.data?.trueValue ?? params?.data?.value;
+    const value = finite(raw)
+      ? raw
+      : finite(params?.value as number | null)
+        ? (params.value as number)
+        : 0;
     return formatAmount(value as number, currency, isNet);
   };
   return {
@@ -592,6 +618,8 @@ export function MarketFlowView(
 
   const tooltip = (g: SectorFlowGroup) => flowTooltip(g, currency(), mode());
 
+  const scale = createMemo(() => flowScale(sortedBars(), mode()));
+
   const targetOption = createMemo(() =>
     buildMarketFlowOption(sortedBars(), {
       currency: currency(),
@@ -708,6 +736,17 @@ export function MarketFlowView(
             : formatAmount(totalMode(), currency())}{" "}
           · {inflowCount()} in / {outflowCount()} out · {groups().length} sectors
         </Text>
+        <Show when={scale().capped}>
+          <Text
+            span
+            size="xs"
+            c={VIZ_MUTED}
+            className="whitespace-nowrap shrink-0"
+            data-testid="market-flow-scale-note"
+          >
+            scale capped at {formatAmount(scale().maxAbs, currency(), mode() === "net")}
+          </Text>
+        </Show>
       </ToolbarRow>
 
       <Show

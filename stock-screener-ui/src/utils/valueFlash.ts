@@ -15,8 +15,8 @@ export interface ValueFlash {
   key: () => number;
 }
 
-/** Matches the `valueFlashUp` / `valueFlashDown` animation in tailwind.css. */
-export const DEFAULT_FLASH_MS = 600;
+/** Matches the `valueFlashUp` / `valueFlashDown` animation in tailwind.css (1200ms). */
+export const DEFAULT_FLASH_MS = 1200;
 
 function isFiniteNumber(n: number | null | undefined): n is number {
   return typeof n === "number" && Number.isFinite(n);

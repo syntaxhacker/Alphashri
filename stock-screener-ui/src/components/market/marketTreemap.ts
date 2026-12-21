@@ -13,7 +13,7 @@ import {
   BORDER,
   CREAM,
   BROWN_DARK,
-  VIRIDIS_STOPS,
+  MARKET_HEATMAP_STOPS as PALETTE_MARKET_HEATMAP_STOPS,
   SURFACE_ALT,
   TEXT,
   TEXT_ON_ACCENT,
@@ -46,7 +46,11 @@ export function toTreemapRow(row: MarketRow, currency?: CurrencyCode): MarketTre
     symbol: typeof safeRow.symbol === "string" ? safeRow.symbol : "",
     name: typeof safeRow.name === "string" ? safeRow.name : "",
     sector: typeof safeRow.sector === "string" ? safeRow.sector : "—",
-    market_cap: cap != null && cap > 0 ? cap * spec.mcapScale : 0,
+    // A missing cap stays missing instead of becoming a real 0: the colour
+    // domain (getRawMetricValue) must exclude it, and the shared builder
+    // already floors only the tile area. HeatmapStock types the field as
+    // number, so the runtime null is asserted through that shared contract.
+    market_cap: (cap != null && cap > 0 ? cap * spec.mcapScale : null) as number,
     pe_ratio: num(safeRow.peRatio) ?? Number.NaN,
     pb_ratio: num(safeRow.pbRatio),
     dividend_yield: num(safeRow.dividendYield),
@@ -372,17 +376,21 @@ function hexToRgb(hex: string): Rgb {
 }
 
 /**
- * Market-local stops. The shared RAMP_* stops are byte-pinned by the NSE and
- * sector builder snapshots, so the market map owns its own ramp. Viridis is
- * monotone in luminance across all 17 stops: low → deep purple, high → yellow.
+ * Market-local stops, re-exported from the palette (the single colour source;
+ * the guard forbids hex literals outside it). The shared RAMP_* stops are
+ * byte-pinned by the NSE and sector builder snapshots, so the market map uses
+ * its own vivid diverging ramp: red -> raised-surface neutral -> emerald.
  */
-const VIRIDIS_RGB: Rgb[] = VIRIDIS_STOPS.map(hexToRgb);
+export const MARKET_HEATMAP_STOPS = PALETTE_MARKET_HEATMAP_STOPS;
+const VIRIDIS_RGB: Rgb[] = MARKET_HEATMAP_STOPS.map(hexToRgb);
 const VIRIDIS_LAST = VIRIDIS_RGB.length - 1;
 
 /** t is the 0..100 position on the ramp; NaN degrades to the mid stop. */
 export function marketLerpRgb(t: number): string {
-  if (!Number.isFinite(t)) return `rgb(${VIRIDIS_RGB[8]!.join(",")})`;
-  const scaled = (Math.min(Math.max(t, 0), 100) / 100) * VIRIDIS_LAST;
+  // A non-finite position has no side: land on the neutral midpoint (50),
+  // never on the last (strong green) stop.
+  const position = Number.isFinite(t) ? t : 50;
+  const scaled = (Math.min(Math.max(position, 0), 100) / 100) * VIRIDIS_LAST;
   const index = Math.min(Math.floor(scaled), VIRIDIS_LAST - 1);
   const p = scaled - index;
   const a = VIRIDIS_RGB[index]!;
@@ -459,7 +467,7 @@ export function marketTileTextColor(
 
 /** The exact red→green ramp used by the tiles, for the legend swatch. */
 export function marketColorRampCss(): string {
-  return `linear-gradient(to right, ${VIRIDIS_STOPS.join(", ")})`;
+  return `linear-gradient(to right, ${MARKET_HEATMAP_STOPS.join(", ")})`;
 }
 
 /**
@@ -887,6 +895,14 @@ export function sectorOf(value: unknown): string {
 }
 
 /**
+ * Ceiling on one tile's share of the market map. A single mega-cap row (or a
+ * sector block in the grouped view) otherwise swallows the treemap and every
+ * other tile becomes a sliver. Applied by both market builders; the NSE and
+ * sector heatmaps call the shared builder without it and stay identical.
+ */
+export const MARKET_TILE_MAX_SHARE = 1 / 3;
+
+/**
  * Builds the nested treemap from the shared builder's flat tiles. The shared
  * function is called unchanged (with its sort flag off — sorting is done here
  * per sector), so the NSE and sector heatmaps keep their exact output. Tile
@@ -907,6 +923,7 @@ export function buildSectorTreemapOption(
     isDark,
     { ...style, sortTilesByValueDesc: false },
     "metric",
+    MARKET_TILE_MAX_SHARE,
   );
 
   const tiles = (flat.series[0].data ?? []) as SectorTreemapTile[];
@@ -1055,9 +1072,14 @@ export function buildSectorTreemapOption(
       // symbol-open behaviour without a zoom left behind the dock. The
       // flat builder's nodeClick:false/breadcrumb-off are overridden here.
       nodeClick: "link",
-      // Poll setOption + drill-root restore must snap in the same task; with
-      // animation on, tiles morph to the root then zoom back every poll.
-      animation: false,
+      // Merge polls tween tile area/colour (see the effect's setOption branch).
+      // A non-zero update duration is required: with 0 the treemap update
+      // animation divides by a zero maxTime and poisons shapes to NaN. The
+      // drill-root restore path re-sets with notMerge and snaps, so a drilled
+      // view never morphs to the root and zooms back.
+      animation: true,
+      animationDurationUpdate: 240,
+      animationEasingUpdate: "cubicOut",
       leafDepth: 2,
       breadcrumb: {
         show: true,

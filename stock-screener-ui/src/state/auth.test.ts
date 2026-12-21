@@ -597,6 +597,7 @@ describe("checkAuth", () => {
     expect(result).toBe(false);
     expect(authState.isAuthenticated).toBe(false);
     expect(getAccessToken()).toBeNull();
+    expect(getRefreshToken()).toBeNull();
   });
 
   it("handles network error in checkAuth", async () => {
@@ -610,21 +611,38 @@ describe("checkAuth", () => {
     expect(authState.isAuthenticated).toBe(false);
   });
 
-  it("does not refresh when /me fails with 500, even with a valid refresh token", async () => {
+  it.each([500, 502, 503])(
+    "keeps tokens when /me fails with %i, even with a valid refresh token",
+    async (status) => {
+      setTokens("at", "rt");
+      const refresh = vi.fn(async () => createMockFetchResponse(tokenResponse));
+      const me = vi.fn(async () => createMockFetchResponse({}, false, status));
+      vi.stubGlobal("fetch", vi.fn((url: string) =>
+        String(url).includes("/api/auth/refresh") ? refresh() : me(),
+      ));
+
+      const result = await checkAuth();
+
+      expect(result).toBe(false);
+      expect(authState.isAuthenticated).toBe(false);
+      // One transient server error is not proof the session is gone.
+      expect(getAccessToken()).toBe("at");
+      expect(getRefreshToken()).toBe("rt");
+      expect(me).toHaveBeenCalledTimes(1);
+      expect(refresh).not.toHaveBeenCalled();
+    },
+  );
+
+  it("clears tokens when /me rejects the session with 403", async () => {
     setTokens("at", "rt");
-    const refresh = vi.fn(async () => createMockFetchResponse(tokenResponse));
-    const me = vi.fn(async () => createMockFetchResponse({}, false, 500));
-    vi.stubGlobal("fetch", vi.fn((url: string) =>
-      String(url).includes("/api/auth/refresh") ? refresh() : me(),
-    ));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(createMockFetchResponse({}, false, 403)));
 
     const result = await checkAuth();
 
     expect(result).toBe(false);
     expect(authState.isAuthenticated).toBe(false);
     expect(getAccessToken()).toBeNull();
-    expect(me).toHaveBeenCalledTimes(1);
-    expect(refresh).not.toHaveBeenCalled();
+    expect(getRefreshToken()).toBeNull();
   });
 
   it("stops after a bounded retry when refresh succeeds but /me keeps returning 401", async () => {

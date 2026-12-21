@@ -48,7 +48,7 @@ import { fetchSymbolChart } from "@/api/chartPatterns";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisToolbar } from "./vis/VisFrame";
-import { formatSignedPct, isFiniteNumber } from "./vis/visScale";
+import { formatSignedPct, isFiniteNumber, robustScaleMax } from "./vis/visScale";
 
 const EMPTY: MarketRow[] = [];
 
@@ -112,6 +112,27 @@ export function proximity52CapOf(row: MarketRow): number | null {
   const usdB = finite(row?.marketCapUsdB);
   if (usdB !== null && usdB > 0) return usdB * USD_B_TO_CR;
   return null;
+}
+
+/**
+ * Robust bubble-radius peak: one mega-cap must not pin every other circle to
+ * the minimum. No domination keeps the exact maximum, so normal data is
+ * unchanged; the true cap stays on the point.
+ */
+export function proximity52SizePeak(rows: MarketRow[]): { peak: number; capped: boolean } {
+  const eligible = (rows ?? []).filter(
+    (row) =>
+      row &&
+      typeof row.symbol === "string" &&
+      row.symbol.trim() !== "" &&
+      row.etf !== true &&
+      isFiniteNumber(row.to52wHighPct) &&
+      isFiniteNumber(row.change),
+  );
+  const caps = eligible.map((row) => proximity52CapOf(row) ?? 0);
+  const max = Math.max(0, ...caps);
+  const peak = Math.max(0, robustScaleMax(caps) ?? 0);
+  return { peak, capped: peak < max };
 }
 
 /**
@@ -388,7 +409,7 @@ export function buildProximity52Points(rows: MarketRow[]): {
       isFiniteNumber(row.to52wHighPct) &&
       isFiniteNumber(row.change),
   );
-  const maxCap = Math.max(0, ...eligible.map((row) => proximity52CapOf(row) ?? 0));
+  const sizePeak = proximity52SizePeak(eligible).peak;
   const points: Proximity52Point[] = eligible.map((row) => {
     const signedGap = row.to52wHighPct!;
     const cap = proximity52CapOf(row);
@@ -396,7 +417,7 @@ export function buildProximity52Points(rows: MarketRow[]): {
       name: row.symbol,
       sym: row.symbol,
       symbol: "circle",
-      symbolSize: proximity52PointSize(cap, maxCap),
+      symbolSize: proximity52PointSize(cap, sizePeak),
       cap,
       logoid: safeLogoid(row.logoid),
       company:
@@ -413,7 +434,11 @@ export function buildProximity52Points(rows: MarketRow[]): {
       itemStyle: { color: proximity52BandColor(signedGap) },
     };
   });
-  return { points, excludedCount: all.length - eligible.length, total: all.length };
+  return {
+    points,
+    excludedCount: all.length - eligible.length,
+    total: all.length,
+  };
 }
 
 const escapeHtml = (value: string): string =>
@@ -1028,7 +1053,7 @@ export function Proximity52View(props: VisRenderProps & { embedded?: boolean; to
           )}
         </For>
         <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="proximity52-size-note">
-          area ∝ √market cap
+          area ∝ √market cap{proximity52SizePeak(props.rows ?? EMPTY).capped ? " (scale capped at p90)" : ""}
         </Text>
         <button
           type="button"

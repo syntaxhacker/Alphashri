@@ -32,7 +32,7 @@ import { SymbolAvatar } from "../screener/SymbolAvatar";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VIS_EMPTY_CLASS, VIS_EMPTY_FILL_CLASS } from "./vis/VisFrame";
-import { formatSignedPct, isFiniteNumber } from "./vis/visScale";
+import { formatSignedPct, isFiniteNumber, robustScaleMax } from "./vis/visScale";
 
 export { formatSignedPct as formatTrendChange } from "./vis/visScale";
 
@@ -298,6 +298,9 @@ export function buildTrendScatterPoints(rows: TrendAlignmentRow[]): {
   points: TrendScatterPoint[];
   excludedCount: number;
   total: number;
+  /** Bubble-radius peak actually used (robustly capped). */
+  sizePeak: number;
+  sizeCapped: boolean;
 } {
   const all = rows ?? [];
   const eligible = all.filter(
@@ -308,12 +311,17 @@ export function buildTrendScatterPoints(rows: TrendAlignmentRow[]): {
       isFiniteNumber(row.dist200) &&
       isFiniteNumber(row.change),
   );
-  const maxCap = Math.max(0, ...eligible.map((row) => row.cap ?? 0));
+  const capValues = eligible.map((row) => row.cap ?? 0);
+  const maxCap = Math.max(0, ...capValues);
+  // √cap is compressive, but one mega-cap still pins every other bubble to the
+  // minimum; a robust ceiling keeps the rest distinguishable. The true cap
+  // stays on the point (tooltip/table), only the drawn radius is clamped.
+  const sizePeak = Math.max(0, robustScaleMax(capValues) ?? 0);
   const points: TrendScatterPoint[] = eligible.map((row) => ({
     name: row.symbol,
     sym: row.symbol,
     symbol: "circle",
-    symbolSize: trendPointSize(row.cap, maxCap),
+    symbolSize: trendPointSize(row.cap, sizePeak),
     cap: row.cap,
     logoid: safeLogoid(row.logoid),
     company: row.name || displaySymbol(row.symbol),
@@ -325,7 +333,13 @@ export function buildTrendScatterPoints(rows: TrendAlignmentRow[]): {
     states: row.states,
     itemStyle: { color: trendCountColor(row.count) },
   }));
-  return { points, excludedCount: all.length - eligible.length, total: all.length };
+  return {
+    points,
+    excludedCount: all.length - eligible.length,
+    total: all.length,
+    sizePeak,
+    sizeCapped: sizePeak < maxCap,
+  };
 }
 
 const escapeHtml = (value: string): string =>
@@ -1369,6 +1383,7 @@ export function TrendAlignmentView(props: VisRenderProps) {
           </For>
           <Text size="xs" c="dimmed" className="whitespace-nowrap" data-testid="trend-chart-size-note">
             area ∝ √market cap
+            {chartBuilt().sizeCapped ? " (scale capped at p90)" : ""}
           </Text>
           <Text size="xs" c="dimmed" className="whitespace-nowrap">
             x: close vs SMA200 % · y: 1D change %

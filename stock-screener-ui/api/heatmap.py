@@ -4,6 +4,7 @@ Heatmap API — P/E Forward heatmap for Indian stocks (NSE/BSE).
 
 import asyncio
 import logging
+import math
 from typing import List, Optional
 from datetime import datetime
 
@@ -48,6 +49,32 @@ from requests.exceptions import RequestException, HTTPError, ConnectionError as 
 import time
 
 
+def _finite_or_none(value) -> Optional[float]:
+    """Return a JSON-safe float, or None for a NaN/inf/absent frame cell.
+
+    TradingView pads a short row with ``float('nan')`` (api/tv/client.py) and
+    Starlette's JSON encoder rejects NaN, so every numeric field must pass
+    through here before it reaches a response.
+    """
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _rounded_or_none(value) -> Optional[float]:
+    number = _finite_or_none(value)
+    return round(number, 2) if number is not None else None
+
+
+def _text_or_empty(value) -> str:
+    """Non-string frame cells (e.g. the NaN pad) become an empty string."""
+    return value if isinstance(value, str) else ""
+
+
 def _get_cached_stocks(force: bool = False) -> List[dict]:
     max_retries = 3
     last_error = None
@@ -80,20 +107,20 @@ def _get_cached_stocks(force: bool = False) -> List[dict]:
             for _, row in df.iterrows():
                 _logoid = row.get("logoid")
                 stocks.append({
-                    "symbol": row.get("ticker", "").replace("NSE:", ""),
+                    "symbol": _text_or_empty(row.get("ticker")).replace("NSE:", ""),
                     "logoid": _logoid.strip() if isinstance(_logoid, str) and _logoid.strip() else None,
-                    "name": row.get("name", ""),
-                    "sector": row.get("sector", ""),
-                    "market_cap": row.get("market_cap_basic"),
-                    "pe_ratio": round(row.get("price_earnings_ttm", 0), 2),
-                    "pb_ratio": round(row.get("price_book_ratio", 0), 2) if row.get("price_book_ratio") else None,
-                    "dividend_yield": round(row.get("dividend_yield_recent", 0), 2) if row.get("dividend_yield_recent") else None,
-                    "perf_1y": round(row.get("Perf.Y", 0), 2) if row.get("Perf.Y") else None,
-                    "roe": round(row.get("return_on_equity", 0), 2) if row.get("return_on_equity") else None,
-                    "high_52w": row.get("price_52_week_high"),
-                    "low_52w": row.get("price_52_week_low"),
-                    "price": row.get("close"),
-                    "change_pct": row.get("change"),
+                    "name": _text_or_empty(row.get("name")),
+                    "sector": _text_or_empty(row.get("sector")),
+                    "market_cap": _finite_or_none(row.get("market_cap_basic")),
+                    "pe_ratio": _rounded_or_none(row.get("price_earnings_ttm")),
+                    "pb_ratio": _rounded_or_none(row.get("price_book_ratio")),
+                    "dividend_yield": _rounded_or_none(row.get("dividend_yield_recent")),
+                    "perf_1y": _rounded_or_none(row.get("Perf.Y")),
+                    "roe": _rounded_or_none(row.get("return_on_equity")),
+                    "high_52w": _finite_or_none(row.get("price_52_week_high")),
+                    "low_52w": _finite_or_none(row.get("price_52_week_low")),
+                    "price": _finite_or_none(row.get("close")),
+                    "change_pct": _finite_or_none(row.get("change")),
                 })
 
             # Store successful response for fallback
@@ -165,9 +192,9 @@ async def get_pe_heatmap(
     stocks = await asyncio.to_thread(_get_cached_data)
 
     if min_pe is not None:
-        stocks = [s for s in stocks if s["pe_ratio"] >= min_pe]
+        stocks = [s for s in stocks if s["pe_ratio"] is not None and s["pe_ratio"] >= min_pe]
     if max_pe is not None:
-        stocks = [s for s in stocks if s["pe_ratio"] <= max_pe]
+        stocks = [s for s in stocks if s["pe_ratio"] is not None and s["pe_ratio"] <= max_pe]
     if sector:
         stocks = [s for s in stocks if s["sector"] and sector.lower() in s["sector"].lower()]
 
@@ -188,18 +215,25 @@ async def get_sectors():
     for s in stocks:
         sect = s.get("sector") or "Unknown"
         if sect not in sector_data:
-            sector_data[sect] = {"count": 0, "total_pe": 0}
+            sector_data[sect] = {"count": 0, "total_pe": 0.0, "pe_count": 0}
 
         sector_data[sect]["count"] += 1
-        sector_data[sect]["total_pe"] += s["pe_ratio"]
+        pe = s.get("pe_ratio")
+        if pe is not None:
+            sector_data[sect]["total_pe"] += pe
+            sector_data[sect]["pe_count"] += 1
 
     sectors = []
     for name, data in sector_data.items():
-        avg_pe = data["total_pe"] / data["count"] if data["count"] > 0 else 0
+        avg_pe = (
+            round(data["total_pe"] / data["pe_count"], 2)
+            if data["pe_count"] > 0
+            else 0
+        )
         sectors.append({
             "name": name,
             "count": data["count"],
-            "avg_pe": round(avg_pe, 2),
+            "avg_pe": avg_pe,
         })
 
     sectors.sort(key=lambda x: x["count"], reverse=True)

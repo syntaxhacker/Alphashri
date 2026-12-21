@@ -8,46 +8,10 @@ import {
   getStrikeMatrix,
   getAvailableUnderlyingSymbols,
 } from "../state/optionsStore";
-import { getMoneyness } from "../utils/options";
 import { useStoreFields } from "./useStoreSubscription";
 import type { OptionContract } from "../api/upstoxOptions";
 import type { OptionsFilters } from "../state/optionsStore";
 export type { OptionsFilters };
-
-export function applyChainFilters(
-  chain: OptionContract[],
-  filters: OptionsFilters,
-  spotPrice: number | null,
-): OptionContract[] {
-  let filtered = chain.filter(
-    (c) => c.strike_price >= filters.strikeRange[0] && c.strike_price <= filters.strikeRange[1],
-  );
-
-  if (filters.optionType !== "BOTH") {
-    filtered = filtered.filter((c) => c.instrument_type === filters.optionType);
-  }
-
-  if (filters.moneyness !== "ALL" && spotPrice) {
-    filtered = filtered.filter(
-      (c) =>
-        getMoneyness(c.strike_price, spotPrice, c.instrument_type as "CE" | "PE") ===
-        filters.moneyness,
-    );
-  }
-
-  return sortChain(filtered, filters);
-}
-
-function sortChain(chain: OptionContract[], filters: OptionsFilters): OptionContract[] {
-  const sorted = [...chain];
-  sorted.sort((a, b) => {
-    const multiplier = filters.sortOrder === "asc" ? 1 : -1;
-    const aVal = (a as any)[filters.sortBy];
-    const bVal = (b as any)[filters.sortBy];
-    return (aVal - bVal) * multiplier;
-  });
-  return sorted;
-}
 
 export function buildStrikeMatrix(
   chain: OptionContract[],

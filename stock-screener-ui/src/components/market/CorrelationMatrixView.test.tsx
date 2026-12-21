@@ -227,6 +227,17 @@ describe("CorrelationMatrixView", () => {
     expect(correlationColor(1)).toBe(VIZ_SCALE[8]);
   });
 
+  test("the colour domain is the fixed coefficient range, so one extreme value cannot flatten it", () => {
+    const normal = correlationColor(0.2);
+    // No data-driven rescale: absurd inputs just clamp to the ends, and a
+    // normal coefficient keeps the colour it would have on its own.
+    expect(correlationColor(1_000_000)).toBe(correlationColor(1));
+    expect(correlationColor(-1_000_000)).toBe(correlationColor(-1));
+    expect(correlationColor(0.2)).toBe(normal);
+    expect(normal).not.toBe(correlationColor(1));
+    expect(normal).not.toBe(correlationColor(-1));
+  });
+
   test("shows a skeleton while loading", () => {
     mockedFetch.mockReturnValue(deferred<Response>().promise);
     renderView();

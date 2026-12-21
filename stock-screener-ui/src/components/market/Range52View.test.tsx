@@ -255,6 +255,23 @@ describe("Range52View range lab", () => {
     expect(screen.queryByTestId("range52-group-header-undated")).not.toBeInTheDocument();
   });
 
+  test("one extreme change caps the dot-colour scale; printed changes stay exact", async () => {
+    const rows = Array.from({ length: 10 }, (_, index) =>
+      row(`R${index}`, { change: index + 1 }),
+    );
+    // No domination: no note, and the extent stays the plain maximum.
+    await renderView(rows);
+    expect(screen.queryByTestId("range52-dot-scale-note")).not.toBeInTheDocument();
+    cleanup();
+
+    await renderView([...rows, row("BIG", { change: 1000 })]);
+    expect(await screen.findByTestId("range52-dot-scale-note")).toHaveTextContent(
+      "dot colour capped at ±10.00%",
+    );
+    // The row text keeps the exact change even where the dot colour clamps.
+    expect(screen.getByTestId("range52-distance-BIG")).toBeInTheDocument();
+  });
+
   test("an empty bulk snapshot keeps the default view populated", async () => {
     bulkMock.response = { as_of: null, source_hash: null, rows: {} };
     await renderView(ROWS);

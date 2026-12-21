@@ -28,6 +28,8 @@
 import { fetchWithAuth } from "../state/auth";
 import { ApiError, retryAfterMsOf, type ApiErrorKind } from "./apiError";
 import { API_BASE } from "./config";
+import { readJsonBody } from "./utils/request";
+import { lenientNumber, plainObject } from "./wireParse";
 import type { NotifierSeverity } from "./notifier";
 
 export type WatchlistSeverity = NotifierSeverity;
@@ -171,17 +173,7 @@ const WATCHLIST_URL = `${BASE}/watchlist`;
 
 type Raw = Record<string, unknown>;
 
-function asObject(value: unknown): Raw | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Raw)
-    : null;
-}
 
-function num(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
-  const n = typeof value === "string" ? Number(value) : value;
-  return typeof n === "number" && Number.isFinite(n) ? n : null;
-}
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
@@ -226,7 +218,7 @@ function firstPresent(...values: unknown[]): unknown {
  * aliases for the nested `params` shape.
  */
 export function normalizeWatchRule(raw: unknown, _index = 0): WatchRule | null {
-  const row = asObject(raw);
+  const row = plainObject(raw);
   if (row === null) return null;
   const id = text(row.id);
   if (id === null) return null;
@@ -235,12 +227,12 @@ export function normalizeWatchRule(raw: unknown, _index = 0): WatchRule | null {
   const kind = kindText.toLowerCase();
   if (!PRICE_KINDS.has(kind) && !PCT_KINDS.has(kind) && kind !== "sma_cross") return null;
 
-  const nested = asObject(row.params) ?? {};
+  const nested = plainObject(row.params) ?? {};
   const base: WatchRuleBase = {
     id,
     enabled: boolOr(row.enabled, true),
     cooldown_sec: (() => {
-      const n = num(row.cooldown_sec ?? row.cooldownSec);
+      const n = lenientNumber(row.cooldown_sec ?? row.cooldownSec);
       return n === null ? null : Math.trunc(n);
     })(),
     severity_floor: severityOrNull(row.severity_floor ?? row.severity ?? row.min_severity),
@@ -248,9 +240,9 @@ export function normalizeWatchRule(raw: unknown, _index = 0): WatchRule | null {
   };
 
   if (PRICE_KINDS.has(kind)) {
-    const threshold = num(firstPresent(nested.threshold, row.threshold));
+    const threshold = lenientNumber(firstPresent(nested.threshold, row.threshold));
     if (threshold === null || threshold <= 0) return null;
-    const hysteresis = num(
+    const hysteresis = lenientNumber(
       firstPresent(nested.hysteresis_pct, nested.hysteresisPct, row.hysteresis_pct),
     );
     if (hysteresis !== null && hysteresis < 0) return null;
@@ -265,7 +257,7 @@ export function normalizeWatchRule(raw: unknown, _index = 0): WatchRule | null {
     const rawThreshold = firstPresent(nested.threshold_pct, nested.thresholdPct, row.threshold_pct);
     let thresholdPct: number | null = null;
     if (rawThreshold !== undefined) {
-      const n = num(rawThreshold);
+      const n = lenientNumber(rawThreshold);
       if (n === null || n <= 0) return null;
       thresholdPct = n;
     }
@@ -292,7 +284,7 @@ export function normalizeWatchRule(raw: unknown, _index = 0): WatchRule | null {
   const rawPeriod = firstPresent(nested.period, row.period);
   let period = 20;
   if (rawPeriod !== undefined) {
-    const n = num(rawPeriod);
+    const n = lenientNumber(rawPeriod);
     if (n === null || n <= 0) return null;
     period = Math.trunc(n);
   }
@@ -302,7 +294,7 @@ export function normalizeWatchRule(raw: unknown, _index = 0): WatchRule | null {
   if (timeframe === null || !SMA_TIMEFRAMES.has(timeframe)) return null;
   const directionText = text(firstPresent(nested.direction, row.direction))?.toLowerCase();
   if (directionText !== "above" && directionText !== "below") return null;
-  const hysteresis = num(
+  const hysteresis = lenientNumber(
     firstPresent(nested.hysteresis_pct, nested.hysteresisPct, row.hysteresis_pct),
   );
   if (hysteresis !== null && hysteresis < 0) return null;
@@ -323,7 +315,7 @@ export function normalizeWatchRule(raw: unknown, _index = 0): WatchRule | null {
  * is dropped (BACKEND §2.1); its alerts pass through `normalizeWatchRule`.
  */
 export function normalizeWatchlistItem(raw: unknown, _index = 0): WatchlistItem | null {
-  const row = asObject(raw);
+  const row = plainObject(raw);
   if (row === null) return null;
   const id = text(row.id);
   if (id === null) return null;
@@ -345,7 +337,7 @@ function unwrapWatchlistRoot(raw: unknown): Raw | unknown[] | null {
   let current: unknown = raw;
   for (let depth = 0; depth <= 4; depth += 1) {
     if (Array.isArray(current)) return current;
-    const object = asObject(current);
+    const object = plainObject(current);
     if (object === null) return null;
     if ("items" in object) return object;
     let unwrapped: Raw | unknown[] | null = null;
@@ -360,7 +352,7 @@ function unwrapWatchlistRoot(raw: unknown): Raw | unknown[] | null {
     }
     return object;
   }
-  return asObject(current);
+  return plainObject(current);
 }
 
 /**
@@ -391,7 +383,7 @@ export function parseWatchlistResponse(raw: unknown): WatchlistResponse {
 export const parseWatchlist = parseWatchlistResponse;
 
 function parseWatchlistItemsLoose(value: unknown): WatchlistItem[] | null {
-  const rows = Array.isArray(value) ? value : asObject(value)?.items;
+  const rows = Array.isArray(value) ? value : plainObject(value)?.items;
   if (!Array.isArray(rows)) return null;
   return rows
     .map((row, index) => normalizeWatchlistItem(row, index))
@@ -497,16 +489,16 @@ function messagesFromValue(value: unknown): string[] {
   const messages: string[] = [];
   for (const entry of value) {
     if (typeof entry === "string" && entry.trim() !== "") messages.push(entry);
-    else if (asObject(entry)?.msg && typeof asObject(entry)?.msg === "string") {
-      messages.push(asObject(entry)?.msg as string);
+    else if (plainObject(entry)?.msg && typeof plainObject(entry)?.msg === "string") {
+      messages.push(plainObject(entry)?.msg as string);
     }
   }
   return messages;
 }
 
 function parseErrorBody(body: unknown): ParsedErrorBody {
-  const root = asObject(body) ?? {};
-  const nested = asObject(root.detail);
+  const root = plainObject(body) ?? {};
+  const nested = plainObject(root.detail);
   const context: Record<string, unknown> = { ...root };
   if (nested !== null) Object.assign(context, nested);
   delete context.detail;
@@ -646,19 +638,6 @@ export function resetWatchlistApiCache(): void {
   etagCache.clear();
 }
 
-async function readJsonBody(response: Response, label: string): Promise<unknown> {
-  if (typeof response.text === "function") {
-    const raw = await response.text();
-    if (raw.trim() === "") return {};
-    try {
-      return JSON.parse(raw) as unknown;
-    } catch {
-      throw new Error(`${label} response was not valid JSON`);
-    }
-  }
-  return response.json() as Promise<unknown>;
-}
-
 async function fetchWatchlistGetJson(
   url: string,
   label: string,
@@ -739,8 +718,8 @@ function canonicalParams(kind: unknown, rule: Raw, nested: Raw): Record<string, 
 }
 
 function canonicalWatchRule(raw: unknown): Record<string, unknown> {
-  const rule = asObject(raw) ?? {};
-  const nested = asObject(rule.params) ?? {};
+  const rule = plainObject(raw) ?? {};
+  const nested = plainObject(rule.params) ?? {};
   const clean: Record<string, unknown> = {};
   // `!= null` (not `!== undefined`): explicit null from a cast/draft object
   // must stay absent; falsy-but-real values (false, 0) still pass.
@@ -757,7 +736,7 @@ function canonicalWatchRule(raw: unknown): Record<string, unknown> {
 }
 
 function canonicalWatchlistItem(raw: unknown): Record<string, unknown> {
-  const item = asObject(raw) ?? {};
+  const item = plainObject(raw) ?? {};
   const clean: Record<string, unknown> = {};
   if (item.id != null) clean.id = item.id;
   if (item.symbol != null) clean.symbol = item.symbol;

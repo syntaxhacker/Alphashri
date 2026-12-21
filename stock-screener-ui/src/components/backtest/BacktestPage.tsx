@@ -40,6 +40,7 @@ const BacktestEquityCurve = lazy(() =>
   import("./BacktestEquityCurve").then((m) => ({ default: m.BacktestEquityCurve })),
 );
 import { DEFAULT_TRADE_FILTERS, filterTrades, type TradeFilters } from "./tradeFilters";
+import { classifyRunError } from "./runErrorClass";
 import { useBacktestLayout } from "./useBacktestLayout";
 import type { BacktestRobustnessTab } from "./useBacktestLayout";
 import { mapTrades, zoomToTrade } from "./BacktestChart";
@@ -339,30 +340,40 @@ export function describeBacktestError(message: string): {
   hint?: string;
   fix?: "settings";
 } {
-  if (/failed to fetch|network\s*error|load failed|network request failed|fetch failed/i.test(message)) {
-    return {
-      text: "Could not reach the backtest API. Check your connection and try again.",
-      retryable: true,
-    };
+  switch (classifyRunError(message)) {
+    case "network":
+      return {
+        text: "Could not reach the backtest API. Check your connection and try again.",
+        retryable: true,
+      };
+    case "server":
+      return { text: message, retryable: true };
+    case "validation":
+      return {
+        text: message,
+        retryable: false,
+        hint: "Adjust the settings and run again.",
+        fix: "settings",
+      };
+    case "candles":
+      return { text: message, retryable: false, hint: "Pick another timeframe or symbol." };
+    default:
+      return { text: message, retryable: false };
   }
-  if (/\b5\d{2}\b|internal server error|bad gateway|service unavailable|gateway time-?out|server error/i.test(message)) {
-    return { text: message, retryable: true };
-  }
-  if (/invalid parameters|must be|required|validation/i.test(message)) {
-    return {
-      text: message,
-      retryable: false,
-      hint: "Adjust the settings and run again.",
-      fix: "settings",
-    };
-  }
-  if (/could not load .*candles/i.test(message)) {
-    return { text: message, retryable: false, hint: "Pick another timeframe or symbol." };
-  }
-  return { text: message, retryable: false };
 }
 
-function sortResults(results: any[] | null, column: string, direction: "asc" | "desc") {
+/**
+ * Sort value for profit factor. `null` is the backend's "infinite" (all wins,
+ * no losses), so it ranks above every finite factor; a missing/NaN value is
+ * not a number and trails in both directions.
+ */
+function pfSortValue(value: unknown): number {
+  if (value === null) return Number.POSITIVE_INFINITY;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
+export function sortResults(results: any[] | null, column: string, direction: "asc" | "desc") {
   if (!results) return [];
   return [...results].sort((a, b) => {
     let aVal: number | string;
@@ -372,15 +383,23 @@ function sortResults(results: any[] | null, column: string, direction: "asc" | "
       case "net_pnl": aVal = a.net_pnl; bVal = b.net_pnl; break;
       case "trades": aVal = a.trades; bVal = b.trades; break;
       case "win_rate": aVal = a.win_rate; bVal = b.win_rate; break;
-      case "pf": aVal = a.pf; bVal = b.pf; break;
+      case "pf": aVal = pfSortValue(a.pf); bVal = pfSortValue(b.pf); break;
       default: return 0;
     }
     if (typeof aVal === "string" && typeof bVal === "string") {
       return direction === "asc" ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
     }
-    return direction === "asc"
-      ? (aVal as number) - (bVal as number)
-      : (bVal as number) - (aVal as number);
+    const aNum = aVal as number;
+    const bNum = bVal as number;
+    // Missing metrics trail in both directions instead of coercing to a number.
+    const aMissing = Number.isNaN(aNum);
+    const bMissing = Number.isNaN(bNum);
+    if (aMissing || bMissing) {
+      if (aMissing && bMissing) return 0;
+      return aMissing ? 1 : -1;
+    }
+    if (aNum === bNum) return 0;
+    return direction === "asc" ? aNum - bNum : bNum - aNum;
   });
 }
 

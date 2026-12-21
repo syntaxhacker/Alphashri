@@ -70,6 +70,18 @@ describe("SymbolChips", () => {
     expect(mockOnSymbolsChange).toHaveBeenCalledWith(["TCS", "INFY"]);
   });
 
+  it("ArrowRight from no active chip starts on the first chip", async () => {
+    render(() => <SymbolChips selectedSymbols={["TCS", "INFY", "RELIANCE"]} onSymbolsChange={mockOnSymbolsChange} />,
+      { wrapper: Wrapper },
+    );
+    const input = screen.getByRole("combobox");
+    input.focus();
+    // Right enters from the start (Left enters from the end); Delete proves it.
+    await fireEvent.keyDown(input, { key: "ArrowRight" });
+    await fireEvent.keyDown(input, { key: "Delete" });
+    expect(mockOnSymbolsChange).toHaveBeenCalledWith(["INFY", "RELIANCE"]);
+  });
+
   it("clears all symbols through the field's clear affordance", async () => {
     render(() => <SymbolChips selectedSymbols={["TCS", "INFY"]} onSymbolsChange={mockOnSymbolsChange} />,
       { wrapper: Wrapper },

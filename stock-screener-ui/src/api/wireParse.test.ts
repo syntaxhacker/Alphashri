@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { finiteNumber, finiteText } from "./wireParse";
+import {
+  finiteNumber,
+  finiteText,
+  firstPresent,
+  lenientNumber,
+  plainObject,
+} from "./wireParse";
 
 describe("finiteNumber", () => {
   it("parses finite numbers and numeric strings, including padded and exponent forms", () => {
@@ -37,5 +43,40 @@ describe("finiteText", () => {
     expect(finiteText(Number.POSITIVE_INFINITY)).toBeNull();
     expect(finiteText(null)).toBeNull();
     expect(finiteText(undefined)).toBeNull();
+  });
+});
+
+describe("plainObject", () => {
+  it("returns object records and rejects arrays, scalars and nullish values", () => {
+    expect(plainObject({ a: 1 })).toEqual({ a: 1 });
+    expect(plainObject([])).toBeNull();
+    expect(plainObject([1])).toBeNull();
+    expect(plainObject("x")).toBeNull();
+    expect(plainObject(3)).toBeNull();
+    expect(plainObject(null)).toBeNull();
+    expect(plainObject(undefined)).toBeNull();
+  });
+});
+
+describe("lenientNumber", () => {
+  it("keeps the legacy coercion: explicit empty string is absent, blank strings parse as 0", () => {
+    expect(lenientNumber(42)).toBe(42);
+    expect(lenientNumber("12.5")).toBe(12.5);
+    expect(lenientNumber("")).toBeNull();
+    expect(lenientNumber("   ")).toBe(0);
+    expect(lenientNumber("n/a")).toBeNull();
+    expect(lenientNumber(null)).toBeNull();
+    expect(lenientNumber(undefined)).toBeNull();
+    expect(lenientNumber(Number.POSITIVE_INFINITY)).toBeNull();
+  });
+});
+
+describe("firstPresent", () => {
+  it("returns the first non-nullish value and keeps 0, false and empty string", () => {
+    expect(firstPresent(undefined, null, 0, 5)).toBe(0);
+    expect(firstPresent(null, false)).toBe(false);
+    expect(firstPresent(undefined, "")).toBe("");
+    expect(firstPresent("a", "b")).toBe("a");
+    expect(firstPresent(undefined, null)).toBeUndefined();
   });
 });

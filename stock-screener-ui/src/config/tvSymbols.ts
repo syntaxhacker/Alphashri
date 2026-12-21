@@ -54,6 +54,13 @@ const INDEX_TV_SYMBOLS: Record<string, string> = {
 };
 
 /**
+ * Every Indian index id, in registry order. The TV-symbol table is the one
+ * owner of the index vocabulary; consumers derive subsets (the market tree's
+ * big/other split) instead of restating ids.
+ */
+export const INDIAN_INDEX_IDS: readonly string[] = Object.keys(INDEX_TV_SYMBOLS);
+
+/**
  * Exchanges that may decorate a feed symbol. `yahooSuffix` is the matching
  * Yahoo Finance suffix; keeping both in one table stops the chart, dock and
  * CSV helpers from growing separate prefix rules.

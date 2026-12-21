@@ -1,7 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.mock("../state/auth", async () => (await import("./apiTestMocks")).fetchWithAuthModuleMock());
+
 import { fetchHeatmapData, fetchHeatmapSectors, refreshHeatmapCache } from "./heatmap";
+import { fetchWithAuth } from "../state/auth";
 
 const HEATMAP_BASE = "http://localhost:8765/api/heatmap";
+
+const mockedFetchWithAuth = vi.mocked(fetchWithAuth);
+
+function okResponse(body: unknown, status = 200): Response {
+  return { ok: true, status, json: async () => body } as unknown as Response;
+}
+
+function errorResponse(status: number, body: unknown): Response {
+  return { ok: false, status, json: async () => body } as unknown as Response;
+}
 
 function mockFetchOnce(response: Partial<Response> & { json?: () => Promise<any> }) {
   const mock = vi.fn().mockResolvedValue({
@@ -13,9 +27,29 @@ function mockFetchOnce(response: Partial<Response> & { json?: () => Promise<any>
   return mock;
 }
 
+function stockRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    symbol: "INFY",
+    name: "Infosys",
+    sector: "Technology",
+    market_cap: 100,
+    pe_ratio: 22,
+    pb_ratio: 3,
+    dividend_yield: 1,
+    perf_1y: 12,
+    roe: 18,
+    high_52w: 200,
+    low_52w: 100,
+    price: 150,
+    change_pct: 1,
+    ...overrides,
+  };
+}
+
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  mockedFetchWithAuth.mockReset();
 });
 
 describe("fetchHeatmapData", () => {
@@ -54,16 +88,74 @@ describe("fetchHeatmapData", () => {
     expect(f.mock.calls[0][1]).toMatchObject({ signal: controller.signal });
   });
 
-  it("returns json on success", async () => {
-    const payload = { stocks: [{ symbol: "INFY" }], count: 1, cached: true };
+  it("returns normalized stocks on success", async () => {
+    const payload = { stocks: [stockRow()], count: 1, cached: true };
     mockFetchOnce({ ok: true, json: async () => payload });
     const result = await fetchHeatmapData();
-    expect(result).toEqual(payload);
+    expect(result.stocks).toEqual([stockRow()]);
+    expect(result.count).toBe(1);
+    expect(result.cached).toBe(true);
+  });
+
+  it("normalizes NaN, Infinity, null and missing numeric fields to null", async () => {
+    mockFetchOnce({
+      ok: true,
+      json: async () => ({
+        stocks: [
+          stockRow({
+            market_cap: NaN,
+            pe_ratio: null,
+            pb_ratio: Infinity,
+            dividend_yield: "not-a-number",
+            perf_1y: -Infinity,
+            roe: undefined,
+            price: NaN,
+            change_pct: null,
+          }),
+          null,
+        ],
+        count: 2,
+        cached: false,
+      }),
+    });
+
+    const result = await fetchHeatmapData();
+
+    expect(result.stocks[0]).toEqual({
+      symbol: "INFY",
+      name: "Infosys",
+      sector: "Technology",
+      market_cap: null,
+      pe_ratio: null,
+      pb_ratio: null,
+      dividend_yield: null,
+      perf_1y: null,
+      roe: null,
+      high_52w: 200,
+      low_52w: 100,
+      price: null,
+      change_pct: null,
+    });
+    // A null row must not crash the whole map.
+    expect(result.stocks[1]).toMatchObject({ symbol: "", market_cap: null, price: null });
   });
 
   it("throws with detail from error body", async () => {
     mockFetchOnce({ ok: false, json: async () => ({ detail: "Bad request" }) } as any);
     await expect(fetchHeatmapData()).rejects.toThrow("Bad request");
+  });
+
+  it("unwraps a FastAPI detail object instead of rendering [object Object]", async () => {
+    mockFetchOnce({
+      ok: false,
+      status: 503,
+      json: async () => ({ detail: { code: "upstream", message: "TradingView unavailable" } }),
+    } as any);
+
+    const error = (await fetchHeatmapData().catch((e: Error) => e)) as Error;
+
+    expect(error.message).toBe("TradingView unavailable");
+    expect(error.message).not.toContain("[object Object]");
   });
 
   it("throws fallback when json lacks detail", async () => {
@@ -105,28 +197,35 @@ describe("fetchHeatmapSectors", () => {
 });
 
 describe("refreshHeatmapCache", () => {
-  it("sends POST to /refresh", async () => {
-    const f = mockFetchOnce({ ok: true, json: async () => ({ status: "ok", count: 10 }) });
+  it("sends an authenticated POST to /refresh", async () => {
+    mockedFetchWithAuth.mockResolvedValue(okResponse({ status: "ok", count: 10 }));
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
     const result = await refreshHeatmapCache();
-    expect(f.mock.calls[0][0]).toBe(`${HEATMAP_BASE}/refresh`);
-    expect(f.mock.calls[0][1]).toMatchObject({ method: "POST" });
+
+    expect(mockedFetchWithAuth).toHaveBeenCalledWith(
+      `${HEATMAP_BASE}/refresh`,
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
     expect(result).toEqual({ status: "ok", count: 10 });
   });
 
   it("throws on error with detail", async () => {
-    mockFetchOnce({ ok: false, json: async () => ({ detail: "Failed to refresh cache" }) } as any);
+    mockedFetchWithAuth.mockResolvedValue(errorResponse(500, { detail: "Failed to refresh cache" }));
     await expect(refreshHeatmapCache()).rejects.toThrow("Failed to refresh cache");
   });
 
   it("passes signal", async () => {
     const controller = new AbortController();
-    const f = mockFetchOnce({ ok: true, json: async () => ({ status: "ok", count: 1 }) });
+    mockedFetchWithAuth.mockResolvedValue(okResponse({ status: "ok", count: 1 }));
     await refreshHeatmapCache(controller.signal);
-    expect(f.mock.calls[0][1]).toMatchObject({ signal: controller.signal });
+    expect(mockedFetchWithAuth.mock.calls[0][1]).toMatchObject({ signal: controller.signal });
   });
 
   it("maps 401 to error envelope", async () => {
-    mockFetchOnce({ ok: false, status: 401, json: async () => ({ detail: "Unauthorized" }) } as any);
+    mockedFetchWithAuth.mockResolvedValue(errorResponse(401, { detail: "Unauthorized" }));
     await expect(refreshHeatmapCache()).rejects.toThrow("Unauthorized");
   });
 });

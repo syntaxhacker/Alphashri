@@ -243,7 +243,10 @@ describe("PatternSymbolMatrix render counts", () => {
       id: 11,
       symbol: "AAA",
       timeframe: "5m",
-      pattern_name: "Double Bottom",
+      // A real consolidation base: Pos % only renders for base hits, so the
+      // fixture must be one for the four-numeric-columns count below.
+      pattern_id: "consolidation",
+      pattern_name: "Consolidation",
       direction: "bullish",
       status: "confirmed",
       confidence: 82.5,
@@ -280,7 +283,7 @@ describe("PatternSymbolMatrix render counts", () => {
         [hit1d, hit5m],
         hit5m,
         {
-          "5m": perfCell({ confidence: 82.5, patterns: ["Double Bottom"], best_id: 11 }),
+          "5m": perfCell({ confidence: 82.5, patterns: ["Consolidation"], best_id: 11 }),
           "1D": perfCell({
             direction: "bearish",
             status: "forming",

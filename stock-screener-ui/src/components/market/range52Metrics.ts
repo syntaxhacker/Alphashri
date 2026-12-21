@@ -5,7 +5,7 @@ import { displaySymbol, normalizeSymbol } from "@/config/tvSymbols";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import type { Week52BulkResponse, Week52BulkRow } from "@/api/levels";
 import type { MarketRow } from "@/types/marketScreener";
-import { formatSignedPct, isFiniteNumber as finite, medianFinite } from "./vis/visScale";
+import { formatSignedPct, isFiniteNumber as finite, medianFinite, robustScaleMax } from "./vis/visScale";
 
 /**
  * Pure data/metric layer for the 52-week range lab. The view owns layout and
@@ -1166,6 +1166,11 @@ export function selectRange52Points(rows: Range52Row[], side: Range52Side = "hig
     return Math.abs(distance) <= QUADRANT_DISTANCE_MAX && days > QUADRANT_DAYS_MAX;
   }).length;
   const maxCap = Math.max(0, ...plottedRows.map((row) => (finite(row.marketCapCr) ? row.marketCapCr : 0)));
+  // Bubble-radius peak: √cap is already compressive, but one mega-cap still
+  // pins every other bubble to the minimum. Robust ceiling keeps the rest
+  // distinguishable; a capped bubble draws at the maximum radius while its
+  // tooltip/point key keep the true cap.
+  const sizePeak = Math.max(0, robustScaleMax(plottedRows.map((row) => (finite(row.marketCapCr) ? row.marketCapCr : 0))) ?? 0);
   const top40Symbols = new Set(
     [...plottedRows]
       .sort((a, b) => (finite(b.marketCapCr) ? b.marketCapCr : 0) - (finite(a.marketCapCr) ? a.marketCapCr : 0))
@@ -1210,7 +1215,7 @@ export function selectRange52Points(rows: Range52Row[], side: Range52Side = "hig
       highTouches: row.highTouches,
       lowTouches: row.lowTouches,
       cap,
-      symbolSize: isImagePoint ? 18 : range52PointSize(cap, maxCap),
+      symbolSize: isImagePoint ? 18 : range52PointSize(cap, sizePeak),
       itemStyle: { color },
     };
   });
@@ -1225,6 +1230,8 @@ export function selectRange52Points(rows: Range52Row[], side: Range52Side = "hig
     beyondDistance,
     beyondDays,
     yMax,
+    sizePeak,
+    sizeCapped: sizePeak < maxCap,
   };
 }
 

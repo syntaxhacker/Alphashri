@@ -2308,9 +2308,10 @@ def test_notifier_loop_index_limb_maps_whitelist_and_uses_own_session(monkeypatc
         captured["snapshot_db"] = db
         return {"skipped": False, "last_close_by_symbol": {}}
 
-    def fake_index(db, *, index_rows=None):
+    def fake_index(db, *, index_rows=None, constituent_changes=None):
         captured["index_db"] = db
         captured["index_rows"] = index_rows
+        captured["constituent_changes"] = constituent_changes
         return {"skipped": False}
 
     class _LoopDone(Exception):
@@ -2357,6 +2358,7 @@ def test_notifier_loop_index_limb_maps_whitelist_and_uses_own_session(monkeypatc
     assert rows["BANKNIFTY"]["index"] == "BANKNIFTY"
     assert captured["index_db"] is not captured["snapshot_db"]
     assert captured["index_db"] in instances
+    assert captured["constituent_changes"] == {}
 
 
 # --------------------------------------------------------------------------- #
@@ -4101,6 +4103,163 @@ def test_tick_index_level_loader_failure_does_not_break_index_move(session, monk
     ).count() == 0
 
 
+def test_snapshot_tick_summary_carries_change_5m_map(session):
+    summary = _watch_tick(
+        session,
+        InMemoryDetectorStateStore(),
+        at(9, 10, 0),
+        [_watch_row(2500.0, symbol="RELIANCE", change_5m=1.25)],
+    )
+    assert summary["change_5m_by_symbol"] == {"RELIANCE": 1.25}
+
+
+def test_tick_index_constituent_move_emits_each_crossing_symbol(session):
+    notifier_service.bust_index_alert_cache()
+    uid = _watch_user(session, "idxmove-a@test.com")
+    _seed_index_alerts(
+        session,
+        uid,
+        [
+            {
+                "id": "mv-1",
+                "index": "NIFTY",
+                "kind": "constituent_move",
+                "direction": "any",
+                "enabled": True,
+                "cooldown_sec": 60,
+                "threshold_pct": 0.5,
+                "window_min": 5,
+            }
+        ],
+    )
+    store = InMemoryDetectorStateStore()
+    summary = tick_index_detectors(
+        session,
+        store,
+        now=at(9, 10, 0),
+        session_open=True,
+        index_rows={"^NSEI": _nifty_row(25797.0)},
+        constituent_changes={"RELIANCE": 0.8, "TCS": -0.9, "INFY": 0.1},
+    )
+    assert summary["index_constituent_candidates"] == 2
+    assert summary["index_constituent_evaluated"] == 3
+    rows = session.query(NotifierEvent).order_by(NotifierEvent.id).all()
+    assert [r.event_type for r in rows] == [
+        "index_constituent_move",
+        "index_constituent_move",
+    ]
+    bucket = int(at(9, 10, 0).timestamp()) // 300
+    assert {r.dedupe_key for r in rows} == {
+        f"indexconst:{uid}:mv-1:RELIANCE:{bucket}",
+        f"indexconst:{uid}:mv-1:TCS:{bucket}",
+    }
+    payload = json.loads(rows[0].payload_json)
+    assert payload["index"] == "NIFTY"
+    assert payload["alert_id"] == "mv-1"
+    assert payload["threshold_pct"] == 0.5
+    assert payload["window_min"] == 5
+
+    # Same 5-min bucket: the dedupe key already exists, so nothing new.
+    again = tick_index_detectors(
+        session,
+        store,
+        now=at(9, 10, 0, 30),
+        session_open=True,
+        index_rows={"^NSEI": _nifty_row(25797.0)},
+        constituent_changes={"RELIANCE": 0.8, "TCS": -0.9},
+    )
+    assert again["emitted"] == 0
+    assert db_count(session) == 2
+
+
+def test_tick_index_constituent_move_cap_per_tick(session, monkeypatch):
+    notifier_service.bust_index_alert_cache()
+    uid = _watch_user(session, "idxmove-cap@test.com")
+    _seed_index_alerts(
+        session,
+        uid,
+        [
+            {
+                "id": "mv-cap",
+                "index": "NIFTY",
+                "kind": "constituent_move",
+                "direction": "any",
+                "enabled": True,
+                "cooldown_sec": 60,
+                "threshold_pct": 0.1,
+                "window_min": 5,
+            }
+        ],
+    )
+    from chart_patterns.universes import get_universe
+
+    monkeypatch.setattr(notifier_service, "CONSTITUENT_MOVE_MAX_EMITS_PER_TICK", 2)
+    store = InMemoryDetectorStateStore()
+    summary = tick_index_detectors(
+        session,
+        store,
+        now=at(9, 10, 0),
+        session_open=True,
+        index_rows={"^NSEI": _nifty_row(25797.0)},
+        constituent_changes={sym: 1.0 for sym in get_universe("nifty50")},
+    )
+    assert summary["index_constituent_capped"] is True
+    assert summary["index_constituent_candidates"] == 2
+    assert db_count(session) == 2
+
+
+def test_tick_index_level_alert_unchanged_with_constituent_entries(session):
+    uid = _watch_user(session, "idxlevel-unchanged@test.com")
+    entries = [
+        {
+            "user_id": uid,
+            "alert_id": "lvl-1",
+            "index": "NIFTY",
+            "level": 25790.0,
+            "direction": "any",
+            "cooldown_sec": 60,
+        },
+        {
+            "user_id": uid,
+            "alert_id": "mv-1",
+            "index": "NIFTY",
+            "kind": "constituent_move",
+            "direction": "any",
+            "threshold_pct": 0.5,
+            "window_min": 5,
+            "cooldown_sec": 60,
+        },
+    ]
+    store = InMemoryDetectorStateStore()
+    tick_index_detectors(
+        session,
+        store,
+        now=at(9, 10, 0),
+        session_open=True,
+        index_rows={"^NSEI": _nifty_row(25797.0)},
+        index_alerts=entries,
+    )
+    summary = tick_index_detectors(
+        session,
+        store,
+        now=at(9, 10, 0, 30),
+        session_open=True,
+        index_rows={"^NSEI": _nifty_row(25785.0)},
+        index_alerts=entries,
+    )
+    assert summary["index_level_candidates"] == 1
+    assert summary["index_constituent_candidates"] == 0
+    rows = session.query(NotifierEvent).all()
+    assert [r.event_type for r in rows] == ["index_level_cross"]
+    assert rows[0].dedupe_key == f"indexlevel:{uid}:lvl-1:1"
+    payload = json.loads(rows[0].payload_json)
+    assert payload["index"] == "NIFTY"
+    assert payload["level"] == 25790.0
+    assert payload["direction"] == "any"
+    assert payload["price"] == 25785.0
+    assert payload["side"] == "below"
+
+
 def test_notifier_loop_us_failure_does_not_block_india_index_or_pattern(monkeypatch):
     captured = {}
     calls = []
@@ -4379,4 +4538,96 @@ def test_snapshot_tick_buffers_state_puts_until_write_phase(session, monkeypatch
     assert session.query(model).filter_by(state_key="sector:BANKING").count() == 1
     assert DbDetectorStateStore(session).get("sector:BANKING", now=at(9, 10, 0)) is not None
 
+
+
+
+# --------------------------------------------------------------------------- #
+# Dedupe counters outlive detector state (audit fix): state expires at the
+# next session boundary, events live for the retention window, so a counter
+# reset after a weekend/holiday gap must not reuse a stored dedupe suffix.
+# --------------------------------------------------------------------------- #
+def test_watch_price_dedupe_counter_survives_state_expiry(session):
+    uid = _watch_user(session, "watch-dedupe-expiry@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-1",
+            "RELIANCE",
+            [_watch_alert("a1", "price_above", {"threshold": 2500.0, "hysteresis_pct": 0.0})],
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2400.0)])
+    first = _watch_tick(session, store, t0 + timedelta(seconds=30), [_watch_row(2600.0)])
+    assert first["watch_emitted"] == 1
+    assert [r.dedupe_key for r in _watch_events(session, uid)] == [
+        f"watch:{uid}:a1:pcross:1"
+    ]
+    # Three IST days later the session-scoped detector state is gone but the
+    # :1 event is still retained.
+    later = at(12, 9, 10, 0)
+    _watch_tick(session, store, later, [_watch_row(2400.0)])
+    second = _watch_tick(session, store, later + timedelta(seconds=30), [_watch_row(2600.0)])
+    assert second["watch_emitted"] == 1
+    assert [r.dedupe_key for r in _watch_events(session, uid)] == [
+        f"watch:{uid}:a1:pcross:1",
+        f"watch:{uid}:a1:pcross:2",
+    ]
+
+
+def test_index_level_dedupe_counter_survives_state_expiry(session):
+    uid = _watch_user(session, "idxlevel-dedupe-expiry@test.com")
+    _seed_index_alerts(session, uid, [_index_alert(alert_id="lvl-1", level=25790.0)])
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    tick_index_detectors(
+        session, store, now=t0, session_open=True,
+        index_rows={"^NSEI": _nifty_row(25797.0)},
+    )
+    tick_index_detectors(
+        session, store, now=t0 + timedelta(seconds=30), session_open=True,
+        index_rows={"^NSEI": _nifty_row(25785.0)},
+    )
+    assert [r.dedupe_key for r in _watch_events(session, uid)] == [
+        f"indexlevel:{uid}:lvl-1:1"
+    ]
+    later = at(12, 10, 0)
+    tick_index_detectors(
+        session, store, now=later, session_open=True,
+        index_rows={"^NSEI": _nifty_row(25797.0)},
+    )
+    tick_index_detectors(
+        session, store, now=later + timedelta(seconds=30), session_open=True,
+        index_rows={"^NSEI": _nifty_row(25785.0)},
+    )
+    assert [r.dedupe_key for r in _watch_events(session, uid)] == [
+        f"indexlevel:{uid}:lvl-1:1",
+        f"indexlevel:{uid}:lvl-1:2",
+    ]
+
+
+def test_watch_sma_dedupe_counter_survives_state_expiry(session):
+    uid = _watch_user(session, "sma-dedupe-expiry@test.com")
+    _seed_intraday_sma(session, uid)
+    store = InMemoryDetectorStateStore()
+    candles = _FakeCandles({("RELIANCE", "5m"): _sma_bars([10, 10, 9])})
+    rows = [{"symbol": "RELIANCE", "close": 9.0}]
+    _sma_tick(session, store, at(9, 9, 30), rows, candles)
+    candles.data[("RELIANCE", "5m")] = _sma_bars([10, 10, 9, 12])
+    first = _sma_tick(session, store, at(9, 9, 35), rows, candles)
+    assert first["emitted"] == 1
+    assert _watch_events(session, uid)[-1].dedupe_key == f"watch:{uid}:a1:smacross:1"
+    # Next session: detector state expired, event still retained.
+    later = at(12, 10, 0)
+    candles.data[("RELIANCE", "5m")] = _sma_bars([10, 10, 9, 12, 8])
+    _sma_tick(session, store, later, rows, candles)
+    candles.data[("RELIANCE", "5m")] = _sma_bars([10, 10, 9, 12, 8, 13])
+    second = _sma_tick(session, store, later + timedelta(minutes=5), rows, candles)
+    assert second["emitted"] == 1
+    assert [r.dedupe_key for r in _watch_events(session, uid)] == [
+        f"watch:{uid}:a1:smacross:1",
+        f"watch:{uid}:a1:smacross:2",
+    ]
 

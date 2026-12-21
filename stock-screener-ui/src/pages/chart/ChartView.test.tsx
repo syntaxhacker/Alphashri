@@ -32,6 +32,22 @@ vi.mock("@/components/patterns/PatternTradingViewChart", () => ({
   PatternTradingViewChart: () => <div data-testid="patterns-tv-chart" />,
 }));
 
+// Controllable live quote: the hook itself is covered in
+// src/hooks/useChartLiveCandle.test.ts; here only the page wiring matters.
+const liveBox = vi.hoisted(() => ({
+  setQuote: null as null | ((quote: unknown) => void),
+}));
+vi.mock("@/hooks/useChartLiveCandle", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useChartLiveCandle")>();
+  const { createSignal } = await import("solid-js");
+  const [quote, setQuote] = createSignal<unknown>(null);
+  liveBox.setQuote = setQuote as (quote: unknown) => void;
+  return {
+    ...actual,
+    useChartLiveCandle: () => ({ quote, active: () => true }),
+  };
+});
+
 // Native-select stub so the timeframe wiring is deterministic (the real Select needs popup interaction). Same test id as the real control.
 vi.mock("@/components/patterns/ChartTimeframeSelect", () => ({
   ChartTimeframeSelect: (props: any) => {
@@ -67,6 +83,10 @@ vi.mock("@/components/patterns/PatternChartBody", async () => {
   PatternChartBody: (props: any) => {
     const appliedAsOf = () => (props.appliedAsOf === undefined ? props.asOf : props.appliedAsOf);
     const pending = () => props.loading === true && (props.asOf ?? "") !== (appliedAsOf() ?? "");
+    const lastCandle = () => {
+      const list = props.candles ?? [];
+      return list[list.length - 1];
+    };
     const labelFor = (v: any) =>
       typeof v === "string" && v !== "" ? formatIstDateStamp(v) : null;
     const banner = () => {
@@ -93,6 +113,10 @@ vi.mock("@/components/patterns/PatternChartBody", async () => {
         data-delay-label={props.delayLabel ?? ""}
         data-loading={props.loading ? "true" : "false"}
         data-applied-asof={appliedAsOf() ?? ""}
+        data-candle-count={(props.candles ?? []).length}
+        data-last-close={lastCandle()?.c ?? ""}
+        data-last-high={lastCandle()?.h ?? ""}
+        data-last-low={lastCandle()?.l ?? ""}
       >
         {banner() ? <div data-testid="patterns-fullscreen-asof-banner">{banner()}</div> : null}
         {props.hit ? (
@@ -246,22 +270,30 @@ function chartPayload(overrides: Partial<ChartPayload> = {}): ChartPayload {
   };
 }
 
-function renderPage(initial = "/chart/TEST") {
+function renderPage(initial = "/chart/TEST", container?: HTMLElement) {
   const history = createMemoryHistory();
   history.set({ value: initial });
-  const rendered = render(() => (
-    <UIProvider>
-      <MemoryRouter history={history}>
-        <Route path="/chart/:symbol?" component={ChartView} />
-      </MemoryRouter>
-    </UIProvider>
-  ));
+  const rendered = render(
+    () => (
+      <UIProvider>
+        <MemoryRouter history={history}>
+          <Route path="/chart/:symbol?" component={ChartView} />
+        </MemoryRouter>
+      </UIProvider>
+    ),
+    container ? { container } : undefined,
+  );
   return { ...rendered, history };
 }
 
 /** Default option objects used by the stored-first calls. */
 const STORED_OPTIONS = { detectPatterns: false };
 const LIVE_OPTIONS = { detectPatterns: true };
+
+// The mocked live quote is a module-level signal: every test starts with none.
+beforeEach(() => {
+  liveBox.setQuote?.(null);
+});
 
 describe("ChartView (pattern workspace)", () => {
   beforeEach(() => {
@@ -369,6 +401,53 @@ describe("ChartView (pattern workspace)", () => {
       expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", "1D", STORED_OPTIONS),
     );
     expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+  });
+
+  it("patches the last candle from a live tick without refetching the chart", async () => {
+    // Today's session key keeps the tick inside the daily bucket.
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
+      new Date(),
+    );
+    vi.mocked(fetchSymbolChart).mockResolvedValue(
+      chartPayload({
+        candles: [{ t: today, o: 100, h: 105, l: 99, c: 104, v: 1000 }],
+      }),
+    );
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute(
+        "data-last-close",
+        "104",
+      ),
+    );
+    const fetchCount = vi.mocked(fetchSymbolChart).mock.calls.length;
+
+    liveBox.setQuote?.({
+      symbol: "TEST",
+      ltp: 115.5,
+      changePct: 2.1,
+      asOf: "2026-12-21T13:30:00+05:30",
+      delayLabel: "TV 15m delayed",
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute(
+        "data-last-close",
+        "115.5",
+      ),
+    );
+    const body = screen.getByTestId("patterns-fullscreen-body");
+    // In-bucket patch: high runs up to the LTP, low keeps its floor, one bar.
+    expect(body).toHaveAttribute("data-last-high", "115.5");
+    expect(body).toHaveAttribute("data-last-low", "99");
+    expect(body).toHaveAttribute("data-candle-count", "1");
+    expect(body).toHaveAttribute("data-live-price", "115.5");
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(fetchCount);
+
+    // Vendor-delayed wording only - the snapshot is never "real-time".
+    const badge = screen.getByTestId("chart-live-quote");
+    expect(badge).toHaveTextContent("LTP · TV 15m delayed");
+    expect(badge.textContent ?? "").not.toMatch(/real-time|· live/i);
   });
 
   // F1: a chart page reached from a universe-scoped list must read that
@@ -1048,6 +1127,48 @@ describe("ChartView freshness contract", () => {
     __resetFullscreenChartCacheForTests();
   });
 
+  it("never mounts the skeleton when a frame is already seeded", async () => {
+    const { prefetchSymbolChart, __resetFullscreenChartCacheForTests } = await import(
+      "@/pages/patterns/patternsFullscreen"
+    );
+    __resetFullscreenChartCacheForTests();
+    await prefetchSymbolChart("TEST", { timeframe: "1D", detectPatterns: false });
+    // Revalidation never lands inside this test: only the seed can paint.
+    vi.mocked(fetchSymbolChart).mockImplementation(() => new Promise(() => {}));
+
+    // The loader is written and removed inside the same task, so polling the
+    // DOM after render would miss it; record every node the page ever adds.
+    // A pre-attached container is rendered into directly, so the first pass is
+    // observable (a freshly created container is mounted after that pass).
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const flashed: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        record.addedNodes.forEach((node) => {
+          if (!(node instanceof HTMLElement)) return;
+          if (
+            node.matches('[data-testid="chart-loading"]') ||
+            node.querySelector('[data-testid="chart-loading"]')
+          ) {
+            flashed.push("chart-loading");
+          }
+        });
+      }
+    });
+    observer.observe(container, { childList: true, subtree: true });
+
+    renderPage("/chart/TEST", container);
+    await Promise.resolve();
+    observer.disconnect();
+
+    expect(flashed).toEqual([]);
+    expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument();
+    expect(screen.getByTestId("chart-view")).toHaveAttribute("data-candle-timeframe", "1D");
+    container.remove();
+    __resetFullscreenChartCacheForTests();
+  });
+
   it("a failed timeframe switch clears the old candles instead of showing them under the new frame", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
@@ -1205,15 +1326,64 @@ describe("ChartView stale polling", () => {
     expect(fetchSymbolChart).toHaveBeenCalledTimes(3);
   });
 
-  it("does not poll a current frame or a closed market", async () => {
+  it("does not run the stale poll on a current frame or a closed market", async () => {
     vi.mocked(fetchSymbolChart).mockResolvedValue(
       chartPayload({ stale: false, market_open: true, data_source: "cache+tail" }),
     );
-    const { unmount } = renderPage();
+    const current = renderPage();
+
+    // Just short of the slow live revalidation; the 20s stale poll never runs.
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+    current.unmount();
+
+    vi.mocked(fetchSymbolChart).mockClear();
+    vi.mocked(fetchSymbolChart).mockResolvedValue(
+      chartPayload({ stale: true, market_open: false, data_source: "cache" }),
+    );
+    const closed = renderPage();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1); // first load only
+    closed.unmount();
+  });
+
+  it("revalidates the full chart every 60s while the market is open, detection off", async () => {
+    vi.mocked(fetchSymbolChart)
+      .mockResolvedValueOnce(
+        chartPayload({ stale: false, market_open: true, data_source: "cache+tail" }),
+      )
+      .mockResolvedValueOnce(
+        chartPayload({
+          stale: false,
+          market_open: true,
+          data_source: "cache+tail",
+          candles: [{ t: "2026-09-26T00:00:00+05:30", o: 110, h: 121, l: 109, c: 120, v: 900 }],
+          hits: [],
+          overlays: [],
+        }),
+      );
+    renderPage();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute(
+      "data-last-close",
+      "112",
+    );
 
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
-    unmount();
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+    expect(fetchSymbolChart).toHaveBeenLastCalledWith("TEST", "1D", {
+      detectPatterns: false,
+      refresh: true,
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    // Fresh candles land, and the painted pattern survives a detection-off frame.
+    expect(screen.getByTestId("patterns-fullscreen-body")).toHaveAttribute(
+      "data-last-close",
+      "120",
+    );
+    expect(screen.getByTestId("patterns-fullscreen-panel")).toBeInTheDocument();
   });
 });
 

@@ -10,10 +10,17 @@
  */
 
 import type { MarketRow, MarketUniverse } from "../types/marketScreener";
-import { CURRENCIES, currencyFor } from "./currency";
+import {
+  CURRENCIES,
+  currencyFor,
+  type CurrencyCode,
+  type McapSuffix,
+} from "./currency";
 
-export type MarketCurrency = "INR" | "USD";
-export type MarketCapUnit = "Cr" | "B";
+// The currency vocabulary has one owner (`currency.ts`); these aliases keep
+// the market-facing names without a second literal union.
+export type MarketCurrency = CurrencyCode;
+export type MarketCapUnit = McapSuffix;
 export type MarketCapField = "marketCapCr" | "marketCapUsdB";
 
 /** Bounds are in the descriptor's cap unit. `null` means unbounded on that side. */

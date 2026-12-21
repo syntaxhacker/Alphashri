@@ -27,19 +27,22 @@ body[data-color-scheme="dark"] { color-scheme: dark; }
 
 @keyframes flash-up {
   0% { background-color: color-mix(in srgb, var(--color-fin-positive) 18%, transparent); }
+  55% { background-color: color-mix(in srgb, var(--color-fin-positive) 18%, transparent); }
   100% { background-color: transparent; }
 }
 @keyframes flash-down {
   0% { background-color: color-mix(in srgb, var(--color-fin-negative) 14%, transparent); }
+  55% { background-color: color-mix(in srgb, var(--color-fin-negative) 14%, transparent); }
   100% { background-color: transparent; }
 }
-.price-flash-up { animation: flash-up 0.6s ease-out; border-radius: 4px; }
-.price-flash-down { animation: flash-down 0.6s ease-out; border-radius: 4px; }
+.price-flash-up { animation: flash-up 1.2s ease-out; border-radius: 4px; }
+.price-flash-down { animation: flash-down 1.2s ease-out; border-radius: 4px; }
 @keyframes flash-chg {
   0% { background-color: color-mix(in srgb, var(--color-fin-info) 16%, transparent); }
+  55% { background-color: color-mix(in srgb, var(--color-fin-info) 16%, transparent); }
   100% { background-color: transparent; }
 }
-.price-flash-chg { animation: flash-chg 0.6s ease-out; border-radius: 4px; }
+.price-flash-chg { animation: flash-chg 1.2s ease-out; border-radius: 4px; }
 
 /* hide TradingView attribution logo on lightweight-charts (POC full-page) */
 #tv-attr-logo, a[href*="tradingview.com"]:not(.pattern-tv-link) { display: none !important; }

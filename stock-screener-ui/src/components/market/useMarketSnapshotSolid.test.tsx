@@ -684,6 +684,65 @@ describe("useMarketSnapshotSolid — stream health, safety poll, external frames
     expect((result.snapshotVersion as () => string | null)()).toBe(V1);
   });
 
+  test("applyExternalFrame: a rejected base gap does not wedge deltas after the snapshot refreshes", async () => {
+    api.fetchMarketSnapshot.mockResolvedValue(framedSnapshot());
+    const result = mountWithOptions({});
+    await flush();
+    const apply = result.applyExternalFrame as (f: unknown) => boolean;
+
+    // A real delta applies first, so any sequence tracker is seeded.
+    expect(apply(deltaFrame())).toBe(true);
+    // A gapped delta is rejected. It must not leave a tracker that every
+    // later delta has to continue from.
+    expect(
+      apply(
+        deltaFrame({
+          version: "2026-11-17T10:00:10Z",
+          sequence: 5,
+          base_version: "gap-version-not-current",
+          as_of: "2026-11-17T10:00:10Z",
+        }),
+      ),
+    ).toBe(false);
+
+    // Hub resync: a fresh REST snapshot becomes the new base.
+    const refreshed = "2026-11-17T10:05:00Z";
+    api.fetchMarketSnapshot.mockResolvedValue({ ...framedSnapshot(), asOf: refreshed });
+    result.refresh();
+    await flush();
+    expect((result.snapshotVersion as () => string | null)()).toBe(refreshed);
+
+    // The next delta chains from the refreshed base but not from the old
+    // sequence (6 !== 2 + 1). It must apply: the base is the invariant.
+    const nextVersion = "2026-11-17T10:05:05Z";
+    expect(
+      apply(
+        deltaFrame({
+          version: nextVersion,
+          sequence: 6,
+          base_version: refreshed,
+          as_of: nextVersion,
+        }),
+      ),
+    ).toBe(true);
+    expect((result.snapshotVersion as () => string | null)()).toBe(nextVersion);
+  });
+
+  test("applyExternalFrame: an applied delta clears a cached stale snapshot", async () => {
+    const cached = { ...framedSnapshot(), stale: true } as unknown as MarketSnapshot;
+    api.readCachedMarketSnapshot.mockReturnValue(cached);
+    // Keep the REST fetch pending so the delta lands on the cached paint.
+    api.fetchMarketSnapshot.mockReturnValue(new Promise<MarketSnapshot>(() => {}));
+    const result = mountWithOptions({});
+    await flush();
+    expect(result.stale()).toBe(true);
+
+    expect((result.applyExternalFrame as (f: unknown) => boolean)(deltaFrame())).toBe(true);
+    await flush();
+
+    expect(result.stale()).toBe(false);
+  });
+
   test("applyExternalFrame: full snapshot frame replaces rows without fetching", async () => {
     api.fetchMarketSnapshot.mockResolvedValue(framedSnapshot());
     const result = mountWithOptions({});

@@ -19,7 +19,7 @@ import type { CurrencyCode } from "@/config/currency";
 import type { MarketRow } from "@/types/marketScreener";
 import type { VisRenderProps } from "./MarketMapView";
 import { VisEmpty, VisFrame, VisTitle } from "./vis/VisFrame";
-import { formatSignedPct, isFiniteNumber, vizPnlColor } from "./vis/visScale";
+import { formatSignedPct, isFiniteNumber, robustScaleMax, vizPnlColor } from "./vis/visScale";
 
 export type RaceMetricId = "relvol" | "change" | "turnover";
 
@@ -248,6 +248,33 @@ function frameSignature(frame: RaceFrame): string {
   return `${frame.metric}:${frame.topN}:${frame.pool.map((e) => `${e.symbol}=${e.sortValue}`).join(",")}`;
 }
 
+export interface RaceScale {
+  /** Colour-domain extent for the day-change ramp (floor 1). */
+  extent: number;
+  /** Explicit x-axis max, or null to keep ECharts' `dataMax`. */
+  xMax: number | null;
+  axisCapped: boolean;
+  colorCapped: boolean;
+}
+
+/**
+ * Shared scales for one race frame. Both the raced-metric axis and the
+ * day-change colour ramp use the largest reading, robustly capped so one
+ * outlier cannot flatten the rest of the pool: no domination keeps today's
+ * exact values (`dataMax` axis and the plain colour extent), a dominated one
+ * clamps to p90. Bar-end labels still print each true value.
+ */
+export function raceScale(frame: RaceFrame): RaceScale {
+  const changes = frame.pool.map((entry) => Math.abs(entry.change ?? 0));
+  const sortValues = frame.pool.map((entry) => entry.sortValue);
+  const rawExtent = Math.max(1, ...changes);
+  const extent = Math.max(1, robustScaleMax(changes) ?? 0);
+  const rawMax = Math.max(0, ...sortValues);
+  const robustMax = robustScaleMax(sortValues);
+  const xMax = robustMax !== null && robustMax < rawMax ? robustMax : null;
+  return { extent, xMax, axisCapped: xMax !== null, colorCapped: extent < rawExtent };
+}
+
 export interface BarRaceOptionOpts {
   animate: boolean;
   reducedMotion: boolean;
@@ -260,8 +287,13 @@ export interface BarRaceOptionOpts {
 
 /** Pure ECharts option builder (bar-race-country shape); unit-tested. */
 export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): Record<string, unknown> {
-  const animated = opts.animate && !opts.reducedMotion && !frame.contextReset;
-  const extent = Math.max(1, ...frame.pool.map((e) => Math.abs(e.change ?? 0)));
+  const scale = raceScale(frame);
+  const { extent, xMax } = scale;
+  // A capped axis can sit far below the true leader; ECharts' animated bar
+  // layout blanks the canvas at extreme ratios, so a capped frame snaps
+  // instead of tweening (the values and the ranking stay exact).
+  const animated =
+    opts.animate && !opts.reducedMotion && !frame.contextReset && !scale.axisCapped;
   // Data aligns to the stable category slots; symbols seen in earlier
   // frames but outside today's pool carry '-' (no bar) at their old slot.
   const bySymbol = new Map(frame.pool.map((e) => [e.symbol, e]));
@@ -379,7 +411,8 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
     },
     xAxis: {
       type: "value",
-      max: "dataMax",
+      // Explicit ceiling only while one racer dominates; otherwise dataMax.
+      max: xMax ?? "dataMax",
       splitNumber: 4,
       axisLabel: {
         show: !opts.narrow,
@@ -615,6 +648,20 @@ export function BarRaceView(props: BarRaceViewProps) {
   const appliedMetric = () => applied()?.metric ?? metric();
   const legendText = () =>
     `colour = day change · raced metric: ${RACE_METRICS.find((m) => m.value === appliedMetric())?.label ?? appliedMetric()} · top ${applied()?.displayed.length ?? Number(topN())} of ${applied()?.pool.length ?? 0}`;
+  /** Honest note when either shared scale is clamped; empty otherwise. */
+  const scaleNote = createMemo(() => {
+    const frame = applied();
+    if (!frame) return "";
+    const scale = raceScale(frame);
+    const parts: string[] = [];
+    if (scale.axisCapped) {
+      parts.push(
+        `axis ${formatRaceValue(scale.xMax, frame.metric, frame.displayed[0]?.currency)}`,
+      );
+    }
+    if (scale.colorCapped) parts.push(`colour ±${scale.extent.toFixed(1)}%`);
+    return parts.length > 0 ? `scale capped: ${parts.join(" · ")}` : "";
+  });
 
   let groupEl: HTMLDivElement | undefined;
   const onFocusOut = (e: FocusEvent) => {
@@ -716,6 +763,11 @@ export function BarRaceView(props: BarRaceViewProps) {
           <Text size="xs" c={CHART_LABEL} className="min-w-0">
             {legendText()}
           </Text>
+          <Show when={scaleNote()}>
+            <Text size="xs" c={CHART_MUTED} data-testid="race-scale-note">
+              {scaleNote()}
+            </Text>
+          </Show>
           <Text size="xs" c={CHART_MUTED} className="ml-auto whitespace-nowrap" data-testid="race-asof">
             {appliedDataTime() ? `as of ${appliedDataTime()}` : ""}
           </Text>

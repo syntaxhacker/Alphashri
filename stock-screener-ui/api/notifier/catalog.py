@@ -18,6 +18,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .detectors import (
+    CONSTITUENT_MOVE_COOLDOWN_SEC,
+    CONSTITUENT_MOVE_DEFAULT_SEVERITY,
+    CONSTITUENT_MOVE_DEFAULT_THRESHOLD_PCT,
+    CONSTITUENT_MOVE_MAX_EMITS_PER_TICK,
+    CONSTITUENT_MOVE_MAX_THRESHOLD_PCT,
+    CONSTITUENT_MOVE_WINDOW_MIN,
     INDEX_MOVE_5M_PCT,
     INDEX_MOVE_CONFIRM_TICKS,
     INDEX_MOVE_COOLDOWN_SEC,
@@ -307,6 +313,28 @@ EVENT_TYPES: tuple[EventType, ...] = (
             "price crosses the user's own level (direction any/above/below)."
         ),
         thresholds={},
+    ),
+    # Per-user index constituent-move alerts (same scope as the level kind):
+    # rules carry threshold/window/direction/cooldown; the catalog pins the
+    # detector defaults the UI can show.
+    EventType(
+        id="index_constituent_move",
+        label="Index constituent move",
+        entity_kind="symbol",
+        default_enabled=True,
+        default_severity=CONSTITUENT_MOVE_DEFAULT_SEVERITY,
+        description=(
+            "Per-user index constituent move; emitted when a stock inside "
+            "the watched index moves past the user's 5-min threshold in the "
+            "requested direction."
+        ),
+        thresholds={
+            "default_threshold_pct": CONSTITUENT_MOVE_DEFAULT_THRESHOLD_PCT,
+            "max_threshold_pct": CONSTITUENT_MOVE_MAX_THRESHOLD_PCT,
+            "window_min": CONSTITUENT_MOVE_WINDOW_MIN,
+            "cooldown_sec": CONSTITUENT_MOVE_COOLDOWN_SEC,
+            "max_emits_per_tick": CONSTITUENT_MOVE_MAX_EMITS_PER_TICK,
+        },
     ),
     # PLAN §1 row 7.
     EventType(

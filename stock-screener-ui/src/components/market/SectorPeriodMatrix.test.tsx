@@ -6,6 +6,7 @@ import { compositeOver, contrastRatio } from "@/utils/contrast";
 import type { RotationRow } from "@/types/rotation";
 import {
   SectorPeriodMatrix,
+  sectorPeriodCappedExtents,
   sectorPeriodColor,
   sectorPeriodExtents,
   sectorPeriodRowsFromReturns,
@@ -94,6 +95,33 @@ describe("SectorPeriodMatrix — per-period extents", () => {
     for (const period of ["1D", "1W", "1M"]) {
       expect(screen.getByTestId(`spm-head-extent-${period}`)).toHaveTextContent("±10.00%");
     }
+  });
+
+  test("capExtent clamps a dominated column to p90; the default (Rotation) extent stays exact", () => {
+    const rows: SectorPeriodRow[] = Array.from({ length: 10 }, (_, index) => ({
+      sector: `S${index}`,
+      n: 5,
+      cells: [{ period: "1D", median: index + 1, n: 5 }],
+    }));
+    expect(sectorPeriodCappedExtents(rows, ["1D"])).toEqual({ "1D": 10 });
+    const dominated = [
+      ...rows,
+      { sector: "Boom", n: 5, cells: [{ period: "1D", median: 1000, n: 5 }] },
+    ];
+    expect(sectorPeriodExtents(dominated, ["1D"])).toEqual({ "1D": 1000 });
+    expect(sectorPeriodCappedExtents(dominated, ["1D"])).toEqual({ "1D": 10 });
+
+    render(() => (
+      <SectorPeriodMatrix rows={dominated} periods={["1D"]} testIdPrefix="spm" capExtent />
+    ));
+    expect(screen.getByTestId("spm-head-extent-1D")).toHaveTextContent("±10.00% (cap)");
+    expect(screen.getByTestId("spm-scale-note")).toHaveTextContent("1D raw ±1000.00%");
+    cleanup();
+
+    render(() => <SectorPeriodMatrix rows={dominated} periods={["1D"]} testIdPrefix="spm" />);
+    // Default (Rotation) path is untouched: raw max, no cap marker or note.
+    expect(screen.getByTestId("spm-head-extent-1D")).toHaveTextContent("±1000.00%");
+    expect(screen.queryByTestId("spm-scale-note")).not.toBeInTheDocument();
   });
 });
 

@@ -104,6 +104,13 @@ describe("agri formatters", () => {
     expect(formatArrivals(1200)).toBe("1.2K qtl");
   });
 
+  it("keeps the INR ladder's edges and signs for arrivals", () => {
+    expect(formatArrivals(0)).toBe("0 qtl");
+    expect(formatArrivals(999.6)).toBe("1000 qtl");
+    expect(formatArrivals(-1200)).toBe("-1.2K qtl");
+    expect(formatArrivals(1e7)).toBe("1.0Cr qtl");
+  });
+
   it("signs percentage changes", () => {
     expect(formatChangePct(2.34)).toBe("+2.3%");
     expect(formatChangePct(-1.28)).toBe("-1.3%");

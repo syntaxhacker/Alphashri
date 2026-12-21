@@ -12,6 +12,7 @@ import type { MarketSnapshotAggregates } from "./marketTreemap";
 import {
   breadthBarColor,
   Sector52BreadthView,
+  sectorBreadthExtent,
   sectorBreadthFromAggregates,
   sortSectorBreadth,
 } from "./Sector52BreadthView";
@@ -177,6 +178,38 @@ describe("Sector52BreadthView — 52-week breadth bars (backend aggregates)", ()
     expect(nearLow.r).toBeGreaterThan(nearLow.g);
     expect(breadthBarColor("high", 1)).toBe(VIZ_SCALE_PNL[8]);
     expect(breadthBarColor("low", 1)).toBe(VIZ_SCALE_PNL[0]);
+  });
+
+  test("one extreme sector caps the bar extent; an ordinary spread keeps the exact max", () => {
+    const ordinary = Array.from({ length: 10 }, (_, index) => ({
+      sector: `S${index}`,
+      n: 10,
+      nearHighPct: index + 1,
+      nearLowPct: 5,
+      medianChange: null,
+    }));
+    // No domination: the robust ceiling is the plain maximum.
+    expect(sectorBreadthExtent(ordinary, "high")).toBe(10);
+    const dominated = ordinary.map((entry, index) =>
+      index === 0 ? { ...entry, nearHighPct: 100 } : entry,
+    );
+    // 10 ordinary sectors + one at 100 → ceiling lands on p90 (10), not 100.
+    expect(sectorBreadthExtent(dominated, "high")).toBe(10);
+
+    renderView({
+      sector_52w: dominated.map((entry) => ({
+        sector: entry.sector,
+        n: entry.n,
+        near_high_pct: entry.nearHighPct,
+        near_low_pct: entry.nearLowPct,
+      })),
+    });
+    expect(screen.getByTestId("sector-52w-breadth-scale-note")).toHaveTextContent(
+      "scale capped at 10.0%",
+    );
+    // Printed share stays exact even where the drawn bar is clamped.
+    expect(screen.getByTestId("sector-52w-pct-s0")).toHaveTextContent("100.0%");
+    expect(screen.getByTestId("sector-52w-bar-s9").style.width).toBe("100.000%");
   });
 
   test("sortSectorBreadth ranks by the active share with sector-name tie-break, without mutating input", () => {

@@ -25,7 +25,8 @@ const meta: Meta = {
           "code is involved. Three options are on review: a 3-sector profile over 6 normalized " +
           "axes, a stock-vs-sector comparison over 5 factor axes with raw values, and a deliberate " +
           "failure case with 7 series at full saturation. Every option pairs the polygons with a " +
-          "legend that names each series and a table carrying the same values as text.",
+          "legend that names each series and a table carrying the same values as text. One ink " +
+          "per series drives its gradient, stroke, legend swatch and table tint.",
       },
     },
   },
@@ -53,6 +54,7 @@ const seriesRows = (axes: readonly RadarAxis[], series: readonly RadarSeries[]):
   series.map((entry) => ({
     label: entry.label,
     cells: entry.values.map((value) => String(value)),
+    ink: entry.color,
   }));
 
 const panel = (profile: Profile, title: string, description: string, width: number, note?: string, tableCaption?: string) =>
@@ -70,6 +72,7 @@ const panel = (profile: Profile, title: string, description: string, width: numb
             caption={tableCaption ?? "Same values as the polygons, as text."}
             headers={axisHeaders(profile.axes, profile.series)}
             rows={axisRows(profile.axes, profile.series)}
+            columnInks={profile.series.map((entry) => entry.color)}
           />
         </div>
       </CompactPanel>
@@ -100,7 +103,7 @@ export const SectorProfile: Story = {
       "Sector profile · 3 sectors · 6 axes",
       "normalized 0-100 across the universe",
       720,
-      "One polygon per sector; low-alpha fills keep every outline visible where they overlap.",
+      "One polygon per sector; the gradient fills fade to the centre so every outline stays visible where they overlap. Hover or pin a legend entry to isolate a series.",
       "Sector scores, normalized 0-100 across the universe (same values as the polygons).",
     ),
 };
@@ -150,6 +153,7 @@ export const StockVsSector: Story = {
               caption="Raw values per axis (the polygons plot their normalized 0-100 scores)."
               headers={["Factor", "RELIANCE", "Energy median"]}
               rows={STOCK_RAW_ROWS}
+              columnInks={STOCK_SERIES.map((entry) => entry.color)}
             />
           </div>
         </CompactPanel>

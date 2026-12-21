@@ -275,7 +275,10 @@
 /* Brief background flash for numeric cells whose value just changed.
    Tints derive from the semantic tokens so light/dark themes both work. */
 @keyframes valueFlashUp {
-  from {
+  0% {
+    background-color: color-mix(in srgb, var(--color-fin-positive) 26%, transparent);
+  }
+  55% {
     background-color: color-mix(in srgb, var(--color-fin-positive) 26%, transparent);
   }
   to {
@@ -284,7 +287,10 @@
 }
 
 @keyframes valueFlashDown {
-  from {
+  0% {
+    background-color: color-mix(in srgb, var(--color-fin-negative) 26%, transparent);
+  }
+  55% {
     background-color: color-mix(in srgb, var(--color-fin-negative) 26%, transparent);
   }
   to {
@@ -293,11 +299,11 @@
 }
 
 .value-flash-up {
-  animation: valueFlashUp 600ms ease-out;
+  animation: valueFlashUp 1200ms ease-out;
 }
 
 .value-flash-down {
-  animation: valueFlashDown 600ms ease-out;
+  animation: valueFlashDown 1200ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -54,6 +54,7 @@ import { MARKET_TIME_ZONE, toEpochSeconds, type ChartMarket } from "@/utils/char
 import { tvDateBadgeLabel, tvTickMarkFormatter, tvTimeFormatter } from "@/utils/tvTimeFormat";
 import type { ImpliedMove } from "@/hooks/useImpliedMove";
 import { displayStatusForHit, type DisplayTone } from "./patternDisplayStatus";
+import { harmonicKeyPointLabels } from "./harmonicLabels";
 
 export interface PatternTradingViewChartProps {
   hit: PatternHitDTO | null;
@@ -119,7 +120,7 @@ function trackChartInstance(delta: 1 | -1): void {
 
 const CANDLE_UP = palette.MARKER_BORDER;
 const CANDLE_DOWN = palette.SCALE_BLUE[6] ?? palette.NEGATIVE;
-const PARTIAL_OPACITY = 0.4;
+const PARTIAL_OPACITY = 0.9;
 
 /** Crosses are noise past a dozen; keep the most recent visible ones. */
 export const MAX_VISIBLE_CROSSES = 12;
@@ -327,12 +328,11 @@ export function parseHarmonicRatios(notes: string | null | undefined): string[] 
   return ratios;
 }
 
-/** X/A/B/C/D for five-point harmonics, A/B/C/D for four-point ones. */
-export function harmonicKeyPointLabels(count: number): string[] {
-  if (count >= 5) return ["X", "A", "B", "C", "D", ...Array(Math.max(0, count - 5)).fill("")];
-  if (count === 4) return ["A", "B", "C", "D"];
-  return [];
-}
+/**
+ * X/A/B/C/D for harmonic key points. The letter map is shared with the
+ * ECharts fullscreen legend (`harmonicLabels.ts`).
+ */
+export { harmonicKeyPointLabels };
 
 /** Chart label for one key point: harmonic pivots use X/A/B/C/D. */
 export function keyPointDisplayLabel(
@@ -2306,8 +2306,9 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     if (candleSignature !== lastCandleSignature) {
       candlesChanged = true;
       lastCandleSignature = candleSignature;
-      // lightweight-charts supports per-bar colour overrides: fade the still
-      // forming bar so it reads as provisional without disturbing closed candles.
+      // lightweight-charts supports per-bar colour overrides: keep the still
+      // forming bar only slightly muted (0.9, not the old 0.4 wash) so it stays
+      // bright and readable while the badge marks it provisional.
       const partial = partialTime();
       const candleData =
         partial == null

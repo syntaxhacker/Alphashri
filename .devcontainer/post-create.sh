@@ -120,6 +120,27 @@ else
   echo "WARNING: instruments JSON absent and fetch failed — run scripts/fetch_instruments.py then scripts/seed_instruments.py (bulk-OHLC/watch/movers stay empty until seeded)"
 fi
 
+# Curated themes: the Theme board and classify=theme sector groups read them
+# from the DB only (api/sector.py _load_theme_membership); an empty table shows
+# "No themes for this period." even though data/themes.json ships the curated
+# themes. seed_themes.py is an idempotent upsert, but run it only when the table
+# is empty so local theme edits survive a rebuild. Runs after instruments so the
+# symbol validation can use the seeded cache. Non-fatal.
+echo "==> Checking themes table (seeding only if empty)"
+if .venv/bin/python -c "
+from db.database import SessionLocal
+from db.models.taxonomy import Theme
+db = SessionLocal()
+n = db.query(Theme).count()
+db.close()
+exit(0 if n > 0 else 1)
+" 2>/dev/null; then
+  echo "Themes table already seeded — skipping"
+else
+  .venv/bin/python scripts/seed_themes.py \
+    || echo "WARNING: theme seed failed — rerun scripts/seed_themes.py manually (Theme board stays empty)"
+fi
+
 echo ""
 echo "Alphashri ready:"
 echo "  cd stock-screener-ui && ./start.sh start  # API :8765 + UI :5173 (both forwarded)"

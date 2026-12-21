@@ -14,13 +14,13 @@ import {
 import type { JobDTO, Universe } from "@/types/chartPatterns";
 import {
   LIVE_UNIVERSE,
-  fetchLiveStatus,
   isLiveBellEnabled,
   setLiveBellEnabled,
   type LiveLoopStatus,
 } from "@/state/chartPatterns";
 import { JobStatus } from "./JobStatus";
 import { parseSymbolList } from "./parseSymbolList";
+import { useLiveStatus } from "./useLiveStatus";
 
 export interface UniverseBarProps {
   universes: Universe[];
@@ -42,8 +42,6 @@ export interface UniverseBarProps {
   scanActions?: JSX.Element;
   onPasteSymbols?: (symbols: string[]) => void;
 }
-
-const LIVE_STATUS_INTERVAL_MS = 60_000;
 
 /** True when the last live poll is over 120s old (loop presumed stopped). */
 export function isLiveLoopStale(status: LiveLoopStatus | null, nowMs: number = Date.now()): boolean {
@@ -243,29 +241,8 @@ export function UniverseBar(props: UniverseBarProps) {
 
   // Live-loop health: poll only while the live scope is active; any failure
   // (or a null/non-ok response) clears the signal so the badge hides.
-  const [liveStatus, setLiveStatus] = createSignal<LiveLoopStatus | null>(null);
+  const liveStatus = useLiveStatus(liveActive);
   const liveStatusText = createMemo(() => formatLiveStatusText(liveStatus()));
-  createEffect(() => {
-    if (!liveActive()) {
-      setLiveStatus(null);
-      return;
-    }
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const status = await fetchLiveStatus();
-        if (!cancelled) setLiveStatus(status);
-      } catch {
-        if (!cancelled) setLiveStatus(null);
-      }
-    };
-    void load();
-    const timer = window.setInterval(() => void load(), LIVE_STATUS_INTERVAL_MS);
-    onCleanup(() => {
-      cancelled = true;
-      window.clearInterval(timer);
-    });
-  });
   const liveStatusStale = createMemo(() => isLiveLoopStale(liveStatus()));
 
   // The pill group scrolls horizontally (no wrap): when live becomes active,

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createSignal } from "solid-js";
 import { usePolling } from "./usePolling";
 import { renderSolidHook } from "../test-utils/solidRenderHook";
 
@@ -42,6 +43,29 @@ describe("usePolling", () => {
 
     await vi.advanceTimersByTimeAsync(10_000);
     expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("follows an enabled accessor: starts and stops with the signal", async () => {
+    const fn = vi.fn();
+    const [enabled, setEnabled] = createSignal(false);
+    renderSolidHook(
+      (props: { fn: () => void }) =>
+        Harness({ fn: props.fn, ms: 1000, opts: { enabled, immediate: false } }),
+      { initialProps: { fn } },
+    );
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fn).not.toHaveBeenCalled();
+
+    setEnabled(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fn).toHaveBeenCalledTimes(1);
+
+    // A live flip to false must stop the interval - the old hook froze the
+    // mount value and polled forever (or never started).
+    setEnabled(false);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 
   it("does not poll when ms is 0 or negative", async () => {

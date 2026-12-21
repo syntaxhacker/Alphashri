@@ -5,6 +5,7 @@ import type {
   PatternOverlayGeometry,
   PatternOverlayTrade,
 } from "../../types/backtest";
+import { parseTradeTimeMs } from "./tradePnl";
 
 /** Aligned line series ready for TradingViewChart's `emaData` prop. */
 export interface PatternChartLine {
@@ -18,16 +19,10 @@ export interface PatternChartLine {
 /** Parse a detector trendline timestamp to epoch seconds. */
 export function overlayTimestampSeconds(value: string | null | undefined): number | null {
   if (!value) return null;
-  const trimmed = String(value).trim();
-  if (!trimmed) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    const ms = Date.parse(`${trimmed}T00:00:00+05:30`);
-    return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
-  }
-  const iso = trimmed.includes("T") ? trimmed : trimmed.replace(" ", "T");
-  const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso);
-  const ms = Date.parse(hasOffset ? iso : `${iso}+05:30`);
-  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+  // Same IST rule as tradePnl.parseTradeTimeMs (naive = IST, date-only = IST
+  // session date); this only floors the instant to the epoch-seconds unit.
+  const ms = parseTradeTimeMs(String(value));
+  return ms == null ? null : Math.floor(ms / 1000);
 }
 
 /** IST calendar date key (`YYYY-MM-DD`) for an epoch-seconds value. */
@@ -197,6 +192,18 @@ export function latestPatternOverlay(
     if ((overlay.patterns ?? []).some((p) => (p.trendlines?.length ?? 0) > 0)) return overlay;
   }
   return null;
+}
+
+/**
+ * The one overlay-selection rule shared by the all-trades chart and its tab
+ * header: the requested trade's overlay when it exists, else the latest trade
+ * that actually carries geometry.
+ */
+export function resolvePatternOverlay(
+  overlays: PatternOverlayTrade[] | null | undefined,
+  tradeId: number | null | undefined,
+): PatternOverlayTrade | null {
+  return patternOverlayForTrade(overlays, tradeId) ?? latestPatternOverlay(overlays);
 }
 
 export interface PatternOverlayDateRange {
