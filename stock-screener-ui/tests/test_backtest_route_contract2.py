@@ -278,3 +278,66 @@ class TestRunInvalidParamsDetailJoin:
         })
         assert resp.status_code == 400, resp.text
         assert resp.json()["detail"] == "Too many symbols (max 100)"
+
+
+class TestWalkForwardCacheKeyParity:
+    """The route lookup key must match the cache_key the handler computes.
+
+    The handler defaults warmup_bars per strategy/timeframe before hashing
+    (5m -> 150), so a route key built from the raw body (warmup None) can
+    never identify the stored payload.
+    """
+
+    @staticmethod
+    def _handler_cache_key(body):
+        """Mirror handle_run_walkforward's cache_key construction."""
+        spec = wfo._parse_body(dict(body))
+        return wfo.build_walkforward_cache_key(
+            user_id=spec["user_id"],
+            strategy_id=spec["canonical_strategy"],
+            symbols=spec["symbols"],
+            params=spec["base_params"],
+            param_grid=spec["merged_grid"],
+            days=spec["days"],
+            start=spec["start"].isoformat() if spec["start"] else None,
+            end=spec["end"].isoformat() if spec["end"] else None,
+            train_bars=spec["windows_spec"].get("train_bars"),
+            test_bars=spec["windows_spec"].get("test_bars"),
+            step_bars=spec["windows_spec"].get("step_bars"),
+            train_days=spec["windows_spec"].get("train_days"),
+            test_days=spec["windows_spec"].get("test_days"),
+            step_days=spec["windows_spec"].get("step_days"),
+            warmup_bars=spec["warmup_bars"],
+            warmup_days=spec["warmup_days"],
+            include_costs=spec["include_costs"],
+            score=spec["score"],
+            variation_id=spec["variation_id"],
+        )
+
+    def test_omitted_warmup_cache_hit_uses_handler_key(self):
+        payload = _wfo_payload(strategy_id="ema_cross")  # 5m -> default 150
+        stored_key = self._handler_cache_key({**payload, "user_id": 7})
+        cached = {**_CACHED_WFO, "cache_key": stored_key}
+        seen = []
+
+        def fake_get(key):
+            seen.append(key)
+            return cached if key == stored_key else None
+
+        def no_run(body, progress_state=None):  # pragma: no cover
+            raise AssertionError("handler ran: route key missed the stored payload")
+
+        with mock.patch("api.backtest_routes.get_upstox_token",
+                        return_value="test-token"), \
+                mock.patch("cache.redis_client.is_cache_available",
+                           return_value=True), \
+                mock.patch("cache.redis_client.cache_get", side_effect=fake_get), \
+                mock.patch("api.backtest_routes.handle_run_walkforward",
+                           side_effect=no_run):
+            resp = _route_client().post("/api/backtest/walkforward", json=payload)
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["from_cache"] is True
+        assert body["cache_key"] == stored_key
+        assert seen == [stored_key]

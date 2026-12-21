@@ -16,7 +16,9 @@ Pinned semantics (single source for every strategy's aggregates):
   iff there are no losses and there are profits. With no profits it is 0.0.
 * ``expectancy`` is net over all trades; ``avg_win``/``avg_loss`` are the
   mean winning/losing recomputed nets (avg_loss signed negative).
-* ``max_drawdown`` is over the exit-ordered cumulative net curve:
+* ``max_drawdown`` is over the exit-ordered cumulative net curve
+  (parsed exit time ascending, untimed trades last in input order, matching
+  the UI equity curve):
   ``{"abs_inr", "pct", "peak_inr"}`` where ``pct`` is
   ``abs_inr / peak_inr * 100`` at the peak preceding the trough (``None``
   when that peak is not positive).
@@ -88,17 +90,14 @@ def _trade_gross_costs(trade: Mapping[str, Any]) -> tuple:
     return gross, costs
 
 
-def _entry_dt(trade: Mapping[str, Any], require_time: bool = False) -> Optional[datetime]:
-    """Entry timestamp (``entry_time|entry_date|date``) as aware IST; naive assumed IST."""
-    raw = trade.get("entry_time") or trade.get("entry_date") or trade.get("date")
+def _dt_from_raw(raw: Any) -> Optional[datetime]:
+    """Parse a timestamp/date value as aware IST; naive assumed IST."""
     if raw is None:
         return None
     if isinstance(raw, datetime):
         return raw.astimezone(IST) if raw.tzinfo is not None else raw.replace(tzinfo=IST)
     text = str(raw).strip()
     if not text:
-        return None
-    if require_time and not ("T" in text or (" " in text and ":" in text)):
         return None
     iso = text.replace("Z", "+00:00") if text.endswith("Z") else text
     if "T" not in iso and " " in iso:
@@ -108,6 +107,18 @@ def _entry_dt(trade: Mapping[str, Any], require_time: bool = False) -> Optional[
     except ValueError:
         return None
     return dt.astimezone(IST) if dt.tzinfo is not None else dt.replace(tzinfo=IST)
+
+
+def _entry_dt(trade: Mapping[str, Any], require_time: bool = False) -> Optional[datetime]:
+    """Entry timestamp (``entry_time|entry_date|date``) as aware IST; naive assumed IST."""
+    raw = trade.get("entry_time") or trade.get("entry_date") or trade.get("date")
+    if raw is None:
+        return None
+    if require_time:
+        text = str(raw).strip()
+        if not ("T" in text or (" " in text and ":" in text)):
+            return None
+    return _dt_from_raw(raw)
 
 
 def _acc_bucket(acc: Dict[str, Dict[str, Any]], item, net: float) -> None:
@@ -228,15 +239,15 @@ def _compute_edge(rows, nets) -> Dict[str, list]:
     }
 
 
-def _exit_key(trade: Mapping[str, Any]) -> str:
-    return str(
+def _exit_dt(trade: Mapping[str, Any]) -> Optional[datetime]:
+    """Exit timestamp (falling back to entry/date) as aware IST, or None."""
+    return _dt_from_raw(
         trade.get("exit_time")
         or trade.get("exit_date")
         or trade.get("exit")
         or trade.get("entry_time")
         or trade.get("entry_date")
         or trade.get("date")
-        or ""
     )
 
 
@@ -246,7 +257,7 @@ def compute_stats(trades: Optional[Iterable[Mapping[str, Any]]], include_costs: 
     include = bool(include_costs)
 
     nets: list = []
-    exit_keys: list = []
+    exit_dts: list = []
     notional = 0.0
     exits: Dict[str, int] = {}
 
@@ -265,7 +276,7 @@ def compute_stats(trades: Optional[Iterable[Mapping[str, Any]]], include_costs: 
         costs_val = costs_raw if include else 0.0
 
         nets.append(net)
-        exit_keys.append(_exit_key(trade))
+        exit_dts.append(_exit_dt(trade))
 
         gross_pnl_raw += gross
         total_costs_raw += costs_val
@@ -299,7 +310,13 @@ def compute_stats(trades: Optional[Iterable[Mapping[str, Any]]], include_costs: 
     avg_win = round(gross_profit_raw / wins, 2) if wins else 0.0
     avg_loss = round(-gross_loss_raw / losses, 2) if losses else 0.0
 
-    order = sorted(range(len(nets)), key=exit_keys.__getitem__)
+    # Exit order matches the UI equity curve: parsed timestamps ascending,
+    # untimed (or unparseable) trades last in stable input order.
+    _untimed = datetime.max.replace(tzinfo=IST)
+    order = sorted(
+        range(len(nets)),
+        key=lambda i: (exit_dts[i] is None, exit_dts[i] or _untimed, i),
+    )
     equity = 0.0
     peak = 0.0
     peak_at_mdd = 0.0

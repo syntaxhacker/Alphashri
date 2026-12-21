@@ -24,6 +24,7 @@ from backtest.api import (
 )
 from backtest.walkforward_api import (
     handle_run_walkforward, build_walkforward_cache_key, build_walkforward_inmem_cache,
+    resolve_warmup_for_cache,
 )
 from backtest.monte_carlo import simulate_monte_carlo
 
@@ -629,6 +630,10 @@ async def run_walkforward(
         {**body.get('params', {}), **e, 'include_costs': body.get('include_costs', True)}
         for e in body.get('param_grid') or [{}]
     ]
+    # The handler resolves the per-strategy/timeframe warmup default before it
+    # builds its cache_key; resolve it the same way here or the lookup key can
+    # never identify the stored payload (e.g. 5m default warmup_bars=150).
+    _warmup_bars, _warmup_days = resolve_warmup_for_cache(body)
     cache_key = build_walkforward_cache_key(
         user_id=user_id,
         strategy_id=body.get('strategy_id') or body.get('strategy') or 'orb',
@@ -641,7 +646,7 @@ async def run_walkforward(
         step_bars=body.get('step_bars'),
         train_days=body.get('train_days'), test_days=body.get('test_days'),
         step_days=body.get('step_days'),
-        warmup_bars=body.get('warmup_bars'), warmup_days=body.get('warmup_days'),
+        warmup_bars=_warmup_bars, warmup_days=_warmup_days,
         include_costs=body.get('include_costs', True),
         score=body.get('score', 'net_pnl'),
         variation_id=body.get('variation_id'),
