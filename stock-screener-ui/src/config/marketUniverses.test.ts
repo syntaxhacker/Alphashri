@@ -29,13 +29,16 @@ describe("MARKET_UNIVERSE_DESCRIPTORS", () => {
           "nifty200",
           "nse_fo",
           "us",
+          "us_sp500",
+          "us_nasdaq",
+          "us_dow",
           "banknifty",
           "sensex",
         ] as MarketUniverse[]
       ).sort(),
     );
-    expect(new Set(MARKET_UNIVERSE_DESCRIPTORS.map((d) => d.value)).size).toBe(9);
-    expect(new Set(MARKET_UNIVERSE_DESCRIPTORS.map((d) => d.label)).size).toBe(9);
+    expect(new Set(MARKET_UNIVERSE_DESCRIPTORS.map((d) => d.value)).size).toBe(12);
+    expect(new Set(MARKET_UNIVERSE_DESCRIPTORS.map((d) => d.label)).size).toBe(12);
   });
 
   test("frontend descriptor ids match the backend ALLOWED_UNIVERSES registry", () => {
@@ -52,6 +55,9 @@ describe("MARKET_UNIVERSE_DESCRIPTORS", () => {
       "nse_fo",
       "sensex",
       "us",
+      "us_dow",
+      "us_nasdaq",
+      "us_sp500",
     ];
     expect(values).toEqual(expected);
   });

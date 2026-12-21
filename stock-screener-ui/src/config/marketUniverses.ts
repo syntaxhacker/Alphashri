@@ -103,6 +103,38 @@ export const MARKET_UNIVERSE_DESCRIPTORS: readonly MarketUniverseDescriptor[] = 
     mcapField: "marketCapUsdB",
     capTiers: USD_TIERS,
   },
+  // US index slices: the same US contract, filtered by index membership on the
+  // backend (api/market_screen/config.py US_INDEX_UNIVERSES).
+  {
+    value: "us_sp500",
+    label: "S&P 500",
+    currency: CURRENCIES.USD.code,
+    currencySymbol: CURRENCIES.USD.symbol,
+    capUnit: CURRENCIES.USD.mcapSuffix,
+    priceLocale: CURRENCIES.USD.grouping,
+    mcapField: "marketCapUsdB",
+    capTiers: USD_TIERS,
+  },
+  {
+    value: "us_nasdaq",
+    label: "Nasdaq-100",
+    currency: CURRENCIES.USD.code,
+    currencySymbol: CURRENCIES.USD.symbol,
+    capUnit: CURRENCIES.USD.mcapSuffix,
+    priceLocale: CURRENCIES.USD.grouping,
+    mcapField: "marketCapUsdB",
+    capTiers: USD_TIERS,
+  },
+  {
+    value: "us_dow",
+    label: "Dow 30",
+    currency: CURRENCIES.USD.code,
+    currencySymbol: CURRENCIES.USD.symbol,
+    capUnit: CURRENCIES.USD.mcapSuffix,
+    priceLocale: CURRENCIES.USD.grouping,
+    mcapField: "marketCapUsdB",
+    capTiers: USD_TIERS,
+  },
 ];
 
 /** Class tiers across every descriptor, derived from their own `category` flag. */
