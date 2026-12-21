@@ -16,6 +16,7 @@ Historical data never expires.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -442,6 +443,26 @@ def _log_lookback_shortfall(symbol: str, tf_id: str, returned: int, lookback_bar
         )
 
 
+def _cache_symbol_stem(symbol: str) -> str:
+    """Filesystem-safe symbol stem that never merges two distinct symbols.
+
+    The allowed set is ``[A-Z0-9&._-]``. When sanitizing is lossy (``"BAJAJ
+    AUTO"`` and ``"BAJAJ_AUTO"`` would both become ``BAJAJ_AUTO``) a short hash
+    of the normalized raw symbol is appended after ``~``, which no raw symbol
+    can produce (it sanitizes to ``_``). Symbols already inside the allowed
+    set keep their historical filename.
+    """
+    raw = str(symbol).strip().upper()
+    safe = "".join(
+        c if c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&._-" else "_"
+        for c in raw
+    )
+    if safe == raw:
+        return safe
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
+    return f"{safe}~{digest}"
+
+
 def _cache_path(tf_id: str, symbol: str, as_of_date: Optional[str] = None,
                variant: Optional[str] = None) -> Path:
     """Cache file for a symbol/timeframe, keyed by date when historical.
@@ -452,10 +473,7 @@ def _cache_path(tf_id: str, symbol: str, as_of_date: Optional[str] = None,
     fetch a different history window so they cannot poison the default cache.
     """
     tf_id = _canonical_timeframe(tf_id)
-    safe_symbol = "".join(
-        c if c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&._-" else "_"
-        for c in str(symbol).upper()
-    )
+    safe_symbol = _cache_symbol_stem(symbol)
     if as_of_date:
         safe = "".join(c for c in str(as_of_date) if c.isalnum() or c in ("-", "_"))
         base = f"{safe_symbol}.{safe or 'nodate'}"
@@ -677,6 +695,7 @@ def clear_cache(
         return 0
     tf_filter = _normalize_filter(timeframe)
     sym_filter = _normalize_filter(symbols)
+    sym_stems = {_cache_symbol_stem(s) for s in sym_filter} if sym_filter else None
     removed = 0
     try:
         candidates: list[Path] = []
@@ -693,9 +712,9 @@ def clear_cache(
             try:
                 if not path.is_file():
                     continue
-                if sym_filter is not None:
-                    head = path.stem.upper().split(".")[0]
-                    if head not in sym_filter:
+                if sym_stems is not None:
+                    head = path.stem.split(".")[0]
+                    if head not in sym_stems:
                         continue
                 path.unlink()
                 removed += 1

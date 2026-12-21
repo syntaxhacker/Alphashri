@@ -1,3 +1,4 @@
+import { createMemo } from "solid-js";
 import { Select, Text, Tooltip, typeSize } from "@/ui";
 import { LOOKBACK_OPTIONS, lookbackOptionsForTimeframe } from "@/config/patterns";
 import type { TFSpec } from "@/types/chartPatterns";
@@ -17,18 +18,22 @@ export interface LookbackSelectProps {
 
 export function LookbackSelect(props: LookbackSelectProps) {
   const narrow = usePatternsNarrow();
-  const options = lookbackOptionsForTimeframe(props.timeframe ?? null, props.timeframes);
-  const data = [
+  // Reactive: the results toolbar swaps the timeframe without remounting the
+  // control, so a one-shot ladder would keep the previous TF's options.
+  const options = createMemo(() =>
+    lookbackOptionsForTimeframe(props.timeframe ?? null, props.timeframes),
+  );
+  const data = createMemo(() => [
     { value: "auto", label: "Auto" },
-    ...options.map((n) => ({ value: String(n), label: String(n) })),
-  ];
+    ...options().map((n) => ({ value: String(n), label: String(n) })),
+  ]);
   // Keep the full BARS label on phones: the toolbar gives it a real cell in
   // the scan row rather than letting the control collapse to an unidentifiable
   // "B".
   return (
     <Tooltip label="Bars of history the detector reads before forming a pattern (Auto = preset default)">
       <Select
-        data={data}
+        data={data()}
         value={props.value == null ? "auto" : String(props.value)}
         onChange={(v) => {
           if (v == null || v === "" || v === "auto") {

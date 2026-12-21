@@ -1,8 +1,14 @@
 import type { PatternHitDTO } from "@/types/chartPatterns";
 
 type SelectableHit = Pick<PatternHitDTO, "pattern_id" | "start_date" | "end_date" | "confidence">;
-/** Fields the newest-first order reads: `end_date` DESC, then confidence DESC. */
-type NewestOrderable = Pick<PatternHitDTO, "end_date" | "confidence">;
+/**
+ * Fields the newest-first order reads: `end_date` DESC, then `bars_ago` ASC,
+ * then `confidence` DESC. `bars_ago` stays optional because selection-only
+ * callers carry no scan metadata.
+ */
+type NewestOrderable = Pick<PatternHitDTO, "end_date" | "confidence"> & {
+  bars_ago?: number | null;
+};
 
 export function hitsOverlap(a: SelectableHit, b: SelectableHit): boolean {
   const { start_date: as, end_date: ae } = a;
@@ -15,12 +21,21 @@ function samePatternKind(a: SelectableHit, b: SelectableHit): boolean {
   return a.pattern_id === b.pattern_id;
 }
 
-/** Newest-first order used by the selection helpers: `end_date` DESC, then confidence DESC. */
+/**
+ * The one newest-first order for fullscreen lists and hit selection.
+ *
+ * Documented tie-break: `end_date` DESC (missing last), then `bars_ago` ASC
+ * (missing last), then `confidence` DESC (missing last). A full tie keeps the
+ * input order, so the first occurrence wins (stable sort / strict max scan).
+ */
 export function compareHitsNewest(a: NewestOrderable, b: NewestOrderable): number {
   const ea = a.end_date ?? "";
   const eb = b.end_date ?? "";
   if (ea !== eb) return ea < eb ? 1 : -1;
-  return (b.confidence ?? 0) - (a.confidence ?? 0);
+  const ba = a.bars_ago ?? Number.POSITIVE_INFINITY;
+  const bb = b.bars_ago ?? Number.POSITIVE_INFINITY;
+  if (ba !== bb) return ba - bb;
+  return (b.confidence ?? Number.NEGATIVE_INFINITY) - (a.confidence ?? Number.NEGATIVE_INFINITY);
 }
 
 /** True when `hits` already satisfies the newest-first order (O(n), no copy). */

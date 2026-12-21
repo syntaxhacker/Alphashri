@@ -60,8 +60,9 @@ Public interface
       switch: return ``cached``, ``provider_called=False``, no network/disk.
     * Outside the NSE session (weekend/holiday/pre-open/after-close) return
       ``cached`` without a provider call.
-    * One in-flight future per ``(symbol, timeframe)`` coalesces concurrent
-      opens into a single provider call.
+    * One in-flight future per ``(symbol, timeframe, cache entry)`` coalesces
+      concurrent opens of the same variant into a single provider call; two
+      variants hold distinct cache paths, so each refreshes its own entry.
     * Failed refreshes get a short per-key cooldown (15s, 30s, 60s, then
       120s).  Cooldown only skips the provider; no long-lived error cache.
     * Provider calls are bounded by a global semaphore (default 4, clamped
@@ -473,7 +474,7 @@ def _fetch_provider_tail(
 # Concurrency / cooldown state
 # ---------------------------------------------------------------------------
 
-_INFLIGHT: dict[tuple[str, str], Future] = {}
+_INFLIGHT: dict[tuple[str, str, str], Future] = {}
 _INFLIGHT_LOCK = threading.Lock()
 
 
@@ -855,11 +856,16 @@ def fetch_live_tail(
     if _cooldown_active(key):
         return _cached_result(normalized_cached)
 
+    # The provider fetch is shared only between callers of the SAME cache
+    # entry: variants (lb500 / as-of / default) can start from different
+    # cached frames, and a waiter handed the leader's frame would never write
+    # its own entry. Cooldown stays per symbol/timeframe (key above).
+    inflight_key = (symbol_u, str(timeframe), str(target_path))
     with _INFLIGHT_LOCK:
-        future = _INFLIGHT.get(key)
+        future = _INFLIGHT.get(inflight_key)
         if future is None:
             future = Future()
-            _INFLIGHT[key] = future
+            _INFLIGHT[inflight_key] = future
             leader = True
         else:
             leader = False
@@ -905,6 +911,6 @@ def fetch_live_tail(
         future.set_result(result)
     finally:
         with _INFLIGHT_LOCK:
-            if _INFLIGHT.get(key) is future:
-                _INFLIGHT.pop(key, None)
+            if _INFLIGHT.get(inflight_key) is future:
+                _INFLIGHT.pop(inflight_key, None)
     return result

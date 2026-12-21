@@ -483,6 +483,75 @@ def test_concurrent_opens_share_one_provider_call(monkeypatch):
     assert results["first"].latest_bar == results["second"].latest_bar
 
 
+def test_two_variants_refresh_their_own_cache_entries(monkeypatch):
+    """A waiter must not take another variant's frame without writing its cache.
+
+    ``_INFLIGHT`` used to be keyed by ``(symbol, timeframe)`` only, so a second
+    open of the same symbol on a different cache entry (lb500 vs as-of) was
+    handed the leader's frame and left its own entry stale.
+    """
+    cached = _intraday_frame([_bar("2026-11-06 04:00", 101.0)])
+    lb_path = candles._cache_path("15m", "AAA", variant="lb500")
+    asof_path = candles._cache_path("15m", "AAA", as_of_date="2026-11-05")
+    candles._write_cached(lb_path, cached, is_today=True)
+    candles._write_cached(asof_path, cached, is_today=True)
+
+    tail = _intraday_frame([_bar("2026-11-06 04:15", 102.0)])
+    entered = threading.Event()
+    release = threading.Event()
+    second_reached_gate = threading.Event()
+    calls = []
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        calls.append((symbol, timeframe))
+        if len(calls) == 1:
+            entered.set()
+        else:
+            second_reached_gate.set()
+        assert release.wait(5)
+        return tail
+
+    monkeypatch.setattr(md, "fetch_candles_for_timeframe", fake_fetch)
+
+    # Observe a waiter blocking on another variant's future (the buggy path).
+    real_future = tr.Future
+
+    class ObservedFuture(real_future):
+        def result(self, timeout=None):
+            second_reached_gate.set()
+            return super().result(timeout)
+
+    monkeypatch.setattr(tr, "Future", ObservedFuture)
+
+    results = {}
+
+    def run(name, path):
+        results[name] = tr.fetch_live_tail(
+            "AAA", "15m", cached, now=NOW_OPEN, cache_path=path
+        )
+
+    first = threading.Thread(target=run, args=("lb", lb_path))
+    first.start()
+    assert entered.wait(5)
+    second = threading.Thread(target=run, args=("asof", asof_path))
+    second.start()
+    # Fixed: the second variant enters its own provider call. Buggy: it blocks
+    # on the first variant's future.
+    assert second_reached_gate.wait(5)
+    release.set()
+    first.join(5)
+    second.join(5)
+
+    # No cross-variant coalescing: each entry fetched and persisted its tail.
+    assert len(calls) == 2
+    for path in (lb_path, asof_path):
+        with open(path, "rb") as handle:
+            written = pickle.load(handle)
+        assert written.index[-1] == tail.index[-1]
+    assert results["lb"].latest_bar == tail.index[-1].to_pydatetime()
+    assert results["asof"].latest_bar == tail.index[-1].to_pydatetime()
+
+
 def test_provider_concurrency_is_bounded(monkeypatch):
     active = 0
     peak = 0

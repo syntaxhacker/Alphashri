@@ -3,6 +3,7 @@ import { Box, Card, Text, Tooltip, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { formatNumberIN, formatPercentage } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
+import { lookbackMinutesForTimeframe } from "@/config/patterns";
 import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
@@ -47,19 +48,26 @@ export interface PatternCardProps {
 const CARD_MIN_HEIGHT_PX = 200;
 const CHART_MIN_HEIGHT_PX = 144;
 
-/** Intraday timeframe length in minutes (`5m`, `15m`, `1h`…); null for daily/weekly/unknown. */
+/**
+ * Intraday timeframe length in minutes (`5m`, `15m`, `1h`…); null for
+ * daily/weekly/monthly and unknown timeframes.
+ *
+ * Resolve through the shared timeframe map instead of parsing the id: the
+ * generic `M` suffix means minutes for `5M` but MONTH for `1M`, so uppercasing
+ * and reading `M` as minutes aged every monthly hit 15 minutes after its bar.
+ */
 function timeframeMinutes(timeframe: string | null | undefined): number | null {
-  const m = /^(\d+)(M|H)$/.exec(String(timeframe ?? "").trim().toUpperCase());
-  if (!m) return null;
-  const n = Number(m[1]);
-  return m[2] === "H" ? n * 60 : n;
+  const minutes = lookbackMinutesForTimeframe(timeframe ?? null);
+  if (minutes == null || minutes <= 0 || minutes >= 1440) return null;
+  return minutes;
 }
 
 /**
  * Wall-clock ageing: the pattern's last bar (`end_date`, parsed IST via
  * `toEpochMs` like every other pattern timestamp) is stale when it ended
- * more than `max(15min, 3 × timeframe)` ago. Daily/weekly/unknown timeframes
- * and unparseable dates are never aged — `1D` is never aged intraday.
+ * more than `max(15min, 3 × timeframe)` ago. Daily/weekly/monthly and unknown
+ * timeframes and unparseable dates are never aged — `1D` is never aged
+ * intraday.
  */
 function hitIsAged(hit: PatternHitDTO, nowMs: number): boolean {
   const minutes = timeframeMinutes(hit.timeframe);

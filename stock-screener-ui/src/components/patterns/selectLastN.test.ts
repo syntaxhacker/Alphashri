@@ -76,6 +76,18 @@ describe("selectLastN", () => {
     expect(out[0].pattern_id).toBe("high");
   });
 
+  it("tie-breaks equal end dates by bars_ago ASC before confidence DESC", () => {
+    const stale = { ...hit("stale", "2026-01-01", "2026-01-10", 99), bars_ago: 9 };
+    const recentLow = { ...hit("recent-low", "2026-01-01", "2026-01-10", 10), bars_ago: 1 };
+    const recentHigh = { ...hit("recent-high", "2026-01-01", "2026-01-10", 80), bars_ago: 1 };
+    expect(sortHitsNewest([stale, recentLow, recentHigh]).map((h) => h.pattern_id)).toEqual([
+      "recent-high",
+      "recent-low",
+      "stale",
+    ]);
+    expect(selectLastN([stale, recentLow, recentHigh], 1)[0].pattern_id).toBe("recent-high");
+  });
+
   it("handles empty and zero", () => {
     expect(selectLastN([], 3)).toEqual([]);
     expect(selectLastN([hit("a", "2026-01-01", "2026-01-10")], 0)).toEqual([]);

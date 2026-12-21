@@ -4,58 +4,23 @@ import type { PatternHitDTO } from "@/types/chartPatterns";
 import { StatusBadge } from "./StatusBadge";
 import { displayStatusForHit } from "./patternDisplayStatus";
 import { formatScore, PATTERNS_EMPTY_COPY, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
+import { newestHit, sortHitsNewest } from "./selectLastN";
 
-/** Canonical identity for a fullscreen pattern hit (re-exported as `fullscreenHitIdentity` by patternsFullscreen). */
-export function fullscreenHitKey(
-  hit: Pick<PatternHitDTO, "id" | "symbol" | "timeframe" | "pattern_id" | "start_date">,
-): string {
-  return `${hit.id ?? `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}`}`;
-}
+// One newest-first comparator for the fullscreen list and the selection
+// helpers: re-exported so existing imports from this module keep working.
+export { newestHit, sortHitsNewest };
 
 /**
- * Newest-first order: `end_date` DESC (ISO-ish "YYYY-MM-DD HH:MM" sorts
- * lexicographically), tie-break `bars_ago` ASC, then `confidence` DESC.
+ * Canonical identity for a fullscreen pattern hit (re-exported as
+ * `fullscreenHitIdentity` by patternsFullscreen). The id-less branch includes
+ * `end_date`: two instances of the same pattern can share a start but end on
+ * different bars, and collapsing them loses one instance.
  */
-export function sortHitsNewest<T extends Pick<PatternHitDTO, "end_date" | "bars_ago" | "confidence">>(
-  hits: T[],
-): T[] {
-  return [...hits].sort((a, b) => {
-    const endA = a.end_date ?? "";
-    const endB = b.end_date ?? "";
-    if (endA !== endB) return endB < endA ? -1 : 1;
-    const barsA = a.bars_ago ?? Number.POSITIVE_INFINITY;
-    const barsB = b.bars_ago ?? Number.POSITIVE_INFINITY;
-    if (barsA !== barsB) return barsA - barsB;
-    return (b.confidence ?? Number.NEGATIVE_INFINITY) - (a.confidence ?? Number.NEGATIVE_INFINITY);
-  });
-}
-
-export function newestHit<T extends Pick<PatternHitDTO, "end_date" | "bars_ago" | "confidence">>(
-  hits: readonly T[],
-): T | null {
-  // O(n) max scan mirroring `sortHitsNewest`'s comparator: the stable sort's
-  // first element is the maximum, and strict comparisons keep the first
-  // occurrence on a full tie.
-  let best: T | null = null;
-  let bestEnd = "";
-  let bestBars = Number.POSITIVE_INFINITY;
-  let bestConfidence = Number.NEGATIVE_INFINITY;
-  for (const hit of hits) {
-    const end = hit.end_date ?? "";
-    const bars = hit.bars_ago ?? Number.POSITIVE_INFINITY;
-    const confidence = hit.confidence ?? Number.NEGATIVE_INFINITY;
-    if (
-      best === null ||
-      end > bestEnd ||
-      (end === bestEnd && (bars < bestBars || (bars === bestBars && confidence > bestConfidence)))
-    ) {
-      best = hit;
-      bestEnd = end;
-      bestBars = bars;
-      bestConfidence = confidence;
-    }
-  }
-  return best;
+export function fullscreenHitKey(
+  hit: Pick<PatternHitDTO, "id" | "symbol" | "timeframe" | "pattern_id" | "start_date" | "end_date">,
+): string {
+  if (hit.id != null) return String(hit.id);
+  return `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date}|${hit.end_date ?? ""}`;
 }
 
 export interface FullscreenPatternListProps {
