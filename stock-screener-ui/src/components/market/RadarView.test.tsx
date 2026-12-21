@@ -279,6 +279,37 @@ describe("RadarView motion", () => {
     expect(style?.textContent).toContain("animation");
     expect(style?.textContent).toContain("radar-");
   });
+
+  test("the enter animation scales the series in from the radar centre", async () => {
+    mockDefaultGroups();
+    renderView();
+    await waitFor(() => expect(screen.queryByTestId("radar-chart")).toBeInTheDocument());
+    const css = screen.getByTestId("radar-chart").querySelector("style")?.textContent ?? "";
+    expect(css).toContain("scale(");
+    expect(css).toContain("transform-box: view-box");
+    expect(css).toContain("transform-origin");
+  });
+
+  test("hovering a legend entry isolates its series and dims the rest", async () => {
+    mockDefaultGroups();
+    renderView();
+    await screen.findByTestId("radar-chart");
+    const items = screen.getAllByTestId("radar-legend-item");
+    expect(items.length).toBeGreaterThan(1);
+    const target = items[0]!.getAttribute("data-series");
+
+    fireEvent.mouseEnter(items[0]!);
+    for (const group of screen.getAllByTestId("radar-series")) {
+      const polygon = group.querySelector('[data-testid="radar-polygon"]')!;
+      const expected = group.getAttribute("data-series") === target ? "1" : "0.22";
+      expect(polygon.getAttribute("opacity")).toBe(expected);
+    }
+
+    fireEvent.mouseLeave(items[0]!);
+    for (const group of screen.getAllByTestId("radar-series")) {
+      expect(group.querySelector('[data-testid="radar-polygon"]')!.getAttribute("opacity")).toBe("1");
+    }
+  });
 });
 
 describe("radar helpers", () => {

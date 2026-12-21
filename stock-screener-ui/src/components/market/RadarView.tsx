@@ -305,9 +305,18 @@ export function RadarView(props: VisRenderProps) {
     reducedMotion()
       ? ""
       : `
-    .radar-series { animation: radar-${uid}-in 360ms ${MOTION_EASING_STANDARD} both; }
-    @keyframes radar-${uid}-in { from { opacity: 0; } }
+    .radar-series { animation: radar-${uid}-in 420ms ${MOTION_EASING_STANDARD} both; transform-box: view-box; transform-origin: ${CENTER_X}px ${CENTER_Y}px; }
+    @keyframes radar-${uid}-in { from { opacity: 0; transform: scale(0.55); } }
   `;
+
+  // Legend hover isolates one series (the prototype's emphasis): the others
+  // dim on the shape elements, not the animated group, so the CSS enter
+  // animation and the hover opacity never fight over one property.
+  const [hoveredSeries, setHoveredSeries] = createSignal<string | null>(null);
+  const dimmed = (name: string): number => {
+    const hovered = hoveredSeries();
+    return hovered !== null && hovered !== name ? 0.22 : 1;
+  };
 
   const chartAriaLabel = (): string =>
     `Radar chart of the top ${series().length} sectors by 1-day change across ${AXIS_COUNT} period axes (${RADAR_PERIODS.join(", ")}). ` +
@@ -592,6 +601,7 @@ export function RadarView(props: VisRenderProps) {
                             stroke-width={1.9}
                             stroke-linejoin="round"
                             stroke-linecap="round"
+                            opacity={dimmed(entry.name)}
                             data-testid="radar-polygon"
                           >
                             <title>{seriesSummary(entry)}</title>
@@ -605,6 +615,7 @@ export function RadarView(props: VisRenderProps) {
                                 fill={entry.color}
                                 stroke={VIZ_BG}
                                 stroke-width={1.2}
+                                opacity={dimmed(entry.name)}
                                 data-testid="radar-vertex"
                               />
                             )}
@@ -629,6 +640,8 @@ export function RadarView(props: VisRenderProps) {
                       role="listitem"
                       data-testid="radar-legend-item"
                       data-series={entry.name}
+                      onMouseEnter={() => setHoveredSeries(entry.name)}
+                      onMouseLeave={() => setHoveredSeries(null)}
                     >
                       <svg width="18" height="10" aria-hidden="true" style={{ "flex-shrink": 0 }}>
                         <rect
