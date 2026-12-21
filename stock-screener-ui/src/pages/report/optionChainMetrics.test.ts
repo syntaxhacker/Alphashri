@@ -59,6 +59,20 @@ describe("formatLegChange", () => {
     expect(change.label).toBe("+12.50 (—%)");
   });
 
+  test("a missing LTP with a known close reports a dash, not a -100% loss", () => {
+    const change = formatLegChange({ close_price: 100 });
+    expect(change.points).toBe(0);
+    expect(change.pct).toBeNull();
+    expect(change.label).toBe("—");
+  });
+
+  test("a null LTP reports a dash too", () => {
+    const change = formatLegChange({ ltp: null, close_price: 250 });
+    expect(change.points).toBe(0);
+    expect(change.pct).toBeNull();
+    expect(change.label).toBe("—");
+  });
+
   test("a flat leg renders without a signed zero", () => {
     const change = formatLegChange({ ltp: 75, close_price: 75 });
     expect(change.points).toBe(0);

@@ -231,16 +231,24 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
     const controller = new AbortController();
     const id = window.setInterval(() => {
       if (isDerivativesOpenIst()) return;
+      // The user already settled on a historical session (EOD, or any chosen
+      // date): do not re-enter EOD and clobber their date with the newest one
+      // at the close. Live with no date still falls back automatically.
+      if (mode() === "eod" || date()) {
+        mut.wasOpenAtMount = false;
+        return;
+      }
       mut.wasOpenAtMount = false;
-      void replayDatesFor(activeSymbol, controller.signal).then((dates) => {
-        if (dates.length > 0) {
+      void replayDatesFor(activeSymbol, controller.signal)
+        .then((dates) => {
+          if (controller.signal.aborted || dates.length === 0) return;
           mut.autoEod = true;
           batch(() => {
             s.setMode("eod");
             s.setDate(dates[0]);
           });
-        }
-      });
+        })
+        .catch(() => undefined);
     }, SESSION_CLOSE_POLL_MS);
     onCleanup(() => {
       window.clearInterval(id);
@@ -442,13 +450,27 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
     () => `${symbol()}|${mode()}|${expiry()}|${date()}|${chartTf()}|${booted()}`,
   );
 
+  // The key of the last load this effect started. A chart-timeframe change
+  // while a load is in flight used to be silently dropped: load() early-returns
+  // on the in-flight latch and nothing cancels the request, so the old
+  // timeframe's response painted under the new label with no retry. Treat a
+  // changed key like a symbol change: abort, bump the request id and clear the
+  // latch so the new key actually loads.
+  let lastLoadKey: string | null = null;
   createEffect(() => {
-    loadKey();
+    const key = loadKey();
     if (!booted()) return;
     const activeMode = mode();
-    if (activeMode === "live" || (activeMode === "eod" && date())) {
-      void load();
+    if (activeMode !== "live" && !(activeMode === "eod" && date())) return;
+    if (lastLoadKey !== null && lastLoadKey !== key && mut.loadingInFlight) {
+      mut.requestId += 1;
+      mut.requestController?.abort();
+      mut.requestController = null;
+      mut.loadingInFlight = false;
+      setLoading(false);
     }
+    lastLoadKey = key;
+    void load();
   });
 
   createEffect(() => {

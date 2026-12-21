@@ -55,8 +55,10 @@ export interface ChainWalls {
 }
 
 interface LegChange {
+  /** Points vs the previous close; 0 when there is no LTP to compare (sort-safe). */
   points: number;
-  pct: number;
+  /** Percent vs the previous close; null when there is no LTP. */
+  pct: number | null;
   label: string;
 }
 
@@ -93,9 +95,15 @@ function signed(value: number, decimals: number): string {
  *
  * `pct` is `0` when `close_price` is missing/non-positive (a percentage of
  * zero is not meaningful, but the points move is still real and is reported).
+ * A leg with no LTP has no change at all: returning `0 − close` would render a
+ * fabricated -100% loss (and sort the row as the worst leg), so it reports a
+ * neutral `0` points, a `null` pct and a dash label instead.
  */
 export function formatLegChange(leg: ChainSide): LegChange {
-  const ltp = safeNum(leg.ltp);
+  const ltp = finiteOrNull(leg.ltp);
+  if (ltp === null) {
+    return { points: 0, pct: null, label: "—" };
+  }
   const close = closePrice(leg);
   const points = ltp - close;
   const pct = close > 0 ? (points / close) * 100 : 0;

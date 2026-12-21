@@ -155,7 +155,9 @@ def get_spot_blasts(
             best[key] = b
     out = sorted(best.values(), key=lambda b: b["t"])[-limit:]
     for b in out:
-        b["t"] = datetime.fromtimestamp(b["t"]).astimezone().isoformat()
+        # Same IST stamping as _spot_blasts: the runner's local zone (UTC in
+        # CI) must never shift the desk clock.
+        b["t"] = datetime.fromtimestamp(b["t"], tz=IST).isoformat()
     return {
         "date": date_str,
         "window_sec": window,

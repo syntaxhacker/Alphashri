@@ -10,6 +10,7 @@ import {
   PREMOVE_ALERT_COOLDOWN_MS,
   PREMOVE_FLIP_WINDOW_MS,
   BLAST_TRAIL_MAX,
+  SESSION_CLOSE_POLL_MS,
 } from "./niftyReportStore.types";
 
 const { showErrorMock } = vi.hoisted(() => ({ showErrorMock: vi.fn() }));
@@ -31,7 +32,7 @@ vi.mock(import("@/utils/marketClock"), async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
-    isDerivativesOpenIst: () => true,
+    isDerivativesOpenIst: vi.fn(() => true),
   };
 });
 
@@ -128,6 +129,7 @@ vi.mock("@/api/reportNifty", () => ({
 }));
 
 import * as api from "@/api/reportNifty";
+import * as marketClock from "@/utils/marketClock";
 import {
   armingTrailStorageKey,
   blastTrailStorageKey,
@@ -437,6 +439,75 @@ describe("createNiftyReportStore", () => {
     dispose();
   });
 
+  test("session close keeps a user-chosen EOD date instead of jumping to the newest day", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(api.fetchNiftyByDate).mockResolvedValue(liveReport());
+      vi.mocked(api.fetchNiftyReplayDates).mockResolvedValue(["2026-12-18"]);
+      const { store, dispose } = build();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.data.booted()).toBe(true);
+
+      store.selection.setMode("eod");
+      store.selection.setDate("2026-11-14");
+      await vi.advanceTimersByTimeAsync(0);
+
+      // The session closes while the user is studying an older day.
+      vi.mocked(marketClock.isDerivativesOpenIst).mockReturnValue(false);
+      vi.mocked(api.fetchNiftyReplayDates).mockClear();
+      await vi.advanceTimersByTimeAsync(SESSION_CLOSE_POLL_MS);
+
+      expect(store.selection.mode()).toBe("eod");
+      expect(store.selection.date()).toBe("2026-11-14");
+      expect(api.fetchNiftyReplayDates).not.toHaveBeenCalled();
+      dispose();
+    } finally {
+      vi.mocked(marketClock.isDerivativesOpenIst).mockReturnValue(true);
+      vi.useRealTimers();
+    }
+  });
+
+  test("session close in live with no date falls back to the newest recorded day", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(api.fetchNiftyReplayDates).mockResolvedValue(["2026-12-18"]);
+      const { store, dispose } = build();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.selection.mode()).toBe("live");
+      expect(store.selection.date()).toBe("");
+
+      vi.mocked(marketClock.isDerivativesOpenIst).mockReturnValue(false);
+      await vi.advanceTimersByTimeAsync(SESSION_CLOSE_POLL_MS);
+
+      expect(store.selection.mode()).toBe("eod");
+      expect(store.selection.date()).toBe("2026-12-18");
+      dispose();
+    } finally {
+      vi.mocked(marketClock.isDerivativesOpenIst).mockReturnValue(true);
+      vi.useRealTimers();
+    }
+  });
+
+  test("session close survives a failing dates probe", async () => {
+    vi.useFakeTimers();
+    try {
+      const { store, dispose } = build();
+      await vi.advanceTimersByTimeAsync(0);
+
+      vi.mocked(marketClock.isDerivativesOpenIst).mockReturnValue(false);
+      vi.mocked(api.fetchNiftyReplayDates).mockRejectedValue(new Error("dates down"));
+      await vi.advanceTimersByTimeAsync(SESSION_CLOSE_POLL_MS);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(store.selection.mode()).toBe("live");
+      expect(store.selection.date()).toBe("");
+      dispose();
+    } finally {
+      vi.mocked(marketClock.isDerivativesOpenIst).mockReturnValue(true);
+      vi.useRealTimers();
+    }
+  });
+
   test("200-empty tape settles as the quiet no-tape state (no error, no rows)", async () => {
     vi.mocked(api.fetchNiftyTape).mockResolvedValue({
       date: "2026-11-20",
@@ -565,6 +636,45 @@ describe("createNiftyReportStore", () => {
       expect(api.fetchLiveNifty).toHaveBeenCalledTimes(2);
     });
     expect(vi.mocked(api.fetchLiveNifty).mock.calls.at(-1)?.[2]).toBe("5m");
+
+    dispose();
+  });
+
+  test("changing chartTf while a load is in flight aborts it and reloads at the new timeframe", async () => {
+    let resolveFirst!: (value: NiftyReport) => void;
+    const firstPending = new Promise<NiftyReport>((resolve) => {
+      resolveFirst = resolve;
+    });
+    vi.mocked(api.fetchLiveNifty).mockReturnValueOnce(firstPending);
+
+    const { store, dispose } = build();
+
+    await vi.waitFor(() => {
+      expect(api.fetchLiveNifty).toHaveBeenCalledTimes(1);
+    });
+    expect(vi.mocked(api.fetchLiveNifty).mock.calls[0]?.[2]).toBe("1m");
+    expect(store.data.loading()).toBe(true);
+
+    // The first 1m request is still pending: the 5m change must not be
+    // dropped on the in-flight latch, or the 1m response paints as "5m".
+    store.ui.handleChartTf("5m");
+
+    await vi.waitFor(() => {
+      expect(api.fetchLiveNifty).toHaveBeenCalledTimes(2);
+    });
+    expect(vi.mocked(api.fetchLiveNifty).mock.calls[1]?.[2]).toBe("5m");
+
+    // The second (5m) load is the one allowed to paint.
+    await vi.waitFor(() => {
+      expect(store.data.report()).not.toBeNull();
+    });
+    const painted = store.data.report();
+
+    // The stale 1m response resolves late: it must be discarded.
+    resolveFirst({ ...liveReport(), spot: 11_111.1 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(store.data.report()).toBe(painted);
+    expect(store.data.report()?.spot).not.toBe(11_111.1);
 
     dispose();
   });
