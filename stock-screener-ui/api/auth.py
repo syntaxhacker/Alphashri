@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+import math
 import secrets
 import threading
 import time
@@ -535,6 +536,13 @@ def update_me(
     if display_name is not None:
         row.display_name = display_name
     if initial_capital is not None:
+        # inf/nan are parseable as floats but are not capital: inf was stored
+        # as null and nan made the response validation a 500.
+        if not math.isfinite(initial_capital):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="initial_capital must be a finite number",
+            )
         row.initial_capital = initial_capital
 
     db.commit()

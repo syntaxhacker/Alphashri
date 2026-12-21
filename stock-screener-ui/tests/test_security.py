@@ -947,18 +947,23 @@ class TestFinancialValueValidation:
         assert response.status_code in [200, 400, 422]
 
     def test_infinity_and_nan_rejected(self, client, auth_headers):
-        import math
-        
-        for value in [float('inf'), float('-inf')]:
-            try:
-                response = client.put(
-                    "/api/auth/me",
-                    params={"initial_capital": value},
-                    headers=auth_headers
-                )
-                assert response.status_code in [400, 422, 500]
-            except Exception:
-                pass
+        # inf/nan parse as floats but are not capital: both must be a 422, never
+        # a 200 (inf was silently stored as null) nor a 500 (nan).
+        for value in ["inf", "-inf", "nan"]:
+            response = client.put(
+                "/api/auth/me",
+                params={"initial_capital": value},
+                headers=auth_headers,
+            )
+            assert response.status_code == 422, (value, response.status_code)
+
+        ok = client.put(
+            "/api/auth/me",
+            params={"initial_capital": 250000},
+            headers=auth_headers,
+        )
+        assert ok.status_code == 200
+        assert ok.json()["initial_capital"] == 250000
 
 
 class TestBoundaryChecks:
