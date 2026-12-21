@@ -2142,6 +2142,44 @@ def _watch_state_emit_count(state: Any) -> int:
     return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else 0
 
 
+#: Companion state suffix for the per-rule emit high-water mark. Detector
+#: state expires at the next session boundary (``_session_state_expires_at``)
+#: while events live for the retention window, so a counter reset after a
+#: weekend/holiday gap would reuse a dedupe suffix that is still stored and
+#: ``create_event`` would insert-or-ignore the new alert as a duplicate. The
+#: mirror shares the detector key prefix (so a namespace preload covers it)
+#: and expires with the events instead.
+_EMIT_HWM_SUFFIX = ":emit_hwm"
+
+
+def _emit_hwm_key(state_key: str) -> str:
+    return f"{state_key}{_EMIT_HWM_SUFFIX}"
+
+
+def _emit_hwm_expires_at(now: datetime) -> datetime:
+    """Event-retention horizon (+1 day margin) for the emit-counter mirror."""
+    from api.notifier.retention import resolve_retention_days
+
+    return _now_ist(now) + timedelta(days=resolve_retention_days() + 1)
+
+
+def _emit_hwm(store: DetectorStateStore, state_key: str, now: datetime) -> int:
+    return _watch_state_emit_count(store.get(_emit_hwm_key(state_key), now=now))
+
+
+def _remember_emit_hwm(
+    store: DetectorStateStore, state_key: str, emit_count: int, now: datetime
+) -> None:
+    """Persist ``emit_count`` when it exceeds the stored high-water mark."""
+    if emit_count <= 0 or emit_count <= _emit_hwm(store, state_key, now):
+        return
+    store.put(
+        _emit_hwm_key(state_key),
+        {"emit_count": emit_count},
+        expires_at=_emit_hwm_expires_at(now),
+    )
+
+
 def _watch_fingerprint_mismatch(state: Any, fingerprint: str) -> bool:
     if not isinstance(state, Mapping):
         return False
@@ -2266,7 +2304,7 @@ def _evaluate_watch_alert(
         suffix = "price_cross" if kind in _WATCH_PRICE_KINDS else "sma_cross"
         key = f"watch:{uid}:{alert_id}:{suffix}"
         prev = store.get(key, now=now_ist)
-        prev_emit = _watch_state_emit_count(prev)
+        prev_emit = max(_watch_state_emit_count(prev), _emit_hwm(store, key, now_ist))
         detector_prev = None if _watch_fingerprint_mismatch(prev, fingerprint) else prev
         new_state, found = fn(detector_prev, row, rule, now_ist)
         if not isinstance(new_state, Mapping) or not new_state:
@@ -2294,6 +2332,7 @@ def _evaluate_watch_alert(
         # which would reuse a stored dedupe key on the next genuine cross.
         state_to_put["emit_count"] = service_emit
         store.put(key, state_to_put, expires_at=expires)
+        _remember_emit_hwm(store, key, service_emit, now_ist)
         return out
 
     # pct_move_1m / pct_move_5m / pct_move_day: threaded detect_price_move via W3 wrapper.
@@ -3649,7 +3688,10 @@ def tick_index_detectors(
                 state_key = f"indexlevel:{uid}:{alert_id}"
                 try:
                     prev_level_state = store.get(state_key, now=now_ist)
-                    prev_emit = _watch_state_emit_count(prev_level_state)
+                    prev_emit = max(
+                        _watch_state_emit_count(prev_level_state),
+                        _emit_hwm(store, state_key, now_ist),
+                    )
                     new_level_state, level_found = level_fn(prev_level_state, row, rule, now_ist)
                 except Exception:
                     logger.warning(
@@ -3666,6 +3708,7 @@ def tick_index_detectors(
                     [level_found] if isinstance(level_found, Mapping) else list(level_found or [])
                 )
                 service_emit = max(prev_emit, _watch_state_emit_count(new_level_state))
+                floor_emit = prev_emit
                 for cand in found_list:
                     if not isinstance(cand, Mapping):
                         continue
@@ -3679,6 +3722,11 @@ def tick_index_detectors(
                         else service_emit + 1
                     )
                     emit_num = max(emit_num, service_emit if raw_emit is None else emit_num)
+                    # Never reuse a suffix the retention-window mirror still
+                    # remembers (detector state may have just reseeded to 0).
+                    if emit_num <= floor_emit:
+                        emit_num = floor_emit + 1
+                    floor_emit = emit_num
                     service_emit = max(service_emit, emit_num)
                     clone = dict(cand)
                     clone["user_id"] = uid
@@ -3705,6 +3753,7 @@ def tick_index_detectors(
                 state_to_put["index_fingerprint"] = fingerprint
                 state_to_put["emit_count"] = service_emit
                 store.put(state_key, state_to_put, expires_at=expires)
+                _remember_emit_hwm(store, state_key, service_emit, now_ist)
     candidates.extend(level_candidates)
 
     # --- Index constituent-move alerts: same loader, own cap/state ----------
@@ -4226,8 +4275,14 @@ def _watch_sma_presence(snapshot_rows: Any) -> Optional[set[str]]:
     return present
 
 
-def _watch_sma_clone_candidate(candidate: Mapping[str, Any], info: Mapping[str, Any]) -> Optional[dict]:
+def _watch_sma_clone_candidate(
+    candidate: Mapping[str, Any], info: Mapping[str, Any], *, min_emit: int = 0
+) -> Optional[dict]:
     """User-scope + dedupe rewrite + severity floor (BACKEND §2.3/§2.5).
+
+    ``min_emit`` is the retention-window emit high-water mark: a detector
+    state that reseeded after its session expiry restarts at 1, which would
+    reuse a stored dedupe suffix, so the suffix is bumped past the mark.
 
     Returns ``None`` when the candidate severity is below the rule floor —
     state has already advanced by then, so a floored cross is consumed.
@@ -4248,6 +4303,9 @@ def _watch_sma_clone_candidate(candidate: Mapping[str, Any], info: Mapping[str, 
     alert_id = str(info["alert_id"])
     emit_count = payload.get("emit_count")
     n = emit_count if isinstance(emit_count, int) and not isinstance(emit_count, bool) else 0
+    if min_emit and n <= min_emit:
+        n = min_emit + 1
+        payload["emit_count"] = n
     payload.update(
         {
             "watch": True,
@@ -4485,11 +4543,16 @@ def tick_watch_sma_detectors(
             summary["watch_sma_evaluated"] += 1
             if new_state and new_state != prev_state:
                 store.put(key, new_state, expires_at=expires)
+            hwm = _emit_hwm(store, key, now_ist)
             for cand in found:
-                stamped = _watch_sma_clone_candidate(cand, info)
+                stamped = _watch_sma_clone_candidate(cand, info, min_emit=hwm)
                 if stamped is None:
                     summary["watch_sma_floor_dropped"] += 1
                     continue
+                emitted_n = _watch_state_emit_count(stamped.get("payload"))
+                if emitted_n > hwm:
+                    _remember_emit_hwm(store, key, emitted_n, now_ist)
+                    hwm = emitted_n
                 candidates.append(stamped)
 
     summary["watch_sma_seed_deferred"] = deferred_pairs

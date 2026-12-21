@@ -554,7 +554,7 @@ def _load_stream_head_and_replay(
     user: User,
     effective: dict[str, Any],
     cursor_id: Optional[int],
-) -> tuple[Optional[int], list[dict[str, Any]]]:
+) -> tuple[Optional[int], list[dict[str, Any]], bool]:
     base_query = (
         db.query(NotifierEvent, NotifierRead.read_at)
         .outerjoin(
@@ -567,18 +567,22 @@ def _load_stream_head_and_replay(
     head_row = base_query.order_by(NotifierEvent.id.desc()).first()
     head_id = head_row[0].id if head_row is not None else None
     replay: list[dict[str, Any]] = []
+    has_more = False
     if cursor_id is not None:
+        # One extra row distinguishes "exactly a full page" from "truncated":
+        # a truncated replay must not silently jump to the live tail.
         rows = (
             base_query.filter(NotifierEvent.id > cursor_id)
             .order_by(NotifierEvent.id.asc())
-            .limit(notifier_stream.REPLAY_LIMIT)
+            .limit(notifier_stream.REPLAY_LIMIT + 1)
             .all()
         )
+        has_more = len(rows) > notifier_stream.REPLAY_LIMIT
         replay = [
             {**_event_dict(event, read_at), "user_id": event.user_id}
-            for event, read_at in rows
+            for event, read_at in rows[: notifier_stream.REPLAY_LIMIT]
         ]
-    return head_id, replay
+    return head_id, replay, has_more
 
 
 @router.get("/stream", summary="Stream notifier events (SSE push transport)")
@@ -596,8 +600,11 @@ async def stream_events(
     dict) when a resume cursor is supplied, then live ``notifier``
     frames as ticks commit new rows. ``event: heartbeat`` every 15 s
     idle; ``event: resync`` with ``{"reason": "slow_consumer" |
-    "max_lifetime"}`` before a deliberate close. A no-cursor connect
-    does not replay history (the client's initial poll seeded it).
+    "max_lifetime" | "replay_truncated"}`` before a deliberate close
+    (``replay_truncated`` when the resume cursor missed more than one
+    replay window, so the client refetches instead of skipping the gap).
+    A no-cursor connect does not replay history (the client's initial
+    poll seeded it).
 
     Pre-stream failures are ordinary HTTP errors: 401 (auth dependency),
     404 ``notifier_sse_disabled`` (gate off), 400 ``invalid_cursor``.
@@ -620,15 +627,25 @@ async def stream_events(
     effective = await asyncio.to_thread(_effective_prefs, db, user.id)
     subscriber = notifier_stream.subscribe(user.id, copy.deepcopy(effective))
     try:
-        head_id, replay = await asyncio.to_thread(
+        head_id, replay, replay_has_more = await asyncio.to_thread(
             _load_stream_head_and_replay, db, user, effective, cursor_id
         )
     except Exception:
         notifier_stream.unsubscribe(subscriber)
         raise
+    # The generator never touches the DB, so release the pooled connection
+    # before the response starts. The get_db finalizer would otherwise keep
+    # it checked out for the whole stream (up to STREAM_MAX_SEC), and enough
+    # concurrent streams would exhaust DB_POOL_SIZE + overflow and block
+    # every other request.
+    await asyncio.to_thread(db.close)
     return StreamingResponse(
         notifier_stream.event_stream(
-            subscriber, head_id=head_id, replay_events=replay, cursor_id=cursor_id
+            subscriber,
+            head_id=head_id,
+            replay_events=replay,
+            cursor_id=cursor_id,
+            replay_has_more=replay_has_more,
         ),
         media_type="text/event-stream",
         # Same headers as api/paper/live_stream.py StreamingResponse.
