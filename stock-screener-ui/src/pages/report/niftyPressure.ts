@@ -1,5 +1,5 @@
 
-import { chainLeg } from "./chainTuple";
+import { CHAIN_CE_VOL, CHAIN_PE_VOL, chainLeg } from "./chainTuple";
 
 export interface PressureTapeRow {
   t: string;
@@ -58,7 +58,7 @@ export const PRESSURE_CLIMAX_RATIO = 4;
 function chainVolume(row: PressureTapeRow, side: "ce" | "pe"): number {
   const chain = row.chain;
   if (!chain) return 0;
-  const idx = side === "ce" ? 4 : 5;
+  const idx = side === "ce" ? CHAIN_CE_VOL : CHAIN_PE_VOL;
   let sum = 0;
   for (const tuple of Object.values(chain)) {
     if (!Array.isArray(tuple)) continue;

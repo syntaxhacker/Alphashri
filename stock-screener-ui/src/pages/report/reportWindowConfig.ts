@@ -13,6 +13,7 @@ import {
   type SavedConfigTransport,
 } from "../../state/savedConfig";
 import { isRecord } from "../../utils/isRecord";
+import { sanitizeSettingsBag } from "../sanitizeSettingsBag";
 import { reportPresetLayout, REPORT_PRESET_CANVAS } from "./reportWindowPresets";
 import {
   DEFAULT_REPORT_CONTEXT,
@@ -29,52 +30,7 @@ export function defaultReportLayout(canvas?: CanvasSize): WindowLayout {
   return { name: "Main", windows: reportPresetLayout("desk", canvas ?? REPORT_PRESET_CANVAS) };
 }
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> => {
-  if (!isRecord(value)) return false;
-  const proto = Object.getPrototypeOf(value) as unknown;
-  return proto === Object.prototype || proto === null;
-};
-
-const SETTINGS_MAX_BYTES = 2048;
-const SETTINGS_MAX_DEPTH = 6;
-const SETTINGS_MAX_KEYS = 48;
-
-/** Saved config is untrusted: only JSON scalars, arrays and plain objects survive. */
-function jsonSafe(value: unknown, depth: number): unknown {
-  if (depth > SETTINGS_MAX_DEPTH) return undefined;
-  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
-  if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-  if (Array.isArray(value)) {
-    return value
-      .slice(0, SETTINGS_MAX_KEYS)
-      .map((item) => jsonSafe(item, depth + 1))
-      .filter((item) => item !== undefined);
-  }
-  if (isPlainObject(value)) {
-    const out: Record<string, unknown> = {};
-    let kept = 0;
-    for (const key of Object.keys(value)) {
-      if (kept >= SETTINGS_MAX_KEYS) break;
-      const safe = jsonSafe(value[key], depth + 1);
-      if (safe !== undefined) {
-        out[key] = safe;
-        kept += 1;
-      }
-    }
-    return out;
-  }
-  return undefined;
-}
-
-export function sanitizeReportSettings(raw: unknown): Record<string, unknown> | undefined {
-  const safe = jsonSafe(raw, 0);
-  if (!isPlainObject(safe)) return undefined;
-  try {
-    return JSON.stringify(safe).length <= SETTINGS_MAX_BYTES ? safe : undefined;
-  } catch {
-    return undefined;
-  }
-}
+export { sanitizeSettingsBag as sanitizeReportSettings };
 
 const cloneLayout = (layout: WindowLayout): WindowLayout => ({
   ...layout,
@@ -88,7 +44,7 @@ export function serializeReportLayout(layout: WindowLayout): Record<string, unkn
     [key: string]: unknown;
   };
   wire.windows = wire.windows.map((entry, index) => {
-    const bag = sanitizeReportSettings(layout.windows[index]?.settings);
+    const bag = sanitizeSettingsBag(layout.windows[index]?.settings);
     return bag ? { ...entry, settings: bag } : entry;
   });
   return wire;
@@ -117,7 +73,7 @@ export function normalizeReportLayout(
   const bags = new Map<string, Record<string, unknown>>();
   for (const entry of data.windows) {
     if (!isRecord(entry) || typeof entry.id !== "string" || bags.has(entry.id)) continue;
-    const bag = sanitizeReportSettings(entry.settings);
+    const bag = sanitizeSettingsBag(entry.settings);
     if (bag) bags.set(entry.id, bag);
   }
 

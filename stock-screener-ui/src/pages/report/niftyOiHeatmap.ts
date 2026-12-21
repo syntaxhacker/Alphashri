@@ -17,6 +17,16 @@ import { formatReportNum } from "./reportFormat";
 import { safeNumNull } from "@/utils/reportParsers";
 import { chainLeg, chainMetric, type ChainMap } from "./chainTuple";
 import { clockLabel as tapeClockLabel, clockMinutes } from "./tapeRange";
+import { heatmapEmptyKindCore, type HeatmapEmptyKind } from "./heatmapShared";
+
+export type { HeatmapEmptyKind } from "./heatmapShared";
+export {
+  HEATMAP_FEED_GRACE_MINUTES,
+  heatmapCoverage,
+  heatmapSessionDate,
+  tapeSignature,
+} from "./heatmapShared";
+export type { HeatmapCoverage } from "./heatmapShared";
 
 /** Minimal tape-row surface this builder reads — deliberately local so the
  *  component never depends on another agent's in-flight file. */
@@ -116,10 +126,6 @@ export const HEATMAP_PAD_L = 64;
  * `minutes` is IST minute-of-day. The 09:20 grace window keeps the first five
  * minutes of a live session from being mislabelled as a feed failure.
  */
-export type HeatmapEmptyKind = "no-data" | "market-closed" | "failed";
-
-export const HEATMAP_FEED_GRACE_MINUTES = 9 * 60 + 20;
-
 export function heatmapEmptyKind(args: {
   hasTape: boolean;
   hasChain: boolean;
@@ -131,59 +137,12 @@ export function heatmapEmptyKind(args: {
   /** IST minute-of-day for "now"; omit to skip the grace-window branch. */
   minutes?: number;
 }): HeatmapEmptyKind {
-  // A tape with rows but no chain snapshot is a *source* gap, not a clock gap:
-  // the recorder was writing spot but never persisted a chain.
-  if (args.hasTape && !args.hasChain) return "no-data";
-  if (args.pastSession) return "no-data";
-  if (!args.marketOpen) return "market-closed";
-  if (args.minutes != null && args.minutes < HEATMAP_FEED_GRACE_MINUTES) return "market-closed";
-  return "failed";
-}
-
-/** IST calendar date (`YYYY-MM-DD`) of a tape stamp, or null when unusable. */
-export function heatmapSessionDate(rows: HeatmapTapeRow[]): string | null {
-  for (let i = rows.length - 1; i >= 0; i -= 1) {
-    const t = rows[i]?.t;
-    if (typeof t === "string" && t.length >= 10) return t.slice(0, 10);
-  }
-  return null;
+  return heatmapEmptyKindCore(args);
 }
 
 /** Today's IST calendar date — the anchor `heatmapSessionDate` is compared to. */
 export function istToday(now: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(now);
-}
-
-export interface HeatmapCoverage {
-  rows: number;
-  chainRows: number;
-  strikes: number;
-  first: string;
-  last: string;
-}
-
-export function heatmapCoverage(rows: HeatmapTapeRow[]): HeatmapCoverage {
-  const strikes = new Set<number>();
-  let chainRows = 0;
-  for (const row of rows) {
-    if (!row || !row.chain || typeof row.chain !== "object") continue;
-    const keys = Object.keys(row.chain);
-    if (keys.length === 0) continue;
-    chainRows += 1;
-    for (const key of keys) {
-      const strike = Number(key);
-      if (Number.isFinite(strike) && strike > 0) strikes.add(strike);
-    }
-  }
-  const stamped = rows.filter((row) => row && typeof row.t === "string" && row.t.length > 0);
-  const sorted = [...stamped].sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0));
-  return {
-    rows: rows.length,
-    chainRows,
-    strikes: strikes.size,
-    first: sorted.length > 0 ? heatTimeLabel(sorted[0].t) : "",
-    last: sorted.length > 0 ? heatTimeLabel(sorted[sorted.length - 1].t) : "",
-  };
 }
 
 /**
@@ -221,17 +180,6 @@ function strikeOi(
 function hasChain(row: HeatmapTapeRow): boolean {
   const c = row.chain;
   return !!c && typeof c === "object" && Object.keys(c).length > 0;
-}
-
-// Cheap content signature of a tape row array: row count, the last row's
-// timestamp and spot, plus its chain's strike keys. Equal content yields the
-// same signature, so a model memo keyed on it skips rebuilds when a tape tick
-// hands over a fresh-but-equal array.
-export function tapeSignature(rows: HeatmapTapeRow[]): string {
-  if (rows.length === 0) return "0";
-  const last = rows[rows.length - 1];
-  const keys = last.chain ? Object.keys(last.chain).sort().join(",") : "";
-  return `${rows.length}|${last.t}|${last.spot ?? ""}|${keys}`;
 }
 
 export function buildOiHeatmap(

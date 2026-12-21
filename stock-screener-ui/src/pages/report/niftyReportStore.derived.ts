@@ -6,6 +6,7 @@ import type { WallsPayload } from "@/api/reportNifty";
 import type { MarketAlert } from "@/components/notifications/MarketAlertCard";
 import { flowWindowFromTape, flipStorageKey } from "./niftyFlowRead";
 import type { OiPoint } from "./niftyFlowRead";
+import { findAtmStrike } from "./reportCells.format";
 import {
   burstTimeLabel,
   isNonTradeAlertType,
@@ -101,17 +102,7 @@ export function createDerived(s: StoreState) {
     const current = report();
     if (!current || !Array.isArray(current.strikes) || current.strikes.length === 0) return null;
     if (!Number.isFinite(current.spot)) return null;
-    let best = current.strikes[0].strike;
-    let bestDistance = Math.abs(best - current.spot);
-    for (let i = 1; i < current.strikes.length; i++) {
-      const strike = current.strikes[i].strike;
-      const distance = Math.abs(strike - current.spot);
-      if (distance < bestDistance || (distance === bestDistance && strike < best)) {
-        best = strike;
-        bestDistance = distance;
-      }
-    }
-    return best;
+    return findAtmStrike(current.strikes, current.spot);
   });
 
   const oiScale = createMemo(() => {
