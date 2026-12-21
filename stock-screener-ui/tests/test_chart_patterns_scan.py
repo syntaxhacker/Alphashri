@@ -3028,10 +3028,16 @@ def test_cache_path_sanitizes_symbol(cp_store):
     from chart_patterns.candles import CACHE_VERSION, _cache_path
 
     path = _cache_path("1D", "AA/B\\C D:E*F")
-    assert path.name == f"AA_B_C_D_E_F.v{CACHE_VERSION}.pkl"
+    # Lossy sanitising appends a short hash of the raw symbol, so two symbols
+    # that sanitise to the same stem can never share a cache file.
+    stem = path.name[: -len(f".v{CACHE_VERSION}.pkl")]
+    assert stem.startswith("AA_B_C_D_E_F~")
+    assert len(stem.split("~", 1)[1]) == 8
+    assert _cache_path("1D", "AA/B\\C D:E*G").name != path.name
+    # Already-safe symbols keep their historical stem (no needless churn).
     assert _cache_path("1D", "M&M").name == f"M&M.v{CACHE_VERSION}.pkl"
     assert _cache_path("1D", "BAJAJ-AUTO").name == f"BAJAJ-AUTO.v{CACHE_VERSION}.pkl"
-    assert "../" not in _cache_path("1D", "../EVIL").name.replace("..", "") or True
+    assert _cache_path("1D", "BAJAJ AUTO").name != _cache_path("1D", "BAJAJ_AUTO").name
     evil = _cache_path("1D", "../../EVIL")
     assert "/" not in evil.name and "\\" not in evil.name
     assert evil.parent.name == "1D"
