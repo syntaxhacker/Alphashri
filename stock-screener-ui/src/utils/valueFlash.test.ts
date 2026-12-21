@@ -165,8 +165,8 @@ describe("valueFlash CSS", () => {
   });
 
   it("binds both classes to the matching animation", () => {
-    expect(css).toMatch(/\.value-flash-up\s*\{[^}]*animation:\s*valueFlashUp 600ms ease-out/);
-    expect(css).toMatch(/\.value-flash-down\s*\{[^}]*animation:\s*valueFlashDown 600ms ease-out/);
+    expect(css).toMatch(/\.value-flash-up\s*\{[^}]*animation:\s*valueFlashUp 1200ms ease-out/);
+    expect(css).toMatch(/\.value-flash-down\s*\{[^}]*animation:\s*valueFlashDown 1200ms ease-out/);
   });
 
   it("disables the animation under prefers-reduced-motion", () => {

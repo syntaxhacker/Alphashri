@@ -83,8 +83,9 @@ export function netPremiumOf(legs: readonly OptionLeg[]): number {
 /**
  * Standard normal CDF — Abramowitz & Stegun 7.1.26, |ε| < 1.5e-7.
  * Written out rather than imported so this module stays dependency-free.
+ * The single implementation in `src/utils`: `payoffMatrix` imports it.
  */
-function normalCdf(x: number): number {
+export function normalCdf(x: number): number {
   if (!Number.isFinite(x)) return x > 0 ? 1 : 0;
   const ax = Math.abs(x);
   const t = 1 / (1 + 0.2316419 * ax);

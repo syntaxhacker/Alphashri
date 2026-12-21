@@ -24,6 +24,7 @@
 
 import {
   netPremiumOf,
+  normalCdf,
   payoffAt,
   payoffCurve,
   probabilityOfProfit,
@@ -263,17 +264,6 @@ function nearestIndex(strikes: readonly number[], spot: number): number | null {
     }
   }
   return best;
-}
-
-/** Standard normal CDF — Abramowitz & Stegun 7.1.26, same as `optionsMath`. */
-function normalCdf(x: number): number {
-  if (!Number.isFinite(x)) return x > 0 ? 1 : 0;
-  const ax = Math.abs(x);
-  const t = 1 / (1 + 0.2316419 * ax);
-  const poly =
-    t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
-  const tail = 0.3989422804014327 * Math.exp(-0.5 * ax * ax) * poly;
-  return x >= 0 ? 1 - tail : tail;
 }
 
 /**
