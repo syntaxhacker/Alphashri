@@ -44,6 +44,15 @@ export class PollTimer {
     this.#lastMs = ms;
     this.#ensureVisibilityListener();
     if (!this.#isEnabled() || !Number.isFinite(ms) || ms <= 0) return;
+    // A mount in a background tab must not arm: the visibility listener is
+    // already attached, and becoming visible fires the catch-up tick + re-arm.
+    if (
+      this.#pauseWhenHidden &&
+      typeof document !== "undefined" &&
+      document.hidden
+    ) {
+      return;
+    }
     this.#timer = setInterval(this.tick, ms);
   }
 
