@@ -326,6 +326,10 @@ describe("useMarketSnapshotSolid — live auto-refresh", () => {
     clock.isUsMarketOpen.mockReturnValue(true);
     clock.isMarketOpenNow.mockReturnValue(false);
     expect(isLiveUniverse("us")).toBe(true);
+    // Every USD universe is on the ET clock, not just the literal "us".
+    expect(isLiveUniverse("us_sp500")).toBe(true);
+    expect(isLiveUniverse("us_nasdaq")).toBe(true);
+    expect(isLiveUniverse("us_dow")).toBe(true);
     expect(isLiveUniverse("nifty500")).toBe(false);
     expect(isLiveUniverse("all_equity")).toBe(false);
 

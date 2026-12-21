@@ -103,6 +103,7 @@ import { FilterStatusRow } from "../common/FilterStatusRow";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { ChartDockOutlet } from "../common/ChartDockOutlet";
 import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
+import { usSessionPhase } from "@/utils/marketClock";
 import {
   acquireMarketSnapshot,
   marketSnapshotStreamState,
@@ -2534,11 +2535,26 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     typeof isLiveUniverse === "function" ? isLiveUniverse(universe()) : true;
 
   const modeBadge = createMemo(() => {
+    // The US clock knows three phases that stream quotes; a flat "Closed" while
+    // prices move is what made an open market look shut. Read nowMs so the
+    // badge re-evaluates on the panel's clock tick.
+    const us = marketUniverseDescriptor(universe()).currency === "USD";
+    const phase = us ? usSessionPhase(new Date(nowMs())) : null;
+    if (phase === "pre" || phase === "post") {
+      return {
+        label: phase === "pre" ? "Pre-market" : "After-hours",
+        color: "success" as const,
+        hint:
+          phase === "pre"
+            ? "US pre-market · quotes stream before the 09:30 ET open"
+            : "US after-hours · quotes stream after the 16:00 ET close",
+      };
+    }
     if (!universeIsLive()) {
       return {
         label: "Closed",
         color: "default" as const,
-        hint: universe() === "us" ? "US market closed · showing last snapshot" : "Market closed · showing last snapshot",
+        hint: us ? "US market closed · showing last snapshot" : "Market closed · showing last snapshot",
       };
     }
     const mode = (updateMode() ?? "").toLowerCase();

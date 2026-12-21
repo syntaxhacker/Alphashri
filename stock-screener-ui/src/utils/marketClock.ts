@@ -64,6 +64,10 @@ export function isDerivativesOpenIst(now: Date = new Date()): boolean {
 export const US_SESSION_START_MIN = 9 * 60 + 30;
 /** 16:00 ET — US regular-session close. */
 export const US_MARKET_CLOSE_MIN = 16 * 60;
+/** 04:00 ET — US pre-market opens (quotes stream before the regular open). */
+export const US_PREMARKET_START_MIN = 4 * 60;
+/** 20:00 ET — US after-hours ends. */
+export const US_AFTERHOURS_END_MIN = 20 * 60;
 
 /** ET (America/New_York) weekday + minute-of-day for `now`, DST-aware. */
 export function etClock(now: Date = new Date()): { weekday: string; minutes: number } {
@@ -86,7 +90,21 @@ export function etClock(now: Date = new Date()): { weekday: string; minutes: num
 
 /** True on Mon–Fri between 09:30 and 16:00 ET (no holiday calendar). */
 export function isUsMarketOpen(now: Date = new Date()): boolean {
+  return usSessionPhase(now) === "regular";
+}
+
+/**
+ * Which US session `now` is in: the regular 09:30–16:00 ET window, the
+ * 04:00–09:30 pre-market or the 16:00–20:00 after-hours window on weekdays,
+ * else closed. Quotes stream through all three, so a binary open/closed badge
+ * claims "closed" while prices still move; holidays are not modelled here
+ * (same convention as the other clocks).
+ */
+export function usSessionPhase(now: Date = new Date()): "regular" | "pre" | "post" | "closed" {
   const { weekday, minutes } = etClock(now);
-  if (weekday === "Sat" || weekday === "Sun") return false;
-  return minutes >= US_SESSION_START_MIN && minutes < US_MARKET_CLOSE_MIN;
+  if (weekday === "Sat" || weekday === "Sun") return "closed";
+  if (minutes >= US_SESSION_START_MIN && minutes < US_MARKET_CLOSE_MIN) return "regular";
+  if (minutes >= US_PREMARKET_START_MIN && minutes < US_SESSION_START_MIN) return "pre";
+  if (minutes >= US_MARKET_CLOSE_MIN && minutes < US_AFTERHOURS_END_MIN) return "post";
+  return "closed";
 }

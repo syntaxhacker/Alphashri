@@ -9,6 +9,7 @@ import {
   isMarketOpenIst,
   isDerivativesOpenIst,
   isUsMarketOpen,
+  usSessionPhase,
   istClock,
   etClock,
 } from "./marketClock";
@@ -84,6 +85,23 @@ describe("isUsMarketOpen", () => {
 
   test("constants match the US session", () => {
     expect(US_SESSION_START_MIN).toBe(570);
-    expect(US_MARKET_CLOSE_MIN).toBe(960);
+    expect(US_MARKET_CLOSE_MIN).toBe(960);  });
+});
+
+describe("usSessionPhase", () => {
+  test("names the pre, regular and after-hours windows", () => {
+    // 2026-11-02 is a Monday in EST (UTC-5).
+    expect(usSessionPhase(at("2026-11-02T08:59:00Z"))).toBe("closed"); // 03:59
+    expect(usSessionPhase(at("2026-11-02T09:00:00Z"))).toBe("pre"); //    04:00
+    expect(usSessionPhase(at("2026-11-02T14:29:00Z"))).toBe("pre"); //    09:29
+    expect(usSessionPhase(at("2026-11-02T14:30:00Z"))).toBe("regular"); // 09:30
+    expect(usSessionPhase(at("2026-11-02T20:59:00Z"))).toBe("regular"); // 15:59
+    expect(usSessionPhase(at("2026-11-02T21:00:00Z"))).toBe("post"); //   16:00
+    expect(usSessionPhase(at("2026-11-03T00:59:00Z"))).toBe("post"); //   19:59
+    expect(usSessionPhase(at("2026-11-03T01:00:00Z"))).toBe("closed"); // 20:00
+  });
+
+  test("weekends are closed even inside the weekday windows", () => {
+    expect(usSessionPhase(at("2026-10-24T15:00:00Z"))).toBe("closed"); // Sat 11:00 EDT
   });
 });
