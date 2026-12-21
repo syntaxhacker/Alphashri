@@ -315,6 +315,12 @@ export async function fetchChartData(symbol: string, tf?: number): Promise<Symbo
 export async function fetchProgress(): Promise<BacktestProgress | null> {
   try {
     const response = await fetchWithAuth(`${API_BASE}/api/backtest/progress`);
+    // A failed request must not be returned as data: the error envelope
+    // ({detail: …}) is not a progress frame.
+    if (!response.ok) {
+      console.error("Failed to fetch progress:", response.status);
+      return null;
+    }
     return await response.json();
   } catch (error) {
     console.error("Failed to fetch progress:", error);
@@ -325,6 +331,11 @@ export async function fetchProgress(): Promise<BacktestProgress | null> {
 export async function fetchResults(): Promise<BacktestResponse | null> {
   try {
     const response = await fetchWithAuth(`${API_BASE}/api/backtest/results`);
+    // Same as fetchProgress: a non-ok body is an error envelope, never results.
+    if (!response.ok) {
+      console.error("Failed to fetch results:", response.status);
+      return null;
+    }
     return await response.json();
   } catch (error) {
     console.error("Failed to fetch results:", error);

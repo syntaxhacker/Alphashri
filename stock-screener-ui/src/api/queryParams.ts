@@ -69,13 +69,13 @@ export function buildQueryString(entries: readonly QueryParamEntry[]): string {
   return qs ? `?${qs}` : "";
 }
 
-/** Set a numeric param when it is a real number (undefined/NaN are omitted). */
+/** Set a numeric param only when it is finite (undefined/NaN/±Infinity are omitted). */
 export function setNumberParam(
   params: URLSearchParams,
   key: string,
   value: number | undefined,
 ): void {
-  if (value === undefined || value === null || Number.isNaN(value)) return;
+  if (value == null || !Number.isFinite(value)) return;
   params.set(key, String(value));
 }
 

@@ -923,6 +923,27 @@ describe("fetchMarketSnapshot", () => {
       /column "close" has 1 values, expected 2/,
     );
   });
+
+  test("a 200 error envelope is a typed ApiError instead of an empty snapshot", async () => {
+    mockFetchWithAuth.mockResolvedValueOnce(mockResponse(true, { detail: "upstream exploded" }));
+    const error = await fetchMarketSnapshot({ universe: "nifty50", limit: 9201 }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain("upstream exploded");
+  });
+
+  test("a 200 body that is not JSON is a typed ApiError, not a raw SyntaxError", async () => {
+    mockFetchWithAuth.mockResolvedValueOnce(mockTextResponse("<html>bad gateway</html>"));
+    const error = await fetchMarketSnapshot({ universe: "nifty50", limit: 9202 }).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as Error).name).not.toBe("SyntaxError");
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toMatch(/not valid JSON/i);
+  });
 });
 
 describe("fetchMarketSnapshot unchanged-payload short-circuit", () => {

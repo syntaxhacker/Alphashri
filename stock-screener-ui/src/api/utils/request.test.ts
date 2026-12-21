@@ -1,7 +1,17 @@
 import { describe, expect, test, vi } from "vitest";
 import { fetchWithAuth } from "../../state/auth";
 import { ApiError } from "../apiError";
-import { buildUrl, handleApiError, jsonOrThrow, safeGet } from "./request";
+import {
+  apiDelete,
+  apiGet,
+  apiPost,
+  apiPostAction,
+  apiPut,
+  buildUrl,
+  handleApiError,
+  jsonOrThrow,
+  safeGet,
+} from "./request";
 
 vi.mock("../../state/auth", () => ({
   fetchWithAuth: vi.fn(),
@@ -150,6 +160,47 @@ describe("jsonOrThrow typed errors", () => {
     const error = await jsonOrThrow(response, "Bad payload").catch((e: unknown) => e);
     expect((error as ApiError).status).toBe(200);
     expect((error as ApiError).message).toBe("Bad payload");
+  });
+});
+
+describe("api verb helpers", () => {
+  test("an empty 200 body reads as {} for every verb instead of a SyntaxError", async () => {
+    // Fresh Response per call: a body is single-use.
+    mockedFetch.mockImplementation(async () => new Response("", { status: 200 }));
+
+    await expect(apiGet("/api/empty")).resolves.toEqual({});
+    await expect(apiPost("/api/empty")).resolves.toEqual({});
+    await expect(apiPut("/api/empty")).resolves.toEqual({});
+    await expect(apiDelete("/api/empty")).resolves.toEqual({});
+    await expect(apiPostAction("/api/empty")).resolves.toEqual({});
+  });
+
+  test("a malformed 200 body names the request instead of leaking a raw SyntaxError", async () => {
+    mockedFetch.mockResolvedValue(new Response("not json", { status: 200 }));
+
+    await expect(apiGet("/api/bad")).rejects.toThrow("GET /api/bad response was not valid JSON");
+  });
+
+  test("forwards init (abort signal) on POST, PUT, DELETE and action POST", async () => {
+    mockedFetch.mockImplementation(
+      async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    );
+    const controller = new AbortController();
+    const firstCall = mockedFetch.mock.calls.length;
+
+    await apiPost("/api/x", { a: 1 }, { signal: controller.signal });
+    await apiPut("/api/x", { a: 1 }, { signal: controller.signal });
+    await apiDelete("/api/x", { signal: controller.signal });
+    await apiPostAction("/api/x", { a: 1 }, { signal: controller.signal });
+
+    const calls = mockedFetch.mock.calls.slice(firstCall);
+    expect(calls).toHaveLength(4);
+    for (const call of calls) {
+      expect((call[1] as RequestInit).signal).toBe(controller.signal);
+    }
+    expect((calls[0][1] as RequestInit).method).toBe("POST");
+    expect((calls[1][1] as RequestInit).method).toBe("PUT");
+    expect((calls[2][1] as RequestInit).method).toBe("DELETE");
   });
 });
 

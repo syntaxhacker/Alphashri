@@ -672,6 +672,7 @@ describe("fetchProgress", () => {
   it("fetches progress data", async () => {
     const progress = { current: 5, total: 10, message: "Processing..." };
     mockedFetch.mockResolvedValue({
+      ok: true,
       json: async () => progress,
     } as Response);
 
@@ -690,6 +691,18 @@ describe("fetchProgress", () => {
 
     expect(result).toBeNull();
   });
+
+  it("returns null instead of the error envelope on a non-ok response", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ detail: "backtest engine unavailable" }),
+    } as Response);
+
+    const result = await fetchProgress();
+
+    expect(result).toBeNull();
+  });
 });
 
 describe("fetchResults", () => {
@@ -699,6 +712,7 @@ describe("fetchResults", () => {
       totals: { trades: 10, gross_pnl: 1000, total_costs: 100, net_pnl: 900, win_rate: 50 },
     };
     mockedFetch.mockResolvedValue({
+      ok: true,
       json: async () => results,
     } as Response);
 
@@ -712,6 +726,18 @@ describe("fetchResults", () => {
 
   it("returns null on error", async () => {
     mockedFetch.mockRejectedValue(new Error("Network error"));
+
+    const result = await fetchResults();
+
+    expect(result).toBeNull();
+  });
+
+  it("returns null instead of the error envelope on a non-ok response", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ detail: "results failed" }),
+    } as Response);
 
     const result = await fetchResults();
 
