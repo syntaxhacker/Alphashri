@@ -173,6 +173,21 @@ function parseSymbols(text: string): string[] {
   return symbols;
 }
 
+/**
+ * Order-insensitive symbol comparison for the stale check. The echoed config
+ * comes back in request order, while the textarea may be reordered/retyped;
+ * only a different SET of symbols means the displayed run no longer matches.
+ */
+function sameSymbolSet(echoed: readonly string[] | undefined, current: readonly string[]): boolean {
+  const left = new Set(
+    (echoed ?? []).map((symbol) => String(symbol).trim().toUpperCase()).filter(Boolean),
+  );
+  const right = new Set(current);
+  if (left.size !== right.size) return false;
+  for (const symbol of right) if (!left.has(symbol)) return false;
+  return true;
+}
+
 export function WalkForwardPanel(props: WalkForwardPanelProps) {
   const seedStrategy = props.selectedStrategy ?? "orb";
   const [strategyId, setStrategyId] = createSignal(seedStrategy);
@@ -277,6 +292,7 @@ export function WalkForwardPanel(props: WalkForwardPanelProps) {
     if (cfg.strategy !== effectiveStrategyId()) return true;
     if (cfg.days !== days()) return true;
     if (cfg.include_costs !== includeCosts()) return true;
+    if (!sameSymbolSet(cfg.symbols, parsedSymbols())) return true;
     if (cfg.window_mode !== windowMode()) return true;
     if ((data.variation_id ?? null) !== requestVariationId()) return true;
     for (const [key, value] of Object.entries(currentTriplet())) {

@@ -362,7 +362,18 @@ export function describeBacktestError(message: string): {
   }
 }
 
-function sortResults(results: any[] | null, column: string, direction: "asc" | "desc") {
+/**
+ * Sort value for profit factor. `null` is the backend's "infinite" (all wins,
+ * no losses), so it ranks above every finite factor; a missing/NaN value is
+ * not a number and trails in both directions.
+ */
+function pfSortValue(value: unknown): number {
+  if (value === null) return Number.POSITIVE_INFINITY;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : Number.NaN;
+}
+
+export function sortResults(results: any[] | null, column: string, direction: "asc" | "desc") {
   if (!results) return [];
   return [...results].sort((a, b) => {
     let aVal: number | string;
@@ -372,15 +383,23 @@ function sortResults(results: any[] | null, column: string, direction: "asc" | "
       case "net_pnl": aVal = a.net_pnl; bVal = b.net_pnl; break;
       case "trades": aVal = a.trades; bVal = b.trades; break;
       case "win_rate": aVal = a.win_rate; bVal = b.win_rate; break;
-      case "pf": aVal = a.pf; bVal = b.pf; break;
+      case "pf": aVal = pfSortValue(a.pf); bVal = pfSortValue(b.pf); break;
       default: return 0;
     }
     if (typeof aVal === "string" && typeof bVal === "string") {
       return direction === "asc" ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
     }
-    return direction === "asc"
-      ? (aVal as number) - (bVal as number)
-      : (bVal as number) - (aVal as number);
+    const aNum = aVal as number;
+    const bNum = bVal as number;
+    // Missing metrics trail in both directions instead of coercing to a number.
+    const aMissing = Number.isNaN(aNum);
+    const bMissing = Number.isNaN(bNum);
+    if (aMissing || bMissing) {
+      if (aMissing && bMissing) return 0;
+      return aMissing ? 1 : -1;
+    }
+    if (aNum === bNum) return 0;
+    return direction === "asc" ? aNum - bNum : bNum - aNum;
   });
 }
 

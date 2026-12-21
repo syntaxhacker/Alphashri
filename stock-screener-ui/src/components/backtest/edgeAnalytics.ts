@@ -91,6 +91,19 @@ export interface SymbolPnl {
   netPnl: number;
 }
 
+/**
+ * Finite net from a loose payload field. `Number(null)` and `Number("")` are
+ * 0, which would count an unknown trade as breakeven and inflate the
+ * count/win-rate denominators; those (and NaN/undefined) are unknown instead.
+ * Numeric strings still coerce once so a legacy payload sums instead of
+ * concatenating.
+ */
+function finiteNet(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
 /** R51: best/worst net contributor by symbol over pooled raw trades. */
 export function bestWorstBySymbol(
   pooled: readonly { symbol?: unknown; net_pnl?: unknown }[],
@@ -99,8 +112,8 @@ export function bestWorstBySymbol(
   for (const t of pooled) {
     const symbol = typeof t.symbol === "string" ? t.symbol.trim() : "";
     if (!symbol) continue;
-    const net = Number(t.net_pnl);
-    if (!Number.isFinite(net)) continue;
+    const net = finiteNet(t.net_pnl);
+    if (net === null) continue;
     const cur = bySymbol.get(symbol) ?? { symbol, count: 0, netPnl: 0 };
     cur.count += 1;
     cur.netPnl += net;
@@ -192,8 +205,9 @@ export function bucketBy(
   for (const t of trades) {
     // Coerce once: a missing/NaN net would poison the bucket sum (₹NaN, NaN%
     // bar widths) and a numeric string would concatenate instead of adding.
-    const pnl = Number(t.net_pnl);
-    if (!Number.isFinite(pnl)) continue;
+    // null/"" are unknown, never breakeven.
+    const pnl = finiteNet(t.net_pnl);
+    if (pnl === null) continue;
     const k = keyFn(t);
     if (!k) continue;
     let b = map.get(k.key);

@@ -26,6 +26,7 @@ const setDays = vi.fn();
 const setChartDataBatch = vi.fn();
 const setSelectedChartSymbol = vi.fn();
 const setSelectedVariationId = vi.fn();
+const setIncludeCosts = vi.fn();
 
 vi.mock("../../state/backtest", () => ({
   setResults: (...a: unknown[]) => setResults(...a),
@@ -36,6 +37,7 @@ vi.mock("../../state/backtest", () => ({
   setChartDataBatch: (...a: unknown[]) => setChartDataBatch(...a),
   setSelectedChartSymbol: (...a: unknown[]) => setSelectedChartSymbol(...a),
   setSelectedVariationId: (...a: unknown[]) => setSelectedVariationId(...a),
+  setIncludeCosts: (...a: unknown[]) => setIncludeCosts(...a),
   getBacktestState: () => ({ variations: [] }),
 }));
 
@@ -230,6 +232,73 @@ describe("BacktestHistory", () => {
     expect(await screen.findByTestId("history-load-btn-bt-1")).toBeInTheDocument();
     await fireEvent.click(screen.getByTestId("history-load-btn-bt-1"));
     await waitFor(() => expect(onLoad).toHaveBeenCalledWith(null));
+  });
+
+  it("restores the saved cost basis and keeps run-level keys out of strategy params", async () => {
+    fetchBacktestDetails.mockResolvedValue({
+      ...item,
+      parameters: { or_minutes: 15, days: 30, include_costs: false },
+      results: [],
+      totals: { net_pnl: 0 },
+      variation_id: null,
+      chart_data: undefined,
+    });
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    await fireEvent.click(await screen.findByTestId("history-load-btn-bt-1"));
+    await waitFor(() => expect(fetchBacktestDetails).toHaveBeenCalledWith("bt-1"));
+    // The displayed run keeps its saved basis: Trades/equity/Monte Carlo must
+    // not recompute on the other cost setting.
+    expect(setIncludeCosts).toHaveBeenCalledWith(false);
+    // days/include_costs are run-level; the config form gets strategy params only.
+    expect(setParams).toHaveBeenCalledWith({ or_minutes: 15 });
+    expect(setDays).toHaveBeenCalledWith(30);
+  });
+
+  it("falls back to the saved totals stats when parameters carry no cost flag", async () => {
+    fetchBacktestDetails.mockResolvedValue({
+      ...item,
+      parameters: { or_minutes: 15, days: 30 },
+      results: [],
+      totals: { net_pnl: 0, stats: { include_costs: false } } as never,
+      variation_id: null,
+      chart_data: undefined,
+    });
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    await fireEvent.click(await screen.findByTestId("history-load-btn-bt-1"));
+    await waitFor(() => expect(setIncludeCosts).toHaveBeenCalledWith(false));
+  });
+
+  it("renders dashes instead of throwing when stored metrics are null", async () => {
+    fetchBacktestHistory.mockResolvedValue([
+      {
+        ...item,
+        metrics: {
+          total_pnl: null as never,
+          total_pnl_pct: null as never,
+          win_rate: null as never,
+          total_trades: null as never,
+        },
+      },
+    ]);
+    render(() => (
+      <Wrapper>
+        <BacktestHistory active />
+      </Wrapper>
+    ));
+    expect(await screen.findByText("ORB Best")).toBeInTheDocument();
+    await fireEvent.click(screen.getByTestId("history-expand-btn-bt-1"));
+    const detail = screen.getByTestId("history-detail-bt-1");
+    expect(detail).toHaveTextContent(/Trades:\s*—/);
+    expect(detail).toHaveTextContent(/Win rate:\s*—/);
+    expect(detail).toHaveTextContent(/Return:\s*—/);
   });
 
   it("fetches missing candles for history entries, merges them with the saved trades and selects the first symbol", async () => {

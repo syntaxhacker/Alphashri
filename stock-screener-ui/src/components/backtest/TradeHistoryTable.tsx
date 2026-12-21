@@ -25,6 +25,17 @@ export function tradePnlPct(t: Trade): number | null {
 }
 
 /**
+ * P&L % on the same basis as the displayed ₹: the stored net percentage when
+ * costs are included, the stored gross percentage when they are excluded.
+ * Payloads without a gross percentage fall back to the net one; the cell title
+ * says which basis is shown instead of silently pairing gross ₹ with net %.
+ */
+export function tradePnlPctFor(t: Trade, costsIncluded: boolean): number | null {
+  if (!costsIncluded && Number.isFinite(t.gross_pnl_pct)) return t.gross_pnl_pct;
+  return tradePnlPct(t);
+}
+
+/**
  * Column-width budget (fixed layout, px). Outcome-first order: #, P&L, P&L %,
  * Side, Pattern and Entry Time sum to 414px, inside the table scrollport at
  * the default 440px rail, so the outcome columns and both identifying columns
@@ -643,7 +654,7 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
     for (const t of rowsInDisplayOrder) {
       const levelHi = levelHigh(t);
       const levelLo = levelLow(t);
-      const pct = tradePnlPct(t);
+      const pct = tradePnlPctFor(t, costsIncluded());
       const net = netOf(t);
       const costs = Number.isFinite(t.trading_costs) ? t.trading_costs : null;
       lines.push([
@@ -844,18 +855,25 @@ export function TradeHistoryTable(props: TradeHistoryTableProps) {
       },
       {
         id: "net_pnl_pct",
-        accessorFn: (t: Trade) => tradeSortValue(t, "net_pnl_pct"),
+        accessorFn: (t: Trade) => tradePnlPctFor(t, costsIncluded()),
         size: 52,
-        header: header("%", "end", "Net P&L %"),
+        header: header("%", "end", costsIncluded() ? "Net P&L %" : "P&L % (gross basis)"),
         meta: { align: "right" },
         cell: ({ row }) => {
-          const pct = tradePnlPct(row.original);
+          const pct = tradePnlPctFor(row.original, costsIncluded());
           return (
             <NumCell
               value={pct}
               signed
               tone={pct == null ? "dimmed" : undefined}
               format={formatPct}
+              title={
+                costsIncluded()
+                  ? "Net P&L %"
+                  : Number.isFinite(row.original.gross_pnl_pct)
+                    ? "Gross P&L %"
+                    : "Net P&L % (cost-inclusive; no gross % in this payload)"
+              }
             />
           );
         },

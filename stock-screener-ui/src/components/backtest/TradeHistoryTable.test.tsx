@@ -1192,6 +1192,9 @@ describe("canonical net, exit type and hold (includeCosts)", () => {
     expect(screen.getByTestId("trade-cum-2")).toHaveTextContent("₹60");
     // Costs are excluded: an explicit ₹0.00, never the stored 15.
     expect(screen.getByTestId("trade-costs-1")).toHaveTextContent("₹0.00");
+    // The % column follows the same basis as ₹: gross 1.0%, not the stored net 0.95%.
+    expect(within(screen.getByTestId("trade-history-row-0")).getByText("+1.00%")).toBeInTheDocument();
+    expect(screen.queryByText("+0.95%")).not.toBeInTheDocument();
     expect(screen.getByTestId("trade-history-row-0").getAttribute("style") ?? "").not.toContain(TINT_LOSS_ROW);
 
     await fireEvent.click(screen.getByRole("button", { name: "Win" }));
@@ -1217,6 +1220,7 @@ describe("canonical net, exit type and hold (includeCosts)", () => {
       // #, Entry, Exit, Side, Pattern, Qty, Entry ₹, Level Hi, Level Lo, Exit ₹,
       // P&L, P&L %, Gross, Costs, Cum, SL, TP, Hold, Type
       expect(cells[10]).toBe("10");
+      expect(cells[11]).toBe("1.00");
       expect(cells[12]).toBe("10");
       expect(cells[13]).toBe("0");
       expect(cells[17]).toBe("");

@@ -98,7 +98,8 @@ export function SymbolChips(props: {
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
       const direction = e.key === "ArrowLeft" ? -1 : 1;
-      const start = activeChip() < 0 ? tags.length : activeChip();
+      // No active chip: Left enters from the end, Right from the start.
+      const start = activeChip() < 0 ? (direction === -1 ? tags.length : -1) : activeChip();
       setActiveChip(Math.min(tags.length - 1, Math.max(0, start + direction)));
       paintActiveChip();
       return;

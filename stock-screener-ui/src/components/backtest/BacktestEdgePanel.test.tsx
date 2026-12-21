@@ -410,6 +410,18 @@ describe("BacktestEdgePanel", () => {
     expect(screen.getByText(/NETWEB · 1 trades/).closest("p")).toHaveTextContent("net +₹18");
   });
 
+  test("header net skips a trade with no finite net instead of showing ₹NaN", () => {
+    const trades = [
+      makeTrade({ net_pnl: null as never }),
+      makeTrade({ net_pnl: undefined as never }),
+      makeTrade({ net_pnl: 18 }),
+    ];
+    render(() => <BacktestEdgePanel symbol="NETWEB" trades={trades} />, { wrapper: Wrapper });
+    const header = screen.getByText(/NETWEB · 3 trades/).closest("p");
+    expect(header).toHaveTextContent("net +₹18");
+    expect(header).not.toHaveTextContent("NaN");
+  });
+
   test("header ignores the stats net while filters are active", () => {
     const trades = [makeTrade({ net_pnl: 30 }), makeTrade({ net_pnl: -20 })];
     render(

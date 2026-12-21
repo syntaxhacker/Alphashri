@@ -187,7 +187,7 @@ vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ user: { initial_capital: 100_000 } }),
 }));
 
-import { BacktestPage, formatHistorySavedAt } from "./BacktestPage";
+import { BacktestPage, formatHistorySavedAt, sortResults } from "./BacktestPage";
 import { BacktestConfig as RealBacktestConfig } from "./BacktestConfig";
 import { decodeConfig } from "./useBacktestQueryParams";
 import {
@@ -1843,5 +1843,25 @@ describe("BacktestPage trades empty body", () => {
     expect(empty.contains(pick)).toBe(true);
     fireEvent.click(pick);
     expect(onPick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sortResults", () => {
+  const row = (symbol: string, pf: unknown) => ({ symbol, pf });
+
+  it("ranks an all-win symbol (pf null = infinite) above every finite factor", () => {
+    const rows = [row("LOW", 0.5), row("ALLWIN", null), row("HIGH", 3)];
+    expect(sortResults(rows, "pf", "desc").map((r) => r.symbol)).toEqual(["ALLWIN", "HIGH", "LOW"]);
+    expect(sortResults(rows, "pf", "asc").map((r) => r.symbol)).toEqual(["LOW", "HIGH", "ALLWIN"]);
+  });
+
+  it("trails missing pf in both directions instead of producing NaN", () => {
+    const rows = [row("MISSING", undefined), row("TWO", 2), row("ONE", 1)];
+    expect(sortResults(rows, "pf", "desc").map((r) => r.symbol)).toEqual(["TWO", "ONE", "MISSING"]);
+    expect(sortResults(rows, "pf", "asc").map((r) => r.symbol)).toEqual(["ONE", "TWO", "MISSING"]);
+  });
+
+  it("returns an empty list for null results", () => {
+    expect(sortResults(null, "pf", "desc")).toEqual([]);
   });
 });
