@@ -720,3 +720,59 @@ describe("fetchChain levels retention", () => {
     expect(getOptionsState().loading).toBe(false);
   });
 });
+
+describe("fetchChain underlying-switch race", () => {
+  beforeEach(() => {
+    __resetOptionsStore();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    __resetOptionsStore();
+  });
+
+  it("does not paint a chain response that resolves after the underlying changed", async () => {
+    const state = getOptionsState() as any;
+    state.selectedUnderlying = "NIFTY";
+    state.selectedExpiry = "2025-02-27";
+    state.spotPrice = 24000;
+
+    // The switch's own expiry/spot loads stay pending: only the stale chain
+    // continuation is under test.
+    vi.mocked(getExpiries).mockReturnValue(new Promise<Expiry[]>(() => {}));
+    vi.mocked(getSpotPrice).mockReturnValue(new Promise<never>(() => {}));
+
+    let resolveChain!: (value: unknown) => void;
+    vi.mocked(getOptionChain).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveChain = resolve;
+      }) as any,
+    );
+
+    const pending = fetchChain();
+    setUnderlying("BANKNIFTY");
+
+    resolveChain({
+      status: "ok",
+      underlying: "NIFTY",
+      expiry: "2025-02-27",
+      spot: 24000,
+      timestamp: "2025-02-27T10:00:00Z",
+      chain: [
+        {
+          strike: 24000,
+          ce: createMockContract({ instrument_type: "CE" }),
+          pe: createMockContract({ instrument_type: "PE", trading_symbol: "NIFTY24000PE" }),
+        },
+      ],
+      summary: { pcr: 1.1 },
+      levels: { spot: 24000 },
+    });
+    await pending;
+
+    expect(getOptionsState().optionChain).toEqual([]);
+    expect(getOptionsState().spotPrice).toBeNull();
+    expect(getOptionsState().summary).toBeUndefined();
+    expect(getOptionsState().levels).toBeNull();
+  });
+});

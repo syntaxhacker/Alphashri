@@ -247,6 +247,15 @@ export function useImpliedMove(
     const _refreshKey = opts.refreshKey();
 
     if (!enabled || !sym) {
+      // Disabling is a teardown, not a pause: abort the in-flight read and
+      // forget the current symbol so re-enabling the same one loads again
+      // instead of early-returning on the stale currentSymbol guard.
+      if (abortController) {
+        abortController.abort();
+        abortController = null;
+      }
+      currentSymbol = "";
+      setLoading(false);
       setData(null);
       return;
     }
@@ -259,21 +268,25 @@ export function useImpliedMove(
     if (abortController) {
       abortController.abort();
     }
-    abortController = new AbortController();
+    // Capture this request's controller locally: a later load replaces the
+    // shared abortController, and the continuation below must still read the
+    // signal of the request it actually started.
+    const controller = new AbortController();
+    abortController = controller;
     currentSymbol = upperSym;
 
     setLoading(true);
     try {
-      const result = await computeImpliedMove(upperSym, abortController.signal, forceRefresh);
-      if (!abortController.signal.aborted) {
+      const result = await computeImpliedMove(upperSym, controller.signal, forceRefresh);
+      if (!controller.signal.aborted) {
         setData(result);
       }
     } catch {
-      if (!abortController.signal.aborted) {
+      if (!controller.signal.aborted) {
         setData(null);
       }
     } finally {
-      if (!abortController.signal.aborted) {
+      if (!controller.signal.aborted) {
         setLoading(false);
       }
     }
