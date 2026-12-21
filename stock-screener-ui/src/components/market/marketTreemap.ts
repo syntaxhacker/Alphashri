@@ -1055,9 +1055,14 @@ export function buildSectorTreemapOption(
       // symbol-open behaviour without a zoom left behind the dock. The
       // flat builder's nodeClick:false/breadcrumb-off are overridden here.
       nodeClick: "link",
-      // Poll setOption + drill-root restore must snap in the same task; with
-      // animation on, tiles morph to the root then zoom back every poll.
-      animation: false,
+      // Merge polls tween tile area/colour (see the effect's setOption branch).
+      // A non-zero update duration is required: with 0 the treemap update
+      // animation divides by a zero maxTime and poisons shapes to NaN. The
+      // drill-root restore path re-sets with notMerge and snaps, so a drilled
+      // view never morphs to the root and zooms back.
+      animation: true,
+      animationDurationUpdate: 240,
+      animationEasingUpdate: "cubicOut",
       leafDepth: 2,
       breadcrumb: {
         show: true,

@@ -366,12 +366,14 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
 
   test("the map toolbar holds one Size dropdown plus Group by, and market-map-sort is gone", async () => {
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} />);
-    // Two selects total now (Size by + Group by); still exactly one Size by.
-    expect(toolbarSelects()).toHaveLength(2);
+    // One select (Size by) plus the Group by checkbox; still exactly one Size by.
+    expect(toolbarSelects()).toHaveLength(1);
     expect(screen.queryByTestId("market-map-sort")).not.toBeInTheDocument();
     expect(within(screen.getByTestId("market-map-toolbar")).queryByText("Size by")).not.toBeInTheDocument();
     expect(select()).toHaveAccessibleName("Size the map by");
-    expect(screen.getByTestId("market-map-group").querySelector("select")).toHaveAccessibleName("Group the map by");
+    const group = screen.getByTestId("market-map-group");
+    expect(group).toHaveAttribute("type", "checkbox");
+    expect(group).toHaveAccessibleName("Group by sector");
   });
 
   test("the native select renders five optgroups in the requested order", async () => {
@@ -1019,7 +1021,7 @@ describe("MarketMapView — canvas host fills the available pane", () => {
     expect(host).toHaveStyle({ "min-height": "320px" });
     expect(captured.option.series[0].top).toBe(44);
     expect(captured.option.series[0].squareRatio).toBe(1);
-    expect(captured.option.series[0].animationDurationUpdate).toBe(0);
+    expect(captured.option.series[0].animationDurationUpdate).toBe(240);
   });
 });
 
@@ -1043,10 +1045,10 @@ describe("shared-code guard — NSE heatmap and sector treemap stay byte-identic
   // Frozen before the flat-map gate existed. The NSE heatmap calls the shared
   // builder directly; the sector treemap calls it through the wrapper. Neither
   // may inherit the flat map's label.show override or a new fill/order.
-  // `animation:false` on the sector series is intentional: poll setOption +
-  // drill-root restore must snap, not morph to the root and zoom back.
+  // The sector series now tweens between polls (merge setOption at the root,
+  // non-zero update duration); while drilled, the root-restore path snaps.
   const FLAT_BEFORE = `{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(20,149,89)"},"logoUrl":"/api/logos/symbol/A1.svg?v=2"},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(28,163,102)"},"logoUrl":"/api/logos/symbol/A2.svg?v=2"},{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(14,138,79)"},"logoUrl":"/api/logos/symbol/B1.svg?v=2"}]}]}`;
-  const SECTOR_BEFORE = `{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":"link","squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":true,"height":18,"bottom":2,"itemStyle":{"color":"#1F242D","textStyle":{"color":"#E8E8E8"}},"emphasis":{"itemStyle":{"color":"#1F242D"}}},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColor":"#2C313B","borderWidth":1,"gapWidth":1},"upperLabel":{"show":true,"height":18,"color":"#E8E8E8","fontWeight":"bold","formatter":"{b}"}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"Energy","value":6,"sectorParent":true,"stockCount":2,"children":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(20,149,89)"},"logoUrl":"/api/logos/symbol/A1.svg?v=2"},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(28,163,102)"},"logoUrl":"/api/logos/symbol/A2.svg?v=2"}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}},{"name":"IT","value":6,"sectorParent":true,"stockCount":1,"children":[{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(14,138,79)"},"logoUrl":"/api/logos/symbol/B1.svg?v=2"}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}}],"animation":false,"leafDepth":2}]}`;
+  const SECTOR_BEFORE = `{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":"link","squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":true,"height":18,"bottom":2,"itemStyle":{"color":"#1F242D","textStyle":{"color":"#E8E8E8"}},"emphasis":{"itemStyle":{"color":"#1F242D"}}},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColor":"#2C313B","borderWidth":1,"gapWidth":1},"upperLabel":{"show":true,"height":18,"color":"#E8E8E8","fontWeight":"bold","formatter":"{b}"}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"Energy","value":6,"sectorParent":true,"stockCount":2,"children":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(20,149,89)"},"logoUrl":"/api/logos/symbol/A1.svg?v=2"},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(28,163,102)"},"logoUrl":"/api/logos/symbol/A2.svg?v=2"}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}},{"name":"IT","value":6,"sectorParent":true,"stockCount":1,"children":[{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(14,138,79)"},"logoUrl":"/api/logos/symbol/B1.svg?v=2"}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}}],"animation":true,"animationDurationUpdate":240,"animationEasingUpdate":"cubicOut","leafDepth":2}]}`;
 
   test("(d) the NSE flat builder and the sector wrapper emit byte-identical options", () => {
     const flat = buildStockTreemapOption(stocks, "change_pct", MARKET_SIZE_METRICS, true, guardStyle, "metric");
@@ -1068,19 +1070,18 @@ describe("MarketMapView — perf: merge updates and poll stability", () => {
     }
   });
 
-  // Live-only defect: with animation on and animationDurationUpdate:0, ECharts'
-  // treemap update animation reverts tile shapes to their old (0-area for new
-  // nodes) shapes and animates with a zero-duration track — Animator keyframe
-  // percents are time/maxTime = 0/0 NaN, poisoning shapes, leaving logo-only
-  // frames after a metric switch. animation:false takes the renderFinally path
-  // (as the logo series already does), so layout shapes survive the switch.
-  // happy-dom cannot paint, so the contract asserted is that option shape.
-  test("a metric switch keeps every tile shape: main series carries animation:false", async () => {
+  // Live-only defect history: with animation on and animationDurationUpdate:0,
+  // ECharts' treemap update animation reverts tile shapes to their old shapes
+  // and animates with a zero-duration track (Animator keyframe percents are
+  // time/maxTime = 0/0 NaN), leaving logo-only frames after a metric switch.
+  // A real non-zero update duration keeps maxTime > 0; the assertion below is
+  // that a metric switch still leaves every tile with a positive area.
+  test("a metric switch keeps every tile shape with a real update duration", async () => {
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55), row("B", 200, 65)]} />);
     choose("market_cap");
     await vi.waitFor(() => expect(metricLabel()).toBe("Market Cap"));
-    expect(captured.option.series[0].animation).toBe(false);
-    expect(captured.option.series[0].animationDurationUpdate).toBe(0);
+    expect(captured.option.series[0].animation).toBe(true);
+    expect(captured.option.series[0].animationDurationUpdate).toBeGreaterThan(0);
     expect(captured.option.series[1].animation).toBe(false);
     expect(tiles().length).toBeGreaterThan(0);
     for (const tile of tiles()) {
@@ -1117,10 +1118,11 @@ describe("MarketMapView — perf: merge updates and poll stability", () => {
 
 /** Group by + Logos: the former sector tab folded into the heatmap. */
 describe("MarketMapView — Group by sector and Logos toggle", () => {
-  const groupSelect = () =>
-    screen.getByTestId("market-map-group").querySelector("select") as HTMLSelectElement;
-  const chooseGroup = (value: string) =>
-    fireEvent.input(groupSelect(), { target: { value } });
+  const groupCheckbox = () => screen.getByTestId("market-map-group") as HTMLInputElement;
+  const chooseGroup = (value: "none" | "sector") => {
+    const box = groupCheckbox();
+    if ((value === "sector") !== box.checked) fireEvent.click(box);
+  };
   const logosSwitch = () => screen.getByTestId("market-map-logos") as HTMLInputElement;
   const groupedData = () => (captured.option?.series?.[0]?.data ?? []) as Tile[];
   const groupedChildren = () => groupedData().flatMap((p: Tile) => p.children ?? []);
@@ -1184,10 +1186,18 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     expect(normalizeVis("heatmap")).toBe("heatmap");
 
     await renderMap(() => <MarketMapView rows={[row("A", 100, 55)]} />);
-    expect(groupSelect().value).toBe("none");
+    expect(groupCheckbox().checked).toBe(false);
     expect(logosSwitch().checked).toBe(true);
     expect(tiles().every((d) => !d.sectorParent)).toBe(true);
     expect(screen.queryByTestId("market-map-grouped-canvas")).not.toBeInTheDocument();
+  });
+
+  test("the Vis heatmap registry entry opens grouped by sector", async () => {
+    await renderMap(() =>
+      VIS_RENDERERS.heatmap({ rows: [row("A", 100, 55), row("B", 200, 65)] } as never),
+    );
+    expect(groupCheckbox().checked).toBe(true);
+    expect(screen.getByTestId("market-map-grouped-canvas")).toBeInTheDocument();
   });
 
   test("Group by Sector switches the builder: parents, children and Other chunks", async () => {
@@ -1196,6 +1206,9 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
       change: i + 1,
     }));
     await renderGrouped(() => <MarketMapView rows={rows} />);
+    // Root-level updates merge so ECharts tweens tiles; only the drilled
+    // restore path writes with notMerge.
+    expect(captured.calls.at(-1)?.opts?.notMerge).not.toBe(true);
     const data = groupedData();
     expect(data.map((p) => p.name)).toEqual(["Energy"]);
     expect(data[0]!.sectorParent).toBe(true);

@@ -10,7 +10,7 @@ import {
   onMount,
   type JSX,
 } from "solid-js";
-import { Box, Modal, Select, Switch, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
+import { Box, Checkbox, Modal, Select, Switch, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import { VIS_EMPTY_FILL_CLASS } from "./vis/VisFrame";
@@ -93,6 +93,12 @@ export interface MarketMapViewProps {
    * heatmap is unchanged (grouping stays None there).
    */
   showGroupControls?: boolean;
+  /**
+   * Initial Group by value. The Vis heatmap passes "sector" from the view
+   * registry, so the screener opens grouped by sector; every other caller
+   * (window desk panel, direct renders) keeps the flat default.
+   */
+  defaultGroupBy?: "none" | "sector";
   /**
    * Registers the legend node into the panel's status-bar legend slot (UX
    * plan §8.3). Absent on direct renders, which keep the inline footer.
@@ -253,7 +259,7 @@ export interface VisRenderProps {
 }
 
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
-  heatmap: (props) => <MarketMapView {...props} />,
+  heatmap: (props) => <MarketMapView {...props} defaultGroupBy="sector" />,
   themes: (props) => <ThemeBoard {...props} />,
   flow: (props) => <MarketFlowView {...props} />,
   range52: (props) => <Range52View {...props} rangeMode="range" />,
@@ -712,16 +718,15 @@ function MarketTreemapCanvas(props: {
     const mainSeries = {
       ...props.built.series[0],
       top: TREEMAP_TOP_INSET_PX,
-      // Updates snap instead of animating: per-frame treemap relayout during
-      // a metric-switch animation was a chain of 50–150ms longtasks.
-      // animationDurationUpdate:0 alone is not a snap — TreemapView still
-      // reverts every tile to its old shape (0-area for entered nodes) and
-      // animates with a zero-duration track: Animator keyframe percents are
-      // time/maxTime = 0/0 NaN, which poisons shapes to NaN (logo-only blank
-      // frames after a metric switch). animation:false takes the
-      // renderFinally path, like the logo series below.
-      animation: false,
-      animationDurationUpdate: 0,
+      // Updates tween tile area/colour instead of snapping. A real non-zero
+      // duration matters: with animationDurationUpdate:0 the treemap update
+      // animation divides by a zero maxTime (NaN keyframe percents) and
+      // poisons shapes to NaN, leaving logo-only blank frames after a metric
+      // switch. The duration stays short so the per-frame relayout cannot
+      // grow into 50-150ms longtasks.
+      animation: true,
+      animationDurationUpdate: 240,
+      animationEasingUpdate: "cubicOut",
       levels: mainLevels,
       data: mainData,
     };
@@ -1484,8 +1489,16 @@ function SectorTreemapCanvas(props: {
     // Every setOption rebuilds the tree and resets the view root to it, so a
     // drill into Other would auto-return on the next poll without this.
     const drilled = viewRootPath(0);
-    chart?.setOption(next, { notMerge: true });
-    if (drilled.length) restoreRoot(0, drilled);
+    if (drilled.length) {
+      // Snap while drilled: the root restore must land in the same task as
+      // the option write, or tiles morph to the root and zoom back.
+      chart?.setOption(next, { notMerge: true });
+      restoreRoot(0, drilled);
+    } else {
+      // Merge at the root so ECharts tweens the tiles between polls instead
+      // of replaying the entrance animation on every update.
+      chart?.setOption(next);
+    }
     syncOverlayRoot();
   });
 
@@ -1646,16 +1659,16 @@ export function MarketMapView(props: MarketMapViewProps) {
   // Grouping and logo painting are session-local display choices. They are
   // deliberately NOT written to the saved market config: that surface is the
   // filter/sort/size state shared with the window desk panel, whose heatmap
-  // must keep its flat, logos-on rendering, and a reload should return to
-  // the flat default every existing saved view already shows. The signals
-  // live here like the map's other transient controls.
-  const [groupBy, setGroupBy] = createSignal<"none" | "sector">("none");
+  // must keep its flat, logos-on rendering. Only the Vis heatmap opts into
+  // sector grouping by default, through `defaultGroupBy` at its registry
+  // entry. The signals live here like the map's other transient controls.
+  const showGroupControls = () => props.showGroupControls ?? props.showSizeControl !== false;
+  const [groupBy, setGroupBy] = createSignal<"none" | "sector">(props.defaultGroupBy ?? "none");
   const grouped = createMemo(() => groupBy() === "sector");
   const [logosOn, setLogosOn] = createSignal(true);
   const [expanded, setExpanded] = createSignal(false);
   const [groupedWidth, setGroupedWidth] = createSignal<number | undefined>(undefined);
   const [groupedHeight, setGroupedHeight] = createSignal<number | undefined>(undefined);
-  const showGroupControls = () => props.showGroupControls ?? props.showSizeControl !== false;
   createEffect(
     on(
       () => props.sizeBy,
@@ -1834,20 +1847,11 @@ export function MarketMapView(props: MarketMapViewProps) {
             />
           </Show>
           <Show when={showGroupControls()}>
-            <Text size="xs" c="dimmed" className="whitespace-nowrap">
-              Group by
-            </Text>
-            <Select
+            <Checkbox
               size="xs"
-              w={110}
-              className="min-w-[110px]"
-              value={groupBy()}
-              onChange={chooseGroup}
-              data={[
-                { value: "none", label: "None" },
-                { value: "sector", label: "Sector" },
-              ]}
-              aria-label="Group the map by"
+              label="Group by sector"
+              checked={grouped()}
+              onChange={(checked) => chooseGroup(checked ? "sector" : "none")}
               data-testid="market-map-group"
             />
             <Switch
