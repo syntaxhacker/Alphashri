@@ -291,8 +291,11 @@ async function checkAuthOnce(allowRefresh: boolean): Promise<boolean> {
     });
   }
 
-  const fail = () => {
-    clearTokens();
+  // A 5xx (or any non-auth status) says the server failed, not the session:
+  // clearing tokens there would log the user out and discard the refresh token
+  // over one transient error. Only 401/403 prove the credentials are gone.
+  const fail = (clearSession = true) => {
+    if (clearSession) clearTokens();
     updateState({
       isAuthenticated: false,
       user: null,
@@ -315,7 +318,9 @@ async function checkAuthOnce(allowRefresh: boolean): Promise<boolean> {
     }
     // Only a 401 can be repaired by a refresh; a 500 (or any other status)
     // will fail identically on a retry and must not burn a rotation token.
-    if (response.status !== 401 || !allowRefresh) return fail();
+    if (response.status !== 401 || !allowRefresh) {
+      return fail(response.status === 401 || response.status === 403);
+    }
     if (!(await refreshTokensOnce())) return fail();
     // One retry only: a still-failing /me clears auth instead of recursing.
     return checkAuthOnce(false);

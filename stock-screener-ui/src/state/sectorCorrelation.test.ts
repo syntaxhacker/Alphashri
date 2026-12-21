@@ -22,6 +22,31 @@ vi.mock("./createSubscriber", () => ({
   }),
 }));
 
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (error: unknown) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function correlationData(label: string): SectorCorrelationResponse {
+  return {
+    sectors: [],
+    correlation_matrix: [[1]],
+    sector_names: [label],
+    last_updated: label,
+  };
+}
+
 beforeEach(async () => {
   vi.clearAllMocks();
   // Reset module state to defaults before each test
@@ -209,6 +234,97 @@ describe("sectorCorrelation state", () => {
         apiModule.fetchSectorCorrelation = originalFetch;
       } finally {
         vi.useRealTimers();
+      }
+    });
+
+    test("a slower older response cannot overwrite the newest data", async () => {
+      const mod = await import("./sectorCorrelation");
+      const apiModule = await import("../api/sectorCorrelation");
+      const originalFetch = apiModule.fetchSectorCorrelation;
+      const older = deferred<SectorCorrelationResponse>();
+      const newer = deferred<SectorCorrelationResponse>();
+      apiModule.fetchSectorCorrelation = vi
+        .fn()
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(newer.promise) as any;
+
+      try {
+        const oldRequest = mod.fetchCorrelationData();
+        const newRequest = mod.fetchCorrelationData();
+
+        newer.resolve(correlationData("NEW"));
+        await newRequest;
+        expect(mod.data?.sector_names).toEqual(["NEW"]);
+        expect(mod.isLoading).toBe(false);
+
+        older.resolve(correlationData("OLD"));
+        await oldRequest;
+
+        expect(mod.data?.sector_names).toEqual(["NEW"]);
+        expect(mod.isLoading).toBe(false);
+      } finally {
+        apiModule.fetchSectorCorrelation = originalFetch;
+      }
+    });
+
+    test("an older rejection cannot publish its error or clear the newest loading flag", async () => {
+      const mod = await import("./sectorCorrelation");
+      const apiModule = await import("../api/sectorCorrelation");
+      const originalFetch = apiModule.fetchSectorCorrelation;
+      const older = deferred<SectorCorrelationResponse>();
+      const newer = deferred<SectorCorrelationResponse>();
+      apiModule.fetchSectorCorrelation = vi
+        .fn()
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(newer.promise) as any;
+
+      try {
+        const oldRequest = mod.fetchCorrelationData();
+        const newRequest = mod.fetchCorrelationData();
+
+        older.reject(new Error("old failure"));
+        await oldRequest;
+
+        expect(mod.error).toBeNull();
+        expect(mod.apiError).toBeNull();
+        expect(mod.isLoading).toBe(true);
+
+        newer.resolve(correlationData("NEW"));
+        await newRequest;
+
+        expect(mod.data?.sector_names).toEqual(["NEW"]);
+        expect(mod.isLoading).toBe(false);
+      } finally {
+        apiModule.fetchSectorCorrelation = originalFetch;
+      }
+    });
+
+    test("an older aborted request does not clear the newest loading flag", async () => {
+      const mod = await import("./sectorCorrelation");
+      const apiModule = await import("../api/sectorCorrelation");
+      const originalFetch = apiModule.fetchSectorCorrelation;
+      const older = deferred<SectorCorrelationResponse>();
+      const newer = deferred<SectorCorrelationResponse>();
+      apiModule.fetchSectorCorrelation = vi
+        .fn()
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(newer.promise) as any;
+
+      try {
+        const oldRequest = mod.fetchCorrelationData();
+        const newRequest = mod.fetchCorrelationData();
+
+        older.reject(new DOMException("Aborted", "AbortError"));
+        await oldRequest;
+
+        expect(mod.isLoading).toBe(true);
+
+        newer.resolve(correlationData("NEW"));
+        await newRequest;
+
+        expect(mod.isLoading).toBe(false);
+      } finally {
+        apiModule.fetchSectorCorrelation = originalFetch;
       }
     });
   });
