@@ -191,6 +191,39 @@ describe("SegmentedControl — opt-in horizontal scroll", () => {
     }
   });
 
+  test("the cue hides at the real content end even while its own gutter narrows the track", () => {
+    render(() => (
+      <SegmentedControl
+        data={FIVE_TABS}
+        scrollable
+        scrollLabel="Scroll tabs"
+        data-testid="seg-gutter"
+      />
+    ));
+    const track = screen.getByTestId("seg-gutter");
+    const cueShown = () => screen.queryAllByRole("button", { name: "Scroll tabs" }).length > 0;
+    // Emulate the real layout coupling: a shown cue occupies a 32px margin,
+    // so the track is that much narrower while it is visible.
+    Object.defineProperty(track, "scrollWidth", { configurable: true, value: 205 });
+    Object.defineProperty(track, "scrollLeft", { configurable: true, writable: true, value: 0 });
+    Object.defineProperty(track, "clientWidth", {
+      configurable: true,
+      get: () => 200 - (cueShown() ? 32 : 0),
+    });
+
+    fireEvent.scroll(track);
+    expect(cueShown()).toBe(true);
+
+    // scrolled to the end of the unguttered width (5 + 200 >= 205).
+    track.scrollLeft = 5;
+    fireEvent.scroll(track);
+    // Measured against the width the track would have without the gutter, the
+    // cue is no longer needed - the old code measured 168px and kept it shown.
+    expect(cueShown()).toBe(false);
+    fireEvent.scroll(track);
+    expect(cueShown()).toBe(false);
+  });
+
   test("one cue appears only while a clipped label still has unseen content", () => {
     render(() => (
       <SegmentedControl

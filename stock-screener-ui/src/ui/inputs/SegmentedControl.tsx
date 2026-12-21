@@ -126,13 +126,22 @@ export function SegmentedControl(props: UISegmentedControlProps & SegmentedContr
 
   const measure = () => {
     if (!known.scrollable || !trackEl) return;
+    // The cue chevrons sit in layout margins, so showing one narrows the
+    // track - which feeds back into this very measurement. At the overflow
+    // boundary that oscillates (a live counter changing the pill width made
+    // the tabs flicker every poll). Measure against the unguttered width:
+    // adding back the reserve of each visible cue makes the decision
+    // independent of the current gutter state.
+    const gutter =
+      (showCue() ? SEGMENTED_CUE_RESERVE_PX : 0) + (showLeftCue() ? SEGMENTED_CUE_RESERVE_PX : 0);
+    const clientWidth = trackEl.clientWidth + gutter;
     setShowCue(
-      shouldShowSegmentedScrollCue(trackEl.scrollWidth, trackEl.clientWidth, trackEl.scrollLeft),
+      shouldShowSegmentedScrollCue(trackEl.scrollWidth, clientWidth, trackEl.scrollLeft),
     );
     // First chip active rests at scroll start by construction: never summon
     // the left cue/gutter over its label, even if the rail is scrolled.
     setShowLeftCue(
-      shouldShowSegmentedLeftCue(trackEl.scrollWidth, trackEl.clientWidth, trackEl.scrollLeft) &&
+      shouldShowSegmentedLeftCue(trackEl.scrollWidth, clientWidth, trackEl.scrollLeft) &&
         items()[0]?.value !== current(),
     );
   };
