@@ -162,7 +162,9 @@ export function marketUniverseDescriptor(
 export function descriptorForCurrency(
   currency: string | null | undefined,
 ): MarketUniverseDescriptor {
-  return currency === "USD"
+  // One currency vocabulary: currencyFor trims, uppercases and accepts "$",
+  // so "usd" or "$" cannot silently fall back to the INR descriptor.
+  return currencyFor(currency).code === CURRENCIES.USD.code
     ? marketUniverseDescriptor("us")
     : MARKET_UNIVERSE_DESCRIPTORS[0];
 }

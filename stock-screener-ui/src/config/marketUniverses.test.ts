@@ -167,6 +167,10 @@ describe("descriptor resolution", () => {
 
   test("descriptorForCurrency maps USD to the US descriptor and everything else to India", () => {
     expect(descriptorForCurrency("USD")).toBe(usa);
+    // The one currency vocabulary: case, whitespace and the "$" glyph all
+    // resolve to USD instead of silently falling back to the INR descriptor.
+    expect(descriptorForCurrency("usd")).toBe(usa);
+    expect(descriptorForCurrency(" $ ")).toBe(usa);
     expect(descriptorForCurrency("INR")).toBe(MARKET_UNIVERSE_DESCRIPTORS[0]);
     expect(descriptorForCurrency(null)).toBe(MARKET_UNIVERSE_DESCRIPTORS[0]);
     expect(descriptorForCurrency(undefined)).toBe(MARKET_UNIVERSE_DESCRIPTORS[0]);

@@ -444,6 +444,17 @@ describe("aggregateGreeks", () => {
 });
 
 describe("maxPain", () => {
+  test("a tie resolves to the lowest strike, unsorted input included", () => {
+    // All-zero OI: every strike pays out 0, so the documented tie-break (lowest
+    // strike) must win regardless of row order.
+    const chain = [
+      { strike: 110, ceOi: 0, peOi: 0 },
+      { strike: 100, ceOi: 0, peOi: 0 },
+      { strike: 105, ceOi: 0, peOi: 0 },
+    ];
+    expect(maxPain(chain)).toBe(100);
+  });
+
   test("skewed OI table pins at the strike with the smallest total payout", () => {
     // A strike carrying wall OI on both sides anchors the pin: a candidate
     // below it pays the puts above, a candidate above it pays the calls below.
