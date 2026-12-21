@@ -947,10 +947,19 @@ function MarketTreemapCanvas(props: {
       </Box>
     ) : null,
   );
+  // Props are a lazy proxy and a spread can be backed by a mergeProps memo
+  // over a function source (the grouped canvas's props are). Reading a prop
+  // from inside a cleanup re-evaluates that source while this owner is being
+  // cleaned, which can mark this same owner stale and re-enter its update:
+  // the outer cleanNode loop then reads a null cleanups array. Keep the
+  // latest slot callback in a local refreshed by the tracked effect and
+  // never touch `props` from the cleanup.
+  let onLegend = props.onLegend;
   createEffect(() => {
-    props.onLegend?.(legendNode());
+    onLegend = props.onLegend;
+    onLegend?.(legendNode());
   });
-  onCleanup(() => props.onLegend?.(null));
+  onCleanup(() => onLegend?.(null));
 
   return (
     <Box data-testid="market-map" className="flex-1 min-w-0 min-h-0 flex flex-col">
@@ -1624,10 +1633,15 @@ function SectorTreemapCanvas(props: {
       </Box>
     ) : null,
   );
+  // Same lazy-proxy hazard as MarketTreemapCanvas: never read `props` while
+  // this owner is being cleaned (the grouped spread's mergeProps source would
+  // re-run the sector builder and re-enter this update).
+  let onLegend = props.onLegend;
   createEffect(() => {
-    props.onLegend?.(legendNode());
+    onLegend = props.onLegend;
+    onLegend?.(legendNode());
   });
-  onCleanup(() => props.onLegend?.(null));
+  onCleanup(() => onLegend?.(null));
 
   return (
     <Box className="flex-1 min-w-0 min-h-0 flex flex-col" data-testid={props.testId}>

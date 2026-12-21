@@ -746,7 +746,7 @@ beforeEach(() => {
 });
 
 describe("MarketScreenerPanel — universe dropdown", () => {
-  test("is a native select exposing all nine universes, including USA after picking Nifty 50", () => {
+  test("is a native select exposing every universe, including USA after picking Nifty 50", () => {
     r(() => <MarketScreenerPanel />);
     const field = screen.getByTestId("market-universe-select");
     expect(field.querySelector("input")).toBeNull();
@@ -762,6 +762,9 @@ describe("MarketScreenerPanel — universe dropdown", () => {
       "Sensex",
       "F&O",
       "USA",
+      "S&P 500",
+      "Nasdaq-100",
+      "Dow 30",
     ]);
 
     chooseUniverse("Nifty 50");
@@ -6018,4 +6021,3 @@ describe("MarketScreenerPanel — spotlight palette wiring", () => {
     expect(screen.getByTestId("market-members-retry")).toBeInTheDocument();
   });
 });
-

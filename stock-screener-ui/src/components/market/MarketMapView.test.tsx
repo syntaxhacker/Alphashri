@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
 import {
   MARKET_VIEW_OPTIONS,
@@ -1582,5 +1582,45 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     } finally {
       restoreIdle();
     }
+  });
+
+  test("a drastic row-set change in grouped mode releases the legend slot once, without re-reading lazy props during cleanup", async () => {
+    // Props are a lazy proxy: a JSX spread can be backed by a mergeProps memo
+    // over a function source (the grouped canvas's `groupedCanvasProps` is).
+    // Reading a prop inside a cleanup re-evaluates that source while the owner
+    // is being cleaned, which re-enters the owner's own update and double
+    // disposes it (the browser crash this guards: "Cannot read properties of
+    // null (reading '0')" in solid's cleanNode). Count reads through a getter
+    // so the contract is checkable in happy-dom, which does not reproduce the
+    // reentrant throw itself.
+    let propReads = 0;
+    const onLegend = vi.fn();
+    const lazyProps = () => ({
+      get onLegend() {
+        propReads++;
+        return onLegend;
+      },
+    });
+    const [rows, setRows] = createSignal<MarketRow[]>([row("A", 100, 55), row("B", 200, 65)]);
+    const view = render(() => (
+      <UIProvider>
+        <MarketMapView rows={rows()} {...lazyProps()} />
+      </UIProvider>
+    ));
+    fireEvent.click(groupCheckbox());
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("market-map-grouped-canvas")).toBeInTheDocument(),
+    );
+
+    const big = Array.from({ length: 400 }, (_, i) => row(`S${i}`, 100 + i, 30 + (i % 50)));
+    // Queue the row change and unmount in one batch: the grouped props memo is
+    // still stale when the canvas owner is disposed, which is exactly the
+    // browser's state when a universe switch lands mid-cleanup.
+    const readsBeforeUnmount = propReads;
+    batch(() => {
+      setRows(big);
+      view.unmount();
+    });
+    expect(propReads).toBe(readsBeforeUnmount);
   });
 });
