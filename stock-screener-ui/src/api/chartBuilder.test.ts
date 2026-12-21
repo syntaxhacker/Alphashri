@@ -296,7 +296,7 @@ describe("buildChartData", () => {
     expect(result.date_range).toEqual({ start: null, end: null });
   });
 
-  test("handles candles with missing values by defaulting to 0", () => {
+  test("skips a bar with no usable close instead of fabricating a candle at 0", () => {
     const candles = {
       index: ["2025-10-24T09:15:00"],
       open: [],
@@ -307,11 +307,53 @@ describe("buildChartData", () => {
     };
     const result = buildChartData("TEST", candles as any, []);
 
-    expect(result.candles[0].open).toBe(0);
-    expect(result.candles[0].high).toBe(0);
-    expect(result.candles[0].low).toBe(0);
-    expect(result.candles[0].close).toBe(0);
-    expect(result.candles[0].volume).toBe(0);
+    expect(result.candles).toHaveLength(0);
+  });
+
+  test("index longer than open/high/low falls back to a flat candle at close", () => {
+    const candles = makeRawCandle({
+      index: [
+        "2025-10-24T09:15:00",
+        "2025-10-24T09:30:00",
+        "2025-10-24T10:00:00",
+      ],
+      open: [100],
+      high: [102],
+      low: [99],
+      close: [101, 103, 105],
+      volume: [1000],
+    });
+    const result = buildChartData("TEST", candles, []);
+
+    expect(result.candles).toHaveLength(3);
+    expect(result.candles.map((c) => [c.open, c.high, c.low, c.close])).toEqual([
+      [100, 102, 99, 101],
+      [103, 103, 103, 103],
+      [105, 105, 105, 105],
+    ]);
+    // No phantom zero-price bar: every candle stays a valid, drawable range.
+    for (const candle of result.candles) {
+      expect(candle.high).toBeGreaterThanOrEqual(candle.low);
+      expect(candle.low).toBeGreaterThan(0);
+    }
+    expect(result.candles[1].volume).toBe(0);
+  });
+
+  test("treats NaN and Infinity prices as missing, never as candle prices", () => {
+    const candles = makeRawCandle({
+      index: ["2025-10-24T09:15:00", "2025-10-24T09:30:00"],
+      open: [Number.NaN, 101],
+      high: [Number.POSITIVE_INFINITY, 104],
+      low: [99, Number.NEGATIVE_INFINITY],
+      close: [101, 103],
+      volume: [Number.NaN, 2000],
+    });
+    const result = buildChartData("TEST", candles, []);
+
+    expect(result.candles).toHaveLength(2);
+    expect(result.candles[0]).toMatchObject({ open: 101, high: 101, low: 101, close: 101, volume: 0 });
+    // A partially-missing bar is a doji at close, even when open is present.
+    expect(result.candles[1]).toMatchObject({ open: 103, high: 103, low: 103, close: 103, volume: 2000 });
   });
 
   test("assigns incrementing trade_id", () => {

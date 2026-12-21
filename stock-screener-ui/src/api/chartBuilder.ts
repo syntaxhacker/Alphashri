@@ -98,6 +98,11 @@ export function buildChartData(
   };
 }
 
+/** A price the chart can draw: a real number, never `undefined`/`NaN`/`Infinity`. */
+function finitePrice(value: number | undefined): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
 /**
  * Parse candle time (already in IST) and extract parts
  * Input: "2025-10-24T09:15:00" (IST, no timezone)
@@ -125,15 +130,28 @@ function formatCandleData(raw: RawCandle): CandleData[] {
       const timeDisplay = `${hours}:${minutes}`; // HH:MM for display
       const comparableTime = `${dateRaw}T${timeDisplay}`; // For matching with trades
 
+      const close = finitePrice(closes[i]);
+      if (close === undefined) {
+        // No usable close: the bar has no price to draw. Skipping it beats
+        // fabricating a candle at 0, which collapses the whole y-axis to zero.
+        continue;
+      }
+      const open = finitePrice(opens[i]);
+      const high = finitePrice(highs[i]);
+      const low = finitePrice(lows[i]);
+      const hasOhlc = open !== undefined && high !== undefined && low !== undefined;
+
       candles.push({
         time: comparableTime,
         date: dateRaw,
         time_str: timeDisplay,
-        open: opens[i] || 0,
-        high: highs[i] || 0,
-        low: lows[i] || 0,
-        close: closes[i] || 0,
-        volume: volumes[i] || 0,
+        // A bar with a missing/NaN OHLC leg becomes a flat candle at its close
+        // (o=h=l=c) so it stays on the price axis instead of dropping to 0.
+        open: hasOhlc ? open : close,
+        high: hasOhlc ? high : close,
+        low: hasOhlc ? low : close,
+        close,
+        volume: finitePrice(volumes[i]) ?? 0,
       });
     } catch (e) {
       console.error("Error parsing candle:", indices[i], e);
