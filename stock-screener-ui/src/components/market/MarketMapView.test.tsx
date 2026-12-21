@@ -800,6 +800,7 @@ describe("visualization registry", () => {
       "relvol",
       "race",
       "sectorperiod",
+      "radar",
       "corrmatrix",
       "connections",
     ]);
@@ -813,6 +814,7 @@ describe("visualization registry", () => {
       "Relative volume",
       "Bar race",
       "Sector × period",
+      "Radar",
       "Correlation",
       "Connections",
     ]);

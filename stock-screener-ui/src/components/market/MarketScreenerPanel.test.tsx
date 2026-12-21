@@ -373,6 +373,11 @@ vi.mock("./CorrelationMatrixView", () => ({
 vi.mock("./QuadrantView", () => ({
   QuadrantView: (props: any) => <div data-testid="market-quadrant-view" data-preset={props.quadrantPreset ?? "momentum"} />,
 }));
+// The radar fetches sector groups per period; registry wiring is what this
+// suite asserts, so the view renders as its identity node.
+vi.mock("./RadarView", () => ({
+  RadarView: () => <div data-testid="radar-view" />,
+}));
 
 const VIS_TEST_IDS: Record<string, string> = {
   Heatmap: "market-map-view",
@@ -383,6 +388,7 @@ const VIS_TEST_IDS: Record<string, string> = {
   "Quadrant": "market-quadrant-view",
   "Relative volume": "relvol-view",
   "Sector × period": "sector-period-view",
+  Radar: "radar-view",
   Correlation: "correlation-matrix-view",
 };
 
@@ -1264,7 +1270,7 @@ describe("MarketScreenerPanel — views & presets", () => {
     expect(screen.getByTestId("market-map-grouped-canvas")).toBeInTheDocument();
   });
 
-  test("the Vis selector cycles all eleven registered visualizations", async () => {
+  test("the Vis selector cycles all twelve registered visualizations", async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(await screen.findByTestId("market-vis-selector")).toBeInTheDocument();
@@ -1361,6 +1367,7 @@ describe("MarketScreenerPanel — views & presets", () => {
       "Quadrant",
       "Relative volume",
       "Sector × period",
+      "Radar",
       "Correlation",
     ]) {
       fireEvent.click(within(selector()).getByText(label));

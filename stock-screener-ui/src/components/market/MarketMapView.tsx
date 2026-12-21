@@ -56,6 +56,7 @@ import { Sector52BreadthView } from "./Sector52BreadthView";
 import { RelVolView } from "./RelVolView";
 import { BarRaceView } from "./BarRaceView";
 import { SectorPeriodView, SECTOR_PERIODS } from "./SectorPeriodView";
+import { RadarView } from "./RadarView";
 import { CorrelationMatrixView } from "./CorrelationMatrixView";
 import { MarketFlowView } from "./MarketFlowView";
 // Connections is the heaviest visualization (sankey + tree selector + its own
@@ -150,6 +151,7 @@ export const VIS_OPTIONS = [
   { value: "relvol", label: "Relative volume" },
   { value: "race", label: "Bar race" },
   { value: "sectorperiod", label: "Sector × period" },
+  { value: "radar", label: "Radar" },
   { value: "corrmatrix", label: "Correlation" },
   { value: "connections", label: "Connections" },
 ] as const;
@@ -270,6 +272,7 @@ export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Eleme
   relvol: (props) => <RelVolView {...props} />,
   race: (props) => <BarRaceView {...props} />,
   sectorperiod: (props) => <SectorPeriodView {...props} periods={SECTOR_PERIODS} />,
+  radar: (props) => <RadarView {...props} />,
   corrmatrix: (props) => <CorrelationMatrixView {...props} />,
   connections: (props) => (
     <Suspense fallback={null}>
