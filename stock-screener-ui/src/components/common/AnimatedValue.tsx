@@ -19,8 +19,8 @@ export function flashDirection(
   return null;
 }
 
-/** Matches the 0.6s `flash-up` / `flash-down` keyframes in src/style.css. */
-const FLASH_MS = 600;
+/** Matches the 1.2s `flash-up` / `flash-down` keyframes in src/style.css. */
+const FLASH_MS = 1200;
 const FLASH_UP_CLASS = "price-flash-up";
 const FLASH_DOWN_CLASS = "price-flash-down";
 

@@ -110,7 +110,7 @@ describe("AnimatedValue", () => {
     const set = mount(100);
     set(110);
     expect(screen.getByTestId("av").className).toContain("price-flash-up");
-    vi.advanceTimersByTime(600);
+    vi.advanceTimersByTime(1200);
     const el = screen.getByTestId("av");
     expect(el.className).not.toContain("price-flash-up");
     expect(el.className).not.toContain("price-flash-down");
