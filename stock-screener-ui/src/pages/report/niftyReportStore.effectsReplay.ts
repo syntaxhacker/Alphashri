@@ -155,6 +155,7 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     loadReplayFrame,
     prefetchNextReplayFrame,
     cancelReplayPrefetch,
+    selectReplayIndex,
   } = rh;
 
   createEffect(() => {
@@ -444,10 +445,14 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
         setReplayPlaying(false);
         return;
       }
-      setReplayIndex(next);
       if (frame.report !== REPLAY_STUB_REPORT) {
+        setReplayIndex(next);
         applyReplayFrame(frame.report, frame.sensex ?? null);
+        return;
       }
+      // Stub frame: advance only once it resolves, so a rejected fetch never
+      // leaves the previous minute's report under the new playhead.
+      void selectReplayIndex(next, false);
     }, REPLAY_PLAY_MS);
     onCleanup(() => window.clearInterval(id));
   });

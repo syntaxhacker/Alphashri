@@ -55,24 +55,26 @@ describe("formatResponseTime", () => {
 });
 
 describe("formatDateTime", () => {
-  it("formats a valid ISO string", () => {
+  it("formats a valid ISO string in IST (Asia/Kolkata), not the browser zone", () => {
     const result = formatDateTime("2025-01-15T10:30:00Z");
-    expect(result).toMatch(/Jan 15, 2025, \d{2}:\d{2}:\d{2} [AP]M/);
+    expect(result).toMatch(/Jan 15, 2025/);
+    expect(result).toContain("04:00:00 PM");
   });
 
-  it("returns a string for an invalid date string (Date doesn't throw, returns Invalid Date)", () => {
+  it("returns the raw input for an invalid date string (Date doesn't throw)", () => {
     const result = formatDateTime("not-a-date");
-    expect(result).toBe("Invalid Date");
+    expect(result).toBe("not-a-date");
   });
 
   it("handles an empty string", () => {
     const result = formatDateTime("");
-    expect(result).toBe("Invalid Date");
+    expect(result).toBe("");
   });
 
-  it("handles a date-only string", () => {
+  it("handles a date-only string in IST", () => {
     const result = formatDateTime("2025-06-01");
-    expect(result).toMatch(/Jun 1, 2025, \d{2}:\d{2}:\d{2} [AP]M/);
+    expect(result).toMatch(/Jun 1, 2025/);
+    expect(result).toContain("05:30:00 AM");
   });
 });
 

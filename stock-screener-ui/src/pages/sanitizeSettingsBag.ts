@@ -53,7 +53,10 @@ export function sanitizeSettingsBag(raw: unknown): Record<string, unknown> | und
   const safe = jsonSafe(raw, 0);
   if (!isPlainObject(safe)) return undefined;
   try {
-    return JSON.stringify(safe).length <= SETTINGS_MAX_BYTES ? safe : undefined;
+    // The budget is bytes, not UTF-16 code units: JSON.stringify(...).length
+    // undercounts multibyte content by up to 4x.
+    const bytes = new TextEncoder().encode(JSON.stringify(safe)).length;
+    return bytes <= SETTINGS_MAX_BYTES ? safe : undefined;
   } catch {
     return undefined;
   }
