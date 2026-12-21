@@ -50,7 +50,7 @@ const USD_SYMBOL = "$";
 const INR_MCAP_SUFFIX = "Cr";
 const USD_MCAP_SUFFIX = "B";
 
-const isUsable = (value: number): boolean => value != null && !Number.isNaN(value);
+const isUsable = (value: number): boolean => Number.isFinite(value);
 
 const groupedFixed = (grouping: "en-IN" | "en-US"): FixedFormatter => (value, precision) =>
   value.toLocaleString(grouping, {
