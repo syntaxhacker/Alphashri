@@ -8,12 +8,17 @@ const lwMocks = vi.hoisted(() => ({ series: [] as any[], markers: [] as any[] })
 
 vi.mock("lightweight-charts", () => {
   const makeSeries = () => {
+    const priceScale = {
+      applyOptions: vi.fn(),
+      getVisibleRange: vi.fn(() => null as { from: number; to: number } | null),
+      options: vi.fn(() => ({ tickMarkDensity: 2.5 })),
+    };
     const series = {
       setData: vi.fn(),
       applyOptions: vi.fn(),
       removePriceLine: vi.fn(),
       createPriceLine: vi.fn(),
-      priceScale: () => ({ applyOptions: vi.fn() }),
+      priceScale: () => priceScale,
       priceToCoordinate: vi.fn(() => null),
     };
     lwMocks.series.push(series);
@@ -25,7 +30,18 @@ vi.mock("lightweight-charts", () => {
       removeSeries: vi.fn(),
       remove: vi.fn(),
       applyOptions: vi.fn(),
+      options: vi.fn(() => ({ layout: { fontSize: 12 } })),
       panes: vi.fn(() => []),
+      priceScale: vi.fn(() => ({
+        applyOptions: vi.fn(),
+        getVisibleRange: vi.fn(() => null),
+        options: vi.fn(() => ({ tickMarkDensity: 2.5 })),
+        width: vi.fn(() => 64),
+      })),
+      subscribeClick: vi.fn(),
+      unsubscribeClick: vi.fn(),
+      subscribeCrosshairMove: vi.fn(),
+      unsubscribeCrosshairMove: vi.fn(),
       timeScale: vi.fn(() => ({
         subscribeVisibleLogicalRangeChange: vi.fn(),
         unsubscribeVisibleLogicalRangeChange: vi.fn(),
@@ -52,11 +68,25 @@ vi.mock("lightweight-charts", () => {
 
 import {
   LAST_VALUE_TAG_HEIGHT_PX,
+  MIN_BAR_SPACING_PX,
   TradingViewChart,
+  axisTickGranularity,
+  axisTickOverlapsLastValueTag,
   extendAutoscaleWithLevels,
+  formatAxisTick,
+  formatCompactVolume,
+  formatInrPrice,
+  formatOhlcReadout,
+  isAxisTickPrice,
   lastValueTagPreference,
   lastValueTagTickOverlap,
   levelWithinAutoscale,
+  medianBarIntervalSeconds,
+  ohlcChangePct,
+  priceAxisTickSpan,
+  priceAxisTicks,
+  shouldSuppressTickLabel,
+  tickLabelSuppressionForLastValue,
   visibleBarsRange,
   pillLaneOffsets,
   pillPlacements,
@@ -64,9 +94,10 @@ import {
   clampPillOrigin,
 } from "./TradingViewChart";
 import { createChart, LineStyle } from "lightweight-charts";
-import { CHART_BG, NEGATIVE, NEGATIVE_COLOR, POSITIVE, POSITIVE_COLOR, PRIMARY, TV_ENTRY_BUY, TV_ENTRY_SELL, TV_EXIT_SL, TV_EXIT_TP } from "@/ui/palette";
+import { CHART_BG, MARKER_BORDER, PRIMARY, RSI_OVERBOUGHT, RSI_OVERSOLD, SCALE_BLUE, TV_ENTRY_BUY, TV_ENTRY_SELL, TV_EXIT_SL, TV_EXIT_TP } from "@/ui/palette";
 import { toEpochSeconds } from "@/utils/chart/time";
 import { withAlpha } from "@/utils/color";
+import { contrastRatio } from "@/utils/contrast";
 
 afterEach(() => {
   cleanup();
@@ -89,22 +120,22 @@ describe("TradingViewChart redraw loop", () => {
     expect(opts.grid.horzLines.visible).toBe(false);
   });
 
-  test("non-NT candles use the app semantic up/down colours (OrderFlow pair)", () => {
+  test("non-NT candles use the blue/white family (up white, down deep steel blue)", () => {
     render(() => <TradingViewChart candles={CANDLES} />);
     const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
     const [kind, opts] = chart.addSeries.mock.calls[0] as [string, Record<string, unknown>];
     expect(kind).toBe("candlestick");
-    expect(opts.upColor).toBe(POSITIVE_COLOR);
-    expect(opts.downColor).toBe(NEGATIVE_COLOR);
-    expect(opts.borderUpColor).toBe(POSITIVE_COLOR);
-    expect(opts.borderDownColor).toBe(NEGATIVE_COLOR);
-    expect(opts.borderColor).toBe(NEGATIVE_COLOR);
-    expect(opts.wickUpColor).toBe(POSITIVE_COLOR);
-    expect(opts.wickDownColor).toBe(NEGATIVE_COLOR);
+    expect(opts.upColor).toBe(MARKER_BORDER);
+    expect(opts.downColor).toBe(SCALE_BLUE[5]);
+    expect(opts.borderUpColor).toBe(MARKER_BORDER);
+    expect(opts.borderDownColor).toBe(SCALE_BLUE[4]);
+    expect(opts.borderColor).toBe(SCALE_BLUE[4]);
+    expect(opts.wickUpColor).toBe(MARKER_BORDER);
+    expect(opts.wickDownColor).toBe(SCALE_BLUE[4]);
     expect(opts.borderVisible).toBe(true);
   });
 
-  test("NT candles+volume use the app semantic colours, borders still hidden", () => {
+  test("NT candles use the blue/white family, volume follows it, borders still hidden", () => {
     const mixed = [
       { time: "2026-10-12 09:15:00", open: 25700, high: 25720, low: 25690, close: 25710, volume: 1000 },
       { time: "2026-10-12 09:16:00", open: 25710, high: 25715, low: 25695, close: 25700, volume: 1200 },
@@ -113,20 +144,35 @@ describe("TradingViewChart redraw loop", () => {
     const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
     const [kind, opts] = chart.addSeries.mock.calls[0] as [string, Record<string, unknown>];
     expect(kind).toBe("candlestick");
-    expect(opts.upColor).toBe(POSITIVE_COLOR);
-    expect(opts.downColor).toBe(NEGATIVE_COLOR);
-    expect(opts.borderUpColor).toBe(POSITIVE_COLOR);
-    expect(opts.borderDownColor).toBe(NEGATIVE_COLOR);
-    expect(opts.wickUpColor).toBe(POSITIVE_COLOR);
-    expect(opts.wickDownColor).toBe(NEGATIVE_COLOR);
+    expect(opts.upColor).toBe(MARKER_BORDER);
+    expect(opts.downColor).toBe(SCALE_BLUE[5]);
+    expect(opts.borderUpColor).toBe(MARKER_BORDER);
+    expect(opts.borderDownColor).toBe(SCALE_BLUE[4]);
+    expect(opts.wickUpColor).toBe(MARKER_BORDER);
+    expect(opts.wickDownColor).toBe(SCALE_BLUE[4]);
     expect(opts.borderVisible).toBe(false);
     const volumeSeries = chart.addSeries.mock.results[1]?.value as any;
     const volCalls = volumeSeries.setData.mock.calls as Array<[Array<{ color: string }>]>;;
     const volData = volCalls[volCalls.length - 1]?.[0] ?? [];
     expect(volData.map((v: { color: string }) => v.color)).toEqual([
-      withAlpha(POSITIVE_COLOR, 0.9),
-      withAlpha(NEGATIVE_COLOR, 0.9),
+      withAlpha(MARKER_BORDER, 0.9),
+      withAlpha(SCALE_BLUE[5], 0.9),
     ]);
+  });
+
+  test("showVolume=false skips creating the histogram series", () => {
+    render(() => <TradingViewChart candles={CANDLES} showVolume={false} />);
+    const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    // Only the candle series is added; no histogram pane, no pane title data.
+    expect(chart.addSeries).toHaveBeenCalledTimes(1);
+    expect(chart.addSeries.mock.calls[0][0]).toBe("candlestick");
+  });
+
+  test("showVolume defaults to true and creates the histogram", () => {
+    render(() => <TradingViewChart candles={CANDLES} />);
+    const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    expect(chart.addSeries).toHaveBeenCalledTimes(2);
+    expect(chart.addSeries.mock.calls[1][0]).toBe("histogram");
   });
 
   test("resize redraws are coalesced and a pending frame is cancelled on unmount", () => {
@@ -303,6 +349,24 @@ describe("mark-line overlay churn", () => {
     setEmaData(ema());
     // Still four: the two line series were updated in place, not re-added.
     expect(lwMocks.series.length - start).toBe(4);
+  });
+
+  test("overlay lines honor optional width and dashed style (pattern boundaries)", () => {
+    renderReactive({
+      candles: CANDLES,
+      emaData: [
+        { label: "pattern:bear_flag:0", color: "#f59e0b", data: [1, 2], width: 2, dashed: false },
+        { label: "pattern:head_shoulders:0", color: "#38bdf8", data: [2, 1], width: 1.5, dashed: true },
+      ],
+    });
+    const created = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    const lineCalls = created.addSeries.mock.calls.filter(
+      ([kind]: any[]) => kind === "line",
+    );
+    const bear = lineCalls.find(([, o]: any[]) => o.color === "#f59e0b")?.[1];
+    const hs = lineCalls.find(([, o]: any[]) => o.color === "#38bdf8")?.[1];
+    expect(bear).toMatchObject({ lineWidth: 2, lineStyle: LineStyle.Solid });
+    expect(hs).toMatchObject({ lineWidth: 2, lineStyle: LineStyle.Dashed });
   });
 
   test("identical EMA data with new candles identity does not re-push setData; changed last value does", () => {
@@ -522,7 +586,7 @@ describe("fitMarkLines scale guard", () => {
     expect(span).toBeLessThanOrEqual(40 * 1.3);
   });
 
-  test("far levels hide their gutter label + title (edge badges carry them); near keeps both", () => {
+  test("mark lines never take an axis badge (it covers ticks); near keeps its in-chart title", () => {
     const start = lwMocks.series.length;
     render(() => <TradingViewChart
       candles={CANDLES}
@@ -547,8 +611,8 @@ describe("fitMarkLines scale guard", () => {
     expect(calls).toHaveLength(2);
     // Far line: still a line, but no gutter label/title to stack at the edge.
     expect(calls[0]).toMatchObject({ price: 22500, axisLabelVisible: false, title: "" });
-    // Near line: keeps its gutter label + in-chart title.
-    expect(calls[1]).toMatchObject({ price: 22700, axisLabelVisible: true, title: "GSUP 22700" });
+    // Near line: in-chart title only; the axis badge would paint over ticks.
+    expect(calls[1]).toMatchObject({ price: 22700, axisLabelVisible: false, title: "GSUP 22700" });
   });
 
   test("a near line just outside the pane keeps only its title; a far line keeps its edge badge", () => {
@@ -593,8 +657,8 @@ describe("fitMarkLines scale guard", () => {
       const priceLines = candle.createPriceLine.mock.calls.map(([opts]: any[]) => opts);
       const near = priceLines.find((opts) => opts.price === 25900);
       const far = priceLines.find((opts) => opts.price === 22500);
-      // The near line's single label is its price-line title.
-      expect(near).toMatchObject({ axisLabelVisible: true, title: "NEAR CW 25,900" });
+      // The near line's single label is its in-chart price-line title.
+      expect(near).toMatchObject({ axisLabelVisible: false, title: "NEAR CW 25,900" });
       expect(drawn.filter((text) => text.includes("NEAR CW 25,900"))).toHaveLength(0);
       // The far line has no title (its badge is the only label).
       expect(far).toMatchObject({ axisLabelVisible: false, title: "" });
@@ -835,6 +899,39 @@ describe("TradingViewChart disposal", () => {
   });
 });
 
+describe("fit-once window guard", () => {
+  test("refits when only the right edge changes and stays inert for an unchanged window", () => {
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 800, height: 420, x: 0, y: 0, top: 0, left: 0, right: 800, bottom: 420,
+      toJSON: () => ({}),
+    } as DOMRect);
+    try {
+      const [candles, setCandles] = createSignal(CANDLES);
+      render(() => <TradingViewChart candles={candles()} />);
+      const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+      const ts = {
+        subscribeVisibleLogicalRangeChange: vi.fn(),
+        unsubscribeVisibleLogicalRangeChange: vi.fn(),
+        fitContent: vi.fn(),
+        setVisibleLogicalRange: vi.fn(),
+        setVisibleRange: vi.fn(),
+        timeToCoordinate: vi.fn(() => null),
+        height: vi.fn(() => 0),
+      };
+      chart.timeScale.mockImplementation(() => ts);
+      const extra = { time: "2026-10-12 09:17:00", open: 25725, high: 25740, low: 25720, close: 25735, volume: 900 };
+      // Right edge moved (same first bar) -> one refit.
+      setCandles([...CANDLES, extra]);
+      expect(ts.fitContent).toHaveBeenCalledTimes(1);
+      // Same window in a fresh array -> no second fit.
+      setCandles([...CANDLES, extra]);
+      expect(ts.fitContent).toHaveBeenCalledTimes(1);
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+});
+
 describe("trade markers by side", () => {
   test("LONG entry is a buy-side arrow below the bar, SHORT a sell-side arrow above it; TP/SL exits colour by reason", () => {
     const trades = [
@@ -886,6 +983,201 @@ describe("trade markers by side", () => {
       position: "belowBar",
       shape: "circle",
       text: "SL",
+    });
+  });
+
+  test("hideLastPriceLine suppresses the engine last-price line and tag on candles", () => {
+    const start = lwMocks.series.length;
+    render(() => <TradingViewChart candles={CANDLES} hideLastPriceLine />);
+    const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    const [, opts] = chart.addSeries.mock.calls[0] as [string, Record<string, unknown>];
+    expect(opts.priceLineVisible).toBe(false);
+    expect(opts.lastValueVisible).toBe(false);
+    // The reactive preference effect must not re-enable the line afterwards.
+    const candle = lwMocks.series[start];
+    const lastApply = candle.applyOptions.mock.calls
+      .filter(([o]: any[]) => o && "lastValueVisible" in o)
+      .at(-1)?.[0];
+    expect(lastApply).toMatchObject({ lastValueVisible: false, priceLineVisible: false });
+  });
+
+  test("toggling hideLastValueTag keeps hideLastPriceLine suppression intact", () => {
+    const [compact, setCompact] = createSignal(true);
+    const start = lwMocks.series.length;
+    render(() => (
+      <TradingViewChart candles={CANDLES} hideLastValueTag={compact()} hideLastPriceLine />
+    ));
+    const candle = lwMocks.series[start];
+    const lastApply = () =>
+      candle.applyOptions.mock.calls
+        .filter(([o]: any[]) => o && "lastValueVisible" in o)
+        .at(-1)?.[0];
+    expect(lastApply()).toMatchObject({ lastValueVisible: false, priceLineVisible: false });
+    setCompact(false);
+    expect(lastApply()).toMatchObject({ lastValueVisible: false, priceLineVisible: false });
+  });
+
+  test("daily-bar fills at session times snap markers back to the 00:00 candle bar", () => {
+    const dailyCandles = [
+      { time: "2025-12-17T00:00:00", open: 100, high: 102, low: 99, close: 101, volume: 1000 },
+      { time: "2025-12-18T00:00:00", open: 101, high: 104, low: 100, close: 103, volume: 1100 },
+      { time: "2025-12-19T00:00:00", open: 103, high: 105, low: 102, close: 104, volume: 1200 },
+    ];
+    const trades = [
+      {
+        id: 7, strategy: "", symbol: "NIFTY", side: "SHORT", entry_price: 101, exit_price: 103,
+        entry_time: "2025-12-18T09:15:00", exit_time: "2025-12-18T15:30:00",
+        pnl: -20, net_pnl: -20, costs: 0, exit_reason: "EOD", quantity: 1,
+      },
+    ];
+    const start = lwMocks.markers.length;
+    render(() => <TradingViewChart candles={dailyCandles} trades={trades} compactMarkers />);
+    const all = lwMocks.markers[start].setMarkers.mock.calls.at(-1)?.[0] as any[];
+    const barEpoch = toEpochSeconds("2025-12-18T00:00:00");
+    expect(all).toHaveLength(2);
+    expect(all.find((m) => m.shape === "arrowDown")?.time).toBe(barEpoch);
+    expect(all.find((m) => m.shape === "circle")?.time).toBe(barEpoch);
+  });
+
+  test("a fill late on the final daily bar still snaps to it (session time exceeds the 00:00 stamp)", () => {
+    const dailyCandles = [
+      { time: "2025-12-17T00:00:00", open: 100, high: 102, low: 99, close: 101, volume: 1000 },
+      { time: "2025-12-18T00:00:00", open: 101, high: 104, low: 100, close: 103, volume: 1100 },
+      { time: "2025-12-19T00:00:00", open: 103, high: 105, low: 102, close: 104, volume: 1200 },
+    ];
+    const trades = [
+      {
+        id: 8, strategy: "", symbol: "NIFTY", side: "LONG", entry_price: 103, exit_price: 104,
+        entry_time: "2025-12-19T09:15:00", exit_time: "2025-12-19T15:30:00",
+        pnl: 10, net_pnl: 10, costs: 0, exit_reason: "EOD", quantity: 1,
+      },
+    ];
+    const start = lwMocks.markers.length;
+    render(() => <TradingViewChart candles={dailyCandles} trades={trades} compactMarkers />);
+    const all = lwMocks.markers[start].setMarkers.mock.calls.at(-1)?.[0] as any[];
+    const lastBar = toEpochSeconds("2025-12-19T00:00:00");
+    expect(all).toHaveLength(2);
+    expect(all.every((m) => m.time === lastBar)).toBe(true);
+  });
+
+  test("fills outside the candle window are skipped instead of pinned to an edge bar", () => {
+    const base = {
+      id: 9, strategy: "", symbol: "NIFTY", side: "LONG", entry_price: 25710, exit_price: 25720,
+      pnl: 10, net_pnl: 10, costs: 0, exit_reason: "TP", quantity: 1,
+    };
+    let start = lwMocks.markers.length;
+    render(() => (
+      <TradingViewChart
+        candles={CANDLES}
+        trades={[{ ...base, entry_time: "2026-10-12 09:20:00", exit_time: "2026-10-12 09:25:00" }]}
+      />
+    ));
+    expect(lwMocks.markers[start].setMarkers.mock.calls.at(-1)?.[0]).toEqual([]);
+    cleanup();
+    // Intraday right edge is strict: half a minute past the last bar is out.
+    start = lwMocks.markers.length;
+    render(() => (
+      <TradingViewChart
+        candles={CANDLES}
+        trades={[{ ...base, entry_time: "2026-10-12 09:16:30", exit_time: "" }]}
+      />
+    ));
+    expect(lwMocks.markers[start].setMarkers.mock.calls.at(-1)?.[0]).toEqual([]);
+  });
+
+  test("coincident markers are deduped: one per bar+shape+side, distinct labels merged", () => {
+    const base = {
+      strategy: "", symbol: "NIFTY", side: "LONG", entry_price: 25710, exit_price: 25720,
+      pnl: 10, net_pnl: 10, costs: 0, quantity: 1,
+    };
+    const trades = [
+      { ...base, id: 1, entry_time: "2026-10-12 09:15:00", exit_time: "2026-10-12 09:16:00", exit_reason: "TP" },
+      { ...base, id: 2, entry_time: "2026-10-12 09:15:00", exit_time: "2026-10-12 09:16:00", exit_reason: "SL" },
+    ];
+    const start = lwMocks.markers.length;
+    render(() => <TradingViewChart candles={CANDLES} trades={trades} />);
+    const all = lwMocks.markers[start].setMarkers.mock.calls.at(-1)?.[0] as any[];
+    expect(all).toHaveLength(2);
+    expect(all.filter((m) => m.shape === "arrowUp")).toHaveLength(1);
+    expect(all.find((m) => m.shape === "circle")?.text).toBe("TP/SL");
+  });
+
+  test("exit marker colour shares one classifier with the pills: TP1/TARGET are TP, TRAILING_STOP is SL", () => {
+    const base = {
+      strategy: "", symbol: "NIFTY", side: "LONG", entry_price: 25710, exit_price: 25720,
+      entry_time: "2026-10-12 09:15:00", exit_time: "2026-10-12 09:16:00",
+      pnl: 10, net_pnl: 10, costs: 0, quantity: 1,
+    };
+    const colorFor = (reason: string) => {
+      const start = lwMocks.markers.length;
+      render(() => <TradingViewChart candles={CANDLES} trades={[{ ...base, id: 1, exit_reason: reason }]} />);
+      const all = lwMocks.markers[start].setMarkers.mock.calls.at(-1)?.[0] as any[];
+      const color = all.find((m) => m.shape === "circle")?.color;
+      cleanup();
+      return color;
+    };
+    expect(colorFor("TP1")).toBe(TV_EXIT_TP);
+    expect(colorFor("TARGET")).toBe(TV_EXIT_TP);
+    expect(colorFor("TRAILING_STOP")).toBe(TV_EXIT_SL);
+  });
+
+  test("clicking a bar that carries a trade calls onTradeClick with the trade id", () => {
+    const onTradeClick = vi.fn();
+    const trades = [
+      {
+        id: 42, strategy: "", symbol: "NIFTY", side: "LONG", entry_price: 25710, exit_price: 25725,
+        entry_time: "2026-10-12 09:15:00", exit_time: "2026-10-12 09:16:00",
+        pnl: 15, net_pnl: 15, costs: 0, exit_reason: "TP", quantity: 1,
+      },
+    ];
+    render(() => <TradingViewChart candles={CANDLES} trades={trades} onTradeClick={onTradeClick} />);
+    const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    const handler = chart.subscribeClick.mock.calls.at(-1)?.[0];
+    expect(handler).toBeTypeOf("function");
+    handler({ time: toEpochSeconds("2026-10-12 09:16:00") });
+    expect(onTradeClick).toHaveBeenCalledWith(42);
+    onTradeClick.mockClear();
+    // A click outside the candle window resolves no trade.
+    handler({ time: toEpochSeconds("2026-10-12 09:20:00") });
+    expect(onTradeClick).not.toHaveBeenCalled();
+  });
+
+  test("executionLabels hands trade markers to the detailed overlay (engine shapes hidden)", () => {
+    const trades = [
+      {
+        id: 1, strategy: "", symbol: "NIFTY", side: "SHORT", entry_price: 25710, exit_price: 25725,
+        entry_time: "2026-10-12 09:15:00", exit_time: "2026-10-12 09:16:00",
+        pnl: -15, net_pnl: -15, costs: 0, exit_reason: "EOD", quantity: 1,
+      },
+    ];
+    const start = lwMocks.markers.length;
+    render(() => <TradingViewChart candles={CANDLES} trades={trades} entryLabels executionLabels />);
+    const plugin = lwMocks.markers[start];
+    expect(plugin).toBeTruthy();
+    expect(plugin.setMarkers.mock.calls.at(-1)?.[0]).toEqual([]);
+  });
+
+  test("compactMarkers keeps arrow/circle shapes but clears all marker text for a clean overview", () => {
+    const trades = [
+      {
+        id: 1, strategy: "", symbol: "NIFTY", side: "SHORT", entry_price: 25710, exit_price: 25725,
+        entry_time: "2026-10-12 09:15:00", exit_time: "2026-10-12 09:16:00",
+        pnl: -15, net_pnl: -15, costs: 0, exit_reason: "EOD", quantity: 1,
+      },
+    ];
+    const start = lwMocks.markers.length;
+    render(() => <TradingViewChart candles={CANDLES} trades={trades} compactMarkers />);
+    const plugin = lwMocks.markers[start];
+    expect(plugin).toBeTruthy();
+    const all = plugin.setMarkers.mock.calls.at(-1)?.[0] as any[];
+    expect(all).toHaveLength(2);
+    expect(all.every((m) => m.text === "")).toBe(true);
+    expect(all.find((m) => m.shape === "arrowDown")).toMatchObject({
+      position: "aboveBar",
+      color: TV_ENTRY_SELL,
+    });
+    expect(all.find((m) => m.shape === "circle")).toMatchObject({
+      position: "belowBar",
     });
   });
 
@@ -956,10 +1248,10 @@ describe("trade markers by side", () => {
       price: 25710, title: "Entry 25710", color: PRIMARY, lineWidth: 1, lineStyle: LineStyle.Solid,
     }));
     expect(calls).toContainEqual(expect.objectContaining({
-      price: 25690, title: "SL 25690", color: NEGATIVE, lineWidth: 1, lineStyle: LineStyle.Dashed,
+      price: 25690, title: "SL 25690", color: TV_EXIT_SL, lineWidth: 1, lineStyle: LineStyle.Dashed,
     }));
     expect(calls).toContainEqual(expect.objectContaining({
-      price: 25740, title: "TP 25740", color: POSITIVE, lineWidth: 1, lineStyle: LineStyle.Dashed,
+      price: 25740, title: "TP 25740", color: TV_EXIT_TP, lineWidth: 1, lineStyle: LineStyle.Dashed,
     }));
   });
 
@@ -992,6 +1284,62 @@ describe("chart host text alternative (A5)", () => {
     ));
     const host = container.querySelector('[data-testid="tradingview-chart"]');
     expect(host).toHaveAttribute("aria-label", "Price chart for NETWEB with trade markers");
+  });
+});
+
+describe("RSI pane", () => {
+  /** Guide price-line options from a fresh render (default or NT theme). */
+  const guideOptions = (theme?: "nt") => {
+    render(() => (
+      <TradingViewChart candles={CANDLES} rsiData={{ period: 14, data: [55, 60] }} theme={theme} />
+    ));
+    const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    const paneOne = chart.addSeries.mock.calls
+      .map((call: any[], i: number) => (call[2] === 1 ? chart.addSeries.mock.results[i].value : null))
+      .filter(Boolean);
+    expect(paneOne.length).toBeGreaterThan(0);
+    const guides = paneOne.flatMap((s: any) => s.createPriceLine.mock.calls.map(([o]: any[]) => o));
+    cleanup();
+    return guides;
+  };
+
+  test("guides carry one label per value (axis label, no duplicate title)", () => {
+    const guides = guideOptions();
+    expect(guides.map((g: any) => g.price)).toEqual([70, 30]);
+    for (const guide of guides) {
+      expect(guide.axisLabelVisible).toBe(true);
+      expect(guide.title).toBeUndefined();
+    }
+  });
+
+  test("the 70/30 guide pair is the dedicated RSI ink in both themes", () => {
+    for (const theme of [undefined, "nt"] as const) {
+      expect(guideOptions(theme).map((g: any) => g.color)).toEqual([RSI_OVERBOUGHT, RSI_OVERSOLD]);
+    }
+  });
+
+  test("pane title names both guide levels so red/green is not colour-only", () => {
+    const drawn: string[] = [];
+    const ctx = {
+      setTransform: vi.fn(),
+      clearRect: vi.fn(),
+      measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
+      fillRect: vi.fn(),
+      fillText: vi.fn((text: string) => drawn.push(text)),
+    };
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 400, height: 300, x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 300,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const ctxSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+    try {
+      render(() => <TradingViewChart candles={CANDLES} rsiData={{ period: 14, data: [55, 60] }} />);
+      expect(drawn.some((text) => text.includes("OB 70"))).toBe(true);
+      expect(drawn.some((text) => text.includes("OS 30"))).toBe(true);
+    } finally {
+      rectSpy.mockRestore();
+      ctxSpy.mockRestore();
+    }
   });
 });
 
@@ -1389,5 +1737,189 @@ describe("pillLaneOffsets (D05 collision avoidance)", () => {
       { x: 300, y: 200, width: 40, above: false },
     ]);
     expect(lanes).toEqual([0, 0, 0]);
+  });
+});
+
+describe("axis formatting", () => {
+  // 2026-12-18 11:30 IST.
+  const EPOCH = Date.UTC(2026, 11, 18, 6, 0, 0) / 1000;
+
+  test("price labels carry one ₹ unit and never double-prefix", () => {
+    expect(formatInrPrice(4588)).toBe("₹4,588.00");
+    expect(formatInrPrice(100000)).toBe("₹1,00,000.00");
+    expect(formatInrPrice(100)).toBe("₹100.00");
+    expect(formatInrPrice("₹100")).toBe("₹100");
+    expect(formatInrPrice("100")).toBe("₹100");
+    expect(formatInrPrice(Number.NaN)).toBe("");
+  });
+
+  test("median bar interval distinguishes intraday from daily", () => {
+    expect(medianBarIntervalSeconds([0, 300, 600, 900])).toBe(300);
+    expect(medianBarIntervalSeconds([0, 86400, 2 * 86400])).toBe(86400);
+    expect(medianBarIntervalSeconds([])).toBe(0);
+    expect(medianBarIntervalSeconds([42])).toBe(0);
+  });
+
+  test("one granularity per axis from span + bar interval", () => {
+    expect(axisTickGranularity(3600, 300)).toBe("time");
+    expect(axisTickGranularity(3 * 86400, 300)).toBe("dayTime");
+    expect(axisTickGranularity(30 * 86400, 86400)).toBe("day");
+    expect(axisTickGranularity(800 * 86400, 86400)).toBe("dayYear");
+    // Unknown interval is treated as daily.
+    expect(axisTickGranularity(3600, 0)).toBe("day");
+  });
+
+  test("every tick type renders in the chosen family, never mixed", () => {
+    expect(formatAxisTick(EPOCH, "time")).toBe("11:30");
+    expect(formatAxisTick(EPOCH, "day")).toBe("18 Dec");
+    expect(formatAxisTick(EPOCH, "dayTime")).toBe("18 Dec 11:30");
+    expect(formatAxisTick(EPOCH, "dayYear")).toBe("18 Dec 2026");
+  });
+});
+
+describe("chart ink and bar spacing", () => {
+  test("down candles clear the 3:1 non-text floor on the chart background", () => {
+    // Body SCALE_BLUE[5], border/wick SCALE_BLUE[4]; up stays white.
+    expect(contrastRatio(SCALE_BLUE[5], CHART_BG)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(SCALE_BLUE[4], CHART_BG)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(MARKER_BORDER, CHART_BG)).toBeGreaterThanOrEqual(3);
+    // The previous body (SCALE_BLUE[6]) sat just under the floor.
+    expect(contrastRatio(SCALE_BLUE[6], CHART_BG)).toBeLessThan(3);
+  });
+
+  test("bar spacing floor keeps candle bodies at least 3px and caps bars in view", () => {
+    render(() => <TradingViewChart candles={CANDLES} />);
+    const opts = vi.mocked(createChart).mock.calls.at(-1)?.[1] as any;
+    // The engine renders 3px bodies for spacing in [2.5, 4].
+    expect(MIN_BAR_SPACING_PX).toBeGreaterThanOrEqual(2.5);
+    expect(opts.timeScale.minBarSpacing).toBe(MIN_BAR_SPACING_PX);
+    expect(opts.timeScale.barSpacing).toBeGreaterThanOrEqual(opts.timeScale.minBarSpacing);
+  });
+});
+
+describe("OHLC crosshair readout", () => {
+  test("updates on crosshair move and hides when the crosshair leaves", () => {
+    const start = lwMocks.series.length;
+    const { container } = render(() => <TradingViewChart candles={CANDLES} />);
+    const chart = vi.mocked(createChart).mock.results.at(-1)?.value as any;
+    const candle = lwMocks.series[start];
+    const volume = lwMocks.series[start + 1];
+    const handler = chart.subscribeCrosshairMove.mock.calls.at(-1)?.[0];
+    expect(handler).toBeTypeOf("function");
+    const legend = container.querySelector('[data-testid="tradingview-ohlc-legend"]') as HTMLElement;
+    const readout = container.querySelector('[data-testid="tradingview-ohlc-readout"]') as HTMLElement;
+    expect(legend.hidden).toBe(true);
+
+    handler({
+      time: toEpochSeconds(CANDLES[0].time),
+      seriesData: new Map<any, any>([
+        [candle, { open: 100, high: 110, low: 90, close: 105 }],
+        [volume, { value: 1234 }],
+      ]),
+    });
+    expect(legend.hidden).toBe(false);
+    expect(readout.textContent).toBe(
+      formatOhlcReadout({ open: 100, high: 110, low: 90, close: 105, volume: 1234 }),
+    );
+    expect(readout.textContent).toContain("+5.00%");
+    expect(readout.textContent).toContain("V 1.2K");
+
+    // Moving to another bar replaces the text in place (same node).
+    handler({
+      time: toEpochSeconds(CANDLES[1].time),
+      seriesData: new Map<any, any>([
+        [candle, { open: 105, high: 108, low: 100, close: 102 }],
+      ]),
+    });
+    expect(readout.textContent).toContain("O ₹105.00");
+    expect(readout.textContent).toContain("-2.86%");
+    expect(readout.textContent).not.toContain("V ");
+
+    handler({ time: undefined, seriesData: new Map() });
+    expect(legend.hidden).toBe(true);
+    expect(readout.textContent).toBe("");
+  });
+
+  test("direction key names both candle directions", () => {
+    const { container } = render(() => <TradingViewChart candles={CANDLES} />);
+    const key = container.querySelector('[data-testid="tradingview-direction-key"]');
+    expect(key?.textContent).toContain("Up");
+    expect(key?.textContent).toContain("Down");
+  });
+});
+
+describe("last-value tag / axis tick collision", () => {
+  test("the series price formatter blanks the tick covered by the last-value tag", () => {
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 400, height: 300, x: 0, y: 0, top: 0, left: 0, right: 400, bottom: 300,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const ctx = {
+      setTransform: vi.fn(),
+      clearRect: vi.fn(),
+      measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
+      fillRect: vi.fn(),
+      fillText: vi.fn(),
+    };
+    const ctxSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+    try {
+      const bars = [
+        { time: "2026-10-12 09:15:00", open: 1080, high: 1095, low: 1075, close: 1085, volume: 10 },
+        { time: "2026-10-12 09:16:00", open: 1085, high: 1092, low: 1080, close: 1088, volume: 12 },
+      ];
+      const [candles, setCandles] = createSignal(bars);
+      const start = lwMocks.series.length;
+      render(() => <TradingViewChart candles={candles()} />);
+      const candle = lwMocks.series[start];
+      candle.priceScale().getVisibleRange.mockReturnValue({ from: 1000, to: 1100 });
+      // A fresh candle array re-runs the overlay draw with the scale range set.
+      setCandles([...bars]);
+      const formatCall = candle.applyOptions.mock.calls
+        .map(([opts]: any[]) => opts)
+        .filter((opts: any) => opts?.priceFormat)
+        .at(-1);
+      expect(formatCall).toBeTruthy();
+      expect(formatCall.priceFormat.formatter(1090)).toBe("");
+      expect(formatCall.priceFormat.formatter(1080)).toBe("₹1,080.00");
+      expect(formatCall.priceFormat.formatter(1088)).toBe("₹1,088.00");
+    } finally {
+      rectSpy.mockRestore();
+      ctxSpy.mockRestore();
+    }
+  });
+
+  test("the covered grid tick is suppressed, neighbouring ticks are not", () => {
+    const span = priceAxisTickSpan(1100, 1000, 300);
+    expect(span).toBe(10);
+    expect(priceAxisTicks(1000, 1100, span)).toContain(1090);
+    const suppression = tickLabelSuppressionForLastValue(1088, 1000, 1100, 300);
+    expect(suppression).toMatchObject({ span: 10, last: 1088 });
+    expect(shouldSuppressTickLabel(1090, suppression)).toBe(true);
+    expect(shouldSuppressTickLabel(1080, suppression)).toBe(false);
+    // The tag's own value and off-grid prices are never blanked.
+    expect(shouldSuppressTickLabel(1088, suppression)).toBe(false);
+    expect(shouldSuppressTickLabel(1085, suppression)).toBe(false);
+  });
+
+  test("no suppression when the nearest tick clears the tag", () => {
+    // 1085 sits 5 points (15px) from 1090: tag+tick half-heights are 14px.
+    expect(tickLabelSuppressionForLastValue(1085, 1000, 1100, 300)).toBeNull();
+  });
+
+  test("geometry helpers reject degenerate input", () => {
+    expect(isAxisTickPrice(1090, 10)).toBe(true);
+    expect(isAxisTickPrice(1085, 10)).toBe(false);
+    expect(isAxisTickPrice(1090, 0)).toBe(false);
+    expect(priceAxisTicks(1000, 1100, 0)).toEqual([]);
+    expect(priceAxisTickSpan(1000, 1000, 300)).toBe(0);
+    expect(axisTickOverlapsLastValueTag(NaN, 1090, 3)).toBe(false);
+    expect(tickLabelSuppressionForLastValue(1088, 1000, 1100, 0)).toBeNull();
+  });
+
+  test("readout formatting is compact and direction-aware", () => {
+    expect(formatCompactVolume(1234)).toBe("1.2K");
+    expect(formatCompactVolume(2_500_000)).toBe("2.50M");
+    expect(ohlcChangePct(100, 105)).toBe(5);
+    expect(ohlcChangePct(0, 105)).toBeNull();
   });
 });

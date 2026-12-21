@@ -218,10 +218,18 @@ def test_all_symbols_failed_marks_job_failed(cp_store, monkeypatch):
         {"job_id": job_id, "universe": "sf_fail_universe", "timeframe": "1D", "status": "queued"}
     )
     scan.run_job(job_id)
+    from chart_patterns import jobs as jobs_mod
+
     row = store.get_job(job_id)
     assert row["failed"] == 2
+    # The terminal status (not a word inside the message) marks the failure, so
+    # the fresh-scan gate can never reuse it as a successful empty result.
     assert row["status"] == "failed"
-    assert "failed" in (row.get("error") or "").lower()
+    assert row.get("error") == jobs_mod.MARKET_DATA_UNAVAILABLE_MESSAGE
+    # The client-facing job DTO carries the stable code, not the raw exception.
+    dto = jobs_mod.get_job(job_id)
+    assert dto.get("error_code") == jobs_mod.ERROR_MARKET_DATA_UNAVAILABLE
+    assert "traceback" not in (dto.get("error") or "").lower()
 
 
 def test_dropped_hit_is_logged(cp_store, monkeypatch, caplog):

@@ -8,6 +8,7 @@
 
 import type { MarketUniverse } from "../types/marketScreener";
 import { marketUniverseDescriptor } from "./marketUniverses";
+import { TZ_IST, TZ_IST_LABEL } from "./constants";
 
 export type HomeMarket = "india" | "usa";
 export type HomeApiMarket = "india" | "america";
@@ -44,8 +45,8 @@ export const HOME_MARKET_DESCRIPTORS: readonly HomeMarketDescriptor[] = [
     apiMarket: "india",
     chartMarket: "india",
     universe: INDIA_UNIVERSE.value,
-    timezone: "Asia/Kolkata",
-    clockLabel: "IST",
+    timezone: TZ_IST,
+    clockLabel: TZ_IST_LABEL,
     priceLocale: INDIA_UNIVERSE.priceLocale,
     currency: INDIA_UNIVERSE.currency,
     defaultSymbol: "NIFTY",

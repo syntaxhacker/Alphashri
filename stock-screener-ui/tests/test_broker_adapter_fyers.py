@@ -12,6 +12,8 @@ from api.broker_hub.adapters.fyers import (
     _default_socket_factory,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def _dp_payload(**overrides):
     payload = {
@@ -504,6 +506,62 @@ class TestInPlaceSubscribe:
 
         with pytest.raises(NotImplementedError):
             Minimal().subscribe_symbol("ITC")
+
+
+class TestFyersTbtErrorSanitization:
+    """TBT socket failures reach the UI sanitized, named and actionable."""
+
+    def _connect(self, on_error, data_factory=None):
+        adapter = get_adapter("fyers_tbt")(access_token="APP:TOK")
+        fake_tbt = _FakeTbt()
+        adapter.connect(
+            ["ITC"],
+            on_tick=lambda s, t: None,
+            on_error=on_error,
+            tbt_factory=lambda **kw: _with_kwargs(fake_tbt, kw),
+            data_factory=data_factory or (lambda **kw: _with_kwargs(_FakeSocket(), kw)),
+        )
+        return adapter, fake_tbt
+
+    def test_quote_socket_failure_is_sanitized(self):
+        errors = []
+
+        def boom(**_kwargs):
+            raise RuntimeError("Authorization: Bearer FAKEJWT123")
+
+        self._connect(errors.append, data_factory=boom)
+
+        assert len(errors) == 1
+        assert "FAKEJWT123" not in errors[0]
+        assert "Fyers TBT" in errors[0]
+        assert "Settings" in errors[0]
+
+    def test_tbt_socket_error_is_sanitized(self):
+        errors = []
+        _, fake_tbt = self._connect(errors.append)
+
+        fake_tbt.on_error("Authorization: Bearer FAKEJWT123")
+
+        assert len(errors) == 1
+        assert "FAKEJWT123" not in errors[0]
+        assert "Fyers TBT" in errors[0]
+        assert "Settings" in errors[0]
+
+    def test_subscribe_failure_is_readable_and_sanitized(self):
+        adapter, fake_tbt = self._connect(lambda _error: None)
+
+        def boom(**_kwargs):
+            raise RuntimeError("Authorization: Bearer FAKEJWT123")
+
+        fake_tbt.subscribe = boom
+
+        with pytest.raises(RuntimeError) as exc:
+            adapter.subscribe_symbol("SBIN")
+
+        text = str(exc.value)
+        assert "FAKEJWT123" not in text
+        assert "Fyers TBT" in text
+        assert "Settings" in text
 
 
 class TestFyersDepthUpdateExtras:

@@ -3,7 +3,6 @@ import { Center, Loader, Notifications } from "@/ui";
 import { Navigate, Route, Router, useLocation } from "@solidjs/router";
 import { AuthProvider, useAuth } from "./components/auth/AuthProvider";
 import { NotificationContainer } from "./components/notifications/NotificationContainer";
-import { GlobalSpotlightHost } from "./components/search/GlobalSpotlightHost";
 import { PreviewChartProvider } from "./components/common/PreviewChartProvider";
 import { SymbolDockProvider } from "./components/common/SymbolDockProvider";
 import { useSymbolDock } from "./components/common/symbolDockContext";
@@ -11,6 +10,13 @@ import { ErrorBoundary } from "./components/common/ErrorBoundary";
 import { AppLayout } from "./components/layout/AppLayout";
 import { NewsWebSocketProvider } from "./state/newsWebSocket";
 import { loadHolidays } from "./state/holidays";
+
+// Spotlight owns the market snapshot hub/index and palette; keep it off the
+// initial shell preload. Preload on shell mount so Cmd/Ctrl+K is ready quickly.
+const loadGlobalSpotlightHost = () => import("./components/search/GlobalSpotlightHost");
+const GlobalSpotlightHost = lazy(() =>
+  loadGlobalSpotlightHost().then((m) => ({ default: m.GlobalSpotlightHost })),
+);
 
 const HomePage = lazy(() => import("./pages/home/HomePage"));
 const ScreenerContainer = lazy(() => import("./pages/screener/ScreenerContainer").then(m => ({ default: m.ScreenerContainer })));
@@ -81,7 +87,9 @@ function Shell(props: { children?: JSX.Element }) {
               <ErrorBoundary label="Page">{props.children}</ErrorBoundary>
             </Suspense>
             <NotificationContainer />
-            <GlobalSpotlightHost />
+            <Suspense fallback={null}>
+              <GlobalSpotlightHost />
+            </Suspense>
           </AppLayout>
         </Notifications>
       </SymbolDockProvider>

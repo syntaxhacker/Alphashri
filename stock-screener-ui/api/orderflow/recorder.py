@@ -16,6 +16,7 @@ and the UI says so.
 
 from __future__ import annotations
 
+import asyncio
 import calendar
 import logging
 import threading
@@ -440,11 +441,45 @@ def list_sessions(data_root: Optional[Path] = None) -> list[dict[str, Any]]:
 
 
 # -- token / clock helpers --------------------------------------------------
+def _run_token_coroutine(coro: Any) -> Any:
+    """Drive the async broker-token resolver from synchronous recorder code.
+
+    ``OrderFlowRecorder.start()`` runs in a worker thread (FastAPI's threadpool
+    for the sync ``/api/orderflow/start`` route, or ``asyncio.to_thread`` from
+    the auto-start task), so normally no event loop is running here and
+    ``asyncio.run`` can own the coroutine end to end. If a loop *is* running in
+    the caller's thread, running a second loop on a helper thread avoids both
+    ``asyncio.run() cannot be called from a running event loop`` and the
+    deadlock of blocking that loop with ``run_coroutine_threadsafe(...).result()``.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+
+    outcome: dict[str, Any] = {}
+
+    def _runner() -> None:
+        try:
+            outcome["value"] = asyncio.run(coro)
+        except BaseException as exc:  # noqa: BLE001 - re-raised on the caller
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=_runner, name="orderflow-token", daemon=True)
+    worker.start()
+    worker.join()
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome["value"]
+
+
 def _resolve_fyers_token() -> tuple[Optional[str], Optional[str]]:
     try:
         from api.reports_api.fyers_ws import _resolve_token
 
-        return _resolve_token()
+        # ``_resolve_token`` is async (it awaits the token refresh); the token
+        # itself is never logged, only the failure reason below.
+        return _run_token_coroutine(_resolve_token())
     except Exception as exc:  # noqa: BLE001 - surfaced as an actionable start error
         return None, f"Could not read the Fyers session: {exc}"
 

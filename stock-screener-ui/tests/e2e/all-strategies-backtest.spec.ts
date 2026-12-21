@@ -580,6 +580,13 @@ async function runBacktestForStrategy(
 }
 
 async function verifyChartRenders(page: Page, symbol: string = "RELIANCE") {
+  // The chart lives in the Chart stage, and a run stages Results; select the
+  // Chart tab first so every caller asserts the mounted chart.
+  const chartTab = page.locator('[data-testid="panel-toggle-chart"]');
+  if ((await chartTab.getAttribute("aria-selected")) !== "true") {
+    await chartTab.click();
+  }
+  await expect(page.locator('[data-testid="stage-body-chart"]')).toBeVisible();
   // The chart migrated from ECharts to lightweight-charts (TradingViewChart):
   // there is no window.echarts instance to poll. The observable contract is the
   // mounted container for the symbol plus the lightweight-charts mount point
@@ -609,16 +616,19 @@ function captureRunPayload(page: Page) {
   );
 }
 
-// D11 (BacktestPage.tsx): a run auto-opens Results only — Trades stays
-// collapsed with its badge count, and CollapsiblePanel renders no children
-// while closed, so trade rows are absent from the DOM until it is opened.
+// A completed run stages Results (or leaves an analysis view alone), never
+// Trades, so trade rows are absent from the DOM until a user selects the
+// Trades stage tab.
 async function ensureTradesPanelOpen(page: Page) {
-  const panel = page.locator('[data-testid="panel-trades"]');
-  await expect(panel).toBeVisible({ timeout: 10000 });
-  if ((await panel.getAttribute("data-open")) !== "true") {
-    await page.locator('[data-testid="panel-toggle-trades"]').click();
-    await expect(panel).toHaveAttribute("data-open", "true", { timeout: 10000 });
+  const tab = page.locator('[data-testid="panel-toggle-trades"]');
+  await expect(tab).toBeVisible({ timeout: 10000 });
+  if ((await tab.getAttribute("aria-selected")) !== "true") {
+    await tab.click();
   }
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[data-testid="stage-body-trades"]')).toBeVisible({
+    timeout: 10000,
+  });
 }
 
 async function verifyTradeMarkers(page: Page) {
@@ -642,6 +652,9 @@ test.describe("Backtest - ORB Strategy", () => {
 
   test("should display ORB chart with trade markers", async ({ page }) => {
     await runBacktestForStrategy(page, "ORB");
+    // A run stages Results; the chart lives in the Chart stage.
+    await page.locator('[data-testid="panel-toggle-chart"]').click();
+    await expect(page.locator('[data-testid="stage-body-chart"]')).toBeVisible();
     await expect(page.locator('[data-testid="chart-tabs"]')).toBeVisible();
     await expect(page.locator('[data-testid="chart-tab-RELIANCE"]')).toBeVisible();
     await verifyChartRenders(page);
@@ -841,11 +854,11 @@ test.describe("Backtest - Chart Zoom", () => {
   });
 });
 
-test.describe("Backtest - Trade Highlight on Click", () => {
-  test("should highlight trade row when clicked", async ({ page }) => {
+test.describe("Backtest - Trade Zoom from Ledger", () => {
+  test("should zoom the chart from a trade row's detail action", async ({ page }) => {
     await runBacktestForStrategy(page, "ORB");
-    await expect(page.locator('[data-testid="echarts-container"]')).toBeVisible({ timeout: 15000 });
-    // Trades panel is collapsed by default (D11) — open it before counting rows.
+    // Trades is a separate stage (not auto-selected by a run) — select it
+    // before reading rows.
     await ensureTradesPanelOpen(page);
     await expect(page.locator('[data-testid="trade-history-row-0"]')).toHaveCount(1, {
       timeout: 15000,
@@ -855,17 +868,20 @@ test.describe("Backtest - Trade Highlight on Click", () => {
     await firstRow.scrollIntoViewIfNeeded({ timeout: 15000 });
     await expect(firstRow).toBeVisible({ timeout: 15000 });
 
-    // Use native dispatchEvent - Playwright click doesn't reliably trigger React onClick for table rows
-    await page.evaluate(() => {
-      const row = document.querySelector('[data-testid="trade-history-row-0"]');
-      row?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    });
+    // A row click expands the detail; the chart zoom is the detail's action.
+    await firstRow.click();
+    await expect(firstRow).toHaveAttribute("aria-expanded", "true");
+    const zoom = page.locator('[data-testid="trade-detail-zoom-1"]');
+    await expect(zoom).toBeVisible({ timeout: 5000 });
+    await zoom.click();
 
-    // Clicking a row zooms the lightweight-charts view to that trade and
-    // flashes .trade-row-highlighted on the row (BacktestPage.highlightTradeRow
-    // clears it after 3s). There is no persistent per-trade chart marker:
-    // BacktestChartTabs never passes highlightedTradeId.
-    await expect(firstRow).toHaveClass(/trade-row-highlighted/, { timeout: 5000 });
+    // One stage body at a time: Chart shows the zoom chip for the selected
+    // trade and mounts the chart for it.
+    await page.locator('[data-testid="panel-toggle-chart"]').click();
+    await expect(page.locator('[data-testid="stage-body-chart"]')).toBeVisible();
+    const chip = page.locator('[data-testid="chart-zoom-chip"]');
+    await expect(chip).toBeVisible({ timeout: 5000 });
+    await expect(chip).toContainText("Trade #1");
     await verifyChartRenders(page);
   });
 });

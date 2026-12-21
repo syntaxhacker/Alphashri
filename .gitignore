@@ -67,6 +67,8 @@ data_cache/
 !historical_sector_cycles/rotation_dashboard_data.json
 # nse_instruments.json is untracked — fetch with scripts/fetch_instruments.py
 *.html
+# Report HTML is part of the tracked reports tree
+!stock-screener-ui/reports/**/*.html
 !stock-screener-ui/index.html
 !stock-screener-ui/tests/e2e/fixtures/tooltip-harness.html
 # Upstox token (explicitly listed)
@@ -119,10 +121,8 @@ mutants/
 # ---------------------------------------------------------------------------
 # The ignore rules for these lived only in stock-screener-ui/.gitignore, so a
 # `git add .` at the repo root could commit a 1 GB node_modules or test output.
-# `reports/` is deliberately ignored, not deleted: the artifacts stay on disk.
 node_modules/
 test-results/
-reports/
 venv/
 
 # SQLite WAL/SHM sidecars: live, transient, and unsafe to commit. The .db is

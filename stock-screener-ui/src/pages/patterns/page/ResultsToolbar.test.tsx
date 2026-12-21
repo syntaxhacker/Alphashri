@@ -103,6 +103,16 @@ describe("ResultsToolbar narrow layout", () => {
     expect(line.className).toContain("flex-nowrap");
   });
 
+  test("names the index group select, which only exists for the indices universe", () => {
+    render(() => <ResultsToolbar {...props({ universe: () => "indices" })} />);
+    const group = screen.getByTestId("patterns-index-group");
+    expect(within(group).getByRole("combobox")).toHaveAttribute("aria-label", "Index group");
+    cleanup();
+
+    render(() => <ResultsToolbar {...props()} />);
+    expect(screen.queryByTestId("patterns-index-group")).toBeNull();
+  });
+
   test("shows a narrow-only sideways cue without hiding the controls", () => {
     render(() => <ResultsToolbar {...props()} />);
     const cue = screen.getByTestId("patterns-results-toolbar-scroll-cue");
@@ -322,6 +332,105 @@ describe("ResultsToolbar count formatting", () => {
   test("formats the replay as-of stamp via the canonical IST stamp helper", () => {
     render(() => <ResultsToolbar {...props()} replayAsOf={() => "2026-09-30T14:30"} />);
     expect(screen.getByTestId("patterns-scan-asof")).toHaveTextContent("as of 30 Sep, 14:30");
+  });
+});
+
+describe("ResultsToolbar results window", () => {
+  afterEach(() => cleanup());
+
+  test("Showing count follows the loaded window, not just results().length", () => {
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        streaming={() => false}
+        rawResultCount={() => 200}
+        total={() => 500}
+        resultsOffset={() => 400}
+      />
+    ));
+    // 400 server rows are loaded; the last page holds 200 of them.
+    expect(screen.getByTestId("patterns-showing-count")).toHaveTextContent(
+      "Showing 400 of 500",
+    );
+  });
+
+  test("renders the page count and Load more, and Load more calls back", () => {
+    const loadMore = vi.fn();
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        streaming={() => false}
+        rawResultCount={() => 200}
+        total={() => 500}
+        resultsOffset={() => 200}
+        resultsHasMore={() => true}
+        loadMore={loadMore}
+      />
+    ));
+    expect(screen.getByTestId("patterns-page-count")).toHaveTextContent("Page 1 of 3");
+    fireEvent.click(screen.getByTestId("patterns-load-more"));
+    expect(loadMore).toHaveBeenCalledTimes(1);
+  });
+
+  test("the page count advances with the offset", () => {
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        streaming={() => false}
+        rawResultCount={() => 200}
+        total={() => 500}
+        resultsOffset={() => 400}
+        resultsHasMore={() => true}
+        loadMore={() => {}}
+      />
+    ));
+    expect(screen.getByTestId("patterns-page-count")).toHaveTextContent("Page 2 of 3");
+  });
+
+  test("Load more is hidden when the server reported no more rows", () => {
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        streaming={() => false}
+        rawResultCount={() => 500}
+        total={() => 500}
+        resultsOffset={() => 500}
+        resultsHasMore={() => false}
+        loadMore={() => {}}
+      />
+    ));
+    expect(screen.queryByTestId("patterns-load-more")).not.toBeInTheDocument();
+    // The page count stays: it is navigation context, not a paging action.
+    expect(screen.getByTestId("patterns-page-count")).toHaveTextContent("Page 3 of 3");
+  });
+
+  test("paging controls stay absent when paging is not wired", () => {
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        streaming={() => false}
+        rawResultCount={() => 200}
+        total={() => 500}
+        resultsOffset={() => 200}
+      />
+    ));
+    expect(screen.queryByTestId("patterns-results-paging")).not.toBeInTheDocument();
+  });
+
+  test("a streaming append keeps the window label suppressed until flush settles", () => {
+    render(() => (
+      <ResultsToolbar
+        {...props()}
+        streaming={() => true}
+        rawResultCount={() => 220}
+        total={() => 500}
+        resultsOffset={() => 200}
+      />
+    ));
+    expect(screen.queryByTestId("patterns-showing-count")).not.toBeInTheDocument();
+    expect(screen.getByTestId("patterns-streaming")).toHaveTextContent(
+      "loading more… 220 of 500",
+    );
   });
 });
 

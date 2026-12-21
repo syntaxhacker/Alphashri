@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { typeSize } from "@/ui/typography";
+import { MARKER_BORDER, SCALE_BLUE } from "@/ui/palette";
 import { buildSeries } from "./buildSeries";
 import type { MarkLineData } from "./types";
-import { CANDLESTICK_ITEM_STYLE } from "../chartUtils";
 import {
   MARKER_SL,
   BLACK,
@@ -43,7 +43,12 @@ describe("buildSeries", () => {
 
     it("applies candlestick item style", () => {
       const result = buildSeries(mockCandles, {} as any, false);
-      expect(result.series[0].itemStyle).toEqual(CANDLESTICK_ITEM_STYLE);
+      expect(result.series[0].itemStyle).toEqual({
+        color: MARKER_BORDER,
+        color0: SCALE_BLUE[6],
+        borderColor: MARKER_BORDER,
+        borderColor0: SCALE_BLUE[6],
+      });
     });
 
     it("sets z-index to 2 for candle series", () => {

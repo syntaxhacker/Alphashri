@@ -86,6 +86,22 @@ and the stale watchdog treats it as dead rather than deliberately idle.
 * Fyers TBT (50-level) is not assumed: it is a separate entitlement and its
   depth mode carries no trade prints (`docs/fyers/fyers_gotchas.md` §3).
 
+## Broker-token surfacing
+
+When broker health reports a disconnected token, the page uses exactly two
+surfaces:
+
+* **Primary** — the persistent `Broker token` alert under the header. It keeps
+  the full reconnect sentence and stays visible on every viewport until the
+  token is fixed.
+* **Inline** — the `FEED` stat hint (`token expired/missing · reconnect`) for a
+  compact readout beside the feed name.
+
+There is deliberately no toast for broker health: it duplicated the alert, and
+a transient toast is the wrong shape for a state that persists until the user
+reconnects. A failed **Start** still toasts (and shows the request error),
+because that is a one-off action result rather than a persistent condition.
+
 ## Candles + absorption view
 
 The `Candles` toggle is the Hedgawall-style view: green/red OHLC candles
@@ -180,8 +196,9 @@ show — never an empty success.
 * Order-flow inks separate every role, so two things that mean different
   things never share a colour: **candles** are green/red (Candle up/down),
   **footprint volume** is emerald/rose, **liquidity walls** are cyan/violet,
-  **large prints** are lime/orange, and **POC/unusual** is amber. The page
-  header carries the legend.
+  **large prints** are lime/orange (the legend splits them into **Buy print**
+  and **Sell print**, since each diamond is coloured by side), and
+  **POC/unusual** is amber. The page header carries the legend.
 * Colour is **percentile-banded, not linear**: ordinary cells stay quiet, the
   top decile brightens, and cells at/above p99 get a yellow outline. Book walls
   at/above p95 are washed yellow instead of a linear opacity ramp.

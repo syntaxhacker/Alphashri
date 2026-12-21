@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Box } from "@/ui";
-import { Badge, Button, ScrollArea, Select, Text, ToolbarRow, useMediaQuery } from "@/ui";
+import { Button, ScrollArea, Select, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import { FIELD_W } from "./widths";
 import { SetupCard } from "./SetupCard";
 import {
@@ -20,7 +20,6 @@ interface StrategyRowProps {
   side: StrategySide;
   title: string;
   hint: string;
-  glow: boolean;
   setups: PaperSetup[];
   underlying: "NIFTY" | "BANKNIFTY";
   onUnderlyingChange: (u: "NIFTY" | "BANKNIFTY") => void;
@@ -61,16 +60,16 @@ export function StrategyRow(props: StrategyRowProps) {
         gap={8}
         justify="space-between"
         wrap
-        style={{ "flex-wrap": "wrap", "row-gap": "8px" }}
+        style={{ "flex-wrap": "wrap" }}
         data-testid={`strategy-row-header-${props.side}`}
       >
-        <ToolbarRow gap={8} wrap style={{ "flex-wrap": "wrap", "min-width": 0 }}>
+        <ToolbarRow gap={8} wrap className="min-w-0">
           <Text size="sm" fw={700} className="min-w-0 break-words">
-            {props.glow ? "● " : "○ "}{props.title}
+            {props.title}
           </Text>
           <Text size="xs" c="dimmed">{props.hint}</Text>
         </ToolbarRow>
-        <ToolbarRow gap={8} wrap style={{ "flex-wrap": "wrap", "min-width": 0 }}>
+        <ToolbarRow gap={8} wrap className="min-w-0">
           <Select
             w={narrow() ? "100%" : FIELD_W.underlying}
             size="sm"
@@ -101,15 +100,6 @@ export function StrategyRow(props: StrategyRowProps) {
           <Show when={rowSetups().length === 0}>
             <ToolbarRow gap={8} data-testid={`strategy-row-empty-${props.side}`}>
               <Text size="sm">No setups. Pick a template and press + Setup.</Text>
-              <Show when={props.glow} fallback={
-                <Badge color="default" size="xs">
-                  Neutral
-                </Badge>
-              }>
-                <Badge color="success" size="xs">
-                  Favored today
-                </Badge>
-              </Show>
             </ToolbarRow>
           </Show>
           <For each={rowSetups()}>
@@ -121,7 +111,6 @@ export function StrategyRow(props: StrategyRowProps) {
                 onUpdateLeg={props.onUpdateLeg}
                 onDeleteSetup={props.onDeleteSetup}
                 onPaperFill={props.onPaperFill}
-                glow={props.glow}
               />
             )}
           </For>

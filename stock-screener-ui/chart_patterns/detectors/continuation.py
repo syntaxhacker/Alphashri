@@ -2,6 +2,29 @@
 
 Channels, flags, pennants, rectangles and triangles. All detectors are pure
 ``detect(df, ctx) -> list[PatternHit]`` functions over a normalised OHLCV frame.
+
+Trailing-window contract (as-of-scan)
+-------------------------------------
+The structure scanners (:func:`detect_ascending_channel`,
+:func:`detect_descending_channel`, :func:`detect_rectangle`,
+:func:`detect_ascending_triangle`, :func:`detect_descending_triangle`,
+:func:`detect_symmetric_triangle`, :func:`detect_broadening_formation`) fit
+their envelopes over the **trailing** windows ``WINDOWS`` anchored at the last
+bar of the frame (``common.scan_windows`` -> ``window_bounds``:
+``start = n - lookback``). A hit's ``end_date`` is therefore a retrospective
+annotation of where the structure was found *in this scan*, not a decision
+point that is frozen in history: when a later scan sees more bars, the same
+structure can move or disappear. Only hits ending on the frame's last bar are
+decision-time causal (truncating the frame at that bar is a no-op).
+
+This is deliberate, not lookahead: no detector reads a bar after ``n - 1``.
+Anchoring every candidate window at its own end instead was measured and
+rejected: it costs 2-4 s per detector on a 2000-bar frame (vs a ~2.6 ms p95
+baseline) and, because most reported spans are not reproducible at their own
+end, it would drop the majority of hits (9/11 real cached hits, and the only
+hit of several positive fixtures). UI implication: a pattern overlay is a
+snapshot as of the scan that produced it; re-scans may redraw it, so overlays
+must not be treated as immutable historical decisions.
 """
 
 from __future__ import annotations
@@ -54,17 +77,22 @@ PENNANT_MAX_DRIFT = 0.04  # net consolidation drift vs its start price
 
 
 def _broke_opposite(df: pd.DataFrame, level: float, direction: str, atr_val: float,
-                    tol_mult: float = 0.25) -> bool:
-    """True when the last close pierced the boundary *opposite* the pattern.
+                    end: int, tol_mult: float = 0.25) -> bool:
+    """True when the close at ``end`` pierced the boundary *opposite* the pattern.
 
     A bearish pattern (descending channel / descending triangle) is invalidated
     when price breaks **up** through its upper boundary; a bullish pattern when
     price breaks **down** through its lower boundary. Used so a downward setup
     is never presented after price has resolved the other way.
+
+    ``end`` is the hit's own end bar: the guard must only see the data that was
+    available when the hit was decided. Reading ``close[-1]`` let one appended
+    bar retroactively erase an already-decided hit.
     """
     if df is None or df.empty or atr_val <= 0 or level <= 0:
         return False
-    last = float(df["close"].iloc[-1])
+    end = min(max(int(end), 0), len(df) - 1)
+    last = float(df["close"].iloc[end])
     tol = tol_mult * atr_val
     if direction == "bearish":
         return last > level + tol
@@ -125,7 +153,20 @@ def _channel_once(df: pd.DataFrame, ctx: dict, start: int, end: int, ascending: 
         if eu2 is not None and el2 is not None:
             span2 = envelope_common_span(eu2, el2)
             if span2 is not None:
-                eu, el, (x0, x1) = eu2, el2, span2
+                # Only adopt the refit when the projected breakout boundary is
+                # still inside the prices this span actually traded. The refit
+                # can end the span before pivots that the boundary was fitted
+                # through, so projecting it at the new end extrapolates past
+                # its last pivot (ABB/1h: upper 7703.27 vs a 7549.50 window
+                # high, dragging the ATR stop to 7603.35 above the window).
+                xa, xb = span2
+                win_hi = float(df["high"].iloc[xa : xb + 1].max())
+                win_lo = float(df["low"].iloc[xa : xb + 1].min())
+                projects_inside = (
+                    val(eu2, xb) <= win_hi if ascending else val(el2, xb) >= win_lo
+                )
+                if projects_inside:
+                    eu, el, (x0, x1) = eu2, el2, span2
 
     su, sl = eu["slope"], el["slope"]
     mp = mean_price_fn(df, x0, x1)
@@ -163,7 +204,7 @@ def _channel_once(df: pd.DataFrame, ctx: dict, start: int, end: int, ascending: 
         # Bearish channel guard: if price has broken the OPPOSITE (upper)
         # boundary the descending structure is invalidated and price is moving
         # up — reject rather than present a fresh short.
-        if _broke_opposite(df, val(eu, x1), "bearish", atr_val):
+        if _broke_opposite(df, val(eu, x1), "bearish", atr_val, end=x1):
             return None
         breakout = val(el, x1)
         pid, opposite, direction = "descending_channel", hi, "bearish"
@@ -619,7 +660,9 @@ def _rectangle_once(df: pd.DataFrame, ctx: dict, start: int, end: int):
     # Breakout is the side price actually resolves: upper edge on an upside
     # break (default, long geometry), lower edge on a genuine downside break
     # (short geometry). An inside-range reading stays the default upward.
-    last = float(df["close"].iloc[-1])
+    # Judged at the hit's own end bar (x1), not the newest close: a later bar
+    # must not retroactively flip an already-decided hit.
+    last = float(df["close"].iloc[x1])
     tol = envelope_tolerance(atr_val)
     if last < sup - tol:
         breakout, opposite, direction = sup, res, "bearish"
@@ -719,7 +762,10 @@ def _triangle_once(df: pd.DataFrame, ctx: dict, start: int, end: int, ascending:
         return None
     # Bullish ascending triangle: if price closed back *below* the rising support
     # it resolved the wrong way — reject rather than label it an upside break.
-    if ascending and _broke_opposite(df, sup_x1, "bullish", atr_val):
+    # The hit's decision bar is the outer envelope end (see ``end_pos`` below);
+    # the opposite-break guard must not see bars after it.
+    hit_end = max(int(eu["x1"]), int(el["x1"]))
+    if ascending and _broke_opposite(df, sup_x1, "bullish", atr_val, end=hit_end):
         return None
     r2 = min(r2u, r2l)
     if r2 < 0.5:
@@ -731,7 +777,7 @@ def _triangle_once(df: pd.DataFrame, ctx: dict, start: int, end: int, ascending:
         pid,
         df,
         start_pos=min(eu["x0"], el["x0"]),
-        end_pos=max(eu["x1"], el["x1"]),
+        end_pos=hit_end,
         breakout_level=breakout,
         opposite_extreme=opposite,
         pattern_height=hi - lo,
@@ -839,7 +885,11 @@ def _converging_diverging_once(df: pd.DataFrame, ctx: dict, start: int, end: int
     r2 = min(r2u, r2l)
     if r2 < 0.5:
         return None
-    last = float(df["close"].iloc[-1])
+    # Resolution is judged at the hit's own end bar (the outer envelope end used
+    # as ``end_pos``), never at the newest close: appending a bar must not flip
+    # an already-decided direction.
+    hit_end = max(int(eu["x1"]), int(el["x1"]))
+    last = float(df["close"].iloc[hit_end])
     tol = envelope_tolerance(atr_val)
     if last >= res_x1 - tol:
         breakout, opposite, direction = res_x1, sup_x1, "bullish"
@@ -860,7 +910,7 @@ def _converging_diverging_once(df: pd.DataFrame, ctx: dict, start: int, end: int
         pid,
         df,
         start_pos=min(eu["x0"], el["x0"]),
-        end_pos=max(eu["x1"], el["x1"]),
+        end_pos=hit_end,
         breakout_level=breakout,
         opposite_extreme=opposite,
         pattern_height=height,

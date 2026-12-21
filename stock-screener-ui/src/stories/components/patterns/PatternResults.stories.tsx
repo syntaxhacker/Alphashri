@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { createSignal, Show } from "solid-js";
-import { Box, Group, SimpleGrid, Stack, Text } from "@/ui";
+import { createSignal, For, Show } from "solid-js";
+import { Box, Button, Group, SimpleGrid, Stack, Text } from "@/ui";
 import { FullscreenPatternList } from "@/components/patterns/FullscreenPatternList";
 import { PatternCard } from "@/components/patterns/PatternCard";
 import { PatternGrid } from "@/components/patterns/PatternGrid";
@@ -23,6 +23,16 @@ import {
 } from "./fixtures";
 
 const FIXTURE_LABEL = "frozen hits · IRCON / TCS / INFY / NIFTY · selecting a row echoes the hit";
+/**
+ * The selected card's mini chart runs a one-shot entrance (candle bodies rise,
+ * wicks fade in, MA lines draw). It is keyed on the card identity, so the only
+ * way to see it again is to remount the card: the replay buttons below bump a
+ * generation signal that the grid is keyed on.
+ */
+const ANIMATION_NOTE =
+  "The docked-active card plays a one-shot entrance animation (candle bodies rise, wicks fade in, MA lines draw). " +
+  "It runs once per card mount, so press Replay entrance to remount the grid and run it again. " +
+  "Under prefers-reduced-motion the SVG paints in its final state and the timeline is skipped entirely.";
 // Inline SVG placeholder art, built at runtime so no external image is fetched.
 const SVG_IMAGE =
   "data:image/svg+xml," +
@@ -54,24 +64,104 @@ const hitLabel = (hit: { symbol: string; pattern_name: string; id: number }) =>
   `${hit.symbol} · ${hit.pattern_name} (#${hit.id})`;
 
 export const GridLoadedAndEmpty: Story = {
+  parameters: {
+    docs: { description: { story: `Loaded and empty grids side by side. ${ANIMATION_NOTE}` } },
+  },
   render: () =>
     solidStory(() => {
       const [selected, setSelected] = createSignal("nothing selected yet");
+      // Keyed generation: incrementing it remounts the grid (and with it the
+      // selected card's mini chart) so the one-shot entrance runs again.
+      const [replay, setReplay] = createSignal(1);
       return (
         <DemoStack>
           <DemoPanel title="Pattern grid" detail={FIXTURE_LABEL} meta="3 hits · second card is the docked-active hit" testId="story-pattern-grid-frame">
             <Stack gap="sm">
-              <Text size="xs" c="secondary" aria-live="polite">{`Selected: ${selected()}`}</Text>
-              <PatternGrid
-                hits={STORY_HITS.slice(0, 3)}
-                activeHit={STORY_HITS[1]!}
-                onSelect={(hit) => setSelected(hitLabel(hit))}
-                onShowMembers={(symbol) => setSelected(`members for ${symbol}`)}
-              />
+              <Group gap="sm" align="center" wrap="wrap">
+                <Text size="xs" c="secondary" aria-live="polite">{`Selected: ${selected()}`}</Text>
+                <Button size="xs" variant="outline" onClick={() => setReplay((n) => n + 1)}>
+                  Replay entrance
+                </Button>
+              </Group>
+              <Show when={replay()} keyed>
+                {(generation) => (
+                  <Box data-replay-generation={generation} className="min-w-0">
+                    <PatternGrid
+                      hits={STORY_HITS.slice(0, 3)}
+                      activeHit={STORY_HITS[1]!}
+                      onSelect={(hit) => setSelected(hitLabel(hit))}
+                      onShowMembers={(symbol) => setSelected(`members for ${symbol}`)}
+                    />
+                  </Box>
+                )}
+              </Show>
             </Stack>
           </DemoPanel>
           <DemoPanel title="Pattern grid · empty" detail={FIXTURE_LABEL} meta="no hits renders the empty grid" testId="story-pattern-grid-empty-frame">
             <PatternGrid hits={[]} onSelect={(hit) => setSelected(hitLabel(hit))} />
+          </DemoPanel>
+        </DemoStack>
+      );
+    }),
+};
+
+export const GridAnimationReplay: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "A focused replay bench for the selected card's entrance. Pick a card to make it the docked-active hit, " +
+          "then press Replay entrance to remount the grid and run the one-shot timeline again. " +
+          ANIMATION_NOTE,
+      },
+    },
+  },
+  render: () =>
+    solidStory(() => {
+      const [activeIndex, setActiveIndex] = createSignal(1);
+      const [generation, setGeneration] = createSignal(1);
+      const active = () => STORY_HITS[activeIndex()]!;
+      const gridHits = STORY_HITS.slice(0, 3);
+      return (
+        <DemoStack>
+          <DemoPanel
+            title="Grid animation replay"
+            detail="one-shot entrance on the active card · replay remounts it"
+            meta={`active: ${active().symbol} · replay #${generation()}`}
+            testId="story-pattern-grid-replay-frame"
+          >
+            <Stack gap="sm">
+              <Group gap="xs" align="center" wrap="wrap">
+                <For each={gridHits}>
+                  {(hit, index) => (
+                    <Button
+                      size="xs"
+                      variant={index() === activeIndex() ? "filled" : "outline"}
+                      onClick={() => setActiveIndex(index())}
+                    >
+                      {hit.symbol}
+                    </Button>
+                  )}
+                </For>
+                <Button size="xs" variant="outline" onClick={() => setGeneration((n) => n + 1)}>
+                  Replay entrance
+                </Button>
+              </Group>
+              <Show when={generation()} keyed>
+                {(replayGeneration) => (
+                  <Box data-replay-generation={replayGeneration} className="min-w-0">
+                    <PatternGrid
+                      hits={gridHits}
+                      activeHit={active()}
+                      onSelect={(hit) => {
+                        const index = gridHits.indexOf(hit);
+                        if (index >= 0) setActiveIndex(index);
+                      }}
+                    />
+                  </Box>
+                )}
+              </Show>
+            </Stack>
           </DemoPanel>
         </DemoStack>
       );

@@ -1,5 +1,6 @@
-import { Show, createSignal, createUniqueId } from "solid-js";
+import { For, Show, createSignal, createUniqueId } from "solid-js";
 import { Text, Stack } from "@/ui";
+import { FOCUS_RING_INSET } from "@/ui/selection";
 import { IconChevronDown, IconChevronRight } from "@/components/common/Icons";
 import * as palette from "@/ui/palette";
 import type { BacktestTotals, SkippedStock } from "../../types/backtest";
@@ -11,16 +12,24 @@ interface BacktestSummaryProps {
   skippedStocks?: SkippedStock[];
 }
 
+/**
+ * A missing/non-finite metric is missing, not zero: the `?? 0` fallbacks made
+ * an omitted net P&L, cost or trade count render as a real zero.
+ */
+export function finiteNumber(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
 export function resolveTotals(totals: BacktestTotals | null): {
-  netPnl: number;
-  totalCosts: number;
-  winRate: number;
-  trades: number;
+  netPnl: number | null;
+  totalCosts: number | null;
+  winRate: number | null;
+  trades: number | null;
   pf?: number | null;
   expectancy?: number | null;
   maxDrawdown?: BacktestTotals["max_drawdown"];
   sharpeRatio?: number | null;
-  grossPnl: number;
+  grossPnl: number | null;
   grossProfit?: number;
   grossLoss?: number;
   avgWin?: number | null;
@@ -32,16 +41,16 @@ export function resolveTotals(totals: BacktestTotals | null): {
 } | null {
   if (!totals) return null;
   return {
-    netPnl: totals.net_pnl ?? 0,
-    totalCosts: totals.total_costs ?? 0,
-    winRate: totals.win_rate ?? 0,
-    trades: totals.trades ?? 0,
+    netPnl: finiteNumber(totals.net_pnl),
+    totalCosts: finiteNumber(totals.total_costs),
+    winRate: finiteNumber(totals.win_rate),
+    trades: finiteNumber(totals.trades),
     // Null-preserving fallback: pf null (∞) must not fall through to the alias.
     pf: totals.pf !== undefined ? totals.pf : totals.profit_factor,
     expectancy: totals.expectancy ?? null,
     maxDrawdown: totals.max_drawdown ?? null,
     sharpeRatio: totals.sharpe_ratio ?? null,
-    grossPnl: totals.gross_pnl ?? 0,
+    grossPnl: finiteNumber(totals.gross_pnl),
     grossProfit: totals.gross_profit,
     grossLoss: totals.gross_loss,
     avgWin: totals.avg_win ?? null,
@@ -56,28 +65,130 @@ export function resolveTotals(totals: BacktestTotals | null): {
 /** Backend pf: `null` is infinite (no losing trades); `undefined` means not sent. */
 export function formatPf(pf: number | null | undefined): string {
   if (pf === null) return "∞";
-  if (pf === undefined) return "—";
+  if (pf === undefined || !Number.isFinite(pf)) return "—";
   return pf.toFixed(1);
 }
 
-export function formatCosts(totalCosts: number): string {
+/**
+ * Signed compact P&L for display. A value that rounds to ₹0.0K at one decimal
+ * loses its sign: "₹-0.0K" reads as a real loss and "+₹0.0K" as a real gain.
+ * A non-finite value (NaN/Infinity from a bad payload) is a missing metric,
+ * never "₹NaNK". Mirrors formatPercentage: a nonzero magnitude below display
+ * precision shows a bound ("<₹0.1K") with the sign dropped rather than a fake
+ * zero.
+ */
+export function formatPnlDisplay(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  if (value === 0) return "₹0.0K";
+  if (Math.abs(value) / 1000 < 0.05) return "<₹0.1K";
+  return formatPnlShared(value);
+}
+
+export function formatCosts(totalCosts: number | null | undefined): string {
+  if (totalCosts == null || !Number.isFinite(totalCosts)) return "—";
+  if (totalCosts !== 0 && Math.abs(totalCosts) / 1000 < 0.05) return "<₹0.1K";
   return `₹${(totalCosts / 1000).toFixed(1)}K`;
 }
 
-/** Magnitude in ₹K (drawdowns/costs) — no sign: the value itself is the size. */
+/**
+ * Magnitude in ₹K (drawdowns/costs) — no sign: the value itself is the size.
+ * One unit for every magnitude, because the rest of the summary is in K: a
+ * sub-1K drawdown is ₹0.5K, not a bare ₹500 beside ₹2.0K. A real but tiny
+ * magnitude reads "<₹0.1K" so rounding can never turn it into exactly zero.
+ */
 export function formatInrK(value: number): string {
-  return Math.abs(value) >= 1000
-    ? `₹${(value / 1000).toFixed(1)}K`
-    : `₹${value.toFixed(0)}`;
+  if (!Number.isFinite(value)) return "—";
+  const abs = Math.abs(value);
+  const thousands = abs / 1000;
+  if (abs > 0 && thousands < 0.05) return "<₹0.1K";
+  return `₹${thousands.toFixed(1)}K`;
+}
+
+/**
+ * Win rate rounded once to an integer percent. The rounded value is what the
+ * display and the colour both use, so "50%" can never be dimmed as 49.5 while
+ * the text says 50. Non-finite input has no value (renders a dash).
+ */
+export function roundWinRate(winRate: number | null | undefined): number | null {
+  if (winRate == null || !Number.isFinite(winRate)) return null;
+  return Math.round(Math.min(100, Math.max(0, winRate)));
+}
+
+/**
+ * Drawdown as a share of peak equity. The backend `pct` has an undocumented
+ * denominator (439.9%-of-peak reads are not decodable); the amounts are.
+ * Returns null when there is no positive peak, and never claims more than the
+ * whole peak.
+ */
+export function formatDrawdownPct(
+  maxDD: { abs_inr?: number | null; pct?: number | null; peak_inr?: number | null } | null | undefined,
+): string | null {
+  // An explicitly broken pct (NaN/Infinity) means the drawdown payload is not
+  // trustworthy; a merely missing one can still be derived from the amounts.
+  if (typeof maxDD?.pct === "number" && !Number.isFinite(maxDD.pct)) return null;
+  const abs = finiteNumber(maxDD?.abs_inr);
+  const peak = finiteNumber(maxDD?.peak_inr);
+  if (abs == null || peak == null || peak <= 0) return null;
+  const pct = (abs / peak) * 100;
+  if (!Number.isFinite(pct)) return null;
+  return pct > 100 ? ">100% of peak" : `${pct.toFixed(1)}% of peak`;
 }
 
 export function formatWinRate(winRate: number): string {
-  return `${winRate.toFixed(0)}%`;
+  if (!Number.isFinite(winRate)) return "—";
+  const rounded = roundWinRate(winRate)!;
+  // Never round across 0/100: 0.4% is "<1%", 99.6% is ">99%", not 0%/100%.
+  if (rounded === 0 && winRate > 0) return "<1%";
+  if (rounded === 100 && winRate < 100) return ">99%";
+  return `${rounded}%`;
 }
 
+/**
+ * Signed one-decimal percent shared by Net ÷ traded in the summary and the
+ * per-symbol detail. A nonzero value that rounds to 0.0 keeps its magnitude
+ * bound instead of inventing "+0.0%"/"-0.0%"; exact zero is a real zero.
+ */
+export function formatSignedPercent(value: number): string {
+  if (!Number.isFinite(value)) return "—";
+  if (value === 0) return "0.0%";
+  if (Math.abs(value) < 0.05) return "<0.1%";
+  return `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
+}
+
+/**
+ * Net ÷ traded notional. The backend sends 0.0 (never null) when there is no
+ * notional, which is indistinguishable from a genuinely flat return, so 0.0 is
+ * treated as missing rather than claiming a 0.0% return.
+ */
+export function formatNetPct(pct: number | null | undefined): string {
+  if (pct == null || !Number.isFinite(pct) || pct === 0) return "—";
+  return formatSignedPercent(pct);
+}
+
+/**
+ * Plain-language glossary for the summary's dense labels. Kept as real text in
+ * an expandable region (not per-cell `title`s) so touch and keyboard users can
+ * read it too. `title` stays on individual cells for pointer hover only.
+ */
+const METRIC_DEFINITIONS: Array<{ term: string; definition: string }> = [
+  { term: "PF (profit factor)", definition: "gross profit ÷ gross loss (∞ when there are no losses)" },
+  { term: "WR (win rate)", definition: "wins ÷ decided trades (wins + losses; breakeven excluded)" },
+  { term: "MaxDD (max drawdown)", definition: "largest peak-to-trough fall in cumulative profit (% of peak)" },
+  { term: "W/L/BE", definition: "wins / losses / breakeven trade counts" },
+  { term: "Expectancy", definition: "average net P&L per trade" },
+  { term: "Sharpe (per-trade)", definition: "mean ÷ std of per-trade net P&L, unannualised" },
+  { term: "Net ÷ traded", definition: "net P&L ÷ summed traded notional (not a return on capital)" },
+  { term: "Payoff", definition: "average win ÷ average loss magnitude" },
+  { term: "Costs", definition: "total trading costs paid" },
+  { term: "Gross", definition: "P&L before trading costs" },
+  { term: "Win / loss P&L", definition: "summed net P&L of winning / losing trades" },
+  { term: "Avg win / Avg loss", definition: "mean net P&L of winning / losing trades" },
+];
+
 function toneFor(value: number | null | undefined): string | undefined {
-  // Exact 0 is neutral (getPnLTextColor maps 0 to success/green).
-  if (value === null || value === undefined || value === 0) return undefined;
+  // Exact 0 is neutral (getPnLTextColor maps 0 to success/green); a
+  // non-finite value renders "—" and must not borrow the gain colour.
+  if (value === null || value === undefined || value === 0 || !Number.isFinite(value)) return undefined;
   // Valid Text tones only (D04): "positive"/"negative"/"text-primary" are not
   // in TONE_CLASS and silently rendered white.
   return getPnLTextColor(value) === "success" ? "success" : "error";
@@ -92,39 +203,45 @@ const Metric = (props: {
   testid: string;
   /** Primary KPIs keep the large heading size; compact/expanded rows step down. */
   valueSize?: "sm" | "md" | "lg";
+  /** Primary strip: two rows (label + value) with the scope hint kept for AT. */
+  compact?: boolean;
 }) => (
   <Stack
-    className="min-w-0 overflow-hidden px-1 py-1 gap-1 justify-center"
-    title={props.title ?? props.label}
+    className={props.compact ? "min-w-0 overflow-hidden px-1 py-0" : "min-w-0 overflow-hidden px-1 py-0.5 gap-0.5"}
+    // The label row absorbs the cell's spare height, so a wrapped label
+    // ("Sharpe (per-trade)" at the 320px rail) cannot push its own value below
+    // the row: every value/subtext pair stays pinned to the shared baseline.
+    // The compact variant drops the reserved subtext track to a 24px strip.
+    style={
+      props.compact
+        ? { display: "grid", "grid-template-rows": "auto auto", "align-content": "center", "min-height": "24px" }
+        : { display: "grid", "grid-template-rows": "minmax(0, 1fr) auto auto", "align-content": "stretch" }
+    }
+    title={props.title}
   >
     <Text
       size="xs"
       fw={600}
       c="dimmed"
+      ta="center"
       style={{
-        "line-height": 1.1,
+        "line-height": props.compact ? 1 : 1.1,
         "letter-spacing": "0.6px",
-        "text-align": "center",
-        overflow: "hidden",
-        "text-overflow": "ellipsis",
-        "white-space": "nowrap",
+        "text-wrap": "balance",
+        "white-space": "normal",
+        "overflow-wrap": "anywhere",
       }}
     >
       {props.label}
     </Text>
     <Text
-      size={props.valueSize ?? "lg"}
+      size={props.compact ? "xs" : (props.valueSize ?? "lg")}
       fw={700}
       c={props.tone ?? "primary"}
       data-testid={props.testid}
-      className="overflow-hidden text-ellipsis whitespace-nowrap"
-      style={{
-        "line-height": 1.15,
-        "font-variant-numeric": "tabular-nums",
-        overflow: "hidden",
-        "text-overflow": "ellipsis",
-        "white-space": "nowrap",
-      }}
+      ta="center"
+      className="truncate font-mono tabular-nums"
+      style={{ "line-height": props.compact ? 1 : 1.15 }}
     >
       {props.value}
     </Text>
@@ -134,15 +251,9 @@ const Metric = (props: {
     <Text
       size="xs"
       c="dimmed"
-      className="overflow-hidden text-ellipsis whitespace-nowrap"
-      style={{
-        "line-height": 1.1,
-        "min-height": "14px",
-        "text-align": "center",
-        overflow: "hidden",
-        "text-overflow": "ellipsis",
-        "white-space": "nowrap",
-      }}
+      ta="center"
+      className={props.compact ? "sr-only" : "truncate"}
+      style={props.compact ? undefined : { "line-height": 1.1, "min-height": "12px" }}
     >
       {props.subtext ?? "\u00A0"}
     </Text>
@@ -158,51 +269,81 @@ export function BacktestSummary(props: BacktestSummaryProps) {
   // surrounding panel body owns scrolling, as before this summary existed.
   const [moreStatsOpen, setMoreStatsOpen] = createSignal(false);
   const moreStatsId = `summary-more-stats-${createUniqueId()}`;
+  const [legendOpen, setLegendOpen] = createSignal(false);
+  const legendId = `summary-metrics-legend-${createUniqueId()}`;
 
   return (
     <Show when={props.totals} keyed>
       {(t) => {
-        const netPnl = t.net_pnl ?? 0;
-        const totalCosts = t.total_costs ?? 0;
-        const winRate = t.win_rate ?? 0;
-        const grossPnl = t.gross_pnl ?? 0;
+        const netPnl = finiteNumber(t.net_pnl);
+        const totalCosts = finiteNumber(t.total_costs);
+        const winRate = finiteNumber(t.win_rate);
+        const grossPnl = finiteNumber(t.gross_pnl);
+        const trades = finiteNumber(t.trades);
         const maxDD = t.max_drawdown ?? null;
         const skipped = props.skippedStocks ?? t.skipped_stocks ?? [];
         // Backend sends canonical 0.0 sentinels (never null): avg_win=0 with no
         // wins, avg_loss=0 with no losses, expectancy/net_pnl_pct=0 with no
-        // trades. Gate on counts so sentinels render "—", not "+₹0.0K".
-        const hasTrades = (t.trades ?? 0) > 0;
+        // trades. Gate on counts so sentinels render "—", not "+₹0.0K". A
+        // missing count is unknown, not zero: only a known 0 suppresses.
+        const tradesKnown = trades != null;
+        const noTrades = tradesKnown && trades === 0;
         const showAvgWin =
           t.avg_win != null && t.avg_win !== 0 && (t.wins == null || t.wins > 0);
         const showAvgLoss =
           t.avg_loss != null && t.avg_loss !== 0 && (t.losses == null || t.losses > 0);
-        const showExpectancy = t.expectancy != null && hasTrades;
-        const showNetPct = t.net_pnl_pct != null && hasTrades;
+        const showExpectancy = t.expectancy != null && Number.isFinite(t.expectancy) && !noTrades;
+        const netPctText = formatNetPct(t.net_pnl_pct);
+        const showNetPct = netPctText !== "—";
+        const netPctTone = showNetPct ? toneFor(t.net_pnl_pct) : undefined;
         const showGrossProfit = t.gross_profit != null && (t.wins == null || t.wins > 0);
         const showGrossLoss = t.gross_loss != null && (t.losses == null || t.losses > 0);
         const showMaxDD =
           maxDD != null &&
-          (t.trades == null || t.trades > 0) &&
+          Number.isFinite(maxDD.abs_inr) &&
+          !noTrades &&
           !(maxDD.abs_inr === 0 && maxDD.peak_inr <= 0);
-        const payoff =
+        const payoffRatio =
           showAvgWin && showAvgLoss && t.avg_loss != null && t.avg_win != null
-            ? (t.avg_win / Math.abs(t.avg_loss)).toFixed(2)
-            : "—";
+            ? t.avg_win / Math.abs(t.avg_loss)
+            : null;
+        const payoff =
+          payoffRatio != null && Number.isFinite(payoffRatio) ? payoffRatio.toFixed(2) : "—";
+        // The denominator is gross P&L after losing trades, not gross profit:
+        // label it so the ratio cannot be misread. Only meaningful against a
+        // positive gross P&L (costs ÷ |≈0 or negative gross| was absurd).
+        // A ratio against a ₹0.1K-rounded base is noise (5613.8% of gross).
+        // Below one displayed K unit the denominator is not trustworthy.
         const costDrag =
-          grossPnl !== 0 ? `${((totalCosts / Math.abs(grossPnl)) * 100).toFixed(1)}% of gross` : undefined;
+          grossPnl != null && grossPnl >= 1000 && totalCosts != null
+            ? `${((totalCosts / grossPnl) * 100).toFixed(1)}% of gross P&L`
+            : undefined;
+        const sharpeText =
+          typeof t.sharpe_ratio === "number" && Number.isFinite(t.sharpe_ratio)
+            ? t.sharpe_ratio.toFixed(2)
+            : "—";
         const skippedText =
           skipped.length > 0
-            ? `${skipped.length} skipped — ${skipped.map((s, i) => `${i > 0 ? ", " : ""}${s.symbol}${s.error ? ` (${s.error})` : ""}`).join("")}`
+            ? `${skipped.length} skipped — ${skipped.map((s) => `${s.symbol}${s.error ? ` (${s.error})` : ""}`).join(", ")}`
             : null;
+        // No hardcoded date range: the window is strategy/config data the
+        // totals payload does not carry.
         const week42Caption =
           t.n_signals != null && t.n_unfilled_friday != null
-            ? `Oct 5–9 window · ${t.n_signals} signals · ${t.n_unfilled_friday} unfilled (Fri)`
+            ? `${t.n_signals} signals · ${t.n_unfilled_friday} unfilled (Fri)`
             : null;
+        const wlbeCounts = [t.wins, t.losses, t.breakeven];
+        const wlbe =
+          wlbeCounts.every((n) => n == null)
+            ? "—"
+            : wlbeCounts
+                .map((n) => (n != null && Number.isFinite(n) ? String(n) : "—"))
+                .join("/");
         return (
-          <div className="relative min-w-0">
+          <div className="sticky top-0 z-20 min-w-0 w-full shrink-0 @container">
           <div
             id="backtest-summary"
-            className="backtest-summary border-b border-fin-border min-w-0"
+            className="backtest-summary border-b border-fin-border bg-fin-surface min-w-0"
             data-testid="results-summary"
           >
             <Show when={skippedText}>
@@ -217,52 +358,88 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               </div>
             </Show>
             <div
-              className="min-w-0"
-              style={{
-                display: "grid",
-                "grid-template-columns": "repeat(4, minmax(0, 1fr))",
-                width: "100%",
-              }}
+              className="grid min-w-0 w-full grid-cols-2 gap-1 border-b border-fin-border bg-fin-surface @sm:grid-cols-4"
               data-testid="summary-primary-grid"
             >
               <Metric
                 label="Net PnL"
-                value={formatPnlShared(netPnl)}
+                value={netPnl == null ? "—" : formatPnlDisplay(netPnl)}
                 tone={toneFor(netPnl)}
                 testid="summary-net-pnl"
+                compact
               />
+              {/* A run with no trades has no measured PF/WR: 0.0 / 0% would
+                  read as real performance, so dash them like the other
+                  inapplicable metrics. An unknown trade count does not
+                  suppress a metric that is present. */}
               <Metric
                 label="PF"
-                value={formatPf(t.pf !== undefined ? t.pf : t.profit_factor)}
+                value={noTrades ? "—" : formatPf(t.pf !== undefined ? t.pf : t.profit_factor)}
                 title="Profit factor — gross profit ÷ |gross loss| (∞ when no losses)"
                 testid="summary-pf"
+                compact
               />
               <Metric
                 label="Trades"
-                value={String(t.trades ?? 0)}
+                value={trades == null ? "—" : String(trades)}
                 subtext={t.stocks_tested != null ? `${t.stocks_tested} tested` : undefined}
                 testid="summary-trades"
+                compact
               />
               <Metric
                 label="WR"
-                value={`${winRate.toFixed(0)}%`}
-                subtext="all symbols"
+                value={noTrades || winRate == null ? "—" : formatWinRate(winRate)}
+                // Scope hint only when there is a rate to scope: on a
+                // zero-trade run WR is "—" and "all symbols" says nothing.
+                // BE is excluded from WR but counted in Trades, so say so.
+                subtext={noTrades || winRate == null ? undefined : "all symbols · BE excluded"}
                 title="Win rate (all symbols) — wins ÷ (wins + losses); breakeven trades excluded"
                 testid="summary-wr"
+                compact
               />
             </div>
+            <div className="flex min-w-0 items-center">
+              <button
+                type="button"
+                data-testid="summary-more-stats-toggle"
+                aria-expanded={moreStatsOpen()}
+                aria-controls={moreStatsId}
+                onClick={() => { setMoreStatsOpen((open) => !open); setLegendOpen(false); }}
+                className={`flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-0.5 text-ui-micro font-semibold hover:text-fin-text transition-colors ${FOCUS_RING_INSET}`}
+                style={{ color: palette.TEXT_MUTED }}
+              >
+                <span>More stats</span>
+                {moreStatsOpen() ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
+              </button>
+              <button
+                type="button"
+                data-testid="summary-metrics-legend-toggle"
+                aria-expanded={legendOpen()}
+                aria-controls={legendId}
+                onClick={() => { setLegendOpen((open) => !open); setMoreStatsOpen(false); }}
+                className={`flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-0.5 text-ui-micro font-semibold hover:text-fin-text transition-colors ${FOCUS_RING_INSET}`}
+                style={{ color: palette.TEXT_MUTED }}
+              >
+                <span>Metric definitions</span>
+                {legendOpen() ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
+              </button>
+            </div>
             <div
-              className="min-w-0"
+              id={moreStatsId}
+              className="absolute left-0 right-0 z-30 min-w-0 w-full grid-cols-3 border-b border-fin-border bg-fin-surface shadow-lg"
               style={{
-                display: "grid",
-                "grid-template-columns": "repeat(3, minmax(0, 1fr))",
-                width: "100%",
+                display: moreStatsOpen() ? "grid" : "none",
               }}
+              data-testid="summary-grid"
+            >
+            <div
+              className="grid min-w-0 w-full grid-cols-3"
+              style={{ "grid-column": "1 / -1" }}
               data-testid="summary-secondary-grid"
             >
               <Metric
                 label="Expectancy"
-                value={showExpectancy ? formatPnlShared(t.expectancy!) : "—"}
+                value={showExpectancy ? formatPnlDisplay(t.expectancy!) : "—"}
                 tone={showExpectancy ? toneFor(t.expectancy) : undefined}
                 title="Expectancy — average net P&L per trade"
                 testid="summary-expectancy"
@@ -273,11 +450,7 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 value={showMaxDD ? formatInrK(maxDD!.abs_inr) : "—"}
                 tone={showMaxDD ? "error" : undefined}
                 subtext={
-                  showMaxDD
-                    ? maxDD!.pct != null
-                      ? `${maxDD!.pct.toFixed(1)}% of peak`
-                      : "— of peak"
-                    : undefined
+                  showMaxDD ? formatDrawdownPct(maxDD) ?? "— of peak" : undefined
                 }
                 title="Max drawdown vs running peak cumulative profit — % is of peak profit, not of capital (no capital base)"
                 testid="summary-maxdd"
@@ -285,49 +458,23 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               />
               <Metric
                 label="Sharpe (per-trade)"
-                value={t.sharpe_ratio != null ? t.sharpe_ratio.toFixed(2) : "—"}
+                value={sharpeText}
                 title="Sharpe (per-trade) — mean ÷ std of per-trade net P&L, unannualised; not comparable to annualised Sharpe"
                 testid="summary-sharpe"
                 valueSize="sm"
               />
             </div>
-            <button
-              type="button"
-              data-testid="summary-more-stats-toggle"
-              aria-expanded={moreStatsOpen()}
-              aria-controls={moreStatsId}
-              onClick={() => setMoreStatsOpen((open) => !open)}
-              className="flex w-full items-center justify-between gap-2 px-2 py-1 text-ui-micro font-semibold hover:text-fin-text transition-colors"
-              style={{ color: palette.TEXT_MUTED }}
-            >
-              <span>More stats</span>
-              {moreStatsOpen() ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
-            </button>
-            <div
-              id={moreStatsId}
-              className="min-w-0"
-              style={{
-                display: moreStatsOpen() ? "grid" : "none",
-                "grid-template-columns": "repeat(3, minmax(0, 1fr))",
-                width: "100%",
-              }}
-              data-testid="summary-grid"
-            >
               <Metric
                 label="W/L/BE"
-                value={
-                  t.wins != null || t.losses != null || t.breakeven != null
-                    ? `${t.wins ?? 0}/${t.losses ?? 0}/${t.breakeven ?? 0}`
-                    : "—"
-                }
+                value={wlbe}
                 title="Wins / losses / breakeven trade counts"
                 testid="summary-wlbe"
                 valueSize="md"
               />
               <Metric
                 label="Costs"
-                value={`₹${(totalCosts / 1000).toFixed(1)}K`}
-                tone="error"
+                value={formatCosts(totalCosts)}
+                tone={totalCosts != null && totalCosts > 0 ? "error" : undefined}
                 subtext={costDrag}
                 title="Total trading costs paid"
                 testid="summary-costs"
@@ -335,24 +482,24 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               />
               <Metric
                 label="Gross"
-                value={formatPnlShared(grossPnl)}
+                value={grossPnl == null ? "—" : formatPnlDisplay(grossPnl)}
                 tone={toneFor(grossPnl)}
                 title="Gross P&L before trading costs"
                 testid="summary-gross"
                 valueSize="md"
               />
               <Metric
-                label="Gross Profit"
-                value={showGrossProfit ? formatPnlShared(t.gross_profit!) : "—"}
+                label="Win P&L"
+                value={showGrossProfit ? formatPnlDisplay(t.gross_profit!) : "—"}
                 tone={showGrossProfit ? "success" : undefined}
-                title="Sum of winning trades' net P&L"
+                title="Sum of winning trades' net P&L (after costs)"
                 testid="summary-gross-profit"
                 valueSize="md"
               />
               <Metric
-                label="Gross Loss"
+                label="Loss P&L"
                 // Backend gross_loss is a positive magnitude — negate for signed display.
-                value={showGrossLoss ? formatPnlShared(-Math.abs(t.gross_loss!)) : "—"}
+                value={showGrossLoss ? formatPnlDisplay(-Math.abs(t.gross_loss!)) : "—"}
                 tone={showGrossLoss ? "error" : undefined}
                 title="Sum of losing trades' net P&L (backend magnitude, shown negative)"
                 testid="summary-gross-loss"
@@ -360,23 +507,23 @@ export function BacktestSummary(props: BacktestSummaryProps) {
               />
               <Metric
                 label="Avg Win"
-                value={showAvgWin ? formatPnlShared(t.avg_win!) : "—"}
+                value={showAvgWin ? formatPnlDisplay(t.avg_win!) : "—"}
                 tone={showAvgWin ? "success" : undefined}
                 testid="summary-avg-win"
                 valueSize="md"
               />
               <Metric
                 label="Avg Loss"
-                value={showAvgLoss ? formatPnlShared(t.avg_loss!) : "—"}
+                value={showAvgLoss ? formatPnlDisplay(t.avg_loss!) : "—"}
                 tone={showAvgLoss ? "error" : undefined}
                 testid="summary-avg-loss"
                 valueSize="md"
               />
               <Metric
                 label="Net ÷ traded"
-                value={showNetPct ? `${toneFor(t.net_pnl_pct) === "success" ? "+" : ""}${t.net_pnl_pct!.toFixed(1)}%` : "—"}
-                tone={showNetPct ? toneFor(t.net_pnl_pct) : undefined}
-                title="Net P&L ÷ summed traded notional — not a return on capital"
+                value={netPctText}
+                tone={netPctTone}
+                title="Net P&L ÷ summed traded notional — not a return on capital; 0.0 is treated as no notional"
                 testid="summary-net-pct"
                 valueSize="md"
               />
@@ -387,6 +534,25 @@ export function BacktestSummary(props: BacktestSummaryProps) {
                 testid="summary-payoff"
                 valueSize="md"
               />
+            </div>
+            <div
+              id={legendId}
+              data-testid="summary-metrics-legend"
+              className="absolute left-0 right-0 z-30 border-b border-fin-border bg-fin-surface px-2 pb-1 text-ui-micro shadow-lg"
+              style={{
+                display: legendOpen() ? "block" : "none",
+                color: palette.TEXT_MUTED,
+              }}
+            >
+              <ul className="m-0 grid list-none grid-cols-1 gap-x-3 gap-y-0.5 p-0 @sm:grid-cols-2">
+                <For each={METRIC_DEFINITIONS}>
+                  {(item) => (
+                    <li className="min-w-0">
+                      {item.term} = {item.definition}
+                    </li>
+                  )}
+                </For>
+              </ul>
             </div>
             <Show when={week42Caption}>
               <div

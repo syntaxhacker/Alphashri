@@ -87,7 +87,6 @@ type WarningKind = "gap" | "coverage" | "data";
 const MICRO_LABEL =
   "text-ui-micro font-bold uppercase tracking-[0.08em] text-fin-text-muted whitespace-nowrap";
 const SECTION_LABEL = "text-ui-micro font-bold uppercase tracking-[0.08em] text-fin-primary";
-const SECTION_HINT = "text-ui-micro text-fin-text-muted";
 const SEGMENT_TRACK =
   "inline-flex items-center gap-0.5 rounded-[6px] border border-fin-border bg-fin-surface p-[2px]";
 const CONTROL_CELL = "flex flex-nowrap items-center min-w-0";
@@ -804,7 +803,7 @@ export function AgriPage() {
       minimum != null && minimum >= 2
         ? "month-of-year deviation"
         : "single-year profile, not a seasonal signal";
-    return `How to read: cell = % vs own monthly average · n = observations in tooltip · ${scopes} · ${honesty}`;
+    return `Cell = % vs own monthly average · n = observations · ${scopes} · ${honesty}`;
   });
   const sparkRows = createMemo(() => {
     const rows = buildSparkRows(snapshot(), comparison(), (key, fallback) =>
@@ -845,7 +844,7 @@ export function AgriPage() {
       total != null
         ? `showing ${shown} of ${total} quotes`
         : `${shown} quote${shown === 1 ? "" : "s"} shown`;
-    return `${count} · API page, not the full mandi universe`;
+    return `${count} · not the full mandi universe`;
   });
   const dispersionSummary = createMemo(() => dispersionPopulation().summary);
   const dispersionDescription = createMemo(() => {
@@ -853,14 +852,18 @@ export function AgriPage() {
     if (summary.markets === 0) {
       return "Dot = modal · bar = min–max";
     }
-    const stats = `IQR/median of these ${summary.shown}: ${formatAgriPrice(summary.q1)}–${formatAgriPrice(summary.q3)} / ${formatAgriPrice(summary.median)}`;
-    const halo = summary.outliers > 0 ? " · halo = outside this set's IQR" : "";
-    if (isMobile()) {
-      // The eight-row plot needs its panel height for labels, so the mobile
-      // caption stays to two-to-three lines.
-      return `${summary.shown} of ${summary.markets} mandis · ${stats} · as of ${formatAgriSessionDate(asOf())} · dot/bar = modal/range${halo}`;
-    }
-    return `${summary.shown} highest-priced of ${summary.markets} mandis (${quotes().length}-quote page) · ${stats} · as of ${formatAgriSessionDate(asOf())} · dot = modal · bar = min–max${halo}`;
+    const stats = `median ${formatAgriPrice(summary.median)} · IQR ${formatAgriPrice(summary.q1)}–${formatAgriPrice(summary.q3)}`;
+    const halo =
+      summary.outliers > 0
+        ? ` · halo = ${summary.outliers} outside the IQR`
+        : "";
+    const legend = isMobile() ? "dot = modal, bar = range" : "dot = modal · bar = min–max";
+    // The eight-row plot needs its panel height for labels, so the mobile
+    // caption stays to two-to-three lines.
+    const scope = isMobile()
+      ? `${summary.shown} of ${summary.markets} mandis`
+      : `Top ${summary.shown} of ${summary.markets} mandis`;
+    return `${scope} · ${stats} · ${legend}${halo} · as of ${formatAgriSessionDate(asOf())}`;
   });
   const classifiedWarnings = createMemo(() =>
     warnings().map((text, index) => ({
@@ -953,7 +956,7 @@ export function AgriPage() {
     if (mode() === "band" && asOf()) {
       const trend = facts.trend == null ? "" : ` ${formatChangePct(facts.trend)} window`;
       const cv = facts.cv == null ? "—" : `${facts.cv.toFixed(1)}%`;
-      return `How to read: bold = modal ₹/quintal · thin = tracked commodities · ${rangeLabel}${trend} · modal CV ${cv} · n=${facts.sessions} sessions · as of ${formatAgriSessionDate(asOf())}`;
+      return `Bold = selected · thin = peers · ₹/quintal · ${rangeLabel}${trend} · CV ${cv} · n=${facts.sessions} · as of ${formatAgriSessionDate(asOf())}`;
     }
     const start = asOf()
       ? formatAgriSessionDate(agriRangeStart(asOf(), agriRange(range())?.days ?? null))
@@ -974,9 +977,8 @@ export function AgriPage() {
         <Text fw={700} className={SECTION_LABEL}>
           Mandi snapshot
         </Text>
-        <Text c="dimmed" className={SECTION_HINT}>
+        <Text c="dimmed" className="text-ui-micro text-fin-text-muted">
           ₹/quintal · change vs. prior period
-          {asOf() ? ` · ${formatAgriSessionDate(asOf())}` : ""}
         </Text>
       </ToolbarRow>
       <Box
@@ -994,17 +996,10 @@ export function AgriPage() {
           >
             {formatAgriPrice(kpis()?.modal)}
           </Text>
-          <Text c="dimmed" style={typeStyle("micro")}>
-            ₹/quintal{asOf() ? ` · ${formatAgriSessionDate(asOf())}` : ""}
-          </Text>
         </Box>
         <For each={changeCells()}>
           {([label, value, testId]) => (
-            <Box
-              className="flex min-w-[78px] flex-col"
-              data-testid={testId}
-              title={`${label} price change`}
-            >
+            <Box className="flex min-w-[78px] flex-col" data-testid={testId}>
               <Text c="dimmed" className={MICRO_LABEL}>
                 {label}
               </Text>
@@ -1025,9 +1020,6 @@ export function AgriPage() {
           <Text fw={700} className="font-mono tabular-nums text-ui-body whitespace-nowrap">
             {formatAgriPrice(kpis()?.min)}–{formatAgriPrice(kpis()?.max)}
           </Text>
-          <Text c="dimmed" style={typeStyle("micro")}>
-            ₹/quintal
-          </Text>
         </Box>
         <Box className="flex min-w-[64px] flex-col" data-testid="agri-kpi-markets">
           <Text c="dimmed" className={MICRO_LABEL}>
@@ -1035,9 +1027,6 @@ export function AgriPage() {
           </Text>
           <Text fw={700} className="font-mono tabular-nums text-ui-body">
             {String(kpis()?.market_count ?? 0)}
-          </Text>
-          <Text c="dimmed" style={typeStyle("micro")}>
-            in this page
           </Text>
         </Box>
         <Show when={kpis()?.arrivals_qtl != null}>
@@ -1047,9 +1036,6 @@ export function AgriPage() {
             </Text>
             <Text fw={700} className="font-mono tabular-nums text-ui-body whitespace-nowrap">
               {formatArrivals(kpis()?.arrivals_qtl)}
-            </Text>
-            <Text c="dimmed" style={typeStyle("micro")}>
-              quintals
             </Text>
           </Box>
         </Show>
@@ -1081,9 +1067,6 @@ export function AgriPage() {
         className="sticky top-0 z-20 shrink-0 rounded-[6px] border border-fin-border bg-fin-bg px-2 py-1 sm:py-2"
       >
         <Box className="flex flex-wrap items-center gap-2 min-w-0" data-testid="agri-scan-group">
-          <Text fw={700} className={`${MICRO_LABEL} max-sm:hidden`}>
-            Scan
-          </Text>
           <Box className={CONTROL_CELL}>
             <Text c="dimmed" className={`${MICRO_LABEL} hidden sm:inline`}>
               Source
@@ -1164,11 +1147,7 @@ export function AgriPage() {
 
         <Box className="hidden h-5 w-px shrink-0 bg-fin-border lg:block" aria-hidden="true" />
 
-        <Box
-          className="flex flex-nowrap items-center gap-1 min-w-0"
-          data-testid="agri-geo-group"
-          title="Geography"
-        >
+        <Box className="flex flex-nowrap items-center gap-1 min-w-0" data-testid="agri-geo-group">
           <Text c="dimmed" className={`${MICRO_LABEL} max-sm:hidden`}>
             Geo
           </Text>
@@ -1246,18 +1225,13 @@ export function AgriPage() {
             </Text>
           </Box>
           <Show when={sourceBadge()}>
-            <Badge
-              color={palette.AGRI_CONTEXT}
-              size="xs"
-              data-testid="agri-source-badge"
-              title={sourceBadge()}
-            >
+            <Badge color={palette.AGRI_CONTEXT} size="xs" data-testid="agri-source-badge">
               {sourceBadge()}
             </Badge>
           </Show>
           <Show when={dataSource() && dataSource() !== "db"}>
             <Badge
-              color={palette.AGRI_OUTLIER}
+              color={palette.AGRI_CONTEXT}
               size="xs"
               data-testid="agri-data-source"
               title={
@@ -1297,8 +1271,7 @@ export function AgriPage() {
               className="cursor-pointer select-none text-ui-micro font-bold uppercase tracking-[0.08em] text-fin-text-muted"
               style={typeStyle("micro")}
             >
-              Data quality · {warnings().length} note{warnings().length === 1 ? "" : "s"} · open
-              for detail
+              Data quality · {warnings().length} note{warnings().length === 1 ? "" : "s"}
             </summary>
             <Box className="mt-1 flex flex-col gap-0.5">
               <For each={classifiedWarnings()}>
@@ -1373,12 +1346,6 @@ export function AgriPage() {
           className="flex min-h-0 shrink-0 flex-col gap-2 overflow-visible"
         >
           <ToolbarRow gap={8} className="shrink-0 px-1" data-testid="agri-eda-head">
-            <Text fw={700} className={`${SECTION_LABEL} max-sm:hidden`}>
-              Workspace
-            </Text>
-            <Text c="dimmed" className={`${SECTION_HINT} max-sm:hidden`}>
-              visuals first · data on demand · unavailable inputs read —
-            </Text>
             <Box className="ml-auto flex items-center gap-1" data-testid="agri-view-toggle">
               <Button
                 size="xs"
@@ -1434,7 +1401,7 @@ export function AgriPage() {
                         "min-height": isMobile() ? "360px" : "460px",
                         flex: "0 0 auto",
                       }}
-                      title="Latest mandi quotes · Data"
+                      title="Latest mandi quotes"
                       description={`₹/quintal · as of ${formatAgriSessionDate(asOf())}`}
                     >
                       <Show
@@ -1533,7 +1500,7 @@ export function AgriPage() {
                   flex: "0 0 auto",
                   "align-self": heroEmpty() ? "start" : undefined,
                 }}
-                title={`Price focus — ${commodityLabel(commodity(), commodity())}`}
+                title={`Price · ${commodityLabel(commodity(), commodity())}`}
                 description={heroCaption()}
               >
               <ToolbarRow gap={8} className="shrink-0 px-1 pb-1" data-testid="agri-mode-row">
@@ -1606,7 +1573,6 @@ export function AgriPage() {
                         variant="light"
                         onClick={() => toggleCompare(key)}
                         aria-label={`Remove ${commodityLabel(key, key)} from the comparison`}
-                        title={`Remove ${commodityLabel(key, key)} from the comparison`}
                         data-testid={`agri-compare-${key}`}
                       >
                         {commodityLabel(key, key)} ×
@@ -1708,11 +1674,7 @@ export function AgriPage() {
                 "align-self": sparkEmpty() ? "start" : undefined,
               }}
               title="Commodity universe"
-              description={
-                isMobile()
-                  ? `${sparkRows().length} commodities · change = 1M`
-                  : `${sparkRows().length} commodities · scroll for more · change = 1M`
-              }
+              description={`${sparkRows().length} commodities · 1M change`}
             >
               <Show
                 when={sparkRows().length > 0}
@@ -1739,7 +1701,7 @@ export function AgriPage() {
               scrollable
               style={{ "min-height": panelHeight(), flex: "0 0 auto" }}
               title="Rank movement · monthly"
-              description={`1 = highest mean modal (₹/quintal) among commodities priced that month · n=${rankRows().length} ${rankRows().length === 1 ? "commodity" : "commodities"} · gaps are not last place`}
+              description={`Monthly mean modal rank · ₹/quintal · n=${rankRows().length} ${rankRows().length === 1 ? "commodity" : "commodities"} · a gap is not last place`}
             >
               <Show
                 when={Object.keys(rankOption()).length > 0}

@@ -20,13 +20,16 @@ real symmetric triangle.
 
 from __future__ import annotations
 
+import pickle
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from chart_patterns import features as F
 from chart_patterns.detectors import continuation as C
-from chart_patterns.detectors.common import PATTERN_CATALOG, get_swings
+from chart_patterns.detectors.common import PATTERN_CATALOG, fmt_date, get_swings
 
 pytestmark = pytest.mark.unit
 
@@ -396,20 +399,24 @@ def test_span_covers_both_boundaries(pattern_id):
 
 @pytest.mark.parametrize("pattern_id", OWNED)
 def test_status_matches_price_crossing(pattern_id):
+    """Status is decided at the hit's own end (``make_hit(..., as_of=end_pos)``)."""
     d = F.normalize_ohlcv(GEOMETRIES[pattern_id]())
     hit = detector(pattern_id)(d, {})[0]
-    last = float(d["close"].iloc[-1])
+    end_idx = _pos_map(d)[hit.end_date]
+    last = float(d["close"].iloc[end_idx])
     if hit.direction == "bearish":
         crossed = last < hit.breakout_level
-        prior_beyond = (d["close"].iloc[:] < hit.breakout_level)
+        distance_pct = (hit.breakout_level - last) / hit.breakout_level * 100.0
     else:
         crossed = last > hit.breakout_level
-        prior_beyond = (d["close"].iloc[:] > hit.breakout_level)
+        distance_pct = (last - hit.breakout_level) / hit.breakout_level * 100.0
     if hit.status == "confirmed":
         assert crossed, f"{pattern_id}: confirmed but price is not beyond breakout"
     if hit.status == "failed":
         assert not crossed, f"{pattern_id}: failed status but price is beyond breakout"
-        assert bool(prior_beyond.any())
+        # Anchored at end_pos there is no cross-back scan, so ``failed`` is the
+        # stale-drift branch: price sits far on the wrong side of the level.
+        assert distance_pct <= -2.0, f"{pattern_id}: failed but only {distance_pct:.2f}% away"
 
 
 def test_pennant_requires_convergence():
@@ -446,24 +453,31 @@ def test_flags_breakout_meets_consolidation_box(pattern_id):
 
 
 
-def test_descending_channel_rejects_opposite_upper_break():
-    """Price rallying through the upper edge invalidates a bearish channel."""
+def test_descending_channel_keeps_hit_when_price_later_breaks_up():
+    """A rally *after* the pattern end no longer erases the historical hit.
+
+    The opposite-break guard is anchored at the hit's own end bar, so it only
+    rejects a channel already invalidated when the hit was decided. Later bars
+    must not rewrite it (that was the look-ahead leak).
+    """
     clean = F.normalize_ohlcv(_descending_channel())
     broken = F.normalize_ohlcv(_descending_channel_broken_up())
     assert C.detect_descending_channel(clean, {}), "clean descending channel should fire"
-    assert C.detect_descending_channel(broken, {}) == [], (
-        "price breaking up through the opposite boundary must not be a short"
-    )
+    hits = C.detect_descending_channel(broken, {})
+    assert hits, "the hit decided before the rally must survive"
+    pos = _pos_map(broken)
+    for hit in hits:
+        # end_date is a decision bar inside the channel, not the rally top
+        assert pos[hit.end_date] < len(broken) - 1
 
 
-def test_ascending_triangle_rejects_opposite_support_break():
-    """A close below rising support invalidates a bullish ascending triangle."""
+def test_ascending_triangle_keeps_hit_when_price_later_breaks_down():
+    """A breakdown *after* the pattern end no longer erases the historical hit."""
     clean = F.normalize_ohlcv(_ascending_triangle())
     broken = F.normalize_ohlcv(_ascending_triangle_broken_down())
     assert C.detect_ascending_triangle(clean, {}), "clean ascending triangle should fire"
-    assert C.detect_ascending_triangle(broken, {}) == [], (
-        "a downside resolution must not be labelled an upside breakout"
-    )
+    hits = C.detect_ascending_triangle(broken, {})
+    assert hits, "the hit decided before the breakdown must survive"
 
 
 def test_pennant_requires_clear_convergence():
@@ -614,3 +628,66 @@ def test_every_hit_carries_pivot_markers(pattern_id):
         assert set(p) >= {"t", "price", "kind"}
         assert p["kind"] in {"high", "low"}
         assert p["t"]
+
+
+# --- boundary projection inside the traded window -------------------------
+#
+# The shared span is the overlap of the two envelopes, but each envelope is
+# fitted on pivots over its *own* span. When the other envelope ends the
+# overlap earlier, projecting the boundary at that end extrapolates past its
+# last pivot: on ABB/1h the ascending channel reported breakout 7703.27 (and
+# stop 7603.35) against a window high of 7549.50. A re-fit may only be adopted
+# when the projected breakout boundary is still inside the span's traded range.
+
+_CANDLE_DIR = Path(__file__).resolve().parents[1] / "experiments/data/pattern_cache/candles"
+
+
+def _real_frame(timeframe: str, symbol: str) -> pd.DataFrame:
+    files = sorted((_CANDLE_DIR / timeframe).glob(f"{symbol}.lb*.v3.pkl"))
+    if not files:
+        pytest.skip(f"{symbol}/{timeframe} candle cache not available")
+    with open(files[-1], "rb") as f:
+        return F.normalize_ohlcv(pickle.load(f))
+
+
+def _price_mirror(df: pd.DataFrame) -> pd.DataFrame:
+    """Same real frame reflected around a constant: highs <-> lows, up <-> down."""
+    k = float(df["high"].max()) + float(df["low"].min())
+    out = df.copy()
+    out["open"] = k - df["open"]
+    out["high"] = k - df["low"]
+    out["low"] = k - df["high"]
+    out["close"] = k - df["close"]
+    return out
+
+
+def _window_extremes(hit, df):
+    pos = {fmt_date(df.index[i]): i for i in range(len(df))}
+    sp, ep = pos[hit.start_date], pos[hit.end_date]
+    return float(df["low"].iloc[sp : ep + 1].min()), float(df["high"].iloc[sp : ep + 1].max())
+
+
+def test_ascending_channel_projection_stays_in_window():
+    """Bullish: breakout and ATR stop never project above the window high."""
+    df = _real_frame("1h", "ABB")
+    hits = C.detect_ascending_channel(df, {})
+    assert hits, "ABB/1h should still produce an ascending channel"
+    for hit in hits:
+        _lo, hi = _window_extremes(hit, df)
+        assert hit.breakout_level <= hi, (
+            f"breakout {hit.breakout_level} above window high {hi}"
+        )
+        assert hit.stop <= hi, f"stop {hit.stop} above window high {hi}"
+
+
+def test_descending_channel_projection_stays_in_window():
+    """Mirrored bound: bearish breakout and stop never project below the low."""
+    df = _price_mirror(_real_frame("1h", "ABB"))
+    hits = C.detect_descending_channel(df, {})
+    assert hits, "the mirrored ABB/1h frame should produce a descending channel"
+    for hit in hits:
+        lo, _hi = _window_extremes(hit, df)
+        assert hit.breakout_level >= lo, (
+            f"breakout {hit.breakout_level} below window low {lo}"
+        )
+        assert hit.stop >= lo, f"stop {hit.stop} below window low {lo}"

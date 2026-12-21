@@ -222,7 +222,7 @@ describe("AnalyticsPanel", () => {
     await waitFor(() => expect(screen.getByTestId("surface-chart-empty")).toHaveTextContent("No surface grid"));
 
     setTab("smile");
-    await waitFor(() => expect(screen.getByTestId("smile-chart-empty")).toHaveTextContent("No IV quotes"));
+    await waitFor(() => expect(screen.getByTestId("smile-chart-empty")).toHaveTextContent("No valid IV quotes"));
 
     setLegs(0);
     setTab("prob");

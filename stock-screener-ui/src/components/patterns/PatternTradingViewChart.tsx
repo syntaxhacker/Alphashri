@@ -1,4 +1,14 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js";
 import {
   CandlestickSeries,
   ColorType,
@@ -22,6 +32,7 @@ import type {
   ChartCandle,
   ChartIndicators,
   PatternHitDTO,
+  PatternKeyPoint,
   SRZone,
 } from "@/types/chartPatterns";
 import {
@@ -37,8 +48,9 @@ import {
 import { ZONE_BORDER_ALPHA, ZoneBandPrimitive } from "./ZoneBandPrimitive";
 import { CROSSES_LEGEND_NAME } from "./patternIndicatorData";
 import { chartPriceLocale, formatChartPrice } from "./chartFormat";
+import { formatIstDateStamp } from "./datetime";
 import { KEY_POINTS_LEGEND_NAME, PIVOT_LEGEND_NAME } from "@/config/patterns";
-import { MARKET_TIME_ZONE, type ChartMarket } from "@/utils/chart/time";
+import { MARKET_TIME_ZONE, toEpochSeconds, type ChartMarket } from "@/utils/chart/time";
 import { tvDateBadgeLabel, tvTickMarkFormatter, tvTimeFormatter } from "@/utils/tvTimeFormat";
 import type { ImpliedMove } from "@/hooks/useImpliedMove";
 import { displayStatusForHit, type DisplayTone } from "./patternDisplayStatus";
@@ -76,12 +88,266 @@ function clampWidth(w?: number): LineWidth {
 /** Stable empty set so the visibility effect never sees a new reference. */
 const EMPTY_HIDDEN: ReadonlySet<string> = new Set<string>();
 
+/**
+ * Legend names for the optional implied-move and open-interest layers. The
+ * band/cone and every OI line are opt-in: a host hides them by putting these
+ * names in `hiddenNames`, and the pattern legend toggles them like any other
+ * overlay.
+ */
+export const IMPLIED_MOVE_LEGEND_NAME = "IM";
+export const OI_LEVELS_LEGEND_NAME = "OI";
+
+/** True when both sets hold exactly the same names (order is irrelevant). */
+function sameStringSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  for (const value of a) {
+    if (!b.has(value)) return false;
+  }
+  return true;
+}
+
+/**
+ * Dev-only live-instance counter used by the chart perf audit to catch leaks.
+ * Production builds compile the body away (`import.meta.env.DEV` is false).
+ */
+function trackChartInstance(delta: 1 | -1): void {
+  if (!import.meta.env.DEV || typeof window === "undefined") return;
+  const host = window as Window & { __patternChartInstances?: number };
+  host.__patternChartInstances = Math.max(0, (host.__patternChartInstances ?? 0) + delta);
+}
+
 const CANDLE_UP = palette.MARKER_BORDER;
 const CANDLE_DOWN = palette.SCALE_BLUE[6] ?? palette.NEGATIVE;
 const PARTIAL_OPACITY = 0.4;
 
 /** Crosses are noise past a dozen; keep the most recent visible ones. */
 export const MAX_VISIBLE_CROSSES = 12;
+
+/**
+ * Minimum horizontal px per bar. At the old ~1.7px spacing a 250-400 bar
+ * window painted 1-2px candle bodies that read as noise; 5px keeps the body
+ * itself at 3px or more.
+ */
+export const MIN_BAR_SPACING_PX = 5;
+/** The fitted pattern window never paints narrower than this. */
+export const PATTERN_FIT_MIN_WIDTH_PX = 120;
+
+/** A horizontal guide drawn for the selected hit (breakout/trigger/neckline). */
+export interface PatternGuide {
+  name: string;
+  price: number;
+  color: string;
+  lineStyle: "solid" | "dashed";
+}
+
+function validPrice(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+/**
+ * Structural guides for the selected hit: the breakout price and, when the
+ * pattern carries them, a distinct neckline/trigger. Target and Stop are
+ * deliberately not drawn (the user asked for them hidden entirely). The
+ * stored hit DTO is the only source: `/results` strips these fields,
+ * `GET /hit/{id}` keeps them. Duplicate prices collapse to the first guide.
+ */
+export function patternGuidesFor(hit: PatternHitDTO | null | undefined): PatternGuide[] {
+  if (!hit) return [];
+  const guides: PatternGuide[] = [];
+  const seen = new Set<string>();
+  const add = (
+    name: string,
+    price: number | null | undefined,
+    color: string,
+    lineStyle: PatternGuide["lineStyle"],
+  ) => {
+    if (!validPrice(price)) return;
+    const key = price.toFixed(2);
+    if (seen.has(key)) return;
+    seen.add(key);
+    guides.push({ name, price, color, lineStyle });
+  };
+  const breakout = validPrice(hit.breakout_level)
+    ? hit.breakout_level
+    : validPrice(hit.trigger_upper)
+      ? hit.trigger_upper
+      : hit.trigger_lower;
+  add("Breakout", breakout, palette.MARKER_BORDER, "solid");
+  add(
+    "Neckline",
+    validPrice(hit.trigger_lower) && hit.trigger_lower !== breakout ? hit.trigger_lower : null,
+    palette.SCALE_BLUE[3] ?? palette.INFO,
+    "dashed",
+  );
+  add(
+    "Trigger",
+    validPrice(hit.trigger_upper) &&
+      hit.trigger_upper !== breakout &&
+      hit.trigger_upper !== hit.trigger_lower
+      ? hit.trigger_upper
+      : null,
+    palette.SCALE_BLUE[2] ?? palette.INFO,
+    "dashed",
+  );
+  return guides;
+}
+
+export interface PatternFitRangeInput {
+  /** First candle index of the pattern geometry. */
+  startIndex: number;
+  /** Last candle index of the pattern geometry. */
+  endIndex: number;
+  barCount: number;
+  /** Plot width in px (the price axis excluded). */
+  paneWidth: number;
+  /** Right whitespace kept by the time scale. */
+  rightOffset?: number;
+}
+
+export interface PatternFitRange {
+  from: number;
+  to: number;
+  /** Width the pattern geometry itself receives at this range. */
+  patternWidthPx: number;
+}
+
+/**
+ * Logical range that frames one pattern: a small pad of context, a floor of
+ * `PATTERN_FIT_MIN_WIDTH_PX` for the geometry, and a ceiling of one bar per
+ * `MIN_BAR_SPACING_PX` so candles stay readable. Falls back to the whole
+ * pattern when it is longer than the bar budget.
+ */
+export function patternFitLogicalRange(input: PatternFitRangeInput): PatternFitRange | null {
+  const { barCount, paneWidth } = input;
+  if (
+    !Number.isFinite(barCount) ||
+    barCount <= 0 ||
+    !Number.isFinite(paneWidth) ||
+    paneWidth <= 0 ||
+    !Number.isFinite(input.startIndex) ||
+    !Number.isFinite(input.endIndex)
+  ) {
+    return null;
+  }
+  const start = Math.max(0, Math.min(barCount - 1, Math.min(input.startIndex, input.endIndex)));
+  const end = Math.max(0, Math.min(barCount - 1, Math.max(input.startIndex, input.endIndex)));
+  // A one-bar pattern still needs a width to measure against.
+  const span = Math.max(1, end - start);
+  const rightOffset =
+    Number.isFinite(input.rightOffset) && (input.rightOffset ?? 0) > 0 ? input.rightOffset! : 0;
+  const comfortBars = Math.max(span + 2, Math.ceil(span * 2.2));
+  const widthCeiling = Math.max(
+    span + 2,
+    Math.floor((span * paneWidth) / PATTERN_FIT_MIN_WIDTH_PX),
+  );
+  const barCap = Math.max(6, Math.floor(paneWidth / MIN_BAR_SPACING_PX));
+  let total = Math.min(comfortBars, widthCeiling, barCap);
+  total = Math.max(total, Math.min(span + 2, barCap));
+  const center = (start + end) / 2;
+  let from = Math.round(center - total / 2);
+  const minFrom = -2;
+  const maxFrom = Math.max(minFrom, barCount - 1 + rightOffset - total);
+  from = Math.max(minFrom, Math.min(from, maxFrom));
+  const to = from + total;
+  return { from, to, patternWidthPx: (span / total) * paneWidth };
+}
+
+/**
+ * Bars kept by the generic (no pattern) fit. Compact panes derive the budget
+ * from their width so bar spacing never drops below `MIN_BAR_SPACING_PX`;
+ * wide panes keep the historical `COMPACT_INITIAL_BAR_CAP`.
+ */
+export function initialBarBudget(paneWidth: number, chartWidth?: number): number {
+  if (!isCompactChartWidth(chartWidth)) return COMPACT_INITIAL_BAR_CAP;
+  const spacing =
+    Number.isFinite(paneWidth) && paneWidth > 0
+      ? Math.floor(paneWidth / MIN_BAR_SPACING_PX)
+      : COMPACT_INITIAL_BAR_CAP;
+  return Math.max(30, Math.min(COMPACT_INITIAL_BAR_CAP, spacing));
+}
+
+/** Nearest candle index for an epoch; candles are ascending by time. */
+function nearestCandleIndex(
+  candles: readonly { time: number }[],
+  epoch: number,
+): number | null {
+  if (!Number.isFinite(epoch) || candles.length === 0) return null;
+  let lo = 0;
+  let hi = candles.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (candles[mid]!.time < epoch) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo <= 0) return 0;
+  if (lo >= candles.length) return candles.length - 1;
+  const before = candles[lo - 1]!;
+  const after = candles[lo]!;
+  return epoch - before.time <= after.time - epoch ? lo - 1 : lo;
+}
+
+/** Epoch bounds of a hit's drawn geometry (trendlines, key points, pivots). */
+function patternTimeBounds(
+  hit: PatternHitDTO,
+  timeZone: string,
+): { from: number; to: number } | null {
+  const times: number[] = [];
+  const push = (value: string | null | undefined) => {
+    if (!value) return;
+    const epoch = toEpochSeconds(value, timeZone);
+    if (Number.isFinite(epoch)) times.push(epoch);
+  };
+  for (const line of hit.trendlines ?? []) {
+    for (const point of line) push(point.t);
+  }
+  for (const point of hit.key_points ?? []) push(point.t);
+  for (const pivot of hit.pivots ?? []) push(pivot.t);
+  if (times.length === 0) {
+    push(hit.start_date);
+    push(hit.end_date);
+  }
+  if (times.length === 0) return null;
+  return { from: Math.min(...times), to: Math.max(...times) };
+}
+
+/** `B/XA 0.618`-style ratios the harmonic detector writes into `notes`. */
+export function parseHarmonicRatios(notes: string | null | undefined): string[] {
+  if (!notes) return [];
+  const ratios: string[] = [];
+  const seen = new Set<string>();
+  const re = /(?:^|[\s;,()])([A-Z]{1,2}\/[A-Z]{1,2})\s+(\d*\.?\d+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(notes)) !== null) {
+    const text = `${match[1]} ${match[2]}`;
+    if (seen.has(text)) continue;
+    seen.add(text);
+    ratios.push(text);
+  }
+  return ratios;
+}
+
+/** X/A/B/C/D for five-point harmonics, A/B/C/D for four-point ones. */
+export function harmonicKeyPointLabels(count: number): string[] {
+  if (count >= 5) return ["X", "A", "B", "C", "D", ...Array(Math.max(0, count - 5)).fill("")];
+  if (count === 4) return ["A", "B", "C", "D"];
+  return [];
+}
+
+/** Chart label for one key point: harmonic pivots use X/A/B/C/D. */
+export function keyPointDisplayLabel(
+  hit: Pick<PatternHitDTO, "family">,
+  point: PatternKeyPoint,
+  index: number,
+  count: number,
+): string {
+  if (hit.family === "harmonic") {
+    const labels = harmonicKeyPointLabels(count);
+    const label = labels[index];
+    if (label) return label;
+  }
+  return point.label;
+}
 
 /** On-canvas indicator tag order; lower wins a slot when space is tight. */
 const INDICATOR_LABEL_PRIORITY: readonly string[] = [
@@ -99,6 +365,13 @@ interface LabelRect {
   h: number;
 }
 
+/** One compact right-edge tag drawn by the overlay label column. */
+interface EdgeLabelEntry {
+  name: string;
+  price: number;
+  color: string;
+}
+
 interface CrossMarkerEntry {
   marker: TVMarker;
   /** Candle index, used to clip crosses to the visible logical range. */
@@ -112,6 +385,13 @@ interface MarkerCache {
   others: TVMarker[];
   /** Visible, non-partial crosses in candle order. */
   crosses: CrossMarkerEntry[];
+}
+
+/** A price line kept across rebuilds, keyed by title + duplicate occurrence. */
+interface PriceLineEntry {
+  key: string;
+  name: string;
+  line: IPriceLine;
 }
 
 interface CachedLineLabel {
@@ -129,6 +409,10 @@ interface CachedZoneLabel {
   fullText: string;
   compactText: string;
   fallbackTexts: string[];
+  /** Alpha-composited paint strings, rebuilt only when the zone data changes. */
+  fillStyle: string;
+  strokeStyle: string;
+  textStyle: string;
 }
 
 interface OffscreenLevel extends TVLevel {
@@ -187,6 +471,8 @@ export const ZONE_LABEL_MAX_WIDTH_RATIO = 0.45;
 export const ZONE_LABEL_RIGHT_GUTTER = 88;
 /** Height of the zone pill, including its border. */
 export const ZONE_LABEL_HEIGHT = 14;
+/** Backdrop of every overlay pill (zones, chips, tags). */
+const ZONE_LABEL_FILL = "rgba(8,8,8,0.92)";
 /** Charts narrower than this use every compact-mode reduction (labels, fit). */
 export const COMPACT_CHART_WIDTH = 640;
 /** Charts narrower than this use the compact (touch-count-free) label. */
@@ -375,36 +661,84 @@ export function initialVisibleLogicalRange(
   return { from: firstVisible - padBars, to: barCount - 1 + offset + padBars };
 }
 
-function overlaps(
-  placed: readonly LabelRect[],
-  bx: number,
-  by: number,
-  w: number,
-  h: number,
-): boolean {
-  return placed.some((p) => bx < p.x + p.w && bx + w > p.x && by < p.y + p.h && by + h > p.y);
+/** Row height of the label-occupancy buckets; a 14-16 px label spans 2-3 rows. */
+const OCCUPANCY_ROW_PX = 8;
+
+interface OccupiedSpan {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
 }
 
-/** Nearest free vertical slot, or null when every slot collides. */
-function findVerticalSlot(
-  placed: readonly LabelRect[],
-  bx: number,
-  w: number,
-  desiredY: number,
-  h: number,
-  paneHeight: number,
-): number | null {
-  const maxY = Math.max(0, paneHeight - h);
-  const start = Math.min(Math.max(desiredY, 0), maxY);
-  const step = h + 2;
-  for (let guard = 0; guard <= 24; guard++) {
-    const candidates = guard === 0 ? [start] : [start + guard * step, start - guard * step];
-    for (const by of candidates) {
-      if (by < 0 || by > maxY) continue;
-      if (!overlaps(placed, bx, by, w, h)) return by;
-    }
+/**
+ * Row-bucketed occupancy index for label placement. The old slot search
+ * rescanned every placed rect for each of its 25 guard offsets (O(k^2) once a
+ * frame holds k labels); bucketing rects by the rows they touch keeps a probe
+ * to the two or three rows a label spans. The exact rect test is kept, so
+ * edge-touching labels still count as free just like the linear scan.
+ */
+class LabelOccupancy {
+  private readonly rows: OccupiedSpan[][];
+  private readonly rowHeight: number;
+
+  constructor(
+    placed: readonly LabelRect[] = [],
+    paneHeight = 0,
+    rowHeight = OCCUPANCY_ROW_PX,
+  ) {
+    this.rowHeight = Math.max(1, rowHeight);
+    const rowCount = Math.max(1, Math.ceil(Math.max(0, paneHeight) / this.rowHeight));
+    this.rows = Array.from({ length: rowCount }, () => []);
+    for (const rect of placed) this.add(rect);
   }
-  return null;
+
+  add(rect: LabelRect): void {
+    if (!(rect.w > 0) || !(rect.h > 0)) return;
+    const first = Math.max(0, Math.floor(rect.y / this.rowHeight));
+    const last = Math.min(
+      this.rows.length - 1,
+      Math.max(first, Math.ceil((rect.y + rect.h) / this.rowHeight) - 1),
+    );
+    const span: OccupiedSpan = {
+      x0: rect.x,
+      x1: rect.x + rect.w,
+      y0: rect.y,
+      y1: rect.y + rect.h,
+    };
+    for (let row = first; row <= last; row++) this.rows[row]!.push(span);
+  }
+
+  private collides(bx: number, by: number, w: number, h: number): boolean {
+    const first = Math.max(0, Math.floor(by / this.rowHeight));
+    const last = Math.min(
+      this.rows.length - 1,
+      Math.max(first, Math.ceil((by + h) / this.rowHeight) - 1),
+    );
+    for (let row = first; row <= last; row++) {
+      for (const span of this.rows[row]!) {
+        if (bx < span.x1 && bx + w > span.x0 && by < span.y1 && by + h > span.y0) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Nearest free vertical slot, or null when every slot collides. */
+  findSlot(bx: number, w: number, desiredY: number, h: number, paneHeight: number): number | null {
+    const maxY = Math.max(0, paneHeight - h);
+    const start = Math.min(Math.max(desiredY, 0), maxY);
+    const step = h + 2;
+    for (let guard = 0; guard <= 24; guard++) {
+      const candidates = guard === 0 ? [start] : [start + guard * step, start - guard * step];
+      for (const by of candidates) {
+        if (by < 0 || by > maxY) continue;
+        if (!this.collides(bx, by, w, h)) return by;
+      }
+    }
+    return null;
+  }
 }
 
 export interface IndicatorTagCandidate {
@@ -480,16 +814,18 @@ export function layoutIndicatorTags(
   }
 
   const placed: LabelRect[] = [...(geometry.placed ?? [])];
+  const occupancy = new LabelOccupancy(placed, geometry.paneHeight);
   const tags: ChartTagRect[] = [];
   for (const row of rows) {
     const w = geometry.measure(row.label);
     if (w > available) continue;
     const x = geometry.paneWidth - w - 4;
     if (x < geometry.gutterLeft) continue;
-    const y = findVerticalSlot(placed, x, w, row.y - h / 2, h, geometry.paneHeight);
+    const y = occupancy.findSlot(x, w, row.y - h / 2, h, geometry.paneHeight);
     if (y == null) continue;
     const rect: ChartTagRect = { ...row, x, y, w, h };
     placed.push(rect);
+    occupancy.add(rect);
     tags.push(rect);
   }
   return { tags, compact };
@@ -540,6 +876,21 @@ function upperBoundCross(entries: readonly CrossMarkerEntry[], value: number): n
   return lo;
 }
 
+/** Merge two time-sorted marker lists into one time-sorted list. */
+function mergeSortedMarkers(a: readonly TVMarker[], b: readonly TVMarker[]): TVMarker[] {
+  if (b.length === 0) return a as TVMarker[];
+  if (a.length === 0) return b as TVMarker[];
+  const merged: TVMarker[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    merged.push(a[i]!.time <= b[j]!.time ? a[i++]! : b[j++]!);
+  }
+  while (i < a.length) merged.push(a[i++]!);
+  while (j < b.length) merged.push(b[j++]!);
+  return merged;
+}
+
 /** Merge sorted non-cross markers with a sorted cross slice, no re-sort. */
 function mergeVisibleMarkers(
   others: readonly TVMarker[],
@@ -567,6 +918,20 @@ function mergeVisibleMarkers(
   return merged;
 }
 
+/**
+ * One straight edge per pattern boundary. The backend can emit a boundary as a
+ * multi-point polyline (a channel carries start/mid/end); painting every point
+ * as one polyline turns two boundaries into a self-crossing fan. Keeping the
+ * first and last point preserves the boundary's direction and extent.
+ */
+export function straightenBoundaryLine(points: TVLine["points"]): TVLine["points"] {
+  if (points.length <= 2) return points;
+  const first = points[0]!;
+  const last = points[points.length - 1]!;
+  if (first.time === last.time) return [first];
+  return [first, last];
+}
+
 function lineStyleOf(line: TVLine): LineStyle {
   if (line.lineStyle === "dashed") return LineStyle.Dashed;
   if (line.lineStyle === "dotted") return LineStyle.Dotted;
@@ -588,109 +953,219 @@ export function logicalRangesEqual(
 }
 
 /**
- * Cheap content signature of one built chart payload. Revalidation rebuilds
+ * Epoch window covered by the visible logical range, with one bar of slack on
+ * each side so a band whose edge is just off-screen still paints its sliver.
+ * `null` means "no range information" (draw everything); an inverted window
+ * (`from > to`) means the viewport sits entirely past the data, so nothing can
+ * be visible. Callers use this to reject off-screen zones *before* paying for
+ * coordinate conversions.
+ */
+function visibleEpochBounds(
+  candles: readonly { time: number }[],
+  range: LogicalRangeLike | null,
+): { from: number; to: number } | null {
+  if (!range || candles.length === 0) return null;
+  const first = Math.max(0, Math.floor(range.from) - 1);
+  const last = Math.min(candles.length - 1, Math.ceil(range.to) + 1);
+  if (first > last) return { from: Number.POSITIVE_INFINITY, to: Number.NEGATIVE_INFINITY };
+  return { from: candles[first]!.time, to: candles[last]!.time };
+}
+
+interface ContentHasher {
+  int(n: number): void;
+  num(n: number): void;
+  str(s: string | null | undefined): void;
+  digest(): number;
+}
+
+/** FNV-1a rolling hash, allocation-free per call. */
+function contentHasher(): ContentHasher {
+  let h = 2166136261 >>> 0;
+  const int = (n: number) => {
+    const v = Math.round(Number.isFinite(n) ? n : 0);
+    h = Math.imul(h ^ (v | 0), 16777619) >>> 0;
+    h = Math.imul(h ^ Math.floor(v / 4294967296), 16777619) >>> 0;
+  };
+  const num = (n: number) => int((Number.isFinite(n) ? n : 0) * 100);
+  const str = (s: string | null | undefined) => {
+    const text = s ?? "";
+    for (let i = 0; i < text.length; i++) {
+      h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+    }
+    h = Math.imul(h ^ 0x2c, 16777619) >>> 0;
+  };
+  return { int, num, str, digest: () => h };
+}
+
+function mixCandle(h: ContentHasher, candle: BuildPatternTVDataResult["candles"][number]): void {
+  h.int(candle.time);
+  h.num(candle.open);
+  h.num(candle.high);
+  h.num(candle.low);
+  h.num(candle.close);
+  h.int(candle.isPartial ? 1 : 0);
+}
+
+function mixVolume(h: ContentHasher, volume: BuildPatternTVDataResult["volume"][number]): void {
+  h.int(volume.time);
+  h.num(volume.value);
+  h.str(volume.color);
+}
+
+function mixLevel(h: ContentHasher, level: TVLevel): void {
+  h.str(level.title);
+  h.num(level.price);
+  h.str(level.color);
+  h.int(level.width);
+  h.str(level.lineStyle);
+}
+
+function mixLine(h: ContentHasher, line: TVLine): void {
+  h.str(line.id);
+  h.str(line.legendName);
+  h.str(line.name);
+  h.str(line.color);
+  h.int(line.width);
+  h.str(line.lineStyle ?? (line.dashed ? "dashed" : "solid"));
+  h.str(line.label);
+  h.int(line.labelEligible ? 1 : 0);
+  h.str(line.labelAt);
+  h.int(line.points.length);
+  for (const point of line.points) {
+    h.int(point.time);
+    h.num(point.value);
+  }
+}
+
+function mixMarker(h: ContentHasher, marker: TVMarker): void {
+  h.int(marker.time);
+  h.str(marker.text);
+  h.str(marker.group);
+  h.str(marker.legendName);
+  h.str(marker.position);
+  h.str(marker.shape);
+  h.num(marker.price ?? Number.NaN);
+  h.str(marker.color);
+  h.num(marker.size ?? Number.NaN);
+}
+
+function mixZone(h: ContentHasher, zone: TVRect): void {
+  h.str(zone.kind);
+  h.num(zone.top);
+  h.num(zone.bottom);
+  h.int(zone.start);
+  h.int(zone.end);
+  h.num(zone.touches ?? Number.NaN);
+  h.num(zone.score ?? Number.NaN);
+  h.num(zone.bars_since_touch ?? Number.NaN);
+  h.str(zone.legendName);
+  h.str(zone.color);
+}
+
+/** Signature of one layer: a kind tag, its length and every painted field. */
+function layerSignature(
+  kind: string,
+  length: number,
+  mix: (h: ContentHasher) => void,
+): string {
+  const h = contentHasher();
+  h.str(kind);
+  h.int(length);
+  mix(h);
+  return `${length}|${h.digest()}`;
+}
+
+/**
+ * Full content signature of one built chart payload. Revalidation rebuilds
  * this object on every arrival (phase/LevelBook/IM/live quote), often with
- * identical content; the signature lets the data effect skip `setData` and
- * price/trend-line recreation entirely in that case. Rolling hash over
- * candle count + first/last bar (time/OHLC/partial), volume ends, every
- * level/line/marker/zone key field and indicator ids + end points — O(n)
- * with no allocation, like `candleSignature` in TradingViewChart.
+ * identical content; the signature lets a consumer reuse the previous object
+ * or skip a repaint in that case. Every candle, point, level, marker and zone
+ * is hashed, so a middle-bar correction can never be mistaken for a no-op.
  */
 export function patternChartDataSignature(
   d: BuildPatternTVDataResult,
   identity = "",
 ): string {
-  let h = 2166136261 >>> 0;
-  const mixInt = (n: number) => {
-    const v = Math.round(Number.isFinite(n) ? n : 0);
-    h = Math.imul(h ^ (v | 0), 16777619) >>> 0;
-    h = Math.imul(h ^ Math.floor(v / 4294967296), 16777619) >>> 0;
-  };
-  const mixNum = (n: number) => mixInt((Number.isFinite(n) ? n : 0) * 100);
-  const mixStr = (s: string) => {
-    for (let i = 0; i < s.length; i++) {
-      h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
+  const h = contentHasher();
+  h.str(identity);
+  h.int(d.candles.length);
+  for (const candle of d.candles) mixCandle(h, candle);
+  h.int(d.volume.length);
+  for (const volume of d.volume) mixVolume(h, volume);
+  h.int(d.levels.length);
+  for (const level of d.levels) mixLevel(h, level);
+  h.int(d.lines.length);
+  for (const line of d.lines) mixLine(h, line);
+  h.int(d.indicatorLines.length);
+  for (const line of d.indicatorLines) mixLine(h, line);
+  h.int(d.markers.length);
+  for (const marker of d.markers) mixMarker(h, marker);
+  h.int(d.zones.length);
+  for (const zone of d.zones) mixZone(h, zone);
+  return `${d.candles.length}|${h.digest()}`;
+}
+
+/** Per-layer signatures: one changed layer repaints only that layer. */
+function candleLayerSignature(d: BuildPatternTVDataResult, partial: number | null): string {
+  return layerSignature("candles", d.candles.length, (h) => {
+    for (const candle of d.candles) mixCandle(h, candle);
+    h.int(d.volume.length);
+    for (const volume of d.volume) mixVolume(h, volume);
+    h.int(partial ?? -1);
+  });
+}
+
+function levelsLayerSignature(d: BuildPatternTVDataResult): string {
+  return layerSignature("levels", d.levels.length, (h) => {
+    for (const level of d.levels) mixLevel(h, level);
+  });
+}
+
+function linesLayerSignature(d: BuildPatternTVDataResult): string {
+  return layerSignature("lines", d.lines.length, (h) => {
+    for (const line of d.lines) mixLine(h, line);
+  });
+}
+
+function markersLayerSignature(
+  d: BuildPatternTVDataResult,
+  partial: number | null,
+): string {
+  return layerSignature("markers", d.markers.length, (h) => {
+    for (const marker of d.markers) mixMarker(h, marker);
+    // The partial bar's crosses are suppressed, so partial-ness is part of
+    // what the marker layer paints even when the marker list itself is equal.
+    h.int(partial ?? -1);
+  });
+}
+
+function zonesLayerSignature(d: BuildPatternTVDataResult): string {
+  return layerSignature("zones", d.zones.length, (h) => {
+    for (const zone of d.zones) mixZone(h, zone);
+  });
+}
+
+/** Points-only signature: a style change must not trigger `setData`. */
+function pointsSignature(points: readonly { time: number; value: number }[]): string {
+  return layerSignature("points", points.length, (h) => {
+    for (const point of points) {
+      h.int(point.time);
+      h.num(point.value);
     }
-    h = Math.imul(h ^ 0x2c, 16777619) >>> 0;
-  };
-  mixStr(identity);
+  });
+}
 
-  const mixCandleEnds = (candles: BuildPatternTVDataResult["candles"]) => {
-    mixInt(candles.length);
-    const ends = [candles[0], candles[candles.length - 1]];
-    for (const c of ends) {
-      if (!c) continue;
-      mixInt(c.time);
-      mixNum(c.open);
-      mixNum(c.high);
-      mixNum(c.low);
-      mixNum(c.close);
-      mixInt(c.isPartial ? 1 : 0);
-    }
-  };
-  mixCandleEnds(d.candles);
-
-  mixInt(d.volume.length);
-  for (const vol of [d.volume[0], d.volume[d.volume.length - 1]]) {
-    if (!vol) continue;
-    mixInt(vol.time);
-    mixNum(vol.value);
-    mixStr(vol.color);
-  }
-
-  for (const level of d.levels) {
-    mixStr(level.title);
-    mixNum(level.price);
-    mixStr(level.color);
-    mixInt(level.width);
-    mixStr(level.lineStyle);
-  }
-
-  const mixLine = (line: TVLine) => {
-    mixStr(line.id ?? "");
-    mixStr(line.legendName ?? "");
-    mixStr(line.name);
-    mixStr(line.color);
-    mixInt(line.width);
-    mixStr(line.lineStyle ?? (line.dashed ? "dashed" : "solid"));
-    mixStr(line.label ?? "");
-    mixInt(line.labelEligible ? 1 : 0);
-    mixStr(line.labelAt ?? "");
-    mixInt(line.points.length);
-    for (const point of [line.points[0], line.points[line.points.length - 1]]) {
-      if (!point) continue;
-      mixInt(point.time);
-      mixNum(point.value);
-    }
-  };
-  for (const line of d.lines) mixLine(line);
-  for (const line of d.indicatorLines) mixLine(line);
-
-  mixInt(d.markers.length);
-  for (const marker of d.markers) {
-    mixInt(marker.time);
-    mixStr(marker.text);
-    mixStr(marker.group ?? "");
-    mixStr(marker.legendName ?? "");
-    mixStr(marker.position);
-    mixStr(marker.shape);
-    mixNum(marker.price ?? Number.NaN);
-  }
-
-  mixInt(d.zones.length);
-  for (const zone of d.zones) {
-    mixStr(zone.kind);
-    mixNum(zone.top);
-    mixNum(zone.bottom);
-    mixInt(zone.start);
-    mixInt(zone.end);
-    mixNum(zone.touches ?? Number.NaN);
-    mixNum(zone.score ?? Number.NaN);
-    mixStr(zone.legendName);
-    mixStr(zone.color);
-  }
-
-  return `${d.candles.length}|${h}`;
+/** Style/visibility signature for an indicator series (never its points). */
+function indicatorStyleSignature(line: TVLine, hidden: ReadonlySet<string>): string {
+  const h = contentHasher();
+  h.str(line.id);
+  h.str(line.legendName);
+  h.str(line.name);
+  h.str(line.color);
+  h.int(line.width);
+  h.str(line.lineStyle ?? (line.dashed ? "dashed" : "solid"));
+  h.int(hidden.has(line.legendName ?? line.name) ? 1 : 0);
+  return h.digest().toString(36);
 }
 
 /** Session breaks are `{ time }` points; end labels must anchor on real values. */
@@ -708,27 +1183,62 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   let chart: IChartApi | null = null;
   let candleSeries: ISeriesApi<"Candlestick"> | null = null;
   let volumeSeries: ISeriesApi<"Histogram"> | null = null;
+  /** Pattern boundary series keyed by `name|occurrence`, aligned to `d.lines`. */
+  let lineSeriesByKey = new Map<string, ISeriesApi<"Line">>();
   let lineSeries: ISeriesApi<"Line">[] = [];
+  const linePointSignatures = new Map<string, string>();
   let indicatorLineSeries = new Map<string, ISeriesApi<"Line">>();
+  const indicatorPointSignatures = new Map<string, string>();
+  const indicatorStyleSignatures = new Map<string, string>();
   let zonesPrimitive: ZoneBandPrimitive | null = null;
   let markers: ISeriesMarkersPluginApi<Time> | null = null;
-  let priceLines: Array<{ name: string; line: IPriceLine }> = [];
+  let priceLines: PriceLineEntry[] = [];
+  let guidePriceLines: PriceLineEntry[] = [];
+  let imLabelEntries: EdgeLabelEntry[] = [];
   let impliedMovePriceLines: Array<{ name: string; line: IPriceLine }> = [];
   let impliedMoveConeSeries: ISeriesApi<"Line">[] = [];
   let oiLevelPriceLines: Array<{ name: string; line: IPriceLine }> = [];
   // Set first in cleanup so queued RO/range/effect callbacks that fire after
   // disposal never reach the (already removed) chart APIs.
   let disposed = false;
+  // Every animation frame this chart schedules is tracked so the disposal
+  // cleanup can cancel all of them. An untracked frame that fires after
+  // chart.remove() touches a disposed chart and keeps the instance alive.
+  const pendingFrames = new Set<number>();
+  function requestFrame(callback: FrameRequestCallback): number {
+    const id = requestAnimationFrame((time) => {
+      pendingFrames.delete(id);
+      callback(time);
+    });
+    pendingFrames.add(id);
+    return id;
+  }
+  function cancelFrame(id: number): void {
+    if (!pendingFrames.delete(id)) return;
+    cancelAnimationFrame(id);
+  }
+  function cancelAllFrames(): void {
+    for (const id of pendingFrames) cancelAnimationFrame(id);
+    pendingFrames.clear();
+  }
   let hiddenRef: ReadonlySet<string> = props.hiddenNames ?? EMPTY_HIDDEN;
   let fittedKey: string | null = null;
   /** Last fit ran at a tiny pane width; the ResizeObserver re-runs it at real size. */
   let tinyFitPending = false;
   /** A tiny-fit retry frame chain is already scheduled (one at a time). */
   let tinyRetryScheduled = false;
-  let lastAppliedSignature: string | null = null;
+  // One signature per painted layer: a level-only change must not repaint the
+  // candles, and an unchanged indicator must not receive `setData` again.
+  let lastCandleSignature: string | null = null;
+  let lastLevelsSignature: string | null = null;
+  let lastLinesSignature: string | null = null;
+  let lastMarkersSignature: string | null = null;
+  let lastZonesSignature: string | null = null;
   // Viewport ownership: once the user pans/zooms after the identity fit,
   // programmatic range moves (the implied-move extension) must not shift it.
   let userViewportInteracted = false;
+  /** A wheel/pointer/touch gesture happened (not a programmatic range echo). */
+  let userGestureInteracted = false;
   let programmaticLogicalRange: LogicalRangeLike | null = null;
   let pendingProgrammaticLogicalRange: LogicalRangeLike | null = null;
   function noteProgrammaticRange(range: LogicalRangeLike | null) {
@@ -737,6 +1247,10 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   }
   const [visibleCrossCount, setVisibleCrossCount] = createSignal(0);
   const [offscreenLevels, setOffscreenLevels] = createSignal<OffscreenLevel[]>([]);
+  /** Bumped when the hidden set changes so the IM/OI paint rebuilds. */
+  const [impliedRevision, setImpliedRevision] = createSignal(0);
+  /** Painted width of the fitted pattern window (null before a fit). */
+  const [patternFitPx, setPatternFitPx] = createSignal<number | null>(null);
 
   // Pan/zoom fires the visible-range callback on every frame. Marker selection
   // and overlay label metadata are data/hidden dependent, so cache them and
@@ -803,6 +1317,8 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     });
   });
   const partialTime = createMemo(() => data().candles.find((c) => c.isPartial)?.time ?? null);
+  /** Breakout/Trigger/Neckline guides for the selected hit. */
+  const guideSpecs = createMemo(() => patternGuidesFor(props.hit));
   // The overlay pill must speak the same status word as the dock panel beside
   // the chart: a hard-coded "Forming" for any partial last bar contradicted a
   // FAILED panel on the same hit. Canonical label comes from the R1 registry;
@@ -837,12 +1353,90 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       .flatMap((line) => (line.id ? [line.id] : []))
       .join(","),
   );
+
+  // Accessible name/description for the canvas (role="img"), mirroring
+  // PatternMiniChart: the label identifies instrument, timeframe, pattern and
+  // window; the sr-only summary carries the values a sighted user reads off
+  // the chart. Target/Stop are deliberately absent (not drawn).
+  const a11ySummaryId = `patterns-tv-summary-${createUniqueId()}`;
+  const formatHitDate = (value: string | null | undefined): string | null => {
+    if (!value) return null;
+    try {
+      return formatIstDateStamp(value);
+    } catch {
+      return value;
+    }
+  };
+  const chartRangeLabel = createMemo(() => {
+    const hit = props.hit;
+    if (hit) {
+      const start = formatHitDate(hit.start_date);
+      const end = formatHitDate(hit.end_date);
+      if (start && end) return `${start} to ${end}`;
+      if (start) return `from ${start}`;
+      if (end) return `to ${end}`;
+    }
+    const count = data().candles.length;
+    return count > 0 ? `${count} bars` : "";
+  });
+  const chartA11yLabel = createMemo(() => {
+    const hit = props.hit;
+    const symbol = hit?.symbol ?? props.symbol ?? "Symbol";
+    const timeframe = props.timeframe ?? hit?.timeframe ?? "";
+    const range = chartRangeLabel();
+    const head = hit
+      ? `${symbol} ${timeframe} ${hit.pattern_name} chart`
+      : `${symbol} ${timeframe} price chart`;
+    return `${head}${range ? `, ${range}` : ""}`.replace(/\s+/g, " ").trim();
+  });
+  const chartA11ySummary = createMemo(() => {
+    const hit = props.hit;
+    const parts: string[] = [];
+    if (hit) {
+      parts.push(`${hit.pattern_name} on ${hit.symbol}, ${hit.timeframe}`);
+      const range = chartRangeLabel();
+      if (range) parts.push(range);
+      parts.push(`${hit.direction}, ${hit.status}`);
+      if (hit.start_price != null && hit.end_price != null) {
+        parts.push(
+          `price ${formatChartPrice(hit.start_price, props.market)} to ${formatChartPrice(hit.end_price, props.market)}`,
+        );
+      }
+      if (hit.breakout_level != null) {
+        parts.push(`breakout ${formatChartPrice(hit.breakout_level, props.market)}`);
+      }
+      const keyPoints = hit.key_points ?? [];
+      if (keyPoints.length > 0) {
+        parts.push(
+          `key points ${keyPoints
+            .map(
+              (point, index) =>
+                `${keyPointDisplayLabel(hit, point, index, keyPoints.length)} ${formatChartPrice(point.price, props.market)}`,
+            )
+            .join(", ")}`,
+        );
+      }
+    } else {
+      parts.push(chartA11yLabel());
+    }
+    const levels = data()
+      .levels.filter((level) => !hidden().has(level.title))
+      .slice(0, 4)
+      .map((level) => `${level.title} ${formatChartPrice(level.price, props.market)}`);
+    if (levels.length > 0) parts.push(`levels ${levels.join(", ")}`);
+    const candleCount = data().candles.length;
+    if (candleCount > 0) parts.push(`${candleCount} candles`);
+    return `${parts.join(". ")}.`;
+  });
   const identityKey = (d: BuildPatternTVDataResult): string => {
     const first = d.candles[0]?.time ?? 0;
     const last = d.candles[d.candles.length - 1]?.time ?? 0;
     const symbol = props.symbol ?? props.hit?.symbol ?? "";
     const timeframe = props.timeframe ?? props.hit?.timeframe ?? "";
-    return `${symbol}|${timeframe}|${first}|${last}`;
+    // The inspected pattern is part of the identity: stepping to another hit
+    // on the same symbol/frame must re-frame the view on that geometry.
+    const hit = props.hit ? `${props.hit.id}|${props.hit.start_date ?? ""}|${props.hit.end_date ?? ""}` : "";
+    return `${symbol}|${timeframe}|${first}|${last}|${hit}`;
   };
 
   /**
@@ -850,11 +1444,29 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
    * library. Surface them as compact edge badges so a 52W extreme or a wide
    * S/R level never silently disappears when the candles occupy a narrower
    * range.
+   *
+   * The range callback fires on every pan frame, so the scan is coalesced into
+   * the overlay's animation frame. The applied list is compared by identity
+   * key first, and a level that survives keeps its previous object: Solid's
+   * `For` is keyed by reference, so its badge DOM is never recreated.
    */
-  const syncOffscreenLevels = () => {
+  let offscreenDirty = false;
+  let offscreenApplied: OffscreenLevel[] = [];
+  const offscreenKey = (level: OffscreenLevel) =>
+    `${level.title}|${level.price}|${level.side}|${level.color}`;
+  const offscreenListKey = (levels: readonly OffscreenLevel[]) =>
+    levels.map(offscreenKey).join("\n");
+
+  const applyOffscreenLevels = () => {
+    offscreenDirty = false;
     const candle = candleSeries;
-    if (!candle || typeof candle.priceScale !== "function") {
+    const clear = () => {
+      if (offscreenApplied.length === 0) return;
+      offscreenApplied = [];
       setOffscreenLevels([]);
+    };
+    if (!candle || typeof candle.priceScale !== "function") {
+      clear();
       return;
     }
     let range: { from: number; to: number } | null = null;
@@ -864,24 +1476,41 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       range = null;
     }
     if (!range || !Number.isFinite(range.from) || !Number.isFinite(range.to)) {
-      setOffscreenLevels([]);
+      clear();
       return;
     }
+    const previous = new Map<string, OffscreenLevel>();
+    for (const level of offscreenApplied) previous.set(offscreenKey(level), level);
     const seen = new Set<string>();
-    const next: OffscreenLevel[] = [];
+    const candidates: OffscreenLevel[] = [];
     for (const level of data().levels) {
       if (hiddenRef.has(level.title)) continue;
       const id = `${level.title}|${level.price}`;
       if (seen.has(id)) continue;
       seen.add(id);
       if (level.price > range.to) {
-        next.push({ ...level, side: "above", distance: level.price - range.to });
+        candidates.push({ ...level, side: "above", distance: level.price - range.to });
       } else if (level.price < range.from) {
-        next.push({ ...level, side: "below", distance: range.from - level.price });
+        candidates.push({ ...level, side: "below", distance: range.from - level.price });
       }
     }
-    next.sort((a, b) => a.distance - b.distance);
+    candidates.sort((a, b) => a.distance - b.distance);
+    const next = candidates.map((candidate) => {
+      const key = offscreenKey(candidate);
+      const existing = previous.get(key);
+      if (!existing) return candidate;
+      previous.delete(key);
+      return existing;
+    });
+    if (offscreenListKey(next) === offscreenListKey(offscreenApplied)) return;
+    offscreenApplied = next;
     setOffscreenLevels(next);
+  };
+
+  /** Mark the badge list stale; the next overlay frame recomputes it once. */
+  const syncOffscreenLevels = () => {
+    offscreenDirty = true;
+    scheduleOverlayDraw();
   };
 
   const levelsAbove = createMemo(() => offscreenLevels().filter((l) => l.side === "above"));
@@ -899,9 +1528,14 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     } catch {
       current = null;
     }
-    const prices = data()
-      .levels.filter((level) => !hiddenRef.has(level.title))
-      .map((level) => level.price);
+    const prices = [
+      ...data()
+        .levels.filter((level) => !hiddenRef.has(level.title))
+        .map((level) => level.price),
+      ...guideSpecs()
+        .filter((guide) => !hiddenRef.has(guide.name))
+        .map((guide) => guide.price),
+    ];
     const next = priceRangeIncludingLevels(current, prices);
     if (!next) return;
     scale.setVisibleRange(next);
@@ -941,6 +1575,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       handleScale: true,
     });
     chart = created;
+    trackChartInstance(1);
 
     const bull = CANDLE_UP;
     const bear = CANDLE_DOWN;
@@ -1006,6 +1641,8 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         }
       }
       overlayGeometryDirty = true;
+      updateMarkers();
+      syncOffscreenLevels();
       scheduleOverlayDraw();
     });
     ro.observe(containerEl);
@@ -1037,23 +1674,11 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         syncOffscreenLevels();
         scheduleOverlayDraw();
       };
-      const onResize = () => {
-        if (disposed) return;
-        overlayGeometryDirty = true;
-        updateMarkers();
-        syncOffscreenLevels();
-        scheduleOverlayDraw();
-      };
       ts.subscribeVisibleLogicalRangeChange(onRangeChange);
-      window.addEventListener("resize", onResize);
-      const parentRo = typeof ResizeObserver !== "undefined" ? new ResizeObserver(onResize) : null;
-      if (containerEl && parentRo) parentRo.observe(containerEl);
       onCleanup(() => {
         ts.unsubscribeVisibleLogicalRangeChange?.(onRangeChange);
-        parentRo?.disconnect();
-        window.removeEventListener("resize", onResize);
         if (overlayFrame) {
-          cancelAnimationFrame(overlayFrame);
+          cancelFrame(overlayFrame);
           overlayFrame = 0;
         }
       });
@@ -1062,6 +1687,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     // Direct gestures mark user viewport ownership even when a range event
     // is coalesced with a programmatic echo; ignored before the first fit.
     const onUserGesture = () => {
+      userGestureInteracted = true;
       if (!disposed && fittedKey) userViewportInteracted = true;
     };
     containerEl.addEventListener("wheel", onUserGesture, { passive: true });
@@ -1075,8 +1701,12 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
     onCleanup(() => {
       disposed = true;
-      // Clear implied overlays before disposing chart
-      clearImpliedOverlays();
+      // Cancel every queued frame (overlay paint, fit re-assert, tiny-fit
+      // retry chain) before the chart APIs go away.
+      cancelAllFrames();
+      // Clear implied overlays before disposing chart. Forced: `disposed` is
+      // already true, but the price lines/series still belong to a live chart.
+      clearImpliedOverlays(true);
       ro.disconnect();
       if (zonesPrimitive && typeof candles.detachPrimitive === "function") {
         try {
@@ -1092,20 +1722,32 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         /* Chart already disposed (e.g. portal/outlet teardown ran this
            cleanup twice); lightweight-charts remove() is not idempotent. */
       }
+      trackChartInstance(-1);
       chart = null;
       candleSeries = null;
       volumeSeries = null;
       lineSeries = [];
+      lineSeriesByKey.clear();
+      linePointSignatures.clear();
       indicatorLineSeries.clear();
+      indicatorPointSignatures.clear();
+      indicatorStyleSignatures.clear();
       markers = null;
       priceLines = [];
       impliedMovePriceLines = [];
       impliedMoveConeSeries = [];
       oiLevelPriceLines = [];
-      lastAppliedSignature = null;
+      lastCandleSignature = null;
+      lastLevelsSignature = null;
+      lastLinesSignature = null;
+      lastMarkersSignature = null;
+      lastZonesSignature = null;
+      offscreenDirty = false;
+      offscreenApplied = [];
       tinyFitPending = false;
       tinyRetryScheduled = false;
       userViewportInteracted = false;
+      userGestureInteracted = false;
       programmaticLogicalRange = null;
       pendingProgrammaticLogicalRange = null;
       markerCache = null;
@@ -1163,30 +1805,64 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   };
 
   /**
-   * Fit once, then add whitespace before/after the bars so the first and last
-   * tick labels are not centred on — and clipped by — the plot edges. Compact
-   * charts keep only the newest ~300 bars so 1m/5m candles stay readable;
-   * panning left reveals the older bars. Pan/zoom are untouched after this.
+   * Fit once, then frame the selected pattern (a small pad of context, the
+   * geometry at >= 120px and bars at >= 3px bodies) or, without a pattern,
+   * fall back to the padded content fit with a width-derived bar cap.
+   * Panning left reveals the older bars; pan/zoom are untouched after this.
    */
   const fitContentWithTimePadding = () => {
     const ts = chart?.timeScale();
     if (!ts) return;
+    userGestureInteracted = false;
     let range: { from: number; to: number } | null = null;
+    let fitWidth: number | null = null;
     let paneWidth = 0;
     if (typeof ts.width === "function") {
       paneWidth = ts.width();
       const timeScaleOptions = typeof ts.options === "function" ? ts.options() : null;
-      range = initialVisibleLogicalRange(
-        data().candles.length,
-        timeScaleOptions?.rightOffset ?? TIME_SCALE_RIGHT_OFFSET,
-        paneWidth,
-        TIME_AXIS_EDGE_PADDING_PX,
-        {
-          chartWidth: chartWidthPx(),
-          maxBars: COMPACT_INITIAL_BAR_CAP,
-        },
-      );
+      // A pattern frame owns the whole pane: the 12-bar right offset would
+      // otherwise eat half of a ~14-bar window and push the geometry back
+      // into a sliver at the left edge. Restore it for the generic fit.
+      const rightOffset = props.hit ? 0 : TIME_SCALE_RIGHT_OFFSET;
+      if (timeScaleOptions && timeScaleOptions.rightOffset !== rightOffset) {
+        chart?.applyOptions({ timeScale: { rightOffset } });
+      }
+      const hit = props.hit;
+      if (paneWidth > 120 && hit) {
+        const bounds = patternTimeBounds(hit, timeZoneOf());
+        if (bounds) {
+          const candles = data().candles;
+          const startIndex = nearestCandleIndex(candles, bounds.from);
+          const endIndex = nearestCandleIndex(candles, bounds.to);
+          if (startIndex != null && endIndex != null) {
+            const fit = patternFitLogicalRange({
+              startIndex,
+              endIndex,
+              barCount: candles.length,
+              paneWidth,
+              rightOffset,
+            });
+            if (fit) {
+              range = { from: fit.from, to: fit.to };
+              fitWidth = fit.patternWidthPx;
+            }
+          }
+        }
+      }
+      if (!range) {
+        range = initialVisibleLogicalRange(
+          data().candles.length,
+          rightOffset,
+          paneWidth,
+          TIME_AXIS_EDGE_PADDING_PX,
+          {
+            chartWidth: chartWidthPx(),
+            maxBars: initialBarBudget(paneWidth, chartWidthPx()),
+          },
+        );
+      }
     }
+    setPatternFitPx(fitWidth);
     // At a tiny pane width the range above is null (or padded by hundreds
     // of bars), so the fit below cannot fill a real pane. Flag it; the
     // ResizeObserver re-runs this fit at the first real size.
@@ -1198,6 +1874,56 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     ts.fitContent();
     if (range && typeof ts.setVisibleLogicalRange === "function") {
       ts.setVisibleLogicalRange(range);
+      // The engine may clamp the requested range synchronously and deliver
+      // the applied range in a later event. Record what it actually applied
+      // so that echo is not mistaken for a user pan/zoom.
+      try {
+        const applied =
+          typeof ts.getVisibleLogicalRange === "function" ? ts.getVisibleLogicalRange() : null;
+        if (applied) noteProgrammaticRange(applied);
+      } catch {
+        /* noop */
+      }
+      // The engine settles fitContent asynchronously: a logical range set in
+      // the same tick is clamped to the old bar spacing (observed live: a
+      // 12-bar request resolved to a 119-bar window). Re-assert next frame
+      // once the settle finished; a user gesture in between wins.
+      if (fitWidth != null && typeof ts.applyOptions === "function") {
+        const fitted = range;
+        const barSpacing = paneWidth / (fitted.to - fitted.from + 1);
+        requestFrame(() => {
+          if (disposed || userGestureInteracted) return;
+          try {
+            ts.applyOptions({ barSpacing, rightOffset: 0 });
+            noteProgrammaticRange(fitted);
+            ts.setVisibleLogicalRange?.(fitted);
+          } catch {
+            /* noop */
+          }
+        });
+      }
+      // A pattern frame owns the price scale too: geometry + risk guides get a
+      // padded range so Breakout/Trigger/Neckline are on screen, not clipped.
+      if (fitWidth != null && candleSeries && typeof candleSeries.priceScale === "function") {
+        const scale = candleSeries.priceScale();
+        if (scale && typeof scale.setVisibleRange === "function") {
+          const prices: number[] = guideSpecs().map((guide) => guide.price);
+          const candles = data().candles;
+          const first = Math.max(0, Math.floor(range.from));
+          const last = Math.min(candles.length - 1, Math.ceil(range.to));
+          for (let index = first; index <= last; index++) {
+            const bar = candles[index];
+            if (bar) prices.push(bar.high, bar.low);
+          }
+          if (prices.length > 0) {
+            const low = Math.min(...prices);
+            const high = Math.max(...prices);
+            const pad = Math.max((high - low) * 0.06, 0.01);
+            scale.setVisibleRange({ from: low - pad, to: high + pad });
+            if (typeof scale.setAutoScale === "function") scale.setAutoScale(false);
+          }
+        }
+      }
     } else if (!range) {
       try {
         const actual =
@@ -1224,7 +1950,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   function scheduleTinyFitRetry(attempt = 0) {
     if (tinyRetryScheduled || disposed) return;
     tinyRetryScheduled = true;
-    requestAnimationFrame(() => {
+    requestFrame(() => {
       tinyRetryScheduled = false;
       if (disposed || !tinyFitPending || userViewportInteracted || fittedKey == null || !chart) return;
       const ts = chart.timeScale();
@@ -1265,6 +1991,41 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     return { data: d, hidden: hiddenSet, others, crosses };
   };
 
+  /**
+   * Labelled circles at every backend key point (L1/H1/L2, T1/N1/T2, …).
+   * Harmonic pivots read X/A/B/C/D so the zigzag is self-explanatory.
+   */
+  const keyPointMarkers = (): TVMarker[] => {
+    const hit = props.hit;
+    if (!hit || hiddenRef.has(KEY_POINTS_LEGEND_NAME)) return [];
+    const points = hit.key_points ?? [];
+    if (points.length === 0) return [];
+    const zone = timeZoneOf();
+    const out: TVMarker[] = [];
+    points.forEach((point, index) => {
+      const time = toEpochSeconds(point.t, zone);
+      if (!Number.isFinite(time)) return;
+      out.push({
+        time,
+        position: point.kind === "high" ? "aboveBar" : "belowBar",
+        shape: "circle",
+        color:
+          point.tone === "bull"
+            ? palette.POSITIVE
+            : point.tone === "bear"
+              ? palette.NEGATIVE
+              : palette.WARNING,
+        text: keyPointDisplayLabel(hit, point, index, points.length),
+        group: "keypoints",
+        legendName: KEY_POINTS_LEGEND_NAME,
+        price: point.price,
+        size: 1,
+      });
+    });
+    out.sort((a, b) => a.time - b.time);
+    return out;
+  };
+
   const updateMarkers = () => {
     const plugin = markers;
     if (!plugin || disposed) return;
@@ -1293,7 +2054,9 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     // Crosses only enter/leave at range boundaries; skip the chart API when
     // the visible marker set (and compact label mode) is unchanged.
     const compactLabels = isCompactChartWidth(chartWidthPx());
-    const key = `${markerGeneration}:${start}:${count}:${compactLabels ? "c" : "w"}`;
+    const keyPoints = keyPointMarkers();
+    const keyPointKey = keyPoints.map((marker) => `${marker.time}:${marker.text}:${marker.color}`).join(",");
+    const key = `${markerGeneration}:${start}:${count}:${compactLabels ? "c" : "w"}:${keyPointKey}`;
     if (key === markerRangeKey) return;
     markerRangeKey = key;
 
@@ -1306,6 +2069,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     } else {
       shown = mergeVisibleMarkers(cache.others, cache.crosses, start, count);
     }
+    shown = mergeSortedMarkers(shown, keyPoints);
     if (compactLabels) shown = suppressCrossMarkerText(shown);
     try {
       plugin.setMarkers(shown as never);
@@ -1315,7 +2079,8 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     setVisibleCrossCount(count);
   };
 
-  // Indicator series are reconciled by stable id: toggles only flip `visible`.
+  // Indicator series are reconciled by stable id: toggles only flip `visible`,
+  // and an unchanged point list never reaches `setData` again.
   const syncIndicatorLines = (lines: TVLine[]) => {
     const instance = chart;
     if (!instance || disposed) return;
@@ -1335,17 +2100,25 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       }
       // Reassert the quiet axis options: the series id must never reach the
       // price scale as a tag, and only the overlay canvas labels indicators.
-      series.applyOptions({
-        color: line.color,
-        lineWidth: clampWidth(line.width),
-        lineStyle: lineStyleOf(line),
-        title: "",
-        priceLineVisible: false,
-        lastValueVisible: false,
-        crosshairMarkerVisible: false,
-        visible: !hiddenRef.has(line.legendName ?? line.name),
-      });
-      series.setData(line.points as never);
+      const style = indicatorStyleSignature(line, hiddenRef);
+      if (indicatorStyleSignatures.get(line.id) !== style) {
+        indicatorStyleSignatures.set(line.id, style);
+        series.applyOptions({
+          color: line.color,
+          lineWidth: clampWidth(line.width),
+          lineStyle: lineStyleOf(line),
+          title: "",
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+          visible: !hiddenRef.has(line.legendName ?? line.name),
+        });
+      }
+      const points = pointsSignature(line.points);
+      if (indicatorPointSignatures.get(line.id) !== points) {
+        indicatorPointSignatures.set(line.id, points);
+        series.setData(line.points as never);
+      }
     }
     for (const [id, series] of indicatorLineSeries) {
       if (keep.has(id)) continue;
@@ -1355,109 +2128,262 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         /* noop */
       }
       indicatorLineSeries.delete(id);
+      indicatorPointSignatures.delete(id);
+      indicatorStyleSignatures.delete(id);
     }
   };
 
+  let lastAppliedZonesSignature: string | null = null;
   const syncZones = () => {
-    zonesPrimitive?.setZones(data().zones.filter((zone) => !hiddenRef.has(zone.legendName)));
+    const zones = data().zones.filter((zone) => !hiddenRef.has(zone.legendName));
+    const signature = layerSignature("applied-zones", zones.length, (h) => {
+      for (const zone of zones) mixZone(h, zone);
+    });
+    if (signature === lastAppliedZonesSignature) return;
+    lastAppliedZonesSignature = signature;
+    zonesPrimitive?.setZones(zones);
   };
 
-  // Paint candles, volume, levels, boundary lines, indicators and zones.
+  const priceLineOptions = (level: TVLevel, hidden: boolean) => ({
+    price: level.price,
+    color: level.color,
+    lineWidth: clampWidth(level.width),
+    lineStyle: level.lineStyle === "dashed" ? LineStyle.Dashed : LineStyle.Solid,
+    // The overlay's right-edge label column names every line; leaving LWC's
+    // axis tags on stacks seven tags into a few pixels at the pattern edge.
+    axisLabelVisible: false,
+    title: level.title,
+    lineVisible: !hidden,
+  });
+
+  const guideLineOptions = (guide: PatternGuide, hidden: boolean) => ({
+    price: guide.price,
+    color: guide.color,
+    lineWidth: 1 as LineWidth,
+    lineStyle: guide.lineStyle === "dashed" ? LineStyle.Dashed : LineStyle.Solid,
+    axisLabelVisible: false,
+    title: guide.name,
+    lineVisible: !hidden,
+  });
+
+  interface PriceLineSpec {
+    name: string;
+    options: Record<string, unknown>;
+  }
+
+  /** Update one keyed price-line set in place; only entries that vanished are removed. */
+  const reconcilePriceLineSet = (
+    candle: ISeriesApi<"Candlestick">,
+    previousEntries: PriceLineEntry[],
+    specs: readonly PriceLineSpec[],
+  ): PriceLineEntry[] => {
+    const previous = new Map<string, PriceLineEntry[]>();
+    for (const entry of previousEntries) {
+      const bucket = previous.get(entry.key);
+      if (bucket) bucket.push(entry);
+      else previous.set(entry.key, [entry]);
+    }
+    const occurrences = new Map<string, number>();
+    const next: PriceLineEntry[] = [];
+    for (const spec of specs) {
+      const occurrence = occurrences.get(spec.name) ?? 0;
+      occurrences.set(spec.name, occurrence + 1);
+      const key = `${spec.name}\u0000${occurrence}`;
+      const reused = previous.get(key)?.shift();
+      if (reused) {
+        reused.line.applyOptions(spec.options as never);
+        next.push(reused);
+      } else {
+        next.push({
+          key,
+          name: spec.name,
+          line: candle.createPriceLine(spec.options as never),
+        });
+      }
+    }
+    for (const bucket of previous.values()) {
+      for (const entry of bucket) {
+        try {
+          candle.removePriceLine(entry.line);
+        } catch {
+          /* noop */
+        }
+      }
+    }
+    return next;
+  };
+
+  const reconcilePriceLines = (
+    candle: ISeriesApi<"Candlestick">,
+    levels: readonly TVLevel[],
+  ) => {
+    priceLines = reconcilePriceLineSet(
+      candle,
+      priceLines,
+      levels.map((level) => ({
+        name: level.title,
+        options: priceLineOptions(level, hiddenRef.has(level.title)),
+      })),
+    );
+  };
+
+  const reconcileGuides = (candle: ISeriesApi<"Candlestick">, guides: readonly PatternGuide[]) => {
+    guidePriceLines = reconcilePriceLineSet(
+      candle,
+      guidePriceLines,
+      guides.map((guide) => ({
+        name: guide.name,
+        options: guideLineOptions(guide, hiddenRef.has(guide.name)),
+      })),
+    );
+  };
+
+  /** Update pattern series in place; only lines that vanished are removed. */
+  const reconcileLineSeries = (lines: readonly TVLine[]) => {
+    const instance = chart;
+    if (!instance) return;
+    const occurrences = new Map<string, number>();
+    const keys = lines.map((line) => {
+      const occurrence = occurrences.get(line.name) ?? 0;
+      occurrences.set(line.name, occurrence + 1);
+      return `${line.name}\u0000${occurrence}`;
+    });
+    const nextByKey = new Map<string, ISeriesApi<"Line">>();
+    lines.forEach((line, index) => {
+      const key = keys[index]!;
+      let series = lineSeriesByKey.get(key);
+      if (!series) {
+        series = instance.addSeries(LineSeries, {
+          color: line.color,
+          lineWidth: clampWidth(line.width),
+          lineStyle: lineStyleOf(line),
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+        });
+      } else {
+        series.applyOptions({
+          color: line.color,
+          lineWidth: clampWidth(line.width),
+          lineStyle: lineStyleOf(line),
+        });
+      }
+      series.applyOptions({ visible: !hiddenRef.has(line.name) });
+      const drawn = straightenBoundaryLine(line.points);
+      const points = pointsSignature(drawn);
+      if (linePointSignatures.get(key) !== points) {
+        linePointSignatures.set(key, points);
+        series.setData(drawn as never);
+      }
+      nextByKey.set(key, series);
+    });
+    for (const [key, series] of lineSeriesByKey) {
+      if (nextByKey.has(key)) continue;
+      try {
+        instance.removeSeries(series);
+      } catch {
+        /* noop */
+      }
+      linePointSignatures.delete(key);
+    }
+    lineSeriesByKey = nextByKey;
+    lineSeries = keys.map((key) => nextByKey.get(key)!);
+  };
+
+  // Paint each layer against its own signature: a level-only change touches
+  // price lines only, and an indicator whose points did not move is skipped.
   createEffect(() => {
     const d = data();
     const candle = candleSeries;
     const volume = volumeSeries;
     if (!chart || !candle || !volume || disposed) return;
 
-    // Identical revalidation (a rebuilt payload with the same content) is
-    // a zero-repaint no-op: no setData, no price/trend-line recreation.
-    // Legend toggles still apply in place via their own effect above.
     const nextKey = identityKey(d);
-    const signature = patternChartDataSignature(d, nextKey);
-    if (signature === lastAppliedSignature) return;
 
-    // lightweight-charts supports per-bar colour overrides: fade the still
-    // forming bar so it reads as provisional without disturbing closed candles.
-    const partial = partialTime();
-    const candleData =
-      partial == null
-        ? d.candles
-        : d.candles.map((c) => {
-            if (c.time !== partial) return c;
-            const fill = withAlpha(
-              c.close >= c.open ? CANDLE_UP : CANDLE_DOWN,
-              PARTIAL_OPACITY,
-            );
-            return { ...c, color: fill, borderColor: fill, wickColor: fill };
-          });
-    candle.setData(candleData as never);
-    volume.setData(d.volume as never);
+    // Candles + volume (the partial-bar fade included).
+    const candleSignature = candleLayerSignature(d, partialTime());
+    let candlesChanged = false;
+    if (candleSignature !== lastCandleSignature) {
+      candlesChanged = true;
+      lastCandleSignature = candleSignature;
+      // lightweight-charts supports per-bar colour overrides: fade the still
+      // forming bar so it reads as provisional without disturbing closed candles.
+      const partial = partialTime();
+      const candleData =
+        partial == null
+          ? d.candles
+          : d.candles.map((c) => {
+              if (c.time !== partial) return c;
+              const fill = withAlpha(
+                c.close >= c.open ? CANDLE_UP : CANDLE_DOWN,
+                PARTIAL_OPACITY,
+              );
+              return { ...c, color: fill, borderColor: fill, wickColor: fill };
+            });
+      candle.setData(candleData as never);
+      // Volume inherits the candle family (white up / deep blue down, at
+      // alpha) instead of an unrelated green/red pair with no key.
+      volume.setData(
+        d.volume.map((bar, index) => {
+          const source = d.candles[index];
+          const up = source ? source.close >= source.open : true;
+          return {
+            ...bar,
+            color: withAlpha(up ? CANDLE_UP : CANDLE_DOWN, up ? 0.35 : 0.55),
+          };
+        }) as never,
+      );
+    }
 
-    priceLines.forEach(({ line }) => {
-      try {
-        candle.removePriceLine(line);
-      } catch {
-        /* noop */
-      }
-    });
-    priceLines = [];
-    d.levels.forEach((level) => {
-      const hidden = hiddenRef.has(level.title);
-      const line = candle.createPriceLine({
-        price: level.price,
-        color: level.color,
-        lineWidth: clampWidth(level.width),
-        lineStyle: level.lineStyle === "dashed" ? LineStyle.Dashed : LineStyle.Solid,
-        axisLabelVisible: !hidden,
-        title: level.title,
-        ...(hidden ? { lineVisible: false } : {}),
-      });
-      priceLines.push({ name: level.title, line });
-    });
+    const levelsSignature = levelsLayerSignature(d);
+    if (levelsSignature !== lastLevelsSignature) {
+      lastLevelsSignature = levelsSignature;
+      reconcilePriceLines(candle, d.levels);
+    }
+    // Risk guides are hit-scoped, not payload-scoped: reconcile in place on
+    // every paint so a breakout/trigger edit never leaves a stale line behind.
+    reconcileGuides(candle, guideSpecs());
 
-    lineSeries.forEach((s) => {
-      try {
-        chart!.removeSeries(s);
-      } catch {
-        /* noop */
-      }
-    });
-    lineSeries = [];
-    d.lines.forEach((line) => {
-      const series = chart!.addSeries(LineSeries, {
-        color: line.color,
-        lineWidth: clampWidth(line.width),
-        lineStyle: lineStyleOf(line),
-        priceLineVisible: false,
-        lastValueVisible: false,
-        crosshairMarkerVisible: false,
-      });
-      series.setData(line.points as never);
-      if (hiddenRef.has(line.name)) series.applyOptions({ visible: false });
-      lineSeries.push(series);
-    });
+    const linesSignature = linesLayerSignature(d);
+    if (linesSignature !== lastLinesSignature) {
+      lastLinesSignature = linesSignature;
+      reconcileLineSeries(d.lines);
+    }
 
     syncIndicatorLines(d.indicatorLines);
-    updateMarkers();
-    syncZones();
+
+    // Cross indices map marker times onto candles, so a candle change also
+    // invalidates the marker cache even when the marker list itself is equal.
+    const markersSignature = markersLayerSignature(d, partialTime());
+    if (candlesChanged || markersSignature !== lastMarkersSignature) {
+      lastMarkersSignature = markersSignature;
+      updateMarkers();
+    }
+
+    const zonesSignature = zonesLayerSignature(d);
+    if (zonesSignature !== lastZonesSignature) {
+      lastZonesSignature = zonesSignature;
+      syncZones();
+    }
 
     // Refit only when the symbol/timeframe/window identity changes, never on a
     // legend toggle or an overlay-only data update.
     if (nextKey !== fittedKey) {
       fittedKey = nextKey;
-      fitContentWithTimePadding();
       // A fitted price range is scoped to one symbol/timeframe window; a new
-      // window returns to automatic price scaling.
+      // window first returns to automatic price scaling, then the fit may
+      // pin a pattern-scoped range (guides included) on top.
       const scale = candleSeries?.priceScale();
       if (scale && typeof scale.setAutoScale === "function") scale.setAutoScale(true);
+      fitContentWithTimePadding();
     }
     syncOffscreenLevels();
-    lastAppliedSignature = signature;
   });
 
-  // Helper to clear all implied-move overlays
-  function clearImpliedOverlays() {
-    if (disposed) return;
+  // Helper to clear all implied-move overlays. `force` is for the disposal
+  // cleanup, which sets `disposed` first but still owns live chart handles.
+  function clearImpliedOverlays(force = false) {
+    if (disposed && !force) return;
     impliedMovePriceLines.forEach(({ line }) => {
       try {
         candleSeries?.removePriceLine(line);
@@ -1488,12 +2414,15 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
   // Implied move band (price lines) and cone (projected curves)
   createEffect(() => {
+    // Rebuild when the hidden set flips an IM/OI legend entry.
+    void impliedRevision();
     const im = props.impliedMove;
     const candle = candleSeries;
     const chartInstance = chart;
 
     // Always clear previous overlays first (defensive against refresh races)
     clearImpliedOverlays();
+    imLabelEntries = [];
 
     if (!im || !candle || !chartInstance || disposed) {
       return;
@@ -1501,28 +2430,36 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
     const { upper, lower, spot, pts, dte, oiLevels } = im;
     const candles = data().candles;
+    const imHidden = hiddenRef.has(IMPLIED_MOVE_LEGEND_NAME);
+    const oiHidden = hiddenRef.has(OI_LEVELS_LEGEND_NAME);
 
-    // Band: upper/lower dashed price lines
-    const upperLine = candle.createPriceLine({
-      price: upper,
-      color: palette.WARNING,
-      lineWidth: 1,
-      lineStyle: LineStyle.Dashed,
-      axisLabelVisible: !isCompactChartWidth(chartWidthPx()),
-      title: "IM +",
-    });
-    const lowerLine = candle.createPriceLine({
-      price: lower,
-      color: palette.WARNING,
-      lineWidth: 1,
-      lineStyle: LineStyle.Dashed,
-      axisLabelVisible: !isCompactChartWidth(chartWidthPx()),
-      title: "IM -",
-    });
-    impliedMovePriceLines = [
-      { name: "IM +", line: upperLine },
-      { name: "IM -", line: lowerLine },
-    ];
+    if (!imHidden) {
+      // Band: upper/lower dashed price lines
+      const upperLine = candle.createPriceLine({
+        price: upper,
+        color: palette.WARNING,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: false,
+        title: "IM +",
+      });
+      const lowerLine = candle.createPriceLine({
+        price: lower,
+        color: palette.WARNING,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: false,
+        title: "IM -",
+      });
+      impliedMovePriceLines = [
+        { name: "IM +", line: upperLine },
+        { name: "IM -", line: lowerLine },
+      ];
+      imLabelEntries = [
+        { name: "IM +", price: upper, color: palette.WARNING },
+        { name: "IM -", price: lower, color: palette.WARNING },
+      ];
+    }
 
     // OI Levels: support, resistance, max pain, flip — deduplicate by price
     // If multiple levels share the same price, keep one line with a combined title.
@@ -1599,23 +2536,32 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       }
     }
 
-    const oiLines: Array<{ name: string; line: IPriceLine }> = [];
-    for (const [, candidate] of priceToCandidate) {
-      const line = candle.createPriceLine({
-        price: candidate.price,
-        color: candidate.color,
-        lineWidth: 1,
-        lineStyle: candidate.lineStyle,
-        axisLabelVisible: !isCompactChartWidth(chartWidthPx()),
-        title: candidate.title,
-      });
-      oiLines.push({ name: candidate.title, line });
+    if (!oiHidden) {
+      const oiLines: Array<{ name: string; line: IPriceLine }> = [];
+      for (const [, candidate] of priceToCandidate) {
+        const line = candle.createPriceLine({
+          price: candidate.price,
+          color: candidate.color,
+          lineWidth: 1,
+          lineStyle: candidate.lineStyle,
+          axisLabelVisible: false,
+          title: candidate.title,
+        });
+        oiLines.push({ name: candidate.title, line });
+        imLabelEntries.push({
+          name: candidate.title,
+          price: candidate.price,
+          color: candidate.color,
+        });
+      }
+      oiLevelPriceLines = oiLines;
     }
 
-    oiLevelPriceLines = oiLines;
-
-    // Cone: two LineSeries from last candle to expiry
-    if (dte > 0 && candles.length > 0) {
+    // Cone: two LineSeries from last candle to expiry. A selected pattern owns
+    // the viewport, and future-dated cone points shift the time scale to the
+    // right (shiftVisibleRangeOnNewBar), so the cone is only drawn when no
+    // pattern is framed and the IM layer is on.
+    if (!imHidden && dte > 0 && candles.length > 0 && !props.hit) {
       const lastCandle = candles[candles.length - 1];
       const lastTime = lastCandle.time;
 
@@ -1678,10 +2624,12 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       impliedMoveConeSeries = [upperSeries, lowerSeries];
 
       // Extend visible logical range to include future points — unless the
-      // user has panned/zoomed since the identity fit, in which case their
-      // viewport wins and the cone simply paints into the existing range.
+      // user has panned/zoomed since the identity fit or a pattern is framed
+      // (the pattern fit owns the viewport then). The cone simply paints into
+      // the existing range in those cases.
       const ts = chartInstance.timeScale();
       if (
+        !props.hit &&
         !userViewportInteracted &&
         typeof ts.getVisibleLogicalRange === "function" &&
         typeof ts.setVisibleLogicalRange === "function"
@@ -1698,6 +2646,9 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
         }
       }
     }
+
+    // The label column names the IM/OI lines; repaint it once they exist.
+    scheduleOverlayDraw();
 
     // Cleanup function
     return () => {
@@ -1755,6 +2706,11 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
           srZoneLabel(zone, formats.short.format(zone.top), true),
           zone.kind === "sr" ? "S/R" : zone.kind === "support" ? "S" : "R",
         ],
+        // Paint strings are data-scoped: a pan frame reuses them instead of
+        // rebuilding the rgba() text for every band on every draw.
+        fillStyle: ZONE_LABEL_FILL,
+        strokeStyle: withAlpha(zone.color, ZONE_BORDER_ALPHA),
+        textStyle: zone.color,
       });
     });
 
@@ -1794,8 +2750,9 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     if (disposed) return;
     if (geometryDirty) overlayGeometryDirty = true;
     if (overlayFrame) return;
-    overlayFrame = requestAnimationFrame(() => {
+    overlayFrame = requestFrame(() => {
       overlayFrame = 0;
+      if (offscreenDirty) applyOffscreenLevels();
       drawEndLabels();
     });
   };
@@ -1823,7 +2780,12 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     }
     const width = overlaySize.width;
     const height = overlaySize.height;
-    const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    // Retina is the useful ceiling: beyond 2x the extra pixels cost fill time
+    // without being readable at label font sizes.
+    const dpr = Math.min(
+      2,
+      (typeof window !== "undefined" ? window.devicePixelRatio : 1) || 1,
+    );
     const cw = Math.round(width * dpr);
     const ch = Math.round(height * dpr);
     if (canvas.width !== cw || canvas.height !== ch) {
@@ -1896,41 +2858,111 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       }
     }
 
-    for (const label of cache.lines) {
-      const x = ts.timeToCoordinate?.(label.time as never);
-      const y = label.series.priceToCoordinate!(label.value);
-      if (x == null || y == null) continue;
-      const { text, color, width: w, height: h } = label;
-      const padX = 4;
-      // Sit the label left of the line's last point and outside the right-edge
-      // price-tag gutter (Breakout/Stop/Target/52W/PDH). Without the gutter a
-      // label near the newest bar paints over the tag's price value.
-      let bx = Math.max(
-        0,
-        Math.min(x - w - 6, Math.max(0, paneWidth - w - ZONE_LABEL_RIGHT_GUTTER)),
-      );
-      let by = Math.min(Math.max(y - h / 2, 0), Math.max(0, height - h));
-      for (let guard = 0; guard < 12; guard++) {
-        const clash = placed.some(
-          (p) => bx < p.x + p.w && bx + w > p.x && by < p.y + p.h && by + h > p.y,
-        );
-        if (!clash) break;
-        if (bx - (w + 4) >= 0) {
-          bx -= w + 4;
-        } else if (bx + w + 4 + w <= width) {
-          bx += w + 4;
-        } else {
-          by = Math.min(by + h + 2, Math.max(0, height - h));
-        }
-      }
-      placed.push({ x: bx, y: by, w, h });
+    // Pattern names live as chips in the top margin (above the tallest candle
+    // by the price-scale margin), never across candles or trendlines. The
+    // header legend keeps the full list; this only mirrors what is visible.
+    const chipHeight = 16;
+    const chipX = 4;
+    let chipY = 4;
+    const topMarginBottom = paneHeight * priceScaleTopMargin(chartWidthPx());
+    const drawChip = (text: string, color: string) => {
+      const w = cache.measure(text) + 10;
+      if (w > paneWidth - chipX - 4) return false;
+      if (chipY + chipHeight > topMarginBottom) return false;
+      placed.push({ x: chipX, y: chipY, w, h: chipHeight });
       ctx.fillStyle = "rgba(8,8,8,0.92)";
       ctx.strokeStyle = color;
       ctx.lineWidth = 1;
-      ctx.fillRect(bx, by, w, h);
-      ctx.strokeRect(bx + 0.5, by + 0.5, w - 1, h - 1);
+      ctx.fillRect(chipX, chipY, w, chipHeight);
+      ctx.strokeRect(chipX + 0.5, chipY + 0.5, w - 1, chipHeight - 1);
       ctx.fillStyle = color;
-      ctx.fillText(text, bx + padX, by + h / 2 + 0.5);
+      ctx.fillText(text, chipX + 5, chipY + chipHeight / 2 + 0.5);
+      chipY += chipHeight + 2;
+      return true;
+    };
+    for (const label of cache.lines) drawChip(label.text, label.color);
+    if (props.hit?.family === "harmonic") {
+      const ratios = parseHarmonicRatios(props.hit.notes);
+      if (ratios.length > 0) drawChip(ratios.join(" · "), palette.WARNING);
+    }
+
+    // Compact right-edge label column: names every price line (LevelBook
+    // levels, risk guides, IM/OI) and staggers tags that would collide, so
+    // the price axis no longer stacks seven tags into a few pixels at the
+    // pattern's right edge.
+    const edgeEntries: EdgeLabelEntry[] = [];
+    for (const level of cache.data.levels) {
+      if (!hiddenRef.has(level.title)) {
+        edgeEntries.push({ name: level.title, price: level.price, color: level.color });
+      }
+    }
+    for (const guide of guideSpecs()) {
+      if (!hiddenRef.has(guide.name)) {
+        edgeEntries.push({ name: guide.name, price: guide.price, color: guide.color });
+      }
+    }
+    edgeEntries.push(...imLabelEntries);
+    const edgeSeries = candleSeries;
+    if (edgeEntries.length > 0 && edgeSeries && typeof edgeSeries.priceToCoordinate === "function") {
+      const seenEdge = new Set<string>();
+      const tags: Array<{
+        name: string;
+        color: string;
+        text: string;
+        y: number;
+        w: number;
+        h: number;
+      }> = [];
+      for (const entry of edgeEntries) {
+        const dedupe = `${entry.name}|${entry.price}`;
+        if (seenEdge.has(dedupe)) continue;
+        seenEdge.add(dedupe);
+        const y = edgeSeries.priceToCoordinate(entry.price);
+        if (y == null || y < 0 || y > paneHeight) continue;
+        const text = `${entry.name} ${formatChartPrice(entry.price, props.market)}`;
+        const w = cache.measure(text) + 10;
+        if (w > paneWidth - 8) continue;
+        tags.push({ name: entry.name, color: entry.color, text, y, w, h: 14 });
+      }
+      tags.sort((a, b) => a.y - b.y);
+      const bottomLimit = paneHeight - 18;
+      let cursor = 2;
+      for (const tag of tags) {
+        tag.y = Math.max(tag.y - tag.h / 2, cursor);
+        cursor = tag.y + tag.h + 2;
+      }
+      if (cursor - 2 > bottomLimit) {
+        let limit = bottomLimit;
+        for (let index = tags.length - 1; index >= 0; index--) {
+          const tag = tags[index]!;
+          tag.y = Math.min(tag.y, limit - tag.h);
+          limit = tag.y - 2;
+        }
+      }
+      for (const tag of tags) {
+        if (tag.y < 0 || tag.y + tag.h > paneHeight) continue;
+        const bx = paneWidth - tag.w - 4;
+        if (bx < 0) continue;
+        placed.push({ x: bx, y: tag.y, w: tag.w, h: tag.h });
+        ctx.fillStyle = "rgba(8,8,8,0.9)";
+        ctx.strokeStyle = tag.color;
+        ctx.lineWidth = 1;
+        ctx.fillRect(bx, tag.y, tag.w, tag.h);
+        ctx.strokeRect(bx + 0.5, tag.y + 0.5, tag.w - 1, tag.h - 1);
+        ctx.fillStyle = tag.color;
+        ctx.fillText(tag.text, bx + 5, tag.y + tag.h / 2 + 0.5);
+      }
+    }
+
+    // Volume uses the candle family; a two-swatch key says so.
+    if (paneWidth > 160 && paneHeight > 60) {
+      const keyY = paneHeight - 9;
+      ctx.fillStyle = withAlpha(CANDLE_UP, 0.35);
+      ctx.fillRect(4, keyY - 3, 6, 6);
+      ctx.fillStyle = withAlpha(CANDLE_DOWN, 0.55);
+      ctx.fillRect(13, keyY - 3, 6, 6);
+      ctx.fillStyle = palette.TEXT_MUTED;
+      ctx.fillText("VOL", 23, keyY);
     }
 
     // Indicator tags live only in the blank gutter after the newest bar (never
@@ -1978,11 +3010,39 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     if (zones.length > 0) {
       // Every visible band gets a tag (the 12 px gate is only the helper's
       // default): 1W/1M bands are often a few pixels tall yet still carry a
-      // useful price. Overlapping tags are stacked by findVerticalSlot below.
+      // useful price. Overlapping tags are stacked by the occupancy grid.
       const minBandHeight = 0;
       const zoneSeries = candleSeries;
       if (zoneSeries && typeof zoneSeries.priceToCoordinate === "function") {
-        for (const { zone, fullText, compactText, fallbackTexts } of zones) {
+        // Viewport bounds first: an off-screen band must cost zero coordinate
+        // conversions (and zero paint-string builds) on every pan frame.
+        const timeBounds = visibleEpochBounds(cache.data.candles, visibleLogicalRange());
+        let priceBounds: { from: number; to: number } | null = null;
+        if (typeof zoneSeries.priceScale === "function") {
+          try {
+            priceBounds = zoneSeries.priceScale().getVisibleRange();
+          } catch {
+            priceBounds = null;
+          }
+        }
+        const occupancy = new LabelOccupancy(placed, paneHeight);
+        for (const {
+          zone,
+          fullText,
+          compactText,
+          fallbackTexts,
+          fillStyle,
+          strokeStyle,
+          textStyle,
+        } of zones) {
+          const zoneStart = Math.min(zone.start, zone.end);
+          const zoneEnd = Math.max(zone.start, zone.end);
+          if (timeBounds && (zoneEnd < timeBounds.from || zoneStart > timeBounds.to)) continue;
+          if (priceBounds) {
+            const zoneTop = Math.max(zone.top, zone.bottom);
+            const zoneBottom = Math.min(zone.top, zone.bottom);
+            if (zoneTop < priceBounds.from || zoneBottom > priceBounds.to) continue;
+          }
           const xStart = ts.timeToCoordinate?.(zone.start as never);
           const xEnd = ts.timeToCoordinate?.(zone.end as never);
           const yTop = zoneSeries.priceToCoordinate(zone.top);
@@ -2006,8 +3066,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
           // Keep labels readable even when two bands sit on top of each other;
           // the first free slot wins, with the band centre as the fallback.
           const by =
-            findVerticalSlot(
-              placed,
+            occupancy.findSlot(
               placement.x,
               placement.w,
               placement.y,
@@ -2016,12 +3075,13 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
             ) ?? placement.y;
           const { x: bx, w, h } = placement;
           placed.push({ x: bx, y: by, w, h });
-          ctx.fillStyle = "rgba(8,8,8,0.92)";
-          ctx.strokeStyle = withAlpha(zone.color, ZONE_BORDER_ALPHA);
+          occupancy.add({ x: bx, y: by, w, h });
+          ctx.fillStyle = fillStyle;
+          ctx.strokeStyle = strokeStyle;
           ctx.lineWidth = 1;
           ctx.fillRect(bx, by, w, h);
           ctx.strokeRect(bx + 0.5, by + 0.5, w - 1, h - 1);
-          ctx.fillStyle = zone.color;
+          ctx.fillStyle = textStyle;
           ctx.fillText(placement.text, bx + padX, by + h / 2 + 0.5);
         }
       }
@@ -2049,34 +3109,53 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
 
   createEffect(() => {
     data();
-    drawEndLabels();
+    // Coalesced: a data change also schedules from syncOffscreenLevels, and
+    // the hidden-set effect below can fire in the same flush. Painting here
+    // synchronously made one change repaint the whole overlay two or three
+    // times; the frame callback paints it once.
+    scheduleOverlayDraw();
   });
 
   // Legend toggles: show/hide a pattern's line series in place (no recreate) and
   // repaint the end-label overlay so hidden lines drop their inline labels too.
+  // Only the hidden set is tracked; data is read untracked so a rebuild with an
+  // unchanged hidden set does not repeat the data effect's marker/zone/overlay
+  // work. The set is compared by content, not identity.
   createEffect(() => {
     const next = props.hiddenNames ?? EMPTY_HIDDEN;
+    if (sameStringSet(next, hiddenRef)) return;
     hiddenRef = next;
-    const d = data();
-    if (disposed) return;
-    lineSeries.forEach((series, i) => {
-      const line = d.lines[i];
-      if (!line) return;
-      series.applyOptions({ visible: !next.has(line.name) });
+    // IM/OI price lines and the cone are created imperatively; rebuild them
+    // so their legend entries can actually switch them on and off.
+    setImpliedRevision((revision) => revision + 1);
+    // Everything below reads data/signals; keep it untracked so only the
+    // hidden set can re-run this effect.
+    untrack(() => {
+      if (disposed) return;
+      const d = data();
+      lineSeries.forEach((series, i) => {
+        const line = d.lines[i];
+        if (!line) return;
+        series.applyOptions({ visible: !next.has(line.name) });
+      });
+      priceLines.forEach(({ name, line }) => {
+        const hidden = next.has(name);
+        line.applyOptions({ lineVisible: !hidden, axisLabelVisible: !hidden });
+      });
+      guidePriceLines.forEach(({ name, line }) => {
+        const hidden = next.has(name);
+        line.applyOptions({ lineVisible: !hidden, axisLabelVisible: false });
+      });
+      indicatorLineSeries.forEach((series, id) => {
+        const line = d.indicatorLines.find((candidate) => candidate.id === id);
+        if (!line) return;
+        series.applyOptions({ visible: !next.has(line.legendName ?? line.name) });
+      });
+      updateMarkers();
+      syncZones();
+      syncOffscreenLevels();
+      scheduleOverlayDraw();
     });
-    priceLines.forEach(({ name, line }) => {
-      const hidden = next.has(name);
-      line.applyOptions({ lineVisible: !hidden, axisLabelVisible: !hidden });
-    });
-    indicatorLineSeries.forEach((series, id) => {
-      const line = d.indicatorLines.find((candidate) => candidate.id === id);
-      if (!line) return;
-      series.applyOptions({ visible: !next.has(line.legendName ?? line.name) });
-    });
-    updateMarkers();
-    syncZones();
-    syncOffscreenLevels();
-    drawEndLabels();
   });
 
   return (
@@ -2088,6 +3167,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       data-label-eligible-indicators={labelEligibleIndicatorIds()}
       data-visible-crosses={String(visibleCrossCount())}
       data-visible-zones={String(visibleZoneCount())}
+      data-pattern-fit-px={patternFitPx() != null ? String(Math.round(patternFitPx()!)) : undefined}
       className="relative flex min-h-0 w-full flex-col"
       style={{ height: typeof props.height === "number" ? `${props.height}px` : (props.height ?? "100%") }}
     >
@@ -2112,7 +3192,20 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
           {overlayStatus()?.label ?? "Forming"}
         </span>
       </Show>
-      <div ref={(el) => (containerEl = el)} className="relative min-h-0 w-full flex-1" />
+      <div
+        ref={(el) => (containerEl = el)}
+        role="img"
+        aria-label={chartA11yLabel()}
+        aria-describedby={a11ySummaryId}
+        className="relative min-h-0 w-full flex-1"
+      />
+      <span
+        id={a11ySummaryId}
+        data-testid="patterns-tv-chart-summary"
+        class="sr-only"
+      >
+        {chartA11ySummary()}
+      </span>
       <canvas
         ref={(el) => (overlayEl = el)}
         aria-hidden="true"
@@ -2122,7 +3215,7 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       <Show when={levelsAbove().length > 0}>
         <div
           data-testid="patterns-tv-offscreen-above"
-          class="pointer-events-none absolute left-2 top-1 z-[4] flex max-w-[calc(100%-96px)] flex-wrap gap-1"
+          class="pointer-events-none absolute right-2 top-8 z-[4] flex max-w-[calc(100%-96px)] flex-wrap justify-end gap-1"
         >
           <For each={levelsAbove().slice(0, 3)}>
             {(level) => (

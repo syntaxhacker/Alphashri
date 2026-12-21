@@ -10,14 +10,12 @@ import {
   Group,
   Text,
   Box,
-  Card,
   ActionIcon,
   Divider,
   Alert,
-  ThemeIcon,
   Switch,
 } from "@/ui";
-import { IconPlus, IconTrash, IconInfoCircle } from "../common/Icons";
+import { IconPlus, IconTrash } from "../common/Icons";
 import type { BotConfig, AvailableStrategy, StrategyAllocation } from "../../types/bots";
 import {
   createBotAction,
@@ -93,16 +91,13 @@ function StrategyParams(props: { strategy: AvailableStrategy }) {
 
   return (
     <Show when={items.length > 0}>
-    <Group gap="xs" mt={4} wrap="wrap" align="center">
-      <ThemeIcon size="xs" variant="outline" color="secondary" style={{ flex: "0 0 auto" }}>
-        <IconInfoCircle size={12} />
-      </ThemeIcon>
-      <For each={items}>{(item) => (
-        <Text size="xs" c="dimmed" fs="italic">
-          {item}
-        </Text>
-      )}</For>
-    </Group>
+      <Group gap="xs" mt={4} wrap="wrap" align="center">
+        <For each={items}>{(item) => (
+          <Text size="xs" c="dimmed">
+            {item}
+          </Text>
+        )}</For>
+      </Group>
     </Show>
   );
 }
@@ -226,10 +221,10 @@ export function BotConfigModal(props: BotConfigModalProps) {
       id="bot-config-modal"
     >
       <form onSubmit={handleSubmit} data-testid="bot-config-form">
-        <Stack spacing={1} gap="sm" className="gap-2 p-2">
-          <Stack spacing={1} gap="xs" data-testid="bot-config-basic-info" className="gap-2 p-2">
-            <Box className="flex items-center justify-center p-2"><Text fw={600} size="sm" ta="center">Basic Information</Text></Box>
-            <Box className="flex items-center gap-2 p-2">
+        <Stack gap="sm" className="p-2">
+          <Stack gap="xs" data-testid="bot-config-basic-info" className="p-2">
+            <Text fw={600} size="sm">Basic Information</Text>
+            <Box className="flex items-center gap-2">
               <Text size="sm" c="dimmed" className="flex items-center min-w-[80px]">Bot Name</Text>
               <Box className="flex flex-1 items-center">
                 <TextInput
@@ -241,11 +236,10 @@ export function BotConfigModal(props: BotConfigModalProps) {
                 />
               </Box>
             </Box>
-            <Box className="flex items-center gap-2 p-2">
+            <Box className="flex items-center gap-2">
               <Text size="sm" c="dimmed" className="flex items-center min-w-[80px]">Active</Text>
               <Box className="flex flex-1 items-center">
                 <Checkbox
-                  label=""
                   checked={isActive()}
                   onChange={(checked) => setIsActive(checked)}
                   data-testid="bot-active-checkbox"
@@ -256,9 +250,9 @@ export function BotConfigModal(props: BotConfigModalProps) {
 
           <Divider />
 
-          <Stack spacing={1} gap="xs" data-testid="bot-config-global-limits" className="gap-2 p-2">
-            <Box className="flex items-center justify-center p-2"><Text fw={600} size="sm" ta="center">Global Limits</Text></Box>
-            <Box className="flex items-center gap-2 p-2">
+          <Stack gap="xs" data-testid="bot-config-global-limits" className="p-2">
+            <Text fw={600} size="sm">Global Limits</Text>
+            <Box className="flex items-center gap-2">
               <Text size="sm" c="dimmed" className="flex items-center min-w-[80px]">Max Total Positions</Text>
               <Box className="flex flex-1 items-center">
                 <NumberInput
@@ -270,7 +264,7 @@ export function BotConfigModal(props: BotConfigModalProps) {
                 />
               </Box>
             </Box>
-            <Box className="flex items-center gap-2 p-2">
+            <Box className="flex items-center gap-2">
               <Text size="sm" c="dimmed" className="flex items-center min-w-[80px]">Max Total Capital (%)</Text>
               <Box className="flex flex-1 items-center">
                 <NumberInput
@@ -283,7 +277,7 @@ export function BotConfigModal(props: BotConfigModalProps) {
                 />
               </Box>
             </Box>
-            <Box className="flex items-center gap-2 p-2">
+            <Box className="flex items-center gap-2">
               <Text size="sm" c="dimmed" className="flex items-center min-w-[80px]">Max Daily Loss (%)</Text>
               <Box className="flex flex-1 items-center">
                 <NumberInput
@@ -297,11 +291,10 @@ export function BotConfigModal(props: BotConfigModalProps) {
                 />
               </Box>
             </Box>
-            <Box className="flex items-center gap-2 p-2">
+            <Box className="flex items-center gap-2">
               <Text size="sm" c="dimmed" className="flex items-center min-w-[80px]">Live Trading</Text>
               <Box className="flex flex-1 items-center">
                 <Switch
-                  label=""
                   description="Places real orders via Upstox API. Use with caution!"
                   checked={liveTrading()}
                   onChange={(checked) => setLiveTrading(checked)}
@@ -314,24 +307,21 @@ export function BotConfigModal(props: BotConfigModalProps) {
 
           <Divider />
 
-          <Stack spacing={1} gap="xs" data-testid="bot-config-strategies" className="gap-2 p-2">
-            <Box className="flex items-center justify-center p-2"><Text fw={600} size="sm" ta="center">Strategy Allocations</Text></Box>
-            <Box className="flex items-center justify-center p-2"><Text size="sm" c="dimmed" ta="center">
+          <Stack gap="xs" data-testid="bot-config-strategies" className="p-2">
+            <Text fw={600} size="sm">Strategy Allocations</Text>
+            <Text size="sm" c="dimmed">
               Configure which strategies to run and their capital allocations. Total allocation
               should not exceed 100%.
-            </Text></Box>
+            </Text>
 
-            <Stack spacing={1} gap="sm" data-testid="strategy-allocations" className="gap-2">
+            <Stack gap="sm" data-testid="strategy-allocations">
               <For each={strategies()}>{(strategy) => (
-                  <Card
-                  padding="sm"
-                  radius="sm"
-                  elevation={1}
-                  className="p-2"
+                <Box
+                  className="border-b border-fin-border pb-2 last:border-b-0"
                   data-testid="strategy-allocation-row"
                 >
-                  <Stack spacing={1} className="gap-2">
-                    <Box className="flex items-center gap-2 p-2">
+                  <Stack gap="xs">
+                    <Box className="flex items-center gap-2">
                       <Text size="sm" c="dimmed" className="flex items-center min-w-[80px]">Strategy</Text>
                       <Box className="flex flex-1 items-center">
                         <Select
@@ -348,7 +338,7 @@ export function BotConfigModal(props: BotConfigModalProps) {
                         />
                       </Box>
                     </Box>
-                    <Box className="flex items-center gap-2 p-2">
+                    <Box className="flex items-center gap-2">
                       <Text size="sm" c="dimmed" className="flex items-center min-w-[80px]">Allocation %</Text>
                       <Box className="flex flex-1 items-center">
                         <NumberInput
@@ -367,7 +357,7 @@ export function BotConfigModal(props: BotConfigModalProps) {
                         />
                       </Box>
                     </Box>
-                    <Box className="flex items-center gap-2 p-2">
+                    <Box className="flex items-center gap-2">
                       <Text size="sm" c="dimmed" className="flex items-center min-w-[80px]">Max Positions</Text>
                       <Box className="flex flex-1 items-center">
                         <NumberInput
@@ -424,7 +414,7 @@ export function BotConfigModal(props: BotConfigModalProps) {
                       }
                     }
                   />
-                </Card>
+                </Box>
               )}</For>
             </Stack>
 
@@ -438,7 +428,7 @@ export function BotConfigModal(props: BotConfigModalProps) {
               Add Strategy
             </Button>
 
-            <Box className="flex items-center justify-between gap-2 p-2" mt="sm">
+            <Box className="flex items-center justify-between gap-2" mt="sm">
               <Box className="flex items-center gap-2">
                 <Text size="sm" c="dimmed" className="flex items-center min-w-[80px]">Total Allocation</Text>
                 <Text size="sm" fw={700} c={isOverAllocated() ? "error" : undefined} className="flex-1 text-right">
@@ -455,7 +445,7 @@ export function BotConfigModal(props: BotConfigModalProps) {
 
           <Divider />
 
-          <Group justify="flex-end" gap={1} className="flex items-center justify-end gap-2 p-2">
+          <Group justify="flex-end" className="flex items-center justify-end gap-2 p-2">
             <Button variant="subtle" onClick={handleClose} data-testid="cancel-bot-config-btn">
               Cancel
             </Button>

@@ -2,16 +2,20 @@
 Analytics endpoints for Paper Trading — equity curve, P&L analytics.
 """
 
+import logging
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 
 from api.auth import get_current_user
 from db.models import User
 import config
 
 from .paper_api import router, _get_user_id
+
+
+logger = logging.getLogger(__name__)
 
 
 # Hard cap: analytics is a dashboard view; prevent unbounded DB/Python work.
@@ -64,7 +68,15 @@ def get_analytics(
                 rows.reverse()
             trades = rows
     except Exception:
-        pass
+        # Never let a DB failure masquerade as an empty (all-zero) dashboard.
+        logger.exception("paper analytics trade query failed for user %s", user_id)
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "analytics_unavailable",
+                "message": "Analytics are unavailable right now. Retry shortly.",
+            },
+        )
 
     # Defensive cap for non-DB iterables/mocks that ignore limit().
     if len(trades) > _MAX_ANALYTICS_TRADES:

@@ -1,10 +1,9 @@
 // smc-ifvg — second ReplayStrategyPlugin. Ports the /poc/smc-trades page:
 // SMC iFVG engine on real NQ ticks, merging the `inv` + `retest` entry feeds.
 import { TZ_IST_LABEL } from "@/config/constants";
-import * as palette from "@/ui/palette";
-import { Chip, Stack } from "@/ui";
+import { Badge, Stack } from "@/ui";
 import { tradeStatChips } from "./shared";
-import { stackColor, type ReplayTrade, type TradeStack } from "../tick";
+import { type ReplayTrade, type TradeStack } from "../tick";
 import type { ReplayStrategyPlugin } from "../core/plugin";
 // Real trades from /api/poc/smc-ifvg — SMCIFVGEngine (trading/smc_ifvg.py) run bar-by-bar
 // on Dukascopy ticks: history-only signals, tick-accurate fills (ask/bid), SL-first exits.
@@ -19,7 +18,6 @@ const explainer = (kind: string) =>
 const smcIfvg: ReplayStrategyPlugin = {
   id: "smc-ifvg",
   label: "SMC iFVG",
-  subtitle: "validated engine on real NQ ticks",
   mode: "review",
   endpoint: "/api/poc/smc-ifvg",
   dates: DUKA_DATES,
@@ -55,24 +53,18 @@ const smcIfvg: ReplayStrategyPlugin = {
     return (
       <Stack direction="row" gap="sm" mb="sm" wrap="wrap">
         {tradeStatChips(bundle, [
-          <Chip
-            size="sm"
-            style={{ "background-color": palette.REPLAY_CHIP_BG, color: palette.PRIMARY, border: `1px solid ${stackColor("inv")}` }}
-          >
+          <Badge size="sm" variant="light" color="info">
             {`MOMENTUM ${netStack("inv") > 0 ? "+" : ""}${netStack("inv").toFixed(1)}`}
-          </Chip>,
-          <Chip
-            size="sm"
-            style={{ "background-color": palette.REPLAY_CHIP_BG, color: palette.STACK_REVERSION_TEXT, border: `1px solid ${stackColor("retest")}` }}
-          >
+          </Badge>,
+          <Badge size="sm" variant="light" color="primary">
             {`REVERSION ${netStack("retest") > 0 ? "+" : ""}${netStack("retest").toFixed(1)}`}
-          </Chip>,
+          </Badge>,
         ])}
       </Stack>
     );
   },
   summary: (bundle) =>
-    `trading/smc_ifvg.py · history-only signals · tick fills (ask/bid, SL-first) · structure TP (RR≥3) or trail · NQ=F ${bundle.basis != null ? `(basis +${bundle.basis.toFixed(1)})` : ""} · ${TZ_IST_LABEL}`,
+    `NQ ticks · momentum and reversion entries · stop-first fills · structure target or trail${bundle.basis != null ? ` · basis +${bundle.basis.toFixed(1)}` : ""} · ${TZ_IST_LABEL}`,
 };
 
 export default smcIfvg;

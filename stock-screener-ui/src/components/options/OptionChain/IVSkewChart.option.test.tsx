@@ -81,8 +81,8 @@ describe("IVSkewChart option", () => {
     for (const s of series) {
       expect(s.itemStyle?.color).toBe(s.lineStyle.color);
     }
-    expect(series[0].lineStyle.color).toBe(palette.INFO);
-    expect(series[1].lineStyle.color).toBe(palette.WARNING);
+    expect(series[0].lineStyle.color).toBe(palette.CHART_SERIES[0]);
+    expect(series[1].lineStyle.color).toBe(palette.CHART_SERIES[1]);
     expect(captured.option.grid.bottom).toBeGreaterThanOrEqual(40);
   });
 

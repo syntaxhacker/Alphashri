@@ -4,6 +4,7 @@ import { Box } from "@/ui";
 import type { NiftyReport } from "@/types/niftyReport";
 import { NiftyFlowWindows } from "./NiftyFlowWindows";
 import { IndexMoversStrip } from "./IndexMoversStrip";
+import { CloseAttributionPanel } from "./CloseAttributionPanel";
 import { NiftyIntelStrip } from "./NiftyIntelStrip";
 import { NiftyGammaStrip } from "./NiftyGammaStrip";
 import { SetupRadarStrip } from "./SetupRadarStrip";
@@ -88,6 +89,10 @@ export function MoversSection(props: { view: DecisionView }): JSX.Element {
           onExpand={view.store.ui.openMovers}
           liveOnly={view.mode() === "eod" || view.report()?.market?.is_open === false}
           unavailableSurfaces={windowsAvailable(view) ? [] : ["WINDOWS"]}
+        />
+        <CloseAttributionPanel
+          index={view.symbol() === "NIFTY" ? "NIFTY" : "SENSEX"}
+          date={view.mode() === "eod" ? view.date() || null : null}
         />
       </Box>
     </Show>

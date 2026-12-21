@@ -181,26 +181,48 @@ export function decodeContractCandles(
   };
 }
 
-async function detailOf(response: Response): Promise<string> {
+interface ErrorDetail {
+  /** Stable machine code from the backend, when the body carried one. */
+  code: string;
+  /** Human-readable copy from the backend, when the body carried one. */
+  message: string;
+}
+
+const NO_DETAIL: ErrorDetail = { code: "", message: "" };
+
+/**
+ * Reads the backend's structured `{code, message}` detail, while keeping the
+ * legacy plain-string and nested `{detail: "..."}` shapes working. Always
+ * returns strings, so an object detail is never rendered into the UI.
+ */
+async function detailOf(response: Response): Promise<ErrorDetail> {
   try {
     const body = (await response.json()) as unknown;
-    if (!isRecord(body)) return "";
-    if (typeof body.detail === "string") return body.detail;
-    if (isRecord(body.detail) && typeof body.detail.detail === "string") return body.detail.detail;
-    if (typeof body.message === "string") return body.message;
+    if (!isRecord(body)) return NO_DETAIL;
+    const detail = body.detail;
+    if (isRecord(detail)) {
+      const code = typeof detail.code === "string" ? detail.code : "";
+      const message = typeof detail.message === "string" ? detail.message : "";
+      if (code || message) return { code, message };
+      if (typeof detail.detail === "string") return { code: "", message: detail.detail };
+    } else if (typeof detail === "string") {
+      return { code: "", message: detail };
+    }
+    if (typeof body.message === "string") return { code: "", message: body.message };
   } catch {
     // Upstream failures are frequently HTML; the status still carries the meaning.
   }
-  return "";
+  return NO_DETAIL;
 }
 
 async function toContractChartError(response: Response): Promise<ContractChartError> {
   if (response.status === 401) {
     return new ContractChartError("auth", "Reconnect Upstox in Settings", 401);
   }
-  const detail = await detailOf(response);
-  // The backend sends short codes; the raw code is not a sentence a trader can act on.
-  const message = DETAIL_MESSAGES[detail] ?? detail;
+  const { code, message: serverMessage } = await detailOf(response);
+  // The backend sends a stable code plus copy; a known code gets our actionable
+  // copy, otherwise the server's message (or a legacy string code) is shown.
+  const message = DETAIL_MESSAGES[code] ?? DETAIL_MESSAGES[serverMessage] ?? serverMessage;
   if (response.status === 429) {
     return new ContractChartError("http", message || "The option chart service is rate limited", 429);
   }

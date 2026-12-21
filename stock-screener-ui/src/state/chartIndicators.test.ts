@@ -16,8 +16,10 @@ describe("chart indicator session store", () => {
 
   test("starts from the canonical defaults", () => {
     expect(chartIndicatorPrefs()).toEqual(DEFAULT_CHART_INDICATOR_PREFS);
-    expect(isChartIndicatorEnabled("sma20")).toBe(true);
+    // No indicator is active on open; SMA20 is opt-in.
+    expect(isChartIndicatorEnabled("sma20")).toBe(false);
     expect(isChartIndicatorEnabled("vwap")).toBe(false);
+    expect(Object.values(chartIndicatorPrefs()).some(Boolean)).toBe(false);
   });
 
   test("set updates one row without touching the others", () => {
@@ -26,19 +28,21 @@ describe("chart indicator session store", () => {
       ...DEFAULT_CHART_INDICATOR_PREFS,
       vwap: true,
     });
-    expect(chartIndicatorPrefs().sma20).toBe(true);
+    expect(chartIndicatorPrefs().sma20).toBe(DEFAULT_CHART_INDICATOR_PREFS.sma20);
   });
 
   test("toggle flips the current value", () => {
     toggleChartIndicator("sma20");
     toggleChartIndicator("crosses");
-    expect(chartIndicatorPrefs().sma20).toBe(false);
+    expect(chartIndicatorPrefs().sma20).toBe(true);
     expect(chartIndicatorPrefs().crosses).toBe(true);
     toggleChartIndicator("sma20");
-    expect(chartIndicatorPrefs().sma20).toBe(true);
+    expect(chartIndicatorPrefs().sma20).toBe(false);
   });
 
   test("set is a no-op when the value already matches", () => {
+    // SMA20 is off by default; enable it first so the no-op case is "already on".
+    setChartIndicator("sma20", true);
     const before = chartIndicatorPrefs();
     setChartIndicator("sma20", true);
     expect(chartIndicatorPrefs()).toBe(before);
@@ -71,7 +75,7 @@ describe("chart indicator session store", () => {
     toggleChartIndicator("sma20");
     expect(JSON.parse(window.localStorage.getItem(CHART_INDICATOR_PREFS_STORAGE_KEY)!)).toEqual({
       ...DEFAULT_CHART_INDICATOR_PREFS,
-      sma20: false,
+      sma20: true,
       vwap: true,
     });
 
@@ -101,10 +105,11 @@ describe("chart indicator hydration", () => {
   }
 
   test("a fresh module reads stored choices and keeps defaults for missing ids", async () => {
-    const fresh = await hydrate(JSON.stringify({ sma20: false, vwap: true, sma50: false }));
+    // SMA20 stored on (its default is off) proves the stored value is read.
+    const fresh = await hydrate(JSON.stringify({ sma20: true, vwap: true, sma50: false }));
     expect(fresh.chartIndicatorPrefs()).toEqual({
       ...DEFAULT_CHART_INDICATOR_PREFS,
-      sma20: false,
+      sma20: true,
       vwap: true,
     });
     expect(fresh.chartIndicatorPrefs().sma200).toBe(false);

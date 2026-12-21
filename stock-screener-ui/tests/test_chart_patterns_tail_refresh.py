@@ -324,7 +324,9 @@ def test_provider_failure_returns_cached_frame_with_error(monkeypatch):
     out = tr.fetch_live_tail("AAA", "15m", cached, now=NOW_OPEN)
 
     assert out.provider_called is True
-    assert "upstox down" in out.error
+    assert out.error == tr.MARKET_DATA_UNAVAILABLE_MESSAGE
+    assert out.error_code == tr.TAIL_ERROR_MARKET_DATA_UNAVAILABLE
+    assert out.retryable is True
     assert out.appended == 0 and out.updated == 0
     assert out.frame.equals(cached)
     assert out.latest_bar == cached.index[-1].to_pydatetime()

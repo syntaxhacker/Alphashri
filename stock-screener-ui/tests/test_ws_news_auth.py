@@ -80,7 +80,10 @@ class TestWsHandshakeGate:
         assert frame["type"] == "snapshot"
 
     def test_valid_token_accepted_on_fyers_ticks(self, monkeypatch):
-        monkeypatch.setattr(fyers_ws, "_resolve_token", lambda: (None, "no_token"))
+        async def _resolve():
+            return None, "no_token"
+
+        monkeypatch.setattr(fyers_ws, "_resolve_token", _resolve)
         client = _make_client()
         with client.websocket_connect(
             f"/ws/fyers/ticks?symbol=NIFTY&token={_ACCESS_TOKEN}"

@@ -1,5 +1,5 @@
 import { createMemo, createSignal, Show, type JSX } from "solid-js";
-import { Box, Text, Tooltip, typeSize } from "@/ui";
+import { Box, Text, Tooltip } from "@/ui";
 import * as palette from "@/ui/palette";
 import { formatNumberIN } from "@/utils/ui-helpers";
 import {
@@ -103,7 +103,7 @@ function KpiCell(props: { label: string; children: JSX.Element }) {
   // strip's single top rule is the only divider treatment.
   return (
     <Box className="flex min-w-0 flex-col gap-0.5 px-2 py-1.5 first:pl-0">
-      <Text span className="uppercase tracking-[0.06em] text-fin-text-muted" style={{ "font-size": `${typeSize("micro")}px` }}>
+      <Text span className="text-ui-micro uppercase tracking-[0.06em] text-fin-text-muted">
         {props.label}
       </Text>
       {/* Values at body size, prominent under micro labels (tabular mono). */}
@@ -206,13 +206,12 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
           <Text
             size="xs"
             c="dimmed"
-            className="uppercase"
-            style={{ "font-size": `${typeSize("micro")}px` }}
+            className="text-ui-micro uppercase"
             data-testid="replay-matrix-kpi-debit-label"
           >
             {debitLabel()}
           </Text>
-          <Text size="xs" fw={700} className="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="replay-matrix-kpi-debit">
+          <Text size="xs" fw={700} className="text-ui-micro font-mono tabular-nums" data-testid="replay-matrix-kpi-debit">
             {debit()}
           </Text>
         </Box>
@@ -223,10 +222,10 @@ export function PayoffWorkbench(props: PayoffWorkbenchProps) {
             className="shrink-0"
           >
             <Box className="flex items-baseline gap-1.5">
-              <Text size="xs" c="dimmed" className="uppercase" style={{ "font-size": `${typeSize("micro")}px` }}>
+              <Text size="xs" c="dimmed" className="text-ui-micro uppercase">
                 {props.chanceLabel ?? "CHANCE OF PROFIT"}
               </Text>
-              <Text size="xs" fw={700} className="font-mono tabular-nums" style={{ "font-size": `${typeSize("micro")}px` }} data-testid="replay-matrix-kpi-pop">
+              <Text size="xs" fw={700} className="text-ui-micro font-mono tabular-nums" data-testid="replay-matrix-kpi-pop">
                 {pop()}
               </Text>
             </Box>

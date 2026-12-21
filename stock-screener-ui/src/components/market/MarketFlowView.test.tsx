@@ -3,20 +3,30 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, screen, within } from "@solidjs/testing-library";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
+import { createSignal } from "solid-js";
+
+// Every option the host is handed, in order: an identical poll must add none.
+const hostOptions = vi.hoisted(() => ({ values: [] as unknown[] }));
 
 // The bars are canvas now: stub the shared host (role/label/tabIndex mirror
 // the real EChartsHost) and assert the option shape in the .option.test file.
-vi.mock("@/components/charts/EChartsHost", () => ({
-  EChartsHost: (props: any) => (
-    <div
-      data-testid={props["data-testid"]}
-      role="img"
-      aria-label={props.label}
-      tabIndex={0}
-      style={props.style}
-    />
-  ),
-}));
+vi.mock("@/components/charts/EChartsHost", async () => {
+  const { createEffect, on } = await import("solid-js");
+  return {
+    EChartsHost: (props: any) => {
+      createEffect(on(props.option, (value: unknown) => hostOptions.values.push(value)));
+      return (
+        <div
+          data-testid={props["data-testid"]}
+          role="img"
+          aria-label={props.label}
+          tabIndex={0}
+          style={props.style}
+        />
+      );
+    },
+  };
+});
 import type { MarketRow } from "@/types/marketScreener";
 import type { MarketSnapshotAggregates } from "./marketTreemap";
 import {
@@ -506,5 +516,32 @@ describe("MarketFlowView — render", () => {
     );
     expect(screen.getByTestId("market-flow-count")).toHaveTextContent("3 sectors");
     expect(screen.getByTestId("market-flow-bar-2")).toBeInTheDocument();
+  });
+});
+
+describe("MarketFlowView — poll reuse", () => {
+  test("an identical poll does not rebuild the ECharts option", async () => {
+    const [rows, setRows] = createSignal<MarketRow[]>(ROWS);
+    renderWithProviders(() => (
+      <MarketFlowView
+        rows={rows()}
+        currency="INR"
+        aggregates={AGGREGATES}
+        hasActiveFilters={true}
+        reducedMotion={true}
+      />
+    ));
+    await vi.waitFor(() => expect(hostOptions.values.length).toBeGreaterThan(0));
+    hostOptions.values.length = 0;
+
+    // Fresh array + fresh objects carrying identical values: the live poll shape.
+    setRows(rows().map((row) => ({ ...row })));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(hostOptions.values).toHaveLength(0);
+
+    // A real change still reaches the host.
+    setRows(rows().map((row) => (row.symbol === "A1" ? { ...row, valueTraded: 5000 } : { ...row })));
+    await vi.waitFor(() => expect(hostOptions.values.length).toBeGreaterThan(0));
   });
 });

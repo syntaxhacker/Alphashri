@@ -1,12 +1,26 @@
 import { createMemo, createEffect, createSignal, onMount, For, Show, onCleanup, type JSX } from "solid-js";
-import { Select, NumberInput, Checkbox, Button, Text, Box, Menu } from "@/ui";
+import {
+  Select,
+  NumberInput,
+  Chip,
+  Button,
+  ActionIcon,
+  Text,
+  Box,
+  Menu,
+  Popover,
+  PopoverTarget,
+  PopoverDropdown,
+} from "@/ui";
 import { IconPlayerPlay, IconChevronDown, IconRefresh } from "@/components/common/Icons";
 import type { Strategy, StrategyVariation } from "../../types/backtest";
-import { DEFAULT_DAYS } from "../../state/backtest";
+import { DEFAULT_DAYS, MAX_BACKTEST_DAYS } from "../../state/backtest";
 import { BACKEND_STRATEGY_PARAM_SCHEMA } from "../../config/backtestDefaults";
-import * as palette from "@/ui/palette";
+import { patternStrategyToParams } from "../../config/patternStrategy";
+import type { SavedPatternStrategy } from "../../types/patternStrategy";
 import { ParamInput } from "./ParamInput";
 import { SymbolChips } from "./SymbolChips";
+import { PatternStrategyConfigPanel } from "./PatternStrategyConfigPanel";
 interface BacktestConfigProps {
   strategies: Strategy[];
   variations: StrategyVariation[];
@@ -28,54 +42,112 @@ interface BacktestConfigProps {
   onReset: () => void;
   onRun: () => void;
   onRunAndSave: () => void;
+  /** Atomic apply of a saved pattern combo (set strategy + combo params). */
+  onApplyPatternStrategy?: (strategy: SavedPatternStrategy) => void;
+  /**
+   * Suppress the footer Run / run-menu / reset cluster when the page already
+   * owns the primary action (Console+Stage). Days and Costs stay editable in
+   * their sections.
+   */
+  hideRunActions?: boolean;
 }
 
-const FIELD_LABEL_STYLE = { "letter-spacing": "0.5px", "text-transform": "uppercase", "line-height": 1.2 };
+// The form keeps a 30-day floor (test-pinned); the URL decoder follows the
+// API's wider 1..MAX bound. See useBacktestQueryParams.normalizeDays.
+const MIN_CONFIG_DAYS = 30;
 
-function Field(props: { label?: string; span?: boolean; htmlFor?: string; inline?: boolean; className?: string; children?: JSX.Element }) {
+export interface ParamsRowRect {
+  /** Row top in the scrollport's content coordinate space. */
+  top: number;
+  height: number;
+}
+
+/**
+ * At rest at the top of the params scrollport, return the scrollTop that puts
+ * the viewport's bottom edge on a row boundary (no half-faded row), or null to
+ * leave it alone.
+ *
+ * Only safe when the shift does not push a row's top edge out of view: the
+ * caller passes rows in content coordinates, so `rows[0].top` is the whole
+ * allowance before the first row would be clipped. Sliver rows (less than that
+ * allowance visible) are left as-is: they read as "more below", not disabled.
+ */
+export function paramsRestScrollTop(input: {
+  viewportHeight: number;
+  scrollTop: number;
+  rows: ParamsRowRect[];
+  /** Bottom of the "Parameters" heading in content coords; 0 when absent. */
+  headingBottom: number;
+}): number | null {
+  const { viewportHeight, scrollTop, rows, headingBottom } = input;
+  const first = rows[0];
+  if (!first || viewportHeight <= 0 || first.height <= 1) return null;
+  const bottom = scrollTop + viewportHeight;
+  const cut = rows.find((row) => row.top < bottom - 1 && row.top + row.height > bottom + 1);
+  if (!cut) return null;
+  const desired = scrollTop + (cut.top + cut.height - bottom);
+  // Finishing the row is only worth it if the shift keeps row 1 whole.
+  if (desired > first.top) return null;
+  const target = Math.max(desired, headingBottom);
+  if (target > first.top || target <= scrollTop + 1) return null;
+  return target;
+}
+
+/** Dense row: 24px control band, 96px label column, control fills the rest. */
+function Field(props: { label?: string; htmlFor?: string; className?: string; title?: string; inert?: boolean; rowId?: string; children?: JSX.Element }) {
   const labelNode = () =>
     props.label ? (
       props.htmlFor ? (
-        <label htmlFor={props.htmlFor}>
-          <Text size="xs" c="dimmed" fw={700} style={FIELD_LABEL_STYLE}>
+        <label htmlFor={props.htmlFor} className="block min-w-0">
+          <Text size="xs" c="dimmed" fw={600} className="block truncate">
             {props.label}
           </Text>
         </label>
       ) : (
-        <Text size="xs" c="dimmed" fw={700} style={FIELD_LABEL_STYLE}>
+        <Text size="xs" c="dimmed" fw={600} className="block truncate">
           {props.label}
         </Text>
       )
     ) : undefined;
-  // Inline variant: label sits left of the control in a fixed column so a
-  // pinned section costs one 30px control row instead of label+control.
-  // One structure whose classes key off `props.inline` inside JSX (reactive),
-  // rather than an if-branch on a prop read once at mount.
   return (
     <Box
-      className={`${props.inline ? "flex min-w-0 items-center gap-2" : "flex flex-col gap-1 min-w-0"}${props.className ? ` ${props.className}` : ""}`}
-      style={{ "grid-column": props.span ? "1 / -1" : undefined }}
+      className={`flex h-7 min-w-0 items-center gap-2${props.inert ? " opacity-50" : ""}${props.className ? ` ${props.className}` : ""}`}
+      title={props.title}
+      inert={props.inert || undefined}
+      aria-disabled={props.inert || undefined}
+      data-param-row={props.rowId}
     >
-      <Box className={props.inline ? "w-[72px] shrink-0" : undefined}>{labelNode()}</Box>
-      <Box className={props.inline ? "flex min-w-0 flex-1 flex-col gap-1" : "contents"}>{props.children}</Box>
+      <Box className="w-[96px] shrink-0">{labelNode()}</Box>
+      <Box className="flex min-w-0 flex-1 items-center gap-1">{props.children}</Box>
     </Box>
   );
 }
 
+/** Labelled form section; the four groups replace the old pinned top/middle split. */
+function Section(props: { title: string; testId: string; children?: JSX.Element }) {
+  return (
+    <section className="flex min-w-0 flex-col gap-1" data-testid={props.testId}>
+      <Text size="xs" c="dimmed" fw={700} className="uppercase tracking-[0.5px]">
+        {props.title}
+      </Text>
+      {props.children}
+    </section>
+  );
+}
+
+/** Short chips for boolean params: one 20px wrap row instead of full rows. */
+function shortBooleanLabel(label: string, key: string): string {
+  const text = `${label} ${key}`.toLowerCase();
+  if (/short/.test(text)) return "Shorts";
+  if (/trailing/.test(text)) return "Trailing";
+  if (/filter/.test(text)) return "Filters";
+  return label.replace(/^enable\s+/i, "").replace(/\s*\?$/, "");
+}
+
+const ADVANCED_PARAM_KEY = /^(trade_size|cooldown_bars|cooldown_days|max_hold|max_holding_days)$/;
+
 export function BacktestConfig(props: BacktestConfigProps) {
   const selectedVariationData = createMemo(() => props.variations.find((v) => v.id === props.selectedVariation));
-
-  createEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-        if (!props.isRunning && props.selectedSymbols.length > 0) {
-          props.onRun();
-        }
-      }
-    };
-    document.addEventListener("keydown", handler);
-    onCleanup(() => document.removeEventListener("keydown", handler));
-  });
 
   // Only variations whose strategy the backtest engine can actually run. The bot
   // strategies list is broader (e.g. adx_trend), and selecting an unsupported one
@@ -93,7 +165,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
   const strategyOptions = createMemo(() =>
     props.strategies
       .filter((s) => !coveredStrategyIds().has(s.id.toLowerCase()))
-      .map((s) => ({ value: `strategy:${s.id}`, label: `${s.name} (strategy)` })),
+      .map((s) => ({ value: `strategy:${s.id}`, label: `${s.name} (defaults)` })),
   );
 
   // The toolbar falls back to selectedStrategy when no variation is selected;
@@ -105,7 +177,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
     const active = props.strategies.find((s) => s.id.toLowerCase() === props.selectedStrategy.toLowerCase());
     return {
       value: `strategy:${props.selectedStrategy}`,
-      label: active ? `${active.name} (strategy)` : props.selectedStrategy,
+      label: active ? `${active.name} (defaults)` : props.selectedStrategy,
     };
   });
 
@@ -124,7 +196,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
       ...(props.selectedVariation && !runnableVariations().some((v) => v.id === props.selectedVariation)
         ? [{
             value: props.selectedVariation,
-            label: `${selectedVariationData()?.name ?? selectedVariationData()?.strategy_type ?? "Selection"} (unsupported)`,
+            label: `${selectedVariationData()?.name ?? selectedVariationData()?.strategy_type ?? "Selection"} (unavailable)`,
           }]
         : []),
     ];
@@ -134,6 +206,14 @@ export function BacktestConfig(props: BacktestConfigProps) {
     props.selectedVariation
       ?? (props.selectedStrategy ? `strategy:${props.selectedStrategy}` : undefined),
   );
+
+  // The Select input clips its value at narrow rail widths (no text-overflow
+  // of its own), so the field carries the full label as a hover title.
+  const selectLabel = createMemo(() => {
+    const value = selectValue();
+    if (!value) return "";
+    return selectData().find((option) => option.value === value)?.label ?? value;
+  });
 
   const handleVariationChange = (value: string | null) => {
     if (value && value.startsWith("strategy:")) {
@@ -146,6 +226,75 @@ export function BacktestConfig(props: BacktestConfigProps) {
   const handleRunAndSave = () => {
     props.onSaveToHistoryChange(true);
     props.onRunAndSave();
+  };
+
+  // The Save-to-history chip makes the primary Run honour the choice; clear
+  // the one-shot flag after the saving run so the next Run is a plain run.
+  const handlePrimaryRun = () => {
+    if (props.saveToHistory) {
+      props.onRunAndSave();
+      props.onSaveToHistoryChange(false);
+      return;
+    }
+    props.onRun();
+  };
+
+  // A disabled Run with no explanation reads as a dead control; name the one
+  // precondition the user can fix.
+  const runBlockedReason = () =>
+    props.selectedSymbols.length === 0 ? "Select at least one symbol to run" : undefined;
+
+  // Visible counterpart of the disabled Run's title: a reason that only lives
+  // in a tooltip is invisible to touch and keyboard users.
+  const runHint = () =>
+    props.isRunning ? "Backtest running - settings are locked" : runBlockedReason();
+
+  // Boolean chips are one roving-tabindex group: the row costs one tab stop,
+  // arrows move between its options. Chip does not forward tabIndex, so the
+  // DOM buttons are synced after each render.
+  let booleanRowEl: HTMLDivElement | undefined;
+  const [booleanActive, setBooleanActive] = createSignal(0);
+  const booleanButtons = () =>
+    Array.from(booleanRowEl?.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]') ?? []);
+  const syncBooleanTabStops = () => {
+    const buttons = booleanButtons();
+    buttons.forEach((button, index) => {
+      button.tabIndex = index === Math.min(booleanActive(), buttons.length - 1) ? 0 : -1;
+    });
+  };
+  createEffect(() => {
+    void booleanParams();
+    void props.params;
+    queueMicrotask(syncBooleanTabStops);
+  });
+  const handleBooleanKeyDown = (e: KeyboardEvent) => {
+    const buttons = booleanButtons();
+    if (buttons.length === 0) return;
+    const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
+    if (!keys.includes(e.key)) return;
+    e.preventDefault();
+    const current = Math.max(buttons.indexOf(document.activeElement as HTMLButtonElement), 0);
+    const direction = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1;
+    const next = (current + direction + buttons.length) % buttons.length;
+    setBooleanActive(next);
+    syncBooleanTabStops();
+    buttons[next].focus();
+  };
+
+  const isPatternTrade = createMemo(
+    () => (props.selectedStrategy || "").toLowerCase() === "pattern_trade",
+  );
+
+  const handleApplyPatternStrategy = (strategy: SavedPatternStrategy) => {
+    if (props.onApplyPatternStrategy) {
+      props.onApplyPatternStrategy(strategy);
+      return;
+    }
+    // Standalone/test callers without the atomic action still work.
+    props.onStrategyChange("pattern_trade");
+    for (const [key, value] of Object.entries(patternStrategyToParams(strategy))) {
+      props.onParamChange(key, value);
+    }
   };
 
   // Param widgets render from the generated backend schema for the selected
@@ -164,11 +313,60 @@ export function BacktestConfig(props: BacktestConfigProps) {
 
   const hasParams = () => visibleParams().length > 0;
 
+  // Density grouping: booleans share one 20px chip row, SL/TP share one row,
+  // and the rarely edited sizing/holding params live behind one Advanced
+  // popover instead of each costing a row.
+  const booleanParams = createMemo(() => visibleParams().filter((p) => p.type === "boolean"));
+  const nonBooleanParams = createMemo(() => visibleParams().filter((p) => p.type !== "boolean"));
+  const advancedParams = createMemo(() => nonBooleanParams().filter((p) => ADVANCED_PARAM_KEY.test(p.key)));
+  const coreParams = createMemo(() => nonBooleanParams().filter((p) => !ADVANCED_PARAM_KEY.test(p.key)));
+  const slParam = createMemo(() => coreParams().find((p) => /^(stop_loss_pct|sl_pct)$/.test(p.key)));
+  const tpParam = createMemo(() => coreParams().find((p) => /^(take_profit_pct|tp_pct)$/.test(p.key)));
+  const hasSlTp = () => Boolean(slParam() && tpParam());
+  const gridParams = createMemo(() =>
+    coreParams().filter((p) => p !== slParam() && p !== tpParam()),
+  );
+
   // Distinguish "nothing selected yet" from "selected, but this strategy
   // declares no params" (empty schema, e.g. week42) in the fallback below.
   const emptyParamsText = createMemo(() =>
     props.selectedStrategy ? "No parameters for this strategy" : "Select a strategy to configure parameters",
   );
+
+  // Out-of-range day counts stay visible while typed (no silent rewrite) and
+  // are explained inline; only a valid whole number is committed to the store.
+  const [daysDraft, setDaysDraft] = createSignal<string | null>(null);
+  createEffect(() => {
+    // An external change (URL hydration, reset, stepper) supersedes a draft.
+    void props.days;
+    setDaysDraft(null);
+  });
+  const daysError = createMemo(() => {
+    const raw = daysDraft();
+    if (raw == null) return undefined;
+    const numeric = Number(raw);
+    if (raw.trim() === "" || !Number.isFinite(numeric)) return "Enter a number of days.";
+    if (!Number.isInteger(numeric)) return "Use whole days.";
+    if (numeric < MIN_CONFIG_DAYS) return `Minimum is ${MIN_CONFIG_DAYS} days.`;
+    if (numeric > MAX_BACKTEST_DAYS) return `Maximum is ${MAX_BACKTEST_DAYS} days.`;
+    return undefined;
+  });
+  const handleDaysChange = (value: number | string) => {
+    const raw = String(value ?? "");
+    // Empty keeps the documented default fallback (test-pinned).
+    if (raw.trim() === "") {
+      setDaysDraft(null);
+      props.onDaysChange(DEFAULT_DAYS);
+      return;
+    }
+    const numeric = Number(raw);
+    if (!Number.isFinite(numeric) || !Number.isInteger(numeric) || numeric < MIN_CONFIG_DAYS || numeric > MAX_BACKTEST_DAYS) {
+      setDaysDraft(raw);
+      return;
+    }
+    setDaysDraft(null);
+    props.onDaysChange(numeric);
+  };
 
   // The params middle is the only scrolling region now (CollapsiblePanel's
   // body gets a full-height, non-overflowing child), so it carries the
@@ -176,27 +374,62 @@ export function BacktestConfig(props: BacktestConfigProps) {
   // keyboard-focusable labelled region only while it actually overflows.
   let paramsEl: HTMLDivElement | undefined;
   let paramsObserver: ResizeObserver | null = null;
+  let paramsMutationObserver: MutationObserver | null = null;
   const [paramsOverflowing, setParamsOverflowing] = createSignal(false);
-  const [paramsAtBottom, setParamsAtBottom] = createSignal(true);
+
+  // Row geometry in content coordinates, read from the live DOM. Null when no
+  // rows are rendered; zero heights (happy-dom) are filtered by callers.
+  const readParamsRows = (): ParamsRowRect[] | null => {
+    const el = paramsEl;
+    if (!el) return null;
+    const rows = Array.from(el.querySelectorAll<HTMLElement>("[data-param-row]"));
+    if (rows.length === 0) return null;
+    const base = el.getBoundingClientRect().top - el.scrollTop;
+    return rows.map((row) => {
+      const rect = row.getBoundingClientRect();
+      return { top: rect.top - base, height: rect.height };
+    });
+  };
+  // Rest at the top of the list: shift by at most one row so the bottom edge
+  // lands on a row boundary. Done only near the top, never after the user
+  // scrolled away.
+  const alignParamsAtRest = () => {
+    const el = paramsEl;
+    if (!el || el.scrollTop > 10) return;
+    const rows = readParamsRows();
+    if (!rows) return;
+    const target = paramsRestScrollTop({
+      viewportHeight: el.clientHeight,
+      scrollTop: el.scrollTop,
+      rows,
+      headingBottom: 0,
+    });
+    if (target != null) el.scrollTop = target;
+  };
   const measureParams = () => {
     const el = paramsEl;
     setParamsOverflowing(
       !!el && (el.scrollHeight - el.clientHeight > 2 || el.scrollWidth - el.clientWidth > 2),
     );
-    setParamsAtBottom(!el || el.scrollHeight - el.clientHeight - el.scrollTop <= 2);
-  };
-  const onParamsScroll = () => {
-    const el = paramsEl;
-    if (el) setParamsAtBottom(el.scrollHeight - el.clientHeight - el.scrollTop <= 2);
+    alignParamsAtRest();
   };
   const observeParams = (el: HTMLDivElement | undefined) => {
     paramsObserver?.disconnect();
     paramsObserver = null;
+    paramsMutationObserver?.disconnect();
+    paramsMutationObserver = null;
     paramsEl = el;
     if (el && typeof ResizeObserver !== "undefined") {
       paramsObserver = new ResizeObserver(measureParams);
       paramsObserver.observe(el);
       if (el.firstElementChild) paramsObserver.observe(el.firstElementChild);
+    }
+    // The scrollport's box survives a strategy switch, so a ResizeObserver
+    // alone would leave the fade/region state stale after the params change
+    // (same reason CollapsiblePanel watches its body for mutations).
+    if (el && typeof MutationObserver !== "undefined") {
+      paramsMutationObserver = new MutationObserver(measureParams);
+      paramsMutationObserver.observe(el, { childList: true, subtree: true, characterData: true });
     }
     measureParams();
   };
@@ -206,257 +439,311 @@ export function BacktestConfig(props: BacktestConfigProps) {
     onCleanup(() => {
       window.removeEventListener("resize", onResize);
       paramsObserver?.disconnect();
+      paramsMutationObserver?.disconnect();
     });
   });
 
-  // Squeezed bands: when post-run panels shrink Config's body (measured
-  // 161px at 1600×1000, 101px at 1280×720, 177px at 720p verifier probe),
-  // the normal pinned chrome (85px top + 47px footer = 132px) leaves the
-  // params viewport too short for even one full param row (49px) plus the
-  // Parameters heading. "tight" (≤190px body) drops band padding to py-0
-  // (100px chrome), hides the heading + variation description, and frees
-  // enough viewport that the first param row fits fully at rest down to
-  // ~150px bodies. Controls stay full-width inline rows — side-by-side
-  // columns at rail width crush the selects (tag wrap, truncation), which
-  // measured worse than the padding saving.
-  const [bandMode, setBandMode] = createSignal<"normal" | "tight">("normal");
-  const squeezed = () => bandMode() !== "normal";
-  const tight = () => bandMode() === "tight";
-  let rootEl: HTMLDivElement | undefined;
-  let rootObserver: ResizeObserver | null = null;
-  const measureRoot = () => {
-    // clientHeight 0 (collapsed / no layout) keeps the normal mode.
-    const h = rootEl?.clientHeight ?? 0;
-    if (h > 0) setBandMode(h <= 190 ? "tight" : "normal");
-    measureParams();
-  };
-  const observeRoot = (el: HTMLDivElement | undefined) => {
-    rootObserver?.disconnect();
-    rootObserver = null;
-    rootEl = el;
-    if (el && typeof ResizeObserver !== "undefined") {
-      rootObserver = new ResizeObserver(measureRoot);
-      rootObserver.observe(el);
-    }
-    measureRoot();
-  };
-  onCleanup(() => rootObserver?.disconnect());
-
-  // Pinned layout inside CollapsiblePanel's scrolling body: the root fills
-  // the body height (h-full) as a flex column, so the body itself never
-  // overflows (no Scroll cue over the footer) and only the params middle
-  // scrolls. Top (Strategy+Symbols) and bottom (Days+Include costs+Run)
-  // are shrink-0 bands that stay visible at any panel height; their
-  // inline labels keep the pinned chrome to ~84px + ~47px, and the
-  // squeezed mode below shrinks it further when the body is shorter.
+  // One scrolling body holds all four sections; only the action bar (when the
+  // page has not suppressed it) is pinned to the bottom.
   return (
     <Box
-      ref={observeRoot}
       id="config-form"
       data-testid="strategy-config"
       className="flex h-full min-h-0 flex-col"
     >
-      <Box
-        data-testid="config-pinned-top"
-        className={`flex shrink-0 flex-col gap-2 border-b border-fin-border bg-fin-surface px-4 ${
-          tight() ? "" : "py-2"
-        }`}
-      >
-      <Field label="Strategy" inline htmlFor="variation-select">
-        <Select
-          id="variation-select"
-          className="config-variation-select"
-          data-testid="variation-select"
-          placeholder="Select strategy or template"
-          value={selectValue()}
-          onChange={(v) => handleVariationChange(v)}
-          data={selectData()}
-          size="sm"
-          clearable
-          searchable
-          w="100%"
-        />
-        <Show when={!squeezed() && selectedVariationData()?.description}>
-          <Text size="xs" c="dimmed" style={{ "white-space": "nowrap", overflow: "hidden", "text-overflow": "ellipsis" }}>
-            {selectedVariationData()?.description}
-          </Text>
-        </Show>
-      </Field>
-
-      <Field label="Symbols" inline htmlFor="symbol-multiselect">
-        <SymbolChips selectedSymbols={props.selectedSymbols} onSymbolsChange={props.onSymbolsChange} />
-      </Field>
-      </Box>
-
-      {/* Relative wrap hosts the bottom fade (CollapsiblePanel cue pattern):
-          at any panel height the viewport edge can fall mid-row, so the
-          partial row is faded intentionally instead of hard-clipped.
-          Proximity snap (heading + param rows are snap targets) settles
-          scrolled positions on row boundaries; the heading target keeps
-          scrollTop 0 reachable. Fade hides at the bottom (nothing partial). */}
-      <Box className="relative flex min-h-0 flex-1 flex-col">
+      {/* One scrolling body, grouped into four 28px-row sections. Only the
+          action bar (when present) is pinned below. */}
       <div
         ref={observeParams}
         data-testid="config-params-scroll"
-        className={`min-h-0 flex-1 snap-y snap-proximity overflow-auto px-4 ${tight() ? "" : "py-2"}`}
+        className="@container flex min-h-0 flex-1 flex-col gap-2 overflow-auto px-2 py-2"
         role={paramsOverflowing() ? "region" : undefined}
         tabIndex={paramsOverflowing() ? 0 : undefined}
         aria-label={paramsOverflowing() ? "Backtest parameters — scroll for more" : undefined}
-        onScroll={onParamsScroll}
       >
-        <Show when={!tight()}>
-          <Box className="snap-start">
-            <Text size="xs" c="dimmed" fw={700} style={FIELD_LABEL_STYLE}>
-              Parameters
-            </Text>
-          </Box>
-        </Show>
-      <Show
-        when={hasParams()}
-        fallback={
-          <Text size="xs" c="dimmed" className="mt-2 block">
-            {emptyParamsText()}
-          </Text>
-        }
-      >
-        <Box className="mt-2 grid grid-cols-2 items-start gap-2">
-        <For each={visibleParams()}>{(param) => (
-          <Field label={param.label} className="snap-start">
-            {/* Boolean params render a bare 24px checkbox; centre it in the same
-                30px control band as sibling number/select inputs so every param
-                row measures the same height (label+gap+30). */}
-            <Show
-              when={param.type === "boolean"}
-              fallback={
-                <ParamInput
-                  param={param}
-                  value={props.params[param.key]}
-                  onChange={(value) => props.onParamChange(param.key, value)}
-                />
-              }
-            >
-              <Box className="flex min-h-[30px] items-center" data-testid={`param-${param.key}-control`}>
-                <ParamInput
-                  param={param}
-                  value={props.params[param.key]}
-                  onChange={(value) => props.onParamChange(param.key, value)}
-                />
-              </Box>
-            </Show>
+        <Section title="Universe" testId="config-section-universe">
+          <Field label="Strategy" htmlFor="variation-select" title={selectLabel() || undefined}>
+            <Select
+              id="variation-select"
+              className="config-variation-select [&_input]:text-ellipsis"
+              data-testid="variation-select"
+              placeholder="Select strategy or template"
+              value={selectValue()}
+              onChange={(v) => handleVariationChange(v)}
+              data={selectData()}
+              size="xs"
+              clearable
+              searchable
+              disabled={props.isRunning}
+              w="100%"
+            />
           </Field>
-        )}</For>
-        </Box>
-      </Show>
-      </div>
-      <Show when={paramsOverflowing() && !paramsAtBottom()}>
-        <div
-          aria-hidden="true"
-          data-testid="config-params-fade"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-6"
-          style={{ background: `linear-gradient(to top, ${palette.NT_BG} 15%, transparent 100%)` }}
-        />
-      </Show>
-      </Box>
 
-      <Box
-        data-testid="config-pinned-footer"
-        className={`shrink-0 border-t border-fin-border bg-fin-surface px-4 ${
-          tight() ? "" : "py-2"
-        }`}
-      >
-        <Box className="flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-2">
-          <Box className="flex items-center gap-2">
-            <label htmlFor="backtest-days-input">
-              <Text size="xs" c="dimmed" fw={700} style={FIELD_LABEL_STYLE}>
-                Days
-              </Text>
-            </label>
-            <Box className="w-24 shrink-0">
-              <NumberInput
-                id="backtest-days-input"
-                data-testid="days-input"
-                value={props.days}
-                onChange={(v) => props.onDaysChange(Number(v) || DEFAULT_DAYS)}
-                min={30}
-                max={365}
-                step={30}
-                size="sm"
-                w="100%"
-              />
-            </Box>
-          </Box>
+          <Field label="Symbols" htmlFor="symbol-multiselect" inert={props.isRunning}>
+            <SymbolChips selectedSymbols={props.selectedSymbols} onSymbolsChange={props.onSymbolsChange} />
+          </Field>
+        </Section>
 
-          <Box className="flex items-center min-h-[30px]">
-            <Checkbox
-              data-testid="include-costs-checkbox"
-              label="Include Costs"
-              checked={props.includeCosts}
-              onChange={(checked) => props.onIncludeCostsChange(checked)}
-              size="sm"
+        <Section title="Window" testId="config-section-window">
+          <Field label="Days" htmlFor="backtest-days-input">
+            <NumberInput
+              id="backtest-days-input"
+              data-testid="days-input"
+              value={daysDraft() ?? props.days}
+              onChange={handleDaysChange}
+              error={daysError()}
+              min={MIN_CONFIG_DAYS}
+              max={MAX_BACKTEST_DAYS}
+              step={30}
+              suffix="d"
+              hideControls
+              size="xs"
+              disabled={props.isRunning}
+              // 64px left too little room after the suffix inset ("120" read
+              // as "12"); 80px fits four digits and keeps the unit cue.
+              w={80}
+            />
+          </Field>
+        </Section>
+
+        <Section title="Parameters" testId="config-section-parameters">
+      <Show
+        when={!isPatternTrade()}
+        fallback={
+          <Box
+            inert={props.isRunning || undefined}
+            aria-disabled={props.isRunning || undefined}
+            className={props.isRunning ? "opacity-50" : undefined}
+          >
+            <PatternStrategyConfigPanel
+              params={props.params}
+              onApplyPatternStrategy={handleApplyPatternStrategy}
+              onRun={props.onRun}
             />
           </Box>
-
-      <Box
-        className="ml-auto flex min-w-0 items-center gap-2"
+        }
       >
-        <Button
-          variant="filled"
-          size="sm"
-          className="w-full sm:w-auto"
-          onClick={props.onRun}
-          disabled={props.isRunning || props.selectedSymbols.length === 0}
-          loading={props.isRunning}
-          data-testid="run-backtest-btn"
-          leftSection={props.isRunning ? undefined : <IconPlayerPlay size={12} />}
+        <Show
+          when={hasParams()}
+          fallback={
+            <Text size="xs" c="dimmed" className="block py-1">
+              {emptyParamsText()}
+            </Text>
+          }
         >
-          {props.isRunning ? "Running…" : "Run"}
-        </Button>
-        {/* Opens upward: the trigger lives in the pinned bottom band, so a
-            downward menu would spill over the panel below. */}
-        <Menu position="top-end">
-          <Menu.Target>
-            <Button
-              variant="filled"
-              size="sm"
-              disabled={props.isRunning || props.selectedSymbols.length === 0}
-              aria-label="Open run options menu"
-              data-testid="run-menu-btn"
-              className="flex items-center justify-center w-[30px] px-0"
+          {/* Booleans are one 20px wrap row, never full label+control rows. */}
+          <Show when={booleanParams().length > 0}>
+            <Box
+              ref={(el: HTMLDivElement | undefined) => (booleanRowEl = el)}
+              className="flex min-h-7 flex-wrap items-center gap-1"
+              inert={props.isRunning || undefined}
+              aria-disabled={props.isRunning || undefined}
+              onKeyDown={handleBooleanKeyDown}
+              data-testid="boolean-params-row"
             >
-              <IconChevronDown size={12} />
-            </Button>
-          </Menu.Target>
-          <Menu.Dropdown>
-            <Menu.Item
-              onClick={props.onRun}
-              disabled={props.isRunning || props.selectedSymbols.length === 0}
-              leftSection={<IconPlayerPlay size={14} />}
-              data-testid="menu-run-backtest"
-            >
-              Run Backtest
-            </Menu.Item>
-            <Menu.Item
-              onClick={handleRunAndSave}
-              disabled={props.isRunning || props.selectedSymbols.length === 0}
-              leftSection={<IconPlayerPlay size={14} />}
-              data-testid="menu-run-save"
-            >
-              Run & Save to History
-            </Menu.Item>
-            <Menu.Divider />
-            <Menu.Item
-              onClick={props.onReset}
+              <For each={booleanParams()}>{(param) => (
+                <span data-param-row={param.key}>
+                  <ParamInput
+                    param={{ ...param, label: shortBooleanLabel(param.label, param.key) }}
+                    value={props.params[param.key]}
+                    onChange={(value) => props.onParamChange(param.key, value)}
+                  />
+                </span>
+              )}</For>
+            </Box>
+          </Show>
+
+          <Box
+            className={`flex flex-col gap-1${props.isRunning ? " opacity-50" : ""}`}
+            inert={props.isRunning || undefined}
+            aria-disabled={props.isRunning || undefined}
+          >
+            {/* One column below a 400px rail, two above it. */}
+            <Box className="grid grid-cols-1 gap-1 @min-[400px]:grid-cols-2">
+              <For each={gridParams()}>{(param) => (
+                <Field label={param.label} rowId={param.key}>
+                  <ParamInput
+                    param={param}
+                    value={props.params[param.key]}
+                    onChange={(value) => props.onParamChange(param.key, value)}
+                  />
+                </Field>
+              )}</For>
+            </Box>
+
+            <Show when={advancedParams().length > 0}>
+              <Box className="flex h-7 items-center">
+                <Popover position="top-start" width={280}>
+                  {/* PopoverTarget's own button is the trigger: nesting a Button
+                      inside it produced two consecutive "Advanced" tab stops. */}
+                  <PopoverTarget
+                    data-testid="advanced-params-btn"
+                    className="h-7 rounded-[6px] px-2 text-xs font-semibold text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      Advanced
+                      <IconChevronDown size={12} />
+                    </span>
+                  </PopoverTarget>
+                  <PopoverDropdown p={2}>
+                    <Box className="flex flex-col gap-1">
+                      <For each={advancedParams()}>{(param) => (
+                        <Field label={param.label}>
+                          <ParamInput
+                            param={param}
+                            value={props.params[param.key]}
+                            onChange={(value) => props.onParamChange(param.key, value)}
+                          />
+                        </Field>
+                      )}</For>
+                    </Box>
+                  </PopoverDropdown>
+                </Popover>
+              </Box>
+            </Show>
+          </Box>
+        </Show>
+      </Show>
+        </Section>
+
+        <Section title="Risk" testId="config-section-risk">
+          <Box
+            className={`flex flex-col gap-1${props.isRunning ? " opacity-50" : ""}`}
+            inert={props.isRunning || undefined}
+            aria-disabled={props.isRunning || undefined}
+          >
+            {/* A paired SL/TP row reads as one decision and saves a row. */}
+            <Show when={!isPatternTrade() && hasSlTp()}>
+              <Box className="flex h-7 min-w-0 items-center gap-2">
+                <Text size="xs" c="dimmed" fw={600} className="w-[96px] shrink-0 truncate">
+                  SL / TP
+                </Text>
+                <span data-param-row={slParam()!.key}>
+                  <ParamInput
+                    param={slParam()!}
+                    value={props.params[slParam()!.key]}
+                    onChange={(value) => props.onParamChange(slParam()!.key, value)}
+                    width={64}
+                  />
+                </span>
+                <span data-param-row={tpParam()!.key}>
+                  <ParamInput
+                    param={tpParam()!}
+                    value={props.params[tpParam()!.key]}
+                    onChange={(value) => props.onParamChange(tpParam()!.key, value)}
+                    width={64}
+                  />
+                </span>
+              </Box>
+            </Show>
+            <Box className="flex h-7 items-center">
+              <Chip
+                data-testid="include-costs-checkbox"
+                checked={props.includeCosts}
+                onChange={(checked) => props.onIncludeCostsChange(checked)}
+                disabled={props.isRunning}
+                size="xs"
+              >
+                Costs
+              </Chip>
+            </Box>
+          </Box>
+        </Section>
+      </div>
+
+      <Show when={!props.hideRunActions}>
+      <Box
+        data-testid="config-pinned-footer"
+        className="shrink-0 border-t border-fin-border bg-fin-surface px-2 py-1"
+      >
+        <Box className="flex min-w-0 max-w-full items-center gap-1">
+          <Box className="ml-auto flex min-w-0 items-center gap-1">
+            <Show when={runHint()}>
+              <Text
+                size="xs"
+                c="dimmed"
+                className="max-w-[120px] truncate"
+                data-testid="config-run-hint"
+              >
+                {runHint()}
+              </Text>
+            </Show>
+            <Box className="inline-flex items-center">
+              <Button
+                variant="filled"
+                size="xs"
+                style={{ height: "28px" }}
+                onClick={handlePrimaryRun}
+                disabled={props.isRunning || props.selectedSymbols.length === 0}
+                loading={props.isRunning}
+                title={props.isRunning ? undefined : runBlockedReason()}
+                aria-label="Run backtest"
+                aria-keyshortcuts="Control+Enter Meta+Enter"
+                data-testid="run-backtest-btn"
+                leftSection={props.isRunning ? undefined : <IconPlayerPlay size={12} />}
+              >
+                {props.isRunning ? "Running…" : "Run"}
+              </Button>
+              {/* Opens upward: the trigger lives in the pinned bottom band, so
+                  a downward menu would spill over the panel below. */}
+              <Menu position="top-end">
+                <Menu.Target>
+                  {/* Menu.Target enriches a focusable descendant; the span
+                      keeps it from adding a second, unnamed <button>. */}
+                  <span className="inline-flex">
+                    <ActionIcon
+                      variant="light"
+                      size="xs"
+                      style={{ height: "28px", width: "28px" }}
+                      disabled={props.isRunning || props.selectedSymbols.length === 0}
+                      aria-label="Run options"
+                      title={props.isRunning ? undefined : runBlockedReason() ?? "Run options"}
+                      data-testid="run-menu-btn"
+                    >
+                      <IconChevronDown size={14} stroke={2.5} />
+                    </ActionIcon>
+                  </span>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Box className="px-2 py-1">
+                    <Chip
+                      size="xs"
+                      checked={props.saveToHistory}
+                      onChange={props.onSaveToHistoryChange}
+                      data-testid="save-history-chip"
+                    >
+                      Save to history
+                    </Chip>
+                  </Box>
+                  <Menu.Divider />
+                  <Menu.Item
+                    onClick={handleRunAndSave}
+                    disabled={props.isRunning || props.selectedSymbols.length === 0}
+                    leftSection={<IconPlayerPlay size={14} />}
+                    aria-keyshortcuts="Control+Enter Meta+Enter"
+                    data-testid="menu-run-save"
+                  >
+                    Run & save
+                  </Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
+            </Box>
+            <ActionIcon
+              variant="subtle"
               color="secondary"
-              leftSection={<IconRefresh size={14} />}
+              size="xs"
+              onClick={props.onReset}
+              disabled={props.isRunning}
+              aria-label="Clear configuration"
+              title="Clear configuration"
               data-testid="reset-btn"
             >
-              Reset Config
-            </Menu.Item>
-          </Menu.Dropdown>
-        </Menu>
-      </Box>
+              <IconRefresh size={14} />
+            </ActionIcon>
+          </Box>
         </Box>
       </Box>
+      </Show>
     </Box>
   );
 }

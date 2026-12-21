@@ -92,3 +92,133 @@ describe("BacktestToolbar responsive preset label", () => {
     expect(baseProps.onChartModeChange).toHaveBeenCalledWith("trades");
   });
 });
+
+describe("BacktestToolbar run and chart-mode state", () => {
+  it("disables Run when canRun is false and explains why", () => {
+    mount({ canRun: false });
+    const run = screen.getByTestId("toolbar-run-btn");
+    expect(run).toBeDisabled();
+    expect(run).toHaveAttribute("aria-description", "Select at least one symbol to run");
+    expect(run).toHaveAttribute("title", "Select at least one symbol to run");
+    fireEvent.click(run);
+    expect(baseProps.onRun).not.toHaveBeenCalled();
+  });
+
+  it("disables Run while a run is in progress", () => {
+    mount({ isRunning: true });
+    const run = screen.getByTestId("toolbar-run-btn");
+    expect(run).toBeDisabled();
+    expect(run).toHaveTextContent("Running…");
+    fireEvent.click(run);
+    expect(baseProps.onRun).not.toHaveBeenCalled();
+  });
+
+  it("reflects the active chart mode through aria-pressed", () => {
+    const first = mount({ chartMode: "all" });
+    expect(screen.getByTestId("chart-mode-all")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("chart-mode-trades")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("chart-mode-all")).toHaveAttribute("data-state", "active");
+    expect(screen.getByTestId("chart-mode-trades")).toHaveAttribute("data-state", "inactive");
+    first.unmount();
+
+    mount({ chartMode: "trades" });
+    expect(screen.getByTestId("chart-mode-all")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("chart-mode-trades")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("requests both chart-mode values from the toggle", () => {
+    mount();
+    fireEvent.click(screen.getByTestId("chart-mode-trades"));
+    expect(baseProps.onChartModeChange).toHaveBeenLastCalledWith("trades");
+    fireEvent.click(screen.getByTestId("chart-mode-all"));
+    expect(baseProps.onChartModeChange).toHaveBeenLastCalledWith("all");
+  });
+
+  it("keeps the run shortcut advertised on the Run control in every state", () => {
+    const first = mount();
+    expect(screen.getByTestId("toolbar-run-btn")).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Control+Enter Meta+Enter",
+    );
+    first.unmount();
+
+    mount({ canRun: false, isRunning: true });
+    expect(screen.getByTestId("toolbar-run-btn")).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Control+Enter Meta+Enter",
+    );
+  });
+
+  it("runs on Meta+Enter as well as Ctrl+Enter", () => {
+    mount();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true }));
+    expect(baseProps.onRun).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("BacktestToolbar run shortcut", () => {
+  // The toolbar is mounted whether or not the Config panel is collapsed, so
+  // mounting it alone is the collapsed-Config case.
+  it("runs on Ctrl+Enter when the Config panel is collapsed", () => {
+    mount();
+    const event = new KeyboardEvent("keydown", {
+      key: "Enter",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(event);
+    expect(baseProps.onRun).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it("does not run on Ctrl+Enter inside an open dialog", () => {
+    mount();
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const inner = document.createElement("button");
+    dialog.appendChild(inner);
+    document.body.appendChild(dialog);
+    try {
+      fireEvent.keyDown(inner, { key: "Enter", ctrlKey: true });
+      expect(baseProps.onRun).not.toHaveBeenCalled();
+    } finally {
+      dialog.remove();
+    }
+  });
+
+  it("runs once per keypress even when both modifiers are set (no double-run)", () => {
+    mount();
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, metaKey: true }),
+    );
+    expect(baseProps.onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores IME composition", () => {
+    mount();
+    const event = new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true });
+    Object.defineProperty(event, "isComposing", { value: true });
+    document.dispatchEvent(event);
+    expect(baseProps.onRun).not.toHaveBeenCalled();
+  });
+
+  it("does not run when canRun is false or a run is already in progress", () => {
+    const blocked = mount({ canRun: false });
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
+    expect(baseProps.onRun).not.toHaveBeenCalled();
+    blocked.unmount();
+
+    mount({ isRunning: true });
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true }));
+    expect(baseProps.onRun).not.toHaveBeenCalled();
+  });
+
+  it("advertises the shortcut on the Run control", () => {
+    mount();
+    expect(screen.getByTestId("toolbar-run-btn")).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Control+Enter Meta+Enter",
+    );
+  });
+});

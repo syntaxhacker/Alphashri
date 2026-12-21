@@ -286,9 +286,19 @@ describe("BotActionButtons", () => {
 });
 
 describe("BotSummaryCell", () => {
-  it("shows strategy count and type badges", () => {
+  it("shows a singular strategy count", () => {
     const { container } = renderWithProviders(() => <BotSummaryCell bot={mockBot} />);
-    expect(container.textContent).toContain("1 strategies");
+    expect(container.textContent).toContain("1 strategy");
+    expect(container.textContent).not.toContain("1 strategies");
+  });
+
+  it("shows a plural strategy count", () => {
+    const twoStrategies = {
+      ...mockBot,
+      strategies: [...mockBot.strategies, { ...mockBot.strategies[0], id: "s2", name: "EMA Cross" }],
+    };
+    const { container } = renderWithProviders(() => <BotSummaryCell bot={twoStrategies} />);
+    expect(container.textContent).toContain("2 strategies");
   });
 });
 

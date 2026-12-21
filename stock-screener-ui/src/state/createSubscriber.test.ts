@@ -79,6 +79,51 @@ describe("createSubscriber", () => {
     notify();
     expect(count).toBe(0);
   });
+
+  it("batch coalesces synchronous notifies into one fan-out", () => {
+    const { subscribe, notify, batch } = createSubscriber();
+    const listener = vi.fn();
+    subscribe(listener);
+
+    batch(() => {
+      notify();
+      notify();
+      notify();
+    });
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    notify();
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("nested batches flush once at the outermost end", () => {
+    const { subscribe, notify, batch } = createSubscriber();
+    const listener = vi.fn();
+    subscribe(listener);
+
+    batch(() => {
+      notify();
+      batch(() => notify());
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("batch flushes pending notifies when the body throws", () => {
+    const { subscribe, notify, batch } = createSubscriber();
+    const listener = vi.fn();
+    subscribe(listener);
+
+    expect(() =>
+      batch(() => {
+        notify();
+        throw new Error("boom");
+      }),
+    ).toThrow("boom");
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("createFieldSubscriber", () => {
@@ -134,5 +179,41 @@ describe("createFieldSubscriber", () => {
     notify(["loading"]);
     notify(["chain"]);
     expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("batch coalesces field notifies: one global wake, one call per field listener", () => {
+    const { subscribe, subscribeToFields, notify, batch } = setup();
+    const global = vi.fn();
+    const onLoading = vi.fn();
+    const onChain = vi.fn();
+    subscribe(global);
+    subscribeToFields(["loading"], onLoading);
+    subscribeToFields(["chain"], onChain);
+
+    batch(() => {
+      notify(["loading"]);
+      notify(["chain"]);
+      notify(["loading"]);
+    });
+
+    expect(global).toHaveBeenCalledTimes(1);
+    expect(onLoading).toHaveBeenCalledTimes(1);
+    expect(onChain).toHaveBeenCalledTimes(1);
+  });
+
+  it("a fieldless notify inside a batch still never wakes field listeners", () => {
+    const { subscribe, subscribeToFields, notify, batch } = setup();
+    const global = vi.fn();
+    const onLoading = vi.fn();
+    subscribe(global);
+    subscribeToFields(["loading"], onLoading);
+
+    batch(() => {
+      notify();
+      notify();
+    });
+
+    expect(global).toHaveBeenCalledTimes(1);
+    expect(onLoading).not.toHaveBeenCalled();
   });
 });

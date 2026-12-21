@@ -15,8 +15,9 @@ import {
   type LineData,
   type Time,
   type LineWidth,
+  type MouseEventHandler,
 } from "lightweight-charts";
-import { typeSize } from "@/ui";
+import { typeSize, typeStyle } from "@/ui";
 import * as palette from "@/ui/palette";
 import { withAlpha } from "@/utils/color";
 import type { ReplayCandle, ReplayTrade } from "@/types/replay";
@@ -27,8 +28,14 @@ import {
   AUTOSCALE_RANGE_PAD_PCT,
 } from "@/utils/chart/types";
 import { filterVisibleTrades } from "@/utils/chart/normalizeCommon";
-import { tvTickMarkFormatter, tvTimeFormatter } from "@/utils/tvTimeFormat";
+import { isTickLabelAtPaneEdge, tvTimeFormatter } from "@/utils/tvTimeFormat";
+import { formatISTTick } from "@/utils/istChartTime";
 import { toEpochSeconds } from "@/utils/chart/time";
+import {
+  formatTradeEntryLabel,
+  formatTradeExitLabel,
+  isBuyTradeSide,
+} from "@/utils/chart/tradeAnnotations";
 
 export interface TradingViewChartProps {
   candles: ReplayCandle[];
@@ -42,8 +49,16 @@ export interface TradingViewChartProps {
   markLines?: MarkLineData[];
   /** Horizontal price zones rendered as shaded rectangles. */
   priceAreas?: PriceAreaData[];
-  /** EMA overlays, each aligned index-wise to `candles` */
-  emaData?: { label: string; color: string; data: (number | null)[] }[];
+  /** Aligned index-wise line overlays (EMA / pattern boundaries). */
+  emaData?: {
+    label: string;
+    color: string;
+    data: (number | null)[];
+    /** Optional stroke width (default 1). */
+    width?: number;
+    /** Optional dashed stroke (default solid). */
+    dashed?: boolean;
+  }[];
   /** Amber dot markers pinned to a price (e.g. candle closes at max pain).
    *  Rendered as a line-less scatter series so the dot sits on the price. */
   touchMarkers?: {
@@ -57,14 +72,26 @@ export interface TradingViewChartProps {
   }[];
   /** RSI(period) series aligned index-wise to `candles`; rendered in its own pane. */
   rsiData?: { period: number; data: (number | null)[] };
+  /** Draw the volume histogram strip and its pane title (default true). Set
+   *  false where volume is not part of the story (e.g. the backtest chart). */
+  showVolume?: boolean;
   /** Active position entry / SL / TP levels */
   livePosition?: UnifiedLivePosition;
   /** Colour theme: "nt" = NinjaTrader high-contrast (tick-replay palette). */
   theme?: "default" | "nt";
   /** Price series style: "candles" (default) or a single close-price line. */
   chartType?: "candles" | "line";
-  /** Draw larger, higher-contrast BUY/SELL pills over entry markers (opt-in). */
+  /** Draw larger, higher-contrast ENTRY/EXIT pills over trade markers (opt-in). */
   entryLabels?: boolean;
+  /** Per-trade mode: draw detailed execution pills (ENTRY/EXIT + price + side/reason)
+   *  with leader lines to the execution candle. Implies entry-label geometry. */
+  executionLabels?: boolean;
+  /** Overview charts: draw clean arrow/circle trade markers only, no marker text.
+   *  Pair with an external legend so many trades do not turn into a label wall. */
+  compactMarkers?: boolean;
+  /** Hide the engine's last-price horizontal line and axis tag. Per-trade charts
+   *  use this so entry/exit markers are the only horizontal price cues. */
+  hideLastPriceLine?: boolean;
   /** Notified once the chart is created (and again on recreate) so callers can draw overlays. */
   onChartReady?: (chart: IChartApi, candleSeries: ISeriesApi<"Candlestick">) => void;
   /** Extend the price scale to include `markLines` flagged `includeInScale`
@@ -86,7 +113,7 @@ export interface TradingViewChartProps {
   leftOffsetBars?: number;
   /** Solid imperative-handle pattern: called with the handle on mount. */
   ref?: (handle: TradingViewChartHandle) => void;
-  /** Accessible name for the chart host (A5): role="img" + aria-label. */
+  /** Accessible name for the chart host: role="img" + aria-label. */
   chartLabel?: string;
 }
 
@@ -107,7 +134,7 @@ export interface PillPlacementInput {
   above: boolean;
 }
 
-/** Clamp a pill's origin so its rect stays inside the overlay canvas (F5). */
+/** Clamp a pill's origin so its rect stays inside the overlay canvas. */
 export function clampPillOrigin(
   bx: number,
   by: number,
@@ -128,30 +155,80 @@ export interface PillBounds {
   /** X of the plot's left edge in placement coordinates (default 0). The
    *  gutter zone is [plotLeft, plotLeft + PILL_GUTTER_ZONE_W). */
   plotLeft?: number;
-  /** Reserved rects pills must not cover (pane-title zones, R06). */
+  /** Reserved rects pills must not cover (pane-title zones). */
   blocked?: { x1: number; y1: number; x2: number; y2: number }[];
 }
 
-/**
- * Lane assignment for entry/exit pills (D05/R06): pills are sorted by x
- * first; a pill whose rect collides with an already-placed pill on the same
- * side — or with a blocked zone (pane titles) — shifts one pill-height
- * (plus gap) further from its anchor. With bounds, the lane cap is the
- * plot height available on that pill's side (dense ≥8-pill clusters get
- * distinct lanes instead of re-overlapping at lane 5); without bounds the
- * legacy cap of 5 applies. Base rect mirrors drawPill below: height 18,
- * 14px from the anchor. Beyond the height-derived cap, drawPill's F5 clamp
- * keeps pills on-canvas (residual overlap only in pathological clusters
- * exceeding the whole plot height).
- */
+/** Pill geometry (px) shared by placement and painting. */
 export const PILL_H = 18;
 export const PILL_COMPACT_H = 14;
-/** Right price-axis gutter pills must never paint over (R06 residual). */
+/** Right price-axis gutter pills must never paint over. */
 export const PILL_AXIS_ZONE_W = 64;
 /** Left gutter zone width: rects starting left of plotLeft + this are zone rects. */
 export const PILL_GUTTER_ZONE_W = 96;
 /** Max individual pills per placed side whose rect lands in the gutter zone. */
 export const PILL_GUTTER_ZONE_BUDGET = 3;
+
+/** Monospace stack shared by every canvas label. */
+const CANVAS_MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+/** Chrome fill behind pane titles, edge badges and pill labels. */
+const CANVAS_CHROME_BG = palette.CHART_OVERLAY;
+
+const canvasFont = (weight: number) => `${weight} ${typeSize("micro")}px ${CANVAS_MONO}`;
+
+const PILL_RADIUS = 4;
+
+/** Bar-spacing floor (px). The engine's optimalCandlestickWidth is already
+ *  3px for spacing in [2.5, 4], so 3 keeps candle bodies ≥3px at every zoom
+ *  level (and caps how many bars fit in view) without touching pan/zoom. */
+export const MIN_BAR_SPACING_PX = 3;
+
+/** Down-candle body: the deepest scale blue that clears the 3:1 non-text
+ *  floor on CHART_BG (SCALE_BLUE[6] measures 2.95:1; SCALE_BLUE[5] is 3.91:1). */
+const CANDLE_DOWN_BODY = palette.SCALE_BLUE[5] ?? palette.NEGATIVE;
+/** Down-candle border/wick: one step lighter for edge definition (SCALE_BLUE[4],
+ *  5.10:1 on CHART_BG). */
+const CANDLE_DOWN_EDGE = palette.SCALE_BLUE[4] ?? palette.NEGATIVE;
+
+/**
+ * Non-candle red/green ink policy (after the blue/white candle unification).
+ *
+ * Candles are white/blue now, but these marks still carry a sign, so red/green
+ * stays: RSI 70/30 are overbought/oversold thresholds, SL/TP are risk levels,
+ * and TP/SL exit markers are outcomes. They all paint the ONE vivid pair that
+ * `palette.RSI_OVERBOUGHT`/`RSI_OVERSOLD` and `palette.TV_EXIT_SL`/`TV_EXIT_TP`
+ * resolve to (the same red/green anchors in palette.ts), so the chart never
+ * shows two different reds for "stop":
+ *   - RSI guides      → RSI_OVERBOUGHT / RSI_OVERSOLD (both themes; the NT
+ *                       branch used to swap in these same hues while classic
+ *                       used NEGATIVE/POSITIVE - two families, one meaning)
+ *   - live SL/TP      → TV_EXIT_SL / TV_EXIT_TP
+ *   - TP/SL exit mark → TV_EXIT_SL / TV_EXIT_TP
+ * Each is text-labelled - RSI pane title, "SL/TP <price>" price-line titles,
+ * exit-reason marker text - so colour never carries the meaning alone.
+ * Compact markers hide their text on purpose; the external
+ * `buildTradeLegend()` in BacktestChartTabs names those.
+ */
+const RSI_OVERBOUGHT_LEVEL = 70;
+const RSI_OVERSOLD_LEVEL = 30;
+
+/** Trace the rounded-rect path shared by every overlay pill. */
+function traceRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r = PILL_RADIUS,
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
 
 export interface PillPlacement {
   lane: number;
@@ -161,41 +238,36 @@ export interface PillPlacement {
    *  drawPill so the painted rect equals this placement rect. */
   dx: number;
   rect: { x1: number; y1: number; x2: number; y2: number };
-  /** Iter3: set on pills replaced by ONE aggregate pill (overflow beyond
-   *  capacity after fan-out + flip). All pills sharing an aggregateId share
-   *  the aggregate's rect; the draw loop renders it once with this label. */
+  /** Set on pills replaced by ONE aggregate pill (overflow beyond capacity
+   *  after fan-out + flip). All pills sharing an aggregate id share the
+   *  aggregate's rect; the draw loop renders it once with this label. */
   aggregate?: { id: number; label: string; count: number };
 }
 
-/** Iter3: aggregate pill width estimate for "+N" (12px mono ≈7.2px/char + padding). */
+/** Aggregate pill width estimate for "+N" (12px mono ≈7.2px/char + padding). */
 export function aggregatePillWidth(count: number, compact: boolean): number {
   const label = `+${count}`;
   return Math.ceil(label.length * 7.2) + (compact ? 6 : 12);
 }
 
 /**
- * Pill placement (D05/R06): pills are sorted by x first; a pill whose rect
- * collides with an already-placed pill — or a blocked zone (pane titles,
- * price-axis gutter) — shifts one pill-height (plus gap) further from its
- * anchor. With bounds, collision tests use the CLAMPED rect drawPill will
- * actually paint (pre-residual-fix, top-anchored pills lane-shifted into
- * negative y, then F5-clamped all onto y=0 and overlapped; neither title
- * nor axis zones were avoided). When no lane fits on the preferred side,
- * placement flips to the opposite side. Dense same-side clusters (>6
- * chain-overlapping pills anchored in the top/bottom plot region) use the
- * compact tier (height 14, narrower padding; font stays at the 12px
- * floor). Without bounds: legacy lane-only behavior, cap 5. Gutter zone:
- * rects starting left of plotLeft+96 carry a per-side budget of 3
+ * Pill placement: pills are sorted by x first; a pill whose rect collides with
+ * an already-placed pill or a blocked zone (pane titles, price-axis gutter)
+ * shifts one pill-height (plus gap) further from its anchor. With bounds,
+ * collision tests use the clamped rect that drawPill will actually paint.
+ * When no lane fits on the preferred side, placement flips to the opposite
+ * side. Dense same-side clusters (>6 chain-overlapping pills anchored in the
+ * top/bottom plot region) use the compact tier (height 14, narrower padding;
+ * font stays at the 12px floor). Without bounds: lane-only behaviour, cap 5.
+ * Gutter zone: rects starting left of plotLeft+96 carry a per-side budget of 3
  * individuals (cascade +14px × zone index); gutter pills beyond budget
- * aggregate into one "+N" pill per input side instead of escaping the
- * zone individually. Residual: a cluster denser than both sides' plot
- * height falls back to the preferred side's last lane (clamped
- * on-canvas, may overlap).
+ * aggregate into one "+N" pill per input side. Residual: a cluster denser than
+ * both sides' plot height falls back to the preferred side's last lane
+ * (clamped on-canvas, may overlap).
  */
 export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds): PillPlacement[] {
-  // Iter2: lane step = pillHeight + 4px gap (was +2) — at 2px the stroked
-  // pill borders visually merged in dense gutter stacks (frames), even
-  // though rects were technically disjoint.
+  // Lane step = pill height + 4px gap: at 2px the stroked pill borders
+  // visually merged in dense gutter stacks even though rects were disjoint.
   const GAP = 4;
   const sorted = pills
     .map((p, i) => ({ ...p, i }))
@@ -260,8 +332,8 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
         const rawBx = p.x + dx - w / 2;
         return { rect: { x1: rawBx, y1: rawBy, x2: rawBx + w, y2: rawBy + h }, dxTotal: dx };
       }
-      // R06 residual: keep rects left of the price-axis gutter (clamp x),
-      // then canvas-clamp y (and x for over-wide pills).
+      // Keep rects left of the price-axis gutter (clamp x), then canvas-clamp
+      // y (and x for over-wide pills).
       const axisMaxBx = Math.max(0, bounds.width - PILL_AXIS_ZONE_W - w);
       const unclampedBx = p.x + dx - w / 2;
       const baseBx = Math.min(Math.max(unclampedBx, 0), axisMaxBx);
@@ -301,9 +373,9 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
       }
       return null;
     };
-    // Iter3 capacity order: preferred side → fan-out on preferred side →
-    // flipped side → fan-out flipped. Fan-out preserves labels (8px steps,
-    // rightward first) before any aggregation.
+    // Capacity order: preferred side → fan-out on preferred side → flipped
+    // side → fan-out flipped. Fan-out preserves labels (8px steps, rightward
+    // first) before any aggregation.
     const FANOUT_DX = [8, -8, 16, -16, 24, -24, 32, -32, 40, -40, 48, -48, 56, -56, 64, -64];
     let chosen: PillPlacement | null = null;
     if (bounds) {
@@ -331,9 +403,8 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
         const { rect, dxTotal } = rectFor(p.above, lane);
         chosen = { lane, above: p.above, compact: isCompact, dx: dxTotal, rect };
       } else {
-        // True overflow: collected per SIDE for aggregation in pass 2 (never
-        // forced onto a colliding lane — the pre-iter3 fallback guaranteed
-        // overlap; per-group aggregates fragmented into singleton "+1"s).
+        // True overflow: collected per side for aggregation in pass 2 (never
+        // forced onto a colliding lane).
         const arr = overflowBySide.get(p.above) ?? [];
         arr.push(p.i);
         overflowBySide.set(p.above, arr);
@@ -401,9 +472,9 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
       if (aggRect) break;
     }
     if (!aggRect && bounds) {
-      // Iter3: scan the full plot height at the cluster x (then fan-out
-      // offsets) for any free slot before giving up — one aggregate pill
-      // fits almost anywhere even when anchor lanes are saturated.
+      // Scan the full plot height at the cluster x (then fan-out offsets) for
+      // any free slot before giving up: one aggregate pill fits almost
+      // anywhere even when anchor lanes are saturated.
       outer: for (const dx of [0, 8, -8, 16, -16, 24, -24, 32, -32, 40, -40, 48, -48, 56, -56, 64, -64, 80, -80, 96, -96]) {
         const bx0 = Math.min(
           Math.max(medianX + dx - w / 2, 0),
@@ -421,9 +492,9 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
       }
     }
     if (!aggRect && bounds) {
-      // Iter4: last resort — full-grid scan (any x, any y) so the aggregate
-      // pill never lands on a pane title or another pill while any free
-      // slot exists anywhere in the plot.
+      // Last resort: full-grid scan (any x, any y) so the aggregate pill never
+      // lands on a pane title or another pill while any free slot exists
+      // anywhere in the plot.
       outerFull: for (let y = 0; y + h <= bounds.height; y += step) {
         for (let x = 0; x + w <= bounds.width - PILL_AXIS_ZONE_W; x += 8) {
           const rect = { x1: x, y1: y, x2: x + w, y2: y + h };
@@ -461,12 +532,6 @@ export function pillPlacements(pills: PillPlacementInput[], bounds?: PillBounds)
 /** Lane-only view of pillPlacements (legacy callers/tests). */
 export function pillLaneOffsets(pills: PillPlacementInput[], bounds?: PillBounds): number[] {
   return pillPlacements(pills, bounds).map((p) => p.lane);
-}
-
-/** Buy unless explicitly a short/sell side. Accepts BUY/SELL and LONG/SHORT. */
-function isBuySide(side?: string): boolean {
-  const v = (side || "BUY").toUpperCase();
-  return v !== "SELL" && v !== "SHORT";
 }
 
 function toLineStyle(type: string): LineStyle {
@@ -548,6 +613,364 @@ export function lastValueTagTickOverlap(
   return Math.max(0, tagHeightPx - Math.abs(last - tick) * pxPerPoint);
 }
 
+/** Approximate height of one price-axis tick label (default 12px font). */
+export const AXIS_TICK_LABEL_HEIGHT_PX = 12;
+
+/**
+ * Whether a tick label and the last-value tag visually touch.
+ *
+ * `lastValueTagTickOverlap` treats the tag as a full-height box compared to a
+ * centre distance (conservative); this one uses both half-heights, which is
+ * the actual painted overlap of two centred labels.
+ */
+export function axisTickOverlapsLastValueTag(
+  last: number,
+  tick: number,
+  pxPerPoint: number,
+  tagHeightPx = LAST_VALUE_TAG_HEIGHT_PX,
+  tickHeightPx = AXIS_TICK_LABEL_HEIGHT_PX,
+): boolean {
+  if (!Number.isFinite(last) || !Number.isFinite(tick) || !(pxPerPoint > 0)) return false;
+  const halfHeights = (tagHeightPx + tickHeightPx) / 2;
+  return halfHeights - Math.abs(last - tick) * pxPerPoint > 0;
+}
+
+/**
+ * Tick span (price units) the engine draws on a price axis of `heightPx`
+ * showing [low, high].
+ *
+ * Mirrors lightweight-charts' PriceTickMarkBuilder (base 100 for our custom
+ * formatter, 12px font, tickMarkDensity 2.5 by default) so collision decisions
+ * target the ticks actually painted instead of a guess.
+ */
+export function priceAxisTickSpan(
+  high: number,
+  low: number,
+  heightPx: number,
+  fontSize = 12,
+  tickMarkDensity = 2.5,
+): number {
+  const range = high - low;
+  if (!(range > 0) || !(heightPx > 0)) return 0;
+  const maxTickSpan = (range * Math.ceil(fontSize * tickMarkDensity)) / heightPx;
+  const spans = ([
+    [2, 2.5, 2],
+    [2, 2, 2.5],
+    [2.5, 2, 2],
+  ] as const).map((dividers) => tickSpanForDividers(range, maxTickSpan, dividers));
+  return Math.min(...spans);
+}
+
+/** Port of the engine's PriceTickSpanCalculator for base-100 price formats. */
+function tickSpanForDividers(range: number, maxTickSpan: number, dividers: readonly number[]): number {
+  const eps = 1e-14;
+  const minMovement = 1 / 100; // base 100: minMove 0.01
+  let span = Math.pow(10, Math.max(0, Math.ceil(Math.log10(range))));
+  let index = 0;
+  let divider = dividers[0];
+  for (;;) {
+    const canDivide =
+      span >= minMovement - eps &&
+      span > minMovement + eps &&
+      span >= maxTickSpan * divider - eps &&
+      span >= 1 - eps;
+    if (!canDivide) break;
+    span /= divider;
+    divider = dividers[++index % dividers.length];
+  }
+  if (span <= minMovement + eps) span = minMovement;
+  span = Math.max(1, span);
+  if (Math.abs(span - 1) < eps) {
+    const fractional = [2, 2.5, 2] as const;
+    let i = 0;
+    let c: number = fractional[0];
+    while (span >= maxTickSpan * c - eps && span > minMovement + eps) {
+      span /= c;
+      c = fractional[++i % fractional.length];
+    }
+  }
+  return span;
+}
+
+/** Price-axis tick values for [low, high] at `span`, descending like the engine. */
+export function priceAxisTicks(low: number, high: number, span: number): number[] {
+  if (!(span > 0) || !(high > low)) return [];
+  const mod = ((high % span) + span) % span;
+  const ticks: number[] = [];
+  for (let value = high - mod; value > low; value -= span) ticks.push(value);
+  return ticks;
+}
+
+/** True when `price` sits on the `span` grid the price-axis ticks use. */
+export function isAxisTickPrice(price: number, span: number): boolean {
+  if (!Number.isFinite(price) || !(span > 0)) return false;
+  const steps = price / span;
+  const tolerance = Math.max(1e-6, Math.abs(steps) * 1e-9);
+  return Math.abs(steps - Math.round(steps)) <= tolerance;
+}
+
+/** State the collision-aware price formatter consults per label. */
+export interface TickLabelSuppression {
+  span: number;
+  last: number;
+  pxPerPoint: number;
+  tagHeight?: number;
+}
+
+/**
+ * Suppression state for a last-value tag at `last`: null when the nearest
+ * axis tick clears it, otherwise the grid/scale needed to blank that tick.
+ */
+export function tickLabelSuppressionForLastValue(
+  last: number,
+  low: number,
+  high: number,
+  heightPx: number,
+  fontSize = 12,
+  tickMarkDensity = 2.5,
+): TickLabelSuppression | null {
+  if (!Number.isFinite(last) || !(high > low) || !(heightPx > 0)) return null;
+  const span = priceAxisTickSpan(high, low, heightPx, fontSize, tickMarkDensity);
+  if (!(span > 0)) return null;
+  const pxPerPoint = heightPx / (high - low);
+  const nearest = Math.round(last / span) * span;
+  // The tag's own grid value is never blanked: its text already equals the tick.
+  if (Math.abs(nearest - last) <= Math.max(1e-9, span * 1e-6)) return null;
+  if (!axisTickOverlapsLastValueTag(last, nearest, pxPerPoint)) return null;
+  return { span, last, pxPerPoint };
+}
+
+/** True when the axis label for `price` must yield to the last-value tag. */
+export function shouldSuppressTickLabel(
+  price: number,
+  suppression: TickLabelSuppression | null | undefined,
+): boolean {
+  if (!suppression) return false;
+  if (!isAxisTickPrice(price, suppression.span)) return false;
+  if (Math.abs(price - suppression.last) <= Math.max(1e-9, suppression.span * 1e-6)) {
+    return false;
+  }
+  return axisTickOverlapsLastValueTag(
+    suppression.last,
+    price,
+    suppression.pxPerPoint,
+    suppression.tagHeight ?? LAST_VALUE_TAG_HEIGHT_PX,
+  );
+}
+
+/**
+ * Price-axis label formatter (₹ = INR).
+ *
+ * The chart is used by Indian-market views (patterns, paper, backtest), so the
+ * axis, crosshair and last-value tag all carry the rupee unit. The value is
+ * always numeric here; a string that already starts with the symbol is passed
+ * through unchanged so a pre-formatted label can never become `₹₹`.
+ */
+const INR_PRICE_FORMAT = new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function formatInrPrice(value: number | string): string {
+  const text =
+    typeof value === "number"
+      ? Number.isFinite(value)
+        ? INR_PRICE_FORMAT.format(value)
+        : ""
+      : value.trim();
+  if (text === "") return "";
+  return text.startsWith("₹") ? text : `₹${text}`;
+}
+
+/** Price format shared by both candle styles (axis, crosshair, last value). */
+const CHART_PRICE_FORMAT = {
+  type: "custom" as const,
+  formatter: formatInrPrice,
+  minMove: 0.01,
+};
+
+/** Compact volume for the crosshair readout (1.2K / 3.4M / 1.1B). */
+export function formatCompactVolume(value: number): string {
+  if (!Number.isFinite(value)) return "";
+  const abs = Math.abs(value);
+  if (abs >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${(value / 1e3).toFixed(1)}K`;
+  return `${Math.round(value)}`;
+}
+
+export interface OhlcReadout {
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume?: number;
+}
+
+/** Open-to-close move in percent; null when open cannot serve as a base. */
+export function ohlcChangePct(open: number, close: number): number | null {
+  if (!Number.isFinite(open) || !Number.isFinite(close) || open <= 0) return null;
+  return ((close - open) / open) * 100;
+}
+
+/** One-line OHLC legend: O/H/L/C, change %, volume when present. */
+export function formatOhlcReadout(bar: OhlcReadout): string {
+  const parts = [
+    `O ${formatInrPrice(bar.open)}`,
+    `H ${formatInrPrice(bar.high)}`,
+    `L ${formatInrPrice(bar.low)}`,
+    `C ${formatInrPrice(bar.close)}`,
+  ];
+  const pct = ohlcChangePct(bar.open, bar.close);
+  if (pct != null) parts.push(`${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`);
+  if (bar.volume != null && Number.isFinite(bar.volume)) {
+    parts.push(`V ${formatCompactVolume(bar.volume)}`);
+  }
+  return parts.join("  ");
+}
+
+const DAY_SECONDS = 86_400;
+
+/** Median gap (seconds) between consecutive bar timestamps; 0 for < 2 bars. */
+export function medianBarIntervalSeconds(times: number[]): number {
+  const sorted = times.filter((t) => Number.isFinite(t)).sort((a, b) => a - b);
+  if (sorted.length < 2) return 0;
+  const gaps: number[] = [];
+  for (let i = 1; i < sorted.length; i++) {
+    const gap = sorted[i] - sorted[i - 1];
+    if (gap > 0) gaps.push(gap);
+  }
+  if (gaps.length === 0) return 0;
+  gaps.sort((a, b) => a - b);
+  return gaps[Math.floor(gaps.length / 2)];
+}
+
+/**
+ * The single granularity an axis uses at the current zoom.
+ *
+ * lightweight-charts weights each tick independently (year/month/day/time), so
+ * one axis could show `Dec`, `04` and `11:30` side by side. Picking one family
+ * from the visible span (and the bar interval, which tells intraday from daily)
+ * and mapping every tick through it keeps an axis internally consistent.
+ */
+export type TvAxisTickGranularity = "time" | "dayTime" | "day" | "dayYear";
+
+export function axisTickGranularity(
+  spanSeconds: number,
+  barIntervalSeconds: number,
+): TvAxisTickGranularity {
+  const intraday = barIntervalSeconds > 0 && barIntervalSeconds < DAY_SECONDS;
+  if (intraday) {
+    return spanSeconds > 0 && spanSeconds <= DAY_SECONDS * 1.5 ? "time" : "dayTime";
+  }
+  return spanSeconds > DAY_SECONDS * 330 ? "dayYear" : "day";
+}
+
+/** Render a tick in the axis' chosen granularity (IST wall time). */
+export function formatAxisTick(time: Time, granularity: TvAxisTickGranularity): string {
+  if (typeof time !== "number") return "";
+  const day = formatISTTick(time, "day");
+  const month = formatISTTick(time, "month");
+  switch (granularity) {
+    case "time":
+      return formatISTTick(time, "time");
+    case "dayTime":
+      return `${day} ${month} ${formatISTTick(time, "time")}`;
+    case "dayYear":
+      return `${day} ${month} ${formatISTTick(time, "year")}`;
+    case "day":
+    default:
+      return `${day} ${month}`;
+  }
+}
+
+/** TP / SL / other tone of an exit reason, shared by the engine marker and the
+ *  overlay pill so "TP1", "TARGET" and "TRAILING_STOP" cannot disagree. */
+function classifyExitReason(reason: string | null | undefined): "tp" | "sl" | "other" {
+  const r = (reason ?? "").trim().toUpperCase();
+  if (r.startsWith("TP") || r.startsWith("TARGET")) return "tp";
+  if (r.startsWith("SL") || r.startsWith("TRAIL") || r.includes("STOP")) return "sl";
+  return "other";
+}
+
+function exitReasonColor(reason: string | null | undefined): string {
+  const tone = classifyExitReason(reason);
+  return tone === "tp" ? palette.TV_EXIT_TP : tone === "sl" ? palette.TV_EXIT_SL : palette.TV_EXIT_OTHER;
+}
+
+/** Sorted epoch-second bar times (invalid timestamps dropped). */
+function candleBarTimes(candles: ReplayCandle[]): number[] {
+  return candles
+    .map((c) => toEpochSeconds(c.time))
+    .filter((n) => Number.isFinite(n))
+    .sort((a, b) => a - b);
+}
+
+/**
+ * Floor `sec` to the bar it belongs to, or null when it falls outside the
+ * chart window. Daily bars get a one-day right edge: they are stamped at
+ * 00:00 while fills carry session times (15:30 is still the last bar), so a
+ * strict last-timestamp bound would drop the final day's trades. Intraday
+ * bars keep a strict right edge.
+ */
+function snapBarTime(barTimes: number[], sec: number, barInterval: number): number | null {
+  if (!Number.isFinite(sec) || barTimes.length === 0) return null;
+  const first = barTimes[0];
+  const last = barTimes[barTimes.length - 1];
+  const daily = barInterval === 0 || barInterval >= DAY_SECONDS;
+  const right = daily ? last + DAY_SECONDS : last;
+  if (sec < first || (daily ? sec >= right : sec > last)) return null;
+  let lo = 0;
+  let hi = barTimes.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (barTimes[mid] <= sec) {
+      ans = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return ans >= 0 ? barTimes[ans] : null;
+}
+
+/** Normalise a lightweight-charts time (BusinessDay | UTCTimestamp | string) to epoch seconds. */
+function timeToEpochSeconds(time: Time | undefined): number | null {
+  if (time == null) return null;
+  if (typeof time === "number") return time;
+  if (typeof time === "string") {
+    const sec = toEpochSeconds(time);
+    return Number.isFinite(sec) ? sec : null;
+  }
+  const sec = toEpochSeconds(
+    `${time.year}-${String(time.month).padStart(2, "0")}-${String(time.day).padStart(2, "0")}`,
+  );
+  return Number.isFinite(sec) ? sec : null;
+}
+
+/**
+ * One marker per coincident spot (same bar, shape and side): duplicates were
+ * painted on top of each other, hiding every label but the last. Distinct
+ * labels are merged ("TP/SL") instead of dropped.
+ */
+function dedupeMarkers<T extends { time: number; shape: string; position?: string; text?: string }>(
+  list: T[],
+): T[] {
+  const byKey = new Map<string, T>();
+  for (const marker of list) {
+    const key = `${marker.time}|${marker.shape}|${marker.position ?? ""}`;
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, marker);
+      continue;
+    }
+    const labels = [...new Set(`${prev.text ?? ""}/${marker.text ?? ""}`.split("/").filter(Boolean))];
+    byKey.set(key, { ...prev, text: labels.join("/") });
+  }
+  return [...byKey.values()];
+}
+
 /**
  * Stable identities for the optional props' defaults.
  *
@@ -558,7 +981,7 @@ export function lastValueTagTickOverlap(
 const EMPTY_TRADES: ReplayTrade[] = [];
 const EMPTY_MARK_LINES: MarkLineData[] = [];
 const EMPTY_PRICE_AREAS: PriceAreaData[] = [];
-const EMPTY_EMA: { label: string; color: string; data: (number | null)[] }[] = [];
+const EMPTY_EMA: NonNullable<TradingViewChartProps["emaData"]> = [];
 const EMPTY_TOUCH_MARKERS: NonNullable<TradingViewChartProps["touchMarkers"]> = [];
 /** Shared "no entry-label geometry" value (see `entryGeometry`). */
 const EMPTY_ENTRY_GEOMETRY: { barTimes: number[]; byTime: Map<number, ReplayCandle> } = {
@@ -809,11 +1232,16 @@ export function TradingViewChart(props: TradingViewChartProps) {
   const chartType = () => props.chartType ?? "candles";
   const fitMarkLines = () => props.fitMarkLines ?? false;
   const entryLabels = () => props.entryLabels ?? false;
+  const executionLabels = () => props.executionLabels ?? false;
+  const compactMarkers = () => props.compactMarkers ?? false;
+  const tradePills = () => entryLabels() || executionLabels();
+  const hideMarkerText = () => tradePills() || compactMarkers();
   const trades = () => props.trades ?? EMPTY_TRADES;
   const markLines = () => props.markLines ?? EMPTY_MARK_LINES;
   const priceAreas = () => props.priceAreas ?? EMPTY_PRICE_AREAS;
   const emaData = () => props.emaData ?? EMPTY_EMA;
   const touchMarkers = () => props.touchMarkers ?? EMPTY_TOUCH_MARKERS;
+  const showVolume = () => props.showVolume ?? true;
 
   let containerRef: HTMLDivElement | undefined;
   let overlayRef: HTMLCanvasElement | undefined;
@@ -833,14 +1261,21 @@ export function TradingViewChart(props: TradingViewChartProps) {
   let dataSig: string | null = null;
   /** Signature of the applied autoscale closure inputs (see `autoscaleSignature`). */
   let autoscaleSig: string | null = null;
-  /** Last compact/tag preference applied to the candle series. */
-  let lastValueSig: boolean | null = null;
+  /** Last compact/tag/last-line preference applied to the candle series. */
+  let lastValueSig: string | null = null;
   let rsiSeries: ISeriesApi<"Line"> | null = null;
   let rsiPriceLines: IPriceLine[] = [];
   /** Pending pan/zoom/resize redraw frame — cancelled on cleanup. */
   let rafId: number | null = null;
   /** Last container size pushed to the engine; duplicate observations are inert. */
   let lastFitSize: string | null = null;
+  /** OHLC crosshair legend host + its directly-updated text slot. */
+  let legendRef: HTMLDivElement | undefined;
+  let legendReadoutRef: HTMLSpanElement | undefined;
+  /** Axis tick currently yielding to the last-value tag (null = none). */
+  let tickSuppression: TickLabelSuppression | null = null;
+  /** Signature of the applied suppression; identical state is inert. */
+  let tickSuppressionSig: string | null = null;
   // Set first in the creation cleanup (reset on recreate) so queued observer,
   // resize/range and imperative-handle calls never reach a removed chart.
   let disposed = false;
@@ -850,6 +1285,16 @@ export function TradingViewChart(props: TradingViewChartProps) {
   /** Fit deferred because the chart was created tiny; the size observer runs it at real size. */
   let pendingFit = false;
   const [ready, setReady] = createSignal(false);
+
+  /** Price formatter that blanks an axis tick hidden under the last-value tag.
+   *  Reads mutable state so the engine's cached labels can be refreshed with a
+   *  single applyOptions when the colliding tick changes. */
+  const tickAwarePriceFormatter = (price: number) =>
+    shouldSuppressTickLabel(price, tickSuppression) ? "" : formatInrPrice(price);
+  const tickAwarePriceFormat = {
+    ...CHART_PRICE_FORMAT,
+    formatter: tickAwarePriceFormatter,
+  };
 
   function runFitContent() {
     if (!chart || disposed) return;
@@ -864,23 +1309,32 @@ export function TradingViewChart(props: TradingViewChartProps) {
     }
   }
 
-  // Chart (re)creation: only on theme/chartType. Declared first so every
-  // dependent effect runs after the series refs are populated.
+  /** Median bar spacing of the current data set: intraday vs daily axis. */
+  const barIntervalSeconds = createMemo(() =>
+    medianBarIntervalSeconds(props.candles.map((c) => toEpochSeconds(c.time))),
+  );
+
+  // Chart (re)creation: only on theme/chartType/showVolume. Declared first so
+  // every dependent effect runs after the series refs are populated.
   createEffect(() => {
     const nt = theme() === "nt";
+    const withVolume = showVolume();
     const c = {
       bg: nt ? palette.NT_BG : palette.BG,
       grid: nt ? palette.NT_GRID : palette.BORDER,
       text: nt ? palette.TV_SERIES_TEXT : palette.TEXT,
-      bull: palette.POSITIVE_COLOR,
-      bear: palette.NEGATIVE_COLOR,
+      bull: palette.MARKER_BORDER,
+      bear: CANDLE_DOWN_BODY,
+      bearEdge: CANDLE_DOWN_EDGE,
       volMuted: withAlpha(palette.TEXT_MUTED, 0.3),
-      volUp: withAlpha(palette.POSITIVE, 0.9),
-      volDown: withAlpha(palette.NEGATIVE, 0.9),
+      // Volume follows the candle family: white up, steel blue down.
+      volUp: withAlpha(palette.MARKER_BORDER, 0.9),
+      volDown: withAlpha(CANDLE_DOWN_BODY, 0.9),
     };
     // Height changes go through applyOptions (see below) — never recreate here.
     const fixedHeight = untrack(() => props.height);
     const compact = untrack(() => props.hideLastValueTag ?? false);
+    const hideLastLine = untrack(() => props.hideLastPriceLine ?? false);
     const tagPref = lastValueTagPreference(compact);
     const el = containerRef;
     if (!el) return;
@@ -891,12 +1345,45 @@ export function TradingViewChart(props: TradingViewChartProps) {
     // `height` still gets that fixed height; otherwise the container wins.
     const initialSize = chartSizeFromRect(el.getBoundingClientRect());
     createdWidth = initialSize?.width ?? 0;
+    // One granularity for the whole axis: the family is derived from the
+    // visible span + bar interval, then every tick type maps through it (no
+    // more `Dec` / `04` / `11:30` mixed on one axis). `chart` is assigned
+    // right after createChart, before the first tick render.
+    const tickFormatter = (time: Time): string => {
+      let span = 0;
+      const ts = chart?.timeScale();
+      if (ts && typeof (ts as any).getVisibleRange === "function") {
+        try {
+          const range = (ts as any).getVisibleRange();
+          if (typeof range?.from === "number" && typeof range?.to === "number") {
+            span = range.to - range.from;
+          }
+        } catch {
+          span = 0;
+        }
+      }
+      const label = formatAxisTick(time, axisTickGranularity(span, barIntervalSeconds()));
+      if (
+        label &&
+        ts &&
+        typeof (ts as any).timeToCoordinate === "function" &&
+        typeof (ts as any).width === "function"
+      ) {
+        try {
+          const x = (ts as any).timeToCoordinate(time);
+          if (isTickLabelAtPaneEdge(label, { x, paneWidth: (ts as any).width() })) return "";
+        } catch {
+          /* keep the label when the engine cannot resolve coordinates */
+        }
+      }
+      return label;
+    };
     const created = createChart(el, {
       layout: { background: { type: ColorType.Solid, color: c.bg }, textColor: c.text },
       grid: { vertLines: { visible: false }, horzLines: { visible: false } },
       width: initialSize?.width ?? 1,
       height: fixedHeight ?? initialSize?.height ?? 1,
-      timeScale: { borderColor: c.grid, timeVisible: true, secondsVisible: false, rightOffset: untrack(() => props.rightOffsetBars ?? 0), barSpacing: 5, tickMarkFormatter: tvTickMarkFormatter },
+      timeScale: { borderColor: c.grid, timeVisible: true, secondsVisible: false, rightOffset: untrack(() => props.rightOffsetBars ?? 0), barSpacing: 5, minBarSpacing: MIN_BAR_SPACING_PX, tickMarkFormatter: tickFormatter },
       localization: { locale: "en-IN", timeFormatter: tvTimeFormatter },
       rightPriceScale: { borderColor: c.grid },
       crosshair: { mode: 1 },
@@ -911,36 +1398,113 @@ export function TradingViewChart(props: TradingViewChartProps) {
           color: nt ? palette.TV_SERIES_TEXT : palette.PRIMARY,
           lineWidth: 2 as LineWidth,
           priceLineVisible: false,
-          lastValueVisible: tagPref.lastValueVisible,
+          lastValueVisible: hideLastLine ? false : tagPref.lastValueVisible,
+          priceFormat: tickAwarePriceFormat,
         })
       : created.addSeries(CandlestickSeries, {
           upColor: c.bull,
           downColor: c.bear,
-          borderColor: c.bear,
+          borderColor: c.bearEdge,
           borderUpColor: c.bull,
-          borderDownColor: c.bear,
+          borderDownColor: c.bearEdge,
           wickUpColor: c.bull,
-          wickDownColor: c.bear,
+          wickDownColor: c.bearEdge,
           borderVisible: !nt,
           wickVisible: true,
-          priceLineVisible: tagPref.priceLineVisible,
-          lastValueVisible: tagPref.lastValueVisible,
+          priceLineVisible: hideLastLine ? false : tagPref.priceLineVisible,
+          lastValueVisible: hideLastLine ? false : tagPref.lastValueVisible,
+          priceFormat: tickAwarePriceFormat,
         });
     candleSeries = createdCandle as unknown as ISeriesApi<"Candlestick">;
 
-    const createdVolume = created.addSeries(HistogramSeries, {
-      color: c.volMuted,
-      priceScaleId: "",
-      priceFormat: { type: "volume" },
-      // No last-value tag: its "10.63K" label collided with the price-axis
-      // tags at the right edge (D13); the Volume pane title names the strip.
-      lastValueVisible: false,
-    });
+    const createdVolume = withVolume
+      ? created.addSeries(HistogramSeries, {
+          color: c.volMuted,
+          priceScaleId: "",
+          priceFormat: { type: "volume" },
+          // No last-value tag: its "10.63K" label collided with the price-axis
+          // tags at the right edge; the Volume pane title names the strip.
+          lastValueVisible: false,
+        })
+      : null;
     volumeSeries = createdVolume as any;
-    (createdVolume as any).priceScale().applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } });
+    if (createdVolume) {
+      (createdVolume as any).priceScale().applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } });
+    }
 
     const createdMarkers = createSeriesMarkers(createdCandle, []);
     markers = createdMarkers as unknown as { setMarkers: (m: unknown[]) => void };
+
+    // Markers are engine-painted, not DOM nodes, so clicks are resolved by
+    // bar: clicking a bar that carries a trade's entry/exit calls back with
+    // that trade's stable id.
+    const handleTradeClick = (param: { time?: Time }) => {
+      const onClick = props.onTradeClick;
+      if (!onClick) return;
+      const clicked = timeToEpochSeconds(param?.time);
+      if (clicked == null) return;
+      const barTimes = candleBarTimes(props.candles);
+      const barInterval = medianBarIntervalSeconds(barTimes);
+      const bar = snapBarTime(barTimes, clicked, barInterval);
+      if (bar == null) return;
+      const visible = filterVisibleTrades(
+        props.trades ?? EMPTY_TRADES,
+        props.highlightedTradeId ?? null,
+        props.showAllTrades,
+      );
+      const hit = visible.find((t) => {
+        const entry = t.entry_time ? snapBarTime(barTimes, toEpochSeconds(t.entry_time), barInterval) : null;
+        const exit = t.exit_time ? snapBarTime(barTimes, toEpochSeconds(t.exit_time), barInterval) : null;
+        return entry === bar || exit === bar;
+      });
+      if (hit) onClick(hit.id);
+    };
+    created.subscribeClick(handleTradeClick);
+
+    // Crosshair OHLC legend: direct textContent updates (no Solid re-render)
+    // on every move, hidden as soon as the crosshair leaves the data.
+    const handleCrosshairMove: MouseEventHandler<Time> = (param) => {
+      const legend = legendRef;
+      const readout = legendReadoutRef;
+      if (!legend || !readout) return;
+      const series = candleSeries;
+      const raw = series ? param.seriesData.get(series as any) : undefined;
+      const bar = raw as
+        | { open?: number; high?: number; low?: number; close?: number; value?: number }
+        | undefined;
+      const hasOhlc =
+        bar != null &&
+        typeof bar.open === "number" &&
+        typeof bar.high === "number" &&
+        typeof bar.low === "number" &&
+        typeof bar.close === "number";
+      if (param.time == null || bar == null || (!hasOhlc && typeof bar.value !== "number")) {
+        legend.hidden = true;
+        readout.textContent = "";
+        return;
+      }
+      if (hasOhlc) {
+        const volRaw = volumeSeries ? param.seriesData.get(volumeSeries as any) : undefined;
+        const volume =
+          volRaw && typeof (volRaw as unknown as { value?: number }).value === "number"
+            ? (volRaw as unknown as { value: number }).value
+            : undefined;
+        readout.textContent = formatOhlcReadout({
+          open: bar.open as number,
+          high: bar.high as number,
+          low: bar.low as number,
+          close: bar.close as number,
+          volume,
+        });
+      } else {
+        readout.textContent = `C ${formatInrPrice(bar.value as number)}`;
+      }
+      legend.hidden = false;
+    };
+    if (typeof (created as any).subscribeCrosshairMove === "function") {
+      created.subscribeCrosshairMove(handleCrosshairMove);
+    }
+
     props.onChartReady?.(created, createdCandle as any);
     setReady(true);
 
@@ -984,6 +1548,20 @@ export function TradingViewChart(props: TradingViewChartProps) {
       createdWidth = 0;
       pendingFit = false;
       try {
+        created.unsubscribeClick(handleTradeClick);
+      } catch {
+        /* chart already disposed */
+      }
+      try {
+        created.unsubscribeCrosshairMove(handleCrosshairMove);
+      } catch {
+        /* chart already disposed */
+      }
+      if (legendRef) {
+        legendRef.hidden = true;
+        if (legendReadoutRef) legendReadoutRef.textContent = "";
+      }
+      try {
         created.remove();
       } catch {
         /* Chart already disposed (e.g. portal/outlet teardown ran this
@@ -1023,9 +1601,15 @@ export function TradingViewChart(props: TradingViewChartProps) {
     const series = candleSeries;
     if (!series) return;
     const compact = props.hideLastValueTag ?? false;
-    if (lastValueSig === compact) return;
-    lastValueSig = compact;
-    series.applyOptions(lastValueTagPreference(compact));
+    const hideLine = props.hideLastPriceLine ?? false;
+    const sig = `${compact ? 1 : 0}:${hideLine ? 1 : 0}`;
+    if (lastValueSig === sig) return;
+    lastValueSig = sig;
+    series.applyOptions(
+      hideLine
+        ? { lastValueVisible: false, priceLineVisible: false }
+        : lastValueTagPreference(compact),
+    );
   });
 
   // RSI pane (pane 1, below the candles) — only when rsiData is supplied.
@@ -1077,12 +1661,12 @@ export function TradingViewChart(props: TradingViewChartProps) {
           lineWidth: 1 as LineWidth,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
-          title: String(value),
         }),
       );
     };
-    addGuide(70, nt ? palette.RSI_OVERBOUGHT : palette.NEGATIVE);
-    addGuide(30, nt ? palette.RSI_OVERSOLD : palette.POSITIVE);
+    // Same RSI pair in both themes (see the red/green ink policy above).
+    addGuide(RSI_OVERBOUGHT_LEVEL, palette.RSI_OVERBOUGHT);
+    addGuide(RSI_OVERSOLD_LEVEL, palette.RSI_OVERSOLD);
 
     const panes = currentChart.panes();
     if (panes.length > 1) {
@@ -1123,14 +1707,14 @@ export function TradingViewChart(props: TradingViewChartProps) {
   // simple per docs: setData on candles change, fitContent once
   createEffect(() => {
     if (!ready()) return;
-    if (!candleSeries || !volumeSeries) return;
+    if (!candleSeries) return;
     const candles = props.candles;
     const sig = `${theme()}|${chartType()}|${candleSignature(candles)}`;
     if (dataSig === sig) return;
     dataSig = sig;
     if (candles.length === 0) {
       candleSeries.setData([]);
-      volumeSeries.setData([]);
+      volumeSeries?.setData([]);
       return;
     }
     if (chartType() === "line") {
@@ -1153,22 +1737,27 @@ export function TradingViewChart(props: TradingViewChartProps) {
 
     // Index/indicator symbols carry no volume — an all-zero histogram leaves a
     // stray zero baseline + "0" last-value tag, so hide the series instead.
-    const hasVolume = candles.some((c) => (c.volume ?? 0) > 0);
-    volumeSeries.applyOptions({
-      visible: hasVolume,
-      lastValueVisible: false,
-    });
+    // No volume series at all when showVolume=false (nothing to feed).
+    if (volumeSeries) {
+      const hasVolume = candles.some((c) => (c.volume ?? 0) > 0);
+      volumeSeries.applyOptions({
+        visible: hasVolume,
+        lastValueVisible: false,
+      });
 
-    const volData: HistogramData[] = candles
-      .map((c) => ({
-        time: toEpochSeconds(c.time) as Time,
-        value: c.volume,
-        color: c.close >= c.open
-          ? withAlpha(palette.POSITIVE, 0.9)
-          : withAlpha(palette.NEGATIVE, 0.9),
-      }))
-      .sort((a: any, b: any) => (a.time as number) - (b.time as number));
-    volumeSeries.setData(volData as any);
+      const volData: HistogramData[] = candles
+        .map((c) => ({
+          time: toEpochSeconds(c.time) as Time,
+          value: c.volume,
+          // Same blue/white family as the candles, kept translucent so the
+          // histogram stays subordinate to the price pane.
+          color: c.close >= c.open
+            ? withAlpha(palette.MARKER_BORDER, 0.9)
+            : withAlpha(CANDLE_DOWN_BODY, 0.9),
+        }))
+        .sort((a: any, b: any) => (a.time as number) - (b.time as number));
+      volumeSeries.setData(volData as any);
+    }
   });
 
   // Horizontal overlay levels: ORB / pivots / 52W / highlighted SL-TP / position.
@@ -1222,17 +1811,21 @@ export function TradingViewChart(props: TradingViewChartProps) {
       // three far lines above the tape (FLIP 23,250 / R1 / R2) stacked
       // unreadably at the top edge instead of merging.
       const near = !fit || ml.includeInScale !== false;
-      add(ml.yAxis, ml.lineStyle.color, ml.lineStyle.width, toLineStyle(ml.lineStyle.type), near ? ml.label.formatter : "", near);
+      // Keep the in-chart title, never the price-axis badge: the badge is
+      // painted at the level's y and covers the round-number ticks there
+      // (OR-H 4,588 over 4600.00). Callers put the level name and usually its
+      // price in the title; far lines already relied on the left edge badge.
+      add(ml.yAxis, ml.lineStyle.color, ml.lineStyle.width, toLineStyle(ml.lineStyle.type), near ? ml.label.formatter : "", false);
     });
 
     const livePosition = props.livePosition;
     if (livePosition) {
       add(livePosition.entry_price, palette.PRIMARY, 1, LineStyle.Solid, `Entry ${livePosition.entry_price}`);
       if (livePosition.stop_loss && livePosition.stop_loss > 0) {
-        add(livePosition.stop_loss, palette.NEGATIVE, 1, LineStyle.Dashed, `SL ${livePosition.stop_loss}`);
+        add(livePosition.stop_loss, palette.TV_EXIT_SL, 1, LineStyle.Dashed, `SL ${livePosition.stop_loss}`);
       }
       if (livePosition.take_profit && livePosition.take_profit > 0) {
-        add(livePosition.take_profit, palette.POSITIVE, 1, LineStyle.Dashed, `TP ${livePosition.take_profit}`);
+        add(livePosition.take_profit, palette.TV_EXIT_TP, 1, LineStyle.Dashed, `TP ${livePosition.take_profit}`);
       }
     }
   });
@@ -1298,7 +1891,9 @@ export function TradingViewChart(props: TradingViewChartProps) {
     if (!currentChart) return;
     const candles = props.candles;
     const wanted = candles.length === 0 ? EMPTY_EMA : emaData();
-    const sig = wanted.map((ema) => `${ema.label}|${ema.color}`).join(",");
+    const sig = wanted
+      .map((ema) => `${ema.label}|${ema.color}|${ema.width ?? 1}|${ema.dashed ? 1 : 0}`)
+      .join(",");
     const reusable = emaSeries.length === wanted.length && emaSig === sig;
     if (!reusable) {
       emaSeries.forEach((s) => {
@@ -1315,7 +1910,8 @@ export function TradingViewChart(props: TradingViewChartProps) {
         emaSeries.push(
           currentChart.addSeries(LineSeries, {
             color: ema.color,
-            lineWidth: 1 as LineWidth,
+            lineWidth: clampWidth(ema.width ?? 1),
+            lineStyle: ema.dashed ? LineStyle.Dashed : LineStyle.Solid,
             priceLineVisible: false,
             lastValueVisible: false,
             crosshairMarkerVisible: false,
@@ -1345,33 +1941,49 @@ export function TradingViewChart(props: TradingViewChartProps) {
   createEffect(() => {
     if (!ready()) return;
     if (!markers) return;
+    // Daily bars are stamped at 00:00 while trade fills carry session times
+    // (09:15 / 15:30). Snap each marker to the candle bar it belongs to so
+    // arrows/circles never drift onto the next bar. Exact intraday times are
+    // unchanged (floor search returns the same timestamp); fills outside the
+    // window are skipped instead of pinned to the first/last bar.
+    const barTimes = candleBarTimes(props.candles);
+    const barInterval = medianBarIntervalSeconds(barTimes);
     const visibleTrades = filterVisibleTrades(trades(), props.highlightedTradeId ?? null, props.showAllTrades);
-    const markerTrades = visibleTrades
+    // Detailed per-trade execution mode draws its own capsule + anchor dot on
+    // the overlay canvas; hiding the engine shapes avoids them peeking out
+    // from behind the capsules.
+    const hideTradeShapes = executionLabels();
+    const markerTrades = (hideTradeShapes ? [] : visibleTrades)
       .filter((t) => t.entry_time)
-      .map((t) => {
-        const isBuy = isBuySide(t.side);
-        const isHighlighted = props.highlightedTradeId === (t as any).id;
-        return {
-          time: toEpochSeconds(t.entry_time),
+      .flatMap((t) => {
+        const time = snapBarTime(barTimes, toEpochSeconds(t.entry_time), barInterval);
+        if (time == null) return [];
+        const isBuy = isBuyTradeSide(t.side);
+        const isHighlighted = props.highlightedTradeId === t.id;
+        return [{
+          time,
           position: isBuy ? ("belowBar" as const) : ("aboveBar" as const),
           color: isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL,
           shape: isBuy ? ("arrowUp" as const) : ("arrowDown" as const),
-          text: entryLabels() ? "" : (isHighlighted ? `★ ${t.side} ${t.entry_price}` : `${t.side}`),
-          size: isHighlighted ? 2 : 1,
-        };
+          text: hideMarkerText() ? "" : (isHighlighted ? `★ ${t.side} ${t.entry_price}` : `${t.side}`),
+          size: isHighlighted ? 2 : compactMarkers() ? 1.35 : 1,
+        }];
       });
-    const exitMarkers = visibleTrades
+    const exitMarkers = (hideTradeShapes ? [] : visibleTrades)
       .filter((t) => t.exit_time)
-      .map((t) => {
-        const isHighlighted = props.highlightedTradeId === (t as any).id;
-        const isBuy = isBuySide(t.side);
-        return {
-          time: toEpochSeconds(t.exit_time!),
+      .flatMap((t) => {
+        const time = snapBarTime(barTimes, toEpochSeconds(t.exit_time!), barInterval);
+        if (time == null) return [];
+        const isHighlighted = props.highlightedTradeId === t.id;
+        const isBuy = isBuyTradeSide(t.side);
+        return [{
+          time,
           position: (isBuy ? "aboveBar" : "belowBar") as "aboveBar" | "belowBar",
-          color: t.exit_reason === "TP" ? palette.TV_EXIT_TP : t.exit_reason === "SL" ? palette.TV_EXIT_SL : palette.TV_EXIT_OTHER,
+          color: exitReasonColor(t.exit_reason),
           shape: "circle" as const,
-          text: entryLabels() ? "" : (isHighlighted ? `✕ ${t.exit_reason} ${t.exit_price}` : `${t.exit_reason}`),
-        };
+          text: hideMarkerText() ? "" : (isHighlighted ? `✕ ${t.exit_reason} ${t.exit_price}` : `${t.exit_reason}`),
+          ...(compactMarkers() ? { size: isHighlighted ? 2 : 1.15 } : {}),
+        }];
       });
     // Max-pain touch dots ride the candle series' marker plugin (v5 series
     // markers) so the amber circle is anchored to the bar that touched the pin.
@@ -1385,8 +1997,10 @@ export function TradingViewChart(props: TradingViewChartProps) {
         text: m.text ?? "",
         size: m.size ?? 1,
       }));
-    const allMarkers = [...markerTrades, ...exitMarkers, ...touchMarkerList].sort(
-      (a, b) => (a.time as number) - (b.time as number),
+    const allMarkers = dedupeMarkers(
+      [...markerTrades, ...exitMarkers, ...touchMarkerList].sort(
+        (a, b) => (a.time as number) - (b.time as number),
+      ),
     );
     try {
       markers.setMarkers(allMarkers as any);
@@ -1402,7 +2016,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
   // Skipped entirely when `entryLabels` is off (the common case: the report
   // chart), so a new candle array per poll does not rebuild it either.
   const entryGeometry = createMemo(() => {
-    if (!entryLabels()) return EMPTY_ENTRY_GEOMETRY;
+    if (!tradePills()) return EMPTY_ENTRY_GEOMETRY;
     const candles = props.candles;
     const barTimes = candles
       .map((c) => toEpochSeconds(c.time) as number)
@@ -1415,6 +2029,44 @@ export function TradingViewChart(props: TradingViewChartProps) {
     }
     return { barTimes, byTime };
   });
+
+  /**
+   * Keep the price-axis tick under the last-value tag from peeking out.
+   *
+   * The engine paints ticks before the tag, so a near tick shows as a
+   * half-covered label. We cannot hide an individual engine tick, but the
+   * series' custom price formatter can return "" for exactly the grid label
+   * the tag covers. Runs on every overlay redraw (data/pan/zoom/resize) and
+   * re-applies the formatter only when the colliding tick changes.
+   */
+  const syncLastValueTickSuppression = (axisHeight: number) => {
+    const series = candleSeries;
+    const currentChart = chart;
+    if (!series || !currentChart || disposed) return;
+    // Multi-pane charts (RSI) share the overlay: the candle pane's own height,
+    // not the whole stack, is what maps the price scale to pixels.
+    let paneHeight = axisHeight;
+    try {
+      const panes = (currentChart as any).panes?.();
+      const h = Array.isArray(panes) && panes[0]?.getHeight ? panes[0].getHeight() : NaN;
+      if (Number.isFinite(h) && h > 0) paneHeight = h;
+    } catch {
+      /* keep the rect-derived height */
+    }
+    const candles = props.candles;
+    const last = candles.length > 0 ? candles[candles.length - 1].close : NaN;
+    const range = series.priceScale().getVisibleRange?.();
+    const low = range ? Math.min(range.from, range.to) : NaN;
+    const high = range ? Math.max(range.from, range.to) : NaN;
+    const fontSize = (currentChart as any).options?.()?.layout?.fontSize ?? 12;
+    const density = (series.priceScale() as any).options?.()?.tickMarkDensity ?? 2.5;
+    const next = tickLabelSuppressionForLastValue(last, low, high, paneHeight, fontSize, density);
+    const sig = next ? `${next.span}|${next.last}|${next.pxPerPoint.toFixed(4)}` : "none";
+    if (sig === tickSuppressionSig) return;
+    tickSuppressionSig = sig;
+    tickSuppression = next;
+    series.applyOptions({ priceFormat: tickAwarePriceFormat });
+  };
 
   const drawEntryLabels = () => {
     if (disposed) return;
@@ -1439,6 +2091,16 @@ export function TradingViewChart(props: TradingViewChartProps) {
     const series = candleSeries;
     if (!currentChart || !series || rect.width === 0) return;
 
+    const tagTimeScale =
+      typeof currentChart.timeScale === "function" ? currentChart.timeScale() : null;
+    const tagTimeAxisHeight =
+      tagTimeScale && typeof (tagTimeScale as any).height === "function"
+        ? (tagTimeScale as any).height()
+        : 0;
+    syncLastValueTickSuppression(
+      Math.max(0, rect.height - Math.max(0, tagTimeAxisHeight)),
+    );
+
     // Draw price zones first so trade labels remain readable above them. The
     // canvas follows the chart's price scale on every pan/zoom redraw.
     for (const area of priceAreas()) {
@@ -1459,7 +2121,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
         ctx.strokeRect(0.5, top + 0.5, Math.max(0, rect.width - 1), Math.max(0, bottom - top - 1));
       }
       if (area.label) {
-        ctx.font = `700 ${typeSize("micro")}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        ctx.font = canvasFont(700);
         ctx.textBaseline = "middle";
         ctx.textAlign = "left";
         ctx.fillStyle = area.borderColor || palette.TV_SERIES_TEXT;
@@ -1467,15 +2129,15 @@ export function TradingViewChart(props: TradingViewChartProps) {
       }
     }
 
-    // In-pane titles (D13): the Volume strip (bottom 15% of pane 0 via its
+    // In-pane titles: the Volume strip (bottom 15% of pane 0 via its
     // scaleMargins) and the RSI pane had no labels, so a first reader could
     // not name two of the three panes. Drawn on this overlay canvas at each
     // pane's top-left, following the edge-badge precedent below. Their rects
-    // are reserved as blocked zones for pill placement (R06) so dense pill
-    // walls can never paint over the titles.
+    // are reserved as blocked zones for pill placement so dense pill walls
+    // can never paint over the titles.
     const paneTitleZones: { x1: number; y1: number; x2: number; y2: number }[] = [];
     {
-      const hasVol = (props.candles ?? []).some((cv) => (cv.volume ?? 0) > 0);
+      const hasVol = showVolume() && props.candles.some((cv) => (cv.volume ?? 0) > 0);
       const hasRsi = Boolean(props.rsiData?.data?.length);
       if (hasVol || hasRsi) {
         let mainH = rect.height;
@@ -1496,12 +2158,12 @@ export function TradingViewChart(props: TradingViewChartProps) {
           const plotH = Math.max(0, rect.height - Math.max(0, tah || 0));
           mainH = hasRsi ? plotH * 0.75 : plotH;
         }
-        ctx.font = `600 ${typeSize("micro")}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+        ctx.font = canvasFont(600);
         ctx.textBaseline = "middle";
         ctx.textAlign = "left";
         const drawPaneTitle = (label: string, y: number) => {
           const tw = ctx.measureText(label).width;
-          ctx.fillStyle = "rgba(8,8,8,0.88)";
+          ctx.fillStyle = CANVAS_CHROME_BG;
           ctx.fillRect(6, y - 7, tw + 10, 14);
           ctx.fillStyle = palette.TEXT_MUTED;
           ctx.fillText(label, 11, y + 0.5);
@@ -1509,12 +2171,19 @@ export function TradingViewChart(props: TradingViewChartProps) {
         };
         if (hasVol) {
           drawPaneTitle("Volume", mainH * 0.85 + 9);
-          // Iter4: conservative Volume-title zone (softened measured rect):
+          // Conservative Volume-title zone (softened measured rect):
           // pills/fan-out/aggregates must never touch the title band at the
-          // left edge in either RSI mode (smc frame: title partly covered).
+          // left edge in either RSI mode.
           paneTitleZones.push({ x1: 0, y1: mainH * 0.85 - 2, x2: 96, y2: mainH * 0.85 + 18 });
         }
-        if (hasRsi) drawPaneTitle(`RSI (${props.rsiData!.period || 14})`, mainH + 9);
+        // Name both guide levels in the pane title: the axis labels carry the
+        // numbers, the title carries what red 70 / green 30 mean.
+        if (hasRsi) {
+          drawPaneTitle(
+            `RSI (${props.rsiData!.period}) · OB ${RSI_OVERBOUGHT_LEVEL} · OS ${RSI_OVERSOLD_LEVEL}`,
+            mainH + 9,
+          );
+        }
       }
     }
 
@@ -1547,7 +2216,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
           ? (timeScale as any).height()
           : 0;
       const bottomEdge = rect.height - Math.max(0, timeAxisH) - 4;
-      ctx.font = `600 ${typeSize("micro")}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+      ctx.font = canvasFont(600);
       ctx.textBaseline = "middle";
       ctx.textAlign = "left";
       const rowH = 14;
@@ -1561,7 +2230,7 @@ export function TradingViewChart(props: TradingViewChartProps) {
           const cy = atTop
             ? 4 + i * (rowH + rowGap) + rowH / 2
             : bottomEdge - (shown.length - i) * (rowH + rowGap) + rowH / 2;
-          ctx.fillStyle = "rgba(8,8,8,0.88)";
+          ctx.fillStyle = CANVAS_CHROME_BG;
           ctx.fillRect(xLeft, cy - rowH / 2, bw, rowH);
           ctx.fillStyle = ml.lineStyle.color;
           ctx.fillText(label, xLeft + 5, cy + 0.5);
@@ -1571,10 +2240,10 @@ export function TradingViewChart(props: TradingViewChartProps) {
       drawEdge(below, false);
     }
 
-    if (!entryLabels()) return;
+    if (!tradePills()) return;
 
     const visible = filterVisibleTrades(trades(), props.highlightedTradeId ?? null, props.showAllTrades);
-    ctx.font = `700 ${typeSize("micro")}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+    ctx.font = canvasFont(700);
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
 
@@ -1591,43 +2260,36 @@ export function TradingViewChart(props: TradingViewChartProps) {
       return ans >= 0 ? barTimes[ans] : barTimes[0];
     };
 
-    // Rounded pill with dark fill + colored border/text, drawn above/below a price.
-    // `lane` shifts the pill one pill-height further from its anchor when it
-    // would collide with a pill already placed nearer the anchor (D05).
+    // Rounded pill with dark fill + colored border/text, drawn above/below a
+    // price. `lane` shifts the pill one pill-height further from its anchor
+    // when it would collide with a pill already placed nearer the anchor.
     const drawPill = (x: number, y: number, label: string, color: string, above: boolean, lane = 0, compact = false, dx = 0) => {
       const tw = ctx.measureText(label).width;
-      // R06 dense tier: shorter/narrower pills (font stays at the 12px floor).
+      // Compact tier: shorter/narrower pills (font stays at the 12px floor).
       const padX = compact ? 3 : 6;
       const h = compact ? PILL_COMPACT_H : PILL_H;
       const w = tw + padX * 2;
-      // Iter2: painted rect must equal the placement rect — same axis-safe bx
-      // clamp as pillPlacements (right-edge pills previously painted over
-      // the price-axis labels despite placement avoiding the gutter).
+      // The painted rect must equal the placement rect: use the same
+      // axis-safe x clamp as pillPlacements, or right-edge pills paint over
+      // the price-axis labels despite placement avoiding the gutter.
       const axisSafeBx = Math.min(
         Math.max(x + dx - w / 2, 0),
         Math.max(0, rect.width - PILL_AXIS_ZONE_W - w),
       );
       const rawBy = above ? y - 14 - h - lane * (h + 4) : y + 14 + lane * (h + 4);
-      // F5: clamp into the overlay so edge/lane-shifted pills stay visible
-      // instead of drawing partly or fully off-canvas.
+      // Clamp into the overlay so edge/lane-shifted pills stay visible instead
+      // of drawing partly or fully off-canvas.
       const { bx, by } = clampPillOrigin(axisSafeBx, rawBy, w, h, rect.width, rect.height);
       drawPillRect(bx, by, w, h, label, color, padX);
     };
 
-    // Iter3: draw a pill at an exact placement rect (aggregate pills) —
-    // painted rect == placement rect by construction (paint parity).
+    // Draw a pill at an exact placement rect (aggregate pills): painted rect
+    // equals placement rect by construction.
     const drawPillRect = (bx: number, by: number, w: number, h: number, label: string, color: string, padX: number) => {
-      const r = 4;
-      ctx.fillStyle = "rgba(8,8,8,0.92)";
+      ctx.fillStyle = CANVAS_CHROME_BG;
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      ctx.moveTo(bx + r, by);
-      ctx.arcTo(bx + w, by, bx + w, by + h, r);
-      ctx.arcTo(bx + w, by + h, bx, by + h, r);
-      ctx.arcTo(bx, by + h, bx, by, r);
-      ctx.arcTo(bx, by, bx + w, by, r);
-      ctx.closePath();
+      traceRoundedRect(ctx, bx, by, w, h);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = color;
@@ -1648,37 +2310,110 @@ export function TradingViewChart(props: TradingViewChartProps) {
       return { x, y };
     };
 
-    // Collect first, then lane-assign by x (D05): at 1600×1000 neighbouring
-    // trades' BUY pills overlapped and an SL pill sat partly under an EOD
-    // pill. Colliding pills shift away from their anchor instead of drawing
-    // on top of each other; every marker stays readable.
-    const pending: { x: number; y: number; label: string; color: string; above: boolean; width: number }[] = [];
-    const queuePill = (c: { x: number; y: number }, label: string, color: string, above: boolean) => {
-      pending.push({ x: c.x, y: c.y, label, color, above, width: ctx.measureText(label).width + 12 });
+    // Detailed per-trade execution pill: colored action word + bright price/reason
+    // on a dark capsule, with the leading accent bar matching the trade marker.
+    const drawExecutionPill = (
+      bx: number, by: number, w: number, h: number,
+      action: string, detail: string, color: string, padX: number,
+    ) => {
+      ctx.fillStyle = CANVAS_CHROME_BG;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.25;
+      traceRoundedRect(ctx, bx, by, w, h);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.fillRect(bx + 2, by + 3, 2, h - 6);
+      ctx.fillText(action, bx + padX, by + h / 2 + 0.5);
+      const actionW = ctx.measureText(action).width;
+      const spaceW = ctx.measureText(" ").width;
+      ctx.fillStyle = palette.TV_SERIES_TEXT;
+      ctx.fillText(detail, bx + padX + actionW + spaceW, by + h / 2 + 0.5);
     };
+
+    // Collect first, then lane-assign by x: at 1600×1000 neighbouring trades'
+    // pills overlapped and an SL pill sat partly under an EOD pill. Colliding
+    // pills shift away from their anchor instead of drawing on top of each
+    // other; every marker stays readable.
+    const pending: {
+      x: number;
+      y: number;
+      label: string;
+      color: string;
+      above: boolean;
+      width: number;
+      execution?: { action: string; detail: string };
+    }[] = [];
+    const queuePill = (
+      c: { x: number; y: number },
+      label: string,
+      color: string,
+      above: boolean,
+      execution?: { action: string; detail: string },
+    ) => {
+      pending.push({ x: c.x, y: c.y, label, color, above, width: ctx.measureText(label).width + 12, execution });
+    };
+    const detailed = executionLabels();
     for (const t of visible) {
-      const isBuy = isBuySide(t.side);
+      const isBuy = isBuyTradeSide(t.side);
 
       if (t.entry_time) {
         const c = coordFor(t.entry_time, isBuy, t.entry_price, false);
-        if (c) queuePill(c, isBuy ? "BUY" : "SELL", isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL, !isBuy);
+        if (c) {
+          const color = isBuy ? palette.TV_ENTRY_BUY : palette.TV_ENTRY_SELL;
+          if (detailed) {
+            const label = formatTradeEntryLabel(t);
+            const detail = label.slice("ENTRY ".length);
+            queuePill(c, label, color, !isBuy, { action: "ENTRY", detail });
+          } else {
+            queuePill(c, formatTradeEntryLabel(t, { withPrice: false }), color, !isBuy);
+          }
+        }
       }
 
       if (t.exit_time) {
-        const reason = (t.exit_reason || "EXIT").toUpperCase();
-        const color = reason.startsWith("TP") ? palette.TV_EXIT_TP : reason.startsWith("SL") ? palette.TV_EXIT_SL : palette.TV_EXIT_OTHER;
+        const color = exitReasonColor(t.exit_reason);
         const c = coordFor(t.exit_time, isBuy, t.exit_price ?? t.entry_price, true);
-        if (c) queuePill(c, reason, color, isBuy);
+        if (c) {
+          if (detailed) {
+            const label = formatTradeExitLabel(t);
+            const detail = label.slice("EXIT".length).trimStart();
+            queuePill(c, label, color, isBuy, { action: "EXIT", detail });
+          } else {
+            queuePill(c, formatTradeExitLabel(t, { withPrice: false }), color, isBuy);
+          }
+        }
       }
     }
     const placements = pillPlacements(pending, { width: rect.width, height: rect.height, blocked: paneTitleZones });
     const drawnAggregates = new Set<number>();
+    // Leader lines sit behind pills and visually tie each execution label to
+    // its candle high/low anchor (only detailed per-trade labels use them).
+    if (detailed) {
+      pending.forEach((p, i) => {
+        const pl = placements[i];
+        if (!pl || pl.aggregate) return;
+        const cx = (pl.rect.x1 + pl.rect.x2) / 2;
+        const sy = pl.above ? pl.rect.y2 : pl.rect.y1;
+        ctx.strokeStyle = withAlpha(p.color, 0.7);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx, sy);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+        // Small anchor dot on the execution bar (replaces the engine marker).
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
     pending.forEach((p, i) => {
       const pl = placements[i];
       if (!pl) return;
       if (pl.aggregate) {
-        // Iter3: overflow pills are replaced by ONE aggregate pill at the
-        // shared placement rect; dominant color = mode of member colors.
+        // Overflow pills are replaced by ONE aggregate pill at the shared
+        // placement rect; dominant color = mode of member colors.
         if (drawnAggregates.has(pl.aggregate.id)) return;
         drawnAggregates.add(pl.aggregate.id);
         const memberColors = pending
@@ -1691,6 +2426,14 @@ export function TradingViewChart(props: TradingViewChartProps) {
           pl.rect.x1, pl.rect.y1,
           pl.rect.x2 - pl.rect.x1, pl.rect.y2 - pl.rect.y1,
           pl.aggregate.label, dominant, pl.compact ? 3 : 6,
+        );
+        return;
+      }
+      if (p.execution) {
+        drawExecutionPill(
+          pl.rect.x1, pl.rect.y1,
+          pl.rect.x2 - pl.rect.x1, pl.rect.y2 - pl.rect.y1,
+          p.execution.action, p.execution.detail, p.color, pl.compact ? 3 : 6,
         );
         return;
       }
@@ -1755,7 +2498,11 @@ export function TradingViewChart(props: TradingViewChartProps) {
   createEffect(() => {
     if (!ready()) return;
     const candles = props.candles;
-    const t = candles.length ? candles[0]?.time : undefined;
+    // Key on the whole window, not just its first bar: a right-edge-only
+    // change (more bars, same start) must still refit once.
+    const t = candles.length
+      ? `${candles[0]?.time}|${candles[candles.length - 1]?.time}`
+      : undefined;
     if (t === undefined || t === lastFitTime || disposed) return;
     lastFitTime = t;
     if (createdWidth < 100) {
@@ -1768,12 +2515,46 @@ export function TradingViewChart(props: TradingViewChartProps) {
   });
 
   return (
-    <div
-      className="flex flex-col h-full min-w-0 relative"
-      style={{ width: "100%", flex: 1, "min-height": "0", position: "relative" }}
-    >
-      <div ref={(el) => (containerRef = el)} className="w-full flex-1 min-h-0 relative" data-testid="tradingview-chart" role="img" aria-label={props.chartLabel ?? "Price chart"} style={{ width: "100%", flex: 1, "min-height": "0", position: "relative", ...(props.height != null ? { height: `${props.height}px` } : {}) }} />
-      <canvas ref={(el) => (overlayRef = el)} aria-hidden="true" data-testid="tradingview-overlay" style={{ position: "absolute", inset: "0", "pointer-events": "none", "z-index": 3 }} />
+    <div className="flex flex-col h-full min-w-0 relative w-full flex-1 min-h-0">
+      <div
+        ref={(el) => (containerRef = el)}
+        className="w-full flex-1 min-h-0 relative"
+        data-testid="tradingview-chart"
+        role="img"
+        aria-label={props.chartLabel ?? "Price chart"}
+        style={props.height != null ? { height: `${props.height}px` } : undefined}
+      />
+      <canvas
+        ref={(el) => (overlayRef = el)}
+        aria-hidden="true"
+        data-testid="tradingview-overlay"
+        className="absolute inset-0 pointer-events-none z-[3]"
+      />
+      <div
+        ref={(el) => (legendRef = el)}
+        data-testid="tradingview-ohlc-legend"
+        aria-hidden="true"
+        hidden
+        className="absolute left-2 top-2 z-[4] pointer-events-none select-none whitespace-nowrap rounded-sm px-1.5 py-0.5 font-mono"
+        style={{
+          background: palette.CHART_OVERLAY,
+          border: `1px solid ${palette.BORDER}`,
+          color: palette.TEXT_MUTED,
+          ...typeStyle("micro"),
+        }}
+      >
+        <span data-testid="tradingview-direction-key">
+          <span style={{ color: palette.MARKER_BORDER }}>▲ Up</span>
+          <span style={{ color: palette.TEXT_MUTED }}> · </span>
+          <span style={{ color: palette.SCALE_BLUE[4] ?? palette.TEXT }}>▼ Down</span>
+        </span>
+        <span
+          ref={(el) => (legendReadoutRef = el)}
+          data-testid="tradingview-ohlc-readout"
+          className="ml-2"
+          style={{ color: palette.TEXT }}
+        />
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // Mock API responses for E2E tests
 
-import { apiRoute } from "./routeHelper";
+import { apiRoute, json } from "./routeHelper";
 import { setupHomeNetworkMocks, setupHomePatternMocks } from "./homeDeskFixtures";
 import { mockMarketSnapshotResponse } from "./marketSnapshotFixture";
 
@@ -3376,4 +3376,254 @@ export async function setupFnoScreenerMocks(page: import("@playwright/test").Pag
       ),
     });
   });
+}
+
+// --- Backtest history ------------------------------------------------------
+// Shapes mirror BacktestResult.to_dict() (db/models/bot.py): the list payload
+// carries the summary row, the detail payload adds results/totals/chart_data.
+
+export function makeBacktestHistoryItem(overrides: Record<string, any> = {}): Record<string, any> {
+  return {
+    id: "11111111-1111-4111-8111-111111111111",
+    user_id: 1,
+    strategy_id: "orb",
+    strategy_name: "ORB Best",
+    variation_id: "orb-default",
+    parameters: { days: 30, or_minutes: 15 },
+    symbols: ["RELIANCE", "TCS"],
+    metrics: {
+      total_pnl: 13000,
+      total_pnl_pct: 8.4,
+      win_rate: 62.5,
+      total_trades: 16,
+      sharpe_ratio: 1.3,
+      max_drawdown_pct: 12.34,
+    },
+    created_at: "2026-11-10T10:30:00",
+    ...overrides,
+  };
+}
+
+/** Built chart payload for one symbol (a valid SymbolChartData). */
+export function makeBacktestHistoryChartData(
+  symbol: string,
+  basePrice = 2500,
+): Record<string, any> {
+  const candles = [
+    {
+      time: "2025-08-25T09:15",
+      date: "2025-08-25",
+      time_str: "09:15",
+      open: basePrice,
+      high: basePrice + 12,
+      low: basePrice - 8,
+      close: basePrice + 6,
+      volume: 120000,
+    },
+    {
+      time: "2025-08-25T09:30",
+      date: "2025-08-25",
+      time_str: "09:30",
+      open: basePrice + 6,
+      high: basePrice + 18,
+      low: basePrice,
+      close: basePrice + 14,
+      volume: 90000,
+    },
+  ];
+  return {
+    symbol,
+    candles,
+    orb_zones: [],
+    pivot_levels: [],
+    week52_levels: [],
+    trades: [],
+    date_range: { start: "2025-08-25", end: "2025-08-25" },
+    total_candles: candles.length,
+    total_trades: 0,
+  };
+}
+
+export function makeBacktestHistoryDetails(
+  overrides: Record<string, any> = {},
+): Record<string, any> {
+  const results = [
+    {
+      symbol: "RELIANCE",
+      trades: 10,
+      wins: 6,
+      losses: 4,
+      win_rate: 60,
+      gross_pnl: 8000,
+      total_costs: 600,
+      net_pnl: 7400,
+      pf: 1.8,
+      profit_factor: 1.8,
+      expectancy: 740,
+      max_drawdown: { abs_inr: 900, pct: 9, peak_inr: 12000 },
+      maxdd: 900,
+      max_drawdown_pct: 9,
+      sharpe_ratio: 1.25,
+      tp_exits: 5,
+      sl_exits: 3,
+      eod_exits: 2,
+    },
+    {
+      symbol: "TCS",
+      trades: 6,
+      wins: 4,
+      losses: 2,
+      win_rate: 66.7,
+      gross_pnl: 6000,
+      total_costs: 400,
+      net_pnl: 5600,
+      pf: 2.1,
+      profit_factor: 2.1,
+      expectancy: 933.33,
+      max_drawdown: { abs_inr: 500, pct: 5, peak_inr: 10000 },
+      maxdd: 500,
+      max_drawdown_pct: 5,
+      sharpe_ratio: 1.4,
+      tp_exits: 3,
+      sl_exits: 2,
+      eod_exits: 1,
+    },
+  ];
+  return {
+    ...makeBacktestHistoryItem(),
+    results,
+    totals: {
+      gross_pnl: 14000,
+      total_costs: 1000,
+      net_pnl: 13000,
+      trades: 16,
+      win_rate: 62.5,
+      pf: 1.9,
+      profit_factor: 1.9,
+      expectancy: 812.5,
+      wins: 10,
+      losses: 6,
+      breakeven: 0,
+      gross_profit: 14000,
+      gross_loss: -7368.42,
+      avg_win: 1400,
+      avg_loss: -1228.07,
+      net_pnl_pct: 8.4,
+      max_drawdown: { abs_inr: 1400, pct: 12.34, peak_inr: 22000 },
+      maxdd: 1400,
+      max_drawdown_pct: 12.34,
+      sharpe_ratio: 1.3,
+      stocks_tested: 2,
+    },
+    chart_data: {
+      RELIANCE: makeBacktestHistoryChartData("RELIANCE", 2500),
+      TCS: makeBacktestHistoryChartData("TCS", 3800),
+    },
+    ...overrides,
+  };
+}
+
+type BacktestHistoryStatus = number | ((id: string) => number);
+
+export interface BacktestHistoryApiMockOptions {
+  history?: Record<string, any>[];
+  details?: Record<string, Record<string, any>>;
+  /** HTTP status for GET /history (>=400 renders the error state). */
+  listStatus?: number;
+  detailStatus?: BacktestHistoryStatus;
+  deleteStatus?: BacktestHistoryStatus;
+}
+
+export interface BacktestHistoryApiMock {
+  setHistory(items: Record<string, any>[]): void;
+  setListStatus(status: number | null): void;
+  setDetailStatus(status: BacktestHistoryStatus): void;
+  setDeleteStatus(status: BacktestHistoryStatus): void;
+  readonly deletedIds: string[];
+  readonly detailRequests: string[];
+}
+
+/**
+ * One HTTP-boundary mock for the whole history surface: list, detail and
+ * delete, with per-test mutable behaviour (a later Refresh can fail, one id's
+ * delete can 500) instead of re-registering routes mid-test.
+ */
+export async function mockBacktestHistoryApi(
+  page: import("@playwright/test").Page,
+  options: BacktestHistoryApiMockOptions = {},
+): Promise<BacktestHistoryApiMock> {
+  let history = options.history ?? [];
+  const details: Record<string, Record<string, any>> = { ...options.details };
+  let listError = options.listStatus && options.listStatus >= 400 ? options.listStatus : null;
+  let detailStatus: BacktestHistoryStatus = options.detailStatus ?? 200;
+  let deleteStatus: BacktestHistoryStatus = options.deleteStatus ?? 200;
+  const deletedIds: string[] = [];
+  const detailRequests: string[] = [];
+
+  const statusFor = (value: BacktestHistoryStatus, id: string) =>
+    typeof value === "function" ? value(id) : value;
+  const errorPayload = (status: number, detail: string) => ({
+    status,
+    contentType: "application/json",
+    body: JSON.stringify({ detail }),
+  });
+
+  await page.route(apiRoute("backtest/history"), async (route) => {
+    const request = route.request();
+    const pathname = new URL(request.url()).pathname;
+    const id = decodeURIComponent(
+      pathname.replace(/^.*\/api\/backtest\/history\/?/, ""),
+    );
+
+    if (!id) {
+      if (listError) {
+        await route.fulfill(errorPayload(listError, "history unavailable"));
+        return;
+      }
+      await route.fulfill(json({ history }));
+      return;
+    }
+
+    if (request.method() === "DELETE") {
+      const status = statusFor(deleteStatus, id);
+      if (status >= 400) {
+        await route.fulfill(errorPayload(status, "Backtest not found or could not be deleted"));
+        return;
+      }
+      deletedIds.push(id);
+      history = history.filter((item) => item.id !== id);
+      delete details[id];
+      await route.fulfill(json({ status: "success" }));
+      return;
+    }
+
+    detailRequests.push(id);
+    const status = statusFor(detailStatus, id);
+    if (status >= 400 || !details[id]) {
+      await route.fulfill(errorPayload(status >= 400 ? status : 404, "Backtest not found"));
+      return;
+    }
+    await route.fulfill(json(details[id]));
+  });
+
+  return {
+    setHistory(items) {
+      history = items;
+    },
+    setListStatus(status) {
+      listError = status && status >= 400 ? status : null;
+    },
+    setDetailStatus(status) {
+      detailStatus = status;
+    },
+    setDeleteStatus(status) {
+      deleteStatus = status;
+    },
+    get deletedIds() {
+      return deletedIds;
+    },
+    get detailRequests() {
+      return detailRequests;
+    },
+  };
 }

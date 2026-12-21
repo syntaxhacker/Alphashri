@@ -1,7 +1,6 @@
 import { Show, onCleanup, onMount } from "solid-js";
 import { IconBell, IconChevronLeft, IconChevronRight } from "../common/Icons";
 import { ActionIcon, Badge, Box, Stack, Text, Tooltip, typeSize } from "@/ui";
-import * as palette from "@/ui/palette";
 import { setMobileDrawerOpen } from "@/state/ui";
 import NewsPanel2 from "../news/NewsPanel";
 import { MarketStatus, MarketTicker } from "./MarketTicker";
@@ -148,29 +147,28 @@ export function SidebarHeader(props: SidebarHeaderProps) {
     <Box
       ref={(el: HTMLDivElement) => { headerEl = el; }}
       data-testid={testId("app-sidebar-header")}
-      className="flex flex-col items-stretch gap-2 flex-shrink-0"
+      // The drawer is a fixed overlay over the page. An opaque header stops
+      // the toolbar behind it bleeding through the ticker's reserved row.
+      className={`flex min-w-0 shrink-0 flex-col gap-1 pt-1.5 pb-1 ${
+        props.mobile ? "bg-fin-bg" : ""
+      }`}
       style={{
         "padding-left": collapsed() ? 0 : "8px",
-        "padding-top": "6px",
-        "padding-bottom": "4px",
-        display: "flex",
-        "flex-direction": "column",
         "align-items": collapsed() ? "center" : "stretch",
-        gap: "4px",
-        "min-width": "0px",
-        // The drawer is a fixed overlay over the page. An opaque header stops
-        // the toolbar behind it bleeding through the ticker's reserved row.
-        "background-color": props.mobile ? palette.BG : undefined,
       }}
     >
       <Show when={collapsed()} fallback={(
         <>
-          <Box className="flex items-center justify-between min-w-0" style={{ gap: CONTROL_GAP, display: "flex", "align-items": "center", "justify-content": "space-between", "min-width": "0px" }}>
+          <Box
+            className="flex items-center justify-between min-w-0"
+            style={{ gap: CONTROL_GAP }}
+          >
             <Text
               id={testId("app-logo")}
               data-testid={testId("app-logo")}
               fw={700}
-              style={{ "font-size": `${typeSize("body")}px`, "line-height": 1, "letter-spacing": "-0.02em", "white-space": "nowrap" }}
+              className="whitespace-nowrap leading-none tracking-tight"
+              style={{ "font-size": `${typeSize("body")}px` }}
             >
               Alphashri
             </Text>

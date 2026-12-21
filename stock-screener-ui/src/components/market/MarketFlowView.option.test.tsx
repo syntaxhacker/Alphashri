@@ -37,6 +37,7 @@ import {
   sectorFlowFromAggregates,
   type MoneyFlowMode,
 } from "./MarketFlowView";
+import { FLOW_REORDER_MS, FLOW_TWEEN_MS } from "./moneyFlowMotion";
 
 // Signed-descending order (current CSS semantics): Alpha +1234, Beta −100, Gamma −7777.
 const AGGREGATES: MarketSnapshotAggregates = {
@@ -98,16 +99,35 @@ describe("MarketFlowView — ECharts option", () => {
     expect(option.series[0].barWidth).toBe(14);
   });
 
-  test("animation is off so poll updates land still, with no tween durations", () => {
+  test("update animation tweens inside one poll period with stable bar identity", () => {
     const option = renderFlow();
-    expect(option.animation).toBe(false);
-    expect(option.animationDuration).toBeUndefined();
-    expect(option.animationDurationUpdate).toBeUndefined();
-    expect(option.yAxis.animationDuration).toBeUndefined();
-    expect(option.yAxis.animationDurationUpdate).toBeUndefined();
+    expect(option.animation).toBe(true);
+    expect(option.animationDurationUpdate).toBe(FLOW_TWEEN_MS);
+    expect(option.animationDurationUpdate).toBeLessThanOrEqual(400);
+    expect(option.animationEasingUpdate).toBe("cubicOut");
+    expect(option.xAxis.animationDurationUpdate).toBe(FLOW_TWEEN_MS);
+    expect(option.yAxis.animationDurationUpdate).toBe(FLOW_REORDER_MS);
+    expect(option.series[0].animationDurationUpdate).toBe(FLOW_TWEEN_MS);
+    // Stable datum ids let ECharts match a sector across re-sorts (rank tween).
+    expect(option.series[0].data.map((d: any) => d.id)).toEqual(["Alpha", "Beta", "Gamma"]);
+    // Labels stay exact: no number tween, the formatter reads the final datum.
     expect(option.series[0].label?.valueAnimation).toBe(false);
     // Merge updates let ECharts diff bars by series id / datum name across polls.
     expect(captured.hostProps.notMerge).toBe(false);
+  });
+
+  test("reduced motion disables every tween and keeps the exact final values", () => {
+    const option = buildMarketFlowOption(groupsSortedFor("net"), {
+      currency: "INR",
+      mode: "net",
+      animate: false,
+    });
+    expect(option.animation).toBe(false);
+    expect(option.animationDurationUpdate).toBe(0);
+    expect(option.xAxis.animationDurationUpdate).toBe(0);
+    expect(option.yAxis.animationDurationUpdate).toBe(0);
+    expect(option.series[0].animationDurationUpdate).toBe(0);
+    expect(option.series[0].data.map((d: any) => d.value)).toEqual([1234, -100, -7777]);
   });
 
   test("bar labels sit outside the bar ends and format like the current signed amounts", () => {

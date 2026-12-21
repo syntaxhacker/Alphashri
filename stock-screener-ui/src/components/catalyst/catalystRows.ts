@@ -61,8 +61,27 @@ export interface CatalystRowLike {
   invalidates?: string[] | null;
 }
 
+/** Quote provenance: an absent delay flag is unknown, never a live claim. */
+export interface CatalystQuoteView {
+  as_of?: string | null;
+  delayed?: boolean | null;
+}
+
+export interface CatalystIndexQuoteView extends CatalystQuoteView {
+  id?: string | null;
+  label?: string | null;
+}
+
+export interface CatalystMarketView extends CatalystQuoteView {
+  nifty?: CatalystQuoteView | null;
+  sensex?: CatalystQuoteView | null;
+  vix?: number | null;
+  indices?: CatalystIndexQuoteView[] | null;
+}
+
 export interface CatalystTodayView {
   as_of?: string | null;
+  market?: CatalystMarketView | null;
   sector?: CatalystSectorView | null;
   rows?: CatalystRowLike[] | null;
   counts?: { high?: number; medium?: number; low?: number; total?: number } | null;
@@ -318,6 +337,103 @@ export function isStale(
   if (!Number.isFinite(seen)) return false;
   if (seen > now) return false;
   return now - seen > threshold;
+}
+
+export type CatalystHeaderLabel = "LIVE" | "UPDATED" | "DELAYED" | "STALE";
+
+export interface CatalystHeaderStamp {
+  label: CatalystHeaderLabel;
+  asOf: string | null;
+  /** True when no market block exists and the envelope is the only clock. */
+  fromEnvelope: boolean;
+}
+
+/** Oldest readable stamp; a bundle is only as fresh as its least fresh quote. */
+function oldestStamp(values: readonly (string | null | undefined)[]): string | null {
+  let best: { at: number; text: string } | null = null;
+  let unparsed: string | null = null;
+  for (const value of values) {
+    if (!value) continue;
+    const at = Date.parse(value);
+    if (!Number.isFinite(at)) {
+      unparsed ??= value;
+      continue;
+    }
+    if (!best || at < best.at) best = { at, text: value };
+  }
+  return best?.text ?? unparsed;
+}
+
+/** Quote stamp for the header: the strip's own, else its oldest index row. */
+export function marketQuoteAsOf(
+  market: CatalystMarketView | null | undefined,
+): string | null {
+  if (!market) return null;
+  return oldestStamp([
+    market.as_of,
+    market.nifty?.as_of,
+    market.sensex?.as_of,
+    ...(market.indices ?? []).map((quote) => quote.as_of),
+  ]);
+}
+
+function hasMarketProvenance(market: CatalystMarketView | null | undefined): boolean {
+  if (!market) return false;
+  return (
+    market.as_of != null ||
+    market.delayed != null ||
+    market.nifty != null ||
+    market.sensex != null ||
+    market.vix != null ||
+    (market.indices?.length ?? 0) > 0
+  );
+}
+
+/**
+ * `true` when any quote says delayed, `false` only when the strip proves it is
+ * live, `null` when no flag is published. An absent flag is never a live claim.
+ */
+export function marketDelayed(
+  market: CatalystMarketView | null | undefined,
+): boolean | null {
+  if (!market) return null;
+  const flags = [
+    market.delayed,
+    market.nifty?.delayed,
+    market.sensex?.delayed,
+    ...(market.indices ?? []).map((quote) => quote.delayed),
+  ].filter((flag): flag is boolean => typeof flag === "boolean");
+  if (flags.some((flag) => flag)) return true;
+  if (market.delayed === false) return false;
+  if (flags.length > 0 && flags.every((flag) => !flag)) return false;
+  return null;
+}
+
+/**
+ * Header freshness. A market quote owns the stamp whenever the payload carries
+ * one; the envelope `as_of` is only the fallback for a payload with no market
+ * block, because it says when the response was assembled, not when a quote was
+ * read. Delayed, unknown-delay or old quotes never read LIVE.
+ */
+export function catalystHeaderStamp(
+  view: CatalystTodayView | null | undefined,
+  now: number,
+  threshold: number = STALE_AFTER_MS,
+): CatalystHeaderStamp {
+  const market = view?.market;
+  if (!hasMarketProvenance(market)) {
+    return {
+      label: isStale(view?.as_of, now, threshold) ? "STALE" : "LIVE",
+      asOf: view?.as_of ?? null,
+      fromEnvelope: true,
+    };
+  }
+  const asOf = marketQuoteAsOf(market);
+  const stale = asOf != null && isStale(asOf, now, threshold);
+  const delayed = marketDelayed(market);
+  const label: CatalystHeaderLabel =
+    delayed === false && !stale ? "LIVE" : stale || delayed === true ? "DELAYED" : "UPDATED";
+  return { label, asOf, fromEnvelope: false };
 }
 
 /** `event_source_unavailable` → `EVENT SOURCE UNAVAILABLE`. */

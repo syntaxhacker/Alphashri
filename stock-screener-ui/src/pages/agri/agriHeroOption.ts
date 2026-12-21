@@ -1,4 +1,4 @@
-import { alpha, AGRI_ACCENT, AGRI_CONTEXT } from "@/ui/palette";
+import { alpha, AGRI_ACCENT, CHART_SECONDARY } from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
 import {
   asParams,
@@ -239,8 +239,8 @@ export function buildAgriHeroOption(input: AgriHeroInput | null | undefined): Op
         showSymbol: false,
         symbol: "none",
         connectNulls: false,
-        lineStyle: { color: alpha(AGRI_CONTEXT, index === 0 ? 0.9 : 0.6), width: 1 },
-        itemStyle: { color: AGRI_CONTEXT },
+        lineStyle: { color: alpha(CHART_SECONDARY, index === 0 ? 0.9 : 0.6), width: 1 },
+        itemStyle: { color: CHART_SECONDARY },
         // Direct-label the context series instead of relying on a legend the
         // hero does not carry.
         endLabel: {

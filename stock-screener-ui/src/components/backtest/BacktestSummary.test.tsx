@@ -4,7 +4,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
-import { BacktestSummary, resolveTotals, formatCosts, formatWinRate, formatPf } from "./BacktestSummary";
+import { BacktestSummary, resolveTotals, formatCosts, formatWinRate, formatPf, formatPnlDisplay, roundWinRate, formatNetPct } from "./BacktestSummary";
 import "@testing-library/jest-dom/vitest";
 
 afterEach(() => {
@@ -43,7 +43,7 @@ describe("resolveTotals", () => {
       expectancy: null,
       maxDrawdown: null,
       sharpeRatio: null,
-      grossPnl: 0,
+      grossPnl: null,
       grossProfit: undefined,
       grossLoss: undefined,
       avgWin: null,
@@ -55,7 +55,7 @@ describe("resolveTotals", () => {
     });
   });
 
-  it("handles undefined values with defaults", () => {
+  it("keeps missing values null instead of fabricating zeros", () => {
     const totals = {
       net_pnl: undefined,
       total_costs: undefined,
@@ -64,18 +64,35 @@ describe("resolveTotals", () => {
     };
     const result = resolveTotals(totals);
     expect(result).toEqual({
-      netPnl: 0,
-      totalCosts: 0,
-      winRate: 0,
-      trades: 0,
+      netPnl: null,
+      totalCosts: null,
+      winRate: null,
+      trades: null,
       pf: undefined,
       expectancy: null,
       maxDrawdown: null,
       sharpeRatio: null,
-      grossPnl: 0,
+      grossPnl: null,
       avgWin: null,
       avgLoss: null,
       netPnlPct: null,
+    });
+  });
+
+  it("keeps a real zero and treats NaN as missing", () => {
+    const result = resolveTotals({
+      net_pnl: 0,
+      total_costs: Number.NaN,
+      win_rate: 0,
+      trades: 0,
+      gross_pnl: 0,
+    });
+    expect(result).toMatchObject({
+      netPnl: 0,
+      totalCosts: null,
+      winRate: 0,
+      trades: 0,
+      grossPnl: 0,
     });
   });
 });
@@ -96,6 +113,17 @@ describe("formatCosts", () => {
   it("formats fractional thousands", () => {
     expect(formatCosts(12345)).toBe("₹12.3K");
   });
+
+  it("never renders a real cost as ₹0.0K", () => {
+    expect(formatCosts(49)).toBe("<₹0.1K");
+    expect(formatCosts(-49)).toBe("<₹0.1K");
+  });
+
+  it("dashes missing and non-finite costs", () => {
+    expect(formatCosts(null)).toBe("—");
+    expect(formatCosts(undefined)).toBe("—");
+    expect(formatCosts(Number.NaN)).toBe("—");
+  });
 });
 
 describe("formatPf", () => {
@@ -110,6 +138,25 @@ describe("formatPf", () => {
   it("renders numeric pf to one decimal, including a real zero", () => {
     expect(formatPf(1.823)).toBe("1.8");
     expect(formatPf(0)).toBe("0.0");
+  });
+});
+
+describe("formatPnlDisplay", () => {
+  it("keeps real signed values", () => {
+    expect(formatPnlDisplay(15000)).toBe("+₹15.0K");
+    expect(formatPnlDisplay(-5000)).toBe("₹-5.0K");
+  });
+
+  it("never renders a real value as ₹0.0K or a fake signed zero", () => {
+    expect(formatPnlDisplay(-0.004)).toBe("<₹0.1K");
+    expect(formatPnlDisplay(-49.9)).toBe("<₹0.1K");
+    expect(formatPnlDisplay(0)).toBe("₹0.0K");
+    expect(formatPnlDisplay(49.9)).toBe("<₹0.1K");
+  });
+
+  it("dashes non-finite P&L", () => {
+    expect(formatPnlDisplay(Number.NaN)).toBe("—");
+    expect(formatPnlDisplay(Number.POSITIVE_INFINITY)).toBe("—");
   });
 });
 
@@ -128,6 +175,45 @@ describe("formatWinRate", () => {
 
   it("formats 33.33% to 33%", () => {
     expect(formatWinRate(33.33)).toBe("33%");
+  });
+
+  it("never rounds across 0/100", () => {
+    expect(formatWinRate(0.4)).toBe("<1%");
+    expect(formatWinRate(99.6)).toBe(">99%");
+    // Exact bounds keep their real value.
+    expect(formatWinRate(0)).toBe("0%");
+    expect(formatWinRate(100)).toBe("100%");
+  });
+
+  it("dashes non-finite win rates", () => {
+    expect(formatWinRate(Number.NaN)).toBe("—");
+    expect(formatWinRate(Number.POSITIVE_INFINITY)).toBe("—");
+  });
+
+  it("exposes the one rounded value used by text and colour", () => {
+    expect(roundWinRate(49.5)).toBe(50);
+    expect(roundWinRate(39.6)).toBe(40);
+    expect(roundWinRate(Number.NaN)).toBeNull();
+    expect(roundWinRate(undefined)).toBeNull();
+  });
+});
+
+describe("formatNetPct", () => {
+  it("formats a signed percent to one decimal", () => {
+    expect(formatNetPct(2.34)).toBe("+2.3%");
+    expect(formatNetPct(-1.24)).toBe("-1.2%");
+  });
+
+  it("treats the backend 0.0 no-notional sentinel as missing", () => {
+    expect(formatNetPct(0)).toBe("—");
+    expect(formatNetPct(null)).toBe("—");
+    expect(formatNetPct(undefined)).toBe("—");
+    expect(formatNetPct(Number.NaN)).toBe("—");
+  });
+
+  it("never prints a signed zero for a tiny real return", () => {
+    expect(formatNetPct(0.04)).toBe("<0.1%");
+    expect(formatNetPct(-0.04)).toBe("<0.1%");
   });
 });
 
@@ -200,22 +286,24 @@ describe("BacktestSummary", () => {
 
   it("labels WR scope as all-symbols with the BE-excluded definition (U11)", () => {
     render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
-    expect(screen.getByText("all symbols")).toBeInTheDocument();
+    // BE is excluded from WR but counted in Trades, so the chip says so.
+    expect(screen.getByText("all symbols · BE excluded")).toBeInTheDocument();
     expect(screen.getByTestId("summary-wr")).toBeInTheDocument();
     expect(screen.getByTestId("summary-wr").closest("[title]")?.getAttribute("title")).toContain("all symbols");
   });
 
-  it("shows the week42 signals caption only when totals carry both fields (R55)", () => {
+  it("shows the week42 signals caption without a hardcoded date window (R55)", () => {
     render(
       () => <BacktestSummary totals={{ ...mockTotals, n_signals: 42, n_unfilled_friday: 5 }} />,
       { wrapper: Wrapper },
     );
     expect(screen.getByTestId("summary-week42-caption")).toHaveTextContent(
-      "Oct 5–9 window · 42 signals · 5 unfilled (Fri)",
+      "42 signals · 5 unfilled (Fri)",
     );
     // Single-line ellipsis with full text on hover (rail-ux provenance pattern).
     const caption = screen.getByTestId("summary-week42-caption");
-    expect(caption).toHaveAttribute("title", "Oct 5–9 window · 42 signals · 5 unfilled (Fri)");
+    expect(caption).toHaveAttribute("title", "42 signals · 5 unfilled (Fri)");
+    expect(caption).not.toHaveTextContent("Oct 5");
     expect(caption.className).toContain("truncate");
   });
 
@@ -263,6 +351,73 @@ describe("BacktestSummary", () => {
     expect(grid.style.display).toBe("none");
   });
 
+  it("explains dense abbreviations in an expandable, keyboard-focusable legend", async () => {
+    render(() => <BacktestSummary totals={richTotals} />, { wrapper: Wrapper });
+    const toggle = screen.getByTestId("summary-metrics-legend-toggle");
+    const legend = screen.getByTestId("summary-metrics-legend");
+
+    // A native button is keyboard reachable, and the legend is controlled by it.
+    expect(toggle.tagName).toBe("BUTTON");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle.getAttribute("aria-controls")).toBe(legend.id);
+    expect(legend.style.display).toBe("none");
+
+    // Definitions are real text (readable without hover), covering the
+    // abbreviations that previously only had per-cell titles.
+    for (const text of [
+      "PF (profit factor) = gross profit ÷ gross loss",
+      "WR (win rate) = wins ÷ decided trades",
+      "MaxDD (max drawdown) = largest peak-to-trough fall",
+      "W/L/BE = wins / losses / breakeven trade counts",
+      "Net ÷ traded = net P&L ÷ summed traded notional",
+      "Payoff = average win ÷ average loss magnitude",
+    ]) {
+      expect(legend).toHaveTextContent(text);
+    }
+
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(legend.style.display).toBe("block");
+
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(legend.style.display).toBe("none");
+  });
+
+  it("adapts the primary KPI grid to the rail width and wraps labels instead of clipping", () => {
+    render(() => <BacktestSummary totals={mockTotals} />, { wrapper: Wrapper });
+    // Container-query driven: 2 columns in a 320px rail, 4 from ~384px up, so a
+    // 20px value never overflows its cell at the narrowest rail. The wrapper is
+    // a flex item, so it must opt into full width: inline-size containment
+    // otherwise collapses its intrinsic width to 0 (regression guarded here).
+    const container = screen.getByTestId("results-summary").parentElement;
+    expect(container?.className).toContain("@container");
+    expect(container?.className).toContain("w-full");
+    const primary = screen.getByTestId("summary-primary-grid");
+    expect(primary.className).toContain("grid-cols-2");
+    expect(primary.className).toContain("@sm:grid-cols-4");
+    // Labels wrap (recent change) rather than ellipsising mid-word at 320px.
+    const label = screen.getByText("Net PnL");
+    expect(label.style.whiteSpace).toBe("normal");
+    expect(label.style.overflowWrap).toBe("anywhere");
+  });
+
+  it("pins KPI values to a shared row baseline when a label wraps at 320", () => {
+    render(() => <BacktestSummary totals={richTotals} />, { wrapper: Wrapper });
+    // "Sharpe (per-trade)" wraps to two lines at the 320px rail. The label row
+    // is the flexible track, so all three cells in the row stretch to the same
+    // height and their value/subtext rows stay aligned.
+    const secondary = screen.getByTestId("summary-secondary-grid");
+    expect(secondary.className).toContain("grid-cols-3");
+    for (const id of ["summary-expectancy", "summary-maxdd", "summary-sharpe"]) {
+      const cell = screen.getByTestId(id).parentElement!;
+      expect(cell.style.display).toBe("grid");
+      expect(cell.style.getPropertyValue("grid-template-rows")).toBe("minmax(0, 1fr) auto auto");
+    }
+  });
+
   it("keeps sentinel dash semantics inside the expanded grid after expanding", async () => {
     render(
       () => (
@@ -279,16 +434,55 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-payoff")).toHaveTextContent("—");
   });
 
-  it("handles zero values", () => {
+  it("dashes missing totals instead of rendering them as zeros", () => {
+    render(() => <BacktestSummary totals={{}} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("summary-net-pnl")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-trades")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-costs")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-gross")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-wlbe")).toHaveTextContent("—");
+  });
+
+  it("dashes each W/L/BE field it does not have instead of fabricating zeros", () => {
+    render(() => <BacktestSummary totals={{ ...richTotals, wins: 27, losses: undefined, breakeven: undefined }} />, { wrapper: Wrapper });
+    expect(screen.getByTestId("summary-wlbe")).toHaveTextContent("27/—/—");
+  });
+
+  it("never claims a 0.0% Net ÷ traded return from the no-notional sentinel", () => {
+    const { unmount } = render(
+      () => <BacktestSummary totals={{ ...richTotals, net_pnl: 5000, net_pnl_pct: 0 }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-net-pct")).toHaveTextContent("—");
+    unmount();
+    render(
+      () => <BacktestSummary totals={{ ...richTotals, net_pnl: 5, net_pnl_pct: 0.04 }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-net-pct")).toHaveTextContent("<0.1%");
+  });
+
+  it("names the win/loss P&L decomposition without overloading 'gross'", () => {
+    render(() => <BacktestSummary totals={richTotals} />, { wrapper: Wrapper });
+    expect(screen.getByText("Win P&L")).toBeInTheDocument();
+    expect(screen.getByText("Loss P&L")).toBeInTheDocument();
+    expect(screen.queryByText("Gross Profit")).not.toBeInTheDocument();
+    expect(screen.queryByText("Gross Loss")).not.toBeInTheDocument();
+  });
+
+  it("handles zero values: a no-trade run dashes PF/WR instead of claiming 0.0 / 0%", () => {
     const zeroTotals = {
       net_pnl: 0,
       total_costs: 0,
       win_rate: 0,
       trades: 0,
+      pf: 0,
     };
     render(() => <BacktestSummary totals={zeroTotals} />, { wrapper: Wrapper });
-    expect(screen.getByTestId("summary-net-pnl")).toBeInTheDocument();
+    expect(screen.getByTestId("summary-net-pnl")).toHaveTextContent("₹0.0K");
     expect(screen.getByTestId("summary-trades")).toHaveTextContent("0");
+    expect(screen.getByTestId("summary-pf")).toHaveTextContent("—");
+    expect(screen.getByTestId("summary-wr")).toHaveTextContent("—");
   });
 
   it("has proper labels for each stat", () => {
@@ -338,6 +532,20 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-net-pct")).toHaveTextContent("+2.3%");
     expect(screen.getByTestId("summary-payoff")).toHaveTextContent("2.07");
     expect(screen.getByTestId("summary-grid")).toBeInTheDocument();
+  });
+
+  it("shows the cost-drag ratio only against positive gross P&L, labelled as gross P&L", () => {
+    const { unmount } = render(
+      () => <BacktestSummary totals={{ ...richTotals, gross_pnl: 10000, total_costs: 2500 }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-costs").parentElement?.textContent).toContain("25.0% of gross P&L");
+    unmount();
+    render(
+      () => <BacktestSummary totals={{ ...richTotals, gross_pnl: -40, total_costs: 8073 }} />,
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("summary-costs").parentElement?.textContent).not.toContain("% of gross");
   });
 
   it("renders 0.0 backend sentinels as em dashes: no-win run", () => {
@@ -391,8 +599,7 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-avg-win")).toHaveTextContent("+₹0.7K");
   });
 
-  it("renders 0.0 backend sentinels as em dashes: no-trades run", () => {
-    render(
+  it("renders 0.0 backend sentinels as em dashes: no-trades run", () => {    render(
       () => (
         <BacktestSummary
           totals={{
@@ -422,6 +629,21 @@ describe("BacktestSummary", () => {
     expect(screen.getByTestId("summary-maxdd")).toHaveTextContent("—");
     expect(screen.getByTestId("summary-avg-win")).toHaveTextContent("—");
     expect(screen.getByTestId("summary-avg-loss")).toHaveTextContent("—");
+  });
+
+  it("dashes the MaxDD percentage when a drawdown has no positive peak", () => {
+    render(
+      () => (
+        <BacktestSummary
+          totals={{ ...richTotals, trades: 33, max_drawdown: { abs_inr: 5977, pct: 0, peak_inr: 0 } }}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    const value = screen.getByTestId("summary-maxdd");
+    expect(value).toHaveTextContent("₹6.0K");
+    expect(value.parentElement).toHaveTextContent("— of peak");
+    expect(value.parentElement).not.toHaveTextContent("0.0% of peak");
   });
 
   it("renders em dashes (never 0) for metrics the payload omits", () => {

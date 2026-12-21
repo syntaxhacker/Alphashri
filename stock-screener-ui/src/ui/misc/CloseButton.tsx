@@ -1,24 +1,26 @@
 import { splitProps } from "solid-js";
 import { cn } from "../cn";
+import { IconX } from "../icons";
+import { FOCUS_RING } from "../selection";
 import type { UICloseButtonProps } from "../types";
 
-function mapSize(size: UICloseButtonProps["size"]): { w: string; h: string; text: string } {
-  if (size == null) return { w: "w-6", h: "h-6", text: "text-sm" };
+function mapSize(size: UICloseButtonProps["size"]): { w: string; h: string; icon: number } {
+  if (size == null) return { w: "w-6", h: "h-6", icon: 14 };
   if (typeof size === "number") {
-    if (size <= 24) return { w: "w-5", h: "h-5", text: "text-xs" };
-    if (size >= 36) return { w: "w-8", h: "h-8", text: "text-base" };
-    return { w: "w-6", h: "h-6", text: "text-sm" };
+    if (size <= 24) return { w: "w-5", h: "h-5", icon: 12 };
+    if (size >= 36) return { w: "w-8", h: "h-8", icon: 16 };
+    return { w: "w-6", h: "h-6", icon: 14 };
   }
   switch (size) {
     case "xs":
     case "sm":
-      return { w: "w-5", h: "h-5", text: "text-xs" };
+      return { w: "w-5", h: "h-5", icon: 12 };
     case "lg":
     case "xl":
-      return { w: "w-8", h: "h-8", text: "text-base" };
+      return { w: "w-8", h: "h-8", icon: 16 };
     case "md":
     default:
-      return { w: "w-6", h: "h-6", text: "text-sm" };
+      return { w: "w-6", h: "h-6", icon: 14 };
   }
 }
 
@@ -48,13 +50,13 @@ export function CloseButton(props: UICloseButtonProps) {
     "style",
     "data-testid",
     "id",
+    "aria-label",
   ]);
 
-  const { w, h, text } = mapSize(known.size);
-  // Not part of the public prop type, but a caller localising the control can
-  // pass a native aria-label; the default stays the stable "close" name.
-  const rawLabel = (props as unknown as Record<string, unknown>)["aria-label"];
-  const label = typeof rawLabel === "string" && rawLabel.trim() ? rawLabel : "close";
+  const { w, h, icon } = mapSize(known.size);
+  // A caller localising the control can pass a native aria-label; the default
+  // stays the stable "close" name.
+  const label = known["aria-label"]?.trim() || "close";
 
   return (
     <button
@@ -64,9 +66,9 @@ export function CloseButton(props: UICloseButtonProps) {
       onClick={(e) => known.onClick?.(e)}
       className={cn(
         "inline-flex items-center justify-center shrink-0 rounded-fin border border-transparent",
+        FOCUS_RING,
         w,
         h,
-        text,
         variantClass(known.variant),
         known.disabled && "opacity-50 pointer-events-none",
         known.className,
@@ -75,9 +77,7 @@ export function CloseButton(props: UICloseButtonProps) {
       id={known.id}
       data-testid={known["data-testid"]}
     >
-      <span aria-hidden="true" className="leading-none">
-        ×
-      </span>
+      <IconX size={icon} aria-hidden="true" />
     </button>
   );
 }

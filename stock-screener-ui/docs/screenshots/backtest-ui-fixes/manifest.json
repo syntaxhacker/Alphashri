@@ -1,0 +1,110 @@
+{
+  "feature": "backtest-ui-fixes",
+  "route": "/backtest",
+  "head": "5aba3a4167e4b52c61475c8b3c0b4ca025033f84",
+  "viewports": [
+    1600
+  ],
+  "capture": "Curated from the independent UI audit captures under /workspaces/test-rag/.agent-artifacts/backtest-ui-audit (builder, results, charts and config runs). Playwright headless Chromium, dark theme, 1600x1000 viewport, live app at http://127.0.0.1:5173 with the real API and QA login. Every file was copied byte-for-byte and re-verified as 1600x1000 before hashing.",
+  "notes": "URL warning banner is not evidenced: the backtest-url-banner notice was added in commit 176ccfd99 at 2026-12-19 20:22, after the url-state captures (19:30-19:57), and no later capture shows it. Captures showing the known intraday chart assertion failure (for example charts/screens/A-wm-bracket-alltrades.png) were rejected because they show a broken state, not the fixed UI.",
+  "sha256": {
+    "builder-preset-w-1600.png": "95270fdda038d187ec564a6d08c1aea1b1f805d4ea7342f8c7cb5e97e78adb66",
+    "builder-preset-m-1600.png": "98336db52c09380c42dd997bdb90b081f107cbc8f4ba67a43e5dfb54761e01e6",
+    "builder-wm-presets-bracket-rr-1600.png": "5ffa8fbe59a9f55f27f757b5c6e033403a66cf7734a54a6cb6ca651e212c1e00",
+    "results-wm-bracket-config-1600.png": "f82f50a94496398cfdc0def1b215e51b6ae8cb06645d78b7209936e3cf4f1d41",
+    "results-mixed-bracket-zero-trade-1600.png": "8b5463c52d9d831848d0c87866cc25e79cfbb2f495c5e013b6590c2472776b7e",
+    "results-bracket-detail-expanded-1600.png": "e8ab57933b27cf4b81b1430d597c873dd1d10059e26b457e96fb3c9790cd7f2e",
+    "results-no-trades-card-1600.png": "51bcdc459dc24abd4208d0508b34f8b524928be3bd3fbe38bedc90a1548761f6",
+    "chart-overlay-geometry-double-bottom-1600.png": "b826b983accca601e07ec990c9f5a7b082a1537391e68ca07969c56a24c240a3",
+    "chart-per-trade-geometry-1600.png": "5d8c0b4bfe68b76efb267f8172e310c21368f8538e331e84729ad69ed630fe23",
+    "config-form-initial-1600.png": "54871eb2e48fcbf926f39576d25de88253dbe0cb8cc1b838fe41927f62ad3045",
+    "config-pattern-strategy-panel-1600.png": "2b81ac279f610e164570d6ac132a019b81655e7b690192c01bed1094617f6bf0",
+    "config-symbol-chips-overflow-1600.png": "a297f86e384175d6329e9c4271d5685cf0f44f3edb0c3a88dfe7091cd514909a"
+  },
+  "states": [
+    {
+      "id": "builder-preset-w",
+      "files": {
+        "1600": "builder-preset-w-1600.png"
+      },
+      "covers": "Pattern Strategy Builder with the W Pattern quick preset applied: the W Pattern (bullish) rule card, side resolved to LONG, ANY (OR) match mode and the W/M preset button row (W Pattern, Inverse W / M, W or M combo)."
+    },
+    {
+      "id": "builder-preset-m",
+      "files": {
+        "1600": "builder-preset-m-1600.png"
+      },
+      "covers": "Pattern Strategy Builder with the Inverse W / M quick preset applied: the Inverse W (bearish) rule card and side resolved to SHORT, with the W/M preset button row visible."
+    },
+    {
+      "id": "builder-wm-presets-bracket-rr",
+      "files": {
+        "1600": "builder-wm-presets-bracket-rr-1600.png"
+      },
+      "covers": "Pattern Strategy Builder combining both presets (W Pattern OR Inverse W) with Exit mode Bracket active: the REWARD : RISK (1:X) field reads 3 and the summary reads EXIT - BRACKET 1:3 with the intrabar SL/TP timeline row."
+    },
+    {
+      "id": "results-wm-bracket-config",
+      "files": {
+        "1600": "results-wm-bracket-config-1600.png"
+      },
+      "covers": "Backtest config rail for Pattern Backtest - W Pattern (RELIANCE + TCS, 30d): the saved combo card reads 1 pattern - 1D - Exit same-day close - bracket 1:2 and the workspace is ready to backtest."
+    },
+    {
+      "id": "results-mixed-bracket-zero-trade",
+      "files": {
+        "1600": "results-mixed-bracket-zero-trade-1600.png"
+      },
+      "covers": "Bull Flag bracket run results: all-trades chart with the #3 Bull Flag overlay, equity curve and summary, plus a symbol table with RELIANCE (3 trades) and ITC (0 trades); the config card shows bracket 1:2."
+    },
+    {
+      "id": "results-bracket-detail-expanded",
+      "files": {
+        "1600": "results-bracket-detail-expanded-1600.png"
+      },
+      "covers": "Expanded RELIANCE results row after a bracket run: TP/SL 0/0, Expectancy, MaxDD, Avg W/L, Gross P/L and Net = traded -1.0% fields alongside the bracket 1:2 config card."
+    },
+    {
+      "id": "results-no-trades-card",
+      "files": {
+        "1600": "results-no-trades-card-1600.png"
+      },
+      "covers": "No-trades results state: the BACKTEST COMPLETE card reading No trades matched this run, 1 symbol tested - 0 trades, with zeroed summary metrics, a NIFTY 0-trade symbol row and the W Pattern bracket 1:2 config card."
+    },
+    {
+      "id": "chart-overlay-geometry",
+      "files": {
+        "1600": "chart-overlay-geometry-double-bottom-1600.png"
+      },
+      "covers": "All-trades daily chart for Pattern Backtest - Double Bottom on RELIANCE: the pattern's converging trendline geometry is drawn over the candles with entry/exit markers, the #2 Double Bottom legend and a 2-trade summary."
+    },
+    {
+      "id": "chart-per-trade-geometry",
+      "files": {
+        "1600": "chart-per-trade-geometry-1600.png"
+      },
+      "covers": "Per-trade view for Double Bottom: two trade cards whose charts draw the pattern geometry lines plus ENTRY LONG, EXIT SL / EXIT MAX_HOLDING and SL price labels."
+    },
+    {
+      "id": "config-form-initial",
+      "files": {
+        "1600": "config-form-initial-1600.png"
+      },
+      "covers": "Backtest config rail for the ORB strategy: strategy select, symbol chips, the parameter grid (OR period, timeframe, stop/take, size, cooldown), Days 90, Include Costs and Run, next to the ready workspace."
+    },
+    {
+      "id": "config-pattern-strategy-panel",
+      "files": {
+        "1600": "config-pattern-strategy-panel-1600.png"
+      },
+      "covers": "Pattern Backtest config panel: Saved Combo select with Manage / New, the Bear Flag SHORT combo card (1 pattern - 1D - Exit same-day close), Days and Run."
+    },
+    {
+      "id": "config-symbol-chips-overflow",
+      "files": {
+        "1600": "config-symbol-chips-overflow-1600.png"
+      },
+      "covers": "Symbol multi-select holding six chips (RELIANCE, TCS, INFY, HDFCBANK, SBIN and +1 more overflow) with the matching 6-selected list in the current setup panel."
+    }
+  ]
+}

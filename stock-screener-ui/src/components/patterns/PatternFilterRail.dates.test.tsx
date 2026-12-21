@@ -111,6 +111,26 @@ describe("PatternFilterRail formed-between dates", () => {
     expect(props.setFilter).toHaveBeenCalledWith("to_date", null);
   });
 
+  test("date fields fill their grid track and clear from inside the field", () => {
+    const props = makeProps({
+      filters: filtersWith({ from_date: "2026-06-01T09:15", to_date: "2026-09-30T14:30" }),
+    });
+    render(() => <PatternFilterRail {...props} />);
+    for (const [inputId, clearId] of [
+      ["patterns-filter-from-date", "patterns-filter-from-date-clear"],
+      ["patterns-filter-to-date", "patterns-filter-to-date-clear"],
+    ]) {
+      const input = screen.getByTestId(inputId);
+      const clear = screen.getByTestId(clearId);
+      // Clear is the field's rightSection (same wrapper as the input), not a
+      // sibling button that forces the input to a fixed 190px width.
+      expect(input.parentElement).toContainElement(clear);
+      expect(input.parentElement?.parentElement?.getAttribute("style") ?? "").not.toContain(
+        "190px",
+      );
+    }
+  });
+
   test("Last 30 days preset sets from_date ~30 days ago", async () => {
     const props = makeProps();
     render(() => <PatternFilterRail {...props} />);

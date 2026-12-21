@@ -1,8 +1,10 @@
 import {
   Show,
+  Suspense,
   createEffect,
   createMemo,
   createSignal,
+  lazy,
   on,
   onCleanup,
   onMount,
@@ -48,17 +50,20 @@ import type { CurrencyCode } from "@/config/currency";
 import type { MarketRow } from "@/types/marketScreener";
 import { ThemeBoard } from "./ThemeBoard";
 import { Range52View } from "./Range52View";
-import { Proximity52View } from "./Proximity52View";
 import { Sector52BreadthView } from "./Sector52BreadthView";
-import { RsiAdxScatterView } from "./RsiAdxScatterView";
-import { SwingScatterView } from "./SwingScatterView";
-import { TrendAlignmentView } from "./TrendAlignmentView";
 import { RelVolView } from "./RelVolView";
 import { BarRaceView } from "./BarRaceView";
 import { SectorPeriodView, SECTOR_PERIODS } from "./SectorPeriodView";
 import { CorrelationMatrixView } from "./CorrelationMatrixView";
 import { MarketFlowView } from "./MarketFlowView";
-import { ConnectionsView } from "./ConnectionsView";
+// Connections is the heaviest visualization (sankey + tree selector + its own
+// API types) and only mounts when the user picks it, but the registry below is
+// evaluated with the rest of this module on every Market visit. Keep it in its
+// own chunk so the common route never pays for a rare interaction.
+const ConnectionsView = lazy(() =>
+  import("./ConnectionsView").then((m) => ({ default: m.ConnectionsView })),
+);
+import { QuadrantView } from "./QuadrantView";
 
 export interface MarketMapViewProps {
   rows: MarketRow[];
@@ -132,18 +137,43 @@ export const VIS_OPTIONS = [
   { value: "themes", label: "Themes" },
   { value: "flow", label: "Money flow" },
   { value: "range52", label: "52W range" },
-  { value: "proximity52", label: "52W proximity" },
   { value: "sector52", label: "Sector 52W" },
-  { value: "rsiadx", label: "RSI × ADX" },
-  { value: "trend", label: "Trend alignment" },
+  { value: "quadrant", label: "Quadrant" },
   { value: "relvol", label: "Relative volume" },
   { value: "race", label: "Bar race" },
   { value: "sectorperiod", label: "Sector × period" },
   { value: "corrmatrix", label: "Correlation" },
   { value: "connections", label: "Connections" },
-  { value: "swing", label: "Extension × Strength" },
 ] as const;
 export type VisMode = (typeof VIS_OPTIONS)[number]["value"];
+
+export type QuadrantPreset = "momentum" | "swing" | "trend" | "proximity52" | "range52";
+
+export const QUADRANT_PRESETS: ReadonlyArray<{ value: QuadrantPreset; label: string }> = [
+  { value: "momentum", label: "Momentum" },
+  { value: "swing", label: "Swing" },
+  { value: "trend", label: "Trend" },
+  { value: "proximity52", label: "52W proximity" },
+  { value: "range52", label: "52W range" },
+];
+
+export const DEFAULT_QUADRANT_PRESET: QuadrantPreset = "momentum";
+
+const LEGACY_SCATTER_PRESET: Readonly<Record<string, QuadrantPreset>> = {
+  rsiadx: "momentum",
+  swing: "swing",
+  trend: "trend",
+  proximity52: "proximity52",
+};
+
+export function quadrantPresetFromVis(raw: unknown): QuadrantPreset {
+  if (typeof raw !== "string") return DEFAULT_QUADRANT_PRESET;
+  return LEGACY_SCATTER_PRESET[raw] ?? DEFAULT_QUADRANT_PRESET;
+}
+
+export function isLegacyScatterVis(raw: unknown): raw is keyof typeof LEGACY_SCATTER_PRESET {
+  return typeof raw === "string" && raw in LEGACY_SCATTER_PRESET;
+}
 
 /** Which row snapshot a renderer reads: the selected universe or the whole market. */
 export type VisDataScope = "universe" | "overall";
@@ -172,11 +202,13 @@ const LEGACY_VIS_IDS: Readonly<Record<string, VisMode>> = { sector: "heatmap" };
 /**
  * Viz ids are the stable registry values, never display labels. A missing or
  * unknown id (stale bookmark, hand-edited URL) falls back to the first option
- * so the Vis panel always has a renderer to mount.
+ * so the Vis panel always has a renderer to mount. Legacy scatter ids map to
+ * the unified Quadrant view (preset derived separately).
  */
 export function normalizeVis(raw: unknown): VisMode {
   if (typeof raw !== "string") return DEFAULT_VIS_MODE;
   const id = LEGACY_VIS_IDS[raw] ?? raw;
+  if (id in LEGACY_SCATTER_PRESET) return "quadrant";
   return VIS_IDS.has(id) ? (id as VisMode) : DEFAULT_VIS_MODE;
 }
 
@@ -214,23 +246,28 @@ export interface VisRenderProps {
    * browser-local apply time (the bar race footer).
    */
   asOf?: string | null;
+  /** Active quadrant preset when vis mode is `quadrant`. */
+  quadrantPreset?: QuadrantPreset;
+  /** Change handler for the unified Quadrant preset selector. */
+  onQuadrantPresetChange?: (preset: QuadrantPreset) => void;
 }
 
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
   heatmap: (props) => <MarketMapView {...props} />,
   themes: (props) => <ThemeBoard {...props} />,
   flow: (props) => <MarketFlowView {...props} />,
-  range52: (props) => <Range52View {...props} />,
-  proximity52: (props) => <Proximity52View {...props} />,
+  range52: (props) => <Range52View {...props} rangeMode="range" />,
   sector52: (props) => <Sector52BreadthView {...props} />,
-  rsiadx: (props) => <RsiAdxScatterView {...props} />,
-  trend: (props) => <TrendAlignmentView {...props} />,
+  quadrant: (props) => <QuadrantView {...props} />,
   relvol: (props) => <RelVolView {...props} />,
   race: (props) => <BarRaceView {...props} />,
   sectorperiod: (props) => <SectorPeriodView {...props} periods={SECTOR_PERIODS} />,
   corrmatrix: (props) => <CorrelationMatrixView {...props} />,
-  connections: (props) => <ConnectionsView {...props} />,
-  swing: (props) => <SwingScatterView {...props} />,
+  connections: (props) => (
+    <Suspense fallback={null}>
+      <ConnectionsView {...props} />
+    </Suspense>
+  ),
 };
 
 const EMPTY: MarketRow[] = [];
@@ -332,6 +369,25 @@ export function tileLogoSizePx(input: {
 
 // Linear-interpolation percentile over an ascending array (matches the
 // backend `_percentile_sorted` convention the relvol probe used).
+/**
+ * Content signature of exactly what the treemap builders read from a row:
+ * identity fields plus every metric value. Fresh poll arrays with identical
+ * values produce the same key, so cached options survive them.
+ */
+function stocksSignature(
+  rows: readonly MarketTreemapRow[],
+  metricList: readonly MetricConfig[],
+): string {
+  return (rows ?? [])
+    .map(
+      (row) =>
+        `${row.symbol}:${row.name}:${row.logoid ?? ""}:${metricList
+          .map((metric) => getRawMetricValue(row, metric.value))
+          .join(",")}`,
+    )
+    .join("|");
+}
+
 function percentileOfSorted(sorted: number[], p: number): number {
   if (!sorted.length) return 0;
   const rank = p * (sorted.length - 1);
@@ -1006,8 +1062,37 @@ function SectorTreemapCanvas(props: {
 
   const colorDomain = createMemo(() => marketColorDomain(props.stocks, props.metric, props.colorDomains));
 
+  // The colour domain is derived from the stocks array, which is a fresh
+  // identity every poll even when the values are identical. Key the decorated
+  // option on the values it actually reads so an unchanged poll returns the
+  // previous option reference and the setOption effect stays silent.
+  let coloredCache:
+    | {
+        option: unknown;
+        metric: MarketSizeMetric;
+        min: number;
+        max: number;
+        ready: boolean;
+        width: number | undefined;
+        height: number | undefined;
+        value: ReturnType<typeof buildSectorTreemapOption>["option"];
+      }
+    | undefined;
   const coloredOption = createMemo(() => {
     const { min, max } = colorDomain();
+    const readyNow = logosReady() && props.logosEnabled !== false;
+    if (
+      coloredCache &&
+      coloredCache.option === props.option &&
+      coloredCache.metric === props.metric &&
+      coloredCache.min === min &&
+      coloredCache.max === max &&
+      coloredCache.ready === readyNow &&
+      coloredCache.width === props.chartWidth &&
+      coloredCache.height === props.chartHeight
+    ) {
+      return coloredCache.value;
+    }
     // Tail stocks nested under an Other rollup repaint exactly like shown
     // tiles, so the drilled view uses the same ramp as the initial map.
     const recolorTile = (child: SectorTreemapTile): SectorTreemapTile => {
@@ -1036,7 +1121,7 @@ function SectorTreemapCanvas(props: {
     // label already passed the builder's size gate are eligible — the badge
     // then has to fit above that centred label (tileLogoSizePx, whose
     // constants are the former sector copy's exact values).
-    const ready = logosReady() && props.logosEnabled !== false;
+    const ready = readyNow;
     const totalArea = data.reduce((sum, sector) => sum + (Number(sector.value) || 0), 0);
     const entries: {
       parentIndex: number;
@@ -1260,24 +1345,40 @@ function SectorTreemapCanvas(props: {
       ],
       data: logoData,
     };
-    return {
+    const nextOption = {
       ...props.option,
       series: [{ ...props.option.series[0], data }, logoSeries],
+    } as ReturnType<typeof buildSectorTreemapOption>["option"];
+    coloredCache = {
+      option: props.option,
+      metric: props.metric,
+      min,
+      max,
+      ready: readyNow,
+      width: props.chartWidth,
+      height: props.chartHeight,
+      value: nextOption,
     };
+    return nextOption;
   });
 
   const colorMetric = createMemo(() => resolveStockMetric(props.metrics, props.metric));
   const sizeMetric = createMemo(() => resolveStockMetric(props.metrics, props.metric));
   const isRelVolSize = createMemo(() => props.metric === "relative_volume");
-  const sizeNoteText = createMemo(() =>
-    isRelVolSize()
-      ? relVolSizeNoteText(
-          props.stocks
-            .map((s) => getRawMetricValue(s, "relative_volume"))
-            .filter((v): v is number => v !== null && Number.isFinite(v)),
-        )
-      : `size: ${sizeMetric().label}`,
-  );
+  // The scale note sorts every visible value; a poll with identical data
+  // must not redo that O(n log n) pass just to print the same percentiles.
+  let sizeNoteCache: { key: string; text: string } | undefined;
+  const sizeNoteText = createMemo(() => {
+    if (!isRelVolSize()) return `size: ${sizeMetric().label}`;
+    const values = props.stocks
+      .map((s) => getRawMetricValue(s, "relative_volume"))
+      .filter((v): v is number => v !== null && Number.isFinite(v));
+    const key = values.join(",");
+    if (sizeNoteCache && sizeNoteCache.key === key) return sizeNoteCache.text;
+    const text = relVolSizeNoteText(values);
+    sizeNoteCache = { key, text };
+    return text;
+  });
 
   // The logo overlay is a second treemap series with its own view root, so
   // a native re-root of the main series would strand its badges at the
@@ -1587,6 +1688,9 @@ export function MarketMapView(props: MarketMapViewProps) {
   // silently falls back to the first metric's area.
   const metrics = createMemo(() => marketTreemapMetrics(props.currency));
   const metricOptions = createMemo(() => marketMetricOptions(props.currency));
+  // One content signature shared by the flat and grouped option caches: the
+  // poll hands back fresh row objects, but identical values must not rebuild.
+  const stockSignature = createMemo(() => stocksSignature(stocks(), metrics()));
   // Layout does not depend on the chart box; only the label gate does. Keeping
   // them in separate memos stops a canvas resize (or the first size report)
   // from re-running the full three-thousand-tile layout and colour pass.
@@ -1600,19 +1704,7 @@ export function MarketMapView(props: MarketMapViewProps) {
   const layout = createMemo(() => {
     const rowsNow = stocks();
     const metricList = metrics();
-    const key = [
-      metric(),
-      colorScheme(),
-      props.currency ?? "",
-      rowsNow
-        .map(
-          (s) =>
-            `${s.symbol}:${s.name}:${s.logoid ?? ""}:${metricList
-              .map((m) => getRawMetricValue(s, m.value))
-              .join(",")}`,
-        )
-        .join("|"),
-    ].join("#");
+    const key = [metric(), colorScheme(), props.currency ?? "", stockSignature()].join("#");
     if (layoutCache && layoutCache.key === key) return layoutCache.option;
     const option = buildStockTreemapOption(
       rowsNow,
@@ -1658,15 +1750,7 @@ export function MarketMapView(props: MarketMapViewProps) {
   // (row-list and metric-list identities, metric, theme, canvas box) — the
   // same invalidation the old sector memo had via its tracked signals.
   let groupedCache:
-    | {
-        rows: MarketTreemapRow[];
-        metricList: ReturnType<typeof metrics>;
-        metric: MarketSizeMetric;
-        dark: boolean;
-        width: number | undefined;
-        height: number | undefined;
-        value: ReturnType<typeof buildSectorTreemapOption>;
-      }
+    | { key: string; value: ReturnType<typeof buildSectorTreemapOption> }
     | undefined;
   const groupedBuilt = () => {
     const rowsNow = stocks();
@@ -1674,17 +1758,10 @@ export function MarketMapView(props: MarketMapViewProps) {
     const dark = colorScheme() === "dark";
     const width = groupedWidth();
     const height = groupedHeight();
-    if (
-      groupedCache &&
-      groupedCache.rows === rowsNow &&
-      groupedCache.metricList === metricList &&
-      groupedCache.metric === metric() &&
-      groupedCache.dark === dark &&
-      groupedCache.width === width &&
-      groupedCache.height === height
-    ) {
-      return groupedCache.value;
-    }
+    // Content signature, not row identity: a poll hands back fresh objects
+    // with identical values and the sector builder must not re-run for them.
+    const key = [metric(), dark, width ?? "", height ?? "", stockSignature()].join("#");
+    if (groupedCache && groupedCache.key === key) return groupedCache.value;
     const value = buildSectorTreemapOption(
       rowsNow,
       metric(),
@@ -1693,7 +1770,7 @@ export function MarketMapView(props: MarketMapViewProps) {
       NESTED_TREEMAP_STYLE,
       { width, height },
     );
-    groupedCache = { rows: rowsNow, metricList, metric: metric(), dark, width, height, value };
+    groupedCache = { key, value };
     return value;
   };
   const groupedCountText = () =>

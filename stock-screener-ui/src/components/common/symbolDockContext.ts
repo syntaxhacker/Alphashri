@@ -69,6 +69,13 @@ export interface SymbolDockApi {
    */
   prefetch?: (symbol: string, market?: string) => void;
   /**
+   * Warm only the lazy chart module, without fetching a symbol's data.
+   * Row/card hover intent calls this alongside its host prefetch so the
+   * chunk download overlaps think time without a wrong-timeframe fetch.
+   * Optional so host-mock contexts stay valid.
+   */
+  prefetchChartModule?: () => void;
+  /**
    * Pin the symbol in the dock. `mode` picks the surface: a chart (default,
    * hover preview / chart icon) or the options chain (the Options icon).
    * `market` lets the provider route US listings to `?market=usa` instead of

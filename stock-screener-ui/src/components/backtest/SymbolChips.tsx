@@ -1,17 +1,19 @@
-import { createEffect, createSignal, For, Show, onCleanup } from "solid-js";
-import { MultiSelect, Tooltip, Badge, ActionIcon, Box, Group, Button } from "@/ui";
-import { IconX, IconChevronDown, IconChevronUp } from "@/components/common/Icons";
-import * as palette from "@/ui/palette";
+import { createEffect, createSignal, onCleanup } from "solid-js";
+import { Box, MultiSelect } from "@/ui";
 import { searchSymbols } from "../../api/symbols";
-const MAX_VISIBLE_CHIPS = 5;
 
+/**
+ * One dense symbols row: the MultiSelect owns the tags (16px), the inline `+N`
+ * fold and the clear affordance, so there is no second overflow row or
+ * external clear button duplicating it.
+ */
 export function SymbolChips(props: {
   selectedSymbols: string[];
   onSymbolsChange: (symbols: string[]) => void;
 }) {
   const [symbolSearch, setSymbolSearch] = createSignal("");
   const [symbolOptions, setSymbolOptions] = createSignal<{ value: string; label: string }[]>([]);
-  const [symbolsExpanded, setSymbolsExpanded] = createSignal(false);
+  const [searchingSymbols, setSearchingSymbols] = createSignal(false);
 
   // Debounced symbol search — local effect (the @/ui useDebouncedValue never fires
   // after mount and returns a signal tuple, not the value).
@@ -19,11 +21,15 @@ export function SymbolChips(props: {
     const q = symbolSearch().trim();
     if (q.length < 1) {
       setSymbolOptions([]);
+      setSearchingSymbols(false);
       return;
     }
+    let cancelled = false;
+    setSearchingSymbols(true);
     const timer = setTimeout(() => {
       searchSymbols(q, 20)
         .then((results) => {
+          if (cancelled) return;
           setSymbolOptions(
             results.map((r) => ({
               value: r.symbol,
@@ -32,133 +38,111 @@ export function SymbolChips(props: {
           );
         })
         .catch((err) => {
+          if (cancelled) return;
           console.error("Failed to search symbols:", err);
+          setSymbolOptions([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearchingSymbols(false);
         });
     }, 300);
-    onCleanup(() => clearTimeout(timer));
+    onCleanup(() => {
+      cancelled = true;
+      clearTimeout(timer);
+    });
   });
 
-  // R10: the MultiSelect already renders every selected symbol as a tag
-  // (folding trailing ones itself), so the badge row must never repeat
-  // symbols it collided with at ≤5. Collapsed: overflow toggle only.
-  // Expanded: chips for the OVERFLOW symbols only (slice(MAX..)) — the
-  // first MAX_VISIBLE_CHIPS remain represented solely by MultiSelect tags.
-  const visibleChips = () =>
-    symbolsExpanded() ? props.selectedSymbols.slice(MAX_VISIBLE_CHIPS) : [];
-  const hiddenCount = () => props.selectedSymbols.length - MAX_VISIBLE_CHIPS;
-  const hasOverflow = () => props.selectedSymbols.length > MAX_VISIBLE_CHIPS;
+  const handleSymbolsChange = (next: string[]) => {
+    props.onSymbolsChange(next);
+    // A remote-search picker holds query-specific labels; clear the result
+    // set after choosing so selected tags render as clean symbols and the next
+    // search starts fresh.
+    setSymbolSearch("");
+    setSymbolOptions([]);
+    setSearchingSymbols(false);
+    setActiveChip(-1);
+  };
 
-  const handleRemoveSymbol = (symbol: string) => {
-    props.onSymbolsChange(props.selectedSymbols.filter((s) => s !== symbol));
+  // One composite tab stop: the MultiSelect input owns the tab stop and the
+  // chips are edited with Left/Right + Delete, mirroring the repo's roving
+  // segmented controls. clearable is off so the per-tag remove buttons and the
+  // field clear button do not add N+1 stops to the same picker.
+  let rootEl: HTMLDivElement | undefined;
+  const [activeChip, setActiveChip] = createSignal(-1);
+  const inputEl = () => document.getElementById("symbol-multiselect") as HTMLInputElement | null;
+  const tagEls = () =>
+    Array.from(rootEl?.querySelectorAll<HTMLElement>('[data-part="multiselect-tag"]') ?? []);
+  const paintActiveChip = () => {
+    const tags = tagEls();
+    tags.forEach((tag, index) => {
+      tag.style.outline =
+        index === activeChip() ? "1px solid var(--color-fin-primary)" : "";
+      tag.style.outlineOffset = index === activeChip() ? "1px" : "";
+    });
+  };
+  // MultiSelect's own clear button stays clickable but leaves the tab order:
+  // the composite stop already exposes every chip through Left/Right + Delete.
+  createEffect(() => {
+    void props.selectedSymbols;
+    queueMicrotask(() =>
+      rootEl
+        ?.querySelector<HTMLElement>('button[aria-label="Clear selection"]')
+        ?.setAttribute("tabindex", "-1"),
+    );
+  });
+  const handleCompositeKeyDown = (e: KeyboardEvent) => {
+    const input = inputEl();
+    if (!input || e.target !== input || input.value !== "") return;
+    const tags = tagEls();
+    if (tags.length === 0) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      const direction = e.key === "ArrowLeft" ? -1 : 1;
+      const start = activeChip() < 0 ? tags.length : activeChip();
+      setActiveChip(Math.min(tags.length - 1, Math.max(0, start + direction)));
+      paintActiveChip();
+      return;
+    }
+    if (e.key === "Delete" && activeChip() >= 0) {
+      e.preventDefault();
+      const symbol = props.selectedSymbols[activeChip()];
+      if (symbol) props.onSymbolsChange(props.selectedSymbols.filter((s) => s !== symbol));
+      queueMicrotask(() => {
+        setActiveChip((index) => Math.min(index, Math.max(props.selectedSymbols.length - 2, 0)));
+        paintActiveChip();
+      });
+      return;
+    }
+    if (e.key === "Escape") {
+      setActiveChip(-1);
+      paintActiveChip();
+    }
   };
 
   return (
-    <>
-      <Group gap={4} align="center" flex={1} miw={0}>
-        <Box flex={1} className="min-w-0">
-          <MultiSelect
-            id="symbol-multiselect"
-            className="config-symbol-multiselect"
-            data={symbolOptions()}
-            value={props.selectedSymbols}
-            onChange={props.onSymbolsChange}
-            searchable
-            searchValue={symbolSearch()}
-            onSearchChange={setSymbolSearch}
-            clearable
-            hidePickedOptions
-            size="sm"
-            style={{ width: "100%" }}
-            nothingFoundMessage="No symbols found"
-            data-testid="symbol-multiselect"
-          />
-        </Box>
-        <Show when={props.selectedSymbols.length > 0}>
-          <Tooltip label="Clear all symbols">
-            <ActionIcon
-              size="sm"
-              variant="subtle"
-              color="secondary"
-              onClick={() => props.onSymbolsChange([])}
-              aria-label="Clear all symbols"
-              data-testid="clear-symbols-btn"
-            >
-              <IconX size={14} />
-            </ActionIcon>
-          </Tooltip>
-        </Show>
-      </Group>
-      {/* Exactly one representation (D08/R10): the MultiSelect tags are the
-          selection display. This row exists only for overflow (>5) and holds
-          just the "+N more" toggle collapsed / overflow-only chips expanded —
-          never a second copy of symbols the MultiSelect already shows. */}
-      <Show when={hasOverflow()}>
-        <Box
-          id="symbol-chips"
-          className={`config-symbols-chips flex flex-wrap gap-1 mt-1 ${symbolsExpanded() ? "expanded" : ""}`}
-          data-testid="symbol-chips"
-        >
-          <For each={visibleChips()}>
-            {(symbol) => (
-              <Badge
-                variant="outline"
-                size="sm"
-                className="symbol-chip"
-                style={{ color: palette.TEXT, "border-color": palette.BORDER }}
-                rightSection={
-                  <button
-                    type="button"
-                    aria-label={`Remove ${symbol}`}
-                    onClick={() => handleRemoveSymbol(symbol)}
-                    style={{ background: "transparent", border: "none", cursor: "pointer", display: "inline-flex", padding: 0 }}
-                  >
-                    <IconX size={12} />
-                  </button>
-                }
-                data-testid={`chip-${symbol}`}
-              >
-                {symbol}
-              </Badge>
-            )}
-          </For>
-          {/* A6: real <button> semantics (keyboard Enter/Space + focus) — a
-              clickable Badge <span> was unreachable by keyboard. */}
-          <Show when={hasOverflow() && !symbolsExpanded()}>
-            <Button
-              type="button"
-              size="xs"
-              variant="subtle"
-              color="secondary"
-              className="symbol-chip symbol-expand-toggle"
-              aria-expanded={symbolsExpanded()}
-              aria-controls="symbol-chips"
-              onClick={() => setSymbolsExpanded(true)}
-              rightSection={<IconChevronDown size={12} />}
-              data-testid="symbol-expand-more-btn"
-              style={{ color: palette.TEXT_MUTED }}
-            >
-              +{hiddenCount()} more
-            </Button>
-          </Show>
-          <Show when={symbolsExpanded() && hasOverflow()}>
-            <Button
-              type="button"
-              size="xs"
-              variant="subtle"
-              color="secondary"
-              className="symbol-chip symbol-expand-toggle"
-              aria-expanded={symbolsExpanded()}
-              aria-controls="symbol-chips"
-              onClick={() => setSymbolsExpanded(false)}
-              rightSection={<IconChevronUp size={12} />}
-              data-testid="symbol-expand-less-btn"
-              style={{ color: palette.TEXT_MUTED }}
-            >
-              Less
-            </Button>
-          </Show>
-        </Box>
-      </Show>
-    </>
+    <Box
+      ref={(el: HTMLDivElement | undefined) => (rootEl = el)}
+      className="min-w-0 flex-1"
+      onKeyDown={handleCompositeKeyDown}
+    >
+      <MultiSelect
+        id="symbol-multiselect"
+        // The shared field draws 18px tags; this row is the 16px dense variant.
+        className="config-symbol-multiselect [&_[data-part=multiselect-tag]]:!h-4 [&_[data-part=multiselect-overflow]]:!h-4"
+        data={symbolOptions()}
+        value={props.selectedSymbols}
+        onChange={handleSymbolsChange}
+        searchable
+        searchValue={symbolSearch()}
+        onSearchChange={(value) => setSymbolSearch(value)}
+        closeOnSelect
+        clearable={false}
+        hidePickedOptions
+        size="xs"
+        style={{ width: "100%" }}
+        nothingFoundMessage={searchingSymbols() ? "Searching…" : "No symbols found"}
+        data-testid="symbol-multiselect"
+      />
+    </Box>
   );
 }

@@ -27,6 +27,38 @@ function titleCase(value: string): string {
   return value.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+/**
+ * Group headings are shown only when a group holds several chips ("Families",
+ * "Statuses"). A blanket `+ "s"` produced "Familys"/"Statuss", so irregular and
+ * sibilant endings go through this map; unknown groups keep the plain suffix.
+ */
+const GROUP_PLURALS: Record<string, string> = {
+  Family: "Families",
+  Status: "Statuses",
+  Quality: "Qualities",
+  Search: "Searches",
+  Base: "Bases",
+  Range: "Ranges",
+  Score: "Scores",
+  Breakout: "Breakouts",
+  Volume: "Volumes",
+  Sequence: "Sequences",
+  Symbol: "Symbols",
+  Direction: "Directions",
+  Pattern: "Patterns",
+  Setup: "Setups",
+  Date: "Dates",
+  History: "History",
+  Sort: "Sort",
+  Formed: "Formed",
+  "52W": "52W",
+  "R:R": "R:R",
+};
+
+export function pluralGroupLabel(group: string): string {
+  return GROUP_PLURALS[group] ?? `${group}s`;
+}
+
 export function buildAppliedFilterChips(
   filters: PatternFilters,
   patterns: PatternDef[] = [],
@@ -117,6 +149,19 @@ export function buildAppliedFilterChips(
       label: parts.length > 0 ? `In order · ${parts.join(" · ")}` : "In order",
       key: "sequence",
       nextValue: false,
+    });
+  }
+  // Rows-per-symbol changes what the list shows, so it belongs in the chip row
+  // (and in the Filters badge, which is derived from these chips). The default
+  // of 1 is not a choice and stays chip-free.
+  const historyCount = filters.history ?? 1;
+  if (historyCount !== 1) {
+    chips.push({
+      id: "history",
+      group: "History",
+      label: `${chipNumber(historyCount)} per symbol`,
+      key: "history",
+      nextValue: 1,
     });
   }
   if (filters.min_rr != null) {
@@ -320,7 +365,7 @@ export function AppliedFilters(props: AppliedFiltersProps) {
               >
                 <Show when={multi}>
                   <Text c="dimmed" fw={600} className="text-ui-micro tracking-wide uppercase">
-                    {`${group.group}s`}
+                    {pluralGroupLabel(group.group)}
                   </Text>
                 </Show>
                 <For each={group.items}>

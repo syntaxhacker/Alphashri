@@ -147,7 +147,6 @@ export function IntradayPatternsView(props: {
               size="xs"
               variant="subtle"
               aria-label="Refresh intraday patterns"
-              title="Refresh intraday patterns"
               data-testid="intraday-patterns-refresh"
               disabled={props.unavailable}
               aria-disabled={props.unavailable || undefined}

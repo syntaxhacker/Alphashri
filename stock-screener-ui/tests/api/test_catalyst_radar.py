@@ -611,25 +611,59 @@ async def test_cached_response_and_single_flight(monkeypatch):
     assert len(calls) == 1
 
 
+# --------------------------------------------------------------------------- #
+# America index strip: Yahoo fallback, Upstox preference and provenance
+# --------------------------------------------------------------------------- #
+
+
+def _upstox_readings(
+    *, as_of: str = "2026-12-20T14:45:00+05:30"
+) -> dict[str, service._IndexReading]:
+    return {
+        "spx": service._IndexReading(
+            quote=IndexQuote(last=7100.0, change_pct=0.4),
+            source=service.INDEX_SOURCE_UPSTOX,
+            as_of=as_of,
+        ),
+        "ndx": service._IndexReading(
+            quote=IndexQuote(last=25800.0, change_pct=-0.1),
+            source=service.INDEX_SOURCE_UPSTOX,
+            as_of=as_of,
+        ),
+    }
+
+
+def _upstox_down() -> dict[str, service._IndexReading]:
+    raise RuntimeError("upstox global down")
+
+
+def _yahoo_closes() -> dict[str, list[float]]:
+    return {
+        "^GSPC": [7000.0, 7070.0],
+        "^NDX": [26000.0, 25740.0],
+        "^VIX": [20.0, 25.5],
+    }
+
+
 def test_america_index_quotes_come_from_yfinance_closes(monkeypatch):
-    monkeypatch.setattr(
-        service,
-        "_fetch_yfinance_index_closes",
-        lambda: {
-            "^GSPC": [7000.0, 7070.0],
-            "^NDX": [26000.0, 25740.0],
-            "^VIX": [20.0, 25.5],
-        },
-    )
+    monkeypatch.setattr(service, "_fetch_upstox_index_quotes", _upstox_down)
+    monkeypatch.setattr(service, "_fetch_yfinance_index_closes", _yahoo_closes)
 
     for market in ("america", "usa"):
         values = service._index_quotes(market)
         assert values["spx"] == IndexQuote(last=7070.0, change_pct=1.0)
         assert values["ndx"] == IndexQuote(last=25740.0, change_pct=-1.0)
         assert values["vix"] == 25.5
+        meta = values[service.INDEX_META_KEY]
+        assert meta["source"] == service.INDEX_SOURCE_YAHOO
+        assert meta["delayed"] is True
+        assert meta["as_of"]
+        assert meta["rows"]["spx"]["source"] == service.INDEX_SOURCE_YAHOO
+        assert meta["rows"]["vix"]["delayed"] is True
 
 
 def test_america_index_quotes_omit_indices_with_fewer_than_two_closes(monkeypatch):
+    monkeypatch.setattr(service, "_fetch_upstox_index_quotes", _upstox_down)
     monkeypatch.setattr(
         service,
         "_fetch_yfinance_index_closes",
@@ -645,16 +679,296 @@ def test_america_index_quotes_omit_indices_with_fewer_than_two_closes(monkeypatc
     assert "spx" not in values
     assert values["ndx"] == IndexQuote(last=26260.0, change_pct=1.0)
     assert values["vix"] == 25.5
+    assert set(values[service.INDEX_META_KEY]["rows"]) == {"ndx", "vix"}
 
 
 def test_america_index_quote_failure_raises(monkeypatch):
     def _down():
         raise RuntimeError("yfinance down")
 
+    monkeypatch.setattr(service, "_fetch_upstox_index_quotes", _upstox_down)
     monkeypatch.setattr(service, "_fetch_yfinance_index_closes", _down)
 
     with pytest.raises(RuntimeError, match="yfinance down"):
         service._index_quotes("america")
+
+
+def test_america_index_quotes_prefer_upstox_and_keep_vix_on_yahoo(monkeypatch):
+    monkeypatch.setattr(service, "_fetch_upstox_index_quotes", _upstox_readings)
+    monkeypatch.setattr(service, "_fetch_yfinance_index_closes", _yahoo_closes)
+
+    values = service._index_quotes("america")
+
+    assert values["spx"] == IndexQuote(last=7100.0, change_pct=0.4)
+    assert values["ndx"] == IndexQuote(last=25800.0, change_pct=-0.1)
+    # VIX has no Upstox global record, so Yahoo still serves it.
+    assert values["vix"] == 25.5
+    meta = values[service.INDEX_META_KEY]
+    assert meta["source"] == service.INDEX_SOURCE_MIXED
+    assert meta["delayed"] is True
+    assert meta["as_of"]
+    assert meta["rows"]["spx"]["source"] == service.INDEX_SOURCE_UPSTOX
+    assert meta["rows"]["ndx"]["source"] == service.INDEX_SOURCE_UPSTOX
+    assert meta["rows"]["vix"]["source"] == service.INDEX_SOURCE_YAHOO
+
+
+def test_index_strip_provenance_keeps_each_row_stamp_and_oldest_stamp(monkeypatch):
+    closes = service._IndexCloses({"^VIX": [20.0, 25.5]})
+    closes.as_of = "2026-12-19T21:00:00Z"  # 2026-12-20T02:30 IST
+    monkeypatch.setattr(service, "_fetch_upstox_index_quotes", _upstox_readings)
+    monkeypatch.setattr(service, "_fetch_yfinance_index_closes", lambda: closes)
+
+    values = service._index_quotes("america")
+
+    meta = values[service.INDEX_META_KEY]
+    # The bundle is only as fresh as its least fresh row.
+    assert meta["as_of"] == "2026-12-20T02:30:00+05:30"
+    assert meta["rows"]["spx"]["as_of"] == "2026-12-20T14:45:00+05:30"
+    assert meta["rows"]["vix"]["as_of"] == "2026-12-20T02:30:00+05:30"
+
+
+def test_america_index_quotes_survive_yahoo_failure_when_upstox_served(monkeypatch):
+    monkeypatch.setattr(service, "_fetch_upstox_index_quotes", _upstox_readings)
+
+    def _down():
+        raise RuntimeError("yfinance down")
+
+    monkeypatch.setattr(service, "_fetch_yfinance_index_closes", _down)
+
+    values = service._index_quotes("america")
+
+    assert set(values) == {"spx", "ndx", service.INDEX_META_KEY}
+    meta = values[service.INDEX_META_KEY]
+    assert meta["source"] == service.INDEX_SOURCE_UPSTOX
+    assert meta["delayed"] is True
+
+
+def test_america_index_quotes_fall_back_to_yahoo_when_upstox_fails(monkeypatch):
+    monkeypatch.setattr(service, "_fetch_upstox_index_quotes", _upstox_down)
+    monkeypatch.setattr(service, "_fetch_yfinance_index_closes", _yahoo_closes)
+
+    values = service._index_quotes("america")
+
+    assert values["spx"] == IndexQuote(last=7070.0, change_pct=1.0)
+    assert values[service.INDEX_META_KEY]["source"] == service.INDEX_SOURCE_YAHOO
+
+
+def test_yahoo_index_readings_use_the_bar_stamp_and_mark_delayed(monkeypatch):
+    closes = service._IndexCloses({"^GSPC": [7000.0, 7070.0]})
+    closes.as_of = "2026-12-19T16:00:00-05:00"
+    monkeypatch.setattr(service, "_fetch_yfinance_index_closes", lambda: closes)
+
+    readings = service._yahoo_index_readings()
+
+    assert readings["spx"].as_of == "2026-12-20T02:30:00+05:30"
+    assert readings["spx"].source == service.INDEX_SOURCE_YAHOO
+    assert readings["spx"].delayed is True
+
+
+def test_yahoo_index_readings_stamp_fetch_time_when_stub_has_no_stamp(monkeypatch):
+    monkeypatch.setattr(
+        service, "_fetch_yfinance_index_closes", lambda: {"^VIX": [25.5]}
+    )
+
+    readings = service._yahoo_index_readings()
+
+    assert readings["vix"].as_of
+    assert readings["vix"].delayed is True
+
+
+def test_upstox_index_quotes_resolve_keys_and_normalise_entries(monkeypatch):
+    seen: dict = {}
+    keys = {"S&P 500": "GLOBAL|SPX", "US Tech 100": "GLOBAL|NDX"}
+    monkeypatch.setattr(
+        service, "global_instrument_key", lambda name: keys.get(name)
+    )
+
+    def _fetch(wanted):
+        seen["keys"] = list(wanted)
+        return {
+            "source": "upstox",
+            "latency_seconds": 0.01,
+            "as_of": "2026-12-20T09:15:00Z",
+            "quote": {
+                "GLOBAL|SPX": {
+                    "last_price": 7100.0,
+                    "net_change": 28.0,
+                    "ohlc": {"close": 7072.0},
+                },
+                "GLOBAL|NDX": {"last_price": 25800.0, "change": -0.1},
+            },
+        }
+
+    monkeypatch.setattr(service, "fetch_global_quotes", _fetch)
+
+    readings = service._fetch_upstox_index_quotes()
+
+    assert seen["keys"] == ["GLOBAL|SPX", "GLOBAL|NDX"]
+    assert readings["spx"].quote.last == 7100.0
+    assert readings["spx"].quote.change_pct == pytest.approx(
+        28.0 / 7072.0 * 100, abs=0.01
+    )
+    assert readings["ndx"].quote.change_pct == pytest.approx(-0.1)
+    assert readings["spx"].source == service.INDEX_SOURCE_UPSTOX
+    assert readings["spx"].as_of == "2026-12-20T14:45:00+05:30"
+    assert readings["spx"].delayed is True
+
+
+def test_upstox_index_quotes_fall_back_to_display_name_key(monkeypatch):
+    monkeypatch.setattr(service, "global_instrument_key", lambda _name: "GLOBAL|SPX")
+    monkeypatch.setattr(
+        service,
+        "fetch_global_quotes",
+        lambda _keys: {"quote": {"S&P 500": {"last_price": 7100.0, "change": 0.4}}},
+    )
+
+    readings = service._fetch_upstox_index_quotes()
+
+    assert readings["spx"].quote == IndexQuote(last=7100.0, change_pct=0.4)
+
+
+def test_upstox_index_quotes_match_response_keys_by_instrument_key(monkeypatch):
+    monkeypatch.setattr(service, "global_instrument_key", lambda _name: "GLOBAL|SPX")
+    monkeypatch.setattr(
+        service,
+        "fetch_global_quotes",
+        lambda _keys: {
+            "quote": {
+                # Upstox answered under a different key than the request.
+                "GLOBAL:SPX": {
+                    "instrument_key": "GLOBAL|SPX",
+                    "last_price": 7100.0,
+                    "change": 0.4,
+                }
+            }
+        },
+    )
+
+    readings = service._fetch_upstox_index_quotes()
+
+    assert readings["spx"].quote == IndexQuote(last=7100.0, change_pct=0.4)
+
+
+def test_upstox_index_quotes_skip_entries_without_a_level(monkeypatch):
+    monkeypatch.setattr(
+        service,
+        "global_instrument_key",
+        lambda name: "GLOBAL|SPX" if name == "S&P 500" else None,
+    )
+    monkeypatch.setattr(
+        service,
+        "fetch_global_quotes",
+        lambda _keys: {"quote": {"GLOBAL|SPX": {"last_price": None}}},
+    )
+
+    with pytest.raises(RuntimeError, match="no usable level"):
+        service._fetch_upstox_index_quotes()
+
+
+def test_upstox_index_quotes_raise_when_nothing_resolves(monkeypatch):
+    monkeypatch.setattr(service, "global_instrument_key", lambda _name: None)
+    monkeypatch.setattr(
+        service,
+        "fetch_global_quotes",
+        lambda _keys: pytest.fail("must not fetch without a key"),
+    )
+
+    with pytest.raises(RuntimeError, match="instrument key"):
+        service._fetch_upstox_index_quotes()
+
+
+def test_upstox_index_quotes_propagate_provider_failure(monkeypatch):
+    monkeypatch.setattr(service, "global_instrument_key", lambda _name: "GLOBAL|SPX")
+
+    def _boom(_keys):
+        raise RuntimeError("upstox down")
+
+    monkeypatch.setattr(service, "fetch_global_quotes", _boom)
+
+    with pytest.raises(RuntimeError, match="upstox down"):
+        service._fetch_upstox_index_quotes()
+
+
+def test_cached_index_quotes_keep_provenance_and_reuse_the_strip(monkeypatch):
+    calls: list[int] = []
+
+    def _closes():
+        calls.append(1)
+        return _yahoo_closes()
+
+    monkeypatch.setattr(service, "_fetch_upstox_index_quotes", _upstox_down)
+    monkeypatch.setattr(service, "_fetch_yfinance_index_closes", _closes)
+
+    first, ok = service._cached_index_quotes("america")
+    second, ok_again = service._cached_index_quotes("america")
+
+    assert ok and ok_again
+    assert first[service.INDEX_META_KEY]["source"] == service.INDEX_SOURCE_YAHOO
+    assert second[service.INDEX_META_KEY] == first[service.INDEX_META_KEY]
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_upstox_only_strip_is_partial_not_unavailable(monkeypatch):
+    monkeypatch.setattr(
+        service, "build_snapshot", lambda *_a, **_k: {"rows": _auto_rows()}
+    )
+    row_meta = {
+        "source": service.INDEX_SOURCE_UPSTOX,
+        "as_of": "2026-12-20T14:45:00+05:30",
+        "delayed": True,
+    }
+    monkeypatch.setattr(
+        service,
+        "_index_quotes",
+        lambda _market="india": {
+            "spx": IndexQuote(last=7100.0, change_pct=0.4),
+            "ndx": IndexQuote(last=25800.0, change_pct=-0.1),
+            service.INDEX_META_KEY: {
+                **row_meta,
+                "rows": {"spx": dict(row_meta), "ndx": dict(row_meta)},
+            },
+        },
+    )
+    monkeypatch.setattr(service, "_fetch_news_query", lambda *_a, **_k: [])
+
+    payload = await service.build_catalysts("america")
+
+    assert "index_source_partial" in payload.warnings
+    assert "index_source_unavailable" not in payload.warnings
+    assert [entry.id for entry in payload.market.indices] == ["spx", "ndx"]
+    # The strip meta reaches the market block and is stamped per row.
+    assert payload.market.source == service.INDEX_SOURCE_UPSTOX
+    assert payload.market.as_of == "2026-12-20T14:45:00+05:30"
+    assert payload.market.delayed is True
+    assert all(
+        entry.source == service.INDEX_SOURCE_UPSTOX
+        and entry.as_of == "2026-12-20T14:45:00+05:30"
+        and entry.delayed is True
+        for entry in payload.market.indices
+    )
+    # A delayed strip may never be labelled live.
+    assert all("live" not in entry.label.lower() for entry in payload.market.indices)
+
+
+@pytest.mark.asyncio
+async def test_america_dead_index_sources_warn_unavailable(monkeypatch):
+    monkeypatch.setattr(
+        service, "build_snapshot", lambda *_a, **_k: {"rows": _auto_rows()}
+    )
+
+    def _down():
+        raise RuntimeError("all index feeds down")
+
+    monkeypatch.setattr(service, "_fetch_upstox_index_quotes", _down)
+    monkeypatch.setattr(service, "_fetch_yfinance_index_closes", _down)
+    monkeypatch.setattr(service, "_fetch_news_query", lambda *_a, **_k: [])
+
+    payload = await service.build_catalysts("america")
+
+    assert "index_source_unavailable" in payload.warnings
+    assert payload.market.vix is None
+    assert payload.market.indices == []
 
 
 def test_india_index_quotes_still_use_tv_seam(monkeypatch):
@@ -678,10 +992,14 @@ def test_india_index_quotes_still_use_tv_seam(monkeypatch):
     def _yfinance_must_not_run():
         raise AssertionError("india must not use the yfinance seam")
 
+    def _upstox_must_not_run():
+        raise AssertionError("india must not use the Upstox global seam")
+
     monkeypatch.setattr(service, "scan_frame", _scan_frame)
     monkeypatch.setattr(
         service, "_fetch_yfinance_index_closes", _yfinance_must_not_run
     )
+    monkeypatch.setattr(service, "_fetch_upstox_index_quotes", _upstox_must_not_run)
 
     values = service._index_quotes("india")
 

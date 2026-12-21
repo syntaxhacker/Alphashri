@@ -1,12 +1,21 @@
 import dayjs from "dayjs";
 import type {
   ChartInput,
+  MarkAreaItem,
   UnifiedCandle,
   UnifiedTrade,
   UnifiedOverlay,
   MarkLineData,
 } from "../chart/types";
-import { PIVOT_OR_HIGH, PIVOT_OR_LOW, PIVOT_R1, PIVOT_S1, PIVOT_PP } from "../../config/colors";
+import {
+  ORB_AREA,
+  PIVOT_OR_HIGH,
+  PIVOT_OR_LOW,
+  PIVOT_R1,
+  PIVOT_S1,
+  PIVOT_PP,
+} from "../../config/colors";
+import type { ORBZone, PivotLevels, Week52Levels } from "../../types/shared";
 
 export function getBacktestZoomStartIndex(
   candles: Array<{ date?: string | null; time: string }>,
@@ -71,6 +80,10 @@ export interface BacktestNormalizeInput {
   candles: BacktestNormalizeCandle[];
   trades: BacktestNormalizeTrade[];
   symbol?: string;
+  /** Per-day level sources carried by the full SymbolChartData payload. */
+  orb_zones?: ORBZone[];
+  pivot_levels?: PivotLevels[];
+  week52_levels?: Week52Levels[];
   visuals?: {
     overlays?: Array<{
       id: string;
@@ -96,15 +109,17 @@ export function normalizeBacktest(
   highlightedTradeId?: number | null,
 ): BacktestChartInput {
   const rawCandles = data.candles || [];
-  const candles: UnifiedCandle[] = rawCandles.map((c: any) => ({
+  const candles: UnifiedCandle[] = rawCandles.map((c) => ({
     time: c.time,
     date: c.date,
     time_str: c.time_str,
-    open: c.open,
-    high: c.high,
-    low: c.low,
-    close: c.close,
-    volume: c.volume,
+    // OHLC stays optional on this defensive path; NaN (not 0) marks absent
+    // values so span/rendering guards skip them instead of faking a price.
+    open: c.open ?? Number.NaN,
+    high: c.high ?? Number.NaN,
+    low: c.low ?? Number.NaN,
+    close: c.close ?? Number.NaN,
+    volume: c.volume ?? 0,
   }));
 
   const trades: UnifiedTrade[] = [];
@@ -134,6 +149,13 @@ export function normalizeBacktest(
       costs: exit?.trade.trading_costs,
       candle_idx: entry.candle_idx,
       exit_candle_idx: exit?.candle_idx,
+      or_high: entry.trade.or_high,
+      or_low: entry.trade.or_low,
+      pp: entry.trade.pp,
+      r1: entry.trade.r1,
+      s1: entry.trade.s1,
+      r2: entry.trade.r2,
+      s2: entry.trade.s2,
     });
   }
 
@@ -151,6 +173,31 @@ export function normalizeBacktest(
         showLabel: false,
       });
     }
+  }
+
+  // First/last candle time per day, used to clip day-scoped overlays and areas.
+  const dayTimeRange = new Map<string, { from: string; to: string }>();
+  for (const c of rawCandles) {
+    const key = c.date || c.time?.split("T")[0];
+    if (!key) continue;
+    const existing = dayTimeRange.get(key);
+    if (existing) existing.to = c.time;
+    else dayTimeRange.set(key, { from: c.time, to: c.time });
+  }
+
+  // ORB zones also become day-bounded mark areas (first→last candle of the day).
+  const orbZones = data.orb_zones ?? [];
+  const markAreas: MarkAreaItem[] = [];
+  for (const zone of orbZones) {
+    const range = dayTimeRange.get(zone.date);
+    if (!range || zone.or_high == null || zone.or_low == null) continue;
+    markAreas.push({
+      from: range.from,
+      to: range.to,
+      fromY: zone.or_low,
+      toY: zone.or_high,
+      color: ORB_AREA,
+    });
   }
 
   const emaData = data.visuals?.ema_series?.map((e) => ({
@@ -172,55 +219,31 @@ export function normalizeBacktest(
     const entry = entryMap.get(highlightedTradeId);
     if (entry) {
       const t = entry.trade;
-      if (t.or_high != null && t.or_low != null) {
-        markLines.push(
-          {
-            yAxis: t.or_high,
-            lineStyle: { color: PIVOT_OR_HIGH, type: "dashed", width: 1 },
-            label: { position: "insideEndTop", formatter: `OR-H ${t.or_high}` },
-          },
-          {
-            yAxis: t.or_low,
-            lineStyle: { color: PIVOT_OR_LOW, type: "dashed", width: 1 },
-            label: { position: "insideEndTop", formatter: `OR-L ${t.or_low}` },
-          },
-        );
-      }
-      if (t.r1 != null) {
+      // Clip the highlighted trade's levels to its own day when known.
+      const tradeDay = (entry.time || t.entry_time || "").slice(0, 10);
+      const segment = tradeDay ? dayTimeRange.get(tradeDay) : undefined;
+      const pushLevel = (
+        value: number | null | undefined,
+        color: string,
+        label: string,
+        type: string,
+      ) => {
+        if (value == null || !Number.isFinite(value)) return;
         markLines.push({
-          yAxis: t.r1,
-          lineStyle: { color: PIVOT_R1, type: "dashed", width: 1 },
-          label: { position: "insideEndTop", formatter: `R1 ${t.r1}` },
+          yAxis: value,
+          ...(segment ? { from: segment.from, to: segment.to } : {}),
+          lineStyle: { color, type, width: 1 },
+          label: { position: "insideEndTop", formatter: `${label} ${value}` },
         });
-      }
-      if (t.s1 != null) {
-        markLines.push({
-          yAxis: t.s1,
-          lineStyle: { color: PIVOT_S1, type: "dashed", width: 1 },
-          label: { position: "insideEndTop", formatter: `S1 ${t.s1}` },
-        });
-      }
-      if (t.pp != null) {
-        markLines.push({
-          yAxis: t.pp,
-          lineStyle: { color: PIVOT_PP, type: "dotted", width: 1 },
-          label: { position: "insideEndTop", formatter: `PP ${t.pp}` },
-        });
-      }
-      if (t.r2 != null) {
-        markLines.push({
-          yAxis: t.r2,
-          lineStyle: { color: PIVOT_R1, type: "dotted", width: 1 },
-          label: { position: "insideEndTop", formatter: `R2 ${t.r2}` },
-        });
-      }
-      if (t.s2 != null) {
-        markLines.push({
-          yAxis: t.s2,
-          lineStyle: { color: PIVOT_S1, type: "dotted", width: 1 },
-          label: { position: "insideEndTop", formatter: `S2 ${t.s2}` },
-        });
-      }
+      };
+      // Draw whichever ORB edge exists instead of requiring both.
+      pushLevel(t.or_high, PIVOT_OR_HIGH, "OR-H", "dashed");
+      pushLevel(t.or_low, PIVOT_OR_LOW, "OR-L", "dashed");
+      pushLevel(t.r1, PIVOT_R1, "R1", "dashed");
+      pushLevel(t.s1, PIVOT_S1, "S1", "dashed");
+      pushLevel(t.pp, PIVOT_PP, "PP", "dotted");
+      pushLevel(t.r2, PIVOT_R1, "R2", "dotted");
+      pushLevel(t.s2, PIVOT_S1, "S2", "dotted");
     }
   }
 
@@ -231,6 +254,7 @@ export function normalizeBacktest(
     emaData,
     rsiData: data.rsi && Array.isArray(data.rsi.data) ? data.rsi : undefined,
     markLines,
+    markAreas,
     highlightedTradeId,
     showVolume: false,
     showDataZoomSlider: true,

@@ -104,6 +104,7 @@ def get_engine_name() -> str:
 
 CORE_STRATEGY_IDS = frozenset({
     "orb", "sr_breakout", "ema_cross", "smc", "week52_chaser", "week52_target",
+    "pattern_trade", "trendline_fvg",
 })
 
 WEEK42_STRATEGY_IDS = frozenset({
@@ -136,6 +137,11 @@ CORE_ENTRY_TIME_KEYS = ("entry_time",)
 CORE_EXIT_TIME_KEYS = ("exit_time",)
 
 # --- week42 profile ---------------------------------------------------------
+# Documented date-only profile: entry_date/exit_date are the time keys (the
+# producer emits no entry_time/exit_time), plus canonical side/date and
+# gross/net_pnl_pct/hold_duration_minutes. sl_price/tp_price are canonical;
+# stop/target/hold_days are legacy read-only aliases consumers may still see
+# on old records.
 WEEK42_REQUIRED_NUMERIC = (
     "entry_price", "exit_price", "quantity",
     "gross_pnl", "trading_costs", "net_pnl",
@@ -391,8 +397,9 @@ def validate_trades(trades, context: str = ""):
             _check_optional_number(trade, key, where, idx, none_allowed=True)
         _check_optional_str(trade, "date", where, idx, time_keys=("date",))
         if profile_name == "week42":
-            # week42 shape has no entry/exit_time/side/date by design;
-            # if a producer ever adds them, they must still be sane.
+            # Date-only profile: entry_date/exit_date are canonical and
+            # entry_time/exit_time stay absent by design; side/date and the
+            # pct fields are emitted, so validate them when present.
             _check_optional_str(trade, "entry_time", where, idx, time_keys=("entry_time",))
             _check_optional_str(trade, "exit_time", where, idx, time_keys=("exit_time",))
             _check_optional_str(trade, "side", where, idx, require_side_vocab=True)

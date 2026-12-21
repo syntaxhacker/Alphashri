@@ -1,5 +1,16 @@
 import { Show, createSignal } from "solid-js";
-import { ActionIcon, Box, Button, CopyButton, Modal, Text, Tooltip } from "@/ui";
+import {
+  ActionIcon,
+  Box,
+  CopyButton,
+  Menu,
+  MenuDropdown,
+  MenuItem,
+  MenuTarget,
+  Modal,
+  Text,
+  Tooltip,
+} from "@/ui";
 import {
   IconArrowsMaximize,
   IconChevronLeft,
@@ -7,7 +18,13 @@ import {
   IconRefresh,
   IconX,
 } from "@/ui/icons";
-import { IconCheck, IconCopy, IconExternalLink, IconChartArea } from "../common/Icons";
+import {
+  IconChartArea,
+  IconCheck,
+  IconCopy,
+  IconDotsVertical,
+  IconExternalLink,
+} from "../common/Icons";
 import { displaySymbol, stripExchange, tradingViewChartUrl } from "@/config/tvSymbols";
 import type {
   ChartCandle,
@@ -33,7 +50,10 @@ export interface PatternFullscreenViewProps {
    */
   docked?: boolean;
   onMaximize?: () => void;
-  /** Pinned dock state, shown when `onPin` is wired. */
+  /**
+   * Retained for API compatibility while no pin/hover-preview model exists:
+   * the dock renders no pin control, so these props have no effect.
+   */
   pinned?: boolean;
   onPin?: () => void;
   onPrev?: () => void;
@@ -70,6 +90,14 @@ export interface PatternFullscreenViewProps {
   /** Chart endpoint failure code (`no_data`, `fetch_timeout`, …). */
   chartError?: string | null;
   chartNote?: string | null;
+  /** Candle feed id from the chart payload (`source`), e.g. "upstox". */
+  source?: string;
+  /** Vendor-advertised feed delay in seconds (`latency_seconds`). */
+  latencySeconds?: number;
+  /** Source badge text from the chart payload (`feed`). */
+  feedLabel?: string;
+  /** Delay badge text from the chart payload (`delay_label`). */
+  delayLabel?: string;
   /** Live quote from the market snapshot; the LTP line is omitted when null. */
   livePrice?: number | null;
   liveChange?: number | null;
@@ -81,24 +109,52 @@ export interface PatternFullscreenViewProps {
   onRefresh?: () => void;
 }
 
-function PinIcon(props: { size?: number; filled?: boolean }) {
-  const size = () => props.size ?? 24;
-  return (
-    <svg
-      width={size()}
-      height={size()}
-      viewBox="0 0 24 24"
-      fill={props.filled ? "currentColor" : "none"}
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M12 17v5" />
-      <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z" />
-    </svg>
-  );
+interface SourceChipParts {
+  source?: string;
+  latencySeconds?: number;
+  feedLabel?: string;
+  delayLabel?: string;
+}
+
+/**
+ * Source chip parts that never claim "live" for a nonzero vendor delay.
+ * PatternChartBody's `sourceChipLabel` calls anything at or below 30s live, so
+ * a 20s global feed would render "Upstox · live"; only 0s is genuinely
+ * real-time. Fold this back into PatternChartBody once its
+ * LIVE_MAX_LATENCY_SECONDS threshold is fixed.
+ */
+function honestSourceChip(
+  source: string | null | undefined,
+  latencySeconds: number | null | undefined,
+): SourceChipParts {
+  if (!source) return {};
+  const name = source
+    .trim()
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) =>
+      part.toLowerCase() === "iex"
+        ? "IEX"
+        : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase(),
+    )
+    .join(" ");
+  if (!name) return {};
+  const latency =
+    typeof latencySeconds === "number" &&
+    Number.isFinite(latencySeconds) &&
+    latencySeconds >= 0
+      ? latencySeconds
+      : null;
+  if (latency == null) return { source };
+  if (latency <= 0) return { source, latencySeconds: latency };
+  const rounded = Math.max(0, Math.ceil(latency));
+  const delay =
+    rounded < 60
+      ? `${rounded}s`
+      : rounded < 3600
+        ? `${Math.ceil(rounded / 60)}m`
+        : `${Math.ceil(rounded / 3600)}h`;
+  return { feedLabel: name, delayLabel: `${delay} delayed` };
 }
 
 export function PatternFullscreenView(props: PatternFullscreenViewProps) {
@@ -172,38 +228,52 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
     />
   );
 
-  const renderBody = () => (
-    <PatternChartBody
-      hit={props.hit}
-      candles={props.candles}
-      hits={props.hits}
-      onSelectHit={props.onSelectHit}
-      overlays={props.overlays}
-      timeframe={props.timeframe ?? null}
-      indicators={props.indicators ?? null}
-      srZones={props.srZones ?? []}
-      levelBook={levelBook()}
-      asOf={props.asOf ?? null}
-      appliedAsOf={props.appliedAsOf}
-      docked={props.docked ?? false}
-      fill={props.docked ?? false}
-      chartError={props.chartError ?? null}
-      chartNote={props.chartNote ?? null}
-      onRetry={props.onRefresh}
-      loading={props.loading ?? false}
-      patternsLoading={props.patternsLoading ?? false}
-      livePrice={props.livePrice}
-      liveChange={props.liveChange}
-      marketOpen={props.marketOpen}
-      market={props.market}
-      symbol={fallbackSymbol()}
-      impliedMoveRefreshKey={impliedMoveRefreshKey()}
-    />
-  );
+  const renderBody = () => {
+    // PatternChartBody treats every latency at or below 30s as live, so a
+    // nonzero vendor delay must never reach it as a structured source (20s
+    // would read "Upstox · live"). Only a genuinely real-time feed (0s) keeps
+    // source/latency; delayed feeds render the honest name + delay label.
+    const sourceChip = () =>
+      props.source
+        ? honestSourceChip(props.source, props.latencySeconds)
+        : { feedLabel: props.feedLabel, delayLabel: props.delayLabel };
+    return (
+      <PatternChartBody
+        hit={props.hit}
+        candles={props.candles}
+        hits={props.hits}
+        onSelectHit={props.onSelectHit}
+        overlays={props.overlays}
+        timeframe={props.timeframe ?? null}
+        indicators={props.indicators ?? null}
+        srZones={props.srZones ?? []}
+        levelBook={levelBook()}
+        asOf={props.asOf ?? null}
+        appliedAsOf={props.appliedAsOf}
+        docked={props.docked ?? false}
+        fill={props.docked ?? false}
+        chartError={props.chartError ?? null}
+        chartNote={props.chartNote ?? null}
+        onRetry={props.onRefresh}
+        loading={props.loading ?? false}
+        patternsLoading={props.patternsLoading ?? false}
+        livePrice={props.livePrice}
+        liveChange={props.liveChange}
+        marketOpen={props.marketOpen}
+        market={props.market}
+        symbol={fallbackSymbol()}
+        impliedMoveRefreshKey={impliedMoveRefreshKey()}
+        source={sourceChip().source}
+        latencySeconds={sourceChip().latencySeconds}
+        feedLabel={sourceChip().feedLabel}
+        delayLabel={sourceChip().delayLabel}
+      />
+    );
+  };
 
   const renderStepper = () =>
     props.onPrev || props.onNext ? (
-      <Box className="mt-[2px] flex shrink-0 items-center gap-[2px]">
+      <Box className="flex shrink-0 items-center gap-[2px]">
         <Tooltip label="Previous pattern (↑)">
           <ActionIcon
             size="xs"
@@ -241,6 +311,14 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       </Box>
     ) : null;
 
+  const handleRefresh = () => {
+    props.onRefresh?.();
+    // No-op when the parent owns the read (passes `levelBook`); the fallback
+    // owner recomputes this symbol's book from candles.
+    fallbackLevelBook.refreshLive();
+    setImpliedMoveRefreshKey((k: number) => k + 1);
+  };
+
   const renderRefreshButton = () =>
     props.onRefresh ? (
       <Tooltip label="Refresh chart data">
@@ -250,13 +328,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
           aria-label="Refresh chart data"
           title="Refresh chart data"
           loading={props.loading ?? false}
-          onClick={() => {
-            props.onRefresh?.();
-            // No-op when the parent owns the read (passes `levelBook`); the
-            // fallback owner recomputes this symbol's book from candles.
-            fallbackLevelBook.refreshLive();
-            setImpliedMoveRefreshKey((k: number) => k + 1);
-          }}
+          onClick={handleRefresh}
           data-testid="patterns-dock-refresh"
           className="mt-[2px] shrink-0"
         >
@@ -276,6 +348,93 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
       return bare ? `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(bare)}` : "";
     }
     return tradingViewChartUrl(raw, props.market);
+  };
+
+  const dockLabel = () => displaySymbol(dockSymbol());
+  const dockMenuRowClass =
+    "flex w-full items-center gap-2 rounded-sm px-3 py-1.5 text-left text-ui-label border-none bg-transparent outline-none text-fin-text cursor-pointer hover:bg-fin-surface-alt focus:bg-fin-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-fin-state-focus)]";
+  // MenuItem forwards rest props onto its button at runtime, but
+  // UIMenuItemProps does not declare the native `title` tooltip.
+  const titleProp = (value: string) => ({ title: value }) as Record<string, unknown>;
+
+  // One overflow row for the secondary dock actions so the header keeps only
+  // title/TF, prev/next, Expand and Close.
+  const renderDockOverflow = () => {
+    const hasActions = () =>
+      Boolean(props.onRefresh) || Boolean(dockSymbol()) || Boolean(props.asOf && props.onLive);
+    return (
+      <Show when={hasActions()}>
+        <Menu position="bottom-end" offset={4} data-testid="patterns-dock-actions-menu">
+          <MenuTarget>
+            <button
+              type="button"
+              aria-label="More chart actions"
+              title="More chart actions"
+              data-testid="patterns-dock-actions"
+              className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-fin text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+            >
+              <IconDotsVertical size={14} />
+            </button>
+          </MenuTarget>
+          <MenuDropdown data-testid="patterns-dock-actions-dropdown">
+            <Show when={props.onRefresh}>
+              <MenuItem
+                leftSection={<IconRefresh size={14} />}
+                onClick={handleRefresh}
+                disabled={props.loading}
+                aria-busy={props.loading || undefined}
+                {...titleProp("Refresh chart data")}
+                aria-label="Refresh chart data"
+                data-testid="patterns-dock-refresh"
+              >
+                Refresh chart
+              </MenuItem>
+            </Show>
+            <Show when={dockSymbol()}>
+              <Show when={dockTvUrl()}>
+                {(href) => (
+                  <a
+                    href={href()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    role="menuitem"
+                    aria-label={`Open ${dockLabel()} on TradingView`}
+                    title={`View ${dockLabel()} on TradingView`}
+                    data-testid="patterns-dock-tv"
+                    className={`pattern-tv-link ${dockMenuRowClass}`}
+                  >
+                    <IconExternalLink size={14} />
+                    <span className="min-w-0 flex-1 truncate">TradingView</span>
+                  </a>
+                )}
+              </Show>
+              <CopyButton value={dockLabel()}>
+                {({ copied, copy }) => (
+                  <MenuItem
+                    leftSection={copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                    onClick={() => copy()}
+                    {...titleProp(copied ? `Copied ${dockLabel()}` : `Copy ${dockLabel()}`)}
+                    aria-label={copied ? `Copied ${dockLabel()}` : `Copy ${dockLabel()}`}
+                    data-testid="patterns-dock-copy"
+                  >
+                    {copied ? "Copied" : "Copy symbol"}
+                  </MenuItem>
+                )}
+              </CopyButton>
+            </Show>
+            <Show when={props.asOf && props.onLive}>
+              <MenuItem
+                onClick={() => props.onLive?.()}
+                {...titleProp("Return to live data")}
+                data-testid="patterns-chart-live"
+              >
+                Return to live
+              </MenuItem>
+            </Show>
+          </MenuDropdown>
+        </Menu>
+      </Show>
+    );
   };
 
   const openChartPageHref = () => {
@@ -309,97 +468,10 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
         data-testid="patterns-chart-dock"
         className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-fin border border-fin-border bg-fin-surface"
       >
-        <Box
-          className="flex min-w-0 shrink-0 items-start gap-1 border-b border-fin-border px-2 py-1"
-        >
+        <Box className="flex min-w-0 shrink-0 items-center gap-1 border-b border-fin-border px-2 py-1">
           <Box className="min-w-0 flex-1">{renderToolbar()}</Box>
           {renderStepper()}
-          {renderRefreshButton()}
-          {/* Labels read dockSymbol() inline: Show children run once, so a
-              captured const would stay on the first symbol through Next/Prev. */}
-          <Show when={dockSymbol()}>
-            <>
-              <Show when={dockTvUrl()}>
-                {(href) => (
-                  <Tooltip label={`View ${displaySymbol(dockSymbol())} on TradingView`}>
-                    <Box
-                      component="a"
-                      href={href()}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Open ${displaySymbol(dockSymbol())} on TradingView`}
-                      title={`View ${displaySymbol(dockSymbol())} on TradingView`}
-                      data-testid="patterns-dock-tv"
-                      className="pattern-tv-link mt-[2px] inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-fin text-fin-text-muted hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
-                    >
-                      <IconExternalLink size={14} />
-                    </Box>
-                  </Tooltip>
-                )}
-              </Show>
-              <CopyButton value={displaySymbol(dockSymbol())}>
-                {({ copied, copy }) => (
-                  <Tooltip
-                    label={
-                      copied
-                        ? `Copied ${displaySymbol(dockSymbol())}`
-                        : `Copy ${displaySymbol(dockSymbol())}`
-                    }
-                  >
-                    <ActionIcon
-                      size="xs"
-                      variant="subtle"
-                      color={copied ? "info" : undefined}
-                      aria-label={`Copy ${displaySymbol(dockSymbol())}`}
-                      title={
-                        copied
-                          ? `Copied ${displaySymbol(dockSymbol())}`
-                          : `Copy ${displaySymbol(dockSymbol())}`
-                      }
-                      data-testid="patterns-dock-copy"
-                      className="mt-[2px] shrink-0"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        copy();
-                      }}
-                    >
-                      {copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
-                    </ActionIcon>
-                  </Tooltip>
-                )}
-              </CopyButton>
-            </>
-          </Show>
-          {props.asOf && props.onLive ? (
-            <Tooltip label="Return to live data">
-              <Button
-                size="xs"
-                variant="outline"
-                title="Return to live data"
-                onClick={props.onLive}
-                data-testid="patterns-chart-live"
-                className="mt-[2px] shrink-0"
-              >
-                Live
-              </Button>
-            </Tooltip>
-          ) : null}
-          {props.onPin ? (
-            <Tooltip label={props.pinned ? "Chart pinned" : "Pin chart"}>
-              <ActionIcon
-                size="xs"
-                variant="subtle"
-                aria-label={props.pinned ? "Chart pinned" : "Pin chart"}
-                title={props.pinned ? "Chart pinned" : "Pin chart"}
-                aria-pressed={props.pinned ?? false}
-                onClick={props.onPin}
-                data-testid="patterns-chart-pin"
-                className={`mt-[2px] ${props.pinned ? "text-fin-primary" : ""}`}
-              >
-                <PinIcon size={14} filled={props.pinned ?? false} />
-              </ActionIcon>
-            </Tooltip>
-          ) : null}
+          {renderDockOverflow()}
           {props.onMaximize ? (
             <Tooltip label="Expand to full screen">
               <ActionIcon
@@ -409,7 +481,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
                 title="Expand to full screen"
                 onClick={props.onMaximize}
                 data-testid="patterns-chart-expand"
-                className="mt-[2px]"
+                className="shrink-0"
               >
                 <IconArrowsMaximize size={14} />
               </ActionIcon>
@@ -423,7 +495,7 @@ export function PatternFullscreenView(props: PatternFullscreenViewProps) {
               title="Close preview"
               onClick={props.onClose}
               data-testid="patterns-chart-close"
-              className="mt-[2px]"
+              className="shrink-0"
             >
               <IconX size={14} />
             </ActionIcon>

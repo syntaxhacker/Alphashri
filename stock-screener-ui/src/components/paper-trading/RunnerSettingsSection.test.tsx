@@ -87,16 +87,6 @@ describe("RunnerSettingsSection", () => {
       expect(stack).toHaveAttribute("id", "runner-section");
     });
 
-    it("renders the header with correct text and styling", () => {
-      render(() => <RunnerSettingsSection config={createMockConfig()} onChange={mockOnChange} />, {
-      });
-      const header = screen.getByText("Runner Configuration");
-      expect(header).toBeInTheDocument();
-      // Check inline styles for uppercase and font weight
-      expect(header.className).toContain("uppercase");
-      expect(header).toHaveStyle({ fontWeight: "600" });
-    });
-
     it("renders Cooldown NumberInput with correct label and testid", () => {
       render(() => <RunnerSettingsSection config={createMockConfig()} onChange={mockOnChange} />, {
       });
@@ -109,15 +99,6 @@ describe("RunnerSettingsSection", () => {
       });
       expect(screen.getByLabelText("Max Distance from OR %")).toBeInTheDocument();
       expect(screen.getByTestId("config-max-distance")).toBeInTheDocument();
-    });
-
-    it("renders correct labels and descriptions for both inputs", () => {
-      render(() => <RunnerSettingsSection config={createMockConfig()} onChange={mockOnChange} />, {
-      });
-      expect(screen.getByLabelText("Cooldown (min)")).toBeInTheDocument();
-      expect(screen.getByText("Cooldown between trades")).toBeInTheDocument();
-      expect(screen.getByLabelText("Max Distance from OR %")).toBeInTheDocument();
-      expect(screen.getByText("Max distance from opening range")).toBeInTheDocument();
     });
 
     it("renders both inputs with data-testids", () => {

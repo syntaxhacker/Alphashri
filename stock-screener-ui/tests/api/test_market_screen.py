@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -34,7 +35,7 @@ pytestmark = pytest.mark.unit
 from api_server_fastapi import app  # noqa: E402
 from api.auth import get_current_user  # noqa: E402
 from api.market_screen import snapshot as snapshot_mod  # noqa: E402
-from api.market_screen.router import _MARKET_SOURCE_UNAVAILABLE_DETAIL, _reset_encoded_cache  # noqa: E402
+from api.market_screen.router import _reset_encoded_cache  # noqa: E402
 from api.market_screen.config import (  # noqa: E402
     ALL_CAP_TIERS,
     TYPE_STOCK_FILTER,
@@ -64,6 +65,10 @@ from api.market_screen.snapshot import (  # noqa: E402
     COLUMNS,
 )
 from api.tv.client import coerce_numeric  # noqa: E402
+
+#: The autouse index guard below patches ``snapshot_mod._us_index_rows``; tests
+#: that exercise the real preference/fallback orchestration call this original.
+_real_us_index_rows = snapshot_mod._us_index_rows
 
 ALL_EQUITY_FILTERS = [
     {"left": "type", "operation": "in_range", "right": ["stock", "fund"]},
@@ -234,6 +239,23 @@ def _closed_market_session(monkeypatch):
         trading_utils, "is_market_open", lambda *args, **kwargs: False
     )
     monkeypatch.setattr(sessions_mod, "is_us_open", lambda *args, **kwargs: False)
+
+
+@pytest.fixture(autouse=True)
+def _no_live_us_index_sources(monkeypatch):
+    """Keep every test off the real US index sources.
+
+    US snapshot tests would otherwise reach for Upstox (absent here) and then
+    the TradingView fallback, adding a scan some call-count assertions do not
+    expect. Index tests re-patch the source seams themselves or call the
+    captured ``_real_us_index_rows``.
+    """
+    monkeypatch.setattr(snapshot_mod, "_us_index_rows", lambda: [])
+    snapshot_mod._index_cache["stored_at"] = 0.0
+    snapshot_mod._index_cache["rows"] = []
+    yield
+    snapshot_mod._index_cache["stored_at"] = 0.0
+    snapshot_mod._index_cache["rows"] = []
 
 
 @pytest.fixture
@@ -411,8 +433,10 @@ def test_other_universes_route_to_tickers(client, mock_tv, universe):
 def test_invalid_universe_400(client, mock_tv):
     resp = client.get("/api/market/snapshot?universe=forex")
     assert resp.status_code == 400
-    assert resp.json()["detail"]["code"] == "invalid_universe"
-    assert "unknown universe" in resp.json()["detail"]["detail"]
+    detail = resp.json()["detail"]
+    assert detail["code"] == "invalid_universe"
+    assert "unknown universe" in detail["message"]
+    assert "detail" not in detail  # one normalized envelope, no nested legacy field
 
 
 def _frontend_descriptor_ids() -> set[str]:
@@ -1046,8 +1070,10 @@ def test_symbols_filter_more_than_20_is_400(client, mock_tv):
     symbols = ",".join(f"S{i}" for i in range(21))
     resp = client.get(f"/api/market/snapshot?symbols={symbols}")
     assert resp.status_code == 400
-    assert resp.json()["detail"]["code"] == "too_many_symbols"
-    assert "at most 20" in resp.json()["detail"]["detail"]
+    detail = resp.json()["detail"]
+    assert detail["code"] == "too_many_symbols"
+    assert "at most 20" in detail["message"]
+    assert "detail" not in detail  # one normalized envelope, no nested legacy field
     assert mock_tv.call_count == 0
 
 
@@ -1134,8 +1160,10 @@ def test_upstream_failure_502_without_cache(client, mock_tv, caplog):
     with caplog.at_level("ERROR", logger="api.market_screen.router"):
         resp = client.get("/api/market/snapshot?limit=123")
     assert resp.status_code == 502
-    assert resp.json()["detail"] == _MARKET_SOURCE_UNAVAILABLE_DETAIL
-    assert resp.json()["detail"]["code"] == "market_source_unavailable"
+    detail = resp.json()["detail"]
+    assert detail["code"] == "market_source_unavailable"
+    assert detail["message"]
+    assert "detail" not in detail  # one normalized envelope, no nested legacy field
     # Fixed client detail; upstream text only in the server-side log.
     assert "TV scanner blew up secret" not in resp.text
     assert "market snapshot upstream failure" in caplog.text
@@ -1370,6 +1398,36 @@ def test_delayed_feed_self_heal_retries_once():
     assert refresh.call_count == 1
     assert out["update_mode"] == "delayed_streaming_900"
     assert out["stale"] is False
+
+
+def test_transport_retried_401_is_not_refreshed_again():
+    """A 401 the transport already retried must not be healed a second time."""
+    err = requests.HTTPError("401 Unauthorized")
+    err.response = Mock(status_code=401)
+    err._tv_auth_retried = True
+    with patch("api.market_screen.snapshot.scan_frame", side_effect=err) as scan, \
+            patch("api.market_screen.snapshot.refresh_tv_cookies") as refresh:
+        with pytest.raises(requests.HTTPError):
+            build_snapshot("all_equity", MAX_LIMIT)
+
+    assert scan.call_count == 1
+    assert refresh.call_count == 0
+
+
+def test_delayed_feed_unchanged_cookie_jar_does_not_rescan():
+    """Refreshing cookies must only spend a second scan when the jar changed."""
+    delayed_row = dict(RELIANCE_ROW, update_mode="delayed_streaming_900")
+    jar = object()
+    with patch("api.market_screen.snapshot.scan_frame",
+               return_value=_frame([delayed_row])) as scan, \
+            patch("api.market_screen.snapshot.get_tv_cookies", return_value=jar), \
+            patch("api.market_screen.snapshot.refresh_tv_cookies",
+                  return_value=jar) as refresh:
+        out = build_snapshot("all_equity", MAX_LIMIT)
+
+    assert scan.call_count == 1
+    assert refresh.call_count == 1
+    assert out["update_mode"] == "delayed_streaming_900"
 
 
 def test_streaming_feed_triggers_no_cookie_heal():
@@ -2904,3 +2962,333 @@ def test_snapshot_unknown_universe_error_carries_no_etag(client, mock_tv):
     assert resp.status_code == 400
     assert resp.json()["detail"]["code"] == "invalid_universe"
     assert "ETag" not in resp.headers
+
+
+# --------------------------------------------------------------------------- #
+# US index quotes: Upstox global preferred, TradingView per-row fallback
+# --------------------------------------------------------------------------- #
+
+_FETCHED_AT = "2026-12-19T20:00:00+05:30"
+
+#: Global instruments records as the Upstox file stores them: the S&P is named
+#: "S&P" with trading symbol "^GSPC", "US 30" is Dow *futures* while "^DJI" is
+#: the Dow cash index, and the US feeds advertise 20 s (GIFT NIFTY 120 s).
+_GLOBAL_RECORDS = {
+    "^DJI": {
+        "instrument_key": "GLOBAL_INDEX|^DJI", "name": "DOW JONES",
+        "trading_symbol": "^DJI", "latency": "20 Seconds",
+    },
+    "^GSPC": {
+        "instrument_key": "GLOBAL_INDEX|^GSPC", "name": "S&P",
+        "trading_symbol": "^GSPC", "latency": "20 Seconds",
+    },
+    "IXIX": {
+        "instrument_key": "GLOBAL_INDEX|IXIX", "name": "NASDAQ COMPOSITE",
+        "vendor_name": "US Tech 100",
+        "trading_symbol": "IXIX", "latency": "20 Seconds",
+    },
+    "US 30": {
+        "instrument_key": "GLOBAL_INDEX|DOW FUTURES", "name": "US 30",
+        "trading_symbol": "DOW FUTURES", "latency": "20 Seconds",
+    },
+    "GIFT NIFTY": {
+        "instrument_key": "GLOBAL_INDEX|SGX NIFTY", "name": "GIFT NIFTY",
+        "trading_symbol": "GIFT NIFTY", "latency": "120 Seconds",
+    },
+}
+
+
+def _index_row(name, symbol, source, close=1.0, latency=20.0):
+    return {
+        "symbol": symbol, "name": name, "kind": "index", "currency": "USD",
+        "close": close, "change": 0.0, "source": source, "as_of": _FETCHED_AT,
+        "latency_seconds": latency, "delayed": True,
+    }
+
+
+_ALL_UPSTOX_ROWS = [
+    _index_row(name, symbol, "upstox_global")
+    for name, symbol, _aliases in snapshot_mod.US_INDEX_ROWS
+]
+_TV_INDEX_ROW = _index_row("S&P 500", "SPX", "tradingview", close=6000.0, latency=900)
+
+
+def _stub_global_sources(monkeypatch, *, records=None, quotes_fn=None):
+    """Stub the Upstox instruments table and quote fetch on the real modules.
+
+    Keeps the snapshot tests hermetic while pinning the interface it codes
+    against (``global_instrument_key``/``global_instrument`` and
+    ``fetch_global_quotes``). ``records`` is keyed by lookup token, like the
+    vendor file's name/trading-symbol index.
+    """
+    import market_data.global_instruments as instruments
+    import market_data.providers.upstox_global as provider
+
+    table = dict(_GLOBAL_RECORDS if records is None else records)
+
+    def record_for(name):
+        record = table.get(name)
+        return dict(record) if record is not None else None
+
+    monkeypatch.setattr(instruments, "global_instrument", record_for)
+    monkeypatch.setattr(
+        instruments,
+        "global_instrument_key",
+        lambda name: (record_for(name) or {}).get("instrument_key"),
+    )
+    monkeypatch.setattr(
+        provider, "fetch_global_quotes", quotes_fn or (lambda keys: {})
+    )
+
+
+def test_us_index_sp500_resolves_through_vendor_symbol(monkeypatch):
+    """D1: the S&P record is "S&P"/^GSPC, so "S&P 500" must resolve by alias."""
+    requested: list[str] = []
+
+    def fetch(keys):
+        requested.extend(keys)
+        return {"GLOBAL_INDEX|^GSPC": {"last_price": 6000.0, "change_pct": 0.5}}
+
+    _stub_global_sources(monkeypatch, quotes_fn=fetch)
+
+    rows = snapshot_mod._upstox_global_index_rows(_FETCHED_AT)
+
+    by_name = {row["name"]: row for row in rows}
+    assert "S&P 500" in by_name, "the S&P row disappeared"
+    assert by_name["S&P 500"]["close"] == 6000.0
+    assert "GLOBAL_INDEX|^GSPC" in requested
+
+
+def test_us_index_us30_uses_dow_cash_not_futures(monkeypatch):
+    """D2: US 30 is the Dow cash index, the instrument its TV fallback shows."""
+    requested: list[str] = []
+
+    def fetch(keys):
+        requested.extend(keys)
+        return {
+            "GLOBAL_INDEX|^DJI": {"last_price": 44000.0},
+            "GLOBAL_INDEX|DOW FUTURES": {"last_price": 44100.0},
+        }
+
+    _stub_global_sources(monkeypatch, quotes_fn=fetch)
+
+    by_name = {
+        row["name"]: row
+        for row in snapshot_mod._upstox_global_index_rows(_FETCHED_AT)
+    }
+
+    assert by_name["US 30"]["close"] == 44000.0
+    assert "GLOBAL_INDEX|DOW FUTURES" not in requested
+
+
+def test_us_index_latency_is_the_vendor_record(monkeypatch):
+    """D7: rows report the record's advertised delay, with no 120 s floor."""
+    records = dict(_GLOBAL_RECORDS)
+    records["IXIX"] = {**_GLOBAL_RECORDS["IXIX"], "latency": "120 Seconds"}
+
+    def fetch(keys):
+        return {
+            # A payload claiming 5 s must not shorten the record's 20 s.
+            "GLOBAL_INDEX|^GSPC": {"last_price": 6000.0, "latency_seconds": 5},
+            "GLOBAL_INDEX|IXIX": {"last_price": 21000.0},
+        }
+
+    _stub_global_sources(monkeypatch, records=records, quotes_fn=fetch)
+
+    by_name = {
+        row["name"]: row
+        for row in snapshot_mod._upstox_global_index_rows(_FETCHED_AT)
+    }
+
+    assert by_name["S&P 500"]["latency_seconds"] == 20.0
+    # A 120 s instrument is not flattened to the US indices' 20 s.
+    assert by_name["NASDAQ COMPOSITE"]["latency_seconds"] == 120.0
+    assert all(row["delayed"] is True for row in by_name.values())
+    assert snapshot_mod._record_latency_seconds(_GLOBAL_RECORDS["GIFT NIFTY"]) == 120.0
+
+
+def test_us_index_nasdaq_row_is_composite_not_ndx(monkeypatch):
+    """IXIX tracks the Nasdaq Composite; the row must not claim Nasdaq-100."""
+    def fetch(keys):
+        return {"GLOBAL_INDEX|IXIX": {"last_price": 24811.59}}
+
+    _stub_global_sources(monkeypatch, quotes_fn=fetch)
+
+    by_name = {
+        row["name"]: row
+        for row in snapshot_mod._upstox_global_index_rows(_FETCHED_AT)
+    }
+
+    assert "NASDAQ COMPOSITE" in by_name
+    assert "US Tech 100" not in by_name
+    assert "NASDAQ 100" not in by_name
+    assert by_name["NASDAQ COMPOSITE"]["close"] == 24811.59
+
+
+def test_us_index_upstox_rows_unwrap_provider_envelope(monkeypatch):
+    """Enveloped ``{source, latency_seconds, as_of, quote}`` payloads parse."""
+
+    def fetch(keys):
+        return {
+            "GLOBAL_INDEX|^DJI": {
+                "source": "upstox",
+                "latency_seconds": 20,
+                "as_of": "2026-12-19T15:29:00Z",
+                "quote": {
+                    "last_price": 44100.0,
+                    "ohlc": {"close": 44000.0},
+                    "volume": 1234,
+                    "timestamp": 1_767_000_000_000,
+                },
+            },
+            # Flat payload stays supported for forward/backward compatibility.
+            "GLOBAL_INDEX|^GSPC": {"last_price": 6000.0, "change_pct": 0.5},
+        }
+
+    _stub_global_sources(monkeypatch, quotes_fn=fetch)
+
+    by_name = {
+        row["name"]: row
+        for row in snapshot_mod._upstox_global_index_rows(_FETCHED_AT)
+    }
+
+    # Dow Jones and US 30 share the ^DJI record; S&P resolves via ^GSPC.
+    assert set(by_name) == {"Dow Jones", "S&P 500", "US 30"}
+    dow = by_name["Dow Jones"]
+    assert dow["close"] == 44100.0
+    assert dow["latency_seconds"] == 20.0
+    assert dow["as_of"] == "2026-12-19T20:59:00+05:30"
+    assert dow["change"] == pytest.approx((44100.0 / 44000.0 - 1) * 100)
+    assert by_name["S&P 500"]["close"] == 6000.0
+
+
+def test_us_index_rows_prefer_upstox_global(monkeypatch):
+    """Every Upstox row present means the fallback source is never consulted."""
+    monkeypatch.setattr(
+        snapshot_mod,
+        "_upstox_global_index_rows",
+        lambda fetched_at: list(_ALL_UPSTOX_ROWS),
+    )
+    monkeypatch.setattr(
+        snapshot_mod,
+        "_tv_us_index_rows",
+        lambda fetched_at: pytest.fail("fallback ran despite every Upstox row"),
+    )
+
+    assert _real_us_index_rows() == _ALL_UPSTOX_ROWS
+
+
+def test_us_index_rows_fill_only_the_missing_row(monkeypatch):
+    """One unresolved row falls back alone; the others stay on Upstox."""
+    present = _index_row("S&P 500", "SPX", "upstox_global", close=6001.0)
+    missing = _index_row("US 30", "US30", "tradingview", close=44000.0, latency=900)
+    monkeypatch.setattr(
+        snapshot_mod, "_upstox_global_index_rows", lambda fetched_at: [present]
+    )
+    monkeypatch.setattr(
+        snapshot_mod, "_tv_us_index_rows", lambda fetched_at: [missing]
+    )
+
+    assert _real_us_index_rows() == [present, missing]
+
+
+@pytest.mark.parametrize("failure", ["missing_modules", "fetch_raises", "empty_payload"])
+def test_us_index_rows_fall_back_to_tradingview(monkeypatch, failure):
+    """Any Upstox failure hands the rows to the existing TradingView source."""
+    if failure == "missing_modules":
+        # None in sys.modules makes the import raise ImportError.
+        monkeypatch.setitem(sys.modules, "market_data.global_instruments", None)
+        monkeypatch.setitem(sys.modules, "market_data.providers.upstox_global", None)
+    elif failure == "fetch_raises":
+        def boom(keys):
+            raise RuntimeError("upstox down")
+
+        _stub_global_sources(monkeypatch, quotes_fn=boom)
+    else:
+        _stub_global_sources(monkeypatch, quotes_fn=lambda keys: {})
+    monkeypatch.setattr(
+        snapshot_mod, "_tv_us_index_rows", lambda fetched_at: [_TV_INDEX_ROW]
+    )
+
+    assert _real_us_index_rows() == [_TV_INDEX_ROW]
+
+
+def test_us_index_rows_empty_when_every_source_fails(monkeypatch):
+    monkeypatch.setitem(sys.modules, "market_data.global_instruments", None)
+    monkeypatch.setitem(sys.modules, "market_data.providers.upstox_global", None)
+    monkeypatch.setattr(snapshot_mod, "_tv_us_index_rows", lambda fetched_at: [])
+
+    assert _real_us_index_rows() == []
+
+
+def test_us_index_rows_cached_for_the_source_delay(monkeypatch):
+    calls: list[str] = []
+
+    def upstox(fetched_at):
+        calls.append(fetched_at)
+        return list(_ALL_UPSTOX_ROWS)
+
+    monkeypatch.setattr(snapshot_mod, "_upstox_global_index_rows", upstox)
+
+    assert _real_us_index_rows() == _ALL_UPSTOX_ROWS
+    assert _real_us_index_rows() == _ALL_UPSTOX_ROWS
+    assert len(calls) == 1
+
+
+def test_us_index_tv_fallback_labels_from_update_mode(mock_tv):
+    """The fallback keeps TV's own declared delay and never guesses live."""
+    mock_tv.return_value = pd.DataFrame(
+        [
+            {"name": "TVC:DJI", "close": 44000.0, "change": 0.4,
+             "update_mode": "delayed_streaming_900"},
+            {"name": "TVC:SPX", "close": 6000.0, "change": -0.2,
+             "update_mode": "streaming"},
+            {"name": "TVC:IXIC", "close": 21000.0, "change": 0.1,
+             "update_mode": "delayed"},
+        ]
+    )
+
+    rows = snapshot_mod._tv_us_index_rows(_FETCHED_AT)
+
+    assert [row["name"] for row in rows] == [
+        "Dow Jones", "S&P 500", "NASDAQ COMPOSITE", "US 30",
+    ]
+    by_name = {row["name"]: row for row in rows}
+    assert {row["source"] for row in rows} == {"tradingview"}
+    assert by_name["Dow Jones"]["latency_seconds"] == 900
+    # TV serves one Dow series; US 30 reuses it instead of inventing a level.
+    assert by_name["US 30"]["latency_seconds"] == 900
+    assert by_name["S&P 500"]["latency_seconds"] == 0
+    assert by_name["S&P 500"]["delayed"] is False
+    # A bare "delayed" declares no amount: latency stays unknown, never live.
+    assert by_name["NASDAQ COMPOSITE"]["latency_seconds"] is None
+    assert by_name["NASDAQ COMPOSITE"]["delayed"] is True
+    # The composite fallback is IXIC, never the Nasdaq-100 (NDX).
+    assert mock_tv.call_args.kwargs["tickers"] == ["TVC:DJI", "TVC:SPX", "TVC:IXIC"]
+
+
+def test_us_index_tv_fallback_returns_empty_on_scan_failure(mock_tv):
+    mock_tv.side_effect = RuntimeError("TV down")
+
+    assert snapshot_mod._tv_us_index_rows(_FETCHED_AT) == []
+
+
+def test_us_snapshot_envelope_carries_index_rows(client, mock_tv, monkeypatch):
+    """Indices ride beside the US stock rows, which keep their own source."""
+    monkeypatch.setattr(
+        snapshot_mod, "_us_index_rows", lambda: [_TV_INDEX_ROW]
+    )
+    mock_tv.return_value = _us_frame([_us_row("AAPL", "NASDAQ", 2e12)])
+
+    body = client.get("/api/market/snapshot?universe=us").json()
+
+    assert body["indices"] == [_TV_INDEX_ROW]
+    assert [row["symbol"] for row in body["rows"]] == ["AAPL"]
+
+
+def test_india_snapshot_envelope_has_no_index_rows(client, mock_tv):
+    mock_tv.return_value = _frame([RELIANCE_ROW])
+
+    body = client.get("/api/market/snapshot").json()
+
+    assert "indices" not in body

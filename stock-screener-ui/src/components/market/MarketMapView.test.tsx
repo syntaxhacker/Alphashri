@@ -777,65 +777,50 @@ describe("market view vocabulary", () => {
 });
 
 describe("visualization registry", () => {
-  test("VIS_OPTIONS registers all fourteen modes in display order with their exact labels", () => {
+  test("VIS_OPTIONS registers the unified vis modes in display order with their exact labels", () => {
     expect(VIS_OPTIONS.map((o) => o.value)).toEqual([
       "heatmap",
       "themes",
       "flow",
       "range52",
-      "proximity52",
       "sector52",
-      "rsiadx",
-      "trend",
+      "quadrant",
       "relvol",
       "race",
       "sectorperiod",
       "corrmatrix",
       "connections",
-      "swing",
     ]);
     expect(VIS_OPTIONS.map((o) => o.label)).toEqual([
       "Heatmap",
       "Themes",
       "Money flow",
       "52W range",
-      "52W proximity",
       "Sector 52W",
-      "RSI × ADX",
-      "Trend alignment",
+      "Quadrant",
       "Relative volume",
       "Bar race",
       "Sector × period",
       "Correlation",
       "Connections",
-      "Extension × Strength",
     ]);
     const defaultMode: VisMode = VIS_OPTIONS[0]!.value;
     expect(defaultMode).toBe("heatmap");
-    expect(normalizeVis("swing")).toBe("swing");
-    expect(normalizeVis("proximity52")).toBe("proximity52");
-    expect(VIS_DATA_SCOPE.proximity52).toBe("universe");
-    expect(VIS_RENDERERS.proximity52).toBeTypeOf("function");
+    // Legacy scatter ids normalize to the unified Quadrant view (preset derived separately).
+    expect(normalizeVis("swing")).toBe("quadrant");
+    expect(normalizeVis("proximity52")).toBe("quadrant");
+    expect(normalizeVis("rsiadx")).toBe("quadrant");
+    expect(normalizeVis("trend")).toBe("quadrant");
+    expect(VIS_RENDERERS.quadrant).toBeTypeOf("function");
   });
 
-  test("every registered viz has a renderer, including all seven new views", () => {
+  test("every registered viz has a renderer", () => {
     for (const option of VIS_OPTIONS) {
       expect(VIS_RENDERERS[option.value]).toBeTypeOf("function");
     }
-    for (const mode of [
-      "range52",
-      "proximity52",
-      "sector52",
-      "rsiadx",
-      "trend",
-      "relvol",
-      "race",
-      "sectorperiod",
-      "corrmatrix",
-    ] as const) {
-      expect(VIS_RENDERERS[mode], `${mode} has no renderer`).toBeTypeOf("function");
-    }
     expect(VIS_RENDERERS.flow, "flow has no renderer").toBeTypeOf("function");
+    expect(VIS_RENDERERS.quadrant, "quadrant has no renderer").toBeTypeOf("function");
+    expect(VIS_RENDERERS.range52, "range52 has no renderer").toBeTypeOf("function");
   });
 
   test("every registered viz has an explicit data scope", () => {
@@ -1171,6 +1156,26 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
       else win.cancelIdleCallback = origCancel;
     };
   }
+
+  test("an identical grouped poll does not rebuild the option", async () => {
+    const restoreIdle = stubIdleNow();
+    try {
+      const initial = [row("A", 100, 55), row("B", 200, 65), row("C", 90, 45)];
+      const [rows, setRows] = createSignal<MarketRow[]>(initial);
+      await renderGrouped(() => <MarketMapView rows={rows()} />);
+      await vi.waitFor(() => expect(groupedData().length).toBeGreaterThan(0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const settled = captured.calls.length;
+
+      // Same values, fresh identities: the live poll shape.
+      setRows(initial.map((item) => ({ ...item })));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(captured.calls.length).toBe(settled);
+    } finally {
+      restoreIdle();
+    }
+  });
 
   test("default is flat with logos on; no sector mode remains in the registry", async () => {
     expect(VIS_OPTIONS.map((o) => o.value)).not.toContain("sector");

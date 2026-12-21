@@ -31,10 +31,6 @@ const SCREENER_OPTIONS = PICKER_SCREENER_ORDER.flatMap((id) => {
   return entry ? [{ value: entry.id, label: PICKER_LABEL_OVERRIDES[entry.id] ?? entry.label }] : [];
 });
 
-function getScoreColor(_score: number): string {
-  return "default";
-}
-
 function pctColor(pct: number): string {
   return pct >= 0 ? palette.POSITIVE : palette.NEGATIVE;
 }
@@ -258,12 +254,9 @@ export function ScreenerSymbolPicker(props: ScreenerSymbolPickerProps) {
                         gap="xs"
                         wrap="nowrap"
                         align="center"
-                        px="xs"
-                        py={3}
+                        px="sm"
                         className="cursor-pointer hover:bg-fin-surface-alt"
                         style={{
-                          "border-radius": "1px",
-                          "background-color": idx() % 2 === 1 ? palette.BG : undefined,
                           position: "absolute",
                           top: `${idx() * ROW_H}px`,
                           left: "0",
@@ -278,26 +271,25 @@ export function ScreenerSymbolPicker(props: ScreenerSymbolPickerProps) {
                           onChange={() => toggleStock(stock.symbol)}
                           data-testid={`stock-check-${stock.symbol}`}
                         />
-                        <Text size="xs" fw={500} style={{ "font-family": "monospace", width: "88px" }}>
+                        <Text size="xs" fw={500} className="font-mono tabular-nums" style={{ width: "88px" }}>
                           {stock.symbol}
                         </Text>
-                        <Text size="xs" ta="right" style={{ "font-family": "monospace", width: "82px" }}>
+                        <Text size="xs" ta="right" className="font-mono tabular-nums" style={{ width: "82px" }}>
                           {formatPrice(price)}
                         </Text>
-                        <Text size="xs" ta="right" c={pctColor(pct)} style={{ "font-family": "monospace", width: "65px" }}>
+                        <Text size="xs" ta="right" c={pctColor(pct)} className="font-mono tabular-nums" style={{ width: "65px" }}>
                           {pct >= 0 ? "+" : ""}{pct.toFixed(1)}%
                         </Text>
-                        <Show when={stock.touched_52w}>
-                          <Text size="xs" ta="center" c="primary" style={{ "font-family": "monospace", width: "72px" }}>
-                            {formatTouchDate(stock)}
-                          </Text>
-                        </Show>
-                        <Show when={!stock.touched_52w}>
-                          <Text size="xs" ta="center" c="dimmed" style={{ width: "72px" }}>
-                            -
-                          </Text>
-                        </Show>
-                        <Badge size="sm" color={getScoreColor(stock.score)} variant="filled" style={{ width: "36px" }}>
+                        <Text
+                          size="xs"
+                          ta="center"
+                          c={stock.touched_52w ? "primary" : "dimmed"}
+                          className="font-mono tabular-nums"
+                          style={{ width: "72px" }}
+                        >
+                          {stock.touched_52w ? formatTouchDate(stock) : "-"}
+                        </Text>
+                        <Badge size="sm" variant="light" style={{ width: "36px" }}>
                           {stock.score}
                         </Badge>
                       </Group>

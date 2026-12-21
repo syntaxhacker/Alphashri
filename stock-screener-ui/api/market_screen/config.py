@@ -11,9 +11,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from api.tv import INTRADAY_CHANGE_FIELDS, USA_EXCHANGES
+from api.tv import FRAME_LIMIT, INTRADAY_CHANGE_FIELDS, USA_EXCHANGES
 
 from .fields import EXTRA_COLUMNS
+
+#: Request cap shared by the router and the snapshot assembly. India and USA
+#: TV scans both cap at 4000 rows, so the request cap and the ladder's top
+#: rung share the canonical frame limit.
+MAX_LIMIT = FRAME_LIMIT["india"]
+#: Upper bound for the optional `symbols` filter on GET /api/market/snapshot.
+MAX_SYMBOLS = 20
 
 #: Dashboard screener frame (the exact current row contract).
 COLUMNS = [

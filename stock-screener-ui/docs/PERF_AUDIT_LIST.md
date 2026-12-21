@@ -546,3 +546,169 @@ Implemented by subagent `ses_d7ac6f85bffeKTYg1erKbtTBEM`, re-verified by main ag
 - **[L] Saved config / strategies / bots / correlation / sector correlation / `useStoreSnapshot`** — collapsed hydration/fetch transitions and field-scoped subscriptions; `CorrelationTab` uses per-field primitive accessors; `useStoreSnapshot` accepts optional `equals` comparator.
 - **Risks/unresolved:** audit #10/#11 generic global-channel fanout/microtask batching intentionally left for a later pass; `optionsWorkspace` trailing debounce means immediate localStorage assertions need timer advance. One unrelated pre-existing `ReplayChartHost.test.tsx` failure exists untouched.
 - **Verification:** `bun run typecheck` passed; `oxlint` on changed files clean; targeted vitest re-run in `perf/fixes-batch-2`: store/API/hook suites **434 passed, 1 skipped** (12 files), component suites **72 passed** (4 files); subagent broader runs totaled 5000+ targeted tests across affected areas.
+
+## Tick — 2026-12-17 19:07 UTC (30-min tick, automation)
+
+- **State / context:** app restarted 19:00 UTC on merged `origin/develop` (`03fe4aef3`, includes #859 perf fixes and #858 recordings archive). All running: API PID 88324 (uvicorn child 88326, :8765), UI PID 88413 (vite node 88416, :5173), both HTTP 200.
+- **Load/idle:** loadavg `0.18 0.69 1.40` (2 vCPU), CPU idle ~85.0% — benchmark valid.
+- **Warm API p50/max (8 runs, valid):** `/api/health` 1.2/1.3 ms · `/api/market-ticker` 1.8/2.0 ms · `/api/bots/summary` 4.2/6.3 ms · `/api/paper/analytics` 3.8/4.7 ms · `/api/paper/trades` 2.8/3.0 ms · `/api/agri/filters` 3.4/3.9 ms · `/api/chart-patterns/results` 16.2/19.6 ms. All healthy; results warm p50 higher than pre-merge 9.6 ms but well below prior slow path.
+- **Memory (RSS, fresh uptime ~7 min):** uvicorn **688,100 KB (~672 MB)** (down from 854,736 KB / ~835 MB last tick), vite node **474,636 KB (~464 MB)**; `[resources]` log `rss_mb=671.3 threads=13 fds=58`.
+- **Slow-path change:** first cold `/api/chart-patterns/results` call after restart hit `SLOW_API` at 19:07:53 with **ttfb 2556.1 ms** (total 2556.7 ms), then 8 warm runs were 16.2 ms p50. No `results enrich ... exceeded 10.0s budget` warning; prior repeated 10 s enrichment stalls not seen in new log.
+- **Log (new file 1,006 lines / 104,494 B; old `.1` 287,283 B at restart):** 26 `error|traceback|exception` lines (known Fyers token missing, Redis unavailable, caldaily SSL retries, paper journal fallback); `SLOW_API` 3: startup login **4037.2 ms** (200), external `market/snapshot` 588.0 ms, first results call 2556.1 ms. No newer `database is locked` traceback; `[PatternsLive] seed paused` / `seeding pass complete seeded=0 skipped=0 done=0` repeats; tail normal news/scrapling INFO.
+
+## Tick — 2026-12-17 19:37 UTC (30-min tick, automation)
+
+- **State / context:** app restarted 19:26 UTC for backtest persistence fix (PR #860; merged 19:30 `1bcac0a66`). All running: API PID 104325 (uvicorn child 104327, :8765), UI PID 104415 (vite node 104417, :5173), both HTTP 200.
+- **Load/idle:** loadavg `0.33 0.60 0.79` (2 vCPU), CPU idle ~85.1% — benchmark valid.
+- **Warm API p50/max (8 runs, valid):** `/api/health` 1.1/1.5 ms · `/api/market-ticker` 1.3/1.4 ms · `/api/bots/summary` 2.8/4.1 ms · `/api/paper/analytics` 2.4/3.2 ms · `/api/paper/trades` 2.8/2.8 ms · `/api/agri/filters` 3.3/4.3 ms · `/api/chart-patterns/results` 17.2/20.2 ms. All healthy; lower/stable vs last tick (results p50 16.2→17.2 ms, max 19.6→20.2 ms).
+- **Memory (RSS, fresh uptime ~11 min):** uvicorn **581,196 KB (~568 MB)** (down from 688,100 KB / ~672 MB last tick), vite node **446,888 KB (~436 MB)**; `[resources]` progression `rss_mb=401.6 threads=10 fds=15` → `561.7` → `567.4 threads=13 fds=51`.
+- **Log (new file 855 lines / 100,513 B; old `.1` 54,133 B at 19:26 restart):** 26 `error|traceback|exception` lines (known Fyers token missing, Redis unavailable, caldaily SSL retries, paper journal fallback); `SLOW_API` 1: startup login **987.3 ms** (200) at 19:26:50; no results 10s enrichment budget warning, no DB-lock traceback. `[PatternsLive]` seed paused/complete repeats; tail is clean benchmark HTTP 200s.
+
+## Verification sweep — 2026-12-18 (every seed #1-#56 + audit/tick findings)
+
+*Subagent sweep in the shared worktree: re-read the current `develop` code (never trusting the line numbers in older entries), fixed what was still open, and ran targeted suites only. No builds, dev servers, Playwright or full suite were run in this lane (per the repo's CPU/subagent rules), so build-measured items are marked MONITORING-ONLY with the last recorded measurement instead of being claimed fixed.*
+
+Status legend: **FIXED** = code evidence in the tree + a targeted test/measurement;
+**PARTIAL** = a real bound/improvement landed but the finding is not fully closed;
+**NO DEFECT** = re-check showed the original claim was stale;
+**MONITORING-ONLY** = measurement/trend item, no actionable code defect found.
+
+Final targeted verification of every file touched in this sweep: backend **580 passed**
+(24 files, 31.7 s: market screen/snapshot/stream, TV cache, catalyst, news, ws auth,
+strategy performance, pattern images, SQLite lock retry, auth/DB pragmas, chart-pattern
+enrich/stream timeouts, seed budget, Fyers refresh/WS, admin); frontend `src/state` +
+`src/hooks` **1,179 passed, 1 skipped** (64 files) plus the focused
+`createSubscriber/optionsStore/optionsPaper/useOptionsState` run (87 passed);
+OpenAPI drift guard 25 passed.
+
+### Seed findings #1-#56
+
+| # | Status | Evidence (2026-12-18 sweep) |
+|---|---|---|
+| 1 | PARTIAL | News stack init moved from module scope into the lifespan (`_init_news_runtime`), `trending_upside`, `api.market_screen.snapshot` and its dependants are now lazy imports. Measured `import api_server_fastapi` (CI_MODE=1): **2.43 s -> 1.65 s** (~32% less); snapshot/trending modules absent from `sys.modules` after import. Router registration remains eager (see #42). |
+| 2 | NO DEFECT | `async def _fetch_chart_frame` already uses `await asyncio.sleep`; the only `time.sleep` is in sync threadpool contexts (see #6). No change. |
+| 3 | PARTIAL | `api/pattern_images.py` list now projects `pattern_id` and is capped at `MAX_LISTED_IMAGES` (catalog + 64 slack; test inserts cap+25 rows, 10 passed). `api/strategy_performance.py` now GROUP BYs in SQL instead of loading every window trade (new `tests/api/test_strategy_performance.py`, 1 passed). `api/reports_api/movers.py:125` is bounded by the Nifty-50 IN-list on the covering index; `api/levels_api/service.py:562/673/699` are bounded by the cached populated-52W payload and by `symbol`+`job_id` scopes. Remaining `.all()` sites were sampled: most are small reference/config tables or already filtered; `api/notifier/service.py:881` (per-user prefs fan-out, one row per user) stays uncapped. |
+| 4 | FIXED (prior wave) | `sectorDetail.tsx`/`sectorMovers.tsx` import from `sectorPanelStore`; `sectorTable` is its own chunk (recorded in the wave-1 notes above). No build was run in this lane to re-measure. |
+| 5 | MONITORING-ONLY | Reconciled `perf/bundle-sizes.json` (generated, gitignored) against `perf/budgets.json`: largest chunk **281.1 kB vs 520 kB budget (PASS)**; total JS **5,469.65 kB vs 4,800 kB budget (WARN, +14%)**. Budget policy is warning-only, so this is a recorded miss, not a gate; no budget was changed. Optimising the total needs a measured build (not allowed in this lane). |
+| 6 | FIXED | `_kick_stale_first_refresh` (`api/chart_patterns.py`) now documents the thread-only contract: `time.sleep` backoff at ~1564 runs inside the daemon `_run` thread started at the end of the function; async callers only receive the scheduled bool. |
+| 7 | FIXED | AST scan of every `async def` under `api/` for sync `requests.*` calls: only `api/market_history.py:130` and `api/sector.py:427`, both already wrapped in `asyncio.to_thread`. TV/heatmap callers were fixed in the TV wave; `logo_routes` handlers are sync `def` (threadpool). |
+| 8 | FIXED (prior wave) | `start.sh` rotates the previous log to a 5 MB cap (`API_LOG_MAX_BYTES`), helpers tested. |
+| 9 | FIXED (prior wave) | Loaded-banner prints gated behind `ALPHASHRI_VERBOSE_STARTUP`. |
+| 10 | FIXED (prior wave) | US notifier snapshot tick short-circuits on `TvCookiesUnavailable` with one warn, no traceback. |
+| 11 | FIXED (prior wave) | Journal fallback in `api/paper/history.py` guarded with a one-way flag + single warning. |
+| 12 | FIXED | `.github/workflows/refresh-levels.yml`: new early `precheck` step (stdlib Python + `gh`, before setup-uv) computes the expected session and sets `skip`; uv/install/fetch are gated on it and compute reuses `session_date`. All downstream steps also require `precheck.skip != 'true'`. `yaml.safe_load` OK. |
+| 13 | FIXED (collect-once still conservative) | `.github/workflows/test.yml`: `fetch-depth` is now `0` only for shard 1 on `pull_request` (the tier guard diffs the PR base), `1` elsewhere. Collection remains per shard by design: a single collect job would need an artifact handoff + `needs:` and an empty-list failure mode; documented in the workflow comment. `yaml.safe_load` OK. |
+| 14 | FIXED | `.github/workflows/test.yml`: `push` now carries the same `paths` list as `pull_request` via a YAML anchor (`&ci_paths` / `*ci_paths`); parse check confirms both lists are equal. |
+| 15 | FIXED (prior wave) | Integration conftest uses the session schema template + per-test SQLite backup clone. |
+| 16 | FIXED (prior wave) | Integration conftest uses a cost-4 fixture hash. |
+| 17 | FIXED (prior wave) | `client_with_db` no longer re-runs `create_all` on the cloned engine. |
+| 18 | FIXED (prior wave) | Index-alert loader TTL-cached, projected columns. |
+| 19 | FIXED | `_load_watch_sma_rules` already projects `user_id/version/config` and caps rules at `_WATCH_SMA_MAX_RULES`; a TTL cache was deliberately not added because the documented contract is "direct DB edits apply next tick". Re-verified in code; `tests/notifier/test_watch_rules.py + test_service.py` 241 passed. |
+| 20 | FIXED (prior wave) | Watch-items loader projects columns on the cache-miss read. |
+| 21 | FIXED (prior wave) | Pattern tick uses projected hit columns and a bounded recent-combo discovery. |
+| 22 | FIXED (prior wave) | Completed-combo discovery bounded to the newest 200 jobs. |
+| 23 | FIXED (prior wave) | Mark-all-read chunked into bounded ID windows. |
+| 24 | FIXED (prior wave) | Bot auto-recovery eager-loads strategies (`selectinload`). |
+| 25 | FIXED (prior wave) | Strategy-performance trade load filtered to the bot's strategies + projected columns. |
+| 26 | FIXED (prior wave) | Dashboard analytics capped (`MAX_DASHBOARD_TRADES=20000`) with projected bot columns. |
+| 27 | FIXED (prior wave) | Paper analytics capped (20k) with single-pass rollup. |
+| 28 | FIXED (prior wave) | Paper aggregated sums `net_pnl` in SQL per strategy. |
+| 29 | FIXED (prior wave) | Admin news-queue rebuild uses bounded `INSERT OR IGNORE ... SELECT ... LIMIT`. |
+| 30 | FIXED | `list_images` offloaded via `asyncio.to_thread`; list read is now bounded/projected too (#3). `tests/test_pattern_images.py` 10 passed. |
+| 31 | FIXED (prior wave) | Upload DB/file work offloaded; only `file.read()` awaited. |
+| 32 | FIXED (prior wave) | Delete DB/file work offloaded. |
+| 33 | FIXED (prior wave) | `debug_52w` fetch/build runs via `to_thread`. |
+| 34 | FIXED | `enqueue_news_analysis` now builds the bounded SQL and runs table-ensure + write transaction in `asyncio.to_thread`; response shape unchanged. `tests/api/test_admin.py` 51 passed. |
+| 35 | FIXED (prior wave) | SSE prefs/head/replay ORM reads offloaded before `StreamingResponse`. |
+| 36 | FIXED (prior wave) | `update_strategy` bot reload-signal DB/fs work moved into a threaded helper. |
+| 37 | FIXED (prior wave) | Options-paper `place_order` sync persistence extracted and run via `to_thread`. |
+| 38 | FIXED (prior wave) | Options-paper `add_leg` sync persistence extracted and run via `to_thread`. |
+| 39 | FIXED (prior wave) | Backtest history/detail/delete DB/Redis calls offloaded. |
+| 40 | FIXED | `_run` already offloads `data_loader`/`_evaluate` via `to_thread` (prior wave). `rerun_for_chart` (sync method) was re-checked: it has **no callers anywhere in the repo**, so no async caller can block on it; no change made. |
+| 41 | FIXED | `api_server_fastapi.py` no longer calls `_init_news_modules()` at import; `_init_news_runtime()` runs in the lifespan (non-CI) before the news tasks, and `api/news_routes.py` already only re-exports defaults. News route tests (300-test batch incl. `test_news_api.py`, `test_news.py`, `test_ws_news_auth.py`) passed. |
+| 42 | PARTIAL | Same measured import cut as #1 (2.43 -> 1.65 s). All 62 included routers are still registered eagerly so OpenAPI/routes/tests are unchanged (`tests/contract/test_openapi_sync.py` 25 passed); a full lazy feature-grouped registration was judged too risky for this sweep (route introspection and dependency overrides are used widely in tests). |
+| 43 | FIXED | `_prebuild_route_dependants` is now selective and config-gated: `ROUTE_DEPENDANTS_PREBUILD=hot` (default) prebuilds only hot prefixes, `all` or `off` override. Measured on the imported app: hot **43/62** wrappers, all 62, off 0; lifespan prints the mode. |
+| 44 | FIXED (prior wave) | Startup `_load_instruments()` removed; lazy load on first symbol use. |
+| 45 | FIXED (prior wave) | Sourcemap/Sentry Vite plugin gated behind Sentry credentials. |
+| 46 | FIXED (prior wave) | ReplayChartHost creates the chart once; bars/height update via `setData`/`applyOptions`. |
+| 47 | FIXED (prior wave) | ScreenerSymbolPicker windowed. |
+| 48 | FIXED (prior wave) | SectorCorrelationTab uses per-field selectors (panel variant too). |
+| 49 | FIXED (prior wave) | Both `/options` branches lazy-loaded. |
+| 50 | FIXED (prior wave) | Paper chart index symbols consult `get_cached_candles` before tape parsing. |
+| 51 | FIXED | `_find_last_trading_day` (sync endpoint helper, runs in FastAPI's threadpool) now filters the successful probe by IST session and writes it to the chart cache under the resolved date; the caller's existing `get_cached_candles(sym, actual_date)` lookup then reuses it instead of re-fetching upstream. Return contract is still `str`. `tests/api/test_paper_chart.py + test_paper_chart_extended.py` 36 passed. |
+| 52 | FIXED (prior wave) | Chart-cache dated dirs older than 7 days pruned after save. |
+| 53 | FIXED (prior wave) | 45 s merged 52W-range memo (off under pytest). |
+| 54 | FIXED (prior wave) | mtime-keyed cache for theme seed/index registry/sector snapshot. |
+| 55 | FIXED (prior wave) | mtime+TTL cache for the sector instrument-key map. |
+| 56 | FIXED (prior wave) | mtime+size cache for parsed band-labels artifact. |
+
+### Audit-lane findings (non-seed numbering)
+
+#### TV client audit (`api/tv/*`, `api/heatmap.py`) + follow-up
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 | FIXED (prior wave) | Heatmap handlers offload `_get_cached_data` via `to_thread`. |
+| 2 | FIXED (prior wave) | `_required_cookies` uses `get_tv_cookies()`, no forced refresh on the negative cache. |
+| 3 | FIXED (prior wave) | Cookie extraction happens outside `_lock`, publish double-checked. |
+| 4 | FIXED (prior wave) | Library query path routed through the pooled session. |
+| 5 | FIXED (prior wave) | `scan_frame` builds the DataFrame from arrays; numeric coercion skips numeric columns. |
+| 6 | FIXED (prior wave) | `_BoundedCache` enforces entries/bytes/rows budgets. |
+| 7 | FIXED | Single auth-retry owner: transport marks `_tv_auth_retried`; cache never heals twice. Snapshot now imports the same predicates (`is_auth_failure`, `cookies_changed`) and honours the marker. |
+| 8 | FIXED | Delayed-feed heal rescans only when the refreshed cookie jar changed (`cookies_changed`), in both `api/tv/cache.py` and `api/market_screen/snapshot.py`; unchanged jar caches the delayed frame. |
+| 9 | FIXED (prior wave) | Per-descriptor short failure backoff markers. |
+| 10 | FIXED (prior wave) | Cookies installed on the thread-local session jar. |
+| follow-up (snapshot double-retry) | FIXED | `api/market_screen/snapshot.py:_fetch_frame_with_heal` no longer owns a second policy copy: it reuses `api.tv.cache` predicates, skips the heal when the transport already retried, and only rescans on a changed jar. New tests in `tests/api/test_market_screen.py` cover the transport-retried 401 and the unchanged-jar cases; `test_market_screen.py + test_tv_*.py` = 236 passed. |
+
+#### market_data / market_feed audit (`market_data/*`, `market_feed/*`)
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 | FIXED (prior wave) | Instrument symbol->key cache + plain `trading_symbol.in_(...)` on the index; exact-miss fallback is cached. |
+| 2 | FIXED (prior wave) | Thread-local SDK client + shared bounded executor. |
+| 3 | FIXED (prior wave) | Module-level reused rate limiter. |
+| 4 | FIXED (prior wave) | Vectorised session resampler (parity on 200 randomized cases). |
+| 5 | FIXED (prior wave) | 1d OHLC chunks use the shared bounded runner. |
+| 6 | FIXED (prior wave) | Alpaca pages converted incrementally + per-timeframe lookback caps. |
+| 7 | FIXED (prior wave) | Tape normalized/sorted once at the fetch boundary. |
+| 8 | FIXED (prior wave) | Backfill session-date set precomputed once. |
+| 9 | FIXED (prior wave) | US session calendar cached with a bounded `_is_session` memo. |
+
+#### Frontend stores audit (`src/state/*`, `src/hooks/useStoreSubscription.ts`)
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 | FIXED (prior wave, backtest owner) | Backtest chart-data batched through `setChartDataBatch`; this lane did not touch backtest files. |
+| 2 | FIXED (prior wave) | `src/state/replay.ts` has `batchReplayUpdates` + field-scoped subscriber. |
+| 3 | FIXED (prior wave) | `src/state/paperTrading.ts` uses `createFieldSubscriber` with field-aware patch/refresh. |
+| 4 | FIXED (prior wave) | `src/state/chartPatterns.ts` field notifications; `patternResults` field-scoped. |
+| 5 | FIXED (prior wave) | `notifierStore` keeps an id `Set` and patches single events. |
+| 6 | FIXED (prior wave) | `optionsDock` uses Solid `batch()` for chain patching. |
+| 7 | FIXED (prior wave) | `optionsWorkspace` persists on a 300 ms trailing debounce (`WORKSPACE_PERSIST_DEBOUNCE_MS`). |
+| 8 | FIXED (prior wave) | `correlation.ts` field-scoped; CorrelationTab uses primitive per-field accessors. |
+| 9 | FIXED | `useStoreSnapshot(subscribe, getState, equals?)` already accepts an optional comparator. |
+| 10 | FIXED | Added `batch(fn)` to both subscriber factories; migrated `useOptionsState`'s last global wildcard listener to `subscribeToFields(OPTIONS_STORE_FIELDS)` and removed the fieldless notifies from `optionsStore` (init/reset now notify explicit fields). `optionsPaper` was already fully field-tagged. `createSubscriber/optionsStore/optionsPaper/useOptionsState` tests: 87 passed (5 files). |
+| 11 | FIXED | `batch(fn)` coalesces synchronous notifies: global listeners wake once, field listeners once for the union of fields, nested batches flush at depth 0, flush still happens when the body throws. Unit tests added in `src/state/createSubscriber.test.ts`. |
+| 12 | FIXED (already in tree) | Screener store uses `createFieldSubscriber` + field-scoped `useScreenerState`. |
+| 13 | FIXED (prior wave) | `strategies.ts`/`bots.ts` use field subscribers. |
+| 14 | FIXED (prior wave) | `savedConfig.ts` field-scoped + debounced persistence. |
+| 15 | FIXED (prior wave) | `sectorCorrelation.ts` field-scoped notifications. |
+
+### Tick findings (2026-12-16/17 entries)
+
+| Tick finding | Status | Evidence |
+|---|---|---|
+| #10 notifier US snapshot TV-cookie traceback spam | FIXED (prior wave) | Short-circuit + one warn per universe. |
+| #11 `/api/paper/trades` journal-import traceback per request | FIXED (prior wave) | One-way flag + single warning. |
+| SQLite `database is locked` 500 on auth login during startup/background writes (2026-12-17 18:37) | FIXED | `db/database.py`: `busy_timeout` 5000 -> **30000 ms** (env `SQLITE_BUSY_TIMEOUT_MS`), driver `timeout` matched, plus `retry_on_sqlite_lock()` (jittered exponential backoff, session rollback between attempts) applied to the login DB work. New `tests/test_sqlite_lock_retry.py` (4 passed: real two-connection lock released by a thread, non-lock errors not retried, predicate, configured timeout); auth/db batch 135 passed. |
+| `[PatternsLive] seed paused` / `seeding pass complete seeded=0` / per-symbol `seed returned False` log spam | FIXED | Pause/resume logs only on transition, pass summary only when counts change, per-symbol failure line once per `(symbol, pending set)` (bounded 512 entries, cleared on success). New dedupe tests; `tests/test_pattern_live_seed_budget.py` 13 passed. |
+| Cold `/api/chart-patterns/results` enrich stalls at the 10 s budget | PARTIAL | The 10 s budget is intentional and still applies to the first miss. Added a 30 s per-key timeout marker (`CHART_RESULTS_ENRICH_TIMEOUT_TTL_SEC`) so a repeat page load inside the window serves frame-less items immediately instead of waiting the full budget again. New regression test; `test_chart_patterns_enrich_timeout.py + stream_timeout.py` 14 passed. A true fix needs the upstream fetch itself to be faster, which is outside this lane. |
+| Fyers sync `ensure_fyers_access_token` on the event loop | FIXED | `api/reports_api/fyers_ws.py:_resolve_token` is now `async` and awaits `ensure_fyers_access_token_async()` at both call sites (supervisor, ws endpoint); `POST /api/brokers/fyers/refresh` (async route) awaits the async variant too. `test_fyers_refresh.py` 17 passed, `test_fyers_ws.py` 9 passed (its sync `_resolve_token` patches were updated to async), `test_admin.py` 51 passed. |
+| RSS / Vite dev-server growth, cold login latency, warm results latency | MONITORING-ONLY | No actionable code defect identified in this pass. Latest ticks: uvicorn RSS plateaus ~568-905 MB with restarts, Vite 436-1026 MB creep, warm results p50 16-17 ms. The SQLite retry above mitigates the cold-login lock failure; the remaining cold-login time is bcrypt + first-request import, not a bound this lane can remove. |
+
+### Residuals / blocked
+
+- #1/#42: router registration is still eager; the measured win is the deferred heavy imports. A lazy feature-grouped registration would need an OpenAPI/route-introspection compatibility layer first.
+- #3: the `.all()` surface is broad; this sweep bounded the listed examples plus `strategy_performance`, but `api/notifier/service.py:881` (prefs fan-out) and other small reference-table reads remain uncapped by design.
+- #5: total JS is 14% over the initial budget (warning-only). Needs a measured build to act on.
+- #12/#13/#14 workflow changes are in the working tree only (no git operations in this lane; main agent pushes).

@@ -135,7 +135,7 @@ export function PositioningPanel(props: PositioningPanelProps) {
           data-testid="positioning-error"
           data-kind={errorKind()}
           role="alert"
-          className="flex flex-col gap-[64px]"
+          className="flex flex-col gap-2"
         >
           <Show
             when={isUnauthorized()}

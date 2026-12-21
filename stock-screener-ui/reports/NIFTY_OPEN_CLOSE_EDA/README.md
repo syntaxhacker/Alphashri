@@ -18,11 +18,11 @@ separately.
 - Data: Upstox V3 1-minute candles, **NIFTY index** (headline, points-only —
   index candles carry zero volume on every bar, verified; no volume ratio is
   fabricated for the index). A labelled supplement uses the live futures
-  contract `NIFTY FUT 29 DEC 26` (true volume, 21 sessions, single contract,
+  contract `NIFTY FUT 29 DEC 26` (true volume, 23 sessions, single contract,
   no roll/stitch).
-- Sample: 257 complete sessions, 2025-12-01 → 2026-12-15, session 09:15–15:30
-  IST (375 bars/session; 257 of 258 fetched sessions complete, 1 partial
-  session of 70 bars dropped by the ≥360-bar rule).
+- Sample: 731 complete sessions, 2024-01-01 → 2026-12-17, session 09:15–15:30
+  IST (≈375 bars/session; sessions with <360 in-session bars are dropped by the
+  ≥360-bar rule: 2025-10-21 muhurat 60 bars and 2026-12-18 in-progress 141 bars).
 - Why index, not stitched futures (evidence): Upstox futures 1-minute history
   for past expiries is not obtainable through the sanctioned routes — the
   public instruments master and `/v2/instruments/search` expose only live
@@ -39,36 +39,36 @@ FULL = all six buckets; CORE = 10:15/11:15/12:15/13:15 buckets (excludes the
 09:15 open bucket and the 14:15 close bucket).
 
 - **The all-bucket hot start is mostly the 09:15 open bucket.** Pooled over
-  all bars, minute 0 = 2.14× MID (full) / 1.09× (core); pooled first 5 minutes =
-  1.39× (full) / 1.04× (core). Per day against itself (per-day median):
-  first-5 points median 1.36× full [1.33–1.39] but only 1.03× core;
-  first-1 median 2.06× full / 1.07× core.
-  The 09:15 bucket alone runs first-5 = 2.71× its own middle (minute 0 =
-  5.98×), the open itself.
-- **Endings are quiet in range, slightly continuing in direction.** Last-5
-  points: 0.95× full / 0.97× core per-day medians (core minute 59: 0.95×).
-  Hour-so-far → last 5 agrees 52.6% full / 53.4% core — slight continuation,
-  the opposite sign from MNQ's fading endings. First 5 → rest is a coin flip
-  (50.8% full / 49.8% core); first 1 → rest is slightly above (52.7% / 54.5%).
+  all bars, minute 0 = 1.97× MID (full) / 1.09× (core); pooled first 5 minutes =
+  1.31× (full) / 1.05× (core). Per day against itself (per-day median):
+  first-5 points median 1.31× full [1.29–1.32] but only 1.04× core;
+  first-1 median 1.90× full / 1.06× core.
+  The 09:15 bucket alone runs first-5 = 2.30× its own middle (minute 0 =
+  5.13×), the open itself.
+- **Endings are quiet in range, slightly fading in direction.** Last-5
+  points: 0.93× full / 0.97× core per-day medians (pooled core minute 59: 0.97×).
+  Hour-so-far → last 5 agrees 49.0% full / 49.3% core — no continuation edge,
+  the same fading sign as MNQ's endings. First 5 → rest is a coin flip
+  (49.5% full / 49.2% core); first 1 → rest is slightly above (51.2% / 51.9%).
 - **Concentration (points travelled = sum of 1-min high–low):** top-2 buckets
-  (09:15 + 14:15) carry 40.8% of all points travelled; the 09:15 bucket alone
-  carries 24.0%. Inside the 09:15 bucket the first 5 minutes carry 19.6% of
+  (09:15 + 14:15) carry 40.6% of all points travelled; the 09:15 bucket alone
+  carries 24.0%. Inside the 09:15 bucket the first 5 minutes carry 17.2% of
   its points travelled (uniform benchmark 8.3%); in core buckets first-5
-  shares are 8.1–9.5% (≈ uniform) and last-5 shares 7.7–8.4%.
+  shares are 8.2–9.4% (≈ uniform) and last-5 shares 7.6–8.5%.
 - **Boundary sensitivity:** pooling first-5/MID over all six buckets gives
-  1.387×; excluding the 09:15 bucket gives 1.021× — including the open bucket
-  inflates the pooled ratio by 26.4% (the direction of MNQ's hour-9 bias,
-  larger). CORE is the clean read. The 14:15 bucket's last 5 run 1.02× its
-  middle (minute 59: 1.11×) vs 0.81–1.02× in the other buckets — mild close
-  knock-on. The 15:15 partial runs 6.9 points/min = 0.71× the 14:15 middle
+  1.311×; excluding the 09:15 bucket gives 1.028× — excluding the open bucket
+  cuts the pooled ratio by 21.6% (the direction of MNQ's hour-9 bias). CORE is
+  the clean read. The 14:15 bucket's last 5 run 0.92× its middle (minute 59:
+  0.90×), at the low end of the 0.92–1.02× in the other buckets — no close
+  knock-on. The 15:15 partial runs 7.6 points/min = 0.80× the 14:15 middle
   level (reported separately, excluded from headlines).
 - **Range travelled is not net travel:** first-5 net move beats the average
-  middle 5-minute block in only 51.2% of full candles (46.9% core); last-5 in
-  39.8% / 42.4%. The hot start is mostly back-and-forth range.
-- **Futures volume supplement (21 sessions, `NIFTY FUT 29 DEC 26`):** pooled
-  first-5 volume = 2.16× its middle, dominated by the 09:15 bucket (33.9% of
+  middle 5-minute block in only 50.0% of full candles (46.4% core); last-5 in
+  38.9% / 41.5%. The hot start is mostly back-and-forth range.
+- **Futures volume supplement (23 sessions, `NIFTY FUT 29 DEC 26`):** pooled
+  first-5 volume = 2.19× its middle, dominated by the 09:15 bucket (33.0% of
   futures volume). Small-sample cross-check only — it cannot support the
-  257-day concentration claims.
+  731-day concentration claims.
 
 Descriptive statistics only — not a trading test (no costs, slippage, or
 out-of-sample test).
@@ -95,7 +95,7 @@ out-of-sample test).
 - `data/within_hour_tertiles.csv` — within-hour same-direction chances by move-size thirds
 - `data/abs_block_moves.csv` — absolute net block moves in points (first-5 / middle blocks / last-5)
 - `data/boundary_cases.csv` — open/close/partial boundary figures (incl. the exclude-09:15 sensitivity)
-- `data/futures_volume_supplement.csv` — pooled futures volume per window (21 sessions)
+- `data/futures_volume_supplement.csv` — pooled futures volume per window (23 sessions)
 
 ## Reproduce
 

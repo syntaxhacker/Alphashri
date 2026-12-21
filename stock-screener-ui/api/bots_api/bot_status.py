@@ -64,11 +64,83 @@ def _sync_list_available_strategies(db: Session) -> list:
 
 
 def _sync_list_bots(user_id: int, db: Session) -> list:
-    from db.models import BotConfig
-    from .bots_router import bot_to_response
-    
+    from db.models import BotConfig, BotRuntimeState, StrategyConfig
+    from .bots_router import bot_strategies, is_bot_running
+    from api.watchlist_utils import parse_watchlist_json
+
     bots = db.query(BotConfig).filter(BotConfig.user_id == user_id).order_by(BotConfig.name).all()
-    return [bot_to_response(bot, user_id, db=db) for bot in bots]
+    if not bots:
+        return []
+
+    bot_ids = [bot.id for bot in bots]
+
+    # Batch: strategy links + strategy rows (avoids 2N queries from bot_to_response).
+    strategy_rows_by_bot: dict[int, list] = {bot_id: [] for bot_id in bot_ids}
+    strategy_ids: list[int] = []
+    link_rows = db.execute(
+        bot_strategies.select().where(bot_strategies.c.bot_id.in_(bot_ids))
+    ).fetchall()
+    for row in link_rows:
+        strategy_rows_by_bot.setdefault(row.bot_id, []).append(row)
+        strategy_ids.append(row.strategy_id)
+
+    strategies_by_id = {
+        s.id: s
+        for s in db.query(StrategyConfig).filter(StrategyConfig.id.in_(list(set(strategy_ids)))).all()
+    } if strategy_ids else {}
+
+    # Batch: runtime state (avoids N queries).
+    runtime_by_bot = {
+        rs.bot_id: rs
+        for rs in db.query(BotRuntimeState).filter(BotRuntimeState.bot_id.in_(bot_ids)).all()
+    }
+
+    responses = []
+    for bot in bots:
+        running, pid = is_bot_running(user_id, bot.id)
+        status_unknown = running is None
+        running = bool(running)
+
+        strategies = []
+        for row in strategy_rows_by_bot.get(bot.id, []):
+            strategy = strategies_by_id.get(row.strategy_id)
+            if strategy:
+                strategies.append({
+                    'id': strategy.uuid,
+                    'strategy_id': strategy.uuid,
+                    'name': strategy.name,
+                    'strategy_type': strategy.strategy_type,
+                    'max_positions': row.max_positions,
+                    'capital_allocation_pct': row.capital_allocation_pct,
+                    'enable_shorts': strategy.enable_shorts,
+                })
+
+        bot_runtime = runtime_by_bot.get(bot.id)
+        watchlist, strategy_watchlists = parse_watchlist_json(
+            getattr(bot_runtime, "watchlist", None) if bot_runtime else None
+        )
+
+        responses.append(BotResponse(
+            id=str(bot.uuid) if bot.uuid else str(bot.id),
+            uuid=str(bot.uuid) if bot.uuid else "",
+            name=bot.name,
+            is_active=bot.is_active,
+            max_total_positions=bot.max_total_positions,
+            max_total_capital_pct=bot.max_total_capital_pct,
+            max_daily_loss_pct=bot.max_daily_loss_pct if hasattr(bot, 'max_daily_loss_pct') and bot.max_daily_loss_pct is not None else 0.03,
+            live_trading=bot.live_trading if hasattr(bot, 'live_trading') else False,
+            strategies=strategies,
+            created_at=bot.created_at.isoformat() if bot.created_at else None,
+            updated_at=bot.updated_at.isoformat() if bot.updated_at else None,
+            status="UNKNOWN" if status_unknown else ("RUNNING" if running else "STOPPED"),
+            process_id=pid if pid else None,
+            running=running,
+            pid=pid if pid else None,
+            error="Redis unavailable — status may be inaccurate" if status_unknown else None,
+            watchlist=watchlist,
+            strategy_watchlists=strategy_watchlists,
+        ))
+    return responses
 
 
 def _sync_get_bot_status(bot_uuid: str, user_id: int, db: Session) -> BotStatusResponse:

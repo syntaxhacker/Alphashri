@@ -1,6 +1,5 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 import { Alert, Button, SegmentedControl, Select, Switch, Text, ToolbarRow, useMediaQuery } from "@/ui";
-import * as palette from "@/ui/palette";
 import { usePolling } from "@/hooks/usePolling";
 import { CompactStat, CompactStatGrid } from "@/components/common/compact";
 import { EmptyCompact, InlineLoader } from "@/components/common/states";
@@ -45,9 +44,12 @@ const UNDERLYINGS = [
 ];
 
 const FEEDS = [
-  { value: "fyers", label: "Fyers · faster ticks" },
-  { value: "upstox", label: "Upstox · LTQ + book" },
+  { value: "fyers", label: "Fyers" },
+  { value: "upstox", label: "Upstox" },
 ];
+
+const feedName = (value: string | undefined) =>
+  FEEDS.find((feed) => feed.value === value)?.label ?? value ?? "—";
 
 const CELL_MODES: { value: FootprintMode; label: string }[] = [
   { value: "split", label: "Bid × Ask" },
@@ -83,9 +85,34 @@ function Legend(props: { ink: string; label: string }) {
   );
 }
 
-function errText(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  return String(error ?? "Request failed");
+/**
+ * A fetch can reject with an Error, a string, a parsed JSON body or nothing at
+ * all. Never let an object reach JSX as `[object Object]`: unwrap the usual
+ * message-bearing keys, then fall back to JSON, then to a fixed sentence.
+ */
+function describeError(error: unknown, depth = 0): string {
+  if (error == null) return "Request failed";
+  if (typeof error === "string") return error.trim() || "Request failed";
+  if (error instanceof Error) return error.message.trim() || "Request failed";
+  if (typeof error === "object") {
+    const record = error as Record<string, unknown>;
+    for (const key of ["message", "detail", "error"]) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim()) return value;
+      if (depth < 3 && value != null && value !== error) {
+        const nested = describeError(value, depth + 1);
+        if (nested !== "Request failed") return nested;
+      }
+    }
+    try {
+      const json = JSON.stringify(error);
+      if (json && json !== "{}") return json;
+    } catch {
+      // Circular payloads have no printable shape; use the fixed sentence.
+    }
+  }
+  const text = String(error);
+  return text === "[object Object]" ? "Request failed" : text;
 }
 
 export function OrderFlowPage() {
@@ -113,7 +140,6 @@ export function OrderFlowPage() {
   let healthSeq = 0;
   let healthAbort: AbortController | null = null;
   const [brokerHealth, setBrokerHealth] = createSignal<BrokerHealth | null>(null);
-  const [healthToastKey, setHealthToastKey] = createSignal<string | null>(null);
   const [startToastKey, setStartToastKey] = createSignal<string | null>(null);
 
   async function refresh(sessionOnly = false) {
@@ -161,7 +187,7 @@ export function OrderFlowPage() {
       setError(null);
     } catch (err) {
       if (signal.aborted) return;
-      if (seq === refreshSeq) setError(errText(err));
+      if (seq === refreshSeq) setError(describeError(err));
     } finally {
       if (seq === refreshSeq) setLoading(false);
     }
@@ -222,7 +248,7 @@ export function OrderFlowPage() {
       setStartToastKey(null);
       await refresh();
     } catch (err) {
-      const message = errText(err);
+      const message = describeError(err);
       setError(message);
       notifyStartFailure(message);
     } finally {
@@ -237,7 +263,7 @@ export function OrderFlowPage() {
       await stopOrderFlow();
       await refresh();
     } catch (err) {
-      setError(errText(err));
+      setError(describeError(err));
     } finally {
       setBusy(false);
     }
@@ -253,28 +279,8 @@ export function OrderFlowPage() {
       // A slow response for a previous feed must not overwrite a newer request.
       if (seq !== healthSeq) return;
       setBrokerHealth(health);
-      evaluateHealthToast(health, broker);
     } catch {
-      if (seq === healthSeq) {
-        setBrokerHealth(null);
-        setHealthToastKey(null);
-      }
-    }
-  }
-
-  function evaluateHealthToast(health: BrokerHealth, broker: string) {
-    if (!health.connected && broker === "fyers") {
-      const key = `health:disconnected:${broker}`;
-      if (untrack(healthToastKey) !== key) {
-        addNotification({
-          type: "error",
-          message: friendlyTokenMessage(broker),
-          duration: 15000,
-        });
-        setHealthToastKey(key);
-      }
-    } else {
-      setHealthToastKey(null);
+      if (seq === healthSeq) setBrokerHealth(null);
     }
   }
 
@@ -300,7 +306,7 @@ export function OrderFlowPage() {
   const feedHint = createMemo(() => {
     const h = brokerHealth();
     const levels = payload()?.capabilities.depth_levels ?? 5;
-    if (h === null) return `${levels}-level book · ${payload()?.live ? "live" : "replay"}`;
+    if (h === null) return `${levels}-level book`;
     if (h.connected) return `token valid · ${levels}-level book`;
     return "token expired/missing · reconnect";
   });
@@ -434,13 +440,13 @@ export function OrderFlowPage() {
             label="CVD"
             value={formatSignedQty(stats()?.cvd ?? 0)}
             tone={(stats()?.cvd ?? 0) >= 0 ? "success" : "error"}
-            hint={`${(stats()?.unknown_pct ?? 0).toFixed(1)}% unknown side`}
+            hint="running buy − sell"
             testId="orderflow-stat-cvd"
           />
           <CompactStat
             dense
             label="FEED"
-            value={payload()?.capabilities.feed ?? status()?.feed ?? "—"}
+            value={feedName(payload()?.capabilities.feed ?? status()?.feed)}
             hint={feedHint()}
             testId="orderflow-stat-feed"
           />
@@ -521,7 +527,7 @@ export function OrderFlowPage() {
             aria-label="Cell mode"
           />
         </Show>
-        <Show when={payload()}>
+        <Show when={!loading() || payload()}>
           <Button size="sm" variant="subtle" onClick={() => void refresh()} loading={loading()} data-testid="orderflow-refresh">
             Refresh
           </Button>
@@ -530,7 +536,18 @@ export function OrderFlowPage() {
 
       <Show when={error()}>
         <Alert color="error" title="Order-flow request failed" data-testid="orderflow-error">
-          <Text size="xs">{error()}</Text>
+          <ToolbarRow justify="space-between" gap={8}>
+            <Text size="xs">{error()}</Text>
+            <Button
+              size="xs"
+              variant="light"
+              onClick={() => void refresh()}
+              loading={loading()}
+              data-testid="orderflow-retry"
+            >
+              Retry
+            </Button>
+          </ToolbarRow>
         </Alert>
       </Show>
 
@@ -540,9 +557,18 @@ export function OrderFlowPage() {
         </Alert>
       </Show>
 
+      {/*
+        Broker-token surfacing: one primary + one inline. The persistent alert
+        is the primary surface: it stays while the token is invalid and is
+        visible on every viewport. The FEED stat hint is the compact inline
+        surface. There is deliberately no toast for broker health: it repeated
+        the alert, and a transient toast is the wrong shape for a state that
+        persists until the user reconnects. A failed Start still toasts because
+        that is a one-off action result, not a persistent condition.
+      */}
       <Show when={feed() === "fyers" && brokerHealth()?.connected === false}>
         <Alert color="warning" title="Broker token" data-testid="orderflow-broker-alert">
-          <Text size="xs">Fyers token expired or missing. Reconnect Fyers in Settings → Brokers, then start the recorder.</Text>
+          <Text size="xs">{friendlyTokenMessage("fyers")}</Text>
         </Alert>
       </Show>
 
@@ -552,22 +578,17 @@ export function OrderFlowPage() {
           <div class="flex items-center gap-2">
             <Text size="xs" fw={600}>{payload()?.contract ?? "No contract"}</Text>
             <Show when={payload()}>
-              <span class="hidden rounded-sm border border-fin-border px-1.5 py-0.5 text-ui-micro text-fin-text-muted min-[600px]:inline">
-                {payload()?.capabilities.depth_levels}-level book
-              </span>
-              <span class="hidden rounded-sm border border-fin-border px-1.5 py-0.5 text-ui-micro text-fin-text-muted min-[600px]:inline">
-                side inferred
-              </span>
               <span class="hidden items-center gap-2 min-[900px]:flex">
                 <Legend ink={ORDERFLOW_INKS.buy} label="Buy" />
                 <Legend ink={ORDERFLOW_INKS.sell} label="Sell" />
                 <Legend ink={ORDERFLOW_INKS.heatBid} label="Bid wall" />
                 <Legend ink={ORDERFLOW_INKS.heatAsk} label="Ask wall" />
                 <Legend ink={ORDERFLOW_INKS.unusual} label="Unusual" />
-                <Legend ink={ORDERFLOW_INKS.printBuy} label="Print" />
+                <Legend ink={ORDERFLOW_INKS.printBuy} label="Buy print" />
+                <Legend ink={ORDERFLOW_INKS.printSell} label="Sell print" />
                 <Show when={view() === "candles"}>
-                  <Legend ink={palette.POSITIVE_COLOR} label="Candle up" />
-                  <Legend ink={palette.NEGATIVE_COLOR} label="Candle down" />
+                  <Legend ink={ORDERFLOW_INKS.candleUp} label="Candle up" />
+                  <Legend ink={ORDERFLOW_INKS.candleDown} label="Candle down" />
                 </Show>
                 <Legend ink={ORDERFLOW_INKS.unknown} label="Unknown" />
               </span>
@@ -592,7 +613,7 @@ export function OrderFlowPage() {
             <Text size="xs" c="dimmed">
               {status()?.market_open
                 ? `${payload()?.live ? "LIVE" : payload() ? "REPLAY" : "IDLE"} · market open`
-                : "CLOSED · after close"}
+                : "CLOSED"}
               {payload()?.live && status()?.market_open ? ` · tick ${tickAge()}` : ""}
             </Text>
           </div>
@@ -671,12 +692,9 @@ export function OrderFlowPage() {
             {(note) => <Text size="xs" c="dimmed">{note}</Text>}
           </For>
           <Show when={stats()?.unknown_pct != null}>
-            <span
-              data-testid="orderflow-unknown-side"
-              class="inline-flex items-center rounded-sm border border-fin-text-muted bg-fin-surface-alt px-1.5 py-0.5 text-ui-micro font-bold text-fin-text"
-            >
+            <Text size="xs" c="dimmed" data-testid="orderflow-unknown-side">
               {stats()?.unknown_pct?.toFixed(1)}% unknown side
-            </span>
+            </Text>
           </Show>
           <Show when={view() === "candles"}>
             <Text size="xs" c="dimmed">Candle markers show up to 24 largest prints.</Text>

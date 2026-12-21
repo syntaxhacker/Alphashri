@@ -11,6 +11,11 @@ Price/volume/breadth rows are allowed only as ``kind="positioning"`` and their
 ``reasons`` say the trigger is the sector move alone. A dead source becomes a
 warning, never an exception: the endpoint always answers with whatever it can
 verify.
+
+America's index strip states its provenance instead of implying it: Upstox
+global is preferred for SPX/NDX, Yahoo (yfinance) covers VIX and is the
+fallback, and every row carries ``source`` / ``as_of`` / ``delayed: true``. A
+delayed feed is never labelled live.
 """
 
 from __future__ import annotations
@@ -31,7 +36,20 @@ from urllib.parse import quote_plus
 
 import requests
 
-from api.market_screen.snapshot import MAX_LIMIT, build_snapshot
+from api.market_screen.config import MAX_LIMIT
+
+#: Resolved lazily (see _get_build_snapshot): importing snapshot at module
+#: scope costs ~0.5 s at boot. Kept as a module global so tests can patch it.
+build_snapshot = None
+
+
+def _get_build_snapshot():
+    """Return the snapshot builder, importing it on first use."""
+    if build_snapshot is not None:
+        return build_snapshot
+    from api.market_screen.snapshot import build_snapshot as _build_snapshot
+
+    return _build_snapshot
 from api.tv import scan_frame
 from config import IST
 
@@ -167,6 +185,52 @@ _YFINANCE_INDEX_SYMBOLS: tuple[tuple[str, str], ...] = (
     ("^NDX", "ndx"),
     ("^VIX", "vix"),
 )
+
+#: Upstox global names for the two indices it serves. Keys are resolved from
+#: the instruments file (never hardcoded) and VIX is absent on purpose: there
+#: is no Upstox global record for it, so it always stays on Yahoo.
+_UPSTOX_INDEX_INSTRUMENTS: tuple[tuple[str, str], ...] = (
+    ("S&P 500", "spx"),
+    ("US Tech 100", "ndx"),
+)
+
+#: Honest source ids carried by the index strip provenance.
+INDEX_SOURCE_YAHOO = "yahoo"
+INDEX_SOURCE_UPSTOX = "upstox_global"
+INDEX_SOURCE_MIXED = "mixed"
+
+#: Reserved key in the index strip holding its provenance block. It is never a
+#: quote, so consumers that read known fields simply ignore it.
+INDEX_META_KEY = "meta"
+
+#: Both America feeds are delayed: Yahoo by nature, Upstox global by ~2
+#: minutes. No America index may ever be labelled live, whatever the provider's
+#: own ``delay_label`` claims.
+INDEX_DELAYED = True
+
+#: Resolved lazily (see :func:`_global_index_helpers`): the Upstox stack is
+#: costly to import at module scope and may be absent. Module globals so tests
+#: can stub the documented interface without touching the network.
+global_instrument_key = None
+fetch_global_quotes = None
+
+
+def _global_index_helpers():
+    """Return (key resolver, quote fetcher), importing them on first use."""
+    global global_instrument_key, fetch_global_quotes
+    if global_instrument_key is None:
+        from market_data.global_instruments import (
+            global_instrument_key as _instrument_key,
+        )
+
+        global_instrument_key = _instrument_key
+    if fetch_global_quotes is None:
+        from market_data.providers.upstox_global import (
+            fetch_global_quotes as _fetch_quotes,
+        )
+
+        fetch_global_quotes = _fetch_quotes
+    return global_instrument_key, fetch_global_quotes
 
 
 def _normalize_market(market: Optional[str]) -> str:
@@ -410,11 +474,130 @@ def _call_index_quotes(market_key: str) -> dict[str, Any]:
     return fn(market_key) if _fn_accepts(fn, 1) else fn()  # type: ignore[operator]
 
 
+class _IndexCloses(dict):
+    """Yahoo closes by symbol, plus the newest bar stamp as an attribute.
+
+    A dict subclass keeps the existing ``{symbol: [closes]}`` test seam
+    unchanged while carrying the source timestamp without inventing a fake
+    ticker key. Plain dicts are still accepted; their stamp is then unknown.
+    """
+
+    as_of: Optional[str] = None
+
+
+@dataclass(frozen=True, slots=True)
+class _IndexReading:
+    """One index level together with the provenance of the feed it came from.
+
+    ``quote`` is an :class:`IndexQuote` for indices and a bare float for VIX.
+    ``delayed`` is always true for the America strip; a provider can never
+    promote itself to live.
+    """
+
+    quote: Any
+    source: str
+    as_of: Optional[str] = None
+    delayed: bool = INDEX_DELAYED
+
+    def meta(self) -> dict[str, Any]:
+        return {
+            "source": self.source,
+            "as_of": self.as_of,
+            "delayed": self.delayed,
+        }
+
+
+def _index_as_of(value: Any) -> Optional[str]:
+    """Normalize a source stamp to IST ISO-8601, or None when absent.
+
+    Accepts ISO text (``Z`` or an offset), ``datetime``/``date`` objects and
+    epoch seconds/milliseconds. Non-ISO text is returned verbatim: it is still
+    the source's own stamp, and dropping it would be less honest.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    moment: Optional[datetime] = None
+    if isinstance(value, datetime):
+        moment = value
+    elif isinstance(value, (int, float)):
+        seconds = float(value)
+        if abs(seconds) > 1e11:  # milliseconds
+            seconds /= 1000.0
+        try:
+            moment = datetime.fromtimestamp(seconds, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    else:
+        text = str(value).strip()
+        if not text:
+            return None
+        try:
+            moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return text
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(IST).isoformat(timespec="seconds")
+
+
+def _index_meta(
+    source: str,
+    as_of: Optional[str],
+    *,
+    rows: Optional[dict[str, dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    """Provenance block for the index strip (the futures ``source_meta`` shape).
+
+    ``source``/``as_of``/``delayed`` describe the strip; ``rows`` repeats them
+    per index so a mixed Yahoo + Upstox strip stays honest row by row.
+    """
+    meta: dict[str, Any] = {
+        "source": source,
+        "as_of": as_of,
+        "delayed": INDEX_DELAYED,
+    }
+    if rows is not None:
+        meta["rows"] = rows
+    return meta
+
+
+def _combined_index_source(rows: dict[str, dict[str, Any]]) -> str:
+    """One source id when every row agrees, ``mixed`` when they do not."""
+    sources = {row.get("source") for row in rows.values() if row.get("source")}
+    if not sources:
+        return INDEX_SOURCE_YAHOO
+    if len(sources) == 1:
+        return str(next(iter(sources)))
+    return INDEX_SOURCE_MIXED
+
+
+def _oldest_index_as_of(rows: dict[str, dict[str, Any]]) -> Optional[str]:
+    """Oldest row stamp: a bundle is only as fresh as its least fresh row."""
+    best: Optional[tuple[datetime, str]] = None
+    for row in rows.values():
+        text = row.get("as_of")
+        if not text:
+            continue
+        try:
+            moment = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+        except ValueError:
+            if best is None:
+                best = (datetime.min.replace(tzinfo=timezone.utc), str(text))
+            continue
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        if best is None or moment < best[0]:
+            best = (moment, str(text))
+    return _index_as_of(best[1]) if best else None
+
+
 def _fetch_yfinance_index_closes() -> dict[str, list[float]]:
     """Latest daily closes per america index symbol, in one yfinance call.
 
     Test seam: tests stub this function so no network is touched. Raises
     ``RuntimeError`` on any upstream failure -- callers never fabricate.
+    The returned mapping is a :class:`_IndexCloses`, so ``as_of`` carries the
+    newest bar's stamp when Yahoo provides one.
     """
     symbols = [symbol for symbol, _field in _YFINANCE_INDEX_SYMBOLS]
     try:
@@ -426,7 +609,7 @@ def _fetch_yfinance_index_closes() -> dict[str, list[float]]:
     except Exception as exc:
         raise RuntimeError(f"yfinance index fetch failed: {exc}") from exc
     if frame is None or getattr(frame, "empty", True):
-        return {}
+        return _IndexCloses()
     try:
         close = frame["Close"]
     except Exception as exc:
@@ -436,23 +619,127 @@ def _fetch_yfinance_index_closes() -> dict[str, list[float]]:
         raw = values.tolist() if hasattr(values, "tolist") else list(values)
         return [num for num in (_num(value) for value in raw) if num is not None]
 
-    if hasattr(close, "columns"):
-        return {
-            symbol: _clean(close[symbol])
-            for symbol in symbols
-            if symbol in close.columns
-        }
-    return {symbols[0]: _clean(close)}
-
-
-def _america_index_quotes() -> dict[str, Any]:
-    """SPX / NDX / VIX from yfinance closes. Raises when the source is dead."""
+    as_of: Optional[str] = None
     try:
-        closes_by_symbol = _fetch_yfinance_index_closes()
-    except RuntimeError:
-        raise
-    except Exception as exc:
-        raise RuntimeError(f"yfinance index fetch failed: {exc}") from exc
+        if len(frame.index):
+            as_of = _index_as_of(frame.index[-1])
+    except Exception:
+        as_of = None
+
+    if hasattr(close, "columns"):
+        result = _IndexCloses(
+            {
+                symbol: _clean(close[symbol])
+                for symbol in symbols
+                if symbol in close.columns
+            }
+        )
+    else:
+        result = _IndexCloses({symbols[0]: _clean(close)})
+    result.as_of = as_of
+    return result
+
+
+def _upstox_index_quote(entry: Any) -> Optional[IndexQuote]:
+    """Normalize one Upstox global quote entry to an :class:`IndexQuote`.
+
+    Mirrors the US snapshot: a ``change`` field is already a percentage,
+    otherwise ``net_change``/the OHLC previous close derive it. No level means
+    no row (never a zero-filled placeholder).
+    """
+    if not isinstance(entry, dict):
+        return None
+    price = _num(entry.get("last_price"))
+    if price is None or price <= 0:
+        return None
+    change = _num(entry.get("change"))
+    if change is None:
+        points = _num(entry.get("net_change"))
+        previous = price - points if points is not None else None
+        if previous is None:
+            ohlc = entry.get("ohlc")
+            previous = _num(ohlc.get("close")) if isinstance(ohlc, dict) else None
+        if points is not None and previous:
+            change = points / previous * 100
+        elif previous:
+            change = (price / previous - 1) * 100
+    return IndexQuote(last=_round(price), change_pct=_round(change))
+
+
+def _fetch_upstox_index_quotes() -> dict[str, _IndexReading]:
+    """SPX/NDX from Upstox global quotes. Test seam: raises on any failure.
+
+    Instrument keys come from :func:`global_instrument_key` (the instruments
+    file owns them) and levels from :func:`fetch_global_quotes`. Every reading
+    is marked delayed: the provider's ``delay_label`` is deliberately not
+    trusted, because a global index must never render as live.
+    """
+    resolver, fetch_quotes = _global_index_helpers()
+    wanted: dict[str, tuple[str, str]] = {}
+    for name, field in _UPSTOX_INDEX_INSTRUMENTS:
+        key = resolver(name)
+        if key:
+            wanted[field] = (name, str(key))
+    if not wanted:
+        raise RuntimeError("no Upstox global index instrument keys")
+
+    envelope = fetch_quotes([key for _name, key in wanted.values()])
+    if not isinstance(envelope, dict):
+        raise RuntimeError("Upstox global index payload is not a mapping")
+    quotes = envelope.get("quote")
+    if not isinstance(quotes, dict):
+        quotes = {}
+    as_of = _index_as_of(envelope.get("as_of"))
+
+    readings: dict[str, _IndexReading] = {}
+    for field, (name, key) in wanted.items():
+        entry = quotes.get(key)
+        if entry is None:
+            # Upstox may key the response differently from the request; the
+            # entry's own instrument_key is authoritative when present.
+            entry = next(
+                (
+                    item
+                    for item in quotes.values()
+                    if isinstance(item, dict)
+                    and str(item.get("instrument_key") or "") == key
+                ),
+                None,
+            )
+        if entry is None:
+            entry = quotes.get(name)  # provider keyed by display name
+        quote = _upstox_index_quote(entry)
+        if quote is None:
+            continue
+        readings[field] = _IndexReading(
+            quote=quote, source=INDEX_SOURCE_UPSTOX, as_of=as_of
+        )
+    if not readings:
+        raise RuntimeError("Upstox global index quotes have no usable level")
+    return readings
+
+
+def _yahoo_index_readings() -> dict[str, _IndexReading]:
+    """SPX/NDX/VIX from yfinance closes, every reading marked delayed Yahoo.
+
+    The bar stamp is used when the seam carries one; a plain test stub without
+    it falls back to the fetch time -- never to an implied "now, live".
+    """
+    closes_by_symbol = _fetch_yfinance_index_closes()
+    as_of = _index_as_of(getattr(closes_by_symbol, "as_of", None)) or _now_iso()
+    values = _values_from_yfinance_closes(closes_by_symbol)
+    return {
+        field: _IndexReading(
+            quote=quote, source=INDEX_SOURCE_YAHOO, as_of=as_of
+        )
+        for field, quote in values.items()
+    }
+
+
+def _values_from_yfinance_closes(
+    closes_by_symbol: dict[str, list[float]],
+) -> dict[str, Any]:
+    """Map Yahoo closes to payload values; missing tickers are simply absent."""
     values: dict[str, Any] = {}
     for symbol, field in _YFINANCE_INDEX_SYMBOLS:
         closes = [
@@ -473,8 +760,54 @@ def _america_index_quotes() -> dict[str, Any]:
                 last=_round(last),
                 change_pct=_round((last / prev - 1) * 100),
             )
-    if not values:
-        raise RuntimeError("yfinance index closes have no recognised ticker")
+    return values
+
+
+def _america_index_quotes() -> dict[str, Any]:
+    """SPX / NDX / VIX with honest provenance. Raises when every source dies.
+
+    SPX/NDX prefer Upstox global whenever the instrument resolves and the
+    quote has a level; VIX has no Upstox global record and stays on Yahoo,
+    which is also the fallback for SPX/NDX. Both feeds are delayed, so every
+    row is labelled ``delayed: true`` with its own ``source`` and ``as_of``.
+    """
+    upstox: dict[str, _IndexReading] = {}
+    upstox_error: Optional[BaseException] = None
+    try:
+        upstox = _fetch_upstox_index_quotes()
+    except Exception as exc:
+        upstox_error = exc
+        logger.debug("Upstox global index source unavailable: %s", exc)
+
+    yahoo: dict[str, _IndexReading] = {}
+    yahoo_error: Optional[BaseException] = None
+    try:
+        yahoo = _yahoo_index_readings()
+    except Exception as exc:
+        yahoo_error = exc
+
+    readings: dict[str, _IndexReading] = dict(yahoo)
+    # Upstox wins only for the fields it actually served; VIX is Yahoo's.
+    readings.update(
+        {field: reading for field, reading in upstox.items() if field != "vix"}
+    )
+    if not readings:
+        raise RuntimeError(
+            "index sources unavailable "
+            f"(upstox: {upstox_error or 'no rows'}; "
+            f"yahoo: {yahoo_error or 'no rows'})"
+        )
+
+    values: dict[str, Any] = {}
+    rows: dict[str, dict[str, Any]] = {}
+    for field, reading in readings.items():
+        values[field] = reading.quote
+        rows[field] = reading.meta()
+    values[INDEX_META_KEY] = _index_meta(
+        _combined_index_source(rows),
+        _oldest_index_as_of(rows),
+        rows=rows,
+    )
     return values
 
 
@@ -1171,7 +1504,7 @@ async def _assemble(market: str, sector_id: str = DEFAULT_SECTOR) -> CatalystTod
     snapshot: Optional[dict[str, Any]] = None
     try:
         snapshot = await asyncio.to_thread(
-            build_snapshot, cfg.snapshot_universe, SNAPSHOT_LIMIT
+            _get_build_snapshot(), cfg.snapshot_universe, SNAPSHOT_LIMIT
         )
     except Exception as exc:
         logger.warning("catalyst snapshot unavailable: %s", exc)
@@ -1212,10 +1545,6 @@ async def _assemble(market: str, sector_id: str = DEFAULT_SECTOR) -> CatalystTod
     index_values, index_ok = await index_task
     if not index_ok:
         warnings.append(WARN_INDEX)
-    is_india = api_market == "india"
-    nifty = index_values.get("nifty") if is_india else None
-    sensex = index_values.get("sensex") if is_india else None
-    vix = index_values.get("vix")
     expected_keys = [key for key, _id, _label in cfg.named_indices] + ["vix"]
     if index_ok and any(index_values.get(key) is None for key in expected_keys):
         warnings.append(WARN_INDEX_PARTIAL)
@@ -1315,8 +1644,10 @@ async def _assemble(market: str, sector_id: str = DEFAULT_SECTOR) -> CatalystTod
     return CatalystToday(
         as_of=_now_iso(),
         market_id=api_market,
-        market=MarketIndices(
-            nifty=nifty, sensex=sensex, vix=vix, indices=named_indices
+        # The strip's reserved ``meta`` block is lifted onto the market block
+        # (and stamped onto each named index by id) by MarketIndices itself.
+        market=MarketIndices.model_validate(
+            {**index_values, "indices": named_indices}
         ),
         sector=SectorRead(
             id=selected,
@@ -1359,6 +1690,10 @@ __all__ = [
     "GOOGLE_NEWS_RSS",
     "GOOGLE_NEWS_RSS_US",
     "Grade",
+    "INDEX_META_KEY",
+    "INDEX_SOURCE_MIXED",
+    "INDEX_SOURCE_UPSTOX",
+    "INDEX_SOURCE_YAHOO",
     "NEWS_CACHE_TTL",
     "NewsItem",
     "MARKET_QUERY",

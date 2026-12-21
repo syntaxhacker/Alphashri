@@ -4,7 +4,6 @@ import { render, screen } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { Title } from "./Title";
 import { TYPE_CLASS } from "../typography";
-import * as palette from "@/ui/palette";
 
 describe("Title", () => {
   it("defaults to an h3", () => {
@@ -19,9 +18,11 @@ describe("Title", () => {
     expect(screen.getByTestId("t6").tagName).toBe("H6");
   });
 
-  it("applies tone color via c", () => {
+  it("applies a tone via a colour token, not a baked-in hex", () => {
     render(() => <Title data-testid="t" order={3} c="info">teal</Title>);
-    expect(screen.getByTestId("t")).toHaveStyle(`color: ${palette.INFO}`);
+    const el = screen.getByTestId("t");
+    expect(el).toHaveClass("text-fin-info");
+    expect(el.getAttribute("style") ?? "").not.toContain("color:");
   });
 
   it.each([

@@ -6,7 +6,9 @@ Converts backtest results to ECharts-compatible format for visualization.
 
 from bisect import bisect_right
 from collections import OrderedDict
+from copy import deepcopy
 from datetime import datetime
+import math
 from typing import Dict, List, Optional, Union
 from pathlib import Path
 import sys
@@ -44,6 +46,80 @@ def _format_index_times(index) -> tuple[list[str], list[str], list[str]]:
         dates.append(dt.strftime('%Y-%m-%d') if hasattr(dt, 'strftime') else str(dt)[:10])
         time_strs.append(dt.strftime('%H:%M') if hasattr(dt, 'strftime') else '00:00')
     return times, dates, time_strs
+
+
+def _index_is_intraday(index) -> bool:
+    """True when the bars are spaced closer than a day (5m/1h, not 1D/1W).
+
+    Uses the smallest positive gap so a short frame spanning an overnight or
+    weekend break is still recognised as intraday.
+    """
+    idx = pd.DatetimeIndex(index)
+    if len(idx) < 2:
+        return False
+    deltas = pd.Series(idx).diff().dropna()
+    positive = deltas[deltas > pd.Timedelta(0)]
+    if positive.empty:
+        return False
+    return bool(positive.min() < pd.Timedelta(days=1))
+
+
+def format_chart_index_times(index) -> List[str]:
+    """IST ISO timestamps for a chart payload index, in bar order.
+
+    Intraday frames keep every bar's real clock time (a 5m series must not
+    collapse to one midnight stamp per session); daily and coarser frames keep
+    the session-date midnight form the trade markers align on.
+    """
+    idx = pd.DatetimeIndex(index)
+    if len(idx) == 0:
+        return []
+    if idx.tz is None:
+        idx_ist = idx.tz_localize("UTC").tz_convert(config.IST)
+    else:
+        idx_ist = idx.tz_convert(config.IST)
+    if _index_is_intraday(idx):
+        return [ts.strftime('%Y-%m-%dT%H:%M:%S') for ts in idx_ist]
+    return [f"{ts.date().isoformat()}T00:00:00" for ts in idx_ist]
+
+
+def _trade_window_date(trade: Dict, keys) -> Optional[str]:
+    for key in keys:
+        value = trade.get(key)
+        if value in (None, ''):
+            continue
+        text = str(value)
+        if len(text) >= 10:
+            return text[:10]
+    return None
+
+
+def clip_trades_to_window(trades: List[Dict], candle_index) -> List[Dict]:
+    """Keep only trades whose entry and exit dates sit inside the candle window.
+
+    A trimmed chart payload has no bar to draw a marker on for a trade outside
+    it, so the trade is dropped instead of emitting a marker at a timestamp the
+    axis does not contain. Trades without any usable timestamp are kept
+    unchanged (nothing to judge them by).
+    """
+    if not trades:
+        return []
+    stamps = [str(stamp) for stamp in (candle_index or []) if stamp]
+    if not stamps:
+        return list(trades)
+    start, end = stamps[0][:10], stamps[-1][:10]
+    kept: List[Dict] = []
+    for trade in trades:
+        if not isinstance(trade, dict):
+            kept.append(trade)
+            continue
+        entry = _trade_window_date(
+            trade, ('entry_time', 'entry_date', 'date', 'signal_date')
+        )
+        exit_ = _trade_window_date(trade, ('exit_time', 'exit_date')) or entry
+        if entry is None or (start <= entry <= end and start <= exit_ <= end):
+            kept.append(trade)
+    return kept
 
 
 def format_candle_data(candle_data: Union[pd.DataFrame, Dict]) -> List[Dict]:
@@ -150,6 +226,32 @@ def format_candle_data(candle_data: Union[pd.DataFrame, Dict]) -> List[Dict]:
     return candles
 
 
+def candles_payload_from_frame(candles_df: pd.DataFrame) -> Optional[Dict]:
+    """Serialize an OHLCV frame to the array-dict shape backtest responses carry.
+
+    Week-42 strategies return only a compact 30-close stub for their result;
+    the API hydrates that stub from the same cached daily frame so chart data
+    has real OHLCV and covers the signal window. Timestamps use IST wall time
+    so daily bars read back at their session date, matching marker dates.
+    """
+    if not isinstance(candles_df, pd.DataFrame) or candles_df.empty:
+        return None
+    required = ('open', 'high', 'low', 'close')
+    if any(col not in candles_df.columns for col in required):
+        return None
+    times, _, _ = _format_index_times(candles_df.index)
+    volume = candles_df['volume'] if 'volume' in candles_df.columns else None
+    count = len(candles_df)
+    return {
+        'index': [str(t)[:19] for t in times],
+        'open': [float(v) for v in candles_df['open'].tolist()],
+        'high': [float(v) for v in candles_df['high'].tolist()],
+        'low': [float(v) for v in candles_df['low'].tolist()],
+        'close': [float(v) for v in candles_df['close'].tolist()],
+        'volume': [float(v) for v in volume.tolist()] if volume is not None else [0.0] * count,
+    }
+
+
 def calculate_rsi_series(candles: List[Dict], period: int = 14) -> Dict:
     """RSI(period) aligned to ``candles`` — delegates to the canonical indicator."""
     from trading.indicators import rsi
@@ -158,6 +260,37 @@ def calculate_rsi_series(candles: List[Dict], period: int = 14) -> Dict:
     if not closes:
         return {"period": period, "data": []}
     return {"period": period, "data": rsi(closes, period, full=True)}
+
+
+MARKET_OPEN_MINUTES = 9 * 60 + 15  # 9:15 AM IST
+
+
+def _time_str_minutes(candle: Dict) -> Optional[int]:
+    """Minutes since midnight for a candle's ``time_str`` (None if invalid)."""
+    try:
+        hh, mm = candle['time_str'].split(':')[:2]
+        return int(hh) * 60 + int(mm)
+    except (KeyError, ValueError, AttributeError, TypeError):
+        return None
+
+
+def _infer_bar_spacing_minutes(candles: List[Dict]) -> Optional[int]:
+    """Smallest positive gap between consecutive candles on the same day."""
+    spacing = None
+    prev_date = None
+    prev_minutes = None
+    for candle in candles:
+        date = candle.get('date')
+        minutes = _time_str_minutes(candle)
+        if minutes is None:
+            prev_date, prev_minutes = date, None
+            continue
+        if date == prev_date and prev_minutes is not None:
+            gap = minutes - prev_minutes
+            if gap > 0 and (spacing is None or gap < spacing):
+                spacing = gap
+        prev_date, prev_minutes = date, minutes
+    return spacing
 
 
 def format_orb_zones(candles: List[Dict], or_minutes: int = 45) -> List[Dict]:
@@ -172,16 +305,23 @@ def format_orb_zones(candles: List[Dict], or_minutes: int = 45) -> List[Dict]:
         List of ORB zone dicts per day
     """
     zones = []
+    if not candles:
+        return zones
+
+    # A bar that spans the whole opening range cannot be split into
+    # "inside OR" / "after OR" price action, so no honest zone can be derived.
+    spacing = _infer_bar_spacing_minutes(candles)
+    if spacing is not None and spacing >= or_minutes:
+        return zones
+
     current_date = None
     or_candles = []
 
-    market_open_minutes = 9 * 60 + 15  # 9:15 AM
-    or_end_minutes = market_open_minutes + or_minutes
+    or_end_minutes = MARKET_OPEN_MINUTES + or_minutes
 
     for candle in candles:
         candle_date = candle['date']
-        time_parts = candle['time_str'].split(':')
-        candle_minutes = int(time_parts[0]) * 60 + int(time_parts[1])
+        candle_minutes = _time_str_minutes(candle)
 
         # New day
         if candle_date != current_date:
@@ -200,8 +340,9 @@ def format_orb_zones(candles: List[Dict], or_minutes: int = 45) -> List[Dict]:
             current_date = candle_date
             or_candles = []
 
-        # Collect OR candles
-        if candle_minutes < or_end_minutes:
+        # Collect OR candles: real session bars only. Daily bars report
+        # time_str "00:00" and must not be treated as an opening-range bar.
+        if candle_minutes is not None and MARKET_OPEN_MINUTES <= candle_minutes < or_end_minutes:
             or_candles.append(candle)
 
     # Process last day
@@ -218,10 +359,48 @@ def format_orb_zones(candles: List[Dict], or_minutes: int = 45) -> List[Dict]:
     return zones
 
 
-def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = None) -> List[Dict]:
+def _session_date(trade: Dict) -> Optional[str]:
+    """Best-effort session date for a trade record."""
+    return (
+        trade.get('date')
+        or trade.get('entry_date')
+        or ((trade.get('entry_time') or '')[:10] or None)
+    )
+
+
+def build_session_or_map(trades: List[Dict], candles: List[Dict],
+                         or_minutes: int = 45) -> Dict[str, Dict]:
+    """One opening range per session, shared by ORB zones and trade markers.
+
+    The strategy's recorded ``or_high``/``or_low`` win over values re-derived
+    from the display candles, so the zone does not drift with timeframe or
+    candle trimming.
+    """
+    sessions = {z['date']: z for z in format_orb_zones(candles, or_minutes)}
+    or_end = MARKET_OPEN_MINUTES + or_minutes
+    or_end_time = f"{or_end // 60:02d}:{or_end % 60:02d}"
+
+    for trade in trades or []:
+        date = _session_date(trade)
+        or_high = trade.get('or_high')
+        or_low = trade.get('or_low')
+        if not date or or_high is None or or_low is None:
+            continue
+        sessions[date] = {
+            'date': date,
+            'or_high': round(float(or_high), 2),
+            'or_low': round(float(or_low), 2),
+            'or_end_time': or_end_time,
+        }
+    return sessions
+
+
+def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = None,
+                         or_by_date: Optional[Dict[str, Dict]] = None) -> List[Dict]:
     markers = []
 
     candle_time_map: Dict[str, int] = {}
+    candle_time_by_date: Dict[str, str] = {}
     times_by_date: Dict[str, List[str]] = {}
     indices_by_date: Dict[str, List[int]] = {}
     contiguous_dates = True
@@ -233,6 +412,7 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
             candle_time_map[c['time'][:19]] = i
             time = c['time']
             date = c['date']
+            candle_time_by_date.setdefault(date, time)
             if previous_time is not None and time < previous_time:
                 sorted_times = False
             previous_time = time
@@ -265,29 +445,93 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
             return None
         if candles is None:
             return None
-        key = time_val[:19]
+        key = str(time_val)
+        # Trade timestamps are minute-precision; candle stamps carry seconds.
+        if len(key) == 16:
+            key = f"{key}:00"
+        key = key[:19]
         if key in candle_time_map:
             return candle_time_map[key]
         if not use_bisect:
-            return _linear_find_idx(time_val)
-        trade_date = time_val[:10]
+            return _linear_find_idx(key)
+        trade_date = key[:10]
         times = times_by_date.get(trade_date)
         if not times:
             return None
-        position = bisect_right(times, time_val) - 1
+        position = bisect_right(times, key) - 1
         if position < 0:
             return None
         return indices_by_date[trade_date][position]
 
+    def _resolve_trade_time(value) -> Optional[str]:
+        if value in (None, ''):
+            return None
+        raw = str(value)
+        if len(raw) == 10:
+            # Date-only trades land on the session's first real candle; never
+            # fabricate a midnight stamp the axis may not contain.
+            return candle_time_by_date.get(raw) or raw
+        return raw
+
+    def _resolve_net_pnl_pct(trade: Dict):
+        value = trade.get('net_pnl_pct')
+        if value is not None:
+            return value
+        try:
+            entry_price = float(trade.get('entry_price') or 0)
+            quantity = abs(float(trade.get('quantity') or 0))
+            net_pnl = float(trade.get('net_pnl') or 0)
+        except (TypeError, ValueError):
+            return 0.0
+        if entry_price <= 0 or quantity <= 0:
+            return 0.0
+        return round(net_pnl / (entry_price * quantity) * 100, 2)
+
+    def _resolve_hold_minutes(trade: Dict):
+        value = trade.get('hold_duration_minutes')
+        if value is not None:
+            return value
+        hold_days = trade.get('hold_days')
+        if hold_days is not None:
+            try:
+                return int(round(float(hold_days) * 1440))
+            except (TypeError, ValueError):
+                return 0
+        return 0
+
     for idx, trade in enumerate(trades):
-        entry_idx = _find_idx(trade.get('entry_time', ''))
-        exit_idx = _find_idx(trade.get('exit_time', ''))
+        # Week-42 trades are date-only (entry_date/exit_date); legacy records
+        # carry hold_days instead of hold_duration_minutes. Resolve them
+        # against the daily candles so markers land on the right bars.
+        entry_time = _resolve_trade_time(
+            trade.get('entry_time') or trade.get('entry_date')
+        )
+        exit_time = _resolve_trade_time(
+            trade.get('exit_time') or trade.get('exit_date')
+        )
+        entry_idx = _find_idx(entry_time or '')
+        exit_idx = _find_idx(exit_time or '')
+        entry_date = (
+            trade.get('date')
+            or trade.get('entry_date')
+            or (entry_time[:10] if entry_time else None)
+        )
+        exit_date = (
+            trade.get('exit_date')
+            or (exit_time[:10] if exit_time else None)
+            or trade.get('date', '')
+        )
+        net_pnl_pct = _resolve_net_pnl_pct(trade)
+        hold_minutes = _resolve_hold_minutes(trade)
+        session_or = (or_by_date or {}).get(entry_date) or {}
+        or_high = session_or.get('or_high', trade.get('or_high'))
+        or_low = session_or.get('or_low', trade.get('or_low'))
 
         markers.append({
             'trade_id': idx + 1,
             'type': 'entry',
-            'time': trade.get('entry_time'),
-            'date': trade.get('date'),
+            'time': entry_time,
+            'date': entry_date,
             'price': trade['entry_price'],
             'candle_idx': entry_idx,
             'marker': {
@@ -298,17 +542,18 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
             'trade': {
                 'entry_price': trade['entry_price'],
                 'exit_price': trade['exit_price'],
-                'entry_time': trade.get('entry_time'),
-                'exit_time': trade.get('exit_time'),
+                'entry_time': entry_time,
+                'exit_time': exit_time,
                 'quantity': trade['quantity'],
                 'gross_pnl': trade['gross_pnl'],
+                'gross_pnl_pct': trade.get('gross_pnl_pct'),
                 'trading_costs': trade['trading_costs'],
                 'net_pnl': trade['net_pnl'],
-                'net_pnl_pct': trade['net_pnl_pct'],
+                'net_pnl_pct': net_pnl_pct,
                 'exit_reason': trade['exit_reason'],
-                'hold_duration_minutes': trade.get('hold_duration_minutes', 0),
-                'or_high': trade.get('or_high'),
-                'or_low': trade.get('or_low'),
+                'hold_duration_minutes': hold_minutes,
+                'or_high': or_high,
+                'or_low': or_low,
                 'pp': trade.get('pp'),
                 'r1': trade.get('r1'),
                 's1': trade.get('s1'),
@@ -319,24 +564,31 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
                 'side': trade.get('side'),
                 'sl_price': trade.get('sl_price'),
                 'tp_price': trade.get('tp_price'),
+                'pattern_id': trade.get('pattern_id'),
+                'pattern_name': trade.get('pattern_name'),
+                'matched_patterns': trade.get('matched_patterns'),
+                'matched_pattern_names': trade.get('matched_pattern_names'),
+                'match_mode': trade.get('match_mode'),
+                'signal_date': trade.get('signal_date'),
             }
         })
 
         exit_color = {
             'TP': '#4CAF50',
+            'TARGET': '#4CAF50',
             'SL': '#F44336',
             'EOD': '#FFC107',
+            'WEEK_END': '#FFC107',
             'TRAILING_STOP': '#9C27B0',
             'MAX_HOLDING': '#FF9800',
+            'VOL_FAIL': '#FF9800',
             'NEW_52W_HIGH': '#00BCD4',
         }.get(trade['exit_reason'], '#FFC107')
-
-        exit_date = trade.get('exit_time', '')[:10] if trade.get('exit_time') else trade.get('date', '')
 
         markers.append({
             'trade_id': idx + 1,
             'type': 'exit',
-            'time': trade.get('exit_time'),
+            'time': exit_time,
             'date': exit_date,
             'price': trade['exit_price'],
             'candle_idx': exit_idx,
@@ -348,17 +600,18 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
             'trade': {
                 'entry_price': trade['entry_price'],
                 'exit_price': trade['exit_price'],
-                'entry_time': trade.get('entry_time'),
-                'exit_time': trade.get('exit_time'),
+                'entry_time': entry_time,
+                'exit_time': exit_time,
                 'quantity': trade['quantity'],
                 'gross_pnl': trade['gross_pnl'],
+                'gross_pnl_pct': trade.get('gross_pnl_pct'),
                 'trading_costs': trade['trading_costs'],
                 'net_pnl': trade['net_pnl'],
-                'net_pnl_pct': trade['net_pnl_pct'],
+                'net_pnl_pct': net_pnl_pct,
                 'exit_reason': trade['exit_reason'],
-                'hold_duration_minutes': trade.get('hold_duration_minutes', 0),
-                'or_high': trade.get('or_high'),
-                'or_low': trade.get('or_low'),
+                'hold_duration_minutes': hold_minutes,
+                'or_high': or_high,
+                'or_low': or_low,
                 'pp': trade.get('pp'),
                 'r1': trade.get('r1'),
                 's1': trade.get('s1'),
@@ -369,10 +622,115 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
                 'side': trade.get('side'),
                 'sl_price': trade.get('sl_price'),
                 'tp_price': trade.get('tp_price'),
+                'pattern_id': trade.get('pattern_id'),
+                'pattern_name': trade.get('pattern_name'),
+                'matched_patterns': trade.get('matched_patterns'),
+                'matched_pattern_names': trade.get('matched_pattern_names'),
+                'match_mode': trade.get('match_mode'),
+                'signal_date': trade.get('signal_date'),
             }
         })
 
     return markers
+
+
+def extract_pattern_overlays(trades: List[Dict]) -> List[Dict]:
+    """Pattern boundary geometry for each trade, keyed by 1-based trade_id.
+
+    The pattern backtest adapter stores the full detector hit geometry
+    (trendlines/pivots/levels) on each trade as ``pattern_geometry``. This
+    flattens it into a chart-friendly list so the frontend can draw the same
+    pattern shapes shown on the Patterns chart dock. Legacy trades without
+    geometry are skipped (no invented lines).
+    """
+    overlays: List[Dict] = []
+    if not isinstance(trades, list):
+        return overlays
+    for idx, trade in enumerate(trades):
+        if not isinstance(trade, dict):
+            continue
+        raw_patterns = trade.get("pattern_geometry")
+        if isinstance(raw_patterns, dict):
+            raw_patterns = [raw_patterns]
+        if not isinstance(raw_patterns, (list, tuple)):
+            continue
+        patterns: List[Dict] = []
+        for raw in raw_patterns:
+            if not isinstance(raw, dict):
+                continue
+            pid = str(raw.get("pattern_id") or "").strip()
+            if not pid:
+                continue
+            trendlines: List[List[Dict]] = []
+            raw_lines = raw.get("trendlines")
+            if isinstance(raw_lines, (list, tuple)):
+                for line in raw_lines:
+                    if not isinstance(line, (list, tuple)):
+                        continue
+                    points = []
+                    for point in line:
+                        if not isinstance(point, dict):
+                            continue
+                        stamp = point.get("t")
+                        try:
+                            price = float(point.get("price"))
+                        except (TypeError, ValueError):
+                            continue
+                        if stamp is None or not math.isfinite(price):
+                            continue
+                        points.append({"t": str(stamp), "price": price})
+                    if len(points) >= 2:
+                        trendlines.append(points)
+            pivots: List[Dict] = []
+            raw_pivots = raw.get("pivots")
+            if isinstance(raw_pivots, (list, tuple)):
+                for point in raw_pivots:
+                    if not isinstance(point, dict):
+                        continue
+                    stamp = point.get("t")
+                    try:
+                        price = float(point.get("price"))
+                    except (TypeError, ValueError):
+                        continue
+                    if stamp is None or not math.isfinite(price):
+                        continue
+                    item = {"t": str(stamp), "price": price}
+                    if point.get("kind") in ("high", "low"):
+                        item["kind"] = point["kind"]
+                    pivots.append(item)
+            pattern: Dict = {
+                "pattern_id": pid,
+                "pattern_name": str(raw.get("pattern_name") or pid),
+                "trendlines": trendlines,
+                "pivots": pivots,
+            }
+            for key in ("direction", "status", "quality", "start_date", "end_date", "notes"):
+                value = raw.get(key)
+                if value not in (None, ""):
+                    pattern[key] = str(value)
+            for key in (
+                "confidence", "start_price", "end_price", "breakout_level",
+                "target", "stop", "rr",
+            ):
+                value = raw.get(key)
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(number):
+                    pattern[key] = number
+            patterns.append(pattern)
+        if not patterns:
+            continue
+        overlays.append({
+            "trade_id": idx + 1,
+            "pattern_id": trade.get("pattern_id"),
+            "pattern_name": trade.get("pattern_name"),
+            "signal_date": trade.get("signal_date"),
+            "match_mode": trade.get("match_mode"),
+            "patterns": patterns,
+        })
+    return overlays
 
 
 def extract_pivot_levels(trades: List[Dict]) -> List[Dict]:
@@ -414,32 +772,59 @@ def extract_52w_levels(trades: List[Dict]) -> List[Dict]:
     """
     Extract 52W high levels from trades (for 52W Chaser strategy).
 
+    The 52W level is a day-level structure, so trades sharing a date collapse
+    into a single entry (the first trade's entry-time level wins, matching
+    ``extract_pivot_levels``). ``trailing_active`` is per-trade exit state and
+    is deliberately not promoted into the level entry.
+
     Args:
         trades: List of trade dicts from backtest
 
     Returns:
-        List of 52W level dicts per trade
+        List of 52W level dicts, one per date
     """
-    levels = []
+    levels_by_date = {}
 
     for trade in trades:
         date = trade.get('date')
-        high_52w = trade.get('52w_high')
+        high_52w = trade.get('52w_high') or trade.get('52w_high_entry')
 
-        if date and high_52w is not None:
-            levels.append({
+        if date and high_52w is not None and date not in levels_by_date:
+            levels_by_date[date] = {
                 'date': date,
                 'date_raw': date,
                 '52w_high': round(high_52w, 2),
-                'trailing_active': trade.get('trailing_active', False),
-            })
+            }
 
-    return levels
+    return list(levels_by_date.values())
+
+
+def _causal_rolling_high(highs, period: int) -> pd.Series:
+    """Rolling max over the *prior* bars only (current bar excluded).
+
+    Mirrors ``trading.week52_utils.calculate_52w_high(exclude_current=True)``,
+    the level the 52W strategies actually see when bar ``i`` opens. Including
+    the current candle would let the chart line sit above the level that
+    triggered entry.
+    """
+    return pd.Series(highs).shift(1).rolling(window=period, min_periods=1).max()
+
+
+def _round_level(value) -> Optional[float]:
+    """Round a level for the chart, mapping missing warm-up values to None."""
+    if value is None or pd.isna(value):
+        return None
+    return round(float(value), 2)
 
 
 def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> List[Dict]:
     """
     Calculate rolling 52-week high for each candle.
+
+    Causal by construction: the value on bar ``i`` is the max of the prior
+    ``period`` bars only (bar ``i`` excluded), matching
+    ``trading.week52_utils.Week52HighTracker``. The first bar has no prior
+    history and yields ``52w_high: None``.
 
     Args:
         candles_df: DataFrame with OHLCV data (indexed by time) or dict format
@@ -458,8 +843,8 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
         if not highs or not indices:
             return []
 
-        # Convert to series for rolling calculation
-        rolling_high = pd.Series(highs).rolling(window=period, min_periods=1).max().to_numpy()
+        # Convert to series for rolling calculation (current bar excluded)
+        rolling_high = _causal_rolling_high(highs, period).to_numpy()
 
         n = len(indices)
         parsed = None
@@ -476,7 +861,7 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
                 {
                     'date': dates[i],
                     'date_raw': dates[i],
-                    '52w_high': round(float(rolling_high[i]), 2),
+                    '52w_high': _round_level(rolling_high[i]),
                 }
                 for i in range(n)
             ]
@@ -492,7 +877,7 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
                 levels.append({
                     'date': date_str,
                     'date_raw': date_str,
-                    '52w_high': round(float(rolling_high[i]), 2),
+                    '52w_high': _round_level(rolling_high[i]),
                 })
             except:
                 continue
@@ -502,7 +887,7 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
     if candles_df.empty:
         return []
 
-    rolling_high = candles_df['high'].rolling(window=period, min_periods=1).max().to_numpy()
+    rolling_high = _causal_rolling_high(candles_df['high'], period).to_numpy()
     index = candles_df.index
 
     if isinstance(index, pd.DatetimeIndex):
@@ -521,7 +906,7 @@ def calculate_52w_high_series(candles_df: pd.DataFrame, period: int = 252) -> Li
         {
             'date': dates[i],
             'date_raw': dates[i],
-            '52w_high': round(float(rolling_high[i]), 2),
+            '52w_high': _round_level(rolling_high[i]),
         }
         for i in range(len(dates))
     ]
@@ -629,9 +1014,10 @@ def _copy_chart_payload(value: Dict) -> Dict:
     out['pivot_levels'] = [dict(level) for level in value['pivot_levels']]
     out['week52_levels'] = [dict(level) for level in value['week52_levels']]
     out['trades'] = [
-        {**marker, 'marker': dict(marker['marker']), 'trade': dict(marker['trade'])}
+        {**marker, 'marker': deepcopy(marker['marker']), 'trade': deepcopy(marker['trade'])}
         for marker in value['trades']
     ]
+    out['pattern_overlays'] = deepcopy(value.get('pattern_overlays') or [])
     rsi = value['rsi']
     out['rsi'] = {'period': rsi['period'], 'data': list(rsi['data'])}
     out['date_range'] = dict(value['date_range'])
@@ -668,8 +1054,15 @@ def build_chart_data_for_symbol(
             return result
 
     candles = format_candle_data(candles_df)
-    orb_zones = format_orb_zones(candles, or_minutes)
-    trade_markers = format_trade_markers(trades, candles)
+    # The candle window is the chart's x-axis; a trade outside it cannot be
+    # drawn, so markers/overlays/levels all come from the same clipped list.
+    trades = clip_trades_to_window(trades, [c['time'] for c in candles])
+    # One OR per session feeds both the drawn zones and the trade payloads, so
+    # the two can never disagree (trade-recorded OR wins over derived).
+    or_sessions = build_session_or_map(trades, candles, or_minutes)
+    orb_zones = [or_sessions[date] for date in sorted(or_sessions)]
+    trade_markers = format_trade_markers(trades, candles, or_sessions)
+    pattern_overlays = extract_pattern_overlays(trades)
     pivot_levels = extract_pivot_levels(trades)
 
     if include_52w_line and len(candles) >= 252:
@@ -701,6 +1094,7 @@ def build_chart_data_for_symbol(
         'pivot_levels': pivot_levels,
         'week52_levels': week52_levels,
         'trades': trade_markers,
+        'pattern_overlays': pattern_overlays,
         'date_range': {
             'start': start_date,
             'end': end_date,

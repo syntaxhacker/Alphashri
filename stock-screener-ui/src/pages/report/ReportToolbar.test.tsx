@@ -607,7 +607,7 @@ describe("ReportToolbar freshness indicators", () => {
     expect(screen.getAllByTestId("nifty-data-freshness")).toHaveLength(1);
   });
 
-  test("the alerts button toggles the side panel and badges the combined count", () => {
+  test("the alerts button toggles the side panel and badges the combined count", async () => {
     const open = createSignal(false);
     const left = createSignal(2);
     const setAlertsPanelOpen = vi.fn((next: boolean) => open[1](next));
@@ -630,7 +630,8 @@ describe("ReportToolbar freshness indicators", () => {
 
     fireEvent.click(button);
     expect(setAlertsPanelOpen).toHaveBeenCalledWith(true);
-    expect(screen.getByTestId("report-alert-panel-stub")).toBeInTheDocument();
+    // The panel is a lazy boundary: its chunk loads on first open.
+    expect(await screen.findByTestId("report-alert-panel-stub")).toBeInTheDocument();
     expect(button).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("nifty-alerts-badge")).toHaveTextContent("2");
     expect(button.getAttribute("aria-label")).toContain("2 alerts");

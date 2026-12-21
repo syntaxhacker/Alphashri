@@ -147,7 +147,8 @@ describe("ScreenerTable", () => {
     selectionMock.symbols = ["RELIANCE"];
     selectionMock.notify?.();
 
-    expect(box()).toHaveTextContent("✔");
+    // The @/ui checkbox draws its mark as an SVG part, not a text glyph.
+    expect(box().querySelector('[data-part="checkbox-mark"]')).not.toBeNull();
   });
 
   it("renders all stocks as rows", () => {
@@ -279,8 +280,6 @@ describe("ScreenerTable", () => {
       "Screener results table, scroll sideways for all columns",
     );
     expect(within(wrapper).getByTestId("screener-table")).toBeInTheDocument();
-    expect(screen.getByTestId("screener-table-scroll-cue")).toHaveTextContent("Scroll sideways");
-    expect(screen.getByTestId("screener-table-scroll-cue")).toHaveTextContent("→");
 
     const inner = wrapper.firstElementChild as HTMLElement;
     expect(inner).toHaveClass("flex-1");

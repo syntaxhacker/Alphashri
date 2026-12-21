@@ -26,11 +26,15 @@ Usage::
 
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from api.broker_hub.adapters.base import sanitize_adapter_error
 from api.broker_hub.symbols import from_broker_symbol, normalize_symbol
+
+logger = logging.getLogger(__name__)
 
 TickCallback = Callable[[str, dict], None]
 ErrorCallback = Callable[[object], None]
@@ -224,6 +228,7 @@ class AdapterHub:
         existing = len(entry.listeners) - 1
         if limit and existing >= limit:
             self._reject(
+                broker,
                 listener,
                 RuntimeError(
                     f"{broker} allows {limit} symbols per connection; "
@@ -237,23 +242,32 @@ class AdapterHub:
         try:
             entry.adapter.subscribe_symbol(wire_symbol)
         except BaseException as exc:  # noqa: BLE001 - surface, don't leak a phantom subscriber
-            self._reject(listener, exc, entry, symbol)
+            self._reject(broker, listener, exc, entry, symbol)
             return
         _ = broker  # reserved for per-broker routing policies
 
     @staticmethod
-    def _reject(listener: _Listener, exc: BaseException, entry: _Entry, symbol: str) -> None:
+    def _reject(
+        broker: str,
+        listener: _Listener,
+        exc: BaseException,
+        entry: _Entry,
+        symbol: str,
+    ) -> None:
         """Undo a listener's registration and hand it the failure."""
         entry.listeners[symbol] = [
             item for item in entry.listeners.get(symbol, []) if item is not listener
         ]
         if not entry.listeners[symbol]:
             entry.listeners.pop(symbol, None)
+        message = sanitize_adapter_error(broker, exc)
         sink = listener.on_error
         if callable(sink):
-            sink(exc)
+            sink(message)
         else:
-            raise exc
+            # Never re-raise the raw SDK exception: it can carry credentials
+            # and gives the caller nothing readable to act on.
+            raise RuntimeError(message) from exc
 
     def _make_sink(self, broker: str) -> TickCallback:
         def sink(broker_symbol, tick) -> None:
@@ -263,13 +277,20 @@ class AdapterHub:
 
     def _make_error_sink(self, broker: str) -> ErrorCallback:
         def sink(error) -> None:
+            # Sanitize once at the hub boundary: every listener sees the same
+            # safe text, and no raw SDK exception crosses into the UI.
+            message = sanitize_adapter_error(broker, error)
             with self._lock:
                 entry = self._entries.get(broker)
                 targets = list(entry.listeners.values()) if entry else []
+            delivered = False
             for listeners in targets:
                 for listener in listeners:
                     if callable(listener.on_error):
-                        listener.on_error(error)
+                        listener.on_error(message)
+                        delivered = True
+            if not delivered:
+                logger.warning("%s feed error with no listener: %s", broker, message)
 
         return sink
 

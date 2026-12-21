@@ -5,8 +5,9 @@ import { buildAppliedFilterChips } from "@/components/patterns/AppliedFilters";
 import { formatTfLabel, lastNHitsPerTimeframe, matrixTfOrder, type PatternMatrixRow } from "@/components/patterns/symbolMatrix";
 import { ALL_TIMEFRAMES_VALUE, FALLBACK_TIMEFRAMES, TIMEFRAME_ORDER } from "@/config/patterns";
 import { filterByIndexGroup, type IndexGroup } from "@/config/indexGroups";
-import { DEFAULT_PATTERN_FILTERS, hasRestrictiveFilter, isLiveUniverse, normalizeSearchQuery } from "@/state/chartPatterns";
+import { DEFAULT_PATTERN_FILTERS, getChartPatternsState, hasRestrictiveFilter, isLiveUniverse, loadMoreResults, normalizeSearchQuery, subscribeToFields } from "@/state/chartPatterns";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
+import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import type { PatternFullscreenViewProps } from "@/components/patterns/PatternFullscreenView";
 import type { PatternFilters, PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
 import { getSharedPatternMatrixCache, usePatternMatrix, usePatternMatrixAll } from "../patternMatrix";
@@ -29,6 +30,7 @@ import {
 import { PATTERNS_CSV_COLUMNS, PATTERNS_MATRIX_CSV_COLUMNS } from "./csvColumns";
 import { usePatternListSorting } from "@/components/patterns/usePatternListSorting";
 import { resolvedRailSort, sortOptionForSorting } from "@/components/patterns/patternListSort";
+import { sortHitsNewest } from "@/components/patterns/selectLastN";
 import type { PatternsPageProps, ViewMode } from "./types";
 import { normalizeHomeMarket, type HomeMarket } from "@/config/homeMarket";
 
@@ -103,6 +105,21 @@ export function usePatternsPage(props: PatternsPageProps) {
   const queuePosition = () => props.queuePosition;
   const summary = () => props.summary;
   const results = () => props.results;
+  // Paging window: the loaded-window cursor and has-more flag live in the
+  // chart-patterns store (the same singleton the container snapshots), so read
+  // them reactively instead of inferring them from results().length, which a
+  // client-side filter or a streamed flush can skew.
+  const resultsOffset = useStoreSnapshot(
+    (cb) => subscribeToFields(["resultsOffset"], cb),
+    () => getChartPatternsState().resultsOffset ?? 0,
+  );
+  const resultsHasMore = useStoreSnapshot(
+    (cb) => subscribeToFields(["resultsHasMore"], cb),
+    () => getChartPatternsState().resultsHasMore ?? false,
+  );
+  const loadMore = (): void => {
+    void loadMoreResults();
+  };
   const total = () => props.total;
   const streaming = () => props.streaming ?? false;
   const loading = () => props.loading;
@@ -358,8 +375,12 @@ export function usePatternsPage(props: PatternsPageProps) {
   const historyN = createMemo(() => filters().history ?? 1);
   const resultCount = createMemo(() => results().length);
   const customSymbolCount = createMemo(() => filters().symbols?.length ?? 0);
+  // Data boundary: every downstream selection (list history, matrix rows,
+  // All sections) consumes hits newest-first, so sort once here instead of
+  // re-sorting per symbol group in selectLastN. Sequence matching runs first
+  // because it walks the feed order.
   const sequencedResults = createMemo(() =>
-    usaUnavailable() ? [] : sequenceHits(results(), sequenceArgs()),
+    usaUnavailable() ? [] : sortHitsNewest(sequenceHits(results(), sequenceArgs())),
   );
   // The empty-feed gate for All sections, shared with the TF-columns empty
   // recovery row: sequence-only narrowing counts even though
@@ -871,6 +892,11 @@ export function usePatternsPage(props: PatternsPageProps) {
     queuePosition,
     summary,
     results: () => (usaUnavailable() ? [] : results()),
+    resultsOffset: () => (usaUnavailable() ? 0 : resultsOffset()),
+    resultsHasMore: () => (usaUnavailable() ? false : resultsHasMore()),
+    loadMore: () => {
+      if (!usaUnavailable()) loadMore();
+    },
     total: () => (usaUnavailable() ? 0 : total()),
     streaming: () => (usaUnavailable() ? false : streaming()),
     loading: () => (usaUnavailable() ? false : loading()),

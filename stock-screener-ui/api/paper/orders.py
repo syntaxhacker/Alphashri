@@ -29,6 +29,63 @@ def _calc_costs(entry_price: float, exit_price: float, quantity: int, side: str)
     return calculate_trading_costs(entry_price, exit_price, quantity, side)['total_costs']
 
 
+def _validation_detail(reason: str) -> str:
+    """Add the next step to risk-manager rejections the user can act on."""
+    if reason.startswith("Max positions"):
+        return f"{reason}. Close a position before opening another."
+    if reason.startswith("Total exposure"):
+        return f"{reason}. Reduce quantity or close a position."
+    return reason
+
+
+def _close_failed_detail(symbol: str) -> dict:
+    return {
+        "code": "close_failed",
+        "message": (
+            f"We couldn't close {symbol}. The position may still be open - "
+            "refresh positions and retry."
+        ),
+    }
+
+
+def _cancelled_order_reason(trader, order, request, cash_before: float, duplicate: bool) -> tuple[str, str]:
+    """Return the reason a paper order was CANCELLED.
+
+    The paper engine records the reason on the order (`reason_code` /
+    `reason_message`), so the API just forwards it. Orders constructed
+    without a reason (older callers, test doubles) fall back to inferring it
+    from the portfolio state: a duplicate is known before placing, a partial
+    quantity means the cash check failed, and a full-size order the cash
+    could not cover is also a cash failure because a retry would not fill it
+    either.
+    """
+    if order.reason_code:
+        return order.reason_code, order.reason_message or ""
+
+    symbol = order.symbol
+    if duplicate:
+        return (
+            "duplicate_position",
+            f"You already have an open position in {symbol}. Close it before opening another.",
+        )
+
+    slippage = getattr(trader, "slippage_pct", 0.0)
+    if not isinstance(slippage, (int, float)):
+        slippage = 0.0
+    side = getattr(order.side, "value", order.side)
+    fill_price = request.price * (1 + slippage) if side == "BUY" else request.price * (1 - slippage)
+
+    if order.quantity < request.quantity or fill_price * order.quantity > cash_before:
+        return (
+            "insufficient_cash",
+            f"Not enough cash to open {symbol} at this size. Reduce quantity or close a position.",
+        )
+    return (
+        "no_fill",
+        f"The paper engine did not fill the {symbol} order this time. Retry in a moment.",
+    )
+
+
 # Sync `def` throughout: these handlers touch the paper trader (in-memory but
 # SQLite-backed) and the positions/trades tables, so FastAPI must run them on the
 # anyio worker pool rather than on the event loop.
@@ -59,10 +116,15 @@ def place_order(request: OrderRequest, user: "User" = Depends(get_current_user))
     )
 
     if not validation['valid']:
-        raise HTTPException(status_code=400, detail=validation['reason'])
+        raise HTTPException(status_code=400, detail=_validation_detail(validation['reason']))
+
+    symbol = request.symbol.upper()
+    # Mirrors the engine's duplicate check so a CANCELLED order can say why.
+    duplicate = symbol in getattr(trader, "positions", {})
+    cash_before = getattr(trader, "cash", 0.0)
 
     order = trader.place_order(
-        symbol=request.symbol.upper(),
+        symbol=symbol,
         side=side,
         quantity=request.quantity,
         price=request.price,
@@ -70,7 +132,7 @@ def place_order(request: OrderRequest, user: "User" = Depends(get_current_user))
         take_profit=request.take_profit,
     )
 
-    return {
+    payload = {
         "order_id": order.order_id,
         "status": order.status.value,
         "symbol": order.symbol,
@@ -81,6 +143,13 @@ def place_order(request: OrderRequest, user: "User" = Depends(get_current_user))
         "take_profit": order.take_profit,
         "timestamp": order.timestamp.isoformat(),
     }
+    if order.status.value == "CANCELLED":
+        reason_code, message = _cancelled_order_reason(
+            trader, order, request, cash_before, duplicate
+        )
+        payload["reason_code"] = reason_code
+        payload["message"] = message
+    return payload
 
 
 @router.post("/close")
@@ -201,13 +270,15 @@ def close_position(request: ClosePositionRequest, user: "User" = Depends(get_cur
         except HTTPException:
             raise
         except Exception:
-            raise HTTPException(status_code=404, detail=f"No position found for {symbol}")
+            logger.exception("Failed to close DB position %s for user %s", symbol, user_id)
+            raise HTTPException(status_code=500, detail=_close_failed_detail(symbol))
         finally:
             db.close()
     except HTTPException:
         raise
     except Exception:
-        raise HTTPException(status_code=404, detail=f"No position found for {symbol}")
+        logger.exception("Failed to close position %s for user %s", symbol, user_id)
+        raise HTTPException(status_code=500, detail=_close_failed_detail(symbol))
 
 
 @router.post("/close-all")
@@ -249,7 +320,10 @@ def update_position_notes(
     try:
         position = db.query(Position).filter(Position.uuid == position_id, Position.user_id == user_id).first()
         if not position:
-            raise HTTPException(status_code=404, detail="Position not found")
+            raise HTTPException(status_code=404, detail={
+                "code": "position_not_found",
+                "message": f"Position {position_id} not found. Refresh positions and retry.",
+            })
 
         metadata = {}
         if position.metadata_json:
@@ -272,6 +346,9 @@ def update_position_notes(
     except Exception:
         db.rollback()
         logger.exception("Failed to update notes for position %s", position_id)
-        raise HTTPException(status_code=500, detail="Could not update position")
+        raise HTTPException(status_code=500, detail={
+            "code": "position_update_failed",
+            "message": f"We couldn't update position {position_id}. Refresh and retry.",
+        })
     finally:
         db.close()

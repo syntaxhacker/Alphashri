@@ -57,21 +57,23 @@ def _one(fn, anchors):
     return hits[0]
 
 
-def test_symmetric_triangle_bullish_breakout():
+def test_symmetric_triangle_direction_is_as_of_the_hit_end():
+    """Direction is decided at the hit's own end, not at the frame's last bar.
+
+    The envelope ends before the final rally to 113, so at its own end price is
+    still inside and nearer support -> bearish. The old guard read
+    ``close[-1]`` and leaked that later rally in as a "bullish breakout".
+    """
     hit = _one(detect_symmetric_triangle, SYM_UP)
     assert hit.pattern_id == "symmetric_triangle"
-    assert hit.direction == "bullish"
-    assert hit.status == "confirmed"
-    assert hit.breakout_level > hit.target - 1e9  # level sanity
-    assert hit.stop_loss if hasattr(hit, "stop_loss") else hit.stop
-    assert hit.stop < hit.breakout_level
-
-
-def test_symmetric_triangle_bearish_breakout():
-    hit = _one(detect_symmetric_triangle, SYM_DOWN)
     assert hit.direction == "bearish"
-    assert hit.status == "confirmed"
-    assert hit.stop > hit.breakout_level
+    assert hit.stop > hit.breakout_level  # bearish geometry
+
+
+def test_symmetric_triangle_direction_mirror():
+    hit = _one(detect_symmetric_triangle, SYM_DOWN)
+    assert hit.direction == "bullish"
+    assert hit.stop < hit.breakout_level
 
 
 def test_symmetric_triangle_forming_inside():
@@ -83,19 +85,17 @@ def test_symmetric_triangle_rejects_parallel_bounds():
     assert detect_symmetric_triangle(frame(PARALLEL), {}) in ([], None) or not detect_symmetric_triangle(frame(PARALLEL), {})
 
 
-def test_broadening_bullish_breakout():
+def test_broadening_direction_is_as_of_the_hit_end():
     hit = _one(detect_broadening_formation, BROAD_UP)
     assert hit.pattern_id == "broadening_formation"
-    assert hit.direction == "bullish"
-    assert hit.status == "confirmed"
-    assert hit.stop < hit.breakout_level
-
-
-def test_broadening_bearish_breakout():
-    hit = _one(detect_broadening_formation, BROAD_DOWN)
     assert hit.direction == "bearish"
-    assert hit.status == "confirmed"
     assert hit.stop > hit.breakout_level
+
+
+def test_broadening_direction_mirror():
+    hit = _one(detect_broadening_formation, BROAD_DOWN)
+    assert hit.direction == "bullish"
+    assert hit.stop < hit.breakout_level
 
 
 def test_broadening_rejects_converging():

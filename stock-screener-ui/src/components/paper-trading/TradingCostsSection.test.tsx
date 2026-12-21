@@ -167,23 +167,12 @@ describe("TradingCostsSection", () => {
   it("renders labels correctly", () => {
     render(() => <TradingCostsSection {...defaultProps} />);
     expect(screen.getByLabelText("Brokerage %")).toBeInTheDocument();
-    expect(screen.getByLabelText("Min Brokerage")).toBeInTheDocument();
+    expect(screen.getByLabelText("Min Brokerage (₹)")).toBeInTheDocument();
     expect(screen.getByLabelText("STT %")).toBeInTheDocument();
     expect(screen.getByLabelText("Exchange %")).toBeInTheDocument();
     expect(screen.getByLabelText("SEBI %")).toBeInTheDocument();
     expect(screen.getByLabelText("Stamp %")).toBeInTheDocument();
     expect(screen.getByLabelText("GST %")).toBeInTheDocument();
-  });
-
-  it("renders descriptions", () => {
-    render(() => <TradingCostsSection {...defaultProps} />);
-    expect(screen.getByText("Brokerage percentage")).toBeInTheDocument();
-    expect(screen.getByText("Minimum brokerage (₹)")).toBeInTheDocument();
-    expect(screen.getByText("Securities transaction tax")).toBeInTheDocument();
-    expect(screen.getByText("Exchange charges")).toBeInTheDocument();
-    expect(screen.getByText("SEBI charges")).toBeInTheDocument();
-    expect(screen.getByText("Stamp duty")).toBeInTheDocument();
-    expect(screen.getByText("Goods and services tax")).toBeInTheDocument();
   });
 
   it("handles zero values", () => {

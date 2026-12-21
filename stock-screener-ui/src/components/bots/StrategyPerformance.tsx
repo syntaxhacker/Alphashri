@@ -1,8 +1,8 @@
 import { Show, createSignal, onMount } from "solid-js";
-import { Text, Paper, Badge, Box, ToolbarRow, typeSize } from "@/ui";
-import * as palette from "@/ui/palette";
+import { Text, Paper, Badge, Box, Stack, ToolbarRow } from "@/ui";
 import type { TableColumnDef as ColumnDef } from "../common/TanStackTable";
 import { TanStackTable } from "../common/TanStackTable";
+import { ErrorAlert, InlineLoader } from "../common/states";
 import { apiGet } from "../../api/utils";
 
 interface StrategyPerf {
@@ -99,12 +99,16 @@ const columns: ColumnDef<StrategyPerf>[] = [
 
 export function StrategyPerformance() {
   const [data, setData] = createSignal<PerfResponse | null>(null);
+  const [error, setError] = createSignal<string | null>(null);
 
-  onMount(() => {
+  const load = () => {
+    setError(null);
     apiGet<PerfResponse>("/api/strategy-performance?days=30")
       .then(setData)
-      .catch(() => {});
-  });
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)));
+  };
+
+  onMount(load);
 
   const totalWins = () => data()?.strategies.reduce((s, x) => s + x.wins, 0) ?? 0;
   const totalLosses = () => data()?.strategies.reduce((s, x) => s + x.losses, 0) ?? 0;
@@ -112,51 +116,73 @@ export function StrategyPerformance() {
     data() && data()!.total_trades > 0 ? ((totalWins() / data()!.total_trades) * 100).toFixed(1) : "0.0";
 
   return (
-    <Show when={data()} fallback={<Box data-testid="strategy-performance-loading" className="p-2"><Text size="xs" c="dimmed">Loading…</Text></Box>}>
-      {(d) => (
-        <Paper data-testid="strategy-performance" radius="sm" p={0} className="flex h-full min-h-0 flex-col overflow-hidden">
-          <ToolbarRow data-testid="strategy-performance-header" gap={8} wrap={false} className="shrink-0 px-2" style={{ height: "28px", "border-bottom": "1px solid var(--color-fin-border)" }}>
-            <Box w={4} h={16} style={{ "border-radius": "2px", "background-color": palette.INFO }} />
-            <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.06em", "text-transform": "uppercase" }}>
-              Strategy Performance
-            </Text>
-            <Badge size="xs" variant="light" color="info">last {d().days} days</Badge>
-          </ToolbarRow>
+    <Show
+      when={error()}
+      fallback={
+        <Show
+          when={data()}
+          fallback={
+            <Stack data-testid="strategy-performance-loading" align="center" justify="center" className="h-full">
+              <InlineLoader size="lg" />
+            </Stack>
+          }
+        >
+          {(d) => (
+            <Paper data-testid="strategy-performance" radius="sm" p={0} className="flex h-full min-h-0 flex-col overflow-hidden">
+              <ToolbarRow data-testid="strategy-performance-header" gap={8} wrap={false} className="shrink-0 px-2" style={{ height: "28px", "border-bottom": "1px solid var(--color-fin-border)" }}>
+                <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ "letter-spacing": "0.06em" }}>
+                  Strategy Performance
+                </Text>
+                <Badge size="xs" variant="light" color="info">last {d().days} days</Badge>
+              </ToolbarRow>
 
-          <Box className="flex min-h-0 flex-1 flex-col p-1">
-            <TanStackTable<StrategyPerf>
-              data={d().strategies}
-              columns={columns}
-              dense
-              stickyHeader
-              bare
-              fillContainer
-              dataTestId="strategy-performance-table"
-              emptyMessage="No strategy trades in this window"
-            />
-          </Box>
+              <Box className="flex min-h-0 flex-1 flex-col p-1">
+                <TanStackTable<StrategyPerf>
+                  data={d().strategies}
+                  columns={columns}
+                  dense
+                  stickyHeader
+                  bare
+                  fillContainer
+                  dataTestId="strategy-performance-table"
+                  emptyMessage="No strategy trades in this window"
+                />
+              </Box>
 
-          <Box data-testid="strategy-performance-footer" className="flex shrink-0 items-center justify-between gap-4 px-2" style={{ height: "34px", "border-top": "1px solid var(--color-fin-border)" }}>
-            <Box className="flex items-center gap-4">
-              <Box className="flex items-baseline gap-2">
-                <Text size="xs" c="dimmed">Total Trades</Text>
-                <Text size="sm" fw={700} className="font-mono tabular-nums">{d().total_trades}</Text>
+              <Box data-testid="strategy-performance-footer" className="flex shrink-0 items-center justify-between gap-4 px-2" style={{ height: "34px", "border-top": "1px solid var(--color-fin-border)" }}>
+                <Box className="flex items-center gap-4">
+                  <Box className="flex items-baseline gap-2">
+                    <Text size="xs" c="dimmed">Total Trades</Text>
+                    <Text size="sm" fw={700} className="font-mono tabular-nums">{d().total_trades}</Text>
+                  </Box>
+                  <Box className="flex items-center gap-2">
+                    <Text size="xs" c="dimmed">Win / Loss</Text>
+                    <Badge color="success" variant="filled" size="xs">{totalWins()} W</Badge>
+                    <Badge color="error" variant="filled" size="xs">{totalLosses()} L</Badge>
+                    <Text size="xs" fw={700} className="font-mono tabular-nums">({totalWinRate()}%)</Text>
+                  </Box>
+                </Box>
+                <Box className="flex items-baseline gap-2">
+                  <Text size="xs" c="dimmed">Total Net P&L</Text>
+                  <Text size="sm" fw={700} className="font-mono tabular-nums" c={d().total_net_pnl >= 0 ? "success" : "error"}>
+                    {d().total_net_pnl >= 0 ? "+" : ""}₹{d().total_net_pnl.toLocaleString()}
+                  </Text>
+                </Box>
               </Box>
-              <Box className="flex items-center gap-2">
-                <Text size="xs" c="dimmed">Win / Loss</Text>
-                <Badge color="success" variant="filled" size="xs">{totalWins()} W</Badge>
-                <Badge color="error" variant="filled" size="xs">{totalLosses()} L</Badge>
-                <Text size="xs" fw={700} className="font-mono tabular-nums">({totalWinRate()}%)</Text>
-              </Box>
-            </Box>
-            <Box className="flex items-baseline gap-2">
-              <Text size="xs" c="dimmed">Total Net P&L</Text>
-              <Text size="sm" fw={700} className="font-mono tabular-nums" c={d().total_net_pnl >= 0 ? "success" : "error"}>
-                {d().total_net_pnl >= 0 ? "+" : ""}₹{d().total_net_pnl.toLocaleString()}
-              </Text>
-            </Box>
-          </Box>
-        </Paper>
+            </Paper>
+          )}
+        </Show>
+      }
+    >
+      {(message) => (
+        <Stack align="center" justify="center" className="h-full p-2">
+          <ErrorAlert
+            message={message()}
+            onRetry={load}
+            className="w-full max-w-md"
+            data-testid="strategy-performance-error"
+          />
+        </Stack>
       )}
     </Show>
   );

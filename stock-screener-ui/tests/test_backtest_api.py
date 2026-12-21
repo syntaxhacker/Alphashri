@@ -24,6 +24,7 @@ from backtest.api import (
     handle_get_costs,
     handle_run_backtest,
     handle_get_chart_data,
+    build_backtest_inmem_cache,
     BacktestRequestHandler,
 )
 
@@ -384,7 +385,14 @@ class TestHandleRunBacktest:
         with patch('backtest.api._get_journal', side_effect=Exception('Journal error')):
             result = handle_run_backtest(body)
         assert 'journal_error' in result
-        assert 'Journal error' in result['journal_error']
+        # Internal exception text stays server-side; the caller gets a
+        # generic, actionable note that is safe to render.
+        assert 'Journal error' not in result['journal_error']
+        assert result['journal_error'] == (
+            'Trades ran, but journal logging failed. '
+            'Check the journal connection and retry.'
+        )
+        assert not result['journal_error'].startswith(('{', '['))
 
     def test_params_are_merged_with_include_costs(self, mock_get_strategy):
         mock_class, mock_instance = _make_mock_strategy()
@@ -404,6 +412,7 @@ class TestHandleGetChartData:
         result = handle_get_chart_data('TCS', cache)
         assert 'error' in result
         assert 'No chart data' in result['error']
+        assert result.status_code == 404
 
     def test_no_trade_data_returns_error(self):
         cache = {
@@ -413,6 +422,7 @@ class TestHandleGetChartData:
         result = handle_get_chart_data('TCS', cache)
         assert 'error' in result
         assert 'No trade data' in result['error']
+        assert result.status_code == 404
 
     def test_successful_chart_data(self, mock_build):
         df = pd.DataFrame({
@@ -466,7 +476,31 @@ class TestHandleGetChartData:
 
         result = handle_get_chart_data('TCS', cache)
         assert 'error' in result
-        assert result['error'] == 'Build error'
+        # Internal exception text stays server-side; the caller gets a
+        # generic, actionable message that is safe to render.
+        assert 'Build error' not in result['error']
+        assert result['error'] == (
+            'Chart data for TCS could not be built. '
+            'Retry once; if it persists, choose another timeframe or symbol.'
+        )
+        assert not result['error'].startswith(('{', '['))
+        assert result.status_code == 500
+
+    def test_include_52w_line_read_from_cache_root(self, mock_build):
+        df = pd.DataFrame({'open': [100], 'high': [105], 'low': [99], 'close': [102]})
+        cache = {
+            'candles': {'TCS': df},
+            'chart_data': {'TCS': {'trades': [], 'visuals': {'v': 1}}},
+            'config': {'params': {'or_minutes': 30}},
+            'strategy': '52w_chaser',
+        }
+        mock_build.return_value = {'candles': []}
+
+        handle_get_chart_data('TCS', cache)
+
+        kwargs = mock_build.call_args[1]
+        assert kwargs['include_52w_line'] is True
+        assert kwargs['visuals'] == {'v': 1}
 
     def test_result_is_sanitized(self, mock_build):
         df = pd.DataFrame({'open': [100]})
@@ -486,6 +520,11 @@ class TestBacktestRequestHandler:
     def test_init_creates_empty_cache(self):
         handler = BacktestRequestHandler()
         assert handler.backtest_cache == {}
+
+    def test_inmem_cache_keeps_strategy_at_root(self):
+        cache = build_backtest_inmem_cache(
+            {'strategy': '52w_chaser', 'config': {'params': {}}})
+        assert cache['strategy'] == '52w_chaser'
 
     def test_init_creates_progress_state(self):
         handler = BacktestRequestHandler()
@@ -650,6 +689,7 @@ class TestBacktestRequestHandlerIntegration:
         handler = BacktestRequestHandler()
         result = handler.handle_request('GET', '/api/backtest/chart/TCS', {})
         assert 'error' in result
+        assert result.status_code == 404
 
 
 class TestEdgeCases:

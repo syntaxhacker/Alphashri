@@ -5,17 +5,82 @@ Faithful array translation of ``ORBNautilusStrategy.on_bar`` /
 over :class:`backtest.candle_engine.CandleData` arrays. Fills are at the
 signal bar's close for entries and for SL/TP/EOD exits alike (the legacy
 ``_exit`` always used ``float(bar.close)``), exactly as the old engine did.
+
+The optional ``days`` window only gates entries: the full frame is always
+simulated (opening ranges and position state keep their normal warm-up), and
+only an entry whose bar falls in the inclusive ``[today - days, today]`` IST
+window is taken. ``days=None`` trades the whole frame (walk-forward supplies
+its own sliced frames).
 """
+
+from datetime import datetime, timedelta
 
 from trading.orb_utils import calculate_or_levels as utils_calculate_or_levels
 
 from backtest.candle_engine import build_trade_record
 
 
+def _normalise_days(value):
+    if value is None or value == "":
+        return None
+    try:
+        days = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"days must be a positive integer, got {value!r}") from None
+    if days < 1:
+        raise ValueError(f"days must be >= 1, got {days}")
+    return days
+
+
+def _now_ist_date():
+    try:
+        import config
+
+        return datetime.now(config.IST).date()
+    except Exception:  # pragma: no cover - config is present in app and tests
+        from zoneinfo import ZoneInfo
+
+        return datetime.now(ZoneInfo("Asia/Kolkata")).date()
+
+
+def orb_entry_window(days, first_session, last_session, today=None):
+    """Inclusive ``[start, end]`` IST entry window, or ``None`` for no limit.
+
+    Normally ``[today - days, today]``. A frame whose last session is before
+    the window start (a replay of historical data) is evaluated over its own
+    trailing ``days`` instead, so an old frame still tests the requested span
+    rather than silently trading nothing. Shared by the candle adapter, the
+    legacy nautilus strategy and the chart payload so all three agree.
+    """
+    days = _normalise_days(days)
+    if days is None:
+        return None
+    end_today = today or _now_ist_date()
+    start = end_today - timedelta(days=days)
+    end = min(end_today, last_session)
+    if end < start:
+        end = last_session
+        start = end - timedelta(days=days)
+    return start, end
+
+
 class OrbCandleAdapter:
     """Plug-and-play ORB logic for the candle engine (see backtest.adapters.StrategyPort)."""
 
-    def run_on_candles(self, candles, params: dict, symbol: str) -> list[dict]:
+    def run_on_candles(
+        self, candles, params: dict, symbol: str, days=None, today=None
+    ) -> list[dict]:
+        # ``days`` may come as a kwarg (the strategy passes it) or inside the
+        # params dict (trendline_fvg-style callers); an explicit kwarg wins.
+        days = _normalise_days(days if days is not None else params.get("days"))
+        window = None
+        if days is not None and len(candles):
+            first_session = candles.ist_date.min().astype("datetime64[D]").astype(object)
+            last_session = candles.ist_date.max().astype("datetime64[D]").astype(object)
+            window = orb_entry_window(
+                days, first_session, last_session, today=today
+            )
+
         or_minutes = int(params.get("or_minutes", 45))
         sl_pct = float(params.get("sl_pct", 1.0))
         # Canonical take_profit_pct wins over legacy tp_pct, mirroring
@@ -40,6 +105,10 @@ class OrbCandleAdapter:
         or_defined = False
         entry_price = None
         position_side = None
+        # Opening range frozen at entry, so an exit after the next session's
+        # OR recalculation still reports the entry session's levels.
+        entry_or_high = None
+        entry_or_low = None
         sl_price = None
         tp_price = None
         current_entry_time = None
@@ -51,6 +120,7 @@ class OrbCandleAdapter:
         def _exit(i, reason):
             nonlocal entry_price, position_side, sl_price, tp_price
             nonlocal current_entry_time, position_peak, position_low, last_exit_bar
+            nonlocal entry_or_high, entry_or_low
             cur_price = float(candles.close[i])
             qty = abs(trade_size)
             # Legacy _exit computed sl/tp fallbacks if unset; entries always set
@@ -75,8 +145,8 @@ class OrbCandleAdapter:
                 side=side,
                 exit_reason=reason,
                 extra={
-                    "or_high": or_levels["or_high"] if or_levels else None,
-                    "or_low": or_levels["or_low"] if or_levels else None,
+                    "or_high": entry_or_high,
+                    "or_low": entry_or_low,
                     "peak_price": round(position_peak, 2) if position_peak else cur_price,
                     "low_price": round(position_low, 2) if position_low else cur_price,
                 },
@@ -104,6 +174,8 @@ class OrbCandleAdapter:
 
             position_side = None
             entry_price = None
+            entry_or_high = None
+            entry_or_low = None
             sl_price = None
             tp_price = None
             current_entry_time = None
@@ -178,6 +250,10 @@ class OrbCandleAdapter:
                 continue
 
             # _check_entry
+            if window is not None:
+                session = candles.ist_date[i].astype("datetime64[D]").astype(object)
+                if not (window[0] <= session <= window[1]):
+                    continue
             if (
                 last_exit_bar is None
                 or cooldown_bars <= 0
@@ -192,6 +268,8 @@ class OrbCandleAdapter:
                 if short_entry and enable_shorts:
                     position_side = "SHORT"
                     entry_price = close_f
+                    entry_or_high = or_high
+                    entry_or_low = or_low
                     sl_price = close_f * (1 + sl_pct / 100)
                     tp_price = close_f * (1 - tp_pct / 100)
                     current_entry_time = candles.ist_datetime(i)
@@ -200,6 +278,8 @@ class OrbCandleAdapter:
                 elif long_entry:
                     position_side = "LONG"
                     entry_price = close_f
+                    entry_or_high = or_high
+                    entry_or_low = or_low
                     sl_price = close_f * (1 - sl_pct / 100)
                     tp_price = close_f * (1 + tp_pct / 100)
                     current_entry_time = candles.ist_datetime(i)

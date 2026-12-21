@@ -278,21 +278,15 @@ function TickerContainer(props: TickerContainerProps) {
   return (
     <Box
       data-testid="market-ticker-frame"
-      className="market-ticker-frame flex flex-col w-full min-w-0"
-      style={{
-        display: "flex",
-        "flex-direction": "column",
-        width: "100%",
-        "min-width": "0px",
-        "box-sizing": "border-box",
-        "flex-shrink": "0",
-        overflow: "hidden",
-        // The drawer is a fixed overlay over the Home page. An opaque tape
-        // band is the second half of the spacer: nothing behind it can bleed
-        // through the reserved rows while the drawer is open.
-        "background-color": palette.BG,
-      }}
+      // The drawer is a fixed overlay over the Home page. An opaque tape band
+      // is the second half of the spacer: nothing behind it can bleed through
+      // the reserved rows while the drawer is open.
+      className="market-ticker-frame flex box-border w-full min-w-0 shrink-0 flex-col overflow-hidden bg-fin-bg"
     >
+      {/* Scroll contract: this is the tape's single scroll owner, and its
+          overflow/height/flex-wrap are mode-dependent values read back by the
+          overflow measurement and pinned by the 390/1600 rail tests. They stay
+          inline so the branch is one source; the static frame above is classes. */}
       <Box
         ref={(el: HTMLDivElement) => { scroller = el; }}
         data-testid="market-ticker"
@@ -328,7 +322,6 @@ function TickerContainer(props: TickerContainerProps) {
             type="button"
             data-testid="market-ticker-scroll-cue"
             aria-label="Scroll market ticker"
-            title="Scroll market ticker"
             onClick={scrollNext}
             className="flex items-center justify-center rounded-fin border border-fin-border text-ui-micro leading-none"
             style={{
@@ -403,21 +396,16 @@ function TickerStatus(props: { label: string; detail?: string | null }) {
       className="flex items-start gap-0.75 min-w-0 overflow-hidden"
       style={{ "padding-left": "4px", "padding-right": "4px" }}
     >
-      <Box
-        aria-hidden
-        className="size-6 rounded-full flex-shrink-0"
-        style={{ "background-color": palette.TEXT_MUTED }}
-      />
       <Text size="sm" fw={600} c="dimmed" style={{ "font-size": `${typeSize("micro")}px`, "line-height": "1.2" }}>{props.label}</Text>
       <Show when={props.detail}>
         <Text
           size="sm"
           c="dimmed"
-          title={`· ${props.detail}`}
+          title={props.detail ?? undefined}
           style={{ "font-size": `${typeSize("micro")}px`, "line-height": "1.2" }}
           className="opacity-75 min-w-0 break-words line-clamp-2"
         >
-          · {props.detail}
+          {props.detail}
         </Text>
       </Show>
     </Box>
@@ -523,13 +511,8 @@ export function MarketStatus(props: { compact?: boolean; market?: string; univer
         <Box
           aria-hidden
           data-testid="app-market-status-dot"
-          style={{
-            width: "6px",
-            height: "6px",
-            "border-radius": "50%",
-            "flex-shrink": "0",
-            "background-color": closed() ? palette.TEXT_MUTED : palette.POSITIVE,
-          }}
+          className="size-1.5 shrink-0 rounded-full"
+          style={{ "background-color": closed() ? palette.TEXT_MUTED : palette.POSITIVE }}
         />
         <Show when={!compact()}>
           <Text size="sm" fw={600} c="dimmed" style={{ "font-size": `${typeSize("micro")}px`, "line-height": "1.2", "white-space": "nowrap" }}>
@@ -545,11 +528,11 @@ export function MarketStatus(props: { compact?: boolean; market?: string; univer
           data-testid="app-market-status-detail"
           size="sm"
           c="dimmed"
-          title={`· ${detail()}`}
+          title={detail() ?? undefined}
           style={{ "font-size": `${typeSize("micro")}px`, "line-height": "1.2", "margin-top": "2px" }}
           className="w-full min-w-0 break-words line-clamp-2"
         >
-          · {detail()}
+          {detail()}
         </Text>
       </Show>
     </Box>

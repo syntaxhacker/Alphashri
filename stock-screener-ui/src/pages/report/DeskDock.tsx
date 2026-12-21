@@ -270,7 +270,7 @@ export function DeskDock(props: {
         <span id={helpId} class="sr-only">{help.title}</span>
         <Show when={tab.badge != null && tab.badge! > 0}>
           <span
-            class="inline-flex items-center justify-center shrink-0 whitespace-nowrap min-w-[18px] h-[18px] rounded-[9px]"
+            class="inline-flex items-center justify-center shrink-0 whitespace-nowrap min-w-[18px] h-[18px] rounded-sm"
             style={{
               padding: "1px 3px",
               "background-color": palette.NEGATIVE,
@@ -341,8 +341,6 @@ export function DeskDock(props: {
             height: "calc(100% - 44px)",
             "max-height": "calc(100% - 44px)",
             "background-color": palette.TERM_BG,
-            "background-image": "none",
-            "border-top": `1px solid ${palette.TERM_BORDER}`,
             "box-shadow": "0 -8px 24px rgba(0,0,0,0.45)",
           }}
           onClick={(e) => e.stopPropagation()}

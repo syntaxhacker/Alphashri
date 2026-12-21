@@ -1,4 +1,4 @@
-import { createMemo, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { Box, Card, Text, Tooltip, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { formatNumberIN, formatPercentage } from "@/utils/ui-helpers";
@@ -42,6 +42,10 @@ export interface PatternCardProps {
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
+
+/** Grid cards are chart-first: the mini chart owns at least 72% of the card. */
+const CARD_MIN_HEIGHT_PX = 200;
+const CHART_MIN_HEIGHT_PX = 144;
 
 /** Intraday timeframe length in minutes (`5m`, `15m`, `1h`…); null for daily/weekly/unknown. */
 function timeframeMinutes(timeframe: string | null | undefined): number | null {
@@ -88,6 +92,7 @@ function Metric(props: { label: string; value: string; testId?: string }) {
 export function PatternCard(props: PatternCardProps) {
   const hit = () => props.hit;
   const selected = () => props.selected ?? false;
+  const [detailsOpen, setDetailsOpen] = createSignal(false);
 
   const lastPrice = createMemo(() => hitLastPrice(hit()));
   const changePct = createMemo(() => hitChangePct(hit()));
@@ -113,6 +118,8 @@ export function PatternCard(props: PatternCardProps) {
   });
   const display = createMemo(() => displayStatusForHit(hit()));
   const canShowMembers = () => Boolean(props.onShowMembers && hasIndexMembers(hit().symbol));
+  const detailsPanelId = () =>
+    `patterns-card-details-panel-${hit().id ?? "hit"}-${hit().symbol}-${hit().pattern_id}`;
 
   // Mouse click selects (whole-card); keyboard activation is the labelled
   // overlay button on the chart area below. The card itself is NOT
@@ -132,7 +139,8 @@ export function PatternCard(props: PatternCardProps) {
         // Offscreen containment: the browser skips layout/paint for cards
         // outside the visible area while the user scrolls a long results grid.
         "content-visibility": "auto",
-        "contain-intrinsic-size": "194px 206px",
+        "contain-intrinsic-size": `194px ${CARD_MIN_HEIGHT_PX}px`,
+        "min-height": `${CARD_MIN_HEIGHT_PX}px`,
       }}
     >
       <Box
@@ -140,99 +148,91 @@ export function PatternCard(props: PatternCardProps) {
         data-selected={selected() ? "true" : undefined}
         className="flex min-w-0 flex-1 flex-col"
       >
-        <Box className="flex min-w-0 items-start gap-2 px-1.5 pb-0.5 pt-1">
-          <Box className="min-w-0 flex-1">
-            <Box className="flex min-w-0 items-center gap-1.5">
-              <SymbolAvatar symbol={hit().symbol} name={hit().name ?? undefined} logo={symbolLogoUrl(hit().symbol)} size={20} />
-              <SymbolLink
-              symbol={hit().symbol}
-              testId={`patterns-card-tv-${hit().symbol}-${hit().pattern_id}`}
-              chartTestId={`patterns-card-chart-${hit().symbol}-${hit().pattern_id}`}
-              showOptions={hasTag(hit(), "F&O")}
-              onOpen={props.onSymbolOpen}
-              onChartPrefetch={props.onChartPrefetch}
-              size="xs"
-              weight={700}
-              className="max-w-full"
-            />
-            </Box>
-            <Box className="flex min-w-0 items-center justify-between gap-1">
-              <Box className="flex min-w-0 items-center gap-1">
-                <DirectionGlyph
-                  direction={hit().direction}
-                  data-testid={`patterns-card-direction-${hit().symbol}`}
-                  className="shrink-0 font-bold"
-                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
-                />
-                <PatternFreshnessDot hit={hit()} testId={`patterns-card-freshness-${hit().symbol}`} />
-                <Text
-                  size="xs"
-                  c="dimmed"
-                  truncate
-                  title={hit().pattern_name}
-                  className="min-w-0"
-                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
-                >
-                  {hit().pattern_name}
-                </Text>
-                <Text
-                  size="xs"
-                  c="dimmed"
-                  truncate
-                  data-testid={`patterns-card-tf-${hit().symbol}-${hit().pattern_id}`}
-                  title={hit().timeframe}
-                  className="shrink-0"
-                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
-                >
-                  {formatTfLabel(hit().timeframe)}
-                </Text>
-              </Box>
-              <Box className="flex shrink-0 items-center gap-1">
-                <Show when={hit().provisional === true}>
-                  <span
-                    data-testid={`patterns-card-provisional-${hit().symbol}`}
-                    title="Provisional detection on the forming bar — may change or retract when the bar closes"
-                    className="inline-flex shrink-0 items-center whitespace-nowrap rounded-fin bg-fin-surface-alt px-1 text-ui-micro font-semibold leading-[1.4] text-fin-text-muted"
-                  >
-                    PROVISIONAL
-                  </span>
-                </Show>
-                <QualityBadge quality={hit().quality} variant="plain" />
-              </Box>
-            </Box>
-          </Box>
-          <Box className="flex shrink-0 flex-col items-end gap-1">
-            <Box className="flex items-center gap-1">
-              <Show when={aged()}>
-                <span
-                  data-testid={`patterns-card-aged-${hit().symbol}`}
-                  title="Aged — the pattern's last bar ended well before the latest bars for this timeframe"
-                  className="inline-flex shrink-0 items-center whitespace-nowrap rounded-fin bg-fin-surface-alt px-1 text-ui-micro font-semibold leading-[1.4] text-fin-text-muted"
-                >
-                  AGED
-                </span>
-              </Show>
-              <StatusBadge
-                status={hit().status}
-                display={display()}
-                size="xs"
-                tooltip={display().tooltip}
-                data-testid={`patterns-status-${String(hit().status ?? "").toLowerCase()}`}
-              />
-            </Box>
-            <Tooltip label={patternAgeTooltip(hit())} withArrow position="top">
-              <Text
-                data-testid={`patterns-card-age-${hit().symbol}`}
-                size="xs"
-                c="dimmed"
-                style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1, "white-space": "nowrap" }}
-              >
-                {patternAgeLabel(hit())}
-              </Text>
-            </Tooltip>
-          </Box>
+        {/* Identity line: symbol + pattern name always get this row. Status,
+            score and Details moved to the line below so they cannot squeeze
+            either one out at four grid columns. */}
+        <Box className="flex min-w-0 items-center gap-1.5 px-1.5 pb-0.5 pt-1">
+          <SymbolAvatar symbol={hit().symbol} name={hit().name ?? undefined} logo={symbolLogoUrl(hit().symbol)} size={16} />
+          <SymbolLink
+            symbol={hit().symbol}
+            testId={`patterns-card-tv-${hit().symbol}-${hit().pattern_id}`}
+            chartTestId={`patterns-card-chart-${hit().symbol}-${hit().pattern_id}`}
+            showOptions={hasTag(hit(), "F&O")}
+            onOpen={props.onSymbolOpen}
+            onChartPrefetch={props.onChartPrefetch}
+            size="xs"
+            weight={700}
+            className="max-w-full shrink-0"
+            style={{ "min-width": "72px" }}
+          />
+          {/* The name is the row's flexible item and never ellipsizes: it
+              wraps (breaking long tokens) so the whole pattern name stays
+              readable even at four grid columns, while the symbol keeps its
+              shrink-0/72px floor. Status/score/Details live below and cannot
+              squeeze this row. */}
+          <Text
+            size="xs"
+            c="dimmed"
+            title={hit().pattern_name}
+            className="min-w-0 flex-1 break-words"
+            style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
+          >
+            {hit().pattern_name}
+          </Text>
         </Box>
 
+        {/* Status line: status/score/Details can truncate here, never the
+            identity row above. */}
+        <Box className="flex min-w-0 items-center gap-1 overflow-hidden px-1.5 pb-0.5">
+          <DirectionGlyph
+            direction={hit().direction}
+            data-testid={`patterns-card-direction-${hit().symbol}`}
+            className="shrink-0 font-bold"
+            style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
+          />
+          <PatternFreshnessDot hit={hit()} testId={`patterns-card-freshness-${hit().symbol}`} />
+          <StatusBadge
+            status={hit().status}
+            display={display()}
+            size="xs"
+            tooltip={display().tooltip}
+            data-testid={`patterns-status-${String(hit().status ?? "").toLowerCase()}`}
+          />
+          <Text
+            size="xs"
+            fw={600}
+            title={`Confidence ${formatScore(hit().confidence)}`}
+            className="shrink-0 font-mono tabular-nums"
+            style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
+          >
+            {formatScore(hit().confidence)}
+          </Text>
+          <button
+            type="button"
+            data-testid={`patterns-card-details-toggle-${hit().symbol}-${hit().pattern_id}`}
+            aria-expanded={detailsOpen()}
+            aria-controls={detailsPanelId()}
+            aria-label={detailsOpen() ? "Hide pattern details" : "Show pattern details"}
+            title={detailsOpen() ? "Hide pattern details" : "Show pattern details"}
+            onClick={(event) => {
+              event.stopPropagation();
+              setDetailsOpen((open) => !open);
+            }}
+            className="ml-auto inline-flex h-4 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded border-0 bg-transparent px-0.5 text-fin-text-muted hover:text-fin-text"
+          >
+            <span
+              aria-hidden="true"
+              style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
+            >
+              {detailsOpen() ? "▴" : "▾"}
+            </span>
+            <span style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}>
+              Details
+            </span>
+          </button>
+        </Box>
+
+        {/* The single secondary line: price, day change, data availability. */}
         <Box className="flex min-w-0 items-baseline gap-2 px-1.5 pb-1">
           <Text
             size="xs"
@@ -253,21 +253,6 @@ export function PatternCard(props: PatternCardProps) {
           >
             {formatPercentage(changePct(), 2)}
           </Text>
-          <Show when={pctToTrigger() != null}>
-            <Text
-              data-testid={`patterns-card-to-trigger-${hit().symbol}`}
-              size="xs"
-              title={`${formatSignedPct1(pctToTrigger()!)} to trigger`}
-              c={(pctToTrigger() ?? 0) >= 0 ? "success" : "dimmed"}
-              className="font-mono tabular-nums min-w-0 whitespace-normal break-words"
-              style={{
-                "font-size": `${typeSize("micro")}px`,
-                "line-height": 1.1,
-              }}
-            >
-              {`${formatSignedPct1(pctToTrigger()!)} to trigger`}
-            </Text>
-          </Show>
           <Show when={hitMissingCandles(hit())}>
             <ChartDataBadge
               symbol={hit().symbol}
@@ -276,26 +261,13 @@ export function PatternCard(props: PatternCardProps) {
           </Show>
         </Box>
 
-        <Show when={triggerFillPct() != null}>
-          <Box className="px-1.5 pb-1">
-            <Box
-              className="h-1 w-full overflow-hidden rounded bg-fin-border"
-              title={`Trigger distance ${formatSignedPct1(pctToTrigger()!)} (full bar = at the trigger)`}
-            >
-              <Box
-                data-testid={`patterns-card-trigger-bar-${hit().symbol}`}
-                className="h-full rounded bg-fin-primary"
-                style={{ width: `${triggerFillPct()!}%` }}
-              />
-            </Box>
-          </Box>
-        </Show>
-
+        {/* Chart-first body: full width and at least 72% of the card height. */}
         <Box
           data-aged={aged() ? "true" : undefined}
-          className={`relative min-w-0 flex-1 overflow-hidden bg-fin-bg ${aged() ? "opacity-60" : ""}`}
+          className={`relative flex min-w-0 flex-1 overflow-hidden bg-fin-bg ${aged() ? "opacity-60" : ""}`}
+          style={{ "min-height": `${CHART_MIN_HEIGHT_PX}px` }}
         >
-          <PatternMiniChart hit={hit()} />
+          <PatternMiniChart hit={hit()} animate={selected()} />
           <Show when={props.onClick}>
             {/* Keyboard/mouse activation for the whole card, stretched over
                 the (non-interactive) mini chart. Sibling of the expand
@@ -334,120 +306,203 @@ export function PatternCard(props: PatternCardProps) {
           </Box>
         </Box>
 
-        <Show when={bounds()}>
-          {/* Range and breakout levels stack on separate lines: on one row
-              they competed for the card width and the range values clipped
-              mid-number. Numbers are shrink-0/nowrap and never truncate;
-              only the "Range" label may ellipsize. */}
-          <Box className="flex min-w-0 flex-col justify-center gap-[2px] px-1.5 py-[3px]">
-            <Box
-              data-testid={`patterns-card-range-${hit().symbol}`}
-              className="flex min-w-0 items-center gap-1"
+        {/* Verbose metadata stays mounted (test ids and a11y preserved) but
+            collapsed out of the way until the identity-line toggle opens it. */}
+        <Box
+          id={detailsPanelId()}
+          data-testid={`patterns-card-details-${hit().symbol}-${hit().pattern_id}`}
+          hidden={!detailsOpen()}
+          className={`flex max-h-28 min-w-0 flex-col overflow-y-auto bg-fin-surface-alt ${detailsOpen() ? "" : "hidden"}`}
+        >
+          <Box className="flex min-w-0 flex-wrap items-center gap-1 px-1.5 py-1">
+            <Text
+              size="xs"
+              c="dimmed"
+              truncate
+              data-testid={`patterns-card-tf-${hit().symbol}-${hit().pattern_id}`}
+              title={hit().timeframe}
+              style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
             >
+              {formatTfLabel(hit().timeframe)}
+            </Text>
+            <Tooltip label={patternAgeTooltip(hit())} withArrow position="top">
               <Text
+                data-testid={`patterns-card-age-${hit().symbol}`}
                 size="xs"
                 c="dimmed"
-                fw={600}
-                truncate
-                style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
+                style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1, "white-space": "nowrap" }}
               >
-                Range
+                {patternAgeLabel(hit())}
               </Text>
-              <Text
-                size="xs"
-                fw={600}
-                title={
-                  bounds()?.lo != null && bounds()?.hi != null
-                    ? `${formatChartPrice(bounds()!.lo!)} – ${formatChartPrice(bounds()!.hi!)}`
-                    : undefined
-                }
-                className="shrink-0 whitespace-nowrap font-mono tabular-nums"
-                style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
+            </Tooltip>
+            <Show when={hit().provisional === true}>
+              <span
+                data-testid={`patterns-card-provisional-${hit().symbol}`}
+                title="Provisional detection on the forming bar — may change or retract when the bar closes"
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded-fin bg-fin-surface px-1 text-ui-micro font-semibold leading-[1.4] text-fin-text-muted"
               >
-                {bounds()?.lo != null && bounds()?.hi != null
-                  ? `${formatChartPrice(bounds()!.lo!)} – ${formatChartPrice(bounds()!.hi!)}`
-                  : "—"}
-              </Text>
-            </Box>
-            <Box
-              data-testid={`patterns-card-breakout-both-${hit().symbol}`}
-              className="flex shrink-0 items-center gap-1.5"
-            >
-              <Text
-                size="xs"
-                fw={600}
-                c="success"
-                className="shrink-0 whitespace-nowrap font-mono tabular-nums"
-                style={{ "font-size": `${typeSize("micro")}px` }}
-              >
-                ↑ {bounds()?.hi != null ? formatChartPrice(bounds()!.hi!) : "—"}
-              </Text>
-              <Text
-                size="xs"
-                fw={600}
-                c="error"
-                className="shrink-0 whitespace-nowrap font-mono tabular-nums"
-                style={{ "font-size": `${typeSize("micro")}px` }}
-              >
-                ↓ {bounds()?.lo != null ? formatChartPrice(bounds()!.lo!) : "—"}
-              </Text>
-            </Box>
-          </Box>
-        </Show>
-
-        <Show when={baseDays() > 0 || hit().to_52w_high != null}>
-          <Box className="flex h-[18px] min-w-0 items-center justify-between gap-2 px-1.5">
-            <Show when={baseDays() > 0} fallback={<Box className="flex-1" />}>
-              <Text
-                size="xs"
-                c="dimmed"
-                truncate
-                data-testid={`patterns-card-base-${hit().symbol}-${hit().pattern_id}`}
-                style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
-              >
-                {hit().range_pct != null
-                  ? `Base ${formatNumberIN(baseDays())}d · ${formatOneDecimal(hit().range_pct!)}%`
-                  : `Base ${formatNumberIN(baseDays())}d`}
-              </Text>
+                PROVISIONAL
+              </span>
             </Show>
-            <Show when={hit().to_52w_high != null}>
-              <Text
-                size="xs"
-                c="dimmed"
-                truncate
-                data-testid="patterns-card-52w-gap"
-                style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2, "text-align": "right" }}
+            <Show when={aged()}>
+              <span
+                data-testid={`patterns-card-aged-${hit().symbol}`}
+                title="Aged — the pattern's last bar ended well before the latest bars for this timeframe"
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded-fin bg-fin-surface px-1 text-ui-micro font-semibold leading-[1.4] text-fin-text-muted"
               >
-                52W: {formatOneDecimal(hit().to_52w_high!)}%
-              </Text>
+                AGED
+              </span>
             </Show>
+            <QualityBadge quality={hit().quality} variant="plain" />
           </Box>
-        </Show>
 
-        <Box className="flex h-[18px] min-w-0 items-center bg-fin-surface-alt">
-          <Metric label="Score" value={formatScore(hit().confidence)} />
-          <Metric
-            label="Pos"
-            testId={`patterns-card-pos-${hit().symbol}`}
-            // range_pos only exists for consolidation boxes; legacy/reversal
-            // rows store 0.0 and must not read as "at the bottom of a base".
-            value={isBaseHit(hit()) ? formatRangePos(hit().range_pos) : "—"}
-          />
-          <Show when={canShowMembers()}>
-            <Box className="flex shrink-0 items-center pr-1.5">
-              <button
-                type="button"
-                data-testid={`patterns-card-members-${hit().symbol}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  props.onShowMembers?.(hit().symbol);
+          <Show when={pctToTrigger() != null}>
+            <Box className="px-1.5 pb-1">
+              <Text
+                data-testid={`patterns-card-to-trigger-${hit().symbol}`}
+                size="xs"
+                title={`${formatSignedPct1(pctToTrigger()!)} to trigger`}
+                c={(pctToTrigger() ?? 0) >= 0 ? "success" : "dimmed"}
+                className="font-mono tabular-nums min-w-0 whitespace-normal break-words"
+                style={{
+                  "font-size": `${typeSize("micro")}px`,
+                  "line-height": 1.1,
                 }}
-                className="cursor-pointer border-0 bg-transparent p-0 text-ui-micro font-semibold text-fin-primary hover:underline"
               >
-                Members
-              </button>
+                {`${formatSignedPct1(pctToTrigger()!)} to trigger`}
+              </Text>
             </Box>
           </Show>
+
+          <Show when={triggerFillPct() != null}>
+            <Box className="px-1.5 pb-1">
+              <Box
+                className="h-1 w-full overflow-hidden rounded bg-fin-border"
+                title={`Trigger distance ${formatSignedPct1(pctToTrigger()!)} (full bar = at the trigger)`}
+              >
+                <Box
+                  data-testid={`patterns-card-trigger-bar-${hit().symbol}`}
+                  className="h-full rounded bg-fin-primary"
+                  style={{ width: `${triggerFillPct()!}%` }}
+                />
+              </Box>
+            </Box>
+          </Show>
+
+          <Show when={bounds()}>
+            {/* Range and breakout levels stack on separate lines: on one row
+                they competed for the card width and the range values clipped
+                mid-number. Numbers are shrink-0/nowrap and never truncate;
+                only the "Range" label may ellipsize. */}
+            <Box className="flex min-w-0 flex-col justify-center gap-[2px] px-1.5 py-[3px]">
+              <Box
+                data-testid={`patterns-card-range-${hit().symbol}`}
+                className="flex min-w-0 items-center gap-1"
+              >
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  fw={600}
+                  truncate
+                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
+                >
+                  Range
+                </Text>
+                <Text
+                  size="xs"
+                  fw={600}
+                  title={
+                    bounds()?.lo != null && bounds()?.hi != null
+                      ? `${formatChartPrice(bounds()!.lo!)} – ${formatChartPrice(bounds()!.hi!)}`
+                      : undefined
+                  }
+                  className="shrink-0 whitespace-nowrap font-mono tabular-nums"
+                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
+                >
+                  {bounds()?.lo != null && bounds()?.hi != null
+                    ? `${formatChartPrice(bounds()!.lo!)} – ${formatChartPrice(bounds()!.hi!)}`
+                    : "—"}
+                </Text>
+              </Box>
+              <Box
+                data-testid={`patterns-card-breakout-both-${hit().symbol}`}
+                className="flex shrink-0 items-center gap-1.5"
+              >
+                <Text
+                  size="xs"
+                  fw={600}
+                  c="success"
+                  className="shrink-0 whitespace-nowrap font-mono tabular-nums"
+                  style={{ "font-size": `${typeSize("micro")}px` }}
+                >
+                  ↑ {bounds()?.hi != null ? formatChartPrice(bounds()!.hi!) : "—"}
+                </Text>
+                <Text
+                  size="xs"
+                  fw={600}
+                  c="error"
+                  className="shrink-0 whitespace-nowrap font-mono tabular-nums"
+                  style={{ "font-size": `${typeSize("micro")}px` }}
+                >
+                  ↓ {bounds()?.lo != null ? formatChartPrice(bounds()!.lo!) : "—"}
+                </Text>
+              </Box>
+            </Box>
+          </Show>
+
+          <Show when={baseDays() > 0 || hit().to_52w_high != null}>
+            <Box className="flex h-[18px] min-w-0 items-center justify-between gap-2 px-1.5">
+              <Show when={baseDays() > 0} fallback={<Box className="flex-1" />}>
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  truncate
+                  data-testid={`patterns-card-base-${hit().symbol}-${hit().pattern_id}`}
+                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2 }}
+                >
+                  {hit().range_pct != null
+                    ? `Base ${formatNumberIN(baseDays())}d · ${formatOneDecimal(hit().range_pct!)}%`
+                    : `Base ${formatNumberIN(baseDays())}d`}
+                </Text>
+              </Show>
+              <Show when={hit().to_52w_high != null}>
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  truncate
+                  data-testid="patterns-card-52w-gap"
+                  style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.2, "text-align": "right" }}
+                >
+                  52W: {formatOneDecimal(hit().to_52w_high!)}%
+                </Text>
+              </Show>
+            </Box>
+          </Show>
+
+          <Box className="flex h-[18px] min-w-0 items-center bg-fin-surface-alt">
+            <Metric
+              label="Pos"
+              testId={`patterns-card-pos-${hit().symbol}`}
+              // range_pos only exists for consolidation boxes; legacy/reversal
+              // rows store 0.0 and must not read as "at the bottom of a base".
+              value={isBaseHit(hit()) ? formatRangePos(hit().range_pos) : "—"}
+            />
+            <Show when={canShowMembers()}>
+              <Box className="flex shrink-0 items-center pr-1.5">
+                <button
+                  type="button"
+                  data-testid={`patterns-card-members-${hit().symbol}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    props.onShowMembers?.(hit().symbol);
+                  }}
+                  className="cursor-pointer border-0 bg-transparent p-0 text-ui-micro font-semibold text-fin-primary hover:underline"
+                >
+                  Members
+                </button>
+              </Box>
+            </Show>
+          </Box>
         </Box>
       </Box>
     </Card>

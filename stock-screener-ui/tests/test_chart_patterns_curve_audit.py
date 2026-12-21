@@ -21,6 +21,7 @@ import pytest
 
 from chart_patterns import features as F
 from chart_patterns.detectors.common import DETECTORS
+from chart_patterns.detectors.curve_cup import detect_cup_handle, detect_curve_bearish
 
 pytestmark = pytest.mark.unit
 
@@ -56,6 +57,40 @@ def cup_handle_geometry() -> pd.DataFrame:
     cup = [100.0 + 0.012 * (i - 39) ** 2 for i in range(79)]
     handle = np.interp(np.arange(11), [0, 5, 10], [118.25, 112.0, 117.0])
     return frame(cup + list(handle[1:]))
+
+
+def sharp_v_with_rim_handle_geometry() -> pd.DataFrame:
+    """Deep sharp V-bottom then a flat handle at the rim (a V, not a cup)."""
+    return frame(
+        np.concatenate(
+            [
+                np.linspace(120.0, 80.0, 60),
+                np.linspace(80.0, 119.0, 63)[1:],
+                np.full(17, 118.0),
+            ]
+        )
+    )
+
+
+def sharp_v_late_vertex_geometry() -> pd.DataFrame:
+    """V whose low sits at the very end of the cup region (vertex ~97%)."""
+    return frame(
+        np.concatenate(
+            [
+                np.full(40, 120.0),
+                np.linspace(120.0, 90.0, 60),
+                np.linspace(90.0, 118.0, 23)[1:],
+                np.full(17, 117.0),
+            ]
+        )
+    )
+
+
+def sharp_v_rally_geometry() -> pd.DataFrame:
+    """Symmetric sharp V whose rally continues through the handle region."""
+    return frame(
+        np.concatenate([np.linspace(120.0, 90.0, 70), np.linspace(90.0, 120.0, 70)[1:]])
+    )
 
 
 def _hit(pattern_id: str, df: pd.DataFrame):
@@ -94,11 +129,40 @@ def test_cup_handle_direction_and_level_sides():
     assert hit.rr >= 0.0
 
 
+@pytest.mark.parametrize(
+    "builder",
+    [
+        sharp_v_with_rim_handle_geometry,
+        sharp_v_late_vertex_geometry,
+        sharp_v_rally_geometry,
+    ],
+    ids=["v-bottom rim handle", "late vertex", "rally through handle"],
+)
+def test_cup_handle_rejects_sharp_v(builder):
+    """A sharp V is not a rounded cup, whatever its R² or vertex position."""
+    assert detect_cup_handle(F.normalize_ohlcv(builder()), {}) == []
+
+
+def test_cup_handle_accepts_rounded_cup():
+    assert len(detect_cup_handle(F.normalize_ohlcv(cup_handle_geometry()), {}) or []) == 1
+
+
 def test_curve_bearish_measured_move_uses_pattern_height():
     hit, _ = _hit("curve_bearish", dome_geometry())
     # bearish target = breakout - height, so depth == breakout - target.
     assert hit.breakout_level - hit.target == pytest.approx(32.0, abs=1.0)
     assert hit.stop > hit.breakout_level
+
+
+def test_curve_bearish_target_stays_positive_on_crab_geometry():
+    """A dome deeper than its neckline must not project a negative target."""
+    from tests.test_chart_patterns_detectors import _crab_geo
+
+    hits = detect_curve_bearish(F.normalize_ohlcv(_crab_geo()), {}) or []
+    assert hits, "curve_bearish did not fire on the crab geometry"
+    hit = hits[0]
+    assert hit.direction == "bearish"
+    assert 0 < hit.target < hit.breakout_level
 
 
 

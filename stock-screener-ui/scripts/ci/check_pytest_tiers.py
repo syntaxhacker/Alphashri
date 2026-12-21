@@ -35,23 +35,11 @@ from pathlib import Path
 # Script lives at <project>/scripts/ci/check_pytest_tiers.py.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-PR_MARKER = "unit and not slow"
-HEAVY_MARKER = (
-    "not (slow or slow_testcontainers or integration or contract "
-    "or e2e or testcontainers or postgres)"
-)
-
-# Directories pytest never runs in CI (heavy category or norecursedirs), so a
-# changed file there is not a silently-skipped PR test. Mirrors
-# scripts/test/run_changed.py and pytest.ini.
-SKIP_DIRS = (
-    "tests/integration/",
-    "tests/contract/",
-    "tests/e2e/",
-    "tests/testcontainers/",
-    "tests/needs_review/",
-    "tests/backtest/",
-    "tests/strategies/",
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ci_tiers import (  # noqa: E402
+    EXCLUDED_TEST_DIRS as SKIP_DIRS,
+    HEAVY_MARKER,
+    PR_MARKER,
 )
 
 
@@ -80,26 +68,86 @@ def normalize(raw: str, root: Path) -> str | None:
     return candidate.as_posix() or None
 
 
-def git_changed_test_files(base: str, root: Path) -> list[str]:
+def _git(args: list[str], root: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args], cwd=root, capture_output=True, text=True, check=True
+    )
+
+
+def _git_error(exc: subprocess.CalledProcessError) -> str:
+    return (exc.stderr or exc.stdout or "").strip() or f"exit {exc.returncode}"
+
+
+def _try_fetch(args: list[str], root: Path) -> str | None:
+    """Run a fetch; return its error text, or None when it succeeded."""
     try:
-        result = subprocess.run(
-            [
-                "git", "diff", "--relative", "--name-only", "--diff-filter=d",
-                f"{base}...HEAD", "--", "tests",
-            ],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
+        _git(args, root)
     except FileNotFoundError as exc:
         raise GuardError("git is not available") from exc
     except subprocess.CalledProcessError as exc:
-        raise GuardError(
+        return _git_error(exc)
+    return None
+
+
+def _is_shallow(root: Path) -> bool:
+    try:
+        out = _git(["rev-parse", "--is-shallow-repository"], root)
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        return False
+    return out.stdout.strip() == "true"
+
+
+def git_changed_test_files(base: str, root: Path) -> list[str]:
+    command = [
+        "diff", "--relative", "--name-only", "--diff-filter=d",
+        f"{base}...HEAD", "--", "tests",
+    ]
+    try:
+        result = _git(command, root)
+    except FileNotFoundError as exc:
+        raise GuardError("git is not available") from exc
+    except subprocess.CalledProcessError as exc:
+        original = (
             f"git diff {base}...HEAD failed (is the base fetched? "
-            f"actions/checkout needs fetch-depth: 0): "
-            f"{(exc.stderr or exc.stdout).strip()}"
-        ) from exc
+            f"actions/checkout needs fetch-depth: 0): {_git_error(exc)}"
+        )
+        # An empty base is not fetchable; keep the existing error.
+        if not base:
+            raise GuardError(original) from exc
+
+        # The base commit is missing from a shallow checkout. Fetch it, then
+        # retry the diff.
+        fetch = ["fetch", "--no-tags", "--depth=1", "origin", base]
+        fetch_failure = _try_fetch(fetch, root)
+        if fetch_failure is not None:
+            raise GuardError(
+                f"{original}; fetching {base} failed: {fetch_failure}"
+            ) from exc
+
+        try:
+            result = _git(command, root)
+        except subprocess.CalledProcessError as retry_exc:
+            # A depth-1 fetch adds the base object but leaves HEAD a shallow
+            # root, so merge-base still cannot connect the two commits.
+            # Deepen to full history (what fetch-depth: 0 would have given
+            # us) and retry once more.
+            deepen_failure = None
+            if _is_shallow(root):
+                deepen_failure = _try_fetch(
+                    ["fetch", "--no-tags", "--unshallow", "origin"], root
+                )
+            if deepen_failure is not None:
+                raise GuardError(
+                    f"{original}; retrying after fetching {base} failed: "
+                    f"{_git_error(retry_exc)}; unshallow failed: {deepen_failure}"
+                ) from exc
+            try:
+                result = _git(command, root)
+            except subprocess.CalledProcessError as final_exc:
+                raise GuardError(
+                    f"{original}; retrying after fetching {base} failed: "
+                    f"{_git_error(final_exc)}"
+                ) from exc
     return [line for line in result.stdout.splitlines() if line.strip()]
 
 

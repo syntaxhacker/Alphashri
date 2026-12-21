@@ -280,26 +280,10 @@ describe("ReplayChart", () => {
       </UIProvider>,
     );
     expect(screen.getByTestId("replay-show-all-trades")).toBeInTheDocument();
-    expect(screen.getByTestId("replay-show-markers")).toBeInTheDocument();
     expect(screen.getByTestId("replay-show-orb")).toBeInTheDocument();
     expect(screen.getByTestId("replay-show-pivot")).toBeInTheDocument();
     expect(screen.getByTestId("replay-show-52w")).toBeInTheDocument();
     expect(screen.getByTestId("replay-show-ema")).toBeInTheDocument();
-  });
-
-  it("Show Markers switch is disabled", () => {
-    const props = {
-      ...baseProps,
-      candlesBySymbol: {
-        TCS: [{ time: "09:15", open: 100, high: 105, low: 98, close: 103, volume: 1000 }],
-      },
-    };
-    render(() => <UIProvider>
-        <ReplayChart {...props} />
-      </UIProvider>,
-    );
-    const markersSwitch = screen.getByTestId("replay-show-markers");
-    expect(markersSwitch).toBeDisabled();
   });
 
   it("active symbol badge renders with symbol text", () => {

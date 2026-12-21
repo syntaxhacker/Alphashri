@@ -2,7 +2,8 @@ import { isIndianIndex } from "./tvSymbols";
 
 export type IndexGroup = "all" | "big" | "others";
 
-const BIG_INDEX_IDS = new Set([
+/** Big-group ids in display order; the market tree also reads this list. */
+export const BIG_INDEX_IDS = [
   "NIFTY",
   "BANKNIFTY",
   "FINNIFTY",
@@ -13,7 +14,9 @@ const BIG_INDEX_IDS = new Set([
   "NIFTY500",
   "SENSEX",
   "BANKEX",
-]);
+] as const;
+
+const BIG_INDEX_ID_SET: ReadonlySet<string> = new Set(BIG_INDEX_IDS);
 
 const NON_MEMBER_INDEX_IDS = new Set(["INDIAVIX"]);
 
@@ -23,7 +26,7 @@ export function hasIndexMembers(symbol: string): boolean {
 }
 
 export function indexGroupOf(symbol: string): "big" | "others" {
-  return BIG_INDEX_IDS.has(String(symbol ?? "").trim().toUpperCase()) ? "big" : "others";
+  return BIG_INDEX_ID_SET.has(String(symbol ?? "").trim().toUpperCase()) ? "big" : "others";
 }
 
 export function filterByIndexGroup<T extends { symbol: string }>(

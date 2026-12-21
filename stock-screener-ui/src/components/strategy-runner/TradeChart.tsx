@@ -1,9 +1,7 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Box, Text, typeSize } from "@/ui";
 import { loadEcharts } from "../../utils/loadEcharts";
-import {
-  CANDLESTICK_ITEM_STYLE,
-} from "../../utils/chartUtils";
+import { MARKER_BORDER, SCALE_BLUE } from "../../ui/palette";
 import {
   CHART_AVG_ENTRY,
   MARKER_TP,
@@ -13,6 +11,14 @@ import {
 } from "../../config/colors";
 import { fetchChartPreview, previewDaysForDate, type PreviewCandle } from "../../api/chartPreview";
 import { chartTooltip } from "@/utils/chart/tooltip";
+
+// Blue/white chart family: white up, deep steel blue down.
+const CANDLE_ITEM_STYLE = {
+  color: MARKER_BORDER,
+  color0: SCALE_BLUE[6],
+  borderColor: MARKER_BORDER,
+  borderColor0: SCALE_BLUE[6],
+};
 
 interface TradeChartProps {
   symbol: string;
@@ -73,7 +79,7 @@ export function TradeChart(props: TradeChartProps) {
         series: [{
           type: "candlestick",
           data: ohlc,
-          itemStyle: CANDLESTICK_ITEM_STYLE,
+          itemStyle: CANDLE_ITEM_STYLE,
           markLine: {
             silent: true,
             data: [

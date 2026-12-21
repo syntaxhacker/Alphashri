@@ -713,6 +713,101 @@ def _unknown_notifier_index_alerts_keys(config: dict[str, Any]) -> list[str]:
     return sorted(set(config) - INDEX_ALERTS_FIELD_NAMES)
 
 
+PatternMatchMode = Literal["any", "all"]
+PatternRuleStatus = Literal["confirmed", "forming", "any"]
+PatternSide = Literal["auto", "long", "short"]
+#: Candle timeframe the pattern rules are evaluated on (mirrors
+#: ``PatternTimeframe`` in src/types/patternStrategy.ts).
+PatternTimeframe = Literal["1D", "60m", "30m", "15m", "5m"]
+#: ``hold`` exits at session close; ``bracket`` also arms the reward:risk target.
+PatternExitMode = Literal["hold", "bracket"]
+
+
+class PatternRuleV1(BaseModel):
+    """One pattern condition inside a saved pattern-combo strategy."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pattern_id: str = Field(min_length=1, max_length=64, pattern=r"^[a-z0-9_]+$")
+    status: PatternRuleStatus = "confirmed"
+    min_confidence: float = Field(default=0.0, ge=0, le=100)
+
+    @field_validator("pattern_id", mode="before")
+    @classmethod
+    def _trim_pattern_id(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+
+class PatternTradePlanV1(BaseModel):
+    """Execution/exit settings shared by every pattern in a combo."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    side: PatternSide = "auto"
+    holding_bars: int = Field(default=1, ge=1, le=60)
+    stop_loss_pct: float = Field(default=0.0, ge=0, le=50)
+    take_profit_pct: float = Field(default=0.0, ge=0, le=100)
+    trade_size: int = Field(default=100, ge=1, le=5000)
+    # Defaults keep rows saved before these existed readable and give the
+    # backtest the same plan the frontend normalisers resolve.
+    timeframe: PatternTimeframe = "1D"
+    exit_mode: PatternExitMode = "hold"
+    rr_target: float = Field(default=2.0, ge=0.5, le=5.0)
+
+
+class PatternStrategyV1(BaseModel):
+    """One named user-owned pattern-combo strategy."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9._:-]+$")
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=300)
+    match_mode: PatternMatchMode = "any"
+    patterns: list[PatternRuleV1] = Field(min_length=1, max_length=20)
+    trade_plan: PatternTradePlanV1 = Field(default_factory=PatternTradePlanV1)
+
+    @field_validator("name", "description", mode="before")
+    @classmethod
+    def _trim_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def _unique_patterns(self) -> "PatternStrategyV1":
+        ids = [rule.pattern_id for rule in self.patterns]
+        if len(ids) != len(set(ids)):
+            raise ValueError("a pattern may only appear once in a combo")
+        return self
+
+
+class PatternStrategiesV1(BaseModel):
+    """The ``backtest.pattern_strategies`` scope payload (all saved combos)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    v: int = Field(default=1, ge=1, le=1)
+    strategies: list[PatternStrategyV1] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> "PatternStrategiesV1":
+        ids = [strategy.id for strategy in self.strategies]
+        if len(ids) != len(set(ids)):
+            raise ValueError("duplicate pattern strategy id")
+        names = [strategy.name.lower() for strategy in self.strategies]
+        if len(names) != len(set(names)):
+            raise ValueError("duplicate pattern strategy name")
+        return self
+
+
+def default_pattern_strategies_payload() -> dict[str, Any]:
+    return PatternStrategiesV1().model_dump()
+
+
+def _unknown_pattern_strategies_keys(config: dict[str, Any]) -> list[str]:
+    """Top-level keys only; nested strictness is the schema's job."""
+    return sorted(set(config) - {"v", "strategies"})
+
+
 @dataclass(frozen=True)
 class ScopeSpec:
     scope: str
@@ -850,6 +945,18 @@ SCOPE_REGISTRY: dict[str, ScopeSpec] = {
         max_bytes=INDEX_ALERTS_MAX_BYTES,
         unknown_keys=_unknown_notifier_index_alerts_keys,
         read_schema=NotifierIndexAlertsReadV1,
+    ),
+    # Saved Pattern Backtest combos (named pattern-combo strategies). Stored as
+    # one per-user document so the generic saved-config contract (revision,
+    # tolerant reads, strict writes) owns persistence without a new table or
+    # migration. The Backtest page reads/writes this through /api/user-configs.
+    "backtest.pattern_strategies": ScopeSpec(
+        scope="backtest.pattern_strategies",
+        version=1,
+        schema=PatternStrategiesV1,
+        default=default_pattern_strategies_payload,
+        max_bytes=64 * 1024,
+        unknown_keys=_unknown_pattern_strategies_keys,
     ),
 }
 

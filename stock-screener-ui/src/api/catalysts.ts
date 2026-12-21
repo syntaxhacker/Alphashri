@@ -15,7 +15,20 @@ export type CatalystState = "scheduled" | "breaking" | "confirmed" | "fading";
 export type CatalystKind = "news" | "event" | "positioning";
 export type CatalystApiMarket = "india" | "america";
 
-export interface CatalystIndexQuote {
+/**
+ * Provenance a quote or the strip may carry. Absent fields stay absent: an
+ * unknown delay is never read as live by a consumer.
+ */
+export interface CatalystProvenance {
+  /** Provider id, e.g. "upstox_global", "yahoo" or "mixed". */
+  source?: string | null;
+  /** The reading's own stamp, never the payload's `as_of`. */
+  as_of?: string | null;
+  /** True when delayed; an absent flag is unknown, not live. */
+  delayed?: boolean | null;
+}
+
+export interface CatalystIndexQuote extends CatalystProvenance {
   last: number | null;
   change_pct: number | null;
 }
@@ -25,7 +38,7 @@ export interface CatalystNamedIndexQuote extends CatalystIndexQuote {
   label: string;
 }
 
-export interface CatalystMarket {
+export interface CatalystMarket extends CatalystProvenance {
   nifty: CatalystIndexQuote | null;
   sensex: CatalystIndexQuote | null;
   vix: number | null;
@@ -168,12 +181,24 @@ function oneOf<T extends string>(
   );
 }
 
+/** Only stated provenance is copied; nothing is defaulted to a live claim. */
+function normalizeProvenance(raw: Raw): CatalystProvenance {
+  const provenance: CatalystProvenance = {};
+  const source = text(raw.source);
+  if (source !== null) provenance.source = source;
+  const asOf = text(raw.as_of ?? raw.asOf);
+  if (asOf !== null) provenance.as_of = asOf;
+  if (typeof raw.delayed === "boolean") provenance.delayed = raw.delayed;
+  return provenance;
+}
+
 function normalizeQuote(raw: unknown): CatalystIndexQuote | null {
   const quote = asObject(raw);
   if (!quote) return null;
   return {
     last: num(quote.last),
     change_pct: num(quote.change_pct ?? quote.changePct),
+    ...normalizeProvenance(quote),
   };
 }
 
@@ -181,15 +206,17 @@ function normalizeIndices(raw: unknown): CatalystNamedIndexQuote[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
     const quote = asObject(entry);
-    const id = text(quote?.id);
-    const label = text(quote?.label);
+    if (!quote) return [];
+    const id = text(quote.id);
+    const label = text(quote.label);
     if (!id || !label) return [];
     return [
       {
         id,
         label,
-        last: num(quote?.last),
-        change_pct: num(quote?.change_pct ?? quote?.changePct),
+        last: num(quote.last),
+        change_pct: num(quote.change_pct ?? quote.changePct),
+        ...normalizeProvenance(quote),
       },
     ];
   });
@@ -203,6 +230,7 @@ function normalizeMarket(raw: unknown): CatalystMarket | null {
     sensex: normalizeQuote(market.sensex),
     vix: num(market.vix),
     indices: normalizeIndices(market.indices),
+    ...normalizeProvenance(market),
   };
 }
 

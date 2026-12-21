@@ -148,6 +148,19 @@ class TestPresetPrecedence:
         assert seen["max_pe"] == 8.0  # explicit wins
         assert seen["min_roe"] == 10.0  # preset fills the rest
 
+    def test_unknown_preset_warns_readably(self, monkeypatch):
+        monkeypatch.setattr(
+            router_module, "_load_filter_engine",
+            lambda: (lambda rows, spec: rows, lambda spec: dict(spec),
+                     {"cheap": {"max_pe": 15.0}}))
+        monkeypatch.setattr(router_module, "get_scored_frame",
+                            lambda market: ([_row("A")], _meta(scanned=1)))
+        app = FastAPI()
+        app.include_router(router_module.router)
+        body = TestClient(app).get(
+            "/api/value/scan", params={"preset": "nope"}).json()
+        assert "Unknown preset was ignored." in body["warnings"]
+
 
 class TestUpstreamFailure:
     def test_tv_source_error_is_502(self, monkeypatch):
@@ -159,7 +172,10 @@ class TestUpstreamFailure:
         app.include_router(router_module.router)
         resp = TestClient(app).get("/api/value/scan")
         assert resp.status_code == 502
-        assert resp.json()["detail"] == "value_source_unavailable"
+        assert resp.json()["detail"] == {
+            "code": "value_source_unavailable",
+            "message": "Value scan data is unavailable right now. Retry shortly.",
+        }
 
     def test_generic_error_is_502_not_500(self, monkeypatch):
         def boom(market):
@@ -231,7 +247,8 @@ class TestFiltering:
         test_client = TestClient(app)
         full = test_client.get("/api/value/scan").json()
         assert full["matched"] == 3
-        assert "scoring_engine_unavailable" in full["warnings"]
+        assert ("Advanced scoring is unavailable; using basic ranking."
+                in full["warnings"])
         sui = test_client.get("/api/value/scan",
                               params={"max_pe": 15}).json()
         assert sui["matched"] == 1

@@ -35,7 +35,7 @@ export function FootprintStatsTable(props: { columns: FootprintColumn[] }) {
       data-testid="orderflow-stats-table"
     >
       <div class="flex shrink-0 items-center justify-between border-b border-fin-border px-2 py-0.5">
-        <span class="text-ui-micro font-semibold tracking-[0.06em] text-fin-text-muted">
+        <span class="text-ui-micro font-semibold text-fin-text-muted">
           BAR STATS
         </span>
         <span class="text-ui-micro text-fin-text-muted">

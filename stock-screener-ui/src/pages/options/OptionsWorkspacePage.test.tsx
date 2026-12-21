@@ -9,6 +9,7 @@ import { OptionsWorkspacePage } from "./OptionsWorkspacePage";
 
 vi.mock("../../components/options/workspace/OptionsWorkspaceContainer", () => ({
   OptionsWorkspaceContainer: () => <div data-testid="new-options-workspace">New workspace</div>,
+  default: () => <div data-testid="new-options-workspace">New workspace</div>,
 }));
 
 vi.mock("./OptionsContainer", () => ({
@@ -29,18 +30,18 @@ function renderAt(path: string) {
 afterEach(cleanup);
 
 describe("OptionsWorkspacePage route switch", () => {
-  it("renders only the new workspace at /options", () => {
+  it("renders only the new workspace at /options", async () => {
     renderAt("/options?underlying=NIFTY&expiry=2026-11-27");
 
-    expect(screen.getByTestId("new-options-workspace")).toBeInTheDocument();
+    expect(await screen.findByTestId("new-options-workspace")).toBeInTheDocument();
     expect(screen.queryByTestId("legacy-options-workspace")).not.toBeInTheDocument();
     expect(screen.queryByTestId("options-legacy-page")).not.toBeInTheDocument();
   });
 
-  it("renders only the old page with ?legacy=1", () => {
+  it("renders only the old page with ?legacy=1", async () => {
     renderAt("/options?legacy=1&s=encoded");
 
-    expect(screen.getByTestId("legacy-options-workspace")).toBeInTheDocument();
+    expect(await screen.findByTestId("legacy-options-workspace")).toBeInTheDocument();
     expect(screen.queryByTestId("new-options-workspace")).not.toBeInTheDocument();
     expect(screen.queryByTestId("options-workspace-page")).not.toBeInTheDocument();
   });

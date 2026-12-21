@@ -13,16 +13,44 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 
 from api.auth import get_current_user
-from .config import ALLOWED_UNIVERSES, UNIVERSES, UNSERVABLE_UNIVERSES
-from .snapshot import (
+from .config import (
+    ALLOWED_UNIVERSES,
     MAX_LIMIT,
     MAX_SYMBOLS,
-    SnapshotFilters,
-    build_snapshot,
-    parse_csv_param,
-    select_rows,
+    UNIVERSES,
+    UNSERVABLE_UNIVERSES,
 )
 from .wire import WIRE_FORMAT_COLUMNS, dumps, normalize_format, to_columnar
+
+#: Snapshot assembly is the single heaviest eager import at boot (~0.5 s), so
+#: these names resolve on first request. They stay module-level globals so
+#: tests keep patching ``api.market_screen.router.build_snapshot``.
+SnapshotFilters = None
+build_snapshot = None
+parse_csv_param = None
+select_rows = None
+
+
+def _ensure_snapshot_imports():
+    """Import snapshot helpers once; never overwrite an injected test double."""
+    global SnapshotFilters, build_snapshot, parse_csv_param, select_rows
+    if (
+        SnapshotFilters is None
+        or build_snapshot is None
+        or parse_csv_param is None
+        or select_rows is None
+    ):
+        from . import snapshot as _snapshot
+
+        if SnapshotFilters is None:
+            SnapshotFilters = _snapshot.SnapshotFilters
+        if build_snapshot is None:
+            build_snapshot = _snapshot.build_snapshot
+        if parse_csv_param is None:
+            parse_csv_param = _snapshot.parse_csv_param
+        if select_rows is None:
+            select_rows = _snapshot.select_rows
+    return SnapshotFilters, build_snapshot, parse_csv_param, select_rows
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/market", tags=["market"])
@@ -340,12 +368,19 @@ async def market_snapshot(
     once per cached frame and served as bytes from the encoded-body cache;
     GZipMiddleware still compresses against the request's ``Accept-Encoding``.
     """
+    # Imported per request on purpose: snapshot assembly is the single
+    # heaviest eager import at boot (~0.5 s) and this module's constants are
+    # now owned by config.py, so importing the router no longer needs it.
+    SnapshotFilters, build_snapshot, parse_csv_param, select_rows = (
+        _ensure_snapshot_imports()
+    )
+
     try:
         fmt = normalize_format(response_format)
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_format", "detail": str(exc)},
+            detail={"code": "invalid_format", "message": str(exc)},
         ) from exc
 
     wanted: list[str] | None = None
@@ -432,7 +467,7 @@ async def market_snapshot(
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_universe", "detail": str(exc)},
+            detail={"code": "invalid_universe", "message": str(exc)},
         ) from exc
     except Exception as exc:  # upstream TV failure without a cached fallback
         logger.exception("market snapshot upstream failure universe=%s", universe)

@@ -11,7 +11,6 @@ import {
   Switch,
   Text,
   ToolbarRow,
-  typeStyle,
 } from "@/ui";
 import { Icon } from "../../components/common/Icons";
 import { useAuth } from "../../components/auth/AuthProvider";
@@ -52,8 +51,9 @@ function formatUnits(value: number): string {
 }
 
 function cell(align: "left" | "right" | "center", children: JSX.Element) {
-  const justify = align === "right" ? "end" : align === "center" ? "center" : "start";
-  return <Box className={`flex items-center gap-1 justify-${justify}`}>{children}</Box>;
+  const justify =
+    align === "right" ? "justify-end" : align === "center" ? "justify-center" : "justify-start";
+  return <Box className={`flex items-center gap-1 ${justify}`}>{children}</Box>;
 }
 
 export function AdminPatternTimeframesPanel() {
@@ -313,8 +313,7 @@ export function AdminPatternTimeframesPanel() {
               onClick={() => void handleMove(index, -1)}
               data-testid={`admin-tf-up-${tf.id}`}
             >
-              <Icon name="arrow-up" size={13} />
-              <span className="sr-only">Move {tf.id} up</span>
+              <Icon name="arrow-up" size={12} />
             </ActionIcon>
             <ActionIcon
               size="xs"
@@ -324,8 +323,7 @@ export function AdminPatternTimeframesPanel() {
               onClick={() => void handleMove(index, 1)}
               data-testid={`admin-tf-down-${tf.id}`}
             >
-              <Icon name="arrow-down" size={13} />
-              <span className="sr-only">Move {tf.id} down</span>
+              <Icon name="arrow-down" size={12} />
             </ActionIcon>
           </Box>
         );
@@ -349,8 +347,7 @@ export function AdminPatternTimeframesPanel() {
               onClick={() => void handleDelete(tf)}
               data-testid={`admin-tf-delete-${tf.id}`}
             >
-              <Icon name="trash" size={13} />
-              <span className="sr-only">Delete {tf.id}</span>
+              <Icon name="trash" size={12} />
             </ActionIcon>
           </Box>
         );
@@ -379,10 +376,10 @@ export function AdminPatternTimeframesPanel() {
         className="flex h-full min-h-0 flex-col overflow-hidden p-[2px]"
       >
         <ToolbarRow gap={8} justify="space-between" wrap={false} className="shrink-0 px-1 py-[2px]">
-          <Text size="xs" c="dimmed" data-testid="admin-tf-summary" style={typeStyle("micro")}>
-            {`${enabledCount()} enabled / ${totalCount()} total · ${Math.max(0, totalCount() - enabledCount())} disabled · ${resampledCount()} resampled`}
+          <Text size="xs" c="dimmed" data-testid="admin-tf-summary">
+            {`${enabledCount()} enabled / ${totalCount()} total · ${resampledCount()} resampled`}
           </Text>
-          <Text size="xs" c="dimmed" data-testid="admin-tf-note" style={typeStyle("micro")}>
+          <Text size="xs" c="dimmed" data-testid="admin-tf-note">
             3m and 2h are off by default
           </Text>
         </ToolbarRow>
@@ -412,8 +409,8 @@ export function AdminPatternTimeframesPanel() {
             data-testid="admin-tf-unit"
           />
           <Show when={sourceOptions().length > 0}>
-            <Text size="xs" c="dimmed" style={typeStyle("micro")}>
-              src
+            <Text size="xs" c="dimmed">
+              Source
             </Text>
             <Select
               size="sm"
@@ -424,35 +421,22 @@ export function AdminPatternTimeframesPanel() {
               data-testid="admin-tf-source"
             />
           </Show>
-          <Show
-            when={canAdd()}
-            fallback={
-              <Button
-                size="sm"
-                variant="filled"
-                disabled
-                onClick={() => void handleAdd()}
-                data-testid="admin-tf-add"
-              >
-                Add
-              </Button>
-            }
+          <Button
+            size="sm"
+            variant="filled"
+            disabled={!canAdd()}
+            loading={adding()}
+            onClick={() => void handleAdd()}
+            data-testid="admin-tf-add"
           >
-            <Button
-              size="sm"
-              variant="filled"
-              onClick={() => void handleAdd()}
-              data-testid="admin-tf-add"
-            >
-              Add
-            </Button>
-          </Show>
-          <Text size="xs" c="dimmed" style={typeStyle("micro")}>
+            Add
+          </Button>
+          <Text size="xs" c="dimmed">
             e.g. 45m, 6h, 2D, 3W, 3M
           </Text>
           <Show when={addError()}>
-            <Text size="xs" c="error" data-testid="admin-tf-add-error" style={typeStyle("micro")}>
-              <span data-testid="admin-tf-error">{addError()}</span>
+            <Text size="xs" c="error" data-testid="admin-tf-add-error">
+              {addError()}
             </Text>
           </Show>
         </ToolbarRow>

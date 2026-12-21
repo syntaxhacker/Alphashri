@@ -361,6 +361,9 @@ if _NAUTILUS_AVAILABLE:
 
             self._current_date = None
             self._pivot_points: Optional[PivotPoints] = None
+            # Pivots frozen at entry: a position carried past the session
+            # boundary must record its ENTRY-day levels, not the next day's.
+            self._entry_pivot_points: Optional[PivotPoints] = None
             self._entry_price = None
             self._position_side = None
             self._last_exit_bar = None
@@ -472,6 +475,7 @@ if _NAUTILUS_AVAILABLE:
                 self._sl_price = close_f * (1 + self._sl_pct / 100)
                 self._tp_price = close_f * (1 - self._tp_pct / 100)
                 self._current_entry_time = bar_time_ist
+                self._entry_pivot_points = self._pivot_points
             elif long_entry:
                 self._submit_market_entry(is_long=True)
                 self._position_side = "LONG"
@@ -479,6 +483,7 @@ if _NAUTILUS_AVAILABLE:
                 self._sl_price = close_f * (1 - self._sl_pct / 100)
                 self._tp_price = close_f * (1 + self._tp_pct / 100)
                 self._current_entry_time = bar_time_ist
+                self._entry_pivot_points = self._pivot_points
 
         def _manage(self, bar, position, bar_time_ist):
             cur_price = float(bar.close)
@@ -511,15 +516,18 @@ if _NAUTILUS_AVAILABLE:
                     _sl_price = _ep * (1 - self._sl_pct / 100) if _sl_price is None else _sl_price
                     _tp_price = _ep * (1 + self._tp_pct / 100) if _tp_price is None else _tp_price
 
-            # Store pivot levels for trade record
+            # Store the pivots frozen at entry (not the exit day's, which may
+            # already have been recalculated for a carried position). getattr:
+            # _exit is also exercised on bare instances built via __new__.
+            entry_pivot_points = getattr(self, '_entry_pivot_points', None)
             pp_data = {}
-            if self._pivot_points:
+            if entry_pivot_points:
                 pp_data = {
-                    'pp': round(self._pivot_points.pp, 2),
-                    'r1': round(self._pivot_points.r1, 2),
-                    's1': round(self._pivot_points.s1, 2),
-                    'r2': round(self._pivot_points.r2, 2),
-                    's2': round(self._pivot_points.s2, 2),
+                    'pp': round(entry_pivot_points.pp, 2),
+                    'r1': round(entry_pivot_points.r1, 2),
+                    's1': round(entry_pivot_points.s1, 2),
+                    'r2': round(entry_pivot_points.r2, 2),
+                    's2': round(entry_pivot_points.s2, 2),
                 }
 
             self.trades.append({
@@ -545,6 +553,7 @@ if _NAUTILUS_AVAILABLE:
             self.close_all_positions(self._instrument_id)
             self._position_side = None
             self._entry_price = None
+            self._entry_pivot_points = None
             self._sl_price = None
             self._tp_price = None
             self._current_entry_time = None
@@ -556,8 +565,15 @@ if _NAUTILUS_AVAILABLE:
         def on_reset(self):
             self._current_date = None
             self._pivot_points = None
+            self._entry_pivot_points = None
             self._position_side = None
             self._entry_price = None
+            self._sl_price = None
+            self._tp_price = None
+            self._last_exit_bar = None
+            self._bar_number = 0
+            self._current_entry_time = None
+            self.trades = []
 else:
     SRBreakoutNautilusStrategy = None
 

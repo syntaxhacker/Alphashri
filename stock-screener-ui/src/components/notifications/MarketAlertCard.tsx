@@ -159,6 +159,11 @@ export interface MarketAlertRowProps {
  * One dense log line. Everything on a single 20px row: state rail, kind code,
  * symbol, headline (flex, ellipsis), inline facts, IST, dismiss. Full detail
  * lives in the row `title` tooltip — density first.
+ *
+ * The row is a list item, never a button: the dismiss control has to stay a
+ * real, separately-labelled button, and a button cannot nest inside another
+ * button. Opening is therefore its own control (the symbol), with the row
+ * itself carrying no tab stop or click handler.
  */
 export function MarketAlertRow(props: MarketAlertRowProps) {
   const alert = () => props.alert;
@@ -171,31 +176,17 @@ export function MarketAlertRow(props: MarketAlertRowProps) {
   const sev = () => ALERT_SEVERITY[alert().severity];
   const symbol = () => displaySymbol(alert().symbol);
   const clickable = () => typeof onOpen() === "function" || typeof onSelect() === "function";
+  const activate = () => (onSelect() ?? onOpen())?.(alert());
   return (
     <Box
-      role="alert"
-      aria-live={alert().severity === "critical" ? "assertive" : "polite"}
-      aria-atomic="true"
+      role="listitem"
       aria-label={`${ALERT_KIND_LABEL[alert().kind]} ${alert().severity} — ${symbol()}`}
       data-testid={`market-alert-${alert().kind}`}
       data-severity={alert().severity}
       data-active={active() ? "1" : undefined}
-      title={`${symbol()} · ${ALERT_KIND_LABEL[alert().kind]} · ${alert().title} — ${alert().detail}${alert().source ? ` (${alert().source})` : ""}`}
-      onClick={clickable() ? () => (onSelect() ?? onOpen())?.(alert()) : undefined}
-      tabIndex={clickable() && !alert().href ? 0 : undefined}
-      onKeyDown={
-        clickable() && !alert().href
-          ? (e: KeyboardEvent) => {
-              if (e.key !== "Enter" && e.key !== " ") return;
-              e.preventDefault();
-              e.stopPropagation();
-              (onSelect() ?? onOpen())?.(alert());
-            }
-          : undefined
-      }
-      className="flex items-center gap-1 h-[20px] font-mono cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-fin-primary"
+      title={[alert().detail, alert().source].filter(Boolean).join(" · ")}
+      className="flex items-center gap-1 h-[20px] font-mono"
       style={{
-        "padding-left": "0px",
         "padding-right": "4px",
         "background-color": active() ? palette.SURFACE_ALT : palette.BG,
         "border-bottom": `1px solid ${palette.AXIS_SPLIT}`,
@@ -240,7 +231,21 @@ export function MarketAlertRow(props: MarketAlertRowProps) {
         when={alert().href}
         fallback={
           <Box data-col="symbol" style={{ width: `${layout().symbol}px`, "flex-shrink": 0, overflow: "hidden" }}>
-            <Text size="xs" span fw={700} truncate>{symbol()}</Text>
+            <Show
+              when={clickable()}
+              fallback={<Text size="xs" span fw={700} truncate>{symbol()}</Text>}
+            >
+              <button
+                type="button"
+                data-testid="market-alert-open"
+                aria-label={`Open ${symbol()} alert`}
+                title={alert().title}
+                onClick={activate}
+                className="min-w-0 max-w-full cursor-pointer truncate border-0 bg-transparent p-0 text-left font-mono text-inherit focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-primary"
+              >
+                <Text size="xs" span fw={700} truncate>{symbol()}</Text>
+              </button>
+            </Show>
           </Box>
         }
       >
@@ -286,12 +291,9 @@ export function MarketAlertRow(props: MarketAlertRowProps) {
       <Show when={!!onDismiss()}>
         <ActionIcon
           size="xs"
-          aria-label="Dismiss alert"
+          aria-label={`Dismiss ${symbol()} alert`}
           data-testid="market-alert-dismiss"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDismiss()?.(alert().id);
-          }}
+          onClick={() => onDismiss()?.(alert().id)}
           className="rounded-none hover:text-fin-text"
           style={{ padding: "0px", color: palette.TEXT_MUTED }}
         >
@@ -343,7 +345,7 @@ export function MarketAlertCard(props: MarketAlertCardProps) {
             }
           : undefined
       }
-      className="flex gap-1 font-mono cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-fin-primary"
+      className="flex gap-1 font-mono focus-visible:outline-2 focus-visible:outline-offset-[-1px] focus-visible:outline-fin-primary"
       style={{
         "padding-top": compact() ? "4px" : "6px",
         "padding-bottom": compact() ? "4px" : "6px",
@@ -503,6 +505,13 @@ export function MarketAlertLog(props: MarketAlertLogProps) {
   });
   const layout = createMemo(() => logLayoutFor(viewportWidth()));
   const fits = createMemo(() => logLayoutFits(viewportWidth(), layout()));
+  const footerHint = () => {
+    const parts: string[] = [];
+    if (rows().length > 1) parts.push("ARROWS MOVE");
+    if (props.onOpen) parts.push("ENTER OPEN");
+    if (props.onDismiss) parts.push("ESC DISMISS");
+    return parts.join(" · ");
+  };
 
   return (
     <Box
@@ -514,7 +523,6 @@ export function MarketAlertLog(props: MarketAlertLogProps) {
         "background-color": palette.BG,
         border: `1px solid ${palette.BORDER}`,
         "border-bottom": `1px solid ${palette.AXIS_SPLIT}`,
-        outline: "none",
         ...(fill()
           ? { flex: 1, "min-height": "0px", height: heightStyle() ?? "100%" }
           : { height: heightStyle() ?? "320px" }),
@@ -526,7 +534,6 @@ export function MarketAlertLog(props: MarketAlertLogProps) {
         className="flex items-center gap-1 flex-shrink-0"
         style={{
           height: "22px",
-          "padding-left": "0px",
           "padding-right": "4px",
           "background-color": palette.SURFACE,
           "border-bottom": `1px solid ${palette.AXIS_SPLIT}`,
@@ -580,21 +587,23 @@ export function MarketAlertLog(props: MarketAlertLogProps) {
             <Text size="xs" c="dimmed">NO ALERTS</Text>
           </Box>
         }>
-          <For each={rows()}>{(a, i) => (
-            <Box data-row-index={i()}>
-              <MarketAlertRow
-                alert={a}
-                active={i() === activeIndex()}
-                layout={layout()}
-                onSelect={(al) => {
-                  setActiveIndex(i());
-                  props.onOpen?.(al);
-                }}
-                onOpen={props.onOpen}
-                onDismiss={props.onDismiss}
-              />
-            </Box>
-          )}</For>
+          <Box role="list" aria-label="Market alerts">
+            <For each={rows()}>{(a, i) => (
+              <Box data-row-index={i()}>
+                <MarketAlertRow
+                  alert={a}
+                  active={i() === activeIndex()}
+                  layout={layout()}
+                  onSelect={(al) => {
+                    setActiveIndex(i());
+                    props.onOpen?.(al);
+                  }}
+                  onOpen={props.onOpen}
+                  onDismiss={props.onDismiss}
+                />
+              </Box>
+            )}</For>
+          </Box>
         </Show>
       </Box>
 
@@ -617,7 +626,9 @@ export function MarketAlertLog(props: MarketAlertLogProps) {
             <Text data-testid="market-alert-log-scroll-cue" size="xs" span c="dimmed">SCROLL →</Text>
           </Show>
         </Box>
-        <Text size="xs" span c="dimmed">↑↓ MOVE · ⏎ OPEN · ESC DISMISS</Text>
+        <Show when={footerHint()}>
+          <Text size="xs" span c="dimmed">{footerHint()}</Text>
+        </Show>
       </Box>
     </Box>
   );
@@ -643,6 +654,11 @@ export function MarketAlertStack(props: MarketAlertStackProps) {
   const max = () => props.max ?? 3;
   const shown = () => alerts().slice(0, max());
   const overflow = () => alerts().length - shown().length;
+  const width = () => {
+    const w = props.width;
+    if (w == null) return "100%";
+    return typeof w === "number" ? `${w}px` : w;
+  };
 
   return (
     <Show when={alerts().length > 0}>
@@ -650,24 +666,24 @@ export function MarketAlertStack(props: MarketAlertStackProps) {
       data-testid="market-alert-stack"
       className="flex flex-col font-mono"
       style={{
-        display: "flex",
-        "flex-direction": "column",
         gap: "0px",
-        width: props.width == null ? "100%" : `${props.width}px`,
+        width: width(),
         "min-width": "0px",
         "background-color": palette.BG,
         border: `1px solid ${palette.BORDER}`,
         "border-bottom": `1px solid ${palette.AXIS_SPLIT}`,
       }}
     >
-      <For each={shown()}>{(a) => (
-        <MarketAlertRow
-          alert={a}
-          compact={density() !== "comfortable"}
-          onOpen={props.onOpen}
-          onDismiss={props.onDismiss}
-        />
-      )}</For>
+      <Box role="list" aria-label="Market alerts">
+        <For each={shown()}>{(a) => (
+          <MarketAlertRow
+            alert={a}
+            compact={density() !== "comfortable"}
+            onOpen={props.onOpen}
+            onDismiss={props.onDismiss}
+          />
+        )}</For>
+      </Box>
       <Show when={overflow() > 0}>
         <Box
           data-testid="market-alert-overflow"

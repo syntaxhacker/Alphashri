@@ -7,6 +7,14 @@ import time
 from typing import Dict, List, Optional
 
 
+class LiveOrderError(RuntimeError):
+    """A live order could not be placed.
+
+    Carries a human-readable message so the caller can surface the cause
+    instead of a bare "Live order FAILED".
+    """
+
+
 class LiveOrderManager:
     """Manages live order placement via Upstox API.
 
@@ -39,10 +47,16 @@ class LiveOrderManager:
             tag: Optional identifier (max 40 chars)
 
         Returns:
-            Dict with 'order_id' and 'filled_price', or None on failure
+            Dict with 'order_id' and 'filled_price' on success.
+
+        Raises:
+            LiveOrderError: funds are insufficient, the broker rejects the
+                order, or it returns no order id.
         """
         if not self._check_funds(symbol, side, quantity, price):
-            return None
+            raise LiveOrderError(
+                f"Order for {symbol} was rejected: insufficient funds."
+            )
 
         transaction_type = "BUY" if side == "LONG" else "SELL"
         result = self.api.place_order(
@@ -54,12 +68,27 @@ class LiveOrderManager:
             slice=True,
             tag=tag[:40] if tag else "",
         )
-        if not result or result.get("status") != "success":
-            return None
+        if not result:
+            raise LiveOrderError(
+                f"Order for {symbol} failed: the broker API returned no response."
+            )
+        if result.get("status") != "success":
+            detail = (
+                result.get("message")
+                or result.get("error")
+                or result.get("errors")
+                or result.get("status")
+                or "unknown error"
+            )
+            raise LiveOrderError(
+                f"Order for {symbol} was rejected: {detail}."
+            )
 
         order_ids = result.get("data", {}).get("order_ids", [])
         if not order_ids:
-            return None
+            raise LiveOrderError(
+                f"Order for {symbol} was rejected: the broker returned no order id."
+            )
 
         order_id = order_ids[0]
         filled_price = self._poll_for_fill(order_id) or price

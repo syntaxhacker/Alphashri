@@ -151,7 +151,7 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
           {
             xAxis: atm,
             name: "ATM",
-            lineStyle: { color: palette.PRIMARY, width: 1, type: "solid" as const },
+            lineStyle: { color: palette.CHART_SERIES[2], width: 1, type: "solid" as const },
           },
         ]
       : []),
@@ -165,7 +165,7 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
           {
             xAxis: pain,
             name: "MP",
-            lineStyle: { color: palette.WARNING, width: 1, type: "dashed" as const },
+            lineStyle: { color: palette.CHART_SERIES[3], width: 1, type: "dashed" as const },
           },
         ]
       : []),
@@ -259,13 +259,13 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
       : 0;
   const seeds = [
     ...(spot > 0
-      ? [{ x: spot, name: "SPOT", symbol: "triangle" as const, symbolSize: 10, color: palette.PRIMARY }]
+      ? [{ x: spot, name: "SPOT", symbol: "triangle" as const, symbolSize: 10, color: palette.CHART_SERIES[6] }]
       : []),
     ...(atm != null
-      ? [{ x: atm, name: "ATM", symbol: "circle" as const, symbolSize: 8, color: palette.INFO }]
+      ? [{ x: atm, name: "ATM", symbol: "circle" as const, symbolSize: 8, color: palette.CHART_SERIES[2] }]
       : []),
     ...(pain != null
-      ? [{ x: pain, name: "MAX PAIN", symbol: "diamond" as const, symbolSize: 10, color: palette.WARNING }]
+      ? [{ x: pain, name: "MAX PAIN", symbol: "diamond" as const, symbolSize: 10, color: palette.CHART_SERIES[3] }]
       : []),
   ];
   // Spot, ATM and max pain frequently share one strike. Three co-located
@@ -339,7 +339,7 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
   const callsSeries = withoutEndLabel(
     buildSmileLineSeries({
       name: "Calls",
-      color: palette.INFO,
+      color: palette.CHART_SERIES[0],
       data: ce.map((point) => [point.strike, roundIv(point.iv)]),
       lineWidth: 1.5,
       wing: { mode: "endLabel", formatter: "CALLS" },
@@ -348,7 +348,7 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
   const putsSeries = withoutEndLabel(
     buildSmileLineSeries({
       name: "Puts",
-      color: palette.WARNING,
+      color: palette.CHART_SERIES[1],
       data: pe.map((point) => [point.strike, roundIv(point.iv)]),
       lineWidth: 1.5,
       wing: { mode: "endLabel", formatter: "PUTS" },
@@ -414,8 +414,8 @@ export function buildSmileOption(input: SmileChartInput): Record<string, unknown
         // Wing captions must never be laid over the strike axis or each other.
         labelLayout: { hideOverlap: true },
         data: [
-          ...(callWing ? [wingPoint(callWing, "25ΔC", palette.INFO, 44, wingEscapeX(callWing, 1))] : []),
-          ...(putWing ? [wingPoint(putWing, "25ΔP", palette.WARNING, 16, wingEscapeX(putWing, -1))] : []),
+          ...(callWing ? [wingPoint(callWing, "25ΔC", palette.CHART_SERIES[0], 44, wingEscapeX(callWing, 1))] : []),
+          ...(putWing ? [wingPoint(putWing, "25ΔP", palette.CHART_SERIES[1], 16, wingEscapeX(putWing, -1))] : []),
         ],
       },
       {

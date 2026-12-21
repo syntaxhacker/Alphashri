@@ -19,6 +19,9 @@ router = APIRouter(prefix="/api/value", tags=["value"])
 
 ALLOWED_SORTS = ("score", "pe", "fcf_yield", "roe", "dist_52w")
 
+_SCORING_FALLBACK_WARNING = "Advanced scoring is unavailable; using basic ranking."
+_UNKNOWN_PRESET_WARNING = "Unknown preset was ignored."
+
 
 def _root_name(raw: Any) -> Optional[str]:
     if raw is None:
@@ -315,12 +318,12 @@ def scan(
     apply_filters, describe_filters, presets = _load_filter_engine()
     warnings: list[str] = []
     if apply_filters is _fallback_apply_filters:
-        warnings.append("scoring_engine_unavailable")
+        warnings.append(_SCORING_FALLBACK_WARNING)
 
     effective: dict[str, Any] = {}
     if preset is not None:
         if preset not in presets:
-            warnings.append(f"unknown_preset '{preset}' ignored")
+            warnings.append(_UNKNOWN_PRESET_WARNING)
         else:
             predefined = presets.get(preset) or {}
             if isinstance(predefined, dict):
@@ -345,12 +348,26 @@ def scan(
     try:
         rows, meta = get_scored_frame(market)
     except TvSourceError as exc:
-        raise HTTPException(status_code=502,
-                            detail="value_source_unavailable") from exc
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "value_source_unavailable",
+                "message": (
+                    "Value scan data is unavailable right now. Retry shortly."
+                ),
+            },
+        ) from exc
     except Exception as exc:
         logger.warning("value scan upstream failure: %s", exc)
-        raise HTTPException(status_code=502,
-                            detail="value_source_unavailable") from exc
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "value_source_unavailable",
+                "message": (
+                    "Value scan data is unavailable right now. Retry shortly."
+                ),
+            },
+        ) from exc
 
     warnings.extend(meta.get("warnings") or [])
 
@@ -362,8 +379,8 @@ def scan(
     except Exception as exc:
         logger.warning("apply_filters failed, using fallback: %s", exc)
         filtered = _fallback_apply_filters(rows, effective)
-        if "scoring_engine_unavailable" not in warnings:
-            warnings.append("scoring_engine_unavailable")
+        if _SCORING_FALLBACK_WARNING not in warnings:
+            warnings.append(_SCORING_FALLBACK_WARNING)
 
     try:
         filters_applied = describe_filters(effective)

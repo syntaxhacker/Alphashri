@@ -155,17 +155,12 @@ export function NiftyGammaStrip(props: NiftyGammaStripProps) {
         onKeyDown={onKeyDown}
         class="flex items-center gap-[6px] h-[24px] min-h-[24px] shrink-0 px-2 cursor-pointer overflow-hidden whitespace-nowrap font-mono tabular-nums"
         style={{
-          "display": "flex",
-          "align-items": "center",
-          "gap": "6px",
           "height": `${STRIP_HEIGHT}px`,
           "min-height": `${STRIP_HEIGHT}px`,
-          "flex-shrink": 0,
           "border": `1px solid ${palette.TERM_BORDER}`,
           "border-radius": "4px",
           "background-color": palette.TERM_HEADER,
           "font-family": palette.MONO,
-          "font-variant-numeric": "tabular-nums",
         }}
       >
         <span

@@ -9,6 +9,7 @@ import { HomePage } from "./HomePage";
 // The registry defers the desk panels; load the seeded ones so mocks are ready.
 await import("../../components/window/panels/marketHeatmap");
 await import("../../components/window/panels/optionsChain");
+await import("../../components/window/panels/sectorDetail");
 
 const CANVAS = { w: 1280, h: 800 };
 

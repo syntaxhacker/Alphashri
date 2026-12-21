@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import type { JSX } from "solid-js";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor } from "@solidjs/testing-library";
+import { render, screen, fireEvent, cleanup, waitFor, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import { SymbolChips } from "./SymbolChips";
+import { searchSymbols } from "../../api/symbols";
 import "@testing-library/jest-dom/vitest";
 
 afterEach(cleanup);
@@ -47,17 +48,6 @@ describe("SymbolChips", () => {
     expect(screen.getByTestId("symbol-multiselect")).toBeInTheDocument();
   });
 
-  it("collapsed overflow shows only the toggle, no chip row (R10)", () => {
-    const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
-    render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
-      wrapper: Wrapper,
-    });
-    const allChips = screen.getAllByTestId(/^(chip-|symbol-expand)/);
-    expect(allChips.length).toBe(1);
-    expect(screen.getByTestId("symbol-expand-more-btn")).toBeInTheDocument();
-    expect(screen.queryByTestId(/^chip-/)).not.toBeInTheDocument();
-  });
-
   it("each symbol appears exactly once in the DOM at >5 symbols (R10)", () => {
     const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
     render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
@@ -68,87 +58,23 @@ describe("SymbolChips", () => {
     }
   });
 
-  it("overflow toggle is a real <button> with keyboard semantics (A6)", () => {
-    const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
-    render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
-      wrapper: Wrapper,
-    });
-    const btn = screen.getByTestId("symbol-expand-more-btn");
-    expect(btn.tagName).toBe("BUTTON");
-    expect(btn).toHaveAttribute("type", "button");
-    expect(btn).toHaveAttribute("aria-expanded", "false");
-    expect(btn).toHaveAttribute("aria-controls", "symbol-chips");
+  it("edits chips from the single composite tab stop", async () => {
+    render(() => <SymbolChips selectedSymbols={["TCS", "INFY", "RELIANCE"]} onSymbolsChange={mockOnSymbolsChange} />,
+      { wrapper: Wrapper },
+    );
+    const input = screen.getByRole("combobox");
+    input.focus();
+    // First Left lands on the last chip; Delete removes it.
+    await fireEvent.keyDown(input, { key: "ArrowLeft" });
+    await fireEvent.keyDown(input, { key: "Delete" });
+    expect(mockOnSymbolsChange).toHaveBeenCalledWith(["TCS", "INFY"]);
   });
 
-  it("expands to show overflow-only chips when clicking expand button (R10)", async () => {
-    const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
-    render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
-      wrapper: Wrapper,
-    });
-    await fireEvent.click(screen.getByTestId("symbol-expand-more-btn"));
-    await waitFor(() => {
-      expect(screen.getByTestId("chip-ICICI")).toBeInTheDocument();
-      const allChips = screen.getAllByTestId(/^(chip-|symbol-expand)/);
-      expect(allChips.length).toBe(2);
-    });
-    expect(screen.getByTestId("symbol-expand-less-btn")).toBeInTheDocument();
-    expect(screen.getByTestId("symbol-expand-less-btn")).toHaveAttribute("aria-expanded", "true");
-    expect(screen.queryByTestId("symbol-expand-more-btn")).not.toBeInTheDocument();
-  });
-
-  it("collapses back when clicking collapse button", async () => {
-    const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
-    render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
-      wrapper: Wrapper,
-    });
-    await fireEvent.click(screen.getByTestId("symbol-expand-more-btn"));
-    await waitFor(() => {
-      expect(screen.getByTestId("symbol-expand-less-btn")).toBeInTheDocument();
-    });
-    await fireEvent.click(screen.getByTestId("symbol-expand-less-btn"));
-    await waitFor(() => {
-      const allChips = screen.getAllByTestId(/^(chip-|symbol-expand)/);
-      expect(allChips.length).toBe(1);
-    });
-    expect(screen.getByTestId("symbol-expand-more-btn")).toBeInTheDocument();
-  });
-
-  it("calls onSymbolsChange when clicking chip X button (expanded overflow row)", async () => {
-    const symbols = ["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC", "ICICI"];
-    render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
-      wrapper: Wrapper,
-    });
-    await fireEvent.click(screen.getByTestId("symbol-expand-more-btn"));
-    const chipBadge = await screen.findByTestId("chip-ICICI");
-    const svg = chipBadge.querySelector("svg");
-    expect(svg).toBeInTheDocument();
-    if (svg) {
-      await fireEvent.click(svg);
-    }
-    await waitFor(() => {
-      expect(mockOnSymbolsChange).toHaveBeenCalledWith(["TCS", "INFY", "RELIANCE", "WIPRO", "HDFC"]);
-    });
-  });
-
-  it("shows clear button when symbols are selected", () => {
-    render(() => <SymbolChips selectedSymbols={["TCS"]} onSymbolsChange={mockOnSymbolsChange} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.getByTestId("clear-symbols-btn")).toBeInTheDocument();
-  });
-
-  it("does not show clear button when no symbols selected", () => {
-    render(() => <SymbolChips selectedSymbols={[]} onSymbolsChange={mockOnSymbolsChange} />, {
-      wrapper: Wrapper,
-    });
-    expect(screen.queryByTestId("clear-symbols-btn")).not.toBeInTheDocument();
-  });
-
-  it("clears all symbols when clear button is clicked", async () => {
+  it("clears all symbols through the field's clear affordance", async () => {
     render(() => <SymbolChips selectedSymbols={["TCS", "INFY"]} onSymbolsChange={mockOnSymbolsChange} />,
       { wrapper: Wrapper },
     );
-    await fireEvent.click(screen.getByTestId("clear-symbols-btn"));
+    await fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(mockOnSymbolsChange).toHaveBeenCalledWith([]);
   });
 
@@ -161,13 +87,43 @@ describe("SymbolChips", () => {
     expect(screen.queryByTestId("symbol-expand-more-btn")).not.toBeInTheDocument();
   });
 
-  it("handles many symbols", () => {
+  it("keeps one tag row for many symbols with no external overflow control", () => {
     const symbols = Array.from({ length: 20 }, (_, i) => `SYM${i}`);
     render(() => <SymbolChips selectedSymbols={symbols} onSymbolsChange={mockOnSymbolsChange} />, {
       wrapper: Wrapper,
     });
-    const visibleChips = screen.queryAllByTestId(/^chip-/);
-    expect(visibleChips.length).toBe(0);
-    expect(screen.getByTestId("symbol-expand-more-btn")).toHaveTextContent("+15 more");
+    // happy-dom has no layout, so the MultiSelect keeps all tags; the point is
+    // that the row is owned by the field (inline +N in a real layout), not a
+    // second external row.
+    expect(document.querySelectorAll('[data-part="multiselect-tag"]').length).toBe(20);
+    expect(screen.queryByTestId("symbol-expand-more-btn")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("symbol-chips")).not.toBeInTheDocument();
+  });
+
+  it("search shows results, closes after pick, clears query and emits the symbol", async () => {
+    vi.mocked(searchSymbols).mockResolvedValue([
+      { symbol: "TATASTEEL", name: "Tata Steel Limited" },
+      { symbol: "TATAPOWER", name: "Tata Power Co Ltd" },
+    ]);
+    render(() => <SymbolChips selectedSymbols={["WAAREEENER"]} onSymbolsChange={mockOnSymbolsChange} />, {
+      wrapper: Wrapper,
+    });
+    const input = within(screen.getByTestId("symbol-multiselect")).getByRole("combobox");
+    await fireEvent.input(input, { target: { value: "TATA" } });
+    expect(screen.getByText("Searching…")).toBeInTheDocument();
+    expect(
+      await screen.findByText("TATASTEEL - Tata Steel Limited", {}, { timeout: 1500 }),
+    ).toBeInTheDocument();
+    expect(searchSymbols).toHaveBeenCalledWith("TATA", 20);
+
+    await fireEvent.click(screen.getByText("TATASTEEL - Tata Steel Limited"));
+    await waitFor(() =>
+      expect(mockOnSymbolsChange).toHaveBeenCalledWith(["WAAREEENER", "TATASTEEL"]),
+    );
+    // Remote-search results close and reset after picking so the next query
+    // starts fresh and tags render as clean symbols.
+    expect(input).toHaveValue("");
+    expect(input).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 });

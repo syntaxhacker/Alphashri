@@ -111,29 +111,64 @@ describe("fetchContractCandles", () => {
   });
 
   it("translates backend error codes into actionable copy", async () => {
-    mockedFetch.mockResolvedValueOnce(errorResponse(502, { detail: "options_contract_chart_unavailable" }));
+    mockedFetch.mockResolvedValueOnce(
+      errorResponse(502, {
+        detail: {
+          code: "options_contract_chart_unavailable",
+          message: "Option chart data is unavailable right now. Retry shortly.",
+        },
+      }),
+    );
     await expect(fetchContractCandles({ instrumentKey: KEY, interval: "1m" })).rejects.toMatchObject({
       kind: "http",
       status: 502,
       message: "The option chart service is unavailable right now",
     });
 
-    mockedFetch.mockResolvedValueOnce(errorResponse(429, { detail: "upstox_rate_limited" }));
+    mockedFetch.mockResolvedValueOnce(
+      errorResponse(429, {
+        detail: { code: "upstox_rate_limited", message: "Option chart data is unavailable right now. Retry shortly." },
+      }),
+    );
     await expect(fetchContractCandles({ instrumentKey: KEY, interval: "1m" })).rejects.toMatchObject({
       status: 429,
       message: "Option chart is rate limited — try again shortly",
     });
 
-    mockedFetch.mockResolvedValueOnce(errorResponse(400, { detail: "invalid_underlying" }));
+    mockedFetch.mockResolvedValueOnce(
+      errorResponse(400, {
+        detail: { code: "invalid_underlying", message: "That underlying isn't valid. Use a listed F&O underlying." },
+      }),
+    );
     await expect(fetchContractCandles({ instrumentKey: KEY, interval: "1m" })).rejects.toMatchObject({
       status: 400,
       message: "This contract's underlying is not valid",
     });
 
-    mockedFetch.mockResolvedValueOnce(errorResponse(400, { detail: "invalid_side" }));
+    mockedFetch.mockResolvedValueOnce(
+      errorResponse(400, { detail: { code: "invalid_side", message: "That side isn't valid. Use CE or PE." } }),
+    );
     await expect(fetchContractCandles({ instrumentKey: KEY, interval: "1m" })).rejects.toMatchObject({
       status: 400,
       message: "This contract's side is not valid",
+    });
+  });
+
+  it("surfaces the structured detail message for an unrecognised code and never renders the object", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      errorResponse(503, { detail: { code: "brand_new_code", message: "Try again after the bell" } }),
+    );
+    await expect(fetchContractCandles({ instrumentKey: KEY, interval: "1m" })).rejects.toMatchObject({
+      kind: "http",
+      status: 503,
+      message: "Try again after the bell",
+    });
+
+    // A code with no copy falls back to the generic sentence, not "[object Object]".
+    mockedFetch.mockResolvedValueOnce(errorResponse(500, { detail: { code: "brand_new_code" } }));
+    await expect(fetchContractCandles({ instrumentKey: KEY, interval: "1m" })).rejects.toMatchObject({
+      status: 500,
+      message: "Could not load this contract's chart",
     });
   });
 

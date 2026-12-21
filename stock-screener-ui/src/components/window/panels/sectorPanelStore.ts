@@ -156,6 +156,11 @@ export function sectorMarketFromContext(ctxMarket: string | undefined): SectorMa
     : homeMarketDescriptor(normalizeHomeMarket(ctxMarket)).apiMarket;
 }
 
+/** Display name for a sector market: the raw id ("america") is not user copy. */
+export function sectorMarketLabel(market: SectorMarket): string {
+  return market === "america" ? "USA" : "India";
+}
+
 export function switchSectorMarket(market: SectorMarket): void {
   if (getSectorState().market === market) return;
   generation += 1;

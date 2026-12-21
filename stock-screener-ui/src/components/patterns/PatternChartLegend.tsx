@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Flex, Text } from "@/ui";
+import { CHART_GRID, CHART_LABEL, CHART_MUTED } from "@/ui/palette";
 
 type CSSProperties = JSX.CSSProperties;
 
@@ -125,14 +126,22 @@ function EntryButton(props: {
         ? `Show ${props.entry.name}`
         : `Hide ${props.entry.name}`
       : undefined;
-  const style: CSSProperties = { opacity: props.isHidden ? "0.4" : "1" };
+  // Chrome (ink, muted ink, outline) comes from the unified chart ink family;
+  // the swatch keeps the entry's own pattern-palette colour as the single
+  // source for "which series is this".
+  const style: CSSProperties = {
+    opacity: props.isHidden ? "0.4" : "1",
+    "outline-color": CHART_LABEL,
+  };
   const swatch = (
     <Box
       w={8}
       h={8}
       className="rounded-full"
+      data-testid={`patterns-chart-legend-swatch-${props.entry.name}`}
       style={{
         "background-color": props.entry.color,
+        border: `1px solid ${CHART_GRID}`,
         filter: props.isHidden ? "grayscale(1)" : undefined,
       }}
     />
@@ -140,11 +149,22 @@ function EntryButton(props: {
   const label = (
     <Text
       size="xs"
-      c="dimmed"
-      style={props.isHidden ? { "text-decoration": "line-through" } : undefined}
+      data-testid={`patterns-chart-legend-label-${props.entry.name}`}
+      style={{
+        color: CHART_LABEL,
+        ...(props.isHidden ? { "text-decoration": "line-through" } : {}),
+      }}
     >
       {props.entry.name}
-      {props.entry.value ? ` ${props.entry.value}` : ""}
+      {props.entry.value ? (
+        <span
+          data-testid={`patterns-chart-legend-value-${props.entry.name}`}
+          style={{ color: CHART_MUTED }}
+        >
+          {" "}
+          {props.entry.value}
+        </span>
+      ) : null}
     </Text>
   );
 
@@ -168,7 +188,7 @@ function EntryButton(props: {
         aria-pressed={!props.isHidden}
         title={title()}
         data-testid={`patterns-chart-legend-item-${props.entry.name}`}
-        class={`${ENTRY_CLASS} cursor-pointer hover:bg-fin-surface-alt focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text`}
+        class={`${ENTRY_CLASS} cursor-pointer hover:bg-fin-surface-alt focus-visible:outline focus-visible:outline-1`}
         style={style}
       >
         {swatch}
@@ -267,7 +287,8 @@ export function PatternChartLegend(props: PatternChartLegendProps) {
           <Show when={overflow() > 0}>
             <button
               type="button"
-              class="m-0 inline-flex shrink-0 cursor-pointer items-center rounded-fin px-[2px] font-mono text-ui-micro leading-none text-fin-text-muted hover:bg-fin-surface-alt focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text"
+              class="m-0 inline-flex shrink-0 cursor-pointer items-center rounded-fin px-[2px] font-mono text-ui-micro leading-none hover:bg-fin-surface-alt focus-visible:outline focus-visible:outline-1"
+              style={{ color: CHART_MUTED, "outline-color": CHART_LABEL }}
               data-testid="patterns-chart-legend-overflow"
               title={expanded() ? "Show fewer entries" : overflowNames()}
               aria-expanded={expanded()}

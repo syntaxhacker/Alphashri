@@ -197,6 +197,8 @@ class PaperTrader:
                 take_profit=take_profit,
                 timestamp=datetime.now(app_config.IST),
                 status=OrderStatus.CANCELLED,
+                reason_code="duplicate_position",
+                reason_message=f"You already have an open position in {symbol}. Close it before opening another.",
             )
 
         fill_quantity, cancelled = simulate_fill(quantity, self.fill_probability, self.max_fill_pct)
@@ -213,6 +215,8 @@ class PaperTrader:
                 take_profit=take_profit,
                 timestamp=datetime.now(app_config.IST),
                 status=OrderStatus.CANCELLED,
+                reason_code="no_fill",
+                reason_message=f"The paper engine did not fill the {symbol} order this time. Retry in a moment.",
             )
 
         fill_price = calculate_fill_price(price, side, self.slippage_pct)
@@ -230,6 +234,8 @@ class PaperTrader:
                 take_profit=take_profit,
                 timestamp=datetime.now(app_config.IST),
                 status=OrderStatus.CANCELLED,
+                reason_code="insufficient_cash",
+                reason_message=f"Not enough cash to open {symbol} at this size. Reduce quantity or close a position.",
             )
 
         now = datetime.now(app_config.IST)

@@ -370,6 +370,9 @@ vi.mock("./RsiAdxScatterView", () => ({
 vi.mock("./CorrelationMatrixView", () => ({
   CorrelationMatrixView: () => <div data-testid="correlation-matrix-view" />,
 }));
+vi.mock("./QuadrantView", () => ({
+  QuadrantView: (props: any) => <div data-testid="market-quadrant-view" data-preset={props.quadrantPreset ?? "momentum"} />,
+}));
 
 const VIS_TEST_IDS: Record<string, string> = {
   Heatmap: "market-map-view",
@@ -377,8 +380,7 @@ const VIS_TEST_IDS: Record<string, string> = {
   "Money flow": "market-flow-view",
   "52W range": "range52-view",
   "Sector 52W": "sector-52w-breadth-view",
-  "RSI × ADX": "rsi-adx-view",
-  "Trend alignment": "trend-alignment-view",
+  "Quadrant": "market-quadrant-view",
   "Relative volume": "relvol-view",
   "Sector × period": "sector-period-view",
   Correlation: "correlation-matrix-view",
@@ -1278,9 +1280,10 @@ describe("MarketScreenerPanel — views & presets", () => {
     const onVisChange = vi.fn();
     renderPanel({ initialView: "vis", initialVis: "rsiadx", onVisChange });
 
-    expect(await screen.findByTestId("rsi-adx-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("market-quadrant-view")).toBeInTheDocument();
+    expect(screen.getByTestId("market-quadrant-view").getAttribute("data-preset")).toBe("momentum");
     const selector = () => screen.getByTestId("market-vis-selector");
-    expect(within(selector()).getByText("RSI × ADX")).toHaveAttribute("aria-pressed", "true");
+    expect(within(selector()).getByText("Quadrant")).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.click(within(selector()).getByText("Relative volume"));
     expect(await screen.findByTestId("relvol-view")).toBeInTheDocument();
@@ -1291,7 +1294,7 @@ describe("MarketScreenerPanel — views & presets", () => {
   test("a vis choice survives reload when fed back in as initialVis", async () => {
     const onVisChange = vi.fn();
     renderPanel({ initialView: "vis", initialVis: "rsiadx", onVisChange });
-    await screen.findByTestId("rsi-adx-view");
+    await screen.findByTestId("market-quadrant-view");
 
     fireEvent.click(within(screen.getByTestId("market-vis-selector")).getByText("Themes"));
     expect(onVisChange).toHaveBeenCalledWith("themes");
@@ -1344,8 +1347,7 @@ describe("MarketScreenerPanel — views & presets", () => {
       "Money flow",
       "52W range",
       "Sector 52W",
-      "RSI × ADX",
-      "Trend alignment",
+      "Quadrant",
       "Relative volume",
       "Sector × period",
       "Correlation",
@@ -3510,10 +3512,10 @@ describe("MarketScreenerPanel — Vis heatmap default size and toolbar row heigh
     expect(region()).toHaveClass("flex-1");
     expect(region().className).not.toContain("max-h-full");
 
-    // Swing scatter is the same class (flex-1 VisFrame canvas, 320px floor):
-    // a content-height region would leave the chart collapsed with a blank tail.
-    await switchViz("Extension × Strength");
-    expect(await screen.findByTestId("swing-scatter-view")).toBeInTheDocument();
+    // Quadrant scatter canvases (e.g. Swing preset) use the same fill-height
+    // contract so the chart does not collapse to its min-height floor.
+    await switchViz("Quadrant");
+    expect(await screen.findByTestId("market-quadrant-view")).toBeInTheDocument();
     expect(region()).toHaveClass("flex-1");
     expect(region().className).not.toContain("max-h-full");
 
@@ -3528,11 +3530,11 @@ describe("MarketScreenerPanel — Vis toolbar (desktop pill)", () => {
     vi.unstubAllGlobals();
   });
 
-  test("the wide pill keeps its single row, helper label and one Size by control", async () => {
+  test("the wide pill keeps its single row, labelled selector and one Size by control", async () => {
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     const toolbar = screen.getByTestId("market-vis-toolbar");
-    expect(within(toolbar).getByText("Visualization")).toBeInTheDocument();
+    expect(within(toolbar).getByTestId("market-vis-selector")).toHaveAccessibleName("Visualization");
     expect(screen.getByTestId("market-view-pill")).toHaveClass("h-8");
     expect(within(toolbar).getAllByTestId("market-map-metric")).toHaveLength(1);
     expect(within(toolbar).getAllByTestId("market-vis-selector")).toHaveLength(1);
@@ -4097,6 +4099,161 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     expect(latestSnapshotFilterParams()?.change_max).toBeUndefined();
     expect(screen.getByTestId("market-row-UP")).toBeInTheDocument();
     expect(screen.getByTestId("market-row-DOWN")).toBeInTheDocument();
+  });
+});
+
+describe("MarketScreenerPanel — US index strip", () => {
+  const asOf = "2026-12-19T20:00:00+05:30";
+  const usSnapshot = (indices?: unknown) => ({
+    asOf,
+    universe: "us",
+    total: ROWS.length,
+    updateMode: "streaming",
+    rows: ROWS,
+    ...(indices === undefined ? {} : { indices }),
+  });
+
+  const mountUs = (indices?: unknown) => {
+    mockUseMarketSnapshot.mockReturnValue(hookResult({ snapshot: usSnapshot(indices) }));
+    r(() => <MarketScreenerPanel />);
+    chooseUniverse("USA");
+  };
+
+  test("renders name, level, change and source chip from payload.indices", () => {
+    mountUs([
+      {
+        symbol: "SPX",
+        name: "S&P 500",
+        close: 6001.25,
+        change: 0.42,
+        source: "upstox_global",
+        as_of: asOf,
+        latency_seconds: 120,
+        delayed: true,
+      },
+      {
+        symbol: "DJI",
+        name: "Dow Jones",
+        close: 44000.5,
+        change: -0.12,
+        source: "tradingview",
+        as_of: asOf,
+        latency_seconds: 0,
+        delayed: false,
+      },
+    ]);
+
+    const strip = screen.getByTestId("market-index-strip");
+    expect(within(strip).getByText("S&P 500")).toBeInTheDocument();
+    expect(screen.getByTestId("market-index-value-SPX")).toHaveTextContent("6,001.25");
+    expect(screen.getByTestId("market-index-change-SPX")).toHaveTextContent("+0.42%");
+    expect(screen.getByTestId("market-index-source-SPX")).toHaveTextContent(
+      "Upstox · delayed",
+    );
+    expect(screen.getByTestId("market-index-source-DJI")).toHaveTextContent("TradingView");
+  });
+
+  test("hides the strip when payload.indices is absent or empty", () => {
+    mountUs();
+    expect(screen.queryByTestId("market-index-strip")).toBeNull();
+    cleanup();
+    mountUs([]);
+    expect(screen.queryByTestId("market-index-strip")).toBeNull();
+  });
+
+  test("stays US-only even when another universe's snapshot carries indices", () => {
+    mockUseMarketSnapshot.mockReturnValue(
+      hookResult({
+        snapshot: usSnapshot([
+          {
+            symbol: "SPX",
+            name: "S&P 500",
+            close: 6000,
+            change: 0.1,
+            source: "tradingview",
+            delayed: true,
+          },
+        ]),
+      }),
+    );
+    r(() => <MarketScreenerPanel />);
+    expect(screen.queryByTestId("market-index-strip")).toBeNull();
+  });
+
+  test("source chips never claim live for a delayed row", () => {
+    mountUs([
+      // Upstox global is delayed by rule, however small the reported latency.
+      {
+        symbol: "DJI",
+        name: "Dow Jones",
+        close: 44000,
+        change: 0.1,
+        source: "upstox_global",
+        latency_seconds: 0,
+        delayed: true,
+      },
+      // TV with its own declared delay.
+      {
+        symbol: "NDX",
+        name: "US Tech 100",
+        close: 21000,
+        change: null,
+        source: "tradingview",
+        latency_seconds: 900,
+        delayed: true,
+      },
+      // TV streaming: the source alone is honest, no "live" claim.
+      {
+        symbol: "US30",
+        name: "US 30",
+        close: 44001,
+        change: 0.2,
+        source: "tradingview",
+        latency_seconds: 0,
+        delayed: false,
+      },
+      // Missing delay/delayed flag counts as delayed, never live.
+      {
+        symbol: "SPX",
+        name: "S&P 500",
+        close: 6000,
+        change: 0.3,
+        source: "upstox_global",
+      },
+      // No source: no chip at all.
+      { symbol: "IXIC", name: "Nasdaq Composite", close: 15000, change: null },
+    ]);
+
+    expect(screen.getByTestId("market-index-source-DJI")).toHaveTextContent(
+      "Upstox · delayed",
+    );
+    expect(screen.getByTestId("market-index-source-DJI")).not.toHaveTextContent("live");
+    expect(screen.getByTestId("market-index-source-NDX")).toHaveTextContent(
+      "TradingView · delayed",
+    );
+    expect(screen.getByTestId("market-index-source-NDX")).not.toHaveTextContent("live");
+    expect(screen.getByTestId("market-index-source-US30")).toHaveTextContent("TradingView");
+    expect(screen.getByTestId("market-index-source-US30")).not.toHaveTextContent("delayed");
+    expect(screen.getByTestId("market-index-source-SPX")).toHaveTextContent(
+      "Upstox · delayed",
+    );
+    expect(screen.queryByTestId("market-index-source-IXIC")).toBeNull();
+  });
+
+  test("drops rows without a usable level instead of rendering placeholders", () => {
+    mountUs([
+      { symbol: "BAD", name: "Broken", close: 0, source: "tradingview", delayed: true },
+      {
+        symbol: "SPX",
+        name: "S&P 500",
+        close: 6000,
+        change: 0.1,
+        source: "tradingview",
+        delayed: true,
+      },
+    ]);
+    expect(screen.queryByTestId("market-index-BAD")).toBeNull();
+    expect(screen.getByTestId("market-index-SPX")).toBeInTheDocument();
   });
 });
 
@@ -4868,8 +5025,13 @@ describe("MarketScreenerPanel — spotlight palette wiring", () => {
     await waitFor(() => expect(screen.getByTestId("market-rail-panel")).toBeInTheDocument());
 
     const trigger = screen.getByTestId("spotlight-trigger");
-    expect(trigger).toHaveTextContent("Search");
+    expect(trigger).toHaveTextContent("Spotlight");
     expect(trigger).toHaveTextContent("⌘K");
+    // Axe label-content-name-mismatch: the accessible name is the visible
+    // text, keycap included, so no part of it is hidden from the name.
+    expect(trigger).toHaveAccessibleName(/Spotlight/);
+    expect(trigger).toHaveAccessibleName(/⌘K/);
+    expect(trigger.querySelector("[aria-hidden='true']")).toBeNull();
     // Existing symbol search box keeps working alongside the trigger.
     expect(screen.getByTestId("market-search")).toBeInTheDocument();
 

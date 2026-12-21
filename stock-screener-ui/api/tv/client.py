@@ -20,8 +20,17 @@ import threading
 import time
 from typing import Any, Iterable, Optional, Sequence
 
-import pandas as pd
 import requests
+
+
+def __getattr__(name: str):
+    if name == "pd":
+        import pandas as _pd
+
+        globals()["pd"] = _pd
+        return _pd
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 from .auth import (
     get_tv_cookies,
@@ -103,7 +112,9 @@ def resolve_market(market: str) -> str:
     key = str(market or "").strip().lower()
     segment = MARKETS.get(key)
     if not segment:
-        raise ValueError(f"unknown TradingView market {market!r}")
+        raise ValueError(
+            f"Unknown market {market!r}. Use one of: india, usa, global, futures."
+        )
     return segment
 
 
@@ -190,7 +201,10 @@ def _raise_auth_exhausted(resp):
             pass
         raise
     status = getattr(resp, "status_code", "unknown")
-    exc = requests.HTTPError(f"HTTP {status}", response=resp)
+    exc = requests.HTTPError(
+        f"Market data provider returned HTTP {status}. Retry shortly.",
+        response=resp,
+    )
     try:
         setattr(exc, "_tv_auth_retried", True)
     except Exception:
@@ -251,6 +265,8 @@ def scan_raw(
 
 def coerce_numeric(df: pd.DataFrame) -> pd.DataFrame:
     """Coerce every non-text scanner column to numeric (nulls stay NaN)."""
+    import pandas as pd
+
     for col in df.columns:
         if col not in TEXT_COLUMNS and not pd.api.types.is_numeric_dtype(df[col]):
             df[col] = pd.to_numeric(df[col], errors="coerce")
@@ -310,6 +326,8 @@ def scan_frame(
             rows.append(list(values) + [float("nan")] * (width - len(values)))
         else:
             rows.append(list(values)[:width])
+    import pandas as pd
+
     df = pd.DataFrame(rows, columns=columns)
     df = coerce_numeric(df)
     note_update_mode(df)

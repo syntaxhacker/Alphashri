@@ -31,6 +31,8 @@ from backtest.strategies.sr_breakout import (
 )
 from backtest.strategies.base import StrategyParam
 
+pytestmark = pytest.mark.unit
+
 
 class TestPivotPointsDataclass:
     """Tests for PivotPoints dataclass."""
@@ -940,6 +942,78 @@ class TestSRBreakoutNautilusStrategy:
         
         assert isinstance(strategy.trades, list)
         assert len(strategy.trades) == 0
+
+
+class TestSRBreakoutNautilusEntryPivotSnapshot:
+    """Entry-day pivots must survive a session-boundary recalculation."""
+
+    def _create_strategy(self):
+        from nautilus_trader.model import BarType, InstrumentId, Venue
+
+        venue = Venue("SIMULATED")
+        instrument_id = InstrumentId.from_str(f"TEST.{venue}")
+        bar_type = BarType.from_str(f"{instrument_id}-5-MINUTE-LAST-EXTERNAL")
+        return SRBreakoutNautilusStrategy(SRBreakoutConfig(instrument_id=instrument_id, bar_type=bar_type))
+
+    def test_exit_records_entry_day_pivots_after_new_session(self):
+        from types import SimpleNamespace
+
+        strategy = self._create_strategy()
+        entry_pivots = calculate_pivot_points(110.0, 90.0, 100.0, "classic")
+        next_day_pivots = calculate_pivot_points(111.2, 110.8, 111.0, "classic")
+        assert entry_pivots != next_day_pivots
+
+        # Open a position on day 1 using day-1 pivots.
+        strategy._pivot_points = entry_pivots
+        strategy._submit_market_entry = lambda is_long=True: None
+        strategy._check_entry(111.0, datetime(2026, 10, 28, 9, 15))
+
+        # Day 2 recalculates pivots before exit handling.
+        strategy._pivot_points = next_day_pivots
+        strategy._exit(
+            SimpleNamespace(close=111.0),
+            SimpleNamespace(quantity=100),
+            "EOD",
+            datetime(2026, 10, 29, 15, 15),
+        )
+
+        trade = strategy.trades[-1]
+        assert trade["date"] == "2026-10-28"
+        assert (trade["pp"], trade["r1"], trade["s1"], trade["r2"], trade["s2"]) == (
+            100.0,
+            110.0,
+            90.0,
+            120.0,
+            80.0,
+        )
+
+    def test_on_reset_clears_all_run_state(self):
+        strategy = self._create_strategy()
+        strategy._current_date = "2024-01-15"
+        strategy._pivot_points = calculate_pivot_points(110.0, 90.0, 100.0, "classic")
+        strategy._entry_pivot_points = strategy._pivot_points
+        strategy._position_side = "LONG"
+        strategy._entry_price = 100.0
+        strategy._sl_price = 99.0
+        strategy._tp_price = 102.0
+        strategy._last_exit_bar = 7
+        strategy._bar_number = 9
+        strategy._current_entry_time = datetime(2024, 1, 15, 9, 15)
+        strategy.trades.append({"pp": 1.0})
+
+        strategy.on_reset()
+
+        assert strategy._current_date is None
+        assert strategy._pivot_points is None
+        assert strategy._entry_pivot_points is None
+        assert strategy._position_side is None
+        assert strategy._entry_price is None
+        assert strategy._sl_price is None
+        assert strategy._tp_price is None
+        assert strategy._last_exit_bar is None
+        assert strategy._bar_number == 0
+        assert strategy._current_entry_time is None
+        assert strategy.trades == []
 
 
 class TestEdgeCases:

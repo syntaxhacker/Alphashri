@@ -17,24 +17,27 @@ function classSet(variant: UICloseButtonProps["variant"]): Set<string> {
 }
 
 describe("CloseButton", () => {
-  test("maps named sizes and numeric sizes to the square/text steps", () => {
-    const cases: Array<[UICloseButtonProps["size"], string[]]> = [
-      ["xs", ["w-5", "h-5", "text-xs"]],
-      ["sm", ["w-5", "h-5", "text-xs"]],
-      ["md", ["w-6", "h-6", "text-sm"]],
-      [undefined, ["w-6", "h-6", "text-sm"]],
-      ["lg", ["w-8", "h-8", "text-base"]],
-      ["xl", ["w-8", "h-8", "text-base"]],
-      [20, ["w-5", "h-5", "text-xs"]],
-      [30, ["w-6", "h-6", "text-sm"]],
-      [40, ["w-8", "h-8", "text-base"]],
+  test("maps named sizes and numeric sizes to the square and icon steps", () => {
+    const cases: Array<[UICloseButtonProps["size"], string[], number]> = [
+      ["xs", ["w-5", "h-5"], 12],
+      ["sm", ["w-5", "h-5"], 12],
+      ["md", ["w-6", "h-6"], 14],
+      [undefined, ["w-6", "h-6"], 14],
+      ["lg", ["w-8", "h-8"], 16],
+      ["xl", ["w-8", "h-8"], 16],
+      [20, ["w-5", "h-5"], 12],
+      [30, ["w-6", "h-6"], 14],
+      [40, ["w-8", "h-8"], 16],
     ];
 
-    for (const [size, expected] of cases) {
-      const classes = new Set(renderButton({ size }).className.split(/\s+/));
+    for (const [size, expected, icon] of cases) {
+      const button = renderButton({ size });
+      const classes = new Set(button.className.split(/\s+/));
       for (const token of expected) {
         expect(classes, `size ${String(size)} is missing ${token}`).toContain(token);
       }
+      expect(button.querySelector("svg")?.getAttribute("width"), `size ${String(size)} icon`).toBe(String(icon));
+      cleanup();
     }
   });
 
@@ -58,9 +61,9 @@ describe("CloseButton", () => {
   test("exposes a stable close accessible name and an aria-hidden glyph", () => {
     render(() => <CloseButton />);
 
-    expect(screen.getByRole("button", { name: "close" })).toHaveAttribute("type", "button");
-    const glyph = screen.getByText("×");
-    expect(glyph).toHaveAttribute("aria-hidden", "true");
+    const button = screen.getByRole("button", { name: "close" });
+    expect(button).toHaveAttribute("type", "button");
+    expect(button.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
   test("calls onClick with the mouse event, and disabled blocks the click", () => {
@@ -84,9 +87,7 @@ describe("CloseButton", () => {
   });
 
   test("a caller can localise the accessible name without changing the default", () => {
-    const { container } = render(() => (
-      <CloseButton {...({ "aria-label": "Dismiss" } as unknown as UICloseButtonProps)} />
-    ));
+    const { container } = render(() => <CloseButton aria-label="Dismiss" />);
     expect(container.querySelector("button")).toHaveAttribute("aria-label", "Dismiss");
 
     cleanup();

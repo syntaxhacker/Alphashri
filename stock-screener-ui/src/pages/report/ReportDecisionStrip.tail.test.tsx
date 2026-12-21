@@ -6,7 +6,17 @@ import { UIProvider } from "@/ui";
 import type { NiftyReport } from "@/types/niftyReport";
 import { fetchIndexMovers, type IndexMoversResponse } from "@/api/indexMovers";
 
+const closeAttribution = vi.hoisted(() => ({
+  calls: [] as Array<{ index: string; date?: string | null }>,
+}));
+
 vi.mock("@/api/indexMovers", () => ({ fetchIndexMovers: vi.fn() }));
+vi.mock("./CloseAttributionPanel", () => ({
+  CloseAttributionPanel: (props: { index: string; date?: string | null }) => {
+    closeAttribution.calls.push({ index: props.index, date: props.date });
+    return <div data-testid="close-attribution-strip" />;
+  },
+}));
 vi.mock("./ReportDecisionStrip.hero", () => ({
   RailClaim: () => null,
   TapeBadgeControl: () => null,
@@ -43,6 +53,7 @@ beforeAll(() => {
 beforeEach(() => {
   mobile = false;
   mockFetch.mockReset();
+  closeAttribution.calls.length = 0;
 });
 
 afterEach(cleanup);
@@ -80,20 +91,27 @@ const moversData = (): IndexMoversResponse => ({
 
 type View = Parameters<typeof FlowWindowsSection>[0]["view"];
 
-function viewFor(flow: NiftyReport | null): View {
+function viewFor(
+  flow: NiftyReport | null,
+  opts: { symbol?: string; mode?: string; date?: string } = {},
+): View {
   return {
     flowReport: () => flow,
     narrow: () => mobile,
     lastFlip: () => null,
-    symbol: () => "NIFTY",
-    mode: () => "live",
+    symbol: () => opts.symbol ?? "NIFTY",
+    mode: () => opts.mode ?? "live",
+    date: () => opts.date ?? "",
     report: () => report({ market: { is_open: true } }),
     store: { ui: { openMovers: () => {} } },
   } as unknown as View;
 }
 
-function mount(flow: NiftyReport | null) {
-  const view = viewFor(flow);
+function mount(
+  flow: NiftyReport | null,
+  opts?: { symbol?: string; mode?: string; date?: string },
+) {
+  const view = viewFor(flow, opts);
   return render(() => (
     <UIProvider>
       <div data-testid="harness">
@@ -106,6 +124,27 @@ function mount(flow: NiftyReport | null) {
 
 const windowsSection = () =>
   screen.getByTestId("nifty-flow-windows").closest("[data-report-section]") as HTMLElement;
+
+// Both strips share the single movers section wrapper, movers first.
+function expectCloseAttributionBesideMovers() {
+  const attribution = screen.getByTestId("close-attribution-strip");
+  const movers = screen.getByTestId("movers-strip");
+  const section = attribution.closest("[data-report-section]") as HTMLElement;
+  expect(section).toContainElement(movers);
+  expect(section).toContainElement(attribution);
+  expect(movers.compareDocumentPosition(attribution) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+}
+
+// EOD/replay deliberately collapses the movers band (no fetch, no strip), so
+// there is no movers-strip to sit beside. The attribution still belongs to the
+// movers section wrapper, and the movers feed must not be requested at all.
+function expectCloseAttributionInCollapsedMoversSection() {
+  const attribution = screen.getByTestId("close-attribution-strip");
+  const section = attribution.closest("[data-report-section]") as HTMLElement;
+  expect(section).not.toBeNull();
+  expect(section).toContainElement(attribution);
+  expect(screen.queryByTestId("movers-strip")).toBeNull();
+}
 
 describe("flow window availability", () => {
   test("a null, empty or all-dash report is not a data band", () => {
@@ -207,5 +246,32 @@ describe("WINDOWS + MOVERS share one status row", () => {
     expect(screen.getByTestId("nifty-flow-windows-disclosure").closest("[data-report-section]")).toHaveStyle({
       display: "none",
     });
+  });
+
+  test("live NIFTY renders close attribution beside movers with a null date", async () => {
+    mockFetch.mockResolvedValue(moversData());
+    mount(report());
+
+    await waitFor(() => expect(screen.getByText("HDFCBANK")).toBeInTheDocument());
+    expectCloseAttributionBesideMovers();
+    expect(closeAttribution.calls).toEqual([{ index: "NIFTY", date: null }]);
+  });
+
+  test("eod SENSEX renders close attribution beside movers with the eod date", async () => {
+    mount(report(), { symbol: "SENSEX", mode: "eod", date: "2026-11-23" });
+
+    await waitFor(() => expect(closeAttribution.calls).toHaveLength(1));
+    expect(mockFetch).not.toHaveBeenCalled();
+    expectCloseAttributionInCollapsedMoversSection();
+    expect(closeAttribution.calls).toEqual([{ index: "SENSEX", date: "2026-11-23" }]);
+  });
+
+  test("eod with no date passes null to close attribution", async () => {
+    mount(report(), { symbol: "SENSEX", mode: "eod", date: "" });
+
+    await waitFor(() => expect(closeAttribution.calls).toHaveLength(1));
+    expect(mockFetch).not.toHaveBeenCalled();
+    expectCloseAttributionInCollapsedMoversSection();
+    expect(closeAttribution.calls).toEqual([{ index: "SENSEX", date: null }]);
   });
 });

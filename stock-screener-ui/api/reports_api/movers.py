@@ -336,7 +336,10 @@ async def get_index_movers(
         # Structured 503 — never a raw 500
         raise HTTPException(
             status_code=503,
-            detail={"code": "movers_unavailable", "message": "Upstox quotes unavailable or no token"},
+            detail={
+                "code": "movers_unavailable",
+                "message": "Index movers are unavailable right now. Retry shortly.",
+            },
         )
 
     all_rows = _build_rows(symbols, weights, quotes)
@@ -356,6 +359,13 @@ async def get_index_movers(
 
     _cache_put(idx, full)
     return _slice_movers(full, limit_int)
+
+
+# Close attribution mounts on this router (prefix /api/reports, tag "reports")
+# so it is served at /api/reports/close-attribution with no extra app wiring.
+from api.reports_api.close_attribution import router as _close_attribution_router
+
+router.include_router(_close_attribution_router)
 
 
 __all__ = [

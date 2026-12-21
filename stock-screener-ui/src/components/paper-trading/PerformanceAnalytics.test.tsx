@@ -133,6 +133,14 @@ describe("PerformanceAnalytics", () => {
     expect(screen.getByText("Monthly P&L")).toBeInTheDocument();
   });
 
+  test("wraps every analytics section in a CompactPanel", () => {
+    paperTradingState.setAnalyticsData(mockAnalyticsData as any);
+    render(() => <PerformanceAnalytics />);
+    for (const heading of ["Summary", "Equity Curve", "Daily P&L", "Drawdown", "Monthly P&L"]) {
+      expect(screen.getByText(heading).closest("[data-compact]")).not.toBeNull();
+    }
+  });
+
   test("renders correct values in summary cards", () => {
     paperTradingState.setAnalyticsData(mockAnalyticsData as any);
     render(() => <PerformanceAnalytics />);

@@ -62,7 +62,7 @@ describe("chart indicator specs", () => {
 
   test("defaults match the session contract", () => {
     expect(DEFAULT_CHART_INDICATOR_PREFS).toEqual({
-      sma20: true,
+      sma20: false,
       sma50: false,
       sma200: false,
       vwap: false,
@@ -148,18 +148,21 @@ describe("chart indicator specs", () => {
       indicators: indicators(),
       srZoneCount: 1,
     };
-    expect(activeChartIndicatorSpecs(DEFAULT_CHART_INDICATOR_PREFS, ctx).map((spec) => spec.id)).toEqual([
-      "sma20",
-    ]);
+    expect(
+      activeChartIndicatorSpecs(DEFAULT_CHART_INDICATOR_PREFS, ctx).map((spec) => spec.id),
+    ).toEqual([]);
     // Chart-supplied drawable presence (presentIndicatorIds) wins over payload sniffing.
-    const active = activeChartIndicatorSpecs(DEFAULT_CHART_INDICATOR_PREFS, {
-      ...ctx,
-      presentIndicatorIds: new Set<ChartIndicatorId>(["sma20"]),
-    });
+    const active = activeChartIndicatorSpecs(
+      { ...DEFAULT_CHART_INDICATOR_PREFS, sma20: true },
+      {
+        ...ctx,
+        presentIndicatorIds: new Set<ChartIndicatorId>(["sma20"]),
+      },
+    );
     expect(active.map((spec) => spec.id)).toEqual(["sma20"]);
     expect(
       activeChartIndicatorSpecs(
-        { ...DEFAULT_CHART_INDICATOR_PREFS, srZones: true, sma20: false },
+        { ...DEFAULT_CHART_INDICATOR_PREFS, srZones: true },
         { srZoneCount: 1 },
       ).map((spec) => spec.id),
     ).toEqual(["srZones"]);

@@ -1,4 +1,4 @@
-import { onMount, createEffect, createMemo, createSignal, Show, For } from "solid-js";
+import { onMount, createEffect, createSignal, Show, For } from "solid-js";
 import { Box, Stack } from "@/ui";
 import { Alert, Badge, Button, Divider, Loader, Text, ToolbarRow } from "@/ui";
 import { CompactPanel, CompactStat, CompactStatGrid } from "../../common/compact";
@@ -146,12 +146,6 @@ export function PremiumTrackerPanel(props: PremiumTrackerPanelProps) {
     return typeof ltp === "number" ? ltp : null;
   };
 
-  const glowSide = createMemo(() => {
-    const sell = legs().some((l) => l.verdict === "EXPENSIVE");
-    const buy = legs().some((l) => l.verdict === "CHEAP");
-    return { buy, sell };
-  });
-
   const addSetup = (setup: PaperSetup) => setSetups((prev) => [...prev, setup]);
 
   const updateLeg = (setupId: string, legId: string, patch: Partial<SetupLeg>) => {
@@ -237,7 +231,6 @@ export function PremiumTrackerPanel(props: PremiumTrackerPanelProps) {
           side="BUY"
           title="BUYING strategies"
           hint="Long premium — max loss is the debit you pay"
-          glow={glowSide().buy}
           setups={setups()}
           underlying={buyUnderlying()}
           onUnderlyingChange={setBuyUnderlying}
@@ -253,7 +246,6 @@ export function PremiumTrackerPanel(props: PremiumTrackerPanelProps) {
           side="SELL"
           title="SELLING strategies"
           hint="Short premium, always hedged — never naked"
-          glow={glowSide().sell}
           setups={setups()}
           underlying={sellUnderlying()}
           onUnderlyingChange={setSellUnderlying}

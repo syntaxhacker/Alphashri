@@ -102,42 +102,47 @@ day = df[df["date_str"].isin(keep_days) & df["bucket"].isin(FULL)].copy()
 partial1515 = df[df["date_str"].isin(keep_days) & (df["bucket"] == 6)].copy()
 
 # hourly candles (>=58 bars), with window rates and segment moves
-def _seg_move(g, lo, hi):
-    s = g[(g["minute_of_hour"] >= lo) & (g["minute_of_hour"] <= hi)]
-    return float(s["close"].iloc[-1] - s["open"].iloc[0]) if len(s) else np.nan
 
+# hourly candles (>=58 bars): vectorized over (date_str, bucket) groups
+n_bars_series = day.groupby(["date_str", "bucket"]).size()
+valid_mask = n_bars_series >= 58
+candles = pd.DataFrame({"n_bars": n_bars_series[valid_mask]}).reset_index()
+candles["date_str"] = candles["date_str"].astype(str)
+candles["bucket"] = candles["bucket"].astype(int)
 
-candle_rows = []
-groups = {}
-for (ds, b), g in day.groupby(["date_str", "bucket"], sort=True):
-    groups[(ds, int(b))] = g
-    if len(g) < 58:
-        continue
-    row = dict(date_str=ds, bucket=int(b), n_bars=int(len(g)))
-    for w, (lo, hi) in WIN_RANGES.items():
-        s = g[(g["minute_of_hour"] >= lo) & (g["minute_of_hour"] <= hi)]
-        row[w + "_rng"] = float(s["range_pts"].mean()) if len(s) else np.nan
-    row["mv_first1"] = _seg_move(g, 0, 0)
-    row["mv_rest_after1"] = _seg_move(g, 1, 59)
-    row["mv_first5"] = _seg_move(g, 0, 4)
-    row["mv_rest_after5"] = _seg_move(g, 5, 59)
-    row["mv_full"] = _seg_move(g, 0, 59)
-    row["mv_prior55"] = _seg_move(g, 0, 54)
-    row["mv_last5"] = _seg_move(g, 55, 59)
-    row["mv_prior59"] = _seg_move(g, 0, 58)
-    row["mv_last1"] = _seg_move(g, 59, 59)
-    candle_rows.append(row)
-candles = pd.DataFrame(candle_rows)
+for w, (lo, hi) in WIN_RANGES.items():
+    sub = day[(day["minute_of_hour"] >= lo) & (day["minute_of_hour"] <= hi)]
+    m = sub.groupby(["date_str", "bucket"])["range_pts"].mean().rename(w + "_rng")
+    candles = candles.merge(m.reset_index(), on=["date_str", "bucket"], how="left")
+
+_SEG_WINDOWS = {
+    "mv_first1": (0, 0), "mv_rest_after1": (1, 59), "mv_first5": (0, 4),
+    "mv_rest_after5": (5, 59), "mv_full": (0, 59), "mv_prior55": (0, 54),
+    "mv_last5": (55, 59), "mv_prior59": (0, 58), "mv_last1": (59, 59),
+}
+for col, (lo, hi) in _SEG_WINDOWS.items():
+    sub = day[(day["minute_of_hour"] >= lo) & (day["minute_of_hour"] <= hi)]
+    fo = sub.groupby(["date_str", "bucket"])["open"].first().rename("_fo")
+    lc = sub.groupby(["date_str", "bucket"])["close"].last().rename("_lc")
+    tmp = pd.concat([fo, lc], axis=1)
+    tmp[col] = tmp["_lc"] - tmp["_fo"]
+    candles = candles.merge(tmp[[col]].reset_index(), on=["date_str", "bucket"], how="left")
+
 candles_full = candles.copy()
 candles_core = candles[candles["bucket"].isin(CORE)].copy()
 
 # minute-of-hour pooled profile (full / core)
-moh_rows = []
-for m in range(60):
-    f = day[day["bucket"].isin(FULL) & (day["minute_of_hour"] == m)]
-    c = day[day["bucket"].isin(CORE) & (day["minute_of_hour"] == m)]
-    moh_rows.append(dict(minute=m, rng_full=float(f["range_pts"].mean()), rng_core=float(c["range_pts"].mean()),
-                         n_full=int(len(f)), n_core=int(len(c))))
+_full_moh = day[day["bucket"].isin(FULL)]
+_core_moh = day[day["bucket"].isin(CORE)]
+moh_full_mean = _full_moh.groupby("minute_of_hour")["range_pts"].mean()
+moh_core_mean = _core_moh.groupby("minute_of_hour")["range_pts"].mean()
+moh_full_n = _full_moh.groupby("minute_of_hour").size()
+moh_core_n = _core_moh.groupby("minute_of_hour").size()
+moh_rows = [dict(minute=m,
+                 rng_full=float(moh_full_mean.get(m, np.nan)),
+                 rng_core=float(moh_core_mean.get(m, np.nan)),
+                 n_full=int(moh_full_n.get(m, 0)),
+                 n_core=int(moh_core_n.get(m, 0))) for m in range(60)]
 moh_prof = pd.DataFrame(moh_rows)
 moh_mid = {}
 for scope, rc in [("full", "rng_full"), ("core", "rng_core")]:
@@ -156,19 +161,22 @@ def moh_x(scope, lab):
 def perday_pooled(bucket_list, require_all):
     base = candles[candles["bucket"].isin(bucket_list)].copy()
     if require_all:
-        by_day = base.groupby("date_str")["bucket"].agg(lambda s: sorted(set(s))).to_dict()
-        days = [d for d in keep_days if by_day.get(d, []) == list(bucket_list)]
+        by_day = base.groupby("date_str")["bucket"].agg(lambda s: sorted(set(s)))
+        days = [d for d in keep_days if list(by_day.get(d, [])) == list(bucket_list)]
     else:
         days = sorted(base["date_str"].unique().tolist())
     src = day[day["date_str"].isin(days) & day["bucket"].isin(bucket_list)]
+    # precompute per-day window means
+    rates_by_w = {}
+    for w, (lo, hi) in WIN_RANGES.items():
+        sub = src[(src["minute_of_hour"] >= lo) & (src["minute_of_hour"] <= hi)]
+        rates_by_w[w] = sub.groupby("date_str")["range_pts"].mean()
     ratios = {w: [] for w in ["F1", "F3", "F5", "L5", "L3", "L1"]}
-    for _, g in src.groupby("date_str", sort=True):
-        rates = {}
-        for w, (lo, hi) in WIN_RANGES.items():
-            s = g[(g["minute_of_hour"] >= lo) & (g["minute_of_hour"] <= hi)]
-            rates[w] = float(s["range_pts"].mean()) if len(s) else np.nan
+    for d in days:
+        mid = float(rates_by_w["MID"].get(d, np.nan))
         for w in ratios:
-            ratios[w].append(rates[w] / rates["MID"])
+            v = float(rates_by_w[w].get(d, np.nan))
+            ratios[w].append(v / mid if (np.isfinite(v) and np.isfinite(mid) and mid != 0) else np.nan)
     return days, ratios
 
 
@@ -266,24 +274,34 @@ tert_rows = ([dict(scope="full", grouping="abs_first5", **r) for r in tert_first
              [dict(scope="full", grouping="abs_last5", **r) for r in tert_last5])
 
 # absolute block moves (endpoint-complete candles)
+_ABS_LOS = [0, 15, 20, 25, 30, 35, 40, 55]
+_abs_bm_cache = {}
+def _abs_bm(lo):
+    if lo in _abs_bm_cache:
+        return _abs_bm_cache[lo]
+    o = day[day["minute_of_hour"] == lo].groupby(["date_str", "bucket"])["open"].first()
+    c = day[day["minute_of_hour"] == lo + 4].groupby(["date_str", "bucket"])["close"].first()
+    idx = o.index.intersection(c.index)
+    s = (c.loc[idx] - o.loc[idx]).abs()
+    _abs_bm_cache[lo] = s
+    return s
+
 def abs_stats(csub):
-    first, midavg, last = [], [], []
-    for ds, b in zip(csub["date_str"].tolist(), csub["bucket"].tolist()):
-        g = groups.get((ds, int(b)))
-        if g is None:
-            continue
-        present = set(g["minute_of_hour"].tolist())
-        need = {0, 4, 55, 59}
-        for st in [15, 20, 25, 30, 35, 40]:
-            need.update([st, st + 4])
-        if not need.issubset(present):
-            continue
-        def bm(lo):
-            a = g[g["minute_of_hour"] == lo].iloc[0]
-            bb = g[g["minute_of_hour"] == lo + 4].iloc[0]
-            return abs(float(bb["close"] - a["open"]))
-        first.append(bm(0)); midavg.append(float(np.mean([bm(s) for s in [15, 20, 25, 30, 35, 40]]))); last.append(bm(55))
-    first, midavg, last = np.array(first), np.array(midavg), np.array(last)
+    keys_ds = csub["date_str"].tolist()
+    keys_b = csub["bucket"].tolist()
+    # validity: all required bm present
+    bm_arrays = {lo: _abs_bm(lo) for lo in _ABS_LOS}
+    first_arr = np.array([bm_arrays[0].get((ds, int(b)), np.nan) for ds, b in zip(keys_ds, keys_b)], dtype=float)
+    last_arr = np.array([bm_arrays[55].get((ds, int(b)), np.nan) for ds, b in zip(keys_ds, keys_b)], dtype=float)
+    mid_arrs = [np.array([bm_arrays[st].get((ds, int(b)), np.nan) for ds, b in zip(keys_ds, keys_b)], dtype=float)
+                for st in [15, 20, 25, 30, 35, 40]]
+    valid = np.isfinite(first_arr) & np.isfinite(last_arr)
+    for a in mid_arrs:
+        valid = valid & np.isfinite(a)
+    first = first_arr[valid]
+    last = last_arr[valid]
+    mid_stack = np.vstack(mid_arrs)[:, valid] if valid.any() else np.empty((6, 0))
+    midavg = mid_stack.mean(axis=0) if mid_stack.size else np.array([])
     kf, kl = int(np.sum(first > midavg)), int(np.sum(last > midavg))
     lof, hif = wilson(kf, len(first)); lol, hil = wilson(kl, len(last))
     return dict(n=int(len(first)), first5_mean=float(first.mean()), first5_median=float(np.median(first)),

@@ -23,9 +23,35 @@ describe("notifications", () => {
       </Notifications>
     ));
 
-    expect(container.querySelector(".sn-toaster")).not.toBeNull();
+    expect(document.querySelector(".sn-toaster")).not.toBeNull();
     expect(screen.getByTestId("app-child")).toHaveTextContent("app");
     expect(toasts()).toHaveLength(0);
+    expect(container.querySelector('[data-testid="app-child"]')).not.toBeNull();
+  });
+
+  it("portals the toast host to <body>, outside any clipping or stacking ancestor", () => {
+    const { container } = render(() => (
+      <div
+        data-testid="app-shell-clip"
+        style={{ contain: "paint", overflow: "hidden", transform: "translateZ(0)" }}
+      >
+        <Notifications />
+      </div>
+    ));
+
+    const toaster = document.querySelector(".sn-toaster");
+    expect(toaster).not.toBeNull();
+    // Portalled out of the app shell: no shell ancestor can clip the host or
+    // trap its z-index in a lower stacking context.
+    expect(document.body.contains(toaster)).toBe(true);
+    expect(container.contains(toaster)).toBe(false);
+    expect(toaster!.closest('[data-testid="app-shell-clip"]')).toBeNull();
+    // Every ancestor between the host and <body> is clip- and transform-free.
+    for (let node = toaster!.parentElement; node && node !== document.body; node = node.parentElement) {
+      expect(node.style.contain).not.toContain("paint");
+      expect(node.style.overflow).not.toBe("hidden");
+      expect(node.style.transform).toBe("");
+    }
   });
 
   it("showNotification opens a real toast with the message and a live region", () => {
@@ -72,6 +98,58 @@ describe("notifications", () => {
     expect(typeFor("Saved")).toBe("sn-type-success");
     expect(typeFor("Details")).toBe("sn-type-error");
     expect(toasts()).toHaveLength(2);
+  });
+
+  it("renders the title as a bold first line instead of dropping it", () => {
+    render(() => <Notifications />);
+
+    showNotification({ title: "Rejected", message: "Margin check failed" });
+
+    const toast = toasts()[0];
+    expect(toast).toHaveTextContent("Rejected: Margin check failed");
+    expect(toast.querySelector('[data-part="toast-title"]')?.tagName).toBe("STRONG");
+  });
+
+  it("renders one optional action on an error toast and invokes it", () => {
+    render(() => <Notifications />);
+    const onClick = vi.fn();
+
+    showNotification({
+      title: "Rejected",
+      message: "Margin check failed",
+      color: "error",
+      action: { label: "Open Settings", onClick },
+    });
+
+    expect(typeFor("Margin check failed")).toBe("sn-type-error");
+    fireEvent.click(screen.getByText("Open Settings"));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders an href action as a real link", () => {
+    render(() => <Notifications />);
+
+    showNotification({
+      message: "Needs settings",
+      color: "error",
+      action: { label: "Open Settings", href: "#settings" },
+    });
+
+    const link = screen.getByText("Open Settings");
+    expect(link.tagName).toBe("A");
+    expect(link).toHaveAttribute("href", "#settings");
+  });
+
+  it("showError keeps the title when a message is present", () => {
+    render(() => <Notifications />);
+
+    showError("Failed", "Details");
+    showError("Only title", "");
+
+    const toastWith = (text: string) =>
+      toasts().find((node) => node.textContent?.includes(text));
+    expect(toastWith("Failed: Details")).toBeDefined();
+    expect(toastWith("Only title")).toBeDefined();
   });
 
   it("auto-closes only once the configured duration elapses", () => {

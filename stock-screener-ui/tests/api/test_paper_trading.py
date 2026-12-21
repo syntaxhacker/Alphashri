@@ -623,6 +623,160 @@ class TestOrderManagement:
 
         mock_risk_manager.validate_trade = original_validate
 
+    def _cancelled_order(self, mock_paper_trader, fill_quantity):
+        """Make the mock trader return a CANCELLED order like the real engine can."""
+        from trading.paper_trader import PaperOrder, OrderStatus
+
+        def cancelled(symbol, side, quantity, price, stop_loss, take_profit):
+            return PaperOrder(
+                order_id="ORD-CANCELLED",
+                symbol=symbol,
+                side=side,
+                quantity=fill_quantity,
+                price=price,
+                stop_loss=stop_loss,
+                take_profit=take_profit,
+                timestamp=datetime.now(),
+                status=OrderStatus.CANCELLED,
+            )
+
+        mock_paper_trader.place_order = cancelled
+
+    def test_place_order_cancelled_duplicate_reports_reason(self, client, mock_paper_trader):
+        """A duplicate position is cancelled with an actionable reason_code."""
+        from trading.paper_trader import PaperPosition, OrderSide
+
+        mock_paper_trader.positions["RELIANCE"] = PaperPosition(
+            symbol="RELIANCE",
+            side=OrderSide.BUY,
+            quantity=10,
+            entry_price=2500.0,
+            stop_loss=2475.0,
+            take_profit=2575.0,
+            entry_time=datetime.now(),
+        )
+        self._cancelled_order(mock_paper_trader, fill_quantity=10)
+
+        response = client.post("/api/paper/order", json={
+            "symbol": "RELIANCE",
+            "side": "BUY",
+            "quantity": 100,
+            "price": 2500.0,
+            "stop_loss": 2475.0,
+            "take_profit": 2575.0,
+        })
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "CANCELLED"
+        assert data["reason_code"] == "duplicate_position"
+        assert "RELIANCE" in data["message"]
+        assert "Close" in data["message"]
+
+    def test_place_order_cancelled_partial_fill_reports_insufficient_cash(self, client, mock_paper_trader):
+        """A cancelled order with a partial quantity is labelled insufficient_cash."""
+        mock_paper_trader.positions.clear()
+        self._cancelled_order(mock_paper_trader, fill_quantity=10)
+
+        response = client.post("/api/paper/order", json={
+            "symbol": "RELIANCE",
+            "side": "BUY",
+            "quantity": 100,
+            "price": 2500.0,
+            "stop_loss": 2475.0,
+            "take_profit": 2575.0,
+        })
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "CANCELLED"
+        assert data["reason_code"] == "insufficient_cash"
+        assert "Not enough cash" in data["message"]
+        assert "Reduce quantity or close a position" in data["message"]
+
+    def test_place_order_cancelled_no_fill_reports_reason(self, client, mock_paper_trader):
+        """A cancelled full-size order that cash could cover is labelled no_fill."""
+        mock_paper_trader.positions.clear()
+        mock_paper_trader.slippage_pct = 0.0
+        self._cancelled_order(mock_paper_trader, fill_quantity=100)
+
+        response = client.post("/api/paper/order", json={
+            "symbol": "RELIANCE",
+            "side": "BUY",
+            "quantity": 100,
+            "price": 2500.0,
+            "stop_loss": 2475.0,
+            "take_profit": 2575.0,
+        })
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["status"] == "CANCELLED"
+        assert data["reason_code"] == "no_fill"
+        assert "did not fill" in data["message"]
+
+    def test_place_order_max_positions_includes_guidance(self, client, mock_risk_manager):
+        """Max-positions rejection tells the user how to proceed."""
+        mock_risk_manager.validate_trade = lambda **kwargs: {
+            'valid': False,
+            'reason': 'Max positions (5) reached',
+        }
+
+        response = client.post("/api/paper/order", json={
+            "symbol": "RELIANCE",
+            "side": "BUY",
+            "quantity": 100,
+            "price": 2500.0,
+            "stop_loss": 2475.0,
+            "take_profit": 2575.0,
+        })
+
+        assert response.status_code == 400
+        detail = response.json()["detail"]
+        assert detail.startswith("Max positions (5) reached")
+        assert detail.endswith("Close a position before opening another.")
+
+    def test_place_order_exposure_includes_guidance(self, client, mock_risk_manager):
+        """Exposure rejection tells the user how to proceed."""
+        mock_risk_manager.validate_trade = lambda **kwargs: {
+            'valid': False,
+            'reason': 'Total exposure (60.0%) would exceed limit (50%)',
+        }
+
+        response = client.post("/api/paper/order", json={
+            "symbol": "RELIANCE",
+            "side": "BUY",
+            "quantity": 100,
+            "price": 2500.0,
+            "stop_loss": 2475.0,
+            "take_profit": 2575.0,
+        })
+
+        assert response.status_code == 400
+        detail = response.json()["detail"]
+        assert detail.startswith("Total exposure")
+        assert detail.endswith("Reduce quantity or close a position.")
+
+    def test_close_db_fallback_error_returns_500_not_404(self, client, mock_paper_trader):
+        """A DB failure while closing must not be reported as 'no position found'."""
+        mock_paper_trader.positions.clear()
+        mock_db = MagicMock()
+        mock_db.query.side_effect = RuntimeError("db down")
+
+        with patch("db.database.SessionLocal", return_value=mock_db):
+            response = client.post("/api/paper/close", json={
+                "symbol": "RELIANCE",
+                "exit_price": 2500.0,
+                "reason": "MANUAL",
+            })
+
+        assert response.status_code == 500
+        detail = response.json()["detail"]
+        assert detail["code"] == "close_failed"
+        assert "RELIANCE" in detail["message"]
+        assert "may still be open" in detail["message"]
+        assert "refresh" in detail["message"].lower()
+
     def test_close_position(self, client, mock_paper_trader, mock_journal):
         """Test POST /api/paper/close."""
         from trading.paper_trader import PaperPosition, OrderSide
@@ -1127,7 +1281,9 @@ class TestSignalGeneration:
         with patch('orb_stock_screener.ORBStockScreener', side_effect=Exception("screener failed"), create=True):
             response = client.get("/api/paper/signals")
             assert response.status_code == 500
-            assert "screener failed" in response.json()["detail"]
+            assert response.json()["detail"]["code"] == "signals_unavailable"
+            # The raw exception text stays in the server log, never the response.
+            assert "screener failed" not in response.text
 
     def test_get_signals_success(self, client):
         """Test GET /api/paper/signals success - explicit 200 path."""
@@ -1383,6 +1539,9 @@ class TestRunnerControl:
             data = response.json()
             assert data["running"] is False
             assert data["pid"] is None
+            # Server filesystem paths are not exposed in the response.
+            assert data["log_file"] == "alphashri-runner.log"
+            assert "pid_file" not in data
 
     def test_get_bot_status_running(self, client):
         """Test GET /api/paper/bot/status when running."""
@@ -1493,7 +1652,9 @@ class TestRunnerControl:
 
             assert response.status_code == 500
             data = response.json()
-            assert "Runner script not found" in data["detail"]
+            assert "Runner script not found" not in data["detail"]
+            assert "trading runner isn't available" in data["detail"]
+            assert "/" not in data["detail"]
 
     def test_stop_bot_force_kill(self, client):
         """Test POST /api/paper/bot/stop when process resists SIGTERM -> SIGKILL."""

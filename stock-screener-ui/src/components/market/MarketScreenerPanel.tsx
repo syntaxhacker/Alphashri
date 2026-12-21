@@ -35,7 +35,7 @@ import {
   useMediaQuery,
 } from "@/ui";
 import { IconAlertCircle, IconFilter, IconPlus, IconRefresh, IconSearch, IconX } from "../common/Icons";
-import { formatNumberIN, formatTimeOnlyIst } from "@/utils/ui-helpers";
+import { formatNumberIN, formatPercentage, formatTimeOnlyIst } from "@/utils/ui-helpers";
 import { MARKET_UNIVERSES, MARKET_SYMBOLS_MAX, DEFAULT_MARKET_UNIVERSE } from "../../api/marketScreener";
 import { searchSymbols, type SymbolResult } from "../../api/symbols";
 import type { SortEntry, TableColumnDef as ColumnDef } from "../common/TanStackTable";
@@ -72,12 +72,15 @@ import { MarketFilterRail } from "./MarketFilterRail";
 import { VisEchartsPreload } from "./VisEchartsPreload";
 import {
   MARKET_VIEW_OPTIONS,
+  QUADRANT_PRESETS,
   VIS_DATA_SCOPE,
   VIS_OPTIONS,
   VIS_RENDERERS,
   normalizeMarketView,
   normalizeVis,
+  quadrantPresetFromVis,
   type MarketViewMode,
+  type QuadrantPreset,
   type VisMode,
 } from "./MarketMapView";
 import {
@@ -197,11 +200,10 @@ const SIZE_BY_VIS_MODES: ReadonlySet<VisMode> = new Set(["heatmap"]);
 // below it as parent-owned; that parent height is decided here, not there.
 const VIS_FILL_HEIGHT_MODES: ReadonlySet<VisMode> = new Set([
   "heatmap",
-  "rsiadx",
+  "quadrant",
   "race",
   "connections",
   "flow",
-  "swing",
 ]);
 
 // The config store hydrates its defaults even when no row is saved, so a bare
@@ -215,6 +217,111 @@ function hasPersistedMarketConfig(value: MarketConfigValue): boolean {
   const effectiveSizeBy = value.sizeBy ?? value.colorBy;
   const baselineSizeBy = baseline.sizeBy ?? baseline.colorBy;
   return effectiveSizeBy !== baselineSizeBy || key(value) !== key(baseline);
+}
+
+/**
+ * One US index quote riding beside the equity frame: the US envelope's
+ * top-level `indices` rows (Dow Jones, S&P 500, US Tech 100, US 30). Each row
+ * carries its own `source`/`as_of`/`latency_seconds`/`delayed`; the envelope's
+ * `asOf`/`updateMode` describe the stock frame only, so they are never reused
+ * to label an index.
+ */
+export interface UsIndexQuote {
+  symbol: string | null;
+  name: string | null;
+  close: number;
+  change: number | null;
+  source: string | null;
+  asOf: string | null;
+  latencySeconds: number | null;
+  delayed: boolean;
+}
+
+/** Wire index row -> display row; a row without a positive level is dropped. */
+function toUsIndexQuote(raw: unknown): UsIndexQuote | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  const text = (value: unknown): string | null =>
+    typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+  const close =
+    typeof row.close === "number" && Number.isFinite(row.close) && row.close > 0
+      ? row.close
+      : null;
+  if (close === null) return null;
+  return {
+    symbol: text(row.symbol),
+    name: text(row.name),
+    close,
+    change:
+      typeof row.change === "number" && Number.isFinite(row.change) ? row.change : null,
+    source: text(row.source),
+    asOf: text(row.as_of),
+    latencySeconds:
+      typeof row.latency_seconds === "number" && Number.isFinite(row.latency_seconds)
+        ? row.latency_seconds
+        : null,
+    // An absent/unknown delay is delayed: an index row never reads live by omission.
+    delayed: row.delayed !== false,
+  };
+}
+
+/** Payload `indices` -> rows; anything but a list of usable quotes is absent. */
+export function usIndexQuotes(payload: unknown): UsIndexQuote[] {
+  if (!payload || typeof payload !== "object") return [];
+  const indices = (payload as { indices?: unknown }).indices;
+  if (!Array.isArray(indices)) return [];
+  return indices
+    .map(toUsIndexQuote)
+    .filter((row): row is UsIndexQuote => row !== null);
+}
+
+const INDEX_SOURCE_NAMES: Record<string, string> = {
+  upstox_global: "Upstox",
+  tradingview: "TradingView",
+};
+
+/** Unknown provider ids keep the existing rule: title-case the id. */
+function indexSourceName(source: string): string {
+  return (
+    INDEX_SOURCE_NAMES[source] ??
+    source
+      .split(/[-_\s]+/)
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+      .join(" ")
+  );
+}
+
+/**
+ * Compact source chip: `Upstox · delayed` / `TradingView`, or null when the
+ * row carries no source (the caller renders nothing). Mirrors the
+ * PatternChartBody chip rule: a row flagged delayed never reads live, however
+ * small its declared latency, and an unknown delay counts as delayed.
+ */
+export function usIndexSourceChip(
+  row: Pick<UsIndexQuote, "source" | "delayed">,
+): string | null {
+  if (!row.source) return null;
+  const name = indexSourceName(row.source);
+  return name ? (row.delayed ? `${name} · delayed` : name) : null;
+}
+
+/** Index level in US grouping with at most two decimals. */
+function formatIndexLevel(value: number): string {
+  return value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+
+function indexChangeTone(change: number | null): "success" | "error" | "dimmed" {
+  if (change === null || change === 0) return "dimmed";
+  return change > 0 ? "success" : "error";
+}
+
+/** Hover text carries the row's own stamp + delay, never the envelope's. */
+function indexTitle(row: UsIndexQuote): string {
+  const parts = [row.name ?? row.symbol ?? "Index"];
+  if (row.asOf) parts.push(`as of ${row.asOf}`);
+  if (row.latencySeconds != null) parts.push(`${row.latencySeconds}s latency`);
+  return parts.join(" · ");
 }
 
 /**
@@ -703,6 +810,65 @@ export function MarketGrid(props: {
   );
 }
 
+/**
+ * Compact US index strip (wire `indices`): name, level, change and a source
+ * chip per row. The caller renders it only when rows exist, so an absent list
+ * (India, legacy cache, both index sources down) costs no band.
+ */
+function UsIndexStrip(props: { rows: UsIndexQuote[] }) {
+  return (
+    <Box
+      role="group"
+      aria-label="US index quotes"
+      data-testid="market-index-strip"
+      className="flex flex-shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-sm border border-fin-border bg-fin-surface px-2 py-1"
+    >
+      <For each={props.rows}>
+        {(row) => {
+          const id = () => row.symbol ?? row.name ?? "index";
+          const chip = () => usIndexSourceChip(row);
+          return (
+            <Box
+              data-testid={`market-index-${id()}`}
+              title={indexTitle(row)}
+              className="flex items-baseline gap-1 whitespace-nowrap"
+            >
+              <Text size="xs" c="dimmed" className="leading-none">
+                {row.name ?? row.symbol}
+              </Text>
+              <Text
+                size="xs"
+                className="font-numeric leading-none"
+                data-testid={`market-index-value-${id()}`}
+              >
+                {formatIndexLevel(row.close)}
+              </Text>
+              <Text
+                size="xs"
+                c={indexChangeTone(row.change)}
+                className="font-numeric leading-none"
+                data-testid={`market-index-change-${id()}`}
+              >
+                {formatPercentage(row.change)}
+              </Text>
+              <Show when={chip()}>
+                <Badge
+                  size="xs"
+                  variant="light"
+                  color={row.delayed ? "warning" : "success"}
+                  data-testid={`market-index-source-${id()}`}
+                >
+                  {chip()}
+                </Badge>
+              </Show>
+            </Box>
+          );
+        }}
+      </For>
+    </Box>
+  );
+}
+
 export interface MarketScreenerPanelProps {
   initialView?: MarketViewMode;
   onViewChange?: (view: MarketViewMode) => void;
@@ -1114,6 +1280,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   // reload restores the same renderer. It is still never a saved config — the
   // choice must not echo back through save()/scheduleSave().
   const [visMode, setVisMode] = createSignal<VisMode>(normalizeVis(props.initialVis));
+  const [quadrantPreset, setQuadrantPreset] = createSignal<QuadrantPreset>(
+    quadrantPresetFromVis(props.initialVis),
+  );
   // Default to Day Change so the full-snapshot heatmap shows meaningful tile
   // variation. Saved config overrides this below.
   const [sizeBy, setSizeBy] = createSignal<MarketSizeMetric>(DEFAULT_MARKET_SIZE_METRIC);
@@ -1600,6 +1769,13 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const breadthInfo = createMemo(() =>
     computeMarketBreadth(snapshot()?.aggregates?.breadth),
   );
+  // US index quotes ride beside the equity frame (top-level `indices` on the
+  // US envelope). Read defensively: India frames and legacy cached payloads
+  // carry none, and a universe switch must never show the previous market's
+  // rows while the new snapshot loads.
+  const usIndices = createMemo(() =>
+    universe() === "us" ? usIndexQuotes(snapshot()) : [],
+  );
   const statusContextText = (): string => {
     if (isNarrow() && showMarketChrome() && universe() !== "us") {
       return formatBreadthStatus(breadthInfo(), asOf());
@@ -1609,7 +1785,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       : viewMode() === "value"
         ? "Deep Value"
         : viewMode() === "vis"
-          ? (VIS_OPTIONS.find((option) => option.value === visMode())?.label ?? "Vis")
+          ? visMode() === "quadrant"
+            ? `Quadrant · ${QUADRANT_PRESETS.find((p) => p.value === quadrantPreset())?.label ?? "Momentum"}`
+            : (VIS_OPTIONS.find((option) => option.value === visMode())?.label ?? "Vis")
           : "Table";
     if (sectionsActive() || viewMode() === "value") return label;
     const time = asOf() ? ` · as of ${formatTimeOnlyIst(asOf()!)}` : "";
@@ -2446,10 +2624,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             variant="subtle"
             style={{ height: "28px" }}
             onClick={() => setPaletteOpen(true)}
-            aria-label="Search ⌘K — spotlight search (Command K)"
             data-testid="spotlight-trigger"
           >
-            Search
+            Spotlight
             <span className="ml-1 inline-flex h-[18px] items-center rounded-[3px] border border-fin-border px-1 text-ui-micro leading-none">
               ⌘K
             </span>
@@ -2689,6 +2866,13 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         </Show>
       </Paper>
       </Box>
+
+      {/* US index strip: the envelope's `indices` rows, each with its own
+          source/delay. Absent (India, legacy cache, both sources down) renders
+          nothing; `usIndices` already gates it to the US universe. */}
+      <Show when={showMarketChrome() && usIndices().length > 0}>
+        <UsIndexStrip rows={usIndices()} />
+      </Show>
 
       <Show when={bulkMessage()}>
         <Box
@@ -2944,11 +3128,6 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             <Show when={viewMode() === "vis"}>
               <Box className={visToolbarCompact() ? "hidden" : "h-4 w-px flex-shrink-0 bg-fin-border"} />
               <Box data-testid="market-vis-toolbar" className="flex min-w-0 items-center gap-1">
-                <Show when={!visToolbarCompact()}>
-                  <Text size="xs" c="dimmed" className="whitespace-nowrap">
-                    Visualization
-                  </Text>
-                </Show>
                 {/* The primitive's track is w-full against an inline-flex
                     parent; the child rule pins that wrapper to this cell's
                     width, making the track a real scrollport. */}
@@ -2966,6 +3145,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                     }}
                     data={VIS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
                     size="xs"
+                    aria-label="Visualization"
                     scrollable
                     scrollLabel="Scroll visualizations"
                     scrollTestId="market-vis-scroll"
@@ -3145,6 +3325,8 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                           (snapshot()?.aggregates ?? null) as MarketSnapshotAggregates | null
                         }
                         asOf={asOf()}
+                        quadrantPreset={quadrantPreset()}
+                        onQuadrantPresetChange={(preset) => setQuadrantPreset(preset as QuadrantPreset)}
                       />
                     </Box>
                   </Show>
@@ -3153,7 +3335,7 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                       <Box
                         role="status"
                         data-testid="market-updating-overlay"
-                        className="flex items-center gap-2 bg-fin-surface border border-fin-border rounded-full px-3 py-1 text-ui-micro shadow-sm"
+                        className="flex items-center gap-2 rounded-sm border border-fin-border bg-fin-surface px-2 py-1 text-ui-micro"
                       >
                         <Loader size={12} />
                         Updating…

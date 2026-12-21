@@ -12,7 +12,6 @@ import {
   Tooltip,
   Box,
 } from "@/ui";
-import { typeSize } from "@/ui/typography";
 import { IconCheck, IconCopy, IconRefresh, IconPlayerPlay, IconPlayerStop, IconEye, IconEdit, IconTrash } from "../common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import type {
@@ -36,8 +35,8 @@ import {
   TINT_NEGATIVE,
 } from "../../config/colors";
 
-const STAT_LABEL: JSX.CSSProperties = { "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.04em", "text-transform": "uppercase" };
-const SECTION_LABEL: JSX.CSSProperties = { "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.06em", "text-transform": "uppercase" };
+const STAT_LABEL: JSX.CSSProperties = { "letter-spacing": "0.04em" };
+const SECTION_LABEL: JSX.CSSProperties = { "letter-spacing": "0.06em" };
 const SESSION_CLOSED_DETAIL = "Closed at 15:30 IST · Opens 09:15 IST";
 const MARKET_CLOSED_RECHECK_MS = 60_000;
 
@@ -100,7 +99,6 @@ function StatLine(props: { label: string; value: JSX.Element; tone?: string }) {
 export function PortfolioSummaryCard(props: { portfolio: PortfolioSummary }) {
   const pnlColor = () => getPnLTextColor(props.portfolio.total_pnl);
   const pnlBg = () => (props.portfolio.total_pnl >= 0 ? TINT_POSITIVE : TINT_NEGATIVE);
-  const isGreen = () => props.portfolio.total_pnl >= 0;
 
   return (
     <Card
@@ -112,9 +110,6 @@ export function PortfolioSummaryCard(props: { portfolio: PortfolioSummary }) {
         <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={SECTION_LABEL}>
           Portfolio Summary
         </Text>
-        <Badge className="ml-auto" color={isGreen() ? "success" : "error"} variant="light" size="xs">
-          {isGreen() ? "PROFIT" : "LOSS"}
-        </Badge>
       </ToolbarRow>
       <Box className="grid grid-cols-2 gap-x-4 px-2 pb-1">
         <StatLine label="Capital" value={`₹${formatNumberShared(props.portfolio.initial_capital)}`} />
@@ -255,10 +250,10 @@ export function PositionsTable(props: { positions: BotPosition[] }) {
       cell: ({ row }) => (
         <Box className="flex items-center justify-center">
           <Group gap="xs" wrap="nowrap" className="flex items-center justify-center gap-2">
-            <Badge color="error" variant="dot" size="sm" />
-            <Text size="sm">₹{row.original.stop_loss.toFixed(2)}</Text>
-            <Badge color="success" variant="dot" size="sm" />
-            <Text size="sm">₹{row.original.take_profit.toFixed(2)}</Text>
+            <Text size="xs" c="dimmed">SL</Text>
+            <Text size="sm" c="error">₹{row.original.stop_loss.toFixed(2)}</Text>
+            <Text size="xs" c="dimmed">TP</Text>
+            <Text size="sm" c="success">₹{row.original.take_profit.toFixed(2)}</Text>
           </Group>
         </Box>
       ),
@@ -532,12 +527,13 @@ interface BotSummaryCellProps {
 }
 
 export function BotSummaryCell(props: BotSummaryCellProps) {
+  const count = () => props.bot.strategies.length;
   return (
     <Stack gap={0.5}>
-      <Text size="xs" c="dimmed">{props.bot.strategies.length} strategies</Text>
+      <Text size="xs" c="dimmed">{count()} {count() === 1 ? "strategy" : "strategies"}</Text>
       <Group gap={0.5} wrap="wrap" align="center">
         <For each={props.bot.strategies}>{(s) => (
-          <Badge size="xs" variant="light" color={s.enable_shorts ? "info" : "success"}>
+          <Badge size="xs" variant="light" color="secondary">
             {s.name}
           </Badge>
         )}</For>

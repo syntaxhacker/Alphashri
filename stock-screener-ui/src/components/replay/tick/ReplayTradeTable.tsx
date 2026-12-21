@@ -205,7 +205,7 @@ export function ReplayTradeTable(props: {
     },
     {
       id: "result",
-      header: "Exit",
+      header: "Reason",
       accessorKey: "result",
       meta: { align: "center" },
       enableSorting: false,
@@ -238,7 +238,7 @@ export function ReplayTradeTable(props: {
       onRowClick={(t) => props.onSelectTime(t.time)}
       stickyHeader
       dense
-      emptyMessage="Press Play — entries print as ticks cross their signals."
+      emptyMessage="Press Play to reveal trades as the clock advances."
     />
   );
 }

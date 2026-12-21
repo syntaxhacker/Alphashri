@@ -1,6 +1,22 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 
 /**
+ * One subscription counter for a store channel, re-armed whenever the
+ * subscribe function identity changes (a different store is an owner change).
+ * The accessor must be read by the consumer to observe notifications.
+ */
+function useSubscriptionVersion(subscribe: (callback: () => void) => () => void): () => number {
+  const [version, setVersion] = createSignal(0);
+
+  createEffect(() => {
+    const unsubscribe = subscribe(() => setVersion((n) => n + 1));
+    onCleanup(() => unsubscribe());
+  });
+
+  return version;
+}
+
+/**
  * Subscribe to a store for the lifetime of the owner and expose the
  * invalidation counter as an accessor.
  *
@@ -10,14 +26,19 @@ import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
  * subscription observable — and it is a no-op for the callers that ignore it.
  */
 export function useStoreSubscription(subscribe: (callback: () => void) => () => void): () => number {
-  const [version, setVersion] = createSignal(0);
+  return useSubscriptionVersion(subscribe);
+}
 
-  createEffect(() => {
-    const unsubscribe = subscribe(() => setVersion((n) => n + 1));
-    onCleanup(() => unsubscribe());
-  });
-
-  return version;
+/**
+ * Field-scoped store subscription: the one shape every hook uses instead of
+ * hand-rolling `useStoreSubscription((cb) => store.subscribeToFields([...], cb))`.
+ * `fields` is a fixed list, so passing a fresh array literal per call is fine.
+ */
+export function useStoreFields<K>(
+  subscribeToFields: (fields: readonly K[], callback: () => void) => () => void,
+  fields: readonly K[],
+): () => number {
+  return useSubscriptionVersion((callback) => subscribeToFields(fields, callback));
 }
 
 /**
@@ -30,12 +51,7 @@ export function useStoreSnapshot<T>(
   getState: () => T,
   equals?: (prev: T, next: T) => boolean,
 ): () => T {
-  const [version, setVersion] = createSignal(0);
-
-  createEffect(() => {
-    const unsubscribe = subscribe(() => setVersion((n) => n + 1));
-    onCleanup(() => unsubscribe());
-  });
+  const version = useSubscriptionVersion(subscribe);
 
   return createMemo(
     () => {

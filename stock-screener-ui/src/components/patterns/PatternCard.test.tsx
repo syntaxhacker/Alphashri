@@ -101,11 +101,28 @@ describe("PatternCard", () => {
     expect(card.className).toContain("border-fin-border");
   });
 
-  test("keeps the full pattern name available when the label truncates", () => {
+  test("identity row keeps the symbol unshrunk and the pattern name available", () => {
     render(() => <PatternCard hit={HIT} />);
     const name = screen.getByText("Falling Wedge");
     expect(name).toHaveAttribute("title", "Falling Wedge");
     expect(name.className).toContain("min-w-0");
+    expect(name.className).toContain("flex-1");
+    // The name must never ellipsize at four grid columns: it wraps instead,
+    // so a long pattern name stays fully readable (status text lives below).
+    expect(name.className).not.toContain("truncate");
+    expect(name.className).toContain("break-words");
+
+    const symbol = screen.getByTestId("patterns-card-tv-IRCON-falling_wedge-wrap");
+    expect(symbol.className).toContain("shrink-0");
+    expect(symbol.style.minWidth).toBe("72px");
+
+    // Status/score/Details live on the next line, not in the identity row.
+    const identityRow = symbol.parentElement!;
+    expect(identityRow).toContainElement(name);
+    expect(identityRow).not.toContainElement(screen.getByTestId("patterns-status-confirmed"));
+    expect(identityRow).not.toContainElement(
+      screen.getByTestId("patterns-card-details-toggle-IRCON-falling_wedge"),
+    );
   });
 
   test("no flag when candles are present", () => {
@@ -622,7 +639,7 @@ describe("PatternCard single-border shell", () => {
 
   test("the stat strip is a background shift, not a hairline", () => {
     render(() => <PatternCard hit={HIT} />);
-    const strip = screen.getByText("Score").closest("span")!.parentElement!.parentElement!;
+    const strip = screen.getByText("Pos").closest("span")!.parentElement!.parentElement!;
     expect(strip.className).toContain("bg-fin-surface-alt");
     expect(strip.className).toContain("h-[18px]");
     expect(strip.className).not.toMatch(/\bborder|\bdivide/);
@@ -639,12 +656,43 @@ describe("PatternCard single-border shell", () => {
     }
   });
 
-  test("the chart slot fills its parent instead of a fixed height", () => {
+  test("the chart slot dominates the card (>=70% of the card height, min 96px)", () => {
     render(() => <PatternCard hit={HIT} />);
     const slot = screen.getByTestId("mini-stub").parentElement!;
     expect(slot.className).toContain("flex-1");
-    expect(slot.getAttribute("style")).toBeNull();
+    const chartMin = Number.parseFloat(slot.style.minHeight);
+    const card = screen.getByTestId("patterns-card-IRCON-falling_wedge");
+    const cardMin = Number.parseFloat(card.style.minHeight);
+    expect(chartMin).toBeGreaterThanOrEqual(96);
+    expect(cardMin).toBeGreaterThan(0);
+    expect(chartMin / cardMin).toBeGreaterThanOrEqual(0.7);
     expect(screen.getByTestId("patterns-card").className).toContain("flex-1");
+  });
+
+  test("verbose metadata starts collapsed behind the identity-line toggle", () => {
+    render(() => (
+      <PatternCard
+        hit={{ ...HIT, base_days: 60, range_pct: 5, trigger_upper: 110, trigger_lower: 95 }}
+      />
+    ));
+    const panel = screen.getByTestId("patterns-card-details-IRCON-falling_wedge");
+    const toggle = screen.getByTestId("patterns-card-details-toggle-IRCON-falling_wedge");
+    expect(panel.className).toContain("hidden");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    // axe label-content-name-mismatch: the accessible name must contain the
+    // visible label ("Details"), and the chevron stays decorative.
+    expect(toggle).toHaveTextContent("Details");
+    expect(toggle).toHaveAccessibleName(/Show pattern details/i);
+    expect(toggle.getAttribute("aria-label")?.toLowerCase()).toContain("details");
+    expect(toggle.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    // Metadata stays mounted (test ids intact) while collapsed.
+    expect(screen.getByTestId("patterns-card-base-IRCON-falling_wedge")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-card-range-IRCON")).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(panel.className).not.toContain("hidden");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAccessibleName(/Hide pattern details/i);
   });
 });
 

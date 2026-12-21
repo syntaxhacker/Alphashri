@@ -1411,9 +1411,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     renderBoard(vi.fn(), [], [], "USD");
     const empty = await screen.findByTestId("theme-board-empty");
     expect(empty).toHaveTextContent("Themes are available for the India universe");
-    expect(empty).toHaveTextContent(
-      "Switch to the India universe to explore curated sector themes.",
-    );
+    expect(empty.textContent?.trim()).toBe("Themes are available for the India universe");
     expect(empty.textContent).not.toContain("No themes for this period.");
     expect(screen.queryByText("No themes for this period.")).not.toBeInTheDocument();
     expect(screen.queryByTestId("theme-board")).not.toBeInTheDocument();

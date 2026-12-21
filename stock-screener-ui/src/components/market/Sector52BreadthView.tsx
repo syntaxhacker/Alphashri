@@ -199,7 +199,7 @@ export function Sector52BreadthView(props: VisRenderProps) {
                   >
                     {row.sector}
                   </Text>
-                  <Box className="relative flex-1 min-w-0 min-w-[48px] h-4" style={{ "min-width": "48px" }}>
+                  <Box className="relative h-4 min-w-[48px] flex-1">
                     <Box
                       className="absolute inset-y-1 rounded-fin"
                       style={{

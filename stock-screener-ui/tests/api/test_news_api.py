@@ -95,8 +95,14 @@ class TestNewsEndpoints:
         }
 
         response = client.get("/api/news/analyze?url=http://blocked.com")
+        # The global handler normalizes 5xx to the structured envelope and never
+        # replays upstream text to the client.
         assert response.status_code == 500
-        assert "Site blocked" in response.json()["detail"]
+        detail = response.json()["detail"]
+        assert detail["code"] == "internal_error"
+        assert isinstance(detail["message"], str) and detail["message"].strip()
+        assert "Site blocked" not in response.text
+        assert "blocked.com" not in response.text
 
     @patch('api_server_fastapi.fetch_article_content')
     @patch('api_server_fastapi.article_analyzer')

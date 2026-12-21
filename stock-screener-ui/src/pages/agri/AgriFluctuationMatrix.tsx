@@ -233,22 +233,16 @@ function CommodityCell(props: { row: AgriFluctuationMatrixRow }) {
       <Box className="flex min-w-0 items-center gap-1">
         <Badge
           size="xs"
-          color="secondary"
-          title={sampleTitle()}
-          data-testid={`agri-matrix-sample-${props.row.key}`}
-        >
-          {sampleText()}
-        </Badge>
-        <Badge
-          size="xs"
           color={coverageTone(coverage())}
-          title={
+          title={`${sampleTitle()} · ${
             coverage() == null
-              ? "Date coverage unavailable"
+              ? "date coverage unavailable"
               : `${Math.round(coverage() as number)}% of expected sessions have data`
-          }
+          }`}
           data-testid={`agri-matrix-coverage-${props.row.key}`}
         >
+          <span data-testid={`agri-matrix-sample-${props.row.key}`}>{sampleText()}</span>
+          {" · "}
           {coverage() == null ? "cov —" : `${Math.round(coverage() as number)}%`}
         </Badge>
       </Box>
@@ -349,7 +343,7 @@ export function AgriFluctuationMatrix(props: AgriFluctuationMatrixProps) {
         className="shrink-0 px-1 pb-1 text-ui-micro sm:hidden"
         data-testid={`${testId()}-scroll-hint`}
       >
-        Swipe horizontally for 3M and 6M →
+        Swipe horizontally for 3M and 6M
       </Text>
     </Box>
   );

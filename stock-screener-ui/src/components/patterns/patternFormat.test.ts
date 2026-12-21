@@ -14,6 +14,7 @@ import {
   hitMissingCandles,
   isBaseHit,
   PATTERNS_EMPTY_COPY,
+  patternsEmptyHeadline,
   patternAgeLabel,
   patternAgeTooltip,
   patternFreshnessBucket,
@@ -24,6 +25,36 @@ import type { PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
 describe("PATTERNS_EMPTY_COPY", () => {
   test("is the single no-results copy for every patterns surface", () => {
     expect(PATTERNS_EMPTY_COPY).toBe("No patterns match the current filters.");
+  });
+});
+
+describe("patternsEmptyHeadline", () => {
+  test("a first run with no filters names the missing scan", () => {
+    expect(patternsEmptyHeadline()).toBe("No scan yet");
+  });
+
+  test("restrictive filters name the active filter count", () => {
+    expect(patternsEmptyHeadline({ restrictiveFilters: true, filterCount: 1 })).toBe(
+      "No matches for 1 filter",
+    );
+    expect(patternsEmptyHeadline({ restrictiveFilters: true, filterCount: 4 })).toBe(
+      "No matches for 4 filters",
+    );
+  });
+
+  test("a restrictive cause never reads as zero filters", () => {
+    expect(patternsEmptyHeadline({ restrictiveFilters: true })).toBe("No matches for 1 filter");
+    expect(patternsEmptyHeadline({ restrictiveFilters: true, filterCount: 0 })).toBe(
+      "No matches for 1 filter",
+    );
+  });
+
+  test("live scope waits for live hits instead of blaming filters or a scan", () => {
+    expect(patternsEmptyHeadline({ live: true })).toBe("Waiting for live hits");
+    // Filters still own the headline when they are the actual cause.
+    expect(
+      patternsEmptyHeadline({ live: true, restrictiveFilters: true, filterCount: 2 }),
+    ).toBe("No matches for 2 filters");
   });
 });
 

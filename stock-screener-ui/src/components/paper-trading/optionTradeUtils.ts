@@ -13,6 +13,7 @@
  *  - optionBreakeven         canonical single-leg breakeven root (chart marker), or null
  *                            when no positive root exists
  *  - computeTradePayoffSeries convenience wrapper over a PaperTrade
+ *  - computeTradePayoffBounds analytic max profit/loss (null = unbounded)
  *  - bookKeyForSource        trade source prefix -> asset-class "book"
  *  - bookLabelForSource      trade source prefix -> human label
  *  - bookKeyForTrade         the book a trade really belongs to (options wins)
@@ -371,4 +372,27 @@ export function computeTradePayoffSeries(
     premium: trade.entry_price,
     qty: trade.quantity,
   });
+}
+
+/**
+ * Analytic max profit/loss at expiry for a trade, or null for non-option
+ * trades. A null bound means that side is unbounded (the UI renders "∞"),
+ * never the highest value sampled inside the chart window.
+ */
+export function computeTradePayoffBounds(
+  trade: Pick<PaperTrade, "symbol" | "side" | "quantity" | "entry_price">,
+): { maxProfit: number | null; maxLoss: number | null } | null {
+  const contract = parseOptionSymbol((trade.symbol || "").trim());
+  if (!contract) return null;
+  const curve = canonicalPayoffCurve(
+    toCanonicalLegs({
+      optionType: contract.optionType,
+      strike: contract.strike,
+      side: trade.side || "BUY",
+      premium: trade.entry_price,
+      qty: trade.quantity,
+    }),
+    contract.strike,
+  );
+  return { maxProfit: curve.maxProfit, maxLoss: curve.maxLoss };
 }

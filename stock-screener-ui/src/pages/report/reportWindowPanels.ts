@@ -10,6 +10,8 @@ import {
   type ReportWindowKey,
   type ReportWindowContext,
 } from "./reportWindowTypes";
+
+export { REPORT_WINDOW_TYPES } from "./reportWindowTypes";
 import {
   ReportChartWindow,
   ReportFlowWindow,
@@ -117,7 +119,6 @@ function specFor(key: ReportWindowKey): DockPanelSpec {
 }
 
 export const REPORT_WINDOW_PANELS: DockPanelSpec[] = REPORT_WINDOW_KEYS.map(specFor);
-export const REPORT_WINDOW_TYPES: string[] = [...REPORT_WINDOW_KEYS];
 
 const BY_KEY = new Map(REPORT_WINDOW_PANELS.map((spec) => [spec.id, spec]));
 

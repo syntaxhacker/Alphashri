@@ -7,20 +7,31 @@ no orders, so there is no second credential source: no OAuth database row, no
 token file, no legacy environment variable, no in-process cache and no token
 validation call.
 
+The 503 detail is structured (``code``/``message``/``hint``) so clients can
+render an action the user can take; the environment variable name goes to the
+server log only.
+
 The names at the bottom are deprecated API-compatible shims kept so later
 waves can migrate consumers in separate commits; Wave 5 deletes them. They
 contain no resolution logic of their own.
 """
 
+import logging
 import os
 
 from fastapi import HTTPException
 
+logger = logging.getLogger(__name__)
+
 UPSTOX_ANALYTICS_TOKEN_ENV = "UPSTOX_ANALYTICS_TOKEN"
 
-_MISSING_TOKEN_DETAIL = (
-    "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment."
-)
+#: Client-facing shape. Keep in sync with
+#: ``api.options.UPSTOX_CREDENTIAL_MISSING_DETAIL``.
+_MISSING_TOKEN_DETAIL = {
+    "code": "upstox_credential_missing",
+    "message": "Upstox isn't connected, so live market data can't load.",
+    "hint": "Reconnect Upstox in Settings → Brokers, then retry.",
+}
 
 
 def read_analytics_token() -> str:
@@ -37,7 +48,13 @@ def get_upstox_token() -> str:
     """The single Upstox credential: UPSTOX_ANALYTICS_TOKEN, no fallbacks."""
     value = read_analytics_token()
     if not value:
-        raise HTTPException(status_code=503, detail=_MISSING_TOKEN_DETAIL)
+        # Operator detail (the env var name) stays server-side; the response
+        # carries only user prose and one action.
+        logger.warning(
+            "Upstox credential not configured: %s is unset or blank",
+            UPSTOX_ANALYTICS_TOKEN_ENV,
+        )
+        raise HTTPException(status_code=503, detail=dict(_MISSING_TOKEN_DETAIL))
     return value
 
 

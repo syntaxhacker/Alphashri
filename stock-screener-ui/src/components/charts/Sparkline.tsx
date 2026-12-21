@@ -39,9 +39,11 @@ function ScreenerSparkline(props: ScreenerSparklineProps) {
   const width = () => props.width ?? 64;
   const height = () => props.height ?? 20;
   const positive = () => change() >= 0;
-  const values = () => (Array.isArray(props.data) ? props.data : []).map(clamp01);
+  // One clamp pass per data change: every JSX read used to re-map the array,
+  // and the geometry read did it a second time.
+  const values = createMemo(() => (Array.isArray(props.data) ? props.data : []).map(clamp01));
 
-  const geometry = () => {
+  const geometry = createMemo(() => {
     const w = width();
     const h = height();
     const pad = 1.5;
@@ -64,7 +66,7 @@ function ScreenerSparkline(props: ScreenerSparklineProps) {
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       })
       .join(" ");
-  };
+  });
 
   return (
     <Box

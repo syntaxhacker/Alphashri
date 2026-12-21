@@ -1,4 +1,4 @@
-import { For, Show, createMemo } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
 import { Text } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { formatNumberIN } from "@/utils/ui-helpers";
@@ -51,8 +51,14 @@ export function selectNearTriggerHits(hits: PatternHitDTO[]): NearTriggerHit[] {
 }
 
 export function NearTriggerRail(props: NearTriggerRailProps) {
+  // The cap keeps the rail one row tall; the remainder is a real control so
+  // the "+N more" tail is never a dead end. Expanding is one-way: once every
+  // chip is painted there is nothing left to hide.
+  const [expanded, setExpanded] = createSignal(false);
   const qualifying = createMemo(() => selectNearTriggerHits(props.hits ?? []));
-  const visible = createMemo(() => qualifying().slice(0, NEAR_TRIGGER_VISIBLE_LIMIT));
+  const visible = createMemo(() =>
+    expanded() ? qualifying() : qualifying().slice(0, NEAR_TRIGGER_VISIBLE_LIMIT),
+  );
   const hiddenCount = createMemo(() => qualifying().length - visible().length);
 
   return (
@@ -119,12 +125,15 @@ export function NearTriggerRail(props: NearTriggerRailProps) {
             }}
           </For>
           <Show when={hiddenCount() > 0}>
-            <span
+            <button
+              type="button"
               data-testid="near-trigger-more"
-              className="shrink-0 whitespace-nowrap px-1 text-xs text-fin-text-muted"
+              aria-label={`Show all near-trigger patterns (${formatNumberIN(hiddenCount())} more)`}
+              onClick={() => setExpanded(true)}
+              className="inline-flex h-6 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-fin border border-dashed border-fin-border bg-fin-surface px-2 text-xs text-fin-text-muted hover:border-fin-primary hover:text-fin-text focus-visible:outline-2 focus-visible:outline-fin-primary"
             >
               {`+${formatNumberIN(hiddenCount())} more`}
-            </span>
+            </button>
           </Show>
         </div>
       </section>

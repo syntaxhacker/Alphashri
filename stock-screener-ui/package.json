@@ -94,6 +94,7 @@
     "@sentry/solid": "^11.12.0",
     "@solidjs/router": "^1.0.3",
     "@solidjs/testing-library": "^0.8.10",
+    "animejs": "^5.1.0",
     "dayjs": "^1.11.20",
     "echarts": "^6.0.0",
     "lightweight-charts": "^5.2.1",

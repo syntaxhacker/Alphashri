@@ -109,6 +109,10 @@ def status_payload(job: Mapping[str, Any]) -> dict:
     payload["total"] = _coerce_int(job.get("total"))
     if job.get("error"):
         payload["error"] = str(job.get("error"))[:500]
+    if job.get("error_code"):
+        payload["error_code"] = str(job.get("error_code"))[:100]
+    if job.get("retryable") is not None:
+        payload["retryable"] = bool(job.get("retryable"))
     # Reuse markers ride along so the client can tell a fresh-scan completion
     # (results changed, reload) from a backend reuse short-circuit (hits
     # unchanged — the visible load already read them, reload would duplicate).

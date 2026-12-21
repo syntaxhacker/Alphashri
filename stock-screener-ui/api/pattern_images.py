@@ -11,18 +11,37 @@ from the client-supplied filename.
 """
 from __future__ import annotations
 
+from __future__ import annotations
+
 import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy.orm import Session
 
-from api.auth import get_current_user
-from chart_patterns.detectors.common import PATTERN_CATALOG
-from db.database import get_db
-from db.models.chart_patterns import PatternImage
-from db.models.user import User
+_PATTERN_CATALOG = None
+
+
+def _pattern_catalog():
+    global _PATTERN_CATALOG
+    if _PATTERN_CATALOG is None:
+        from chart_patterns.detectors.common import PATTERN_CATALOG as _pc
+
+        _PATTERN_CATALOG = _pc
+    return _PATTERN_CATALOG
+
+
+def __getattr__(name: str):
+    if name == "PATTERN_CATALOG":
+        value = _pattern_catalog()
+        globals()[name] = value
+        return value
+    if name == "MAX_LISTED_IMAGES":
+        value = len(_pattern_catalog()) + 64
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 router = APIRouter(prefix="/api/chart-patterns", tags=["chart-patterns"])
 
@@ -46,7 +65,10 @@ CONTENT_TYPE_EXT = {
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
 
 
-def _require_admin(user: User = Depends(get_current_user)) -> User:
+from api.auth import get_current_user
+
+
+def _require_admin(user = Depends(get_current_user)):
     """Allow only admin users through; 403 for everyone else."""
     if not getattr(user, "is_admin", False):
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -57,12 +79,30 @@ def _storage_path(filename: str) -> Path:
     return STORAGE_DIR / filename
 
 
-def _get_row(db: Session, pattern_id: str) -> PatternImage | None:
+from db.database import get_db
+
+
+def _get_row(db, pattern_id: str):
+    from db.models.chart_patterns import PatternImage
+
     return db.query(PatternImage).filter(PatternImage.pattern_id == pattern_id).first()
 
 
-def _list_images_sync(db: Session) -> dict:
-    rows = db.query(PatternImage).all()
+#: One row per catalog pattern is the API-enforced maximum (uploads validate the
+#: id); the slack keeps rows written outside the API visible. This is a hard
+#: safety bound so a corrupted/legacy table can never serialize unbounded.
+# MAX_LISTED_IMAGES is resolved lazily via module ``__getattr__``.
+
+
+def _list_images_sync(db) -> dict:
+    from db.models.chart_patterns import PatternImage
+
+    rows = (
+        db.query(PatternImage.pattern_id)
+        .order_by(PatternImage.pattern_id)
+        .limit(len(_pattern_catalog()) + 64)
+        .all()
+    )
     return {"images": {row.pattern_id: IMAGE_URL.format(pattern_id=row.pattern_id) for row in rows}}
 
 
@@ -117,6 +157,8 @@ def _upload_image_sync(
     _storage_path(filename).write_bytes(content)
 
     if row is None:
+        from db.models.chart_patterns import PatternImage
+
         row = PatternImage(pattern_id=pattern_id)
         db.add(row)
     row.filename = filename
@@ -136,7 +178,7 @@ async def upload_image(
     db: Session = Depends(get_db),
 ):
     """Create or replace the reference image for a known chart pattern."""
-    if pattern_id not in PATTERN_CATALOG:
+    if pattern_id not in _pattern_catalog():
         raise HTTPException(status_code=404, detail="unknown chart pattern")
 
     content_type = (file.content_type or "").lower()

@@ -87,6 +87,16 @@ describe("streamResults", () => {
     expect(capture.getMessage()).toBe("stream boom");
   });
 
+  it("renders an object detail from a non-OK response as prose", async () => {
+    mockedFetch.mockResolvedValue(
+      errorResponse(422, { detail: { code: "not_fno", message: "Not an F&O underlying: SBIN" } }),
+    );
+    const capture = createErrorCapture();
+    await streamResults({}, { onError: capture.onError });
+    expect(capture.getMessage()).toBe("Not an F&O underlying: SBIN");
+    expect(capture.getMessage()).not.toContain("[object Object]");
+  });
+
   it("reports fetch rejections via onError and never throws", async () => {
     mockedFetch.mockRejectedValue(new Error("network down"));
     const capture = createErrorCapture();
@@ -111,6 +121,16 @@ describe("streamResults", () => {
     );
     expect(capture.getMessage()).toBe("backend sad");
     expect(done).toBe(false);
+  });
+
+  it("renders an object detail from an `error` event as prose", async () => {
+    mockedFetch.mockResolvedValue(
+      sseResponse([frame("error", { detail: { code: "not_fno", message: "Not an F&O underlying: SBIN" } })]),
+    );
+    const capture = createErrorCapture();
+    await streamResults({}, { onError: capture.onError });
+    expect(capture.getMessage()).toBe("Not an F&O underlying: SBIN");
+    expect(capture.getMessage()).not.toContain("[object Object]");
   });
 
   it("stays silent on abort (no onError, no onDone) and never throws", async () => {

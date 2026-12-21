@@ -254,12 +254,12 @@ describe("sector table + interval movers HOME desk panels", () => {
     await waitFor(() => expect(screen.getByTestId("sector-row-energy")).toBeInTheDocument());
     expect(ctl.fetchSectorPerformance).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByText("America"));
+    fireEvent.click(screen.getByText("USA"));
 
     await waitFor(() => expect(getSectorState().market).toBe("america"));
     await waitFor(() => expect(ctl.fetchSectorPerformance).toHaveBeenCalledWith("america"));
     expect(ctl.fetchSectorPerformance).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId("sector-movers-panel")).toHaveTextContent("america");
+    expect(screen.getByTestId("sector-movers-panel")).toHaveTextContent("USA");
   });
 
   it("(g) an america host ctx hides the market selector and loads with america", async () => {

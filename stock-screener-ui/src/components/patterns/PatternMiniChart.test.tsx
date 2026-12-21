@@ -12,7 +12,17 @@ import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { NEGATIVE, POSITIVE } from "@/ui/palette";
 import type { ChartCandle, PatternHitDTO, Trendline } from "@/types/chartPatterns";
 import { BOUNDARY_COLORS, buildPatternChartOption } from "./patternChartOption";
-import { PatternMiniChart } from "./PatternMiniChart";
+import { computeMovingAverages, PatternMiniChart } from "./PatternMiniChart";
+
+const { animateMock, staggerMock } = vi.hoisted(() => {
+  const animateMock = vi.fn((_targets: unknown, _params?: Record<string, unknown>) => ({
+    cancel: vi.fn(),
+  }));
+  const staggerMock = vi.fn((value: number) => value);
+  return { animateMock, staggerMock };
+});
+
+vi.mock("animejs", () => ({ animate: animateMock, stagger: staggerMock }));
 
 const { setChartOption, resizeChart, disposeChart, initChart, loadEchartsSpy } = vi.hoisted(() => {
   const setChartOption = vi.fn();
@@ -83,8 +93,69 @@ class MockIntersectionObserver implements IntersectionObserver {
   }
 }
 
+// Controllable ResizeObserver: the shared mini-chart observer is created once
+// per module, so the instances list intentionally survives between tests.
+class MockResizeObserver {
+  static instances: MockResizeObserver[] = [];
+
+  readonly callback: ResizeObserverCallback;
+  readonly targets = new Set<Element>();
+  readonly observe = vi.fn((target: Element) => {
+    this.targets.add(target);
+  });
+  readonly unobserve = vi.fn((target: Element) => {
+    this.targets.delete(target);
+  });
+  readonly disconnect = vi.fn(() => {
+    this.targets.clear();
+  });
+
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback;
+    MockResizeObserver.instances.push(this);
+  }
+
+  emit(target: Element, width: number, height: number) {
+    const rect = {
+      width,
+      height,
+      top: 0,
+      left: 0,
+      bottom: height,
+      right: width,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRectReadOnly;
+    const entry = {
+      target,
+      contentRect: rect,
+      borderBoxSize: [],
+      contentBoxSize: [],
+      devicePixelContentBoxSize: [],
+      intersectionRatio: 1,
+      intersectionRect: rect,
+      rootBounds: null,
+      time: 0,
+      isIntersecting: true,
+    } as unknown as ResizeObserverEntry;
+    this.callback([entry], this as unknown as ResizeObserver);
+  }
+}
+
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", MockResizeObserver);
+});
+
 function candle(t: string, o: number, c: number): ChartCandle {
   return { t, o, h: Math.max(o, c) + 1, l: Math.min(o, c) - 1, c, v: 1000 };
+}
+
+/** `count` candles whose closes are 1, 2, 3 … so rolling means are hand-checkable. */
+function trendingCandles(count: number): ChartCandle[] {
+  return Array.from({ length: count }, (_, i) =>
+    candle(`2026-01-${i + 1}`, i + 0.5, i + 1),
+  );
 }
 
 function makeHit(overrides: Partial<PatternHitDTO> = {}): PatternHitDTO {
@@ -129,11 +200,13 @@ interface FallbackOption {
 
 describe("PatternMiniChart", () => {
   beforeEach(() => {
-    for (const spy of [setChartOption, resizeChart, disposeChart, initChart, loadEchartsSpy, buildMock]) {
+    for (const spy of [setChartOption, resizeChart, disposeChart, initChart, loadEchartsSpy, buildMock, animateMock, staggerMock]) {
       spy.mockClear();
     }
     buildMock.mockImplementation(() => ({ mocked: "mini-chart" } as never));
     loadEchartsSpy.mockImplementation(async () => ({ init: initChart }));
+    animateMock.mockImplementation(() => ({ cancel: vi.fn() }));
+    staggerMock.mockImplementation((value: number) => value);
     MockIntersectionObserver.instances = [];
     MockIntersectionObserver.autoIntersect = true;
     vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
@@ -146,6 +219,40 @@ describe("PatternMiniChart", () => {
   test("renders the chart container", () => {
     render(() => <PatternMiniChart hit={makeHit()} />);
     expect(screen.getByTestId("patterns-mini-chart-IRCON-falling_wedge")).toBeInTheDocument();
+  });
+
+  test("names the chart canvas and exposes a text alternative", () => {
+    render(() => <PatternMiniChart hit={makeHit()} />);
+
+    const canvas = screen.getByTestId("patterns-mini-chart-IRCON-falling_wedge");
+    expect(canvas).toHaveAttribute("role", "img");
+    const label = canvas.getAttribute("aria-label") ?? "";
+    expect(label).toContain("IRCON");
+    expect(label).toContain("1D");
+    expect(label).toContain("Falling Wedge");
+    expect(label).toContain("26 Apr");
+    expect(label).toContain("26 Sep");
+
+    const summary = screen.getByTestId("patterns-mini-chart-summary-IRCON-falling_wedge");
+    expect(summary).toHaveClass("sr-only");
+    expect(summary).toHaveTextContent("Falling Wedge on IRCON, 1D");
+    expect(summary).toHaveTextContent("bullish, confirmed");
+    expect(summary).toHaveTextContent("price ₹100.00 to ₹112.60");
+    expect(summary).toHaveTextContent("breakout ₹112.60");
+    expect(summary).toHaveTextContent("target ₹129.60");
+    expect(summary).toHaveTextContent("stop ₹102.50");
+    expect(summary).toHaveTextContent("confidence 78%");
+  });
+
+  test("enables ECharts aria with the chart description", async () => {
+    render(() => <PatternMiniChart hit={makeHit({ candles: [candle("2026-09-01", 100, 102)] })} />);
+    await waitFor(() => expect(setChartOption).toHaveBeenCalled());
+
+    const option = setChartOption.mock.calls[0][0] as {
+      aria: { enabled: boolean; label: { description: string } };
+    };
+    expect(option.aria.enabled).toBe(true);
+    expect(option.aria.label.description).toContain("IRCON 1D Falling Wedge chart");
   });
 
   test("passes candles and boundary trendlines to buildPatternChartOption", async () => {
@@ -170,7 +277,13 @@ describe("PatternMiniChart", () => {
       hit,
       compact: true,
     });
-    expect(setChartOption).toHaveBeenCalledWith({ mocked: "mini-chart" }, true);
+    expect(setChartOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mocked: "mini-chart",
+        aria: expect.objectContaining({ enabled: true }),
+      }),
+      true,
+    );
   });
 
   test("filters out empty trendlines before building the option", async () => {
@@ -273,7 +386,13 @@ describe("PatternMiniChart", () => {
     MockIntersectionObserver.instances[0]!.emit(true);
     await waitFor(() => expect(setChartOption).toHaveBeenCalledTimes(1));
     expect(buildMock).toHaveBeenCalledTimes(1);
-    expect(setChartOption).toHaveBeenCalledWith({ version: "2026-09-02" }, true);
+    expect(setChartOption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        version: "2026-09-02",
+        aria: expect.objectContaining({ enabled: true }),
+      }),
+      true,
+    );
   });
 
   test("renders immediately when IntersectionObserver is unavailable", async () => {
@@ -321,9 +440,26 @@ describe("PatternMiniChart", () => {
     expect(buildMock).toHaveBeenCalledTimes(1);
     expect(initChart).toHaveBeenCalledTimes(1);
 
-    window.dispatchEvent(new Event("resize"));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(resizeChart).toHaveBeenCalled();
+    const chartEl = screen.getByTestId("patterns-mini-chart-IRCON-falling_wedge");
+    const observer = MockResizeObserver.instances[0]!;
+
+    // An entry for an element with no registered card handler is a no-op.
+    observer.emit(document.createElement("div"), 999, 999);
+    expect(resizeChart).not.toHaveBeenCalled();
+    expect(buildMock).toHaveBeenCalledTimes(1);
+    expect(setChartOption).toHaveBeenCalledTimes(1);
+    expect(initChart).toHaveBeenCalledTimes(1);
+
+    // A real size change resizes the existing instance, it does not rebuild.
+    observer.emit(chartEl, 120, 48);
+    expect(resizeChart).toHaveBeenCalledTimes(1);
+    expect(buildMock).toHaveBeenCalledTimes(1);
+    expect(setChartOption).toHaveBeenCalledTimes(1);
+    expect(initChart).toHaveBeenCalledTimes(1);
+
+    // Repeating the same dimensions is deduped by the card's size guard.
+    observer.emit(chartEl, 120, 48);
+    expect(resizeChart).toHaveBeenCalledTimes(1);
     expect(buildMock).toHaveBeenCalledTimes(1);
     expect(setChartOption).toHaveBeenCalledTimes(1);
     expect(initChart).toHaveBeenCalledTimes(1);
@@ -346,7 +482,13 @@ describe("PatternMiniChart", () => {
     updateHit(makeHit({ candles: [candle("2026-09-02", 200, 205)] }));
     await waitFor(() => expect(setChartOption).toHaveBeenCalledTimes(2));
     expect(buildMock).toHaveBeenCalledTimes(2);
-    expect(setChartOption).toHaveBeenLastCalledWith({ version: "2026-09-02" }, true);
+    expect(setChartOption).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        version: "2026-09-02",
+        aria: expect.objectContaining({ enabled: true }),
+      }),
+      true,
+    );
     expect(initChart).toHaveBeenCalledTimes(1);
   });
 
@@ -366,5 +508,108 @@ describe("PatternMiniChart", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(initChart).not.toHaveBeenCalled();
     expect(setChartOption).not.toHaveBeenCalled();
+  });
+});
+
+describe("PatternMiniChart moving averages", () => {
+  beforeEach(() => {
+    animateMock.mockClear();
+    staggerMock.mockClear();
+    animateMock.mockImplementation(() => ({ cancel: vi.fn() }));
+    staggerMock.mockImplementation((value: number) => value);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  test("computes MA20/50/200 over closes with warm-up bars omitted", () => {
+    const candles = trendingCandles(205);
+    const [ma20, ma50, ma200] = computeMovingAverages(candles);
+
+    expect(ma20.period).toBe(20);
+    expect(ma20.points[0]).toEqual({ index: 19, value: 10.5 });
+    expect(ma20.points).toHaveLength(205 - 19);
+    expect(ma20.points.every((point) => point.index >= 19)).toBe(true);
+
+    expect(ma50.points[0]).toEqual({ index: 49, value: 25.5 });
+    expect(ma50.points).toHaveLength(205 - 49);
+
+    expect(ma200.points[0]).toEqual({ index: 199, value: 100.5 });
+    expect(ma200.points[ma200.points.length - 1]).toEqual({ index: 204, value: 105.5 });
+
+    // Fewer closes than the period: no warm-up placeholders, just no points.
+    expect(computeMovingAverages(candles.slice(0, 19))[0].points).toEqual([]);
+    expect(computeMovingAverages(candles.slice(0, 60))[2].points).toEqual([]);
+  });
+
+  test("renders no animated mini chart when the hit has no candles", async () => {
+    render(() => <PatternMiniChart hit={makeHit({ candles: [] })} animate />);
+    expect(
+      screen.queryByTestId("patterns-mini-chart-ma-IRCON-falling_wedge"),
+    ).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(animateMock).not.toHaveBeenCalled();
+    expect(staggerMock).not.toHaveBeenCalled();
+  });
+
+  test("prefers-reduced-motion renders the final MA chart without animating", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    render(() => <PatternMiniChart hit={makeHit({ candles: trendingCandles(205) })} animate />);
+
+    expect(screen.getByTestId("patterns-mini-chart-ma-IRCON-falling_wedge")).toBeInTheDocument();
+    for (const period of [20, 50, 200]) {
+      expect(screen.getByTestId(`patterns-ma-${period}-IRCON-falling_wedge`)).toBeInTheDocument();
+    }
+    expect(animateMock).not.toHaveBeenCalled();
+    const path = screen.getByTestId("patterns-ma-20-IRCON-falling_wedge");
+    expect(path.getAttribute("style") ?? "").not.toContain("stroke-dashoffset");
+  });
+
+  test("does not animate when the card is not selected", async () => {
+    render(() => <PatternMiniChart hit={makeHit({ candles: trendingCandles(205) })} />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(animateMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByTestId("patterns-mini-chart-ma-IRCON-falling_wedge"),
+    ).not.toBeInTheDocument();
+  });
+
+  test("animates candle bodies with a stagger and draws MA paths once when selected", async () => {
+    render(() => <PatternMiniChart hit={makeHit({ candles: trendingCandles(205) })} animate />);
+
+    await waitFor(() => expect(animateMock).toHaveBeenCalled());
+    const params = animateMock.mock.calls.map((call) => call[1]);
+
+    expect(staggerMock).toHaveBeenCalled();
+    // One tween per layer, all one-shot.
+    expect(params.every((entry) => entry?.loop === false)).toBe(true);
+    expect(params.some((entry) => entry?.strokeDashoffset === 0)).toBe(true);
+    expect(params.some((entry) => entry?.scaleY != null)).toBe(true);
+    // MA draw-in starts from the path length, not from zero.
+    const maPath = screen.getByTestId("patterns-ma-20-IRCON-falling_wedge");
+    expect(maPath.getAttribute("style") ?? "").toContain("stroke-dashoffset");
+  });
+
+  test("cancels Anime.js animations on unmount", async () => {
+    const cancel = vi.fn();
+    animateMock.mockImplementation(() => ({ cancel }));
+    const view = render(() => (
+      <PatternMiniChart hit={makeHit({ candles: trendingCandles(205) })} animate />
+    ));
+    await waitFor(() => expect(animateMock).toHaveBeenCalled());
+    view.unmount();
+    expect(cancel).toHaveBeenCalled();
+    expect(cancel.mock.calls.length).toBeGreaterThanOrEqual(animateMock.mock.calls.length);
   });
 });

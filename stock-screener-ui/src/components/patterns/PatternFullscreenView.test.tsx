@@ -4,8 +4,11 @@ import "@testing-library/jest-dom/vitest";
 vi.mock("@/ui", async () => {
   const { mockSolidUi } = await import("@/test-utils/solidUiMock");
   const { typeSize } = await import("@/ui/typography");
+  const { Menu, MenuTarget, MenuDropdown, MenuItem } = await import("@/ui/data-display/Menu");
   return {
-    ...mockSolidUi(),
+    // The real Menu compound keeps the overflow contract observable (open /
+    // close on item activation, ARIA on the trigger and rows).
+    ...mockSolidUi({ Menu, MenuTarget, MenuDropdown, MenuItem }),
     typeSize,
     // The shared stub drops `loading`/`disabled`; the real ActionIcon forwards
     // both (spinner + disabled). Keep that contract observable here.
@@ -48,6 +51,7 @@ afterEach(() => __resetChartIndicatorPrefsForTests());
 
 vi.mock("./PatternTradingViewChart", () => ({
   PatternTradingViewChart: () => <div data-testid="patterns-tv-chart" />,
+  patternChartDataSignature: (data: unknown) => JSON.stringify(data),
 }));
 
 // Native-select stub so the fullscreen TF wiring is deterministic (the real Select needs popup interaction). Testids + onChange contracts preserved.
@@ -134,6 +138,9 @@ const ZONES: SRZone[] = [
   },
 ];
 
+/** Open the dock's overflow row so its secondary actions mount. */
+const openDockActions = () => fireEvent.click(screen.getByTestId("patterns-dock-actions"));
+
 describe("PatternFullscreenView", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => cleanup());
@@ -154,6 +161,47 @@ describe("PatternFullscreenView", () => {
     expect(screen.queryByText("Stop")).toBeNull();
     expect(screen.queryByText("R:R")).toBeNull();
     
+  });
+
+  test("source chip: a 20s Upstox latency reads delayed, never live", () => {
+    render(() => (
+      <PatternFullscreenView
+        opened
+        onClose={vi.fn()}
+        hit={HIT}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={20}
+        feedLabel="upstox"
+        delayLabel="Upstox · 20s delayed"
+      />
+    ));
+    const chip = screen.getByTestId("patterns-feed-badge");
+    expect(chip).toHaveTextContent("Upstox · 20s delayed");
+    expect(chip).not.toHaveTextContent("live");
+  });
+
+  test("source chip: a genuinely real-time (0s) feed still reads live", () => {
+    render(() => (
+      <PatternFullscreenView
+        opened
+        onClose={vi.fn()}
+        hit={HIT}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={0}
+      />
+    ));
+    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Upstox · live");
+  });
+
+  test("source chip: absent source/feed fields render no chip", () => {
+    render(() => (
+      <PatternFullscreenView opened onClose={vi.fn()} hit={HIT} candles={[]} market="usa" />
+    ));
+    expect(screen.queryByTestId("patterns-feed-badge")).toBeNull();
   });
 
   test("loads the LevelBook when the parent does not pass one", async () => {
@@ -257,7 +305,7 @@ describe("PatternFullscreenView", () => {
     expect(screen.getByTestId("patterns-ltp-line")).toHaveTextContent("₹2986.00");
   });
 
-  test("dock refresh button calls onRefresh and disables while loading", () => {
+  test("dock refresh action calls onRefresh and disables while loading", () => {
     const onRefresh = vi.fn();
     const [loading, setLoading] = createSignal(false);
     render(() => (
@@ -271,12 +319,14 @@ describe("PatternFullscreenView", () => {
         loading={loading()}
       />
     ));
+    openDockActions();
     const refresh = screen.getByTestId("patterns-dock-refresh");
     expect(refresh).toBeEnabled();
     fireEvent.click(refresh);
     expect(onRefresh).toHaveBeenCalledTimes(1);
 
     setLoading(true);
+    openDockActions();
     expect(screen.getByTestId("patterns-dock-refresh")).toBeDisabled();
     expect(screen.getByTestId("patterns-dock-refresh")).toHaveAttribute("aria-busy", "true");
   });
@@ -306,6 +356,7 @@ describe("PatternFullscreenView", () => {
     await waitFor(() => expect(fetchLevelBook).toHaveBeenCalledTimes(1));
     vi.mocked(fetchLevelBook).mockClear();
 
+    openDockActions();
     fireEvent.click(screen.getByTestId("patterns-dock-refresh"));
 
     expect(onRefresh).toHaveBeenCalledTimes(1);
@@ -624,34 +675,25 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
         hit={HIT}
         candles={[]}
       />);
+    openDockActions();
     fireEvent.click(screen.getByTestId("patterns-chart-live"));
     expect(onLive).toHaveBeenCalledTimes(1);
   });
 
-  test("docked pin button toggles the pinned state via onPin", () => {
-    const [pinned, setPinned] = createSignal(false);
+  test("the dock renders no pin control even when onPin/pinned are wired", () => {
     render(() => (
       <PatternFullscreenView
         opened
         docked
         onClose={vi.fn()}
-        onPin={() => setPinned((prev) => !prev)}
-        pinned={pinned()}
+        onPin={vi.fn()}
+        pinned
         hit={HIT}
         candles={[]}
       />
     ));
 
-    const pin = screen.getByTestId("patterns-chart-pin");
-    expect(pin).toHaveAttribute("aria-label", "Pin chart");
-    expect(pin).toHaveAttribute("aria-pressed", "false");
-
-    fireEvent.click(pin);
-    expect(screen.getByTestId("patterns-chart-pin")).toHaveAttribute("aria-label", "Chart pinned");
-    expect(screen.getByTestId("patterns-chart-pin")).toHaveAttribute("aria-pressed", "true");
-
-    fireEvent.click(screen.getByTestId("patterns-chart-pin"));
-    expect(screen.getByTestId("patterns-chart-pin")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("patterns-chart-pin")).toBeNull();
   });
 
   test("docked variant hides the expand control when no maximize handler is given", () => {
@@ -938,8 +980,9 @@ describe("PatternFullscreenView docked symbol actions", () => {
     return { onClose };
   }
 
-  test("docked toolbar exposes a TradingView link built from the raw symbol", () => {
+  test("docked overflow exposes a TradingView link built from the raw symbol", () => {
     renderDock("NSE:RELIANCE");
+    openDockActions();
     const link = screen.getByTestId("patterns-dock-tv");
     expect(link.tagName).toBe("A");
     expect(link).toHaveAttribute(
@@ -956,8 +999,9 @@ describe("PatternFullscreenView docked symbol actions", () => {
     expect(link.className).toContain("pattern-tv-link");
   });
 
-  test("docked toolbar usa market links to a bare-ticker TradingView URL", () => {
+  test("docked overflow usa market links to a bare-ticker TradingView URL", () => {
     renderDock("AAPL", vi.fn(), "usa");
+    openDockActions();
     const link = screen.getByTestId("patterns-dock-tv");
     expect(link).toHaveAttribute(
       "href",
@@ -966,8 +1010,9 @@ describe("PatternFullscreenView docked symbol actions", () => {
     expect(link).toHaveAttribute("aria-label", "Open AAPL on TradingView");
   });
 
-  test("docked toolbar india market links to an NSE TradingView URL (never INDIA:)", () => {
+  test("docked overflow india market links to an NSE TradingView URL (never INDIA:)", () => {
     renderDock("TEST", vi.fn(), "india");
+    openDockActions();
     const link = screen.getByTestId("patterns-dock-tv");
     expect(link).toHaveAttribute(
       "href",
@@ -980,6 +1025,7 @@ describe("PatternFullscreenView docked symbol actions", () => {
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const { onClose } = renderDock("NSE:RELIANCE");
 
+    openDockActions();
     const copy = screen.getByTestId("patterns-dock-copy");
     expect(copy).toHaveAccessibleName("Copy RELIANCE");
     await fireEvent.click(copy);
@@ -987,14 +1033,20 @@ describe("PatternFullscreenView docked symbol actions", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  test("symbol actions stay on the single dock toolbar row", () => {
+  test("secondary symbol actions live in the dock overflow, not the toolbar row", () => {
     renderDock("RELIANCE");
     const toolbar = screen.getByTestId("patterns-chart-toolbar");
-    const tv = screen.getByTestId("patterns-dock-tv");
-    const copy = screen.getByTestId("patterns-dock-copy");
+    expect(screen.queryByTestId("patterns-dock-tv")).toBeNull();
+    expect(screen.queryByTestId("patterns-dock-copy")).toBeNull();
+
+    openDockActions();
+    const dropdown = screen.getByTestId("patterns-dock-actions-dropdown");
+    expect(dropdown).toContainElement(screen.getByTestId("patterns-dock-tv"));
+    expect(dropdown).toContainElement(screen.getByTestId("patterns-dock-copy"));
+
     const header = toolbar.parentElement?.parentElement as HTMLElement;
-    expect(header).toContainElement(tv);
-    expect(header).toContainElement(copy);
+    expect(header.className).toContain("items-center");
+    expect(header.className).not.toContain("items-start");
     expect(header.className).not.toContain("flex-wrap");
   });
 });
@@ -1135,13 +1187,16 @@ describe("PatternFullscreenView dock header tooltips", () => {
     expectNamed("dock-option-chain", "Open option chain", "Open option chain");
     expectNamed("patterns-chart-prev", "Previous pattern (↑)", "Previous pattern");
     expectNamed("patterns-chart-next", "Next pattern (↓)", "Next pattern");
+    expectNamed("patterns-chart-expand", "Expand to full screen", "Expand chart");
+    expectNamed("patterns-chart-close", "Close preview", "Close chart preview");
+    expectNamed("patterns-dock-actions", "More chart actions", "More chart actions");
+
+    openDockActions();
     expectNamed("patterns-dock-refresh", "Refresh chart data", "Refresh chart data");
     expectNamed("patterns-dock-tv", "View IRCON on TradingView", "Open IRCON on TradingView");
     expectNamed("patterns-dock-copy", "Copy IRCON", "Copy IRCON");
-    expectNamed("patterns-chart-pin", "Pin chart", "Pin chart");
-    expectNamed("patterns-chart-expand", "Expand to full screen", "Expand chart");
-    expectNamed("patterns-chart-close", "Close preview", "Close chart preview");
     expect(screen.getByTestId("patterns-chart-live")).toHaveAttribute("title", "Return to live data");
+    expect(screen.queryByTestId("patterns-chart-pin")).toBeNull();
 
     // The indicators trigger is icon+count in compact pose; its native title
     // must carry the same dynamic count as its accessible name.
@@ -1190,6 +1245,7 @@ describe("PatternFullscreenView dock header tooltips", () => {
       </SymbolDockContext.Provider>
     ));
 
+    openDockActions();
     expect(screen.getByTestId("patterns-dock-tv")).toHaveAttribute(
       "title",
       "View TRENT on TradingView",
@@ -1210,24 +1266,6 @@ describe("PatternFullscreenView dock header tooltips", () => {
     await fireEvent.click(copy);
     expect(writeText).toHaveBeenCalledWith("TATACONSUM");
     vi.unstubAllGlobals();
-  });
-
-  test("pinned dock control title follows the pinned state", () => {
-    render(() => (
-      <PatternFullscreenView
-        opened
-        docked
-        onClose={vi.fn()}
-        onPin={vi.fn()}
-        pinned
-        hit={null}
-        symbol="IRCON"
-        candles={[]}
-      />
-    ));
-    const pin = screen.getByTestId("patterns-chart-pin");
-    expect(pin).toHaveAttribute("title", "Chart pinned");
-    expect(pin).toHaveAttribute("aria-label", "Chart pinned");
   });
 });
 

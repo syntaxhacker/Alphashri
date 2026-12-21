@@ -214,7 +214,7 @@ def _resolve_instrument(symbol: str) -> tuple[str, str]:
     if not key or key.startswith("NSE_INDEX|"):
         raise HTTPException(
             status_code=404,
-            detail={"code": "not_fno", "detail": f"Unknown underlying: {symbol}"},
+            detail={"code": "not_fno", "detail": f"{symbol} isn't an F&O underlying. Pick an F&O symbol."},
         )
     return key, "NSE"
 
@@ -254,13 +254,13 @@ async def _contract_rows(instrument_key: str) -> list[dict]:
                 _UPSTOX_CREDENTIAL_MISSING_LOGGED = True
                 log.warning(
                     "Upstox credential not configured; option contract listings unavailable "
-                    "until UPSTOX_ANALYTICS_TOKEN is set"
+                    "until Upstox is reconnected"
                 )
             raise HTTPException(
                 status_code=503,
                 detail={
                     "code": "upstox_credential_missing",
-                    "detail": "Upstox analytics token is not configured. Set UPSTOX_ANALYTICS_TOKEN.",
+                    "detail": "Upstox analytics token is not configured. Reconnect Upstox in Settings.",
                 },
             )
         log.warning("option contract listing failed for %s: %s", instrument_key, exc.detail)
@@ -515,7 +515,7 @@ async def get_underlying_info(symbol: str, user: User = Depends(get_current_user
     if not up:
         raise HTTPException(
             status_code=404,
-            detail={"code": "not_fno", "detail": "Unknown underlying: empty symbol"},
+            detail={"code": "not_fno", "detail": "Enter a symbol to load an option chain."},
         )
 
     instrument_key, exchange = await asyncio.to_thread(_resolve_instrument, up)

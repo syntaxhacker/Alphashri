@@ -1,4 +1,4 @@
-import { AGRI_ACCENT, AGRI_CATEGORICAL, AGRI_CONTEXT, alpha } from "@/ui/palette";
+import { AGRI_ACCENT, CHART_SECONDARY, CHART_SERIES, alpha } from "@/ui/palette";
 import { typeSize } from "@/ui/typography";
 import {
   asParams,
@@ -106,7 +106,7 @@ export function buildAgriRankOption(input: AgriRankInput | null | undefined): Op
       const isSelected = hasSelected && row.key === selected;
       const colour = isSelected
         ? AGRI_ACCENT
-        : alpha(AGRI_CATEGORICAL[index % AGRI_CATEGORICAL.length], 0.6);
+        : alpha(CHART_SERIES[index % CHART_SERIES.length], 0.6);
       return {
         name: row.label,
         type: "line",
@@ -117,7 +117,7 @@ export function buildAgriRankOption(input: AgriRankInput | null | undefined): Op
         symbol: "circle",
         symbolSize: isSelected ? 7 : 4,
         lineStyle: { color: colour, width: isSelected ? 3 : 1.5 },
-        itemStyle: { color: isSelected ? AGRI_ACCENT : AGRI_CONTEXT },
+        itemStyle: { color: isSelected ? AGRI_ACCENT : CHART_SECONDARY },
         z: isSelected ? 6 : 3,
         endLabel: {
           show: true,

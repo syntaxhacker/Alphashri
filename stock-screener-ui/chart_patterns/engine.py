@@ -1,8 +1,8 @@
 """Pattern detection engine.
 
 ``detect_patterns(df, timeframe, symbol)`` runs every registered detector,
-dedupes overlapping same-family hits (keeping the higher confidence one) and
-returns hits sorted by confidence (descending).
+drops exact duplicate hits (same pattern id, span and levels, keeping the
+higher confidence one) and returns hits sorted by confidence (descending).
 """
 
 from __future__ import annotations
@@ -21,28 +21,44 @@ from .features import normalize_ohlcv
 from .timeframes import get_timeframe
 
 
-def _overlaps(a, b) -> bool:
-    """Date-range overlap using ISO-lexicographic ordering."""
-    try:
-        return a.start_date <= b.end_date and b.start_date <= a.end_date
-    except TypeError:
-        return False
+def _hit_key(hit) -> tuple:
+    """Identity of one pattern occurrence: id, direction, span and levels.
+
+    Two hits sharing this key are the *same* occurrence reported twice (e.g.
+    from overlapping detector windows), so only one should survive. Hits that
+    merely overlap in time but differ in pattern id or span are distinct
+    patterns and must both survive: a broad reversal can overlap a narrow
+    one without being a duplicate of it.
+    """
+
+    def num(value):
+        try:
+            return round(float(value), 6)
+        except (TypeError, ValueError):
+            return value
+
+    return (
+        hit.pattern_id,
+        hit.direction,
+        hit.start_date,
+        hit.end_date,
+        num(hit.start_price),
+        num(hit.end_price),
+        num(hit.breakout_level),
+        num(hit.target),
+        num(hit.stop),
+    )
 
 
 def _dedupe(hits: list) -> list:
     kept: list = []
+    seen: set = set()
     for hit in hits:  # already sorted confidence desc
-        duplicate = False
-        for k in kept:
-            if (
-                k.family == hit.family
-                and k.direction == hit.direction
-                and _overlaps(k, hit)
-            ):
-                duplicate = True
-                break
-        if not duplicate:
-            kept.append(hit)
+        key = _hit_key(hit)
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append(hit)
     return kept
 
 

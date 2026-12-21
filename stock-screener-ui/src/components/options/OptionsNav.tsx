@@ -1,3 +1,4 @@
+import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, Text } from "@/ui";
 import { Tabs, TabsList, Tab } from "@/ui";
 import { useSymbolDock } from "@/components/common/symbolDockContext";
@@ -9,6 +10,42 @@ interface OptionsNavProps {
 
 export function OptionsNav(props: OptionsNavProps) {
   const dock = useSymbolDock();
+  const [overflowing, setOverflowing] = createSignal(false);
+  let navEl: HTMLDivElement | undefined;
+
+  // The cue is a scroll affordance, not decoration: only paint it while the
+  // strip actually has more tabs than fit. ResizeObserver covers font/label
+  // changes that leave the strip's own box unchanged.
+  const measureOverflow = () => {
+    const list = navEl?.querySelector<HTMLElement>('[data-testid="options-nav-list"]');
+    if (!list) return;
+    const { scrollWidth, clientWidth } = list;
+    // Before layout both are 0; keep the initial observer pass from hiding a
+    // cue that a later real measurement may need.
+    if (scrollWidth === 0 && clientWidth === 0) return;
+    // The strip reserves trailing padding so the last tab can scroll clear of
+    // the cue; that padding must not count as overflow on its own.
+    const paddingRight = parseFloat(getComputedStyle(list).paddingRight) || 0;
+    setOverflowing(scrollWidth - paddingRight > clientWidth + 1);
+  };
+
+  onMount(() => {
+    const list = navEl?.querySelector<HTMLElement>('[data-testid="options-nav-list"]');
+    if (!list) return;
+    measureOverflow();
+    const observer =
+      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measureOverflow);
+    observer?.observe(list);
+    for (const child of Array.from(list.children)) observer?.observe(child);
+    list.addEventListener("scroll", measureOverflow, { passive: true });
+    window.addEventListener("resize", measureOverflow);
+    onCleanup(() => {
+      observer?.disconnect();
+      list.removeEventListener("scroll", measureOverflow);
+      window.removeEventListener("resize", measureOverflow);
+    });
+  });
+
   return (
     <Box
       id="options-nav-wrapper"
@@ -16,7 +53,7 @@ export function OptionsNav(props: OptionsNavProps) {
       className="flex w-full min-w-0 items-center gap-1"
       py={0}
     >
-      <Box className="relative min-w-0 flex-1">
+      <Box className="relative min-w-0 flex-1" ref={(el: HTMLDivElement) => (navEl = el)}>
         <Tabs
           id="options-nav-tabs"
           // The 34px nav bar must never wrap: the strip scrolls inside its own
@@ -51,13 +88,15 @@ export function OptionsNav(props: OptionsNavProps) {
             </Tab>
           </TabsList>
         </Tabs>
-        <Box
-          data-testid="options-nav-overflow-cue"
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 flex items-center bg-gradient-to-l from-fin-surface via-fin-surface to-transparent pl-4 pr-1 text-fin-primary lg:hidden"
-        >
-          <Text fw={700} className="text-ui-micro leading-none">→</Text>
-        </Box>
+        <Show when={overflowing()}>
+          <Box
+            data-testid="options-nav-overflow-cue"
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 flex items-center bg-gradient-to-l from-fin-surface via-fin-surface to-transparent pl-4 pr-1 text-fin-primary lg:hidden"
+          >
+            <Text fw={700} className="text-ui-micro leading-none">→</Text>
+          </Box>
+        </Show>
       </Box>
       <button
         type="button"

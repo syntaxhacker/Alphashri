@@ -43,11 +43,26 @@ describe("matchesTradeFilters", () => {
     expect(matchesTradeFilters({ net_pnl: 1, side: "SELL" }, long)).toBe(false);
   });
 
-  test("reason filter and EOD fallback", () => {
+  test("reason filter canonicalizes a missing reason to UNKNOWN", () => {
     const f = { ...DEFAULT_TRADE_FILTERS, reason: "SL" };
     expect(matchesTradeFilters(t({ exit_reason: "SL" }), f)).toBe(true);
     expect(matchesTradeFilters(t({ exit_reason: "TP" }), f)).toBe(false);
-    expect(tradeReason({ net_pnl: 1 })).toBe("EOD");
+    expect(tradeReason({ net_pnl: 1 })).toBe("UNKNOWN");
+    expect(tradeReason({ net_pnl: 1, exit_reason: "  " })).toBe("UNKNOWN");
+    expect(matchesTradeFilters({ net_pnl: 1 }, { ...DEFAULT_TRADE_FILTERS, reason: "UNKNOWN" })).toBe(true);
+  });
+
+  test("a NaN P&L is neither WIN nor LOSS", () => {
+    const nan = t({ net_pnl: Number.NaN });
+    expect(matchesTradeFilters(nan, { ...DEFAULT_TRADE_FILTERS, result: "WIN" })).toBe(false);
+    expect(matchesTradeFilters(nan, { ...DEFAULT_TRADE_FILTERS, result: "LOSS" })).toBe(false);
+  });
+
+  test("reads the canonical net when one is supplied", () => {
+    const trade = t({ net_pnl: -5 });
+    const grossOnly = () => 10;
+    expect(matchesTradeFilters(trade, { ...DEFAULT_TRADE_FILTERS, result: "WIN" }, grossOnly)).toBe(true);
+    expect(matchesTradeFilters(trade, { ...DEFAULT_TRADE_FILTERS, result: "LOSS" }, grossOnly)).toBe(false);
   });
 });
 

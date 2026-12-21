@@ -98,7 +98,7 @@ components:
       properties:
         days:
           default: 90
-          maximum: 365.0
+          maximum: 3650.0
           minimum: 1.0
           title: Days
           type: integer
@@ -754,6 +754,169 @@ components:
           title: Prices
           type: object
       title: CloseAllRequest
+      type: object
+    CloseAttributionCoverage:
+      properties:
+        missing:
+          items:
+            type: string
+          title: Missing
+          type: array
+        requested:
+          title: Requested
+          type: integer
+        with_data:
+          title: With Data
+          type: integer
+      required:
+      - requested
+      - with_data
+      - missing
+      title: CloseAttributionCoverage
+      type: object
+    CloseAttributionResponse:
+      properties:
+        as_of:
+          title: As Of
+          type: string
+        attributed_points:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Attributed Points
+        coverage:
+          $ref: '#/components/schemas/CloseAttributionCoverage'
+        date:
+          title: Date
+          type: string
+        from_time:
+          title: From Time
+          type: string
+        index:
+          enum:
+          - NIFTY
+          - SENSEX
+          title: Index
+          type: string
+        index_change_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Index Change Pct
+        index_close:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Index Close
+        index_points:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Index Points
+        index_ref:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Index Ref
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Message
+        residual_points:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Residual Points
+        rows:
+          items:
+            $ref: '#/components/schemas/CloseAttributionRow'
+          title: Rows
+          type: array
+        source:
+          title: Source
+          type: string
+        stale:
+          title: Stale
+          type: boolean
+        status:
+          enum:
+          - available
+          - pending
+          - empty
+          title: Status
+          type: string
+        to_time:
+          title: To Time
+          type: string
+        weight_coverage_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Weight Coverage Pct
+        weights_available:
+          title: Weights Available
+          type: boolean
+        weights_source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Weights Source
+        window:
+          enum:
+          - cas
+          - 15m
+          title: Window
+          type: string
+        window_label:
+          title: Window Label
+          type: string
+      required:
+      - index
+      - date
+      - window
+      - window_label
+      - from_time
+      - to_time
+      - as_of
+      - status
+      - stale
+      - source
+      - weights_available
+      - coverage
+      - rows
+      title: CloseAttributionResponse
+      type: object
+    CloseAttributionRow:
+      properties:
+        change_pct:
+          title: Change Pct
+          type: number
+        close_price:
+          title: Close Price
+          type: number
+        contribution_points:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Contribution Points
+        ref_price:
+          title: Ref Price
+          type: number
+        symbol:
+          title: Symbol
+          type: string
+        weight_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Weight Pct
+      required:
+      - symbol
+      - ref_price
+      - close_price
+      - change_pct
+      title: CloseAttributionRow
       type: object
     ClosePositionRequest:
       properties:
@@ -1603,17 +1766,33 @@ components:
       title: IndexMembership
       type: object
     IndexQuote:
+      description: One index level plus the provenance of the feed behind it.
       properties:
+        as_of:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: As Of
         change_pct:
           anyOf:
           - type: number
           - type: 'null'
           title: Change Pct
+        delayed:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Delayed
         last:
           anyOf:
           - type: number
           - type: 'null'
           title: Last
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source
       title: IndexQuote
       type: object
     IndicatorCross:
@@ -1711,6 +1890,16 @@ components:
       type: object
     MarketIndices:
       properties:
+        as_of:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: As Of
+        delayed:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Delayed
         indices:
           items:
             $ref: '#/components/schemas/NamedIndexQuote'
@@ -1724,6 +1913,11 @@ components:
           anyOf:
           - $ref: '#/components/schemas/IndexQuote'
           - type: 'null'
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source
         vix:
           anyOf:
           - type: number
@@ -1731,13 +1925,67 @@ components:
           title: Vix
       title: MarketIndices
       type: object
+    MonteCarloRequest:
+      properties:
+        horizon:
+          anyOf:
+          - maximum: 10000.0
+            minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Horizon
+        initial_equity:
+          default: 100000.0
+          exclusiveMinimum: 0.0
+          title: Initial Equity
+          type: number
+        method:
+          default: bootstrap
+          title: Method
+          type: string
+        n_sims:
+          default: 1000
+          maximum: 10000.0
+          minimum: 1.0
+          title: N Sims
+          type: integer
+        ruin_threshold:
+          default: 0.5
+          minimum: 0.0
+          title: Ruin Threshold
+          type: number
+        seed:
+          default: 42
+          minimum: 0.0
+          title: Seed
+          type: integer
+        trade_pnl:
+          items: {}
+          maxItems: 10000
+          minItems: 1
+          title: Trade Pnl
+          type: array
+      required:
+      - trade_pnl
+      title: MonteCarloRequest
+      type: object
     NamedIndexQuote:
       properties:
+        as_of:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: As Of
         change_pct:
           anyOf:
           - type: number
           - type: 'null'
           title: Change Pct
+        delayed:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Delayed
         id:
           title: Id
           type: string
@@ -1749,6 +1997,11 @@ components:
           - type: number
           - type: 'null'
           title: Last
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Source
       required:
       - id
       - label
@@ -4609,7 +4862,7 @@ components:
           anyOf:
           - type: string
           - type: 'null'
-          description: 'US price feed: ''yahoo'', ''alpaca-iex'' or ''alpaca-sip''.'
+          description: 'US price feed: ''upstox'' (global indices), ''yahoo'', ''alpaca-iex'' or ''alpaca-sip''.'
           title: Feed
         hits:
           items: {}
@@ -4620,6 +4873,12 @@ components:
           - $ref: '#/components/schemas/ChartIndicators'
           - type: 'null'
           description: Backend-computed indicator series aligned to `candles` (SMA/BB/VWAP + golden/death crosses); null on empty/error.
+        latency_seconds:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Vendor-advertised feed delay in seconds (from the global instruments record); null when unknown or served from the disk cache. Never wall-clock request time.
+          title: Latency Seconds
         latest_bar:
           anyOf:
           - type: string
@@ -4653,12 +4912,24 @@ components:
           - type: 'null'
           description: True when a background cache refresh was kicked for this response.
           title: Refreshing
+        request_ms:
+          anyOf:
+          - type: number
+          - type: 'null'
+          description: Wall-clock upstream call time in milliseconds (diagnostic only; never drives the delay chip).
+          title: Request Ms
         session_date:
           anyOf:
           - type: string
           - type: 'null'
           description: US session date in ET (YYYY-MM-DD).
           title: Session Date
+        source:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Candle source for US/global charts: ''upstox'' when the global feed served the frame, else ''yahoo''. Distinct from the per-pattern-hit `source`.'
+          title: Source
         sr_zones:
           description: Backend-computed support/resistance zones (max 4, no rightward extension past the last candle).
           items:
@@ -6257,12 +6528,41 @@ paths:
   /api/backtest/history:
     get:
       operationId: list_history_api_backtest_history_get
+      parameters:
+      - description: Optional page size (1-500); omit to keep the full history
+        in: query
+        name: limit
+        required: false
+        schema:
+          anyOf:
+          - maximum: 500
+            minimum: 1
+            type: integer
+          - type: 'null'
+          description: Optional page size (1-500); omit to keep the full history
+          title: Limit
+      - description: Newest-first rows to skip before the page
+        in: query
+        name: offset
+        required: false
+        schema:
+          default: 0
+          description: Newest-first rows to skip before the page
+          minimum: 0
+          title: Offset
+          type: integer
       responses:
         '200':
           content:
             application/json:
               schema: {}
           description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
       security:
       - bearerAuth: []
       summary: List History
@@ -6319,6 +6619,33 @@ paths:
       security:
       - bearerAuth: []
       summary: Get Backtest Details
+      tags:
+      - backtest
+  /api/backtest/montecarlo:
+    post:
+      description: 'Simulate per-trade P&L paths. Pure analytics: no market data needed.'
+      operationId: run_monte_carlo_api_backtest_montecarlo_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MonteCarloRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {}
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - bearerAuth: []
+      summary: Run Monte Carlo
       tags:
       - backtest
   /api/backtest/progress:
@@ -10067,7 +10394,7 @@ paths:
 
         ``heartbeat`` every 15s idle, ``resync`` before a deliberate close.
 
-        Pre-stream failures: 401 (auth), 404 ``market_snapshot_sse_disabled``
+        Pre-stream failures: 401 (auth), 404 ``market_stream_disabled``
 
         (gate off), 422 ``invalid_universe``.'
       operationId: snapshot_stream_api_market_snapshot_stream_get
@@ -13396,6 +13723,53 @@ paths:
       summary: Get Breadth
       tags:
       - reports
+  /api/reports/close-attribution:
+    get:
+      operationId: get_close_attribution_api_reports_close_attribution_get
+      parameters:
+      - description: 'Index: NIFTY or SENSEX'
+        in: query
+        name: index
+        required: true
+        schema:
+          description: 'Index: NIFTY or SENSEX'
+          title: Index
+          type: string
+      - description: 'Session date YYYY-MM-DD (default: today IST)'
+        in: query
+        name: date
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Session date YYYY-MM-DD (default: today IST)'
+          title: Date
+      - description: 'Window: cas (15:29-15:39) or 15m (15:15-15:39)'
+        in: query
+        name: window
+        required: false
+        schema:
+          default: cas
+          description: 'Window: cas (15:29-15:39) or 15m (15:15-15:39)'
+          title: Window
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloseAttributionResponse'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      summary: Close attribution for NIFTY or SENSEX
+      tags:
+      - reports
   /api/reports/movers:
     get:
       description: "Get top gainers and losers for an index.\n\nReturns:\n{\n  \"index\": \"NIFTY\",\n  \"as_of\": \"2026-11-05T10:30:00+05:30\",\n  \"stale\": false,\n  \"source\": \"NIFTY50_WEIGHTS (Tickertape 2026-10-15)\",\n  \"gainers\": [{\"symbol\": \"HDFCBANK\", \"ltp\": 1750.0, \"change_pct\": 1.92, \"contribution_pct\": 0.206, \"volume\": 1234567}, ...],\n  \"losers\": [{\"symbol\": \"TCS\", \"ltp\": 3450.0, \"change_pct\": -2.52, \"contribution_pct\": -0.058, \"volume\": 987654}, ...],\n  \"live_only\": false\n}\n\nOn token/quote failure: 503 with {\"detail\": {\"code\": \"movers_unavailable\"}}\nOn historical (non-live) request: returns live_only: true (no history recorded)"
@@ -15445,7 +15819,7 @@ paths:
 
         ``heartbeat`` every 15s idle, ``resync`` before a deliberate close.
 
-        Pre-stream failures: 401 (auth), 404 ``screener_sse_disabled`` (gate off).'
+        Pre-stream failures: 401 (auth), 404 ``screener_stream_disabled`` (gate off).'
       operationId: screener_stream_api_screeners_stream_get
       parameters:
       - description: Optional screener key (e.g. 52w_high, trending); omit for all screeners.

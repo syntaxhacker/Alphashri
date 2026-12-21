@@ -122,12 +122,13 @@ const currentRoute = () =>
 /** The live query string as the component sees it. */
 const currentSearchParams = () => currentRoute().search;
 
-/** The tab bodies; only the active one may be in the DOM. Correlation and config share one testid. */
+/** The tab bodies; only the active one may be in the DOM. */
 const TAB_PANEL_TESTIDS = [
   "screener-panel",
   "fno-tab-panel",
   "market-tab-panel",
-  "correlation-config-panel",
+  "correlation-tab-panel",
+  "config-tab-panel",
 ] as const;
 const mountedTabPanels = () =>
   TAB_PANEL_TESTIDS.filter((id) => screen.queryByTestId(id) !== null);
@@ -1037,26 +1038,26 @@ describe("ScreenerPage", () => {
     await waitFor(() => expect(marketPanelProps.current).not.toBeNull(), { timeout: 10_000 });
     const onVisChange = marketPanelProps.current?.onVisChange as (v: string) => void;
     expect(onVisChange).toBeTypeOf("function");
-    onVisChange("rsiadx");
+    onVisChange("corrmatrix");
 
-    expect(currentSearchParams().vis).toBe("rsiadx");
-    expect(paramWrites.at(-1)?.params.vis).toBe("rsiadx");
+    expect(currentSearchParams().vis).toBe("corrmatrix");
+    expect(paramWrites.at(-1)?.params.vis).toBe("corrmatrix");
     expect(paramWrites.at(-1)?.options?.replace).toBe(true);
     // The sibling param is untouched: both params coexist.
     expect(currentSearchParams().view).toBe("vis");
   });
 
-  it("restores ?vis=rsiadx alongside ?view=vis (legacy tab URL)", async () => {
+  it("normalises a legacy scatter ?vis=rsiadx to quadrant alongside ?view=vis (legacy tab URL)", async () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
       </UIProvider>), { initialRoute: "/?tab=market&view=vis&vis=rsiadx" });
 
-    await waitFor(() => expect(marketPanelProps.current?.initialVis).toBe("rsiadx"), {
+    await waitFor(() => expect(marketPanelProps.current?.initialVis).toBe("quadrant"), {
       timeout: 10_000,
     });
     expect(marketPanelProps.current?.initialView).toBe("vis");
-    await waitFor(() => expect(currentSearchParams().vis).toBe("rsiadx"), { timeout: 10_000 });
+    await waitFor(() => expect(currentSearchParams().vis).toBe("quadrant"), { timeout: 10_000 });
     expect(currentSearchParams().view).toBe("vis");
   });
 
@@ -1088,9 +1089,9 @@ describe("ScreenerPage", () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/?tab=market&view=vis&vis=rsiadx" });
+      </UIProvider>), { initialRoute: "/?tab=market&view=vis&vis=corrmatrix" });
 
-    await waitFor(() => expect(currentSearchParams().vis).toBe("rsiadx"), { timeout: 10_000 });
+    await waitFor(() => expect(currentSearchParams().vis).toBe("corrmatrix"), { timeout: 10_000 });
     const onVisChange = marketPanelProps.current?.onVisChange as (v: string) => void;
     onVisChange("heatmap");
 
@@ -1114,9 +1115,9 @@ describe("ScreenerPage", () => {
     render(() => (
       <UIProvider>
         <ScreenerPage {...defaultProps} />
-      </UIProvider>), { initialRoute: "/?tab=market&view=vis&vis=rsiadx" });
+      </UIProvider>), { initialRoute: "/?tab=market&view=vis&vis=corrmatrix" });
 
-    await waitFor(() => expect(currentSearchParams().vis).toBe("rsiadx"), { timeout: 10_000 });
+    await waitFor(() => expect(currentSearchParams().vis).toBe("corrmatrix"), { timeout: 10_000 });
     fireEvent.click(screen.getByTestId("tab-correlation"));
 
     await waitFor(() => expect(currentRoute().path).toBe("/screener/correlation"));
@@ -1413,9 +1414,9 @@ describe("ScreenerPage", () => {
     expect(screen.queryByTestId("market-tab-panel")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("tab-correlation"));
-    expect(await screen.findByTestId("correlation-config-panel")).toBeInTheDocument();
+    expect(await screen.findByTestId("correlation-tab-panel")).toBeInTheDocument();
     expect(await screen.findByTestId("correlation-tab", undefined, { timeout: 10_000 })).toBeInTheDocument();
-    expect(mountedTabPanels()).toEqual(["correlation-config-panel"]);
+    expect(mountedTabPanels()).toEqual(["correlation-tab-panel"]);
     expect(screen.queryByTestId("fno-tab-panel")).not.toBeInTheDocument();
   });
 

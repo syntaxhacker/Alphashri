@@ -102,7 +102,12 @@ def test_triple_top_forming_above_neckline():
     df, hits = _detect("triple_top", frame(interp(anchors, n)))
     assert hits
     hit = hits[0]
-    assert hit.status in {"forming", "marginal"}
+    # Status is decided at the hit's end bar (third top + 2, no breakdown yet).
+    # There the close is well ABOVE the neckline (the wrong side for a bearish
+    # top), beyond the 2% proximity band, so common._status_from_close calls the
+    # setup stale ("failed"). The old trailing-window status was "forming" only
+    # because later bars had already brought price down near the neckline.
+    assert hit.status == "failed"
     assert hit.end_price > hit.breakout_level
 
 
@@ -164,7 +169,11 @@ def test_diamond_top_forming_above_breakdown_line():
     df, hits = _detect("diamond_top", frame(interp(anchors, n)))
     assert hits
     hit = hits[0]
-    assert hit.status in {"forming", "marginal"}
+    # At the hit's end bar the close is ~2.5% above the breakdown line: just
+    # outside the 2% proximity band on the wrong side for a bearish pattern, so
+    # the causal status is the stale verdict ("failed"), not "forming". The old
+    # trailing status read the frame's last close (~1.2% above the line).
+    assert hit.status == "failed"
     assert hit.end_price > hit.breakout_level
 
 
@@ -211,7 +220,9 @@ def test_v_bottom_confirmed_geometry():
     assert hit.breakout_level == pytest.approx(level, rel=1e-6)
     assert hit.target == pytest.approx(level + leg_height, rel=1e-3)
     assert hit.target > hit.breakout_level > hit.stop
-    atr_val = F.atr_value(df)
+    # The stop cap uses the ATR as of the hit's end bar, not the frame end.
+    end_idx = len(df) - 1 - hit.bars_ago
+    atr_val = F.atr_value(df.iloc[: end_idx + 1])
     assert hit.stop == pytest.approx(level - 1.5 * atr_val, abs=1e-3)
 
     assert _pivot_at(df, hit, 10, leg_high, "high")
@@ -265,7 +276,9 @@ def test_v_top_confirmed_geometry():
     assert hit.breakout_level == pytest.approx(level, rel=1e-6)
     assert hit.target == pytest.approx(level - leg_height, rel=1e-3)
     assert hit.target < hit.breakout_level < hit.stop
-    atr_val = F.atr_value(df)
+    # The stop cap uses the ATR as of the hit's end bar, not the frame end.
+    end_idx = len(df) - 1 - hit.bars_ago
+    atr_val = F.atr_value(df.iloc[: end_idx + 1])
     assert hit.stop == pytest.approx(level + 1.5 * atr_val, abs=1e-3)
 
     assert _pivot_at(df, hit, 10, leg_low, "low")
@@ -349,7 +362,12 @@ def test_one_two_three_bottom_forming_below_point2():
     assert hits
     hit = hits[0]
     assert hit.direction == "bullish"
-    assert hit.status in {"forming", "marginal"}
+    # Status is decided at the hit's end bar (P3 + 2, no breakout yet). There
+    # the close is ~4.5% BELOW the point-2 level, i.e. past the 2% proximity
+    # band on the wrong side, so common._status_from_close classifies the
+    # setup as stale ("failed"). The old trailing-window status was "forming"
+    # only because later bars lifted price back toward the level.
+    assert hit.status == "failed"
     assert hit.end_price < hit.breakout_level
 
 
@@ -394,7 +412,12 @@ def test_one_two_three_top_forming_above_point2():
     assert hits
     hit = hits[0]
     assert hit.direction == "bearish"
-    assert hit.status in {"forming", "marginal"}
+    # Status is decided at the hit's end bar (P3 + 2, no breakdown yet). There
+    # the close is ~5.3% ABOVE the point-2 level, i.e. past the 2% proximity
+    # band on the wrong side, so common._status_from_close classifies the
+    # setup as stale ("failed"). The old trailing-window status was "forming"
+    # only because later bars brought price back to the level.
+    assert hit.status == "failed"
     assert hit.end_price > hit.breakout_level
 
 

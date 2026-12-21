@@ -81,6 +81,10 @@ describe("PatternTfColumnsMatrix", () => {
     ));
     const headers = screen.getAllByRole("columnheader");
     expect(headers[0]).toHaveTextContent("Symbol");
+    // The trailing spacer column absorbs leftover table width; it is not a TF.
+    const spacer = screen.getByTestId("patterns-tfcolumns-scroll").querySelector('thead th[aria-hidden="true"]');
+    expect(spacer).not.toBeNull();
+    expect(spacer!.className).toContain("w-full");
     expect(headers.slice(1).map((h) => h.getAttribute("data-testid"))).toEqual([
       "patterns-tfcol-1M",
       "patterns-tfcol-1W",
@@ -807,5 +811,42 @@ describe("PatternTfColumnsMatrix", () => {
     expect(screen.queryAllByTestId(/^patterns-tfcol-row-/)).toHaveLength(total);
     expect(screen.queryByTestId("patterns-tfcol-show-more")).not.toBeInTheDocument();
     expect(screen.queryByText(`${total} of ${total} symbols`)).not.toBeInTheDocument();
+  });
+
+  test("TF column width stays capped with one populated timeframe: chip stack caps at 10rem and a full-width spacer absorbs leftover width", () => {
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("1D", [
+            makeRow("AAA", [makeHit({ symbol: "AAA", timeframe: "1D", pattern_name: "Ascending Channel" })]),
+          ]),
+        ]}
+        onSelect={vi.fn()}
+      />
+    ));
+    const table = screen.getByTestId("patterns-tfcolumns-scroll").querySelector("table")!;
+    const headers = within(table).getAllByRole("columnheader");
+    // Symbol column keeps a readable floor and the spacer takes the rest, so
+    // the single populated TF column cannot stretch to the table width.
+    expect(headers[0].className).toContain("min-w-32");
+    expect(headers[1]).toHaveAttribute("data-testid", "patterns-tfcol-1D");
+    const spacer = table.querySelector('thead th[aria-hidden="true"]');
+    expect(spacer).not.toBeNull();
+    expect(spacer!.className).toContain("w-full");
+
+    // Header and body rows stay column-aligned: the spacer is the same last
+    // column in both, and the TF header lines up with its body cell.
+    const row = screen.getByTestId("patterns-tfcol-row-AAA");
+    const cells = [...row.children];
+    expect(cells[cells.length - 1]).toHaveAttribute("aria-hidden", "true");
+    expect(cells).toHaveLength(headers.length + 1);
+    expect(cells.indexOf(screen.getByTestId("patterns-tfcell-AAA-1D"))).toBe(
+      headers.indexOf(screen.getByTestId("patterns-tfcol-1D")),
+    );
+
+    // The chip column is capped instead of centering the chip in a wide cell.
+    const stack = within(screen.getByTestId("patterns-tfcell-AAA-1D")).getByRole("button").parentElement!;
+    expect(stack.className).toContain("w-full");
+    expect(stack.className).toContain("max-w-40");
   });
 });

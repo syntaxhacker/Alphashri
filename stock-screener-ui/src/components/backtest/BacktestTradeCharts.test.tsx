@@ -1,16 +1,40 @@
 // @vitest-environment happy-dom
 import { describe, expect, test, vi, beforeAll } from "vitest";
+import { createRoot, createSignal } from "solid-js";
 import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import type { SymbolChartData } from "../../types/backtest";
-import { BacktestTradeCharts } from "./BacktestTradeCharts";
+import {
+  BacktestTradeCharts,
+  TRADE_CHART_MAX_MOUNTED,
+  TRADE_CHART_ROW_WINDOW,
+  createTradeChartBudget,
+  createTradeWindowCache,
+} from "./BacktestTradeCharts";
 import "@testing-library/jest-dom/vitest";
 
 // The real chart is heavy (lightweight-charts); stub it — this test covers the
 // per-trade row/list logic, not chart rendering.
 vi.mock("../chart/TradingViewChart", () => ({
-  TradingViewChart: (props: { markLines?: unknown; rsiData?: { period: number; data: (number | null)[] } }) => (
-    <div data-testid="tv" data-marklines={JSON.stringify(props.markLines ?? [])} data-rsi={JSON.stringify(props.rsiData?.data ?? null)} />
+  TradingViewChart: (props: {
+    markLines?: unknown;
+    rsiData?: { period: number; data: (number | null)[] };
+    entryLabels?: boolean;
+    executionLabels?: boolean;
+    hideLastPriceLine?: boolean;
+    candles?: unknown[];
+    emaData?: unknown[];
+  }) => (
+    <div
+      data-testid="tv"
+      data-marklines={JSON.stringify(props.markLines ?? [])}
+      data-rsi={JSON.stringify(props.rsiData?.data ?? null)}
+      data-ema={JSON.stringify(props.emaData ?? [])}
+      data-entry-labels={String(Boolean(props.entryLabels))}
+      data-execution-labels={String(Boolean(props.executionLabels))}
+      data-hide-last-price-line={String(Boolean(props.hideLastPriceLine))}
+      data-candle-count={props.candles?.length ?? 0}
+    />
   ),
 }));
 
@@ -56,7 +80,178 @@ function makeChartData(): SymbolChartData {
   } as unknown as SymbolChartData;
 }
 
+function makeManyTradeData(count: number): SymbolChartData {
+  const base = makeChartData();
+  const trades = Array.from({ length: count }, (_, i) => i + 1).flatMap((id) =>
+    (["entry", "exit"] as const).map((type) => ({
+      trade_id: id, type, time: "2026-05-07T09:15:00", date: "2026-05-07", candle_idx: 0, price: 100,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20, trading_costs: 2,
+        net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "TP", hold_duration_minutes: 60,
+        or_high: 105, or_low: 95,
+      },
+    })),
+  );
+  return { ...base, trades, total_trades: count } as unknown as SymbolChartData;
+}
+
 describe("BacktestTradeCharts", () => {
+  test("pattern badge appears in the per-trade row header when trade metadata carries a pattern", () => {
+    const data = makeChartData();
+    (data.trades[0].trade as unknown as Record<string, unknown>).matched_pattern_names = [
+      "Bear Flag",
+      "Head & Shoulders",
+    ];
+    (data.trades[0].trade as unknown as Record<string, unknown>).match_mode = "any";
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    expect(screen.getByTestId("trade-pattern-badge-0")).toHaveTextContent(
+      "Bear Flag OR Head & Shoulders",
+    );
+    cleanup();
+  });
+
+  test("draws entry/exit as markers only — no horizontal Entry/Exit price lines", () => {
+    render(() => <BacktestTradeCharts chartData={makeChartData()} />, { wrapper: UIProvider });
+    const chart = screen.getByTestId("tv");
+    const lines = chart.getAttribute("data-marklines") ?? "";
+    expect(lines).not.toContain("Entry");
+    expect(lines).not.toContain("Exit");
+    // Per-trade chart opts into detailed ENTRY/EXIT execution labels.
+    expect(chart).toHaveAttribute("data-entry-labels", "true");
+    expect(chart).toHaveAttribute("data-execution-labels", "true");
+    expect(chart).toHaveAttribute("data-hide-last-price-line", "true");
+    // Strategy reference levels still render.
+    expect(lines).toContain("SL 98.0");
+    expect(lines).toContain("TP 104.0");
+    cleanup();
+  });
+
+  test("daily per-trade chart keeps a tight 15-bar context around the trade", () => {
+    const base = makeChartData();
+    const start = new Date("2026-01-01T00:00:00Z").getTime();
+    const candles = Array.from({ length: 60 }, (_, i) => {
+      const day = new Date(start + i * 86400000).toISOString().slice(0, 10);
+      return {
+        time: `${day}T09:15:00`,
+        date: day,
+        time_str: "09:15",
+        open: 100 + i, high: 101 + i, low: 99 + i, close: 100 + i, volume: 1000,
+      };
+    });
+    const day30 = candles[29].date;
+    const mk = (type: "entry" | "exit", time: string) => ({
+      trade_id: 1, type, time, date: day30, candle_idx: 29, price: 100,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_time: `${day30}T09:15:00`, exit_time: `${day30}T15:30:00`,
+        entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20, trading_costs: 2,
+        net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "EOD", hold_duration_minutes: 60,
+        side: "SHORT",
+      },
+    });
+    const data = {
+      ...base,
+      candles,
+      trades: [mk("entry", `${day30}T09:15:00`), mk("exit", `${day30}T15:30:00`)],
+    } as unknown as SymbolChartData;
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    // 15 bars before + trade bar + 15 bars after = 31 candles (not the full 60).
+    expect(screen.getByTestId("tv")).toHaveAttribute("data-candle-count", "31");
+    cleanup();
+  });
+
+  test("per-trade chart overlays matched pattern trendlines and expands window to cover the pattern", () => {
+    const base = makeChartData();
+    const start = new Date("2026-01-01T00:00:00Z").getTime();
+    const candles = Array.from({ length: 60 }, (_, i) => {
+      const day = new Date(start + i * 86400000).toISOString().slice(0, 10);
+      return {
+        time: `${day}T09:15:00`, date: day, time_str: "09:15",
+        open: 100 + i, high: 101 + i, low: 99 + i, close: 100 + i, volume: 1000,
+      };
+    });
+    const entryDay = candles[29].date;
+    const patternStartDay = candles[5].date;
+    const patternEndDay = candles[28].date;
+    const mk = (type: "entry" | "exit", time: string) => ({
+      trade_id: 1, type, time, date: entryDay, candle_idx: 29, price: 100,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_time: `${entryDay}T09:15:00`, exit_time: `${entryDay}T15:30:00`,
+        entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: 20, trading_costs: 2,
+        net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "EOD", hold_duration_minutes: 60,
+        side: "SHORT",
+      },
+    });
+    const data = {
+      ...base,
+      candles,
+      trades: [mk("entry", `${entryDay}T09:15:00`), mk("exit", `${entryDay}T15:30:00`)],
+      pattern_overlays: [{
+        trade_id: 1,
+        patterns: [{
+          pattern_id: "bear_flag",
+          pattern_name: "Bear Flag",
+          start_date: patternStartDay,
+          end_date: patternEndDay,
+          trendlines: [[
+            { t: `${patternStartDay}T09:15:00`, price: 110 },
+            { t: `${patternEndDay}T09:15:00`, price: 130 },
+          ]],
+        }],
+      }],
+    } as unknown as SymbolChartData;
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    const chart = screen.getByTestId("tv");
+    // Window grows from 31 (15+1+15) to cover pattern bars 5..28 with 3-bar pad:
+    // start index 2, end index 44 => 43 candles.
+    expect(chart).toHaveAttribute("data-candle-count", "43");
+    const lines = JSON.parse(chart.getAttribute("data-ema") ?? "[]") as Array<{
+      label: string; color: string; data: (number | null)[]; width: number; dashed: boolean;
+    }>;
+    const patternLine = lines.find((line) => line.label === "pattern:bear_flag:0");
+    expect(patternLine).toBeTruthy();
+    expect(patternLine?.width).toBe(2);
+    expect(patternLine?.dashed).toBe(false);
+    expect(patternLine?.data.filter((v) => v != null).length).toBeGreaterThan(2);
+    cleanup();
+  });
+
+  test("per-trade header spells out Entry and Exit fill prices", () => {
+    const data = makeChartData();
+    (data.trades[0].trade as unknown as Record<string, unknown>).entry_price = 3132.3;
+    (data.trades[1].trade as unknown as Record<string, unknown>).exit_price = 3162.05;
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    const fills = screen.getByTestId("trade-fills-0");
+    expect(fills.textContent).toContain("Entry");
+    expect(fills.textContent).toContain("3,132.30");
+    expect(fills.textContent).toContain("Exit");
+    expect(fills.textContent).toContain("3,162.05");
+    cleanup();
+  });
+
+  test("per-trade header shows current timeframe and TF changer when wired", async () => {
+    const onTfChange = vi.fn();
+    const data = makeChartData();
+    (data as unknown as { timeframe: number }).timeframe = 1440;
+    render(() => (
+      <BacktestTradeCharts
+        chartData={data}
+        selectedTf={null}
+        onTfChange={onTfChange}
+      />
+    ), { wrapper: UIProvider });
+    expect(screen.getByTestId("trade-symbol-tf-NETWEB")).toHaveTextContent("1D");
+    expect(screen.getByTestId("trade-charts-tf-caption")).toHaveTextContent("TF");
+    const tf = screen.getByRole("combobox", { name: "Chart timeframe" }) as HTMLSelectElement;
+    expect(tf).toBeInTheDocument();
+    expect(tf.querySelector('option[value=""]')?.textContent).toBe("Native (1D)");
+    await fireEvent.input(tf, { target: { value: "15" } });
+    expect(onTfChange).toHaveBeenCalledWith("15");
+    cleanup();
+  });
+
   test("renders one row per trade with its own chart", () => {
     render(() => <BacktestTradeCharts chartData={makeChartData()} />, { wrapper: UIProvider });
     expect(screen.getByTestId("trade-charts")).toBeInTheDocument();
@@ -143,6 +338,35 @@ describe("BacktestTradeCharts", () => {
     return {
       ...base,
       trades: [mk(1, "entry", 10), mk(1, "exit", 10), mk(2, "entry", -5), mk(2, "exit", -5)],
+    } as unknown as SymbolChartData;
+  }
+
+  function makeDistinctTwoTradeData(): SymbolChartData {
+    const base = makeChartData();
+    const mk = (id: number, type: "entry" | "exit", levels: Record<string, number>) => ({
+      trade_id: id, type, time: "2026-05-07T09:15:00", date: "2026-05-07", candle_idx: 0, price: 100,
+      marker: { symbol: "triangle", color: "#00f", size: 10 },
+      trade: {
+        entry_price: 100, exit_price: 102, quantity: 10, gross_pnl: id === 1 ? 20 : -10,
+        trading_costs: 0, net_pnl: id === 1 ? 20 : -10, net_pnl_pct: 1,
+        exit_reason: "TP", hold_duration_minutes: 60,
+        ...levels,
+      },
+    });
+    return {
+      ...base,
+      trades: [
+        mk(1, "entry", {
+          sl_price: 90, tp_price: 110, or_high: 120, or_low: 80, pp: 100,
+          r1: 130, s1: 70, r2: 140, s2: 60, "52w_high": 150,
+        }),
+        mk(1, "exit", {}),
+        mk(2, "entry", {
+          sl_price: 190, tp_price: 210, or_high: 220, or_low: 180, pp: 200,
+          r1: 230, s1: 170, r2: 240, s2: 160, "52w_high": 250,
+        }),
+        mk(2, "exit", {}),
+      ],
     } as unknown as SymbolChartData;
   }
 
@@ -283,5 +507,153 @@ describe("BacktestTradeCharts", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].getAttribute("data-trade-number")).toBe("2");
     cleanup();
+  });
+
+  test("each per-trade card only draws its own trade's levels (no cross-trade leak)", () => {
+    render(() => <BacktestTradeCharts chartData={makeDistinctTwoTradeData()} />, { wrapper: UIProvider });
+    const charts = screen.getAllByTestId("tv");
+    expect(charts).toHaveLength(2);
+    const lines = (chart: HTMLElement) =>
+      (JSON.parse(chart.getAttribute("data-marklines") ?? "[]") as Array<{
+        yAxis: number;
+        label: { formatter: string };
+        includeInScale?: boolean;
+      }>).map((line) => line.label.formatter);
+
+    const first = lines(charts[0]);
+    expect(first).toContain("SL 90.00");
+    expect(first).toContain("TP 110.00");
+    expect(first).toContain("OR-H 120.00");
+    expect(first).toContain("OR-L 80.00");
+    expect(first).toContain("PP 100.00");
+    expect(first).toContain("52W 150.00");
+    for (const other of ["SL 190.00", "TP 210.00", "OR-H 220.00", "OR-L 180.00", "PP 200.00", "52W 250.00"]) {
+      expect(first).not.toContain(other);
+    }
+
+    const second = lines(charts[1]);
+    expect(second).toContain("SL 190.00");
+    expect(second).toContain("TP 210.00");
+    expect(second).toContain("OR-H 220.00");
+    expect(second).toContain("OR-L 180.00");
+    expect(second).toContain("PP 200.00");
+    expect(second).toContain("52W 250.00");
+    for (const other of ["SL 90.00", "TP 110.00", "OR-H 120.00", "OR-L 80.00", "PP 100.00", "52W 150.00"]) {
+      expect(second).not.toContain(other);
+    }
+    cleanup();
+  });
+
+  test("TF badge is only shown on the active symbol tab", () => {
+    const data = makeChartData();
+    (data as unknown as { timeframe: number }).timeframe = 1440;
+    render(() => (
+      <BacktestTradeCharts
+        chartData={data}
+        symbols={["NETWEB", "SBILIFE"]}
+        selectedSymbol="NETWEB"
+        onSymbolSelect={() => {}}
+      />
+    ), { wrapper: UIProvider });
+    expect(screen.getByTestId("trade-symbol-tf-NETWEB")).toHaveTextContent("1D");
+    expect(screen.queryByTestId("trade-symbol-tf-SBILIFE")).toBeNull();
+    cleanup();
+  });
+
+  test("missing exit_time keeps the entry centred in the window", () => {
+    const base = makeChartData();
+    const start = new Date("2026-01-01T00:00:00Z").getTime();
+    const candles = Array.from({ length: 60 }, (_, i) => {
+      const day = new Date(start + i * 86400000).toISOString().slice(0, 10);
+      return {
+        time: `${day}T09:15:00`, date: day, time_str: "09:15",
+        open: 100 + i, high: 101 + i, low: 99 + i, close: 100 + i, volume: 1000,
+      };
+    });
+    const entryDay = candles[29].date;
+    const data = {
+      ...base,
+      candles,
+      trades: [{
+        trade_id: 1, type: "entry", time: `${entryDay}T09:15:00`, date: entryDay, candle_idx: 29, price: 100,
+        marker: { symbol: "triangle", color: "#00f", size: 10 },
+        trade: {
+          entry_time: `${entryDay}T09:15:00`, entry_price: 100, exit_price: 102, quantity: 10,
+          gross_pnl: 20, trading_costs: 2, net_pnl: 18, net_pnl_pct: 1.8, exit_reason: "EOD",
+          hold_duration_minutes: 60, side: "SHORT",
+        },
+      }],
+    } as unknown as SymbolChartData;
+    render(() => <BacktestTradeCharts chartData={data} />, { wrapper: UIProvider });
+    // entry index 29 ± 15 daily pad -> 31 candles, not the old [14, 15] two bars.
+    expect(screen.getByTestId("tv")).toHaveAttribute("data-candle-count", "31");
+    cleanup();
+  });
+
+  test("windows a 100-trade list to the viewport row budget and caps mounted charts", () => {
+    render(() => <BacktestTradeCharts chartData={makeManyTradeData(100)} />, { wrapper: UIProvider });
+    const rows = screen.getByTestId("trade-charts").querySelectorAll("[data-trade-number]");
+    // Before this change all 100 cards (and, under the observer stub, 100 chart
+    // instances) were mounted. Now: a 12-row scroll window, 8 charts max.
+    expect(rows).toHaveLength(TRADE_CHART_ROW_WINDOW);
+    expect(screen.getAllByTestId("tv")).toHaveLength(TRADE_CHART_MAX_MOUNTED);
+    cleanup();
+  });
+
+  test("reuses the row and chart instance when chartData is replaced with an equivalent payload", () => {
+    const [data, setData] = createSignal(makeChartData());
+    render(() => <BacktestTradeCharts chartData={data()} />, { wrapper: UIProvider });
+    const row = screen.getByTestId("trade-symbol-0");
+    const chart = screen.getByTestId("tv");
+    // mapTrades allocates a fresh trade object; identity must not follow it.
+    setData(makeChartData());
+    expect(screen.getByTestId("trade-symbol-0")).toBe(row);
+    expect(screen.getByTestId("tv")).toBe(chart);
+    cleanup();
+  });
+
+  test("chart budget is a bounded LRU: newest requests win, releases free slots", () => {
+    createRoot((dispose) => {
+      const budget = createTradeChartBudget(2);
+      budget.request(1);
+      budget.request(2);
+      expect(budget.isGranted(1)).toBe(true);
+      expect(budget.isGranted(2)).toBe(true);
+
+      budget.request(3);
+      expect(budget.isGranted(1)).toBe(false);
+      expect(budget.isGranted(2)).toBe(true);
+      expect(budget.isGranted(3)).toBe(true);
+
+      budget.request(2); // touch 2, so 3 is now the least recent
+      budget.request(4);
+      expect(budget.isGranted(3)).toBe(false);
+      expect(budget.isGranted(2)).toBe(true);
+      expect(budget.isGranted(4)).toBe(true);
+
+      budget.release(2);
+      expect(budget.isGranted(3)).toBe(true);
+      dispose();
+    });
+  });
+
+  test("trade window cache reuses a slice per (bars, key) until the bars array changes", () => {
+    const cache = createTradeWindowCache();
+    const bars = [{ time: "2026-05-07T09:15:00", open: 1, high: 2, low: 1, close: 2, volume: 1 }];
+    let calls = 0;
+    const compute = () => {
+      calls += 1;
+      return { bars: [] };
+    };
+    const first = cache(bars, "1|09:15|09:20", compute);
+    const second = cache(bars, "1|09:15|09:20", compute);
+    expect(calls).toBe(1);
+    expect(second).toBe(first);
+
+    cache(bars, "2|09:15|09:20", compute);
+    expect(calls).toBe(2);
+
+    cache([...bars], "1|09:15|09:20", compute);
+    expect(calls).toBe(3);
   });
 });

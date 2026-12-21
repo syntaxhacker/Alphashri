@@ -147,6 +147,25 @@ def test_status_payload_shape():
     }
 
 
+def test_status_payload_carries_error_code_and_retryable():
+    payload = job_stream.status_payload({
+        "job_id": "cpj_err", "status": "failed", "done": 1, "total": 4,
+        "error": "The scan could not finish.",
+        "error_code": "scan_failed", "retryable": True,
+    })
+    assert payload["error"] == "The scan could not finish."
+    assert payload["error_code"] == "scan_failed"
+    assert payload["retryable"] is True
+
+
+def test_status_payload_omits_absent_error_extras():
+    payload = job_stream.status_payload({
+        "job_id": "cpj_ok", "status": "completed", "done": 4, "total": 4,
+    })
+    assert "error_code" not in payload
+    assert "retryable" not in payload
+
+
 def test_status_payload_carries_reuse_markers():
     payload = job_stream.status_payload({
         "job_id": "cpj_3", "status": "completed", "done": 10, "total": 10,

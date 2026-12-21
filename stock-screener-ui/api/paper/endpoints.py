@@ -2,6 +2,7 @@
 Additional endpoints: signals, risk, health, chart, config.
 """
 
+import logging
 import math
 
 from trading.indicators import ema as _ema
@@ -32,6 +33,7 @@ from trading.week52.config import WEEK52_LOOKBACK_DAYS
 from trading.week52.keys import PAPER_52W_CACHE_DIR, PAPER_52W_FILE_TTL_MINUTES
 
 console = Console()
+logger = logging.getLogger(__name__)
 
 
 def _entry_costs_est(entry_price, quantity, side) -> float:
@@ -97,8 +99,12 @@ def get_signals(user: "User" = Depends(get_current_user)):
             "signals": signals,
             "timestamp": datetime.now(config.IST).isoformat(),
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("failed to load paper signals")
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "signals_unavailable", "message": "Failed to load signals"},
+        )
 
 
 @router.post("/signal/create")
@@ -206,6 +212,16 @@ def _find_last_trading_day(upstox_api, symbol: str, from_date: str, max_days: in
                     actual_date = frame_last_date(df)
                     if actual_date is not None:
                         console.print(f"[dim]Requested {check_date}, got data from {actual_date}[/dim]")
+                        # Keep the successful probe: the caller looks this date
+                        # up in the chart cache right after, and without the
+                        # save it re-fetched the same session from upstream.
+                        try:
+                            sessions = ist_session_dates(df.index)
+                            keep = [s == actual_date for s in sessions]
+                            if any(keep):
+                                save_cached_candles(symbol, actual_date, df[keep])
+                        except Exception:
+                            pass
                         return actual_date
         except Exception:
             continue
@@ -643,7 +659,17 @@ def get_paper_chart(
                 console.print(f"[yellow]Auto-fallback failed: {e}[/yellow]")
 
         if df is None or df.empty:
-            return {"error": f"No data for {symbol} on {date}", "symbol": symbol, "date": date}
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "no_candles",
+                    "message": (
+                        f"No price data for {symbol} on {date}. "
+                        "Check the symbol or pick another trading day."
+                    ),
+                    "details": {"symbol": symbol, "date": date},
+                },
+            )
 
         # Filter to last single trading day if intraday_only=True. Grouping
         # is by IST session date (canonical frame_last_date), not raw index
@@ -968,9 +994,19 @@ def get_paper_chart(
             "cached": cached,
         }
 
-    except Exception as e:
-        console.print(f"[red]Error fetching chart data: {e}[/red]")
-        return {"error": str(e), "symbol": symbol, "date": date}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("failed to build paper chart for %s on %s", symbol, date)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "chart_data_unavailable",
+                "message": "Failed to load chart data. Retry shortly.",
+                "symbol": symbol,
+                "date": date,
+            },
+        )
 
 
 @router.get("/config")
@@ -996,8 +1032,15 @@ def get_strategy_config_endpoint(
         }
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to load config: {e}")
+    except Exception:
+        logger.exception("failed to load strategy config")
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "strategy_config_load_failed",
+                "message": "Failed to load config",
+            },
+        )
 
 
 @router.put("/config")
@@ -1030,8 +1073,15 @@ def update_strategy_config_endpoint(
                 "message": f"Config '{name}' updated",
                 "config": config_data.to_dict(),
             }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to update config: {e}")
+    except Exception:
+        logger.exception("failed to update strategy config")
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "strategy_config_update_failed",
+                "message": "Failed to update config",
+            },
+        )
 
 
 @router.post("/config/reset")
@@ -1081,8 +1131,15 @@ def reset_strategy_config_endpoint(name: str = "orb_default", user: "User" = Dep
             }
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to reset config: {e}")
+    except Exception:
+        logger.exception("failed to reset strategy config")
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "strategy_config_reset_failed",
+                "message": "Failed to reset config",
+            },
+        )
 
 
 CACHE_52W_DIR = Path(__file__).parent.parent.parent / PAPER_52W_CACHE_DIR
@@ -1158,5 +1215,12 @@ def get_52w_levels(symbol: str, user: "User" = Depends(get_current_user)):
         return {"symbol": symbol.upper(), "high_52w": 0, "low_52w": 0}
     except HTTPException:
         raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to fetch 52W data: {e}")
+    except Exception:
+        logger.exception("failed to fetch 52W data for %s", symbol)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "week52_unavailable",
+                "message": "Failed to fetch 52W data",
+            },
+        )

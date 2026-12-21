@@ -227,12 +227,24 @@ export function DecisionHero(props: { view: DecisionView }): JSX.Element {
 
   createEffect(() => {
     if (!statsOpen()) return;
+    // Scroll fires at frame rate; coalesce to one geometry read per frame so
+    // an open popover cannot force a layout on every scroll event. A resize is
+    // rare (and must repaint immediately), so it recomputes synchronously.
+    let frame = 0;
     const recompute = () => setReposition((n) => n + 1);
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        recompute();
+      });
+    };
     window.addEventListener("resize", recompute);
-    document.addEventListener("scroll", recompute, true);
+    document.addEventListener("scroll", onScroll, true);
     onCleanup(() => {
       window.removeEventListener("resize", recompute);
-      document.removeEventListener("scroll", recompute, true);
+      document.removeEventListener("scroll", onScroll, true);
+      if (frame) cancelAnimationFrame(frame);
     });
   });
 

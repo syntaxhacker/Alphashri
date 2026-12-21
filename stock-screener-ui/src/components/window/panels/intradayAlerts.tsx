@@ -474,7 +474,6 @@ export function IntradayAlertsView(props: {
               size="xs"
               variant="subtle"
               aria-label="Refresh alerts"
-              title="Refresh alerts"
               data-testid="intraday-alerts-refresh"
               loading={isRefreshing()}
               onClick={() => props.onRefresh()}

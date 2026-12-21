@@ -77,4 +77,30 @@ describe("runStrategyRunner", () => {
     await runStrategyRunner(single as any);
     expect(JSON.parse((mockFetch.mock.calls[0][1] as RequestInit).body as string).bot_uuids).toEqual(["only-one"]);
   });
+
+  it("forwards the abort signal to fetch", async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) } as Response);
+    const controller = new AbortController();
+
+    await runStrategyRunner(config as any, controller.signal);
+
+    const [, opts] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(opts.signal).toBe(controller.signal);
+  });
+
+  it("rejects with an AbortError when the request is aborted", async () => {
+    mockFetch.mockImplementation((_url: string, opts: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        opts.signal?.addEventListener("abort", () =>
+          reject(new DOMException("The operation was aborted.", "AbortError")),
+        );
+      }),
+    );
+    const controller = new AbortController();
+
+    const pending = runStrategyRunner(config as any, controller.signal);
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
 });

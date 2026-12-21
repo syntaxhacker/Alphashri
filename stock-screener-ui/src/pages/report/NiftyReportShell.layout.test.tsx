@@ -171,6 +171,10 @@ vi.mock("./NiftyItmPeFlow", () => ({
 }));
 
 const { NiftyReportShell } = await import("./NiftyReportShell");
+// The desk is a lazy boundary now; warm it during collection so each test's
+// first click resolves within the default findBy timeout instead of paying the
+// whole module-graph transform inside the assertion window.
+await import("./ReportWindowDesk");
 
 function mount() {
   return render(() => (

@@ -23,7 +23,7 @@ import { usePatternsNarrow } from "@/components/patterns/narrowLayout";
 import { ResultsSearch } from "@/components/patterns/ResultsSearch";
 import { ReplayScanControl, type ReplayScanArgs } from "@/components/patterns/ReplayScanControl";
 import { formatIstDateStamp } from "@/components/patterns/datetime";
-import { isLiveUniverse } from "@/state/chartPatterns";
+import { isLiveUniverse, resultsPageLimit } from "@/state/chartPatterns";
 import { formatNumberIN } from "@/utils/ui-helpers";
 import type { IndexGroup } from "@/config/indexGroups";
 import type { PatternFilters, TFSpec } from "@/types/chartPatterns";
@@ -68,6 +68,17 @@ export interface ResultsToolbarProps {
   copyFailed: () => boolean;
   streaming: () => boolean;
   total: () => number;
+  /**
+   * Server offset of the loaded results window (rows already fetched). Absent
+   * on older test doubles / before paging is wired: treated as 0.
+   */
+  resultsOffset?: () => number;
+  /** Server-reported rows past the loaded window; absent = derived from total. */
+  resultsHasMore?: () => boolean;
+  /** Page size override for the page count; absent = the loader's own limit. */
+  resultsPageSize?: () => number;
+  /** Load the next results page. The control renders only when provided. */
+  loadMore?: () => void;
 }
 
 /** Both rows of scan/result controls rendered below the UniverseBar band. */
@@ -76,6 +87,21 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
   // The live pseudo-universe is read-only (backend live loop): no scan
   // affordance in this toolbar may stay enabled for it.
   const liveScope = () => isLiveUniverse(props.universe());
+  // Paging window: `resultsOffset` is the server cursor of the loaded window,
+  // so the count stays honest across pages instead of reading results().length
+  // (which a client-only filter or a mid-stream flush can skew).
+  const resultsOffset = () => Math.max(0, props.resultsOffset?.() ?? 0);
+  const pageSize = () =>
+    Math.max(1, props.resultsPageSize?.() ?? resultsPageLimit(props.filters()));
+  const windowEnd = () => {
+    const total = props.total();
+    const end = Math.max(resultsOffset(), props.rawResultCount());
+    return total > 0 ? Math.min(end, total) : end;
+  };
+  const hasMore = () => props.resultsHasMore?.() ?? windowEnd() < props.total();
+  const pageCount = () => Math.max(1, Math.ceil(Math.max(0, props.total()) / pageSize()));
+  const page = () =>
+    Math.min(pageCount(), Math.max(1, Math.ceil(resultsOffset() / pageSize())));
 
   const symbolFilter = () => (
     <SymbolFilter
@@ -218,6 +244,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
           { value: "big", label: "Big" },
           { value: "others", label: "Other" },
         ]}
+        aria-label="Index group"
         value={props.indexGroup()}
         onChange={(v) => {
           if (v === "all" || v === "big" || v === "others") props.changeIndexGroup(v);
@@ -310,12 +337,35 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
         when={
           !props.streaming() &&
           !props.matrixAllTimeframes?.() &&
-          props.rawResultCount() < props.total()
+          windowEnd() < props.total()
         }
       >
         <Text size="xs" c="dimmed" data-testid="patterns-showing-count">
-          {`Showing ${formatNumberIN(props.rawResultCount())} of ${formatNumberIN(props.total())}`}
+          {`Showing ${formatNumberIN(windowEnd())} of ${formatNumberIN(props.total())}`}
         </Text>
+      </Show>
+      <Show when={props.loadMore && (hasMore() || pageCount() > 1)}>
+        <Box
+          className="flex shrink-0 items-center gap-2"
+          data-testid="patterns-results-paging"
+        >
+          <Show when={pageCount() > 1}>
+            <Text size="xs" c="dimmed" data-testid="patterns-page-count">
+              {`Page ${formatNumberIN(page())} of ${formatNumberIN(pageCount())}`}
+            </Text>
+          </Show>
+          <Show when={props.loadMore && hasMore()}>
+            <Button
+              size="xs"
+              variant="subtle"
+              onClick={() => props.loadMore?.()}
+              disabled={props.streaming()}
+              data-testid="patterns-load-more"
+            >
+              Load more
+            </Button>
+          </Show>
+        </Box>
       </Show>
     </>
   );

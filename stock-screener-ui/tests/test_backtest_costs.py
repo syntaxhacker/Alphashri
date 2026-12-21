@@ -614,6 +614,41 @@ class TestCostProportions:
         assert result['breakdown']['buy_brokerage'] == result['breakdown']['sell_brokerage']
 
 
+class TestSideAwareLegs:
+    """SHORT trades swap the buy/sell legs so STT/stamp land on the right one."""
+
+    def test_default_side_is_long(self):
+        """Omitting side stays backwards compatible with LONG."""
+        assert costs.calculate_trading_costs(200.0, 190.0, 50) == costs.calculate_trading_costs(
+            200.0, 190.0, 50, side="LONG"
+        )
+
+    def test_unknown_side_falls_back_to_long(self):
+        """Any non-SHORT label keeps the legacy LONG leg mapping."""
+        assert costs.calculate_trading_costs(200.0, 190.0, 50, side="BUY") == costs.calculate_trading_costs(
+            200.0, 190.0, 50, side="LONG"
+        )
+
+    def test_short_charges_stt_on_entry_and_stamp_on_exit(self):
+        entry, exit_price, quantity = 200.0, 190.0, 50
+        result = costs.calculate_trading_costs(entry, exit_price, quantity, side="SHORT")
+
+        # Short sells at entry (STT) and buys back at exit (stamp duty).
+        assert result["breakdown"]["sell_stt"] == round(entry * quantity * costs.STT_PCT, 2)
+        assert result["breakdown"]["buy_stamp_duty"] == round(exit_price * quantity * costs.STAMP_DUTY_PCT, 2)
+
+    def test_short_total_differs_from_long_when_prices_differ(self):
+        long_costs = costs.calculate_trading_costs(200.0, 190.0, 50, side="LONG")
+        short_costs = costs.calculate_trading_costs(200.0, 190.0, 50, side="SHORT")
+        assert short_costs["total_costs"] != long_costs["total_costs"]
+
+    def test_short_and_long_agree_at_same_price(self):
+        """Equal entry/exit makes the leg swap a no-op."""
+        assert costs.calculate_trading_costs(100.0, 100.0, 100, side="SHORT") == costs.calculate_trading_costs(
+            100.0, 100.0, 100, side="LONG"
+        )
+
+
 class TestComputeStats:
     """Pinned canonical semantics for backtest.stats.compute_stats."""
 
@@ -1025,7 +1060,12 @@ class TestSlTpThreading:
             95.0, 120.0, {}, "TARGET", 2,
         )
         assert trades[0]["sl_price"] == 95.0 and trades[0]["tp_price"] == 120.0
-        assert trades[0]["stop"] == 95.0 and trades[0]["target"] == 120.0
+        # Canonical keys only: stop/target/hold_days are no longer emitted.
+        assert "stop" not in trades[0] and "target" not in trades[0]
+        assert "hold_days" not in trades[0]
+        assert trades[0]["side"] == "LONG"
+        assert trades[0]["date"] == "2026-10-05"
+        assert trades[0]["hold_duration_minutes"] == 2 * 1440
 
     def test_week42_close_position_threads_stop_target_as_sl_tp(self):
         import pandas as pd
@@ -1053,5 +1093,14 @@ class TestSlTpThreading:
         assert trade["exit_reason"] == "TARGET"
         assert trade["sl_price"] == round(102.137 - 2.0, 2) == 100.14 != 102.137 - 2.0
         assert trade["tp_price"] == round(102.137 + 2 * 2.0, 2) == 106.14 != 102.137 + 4.0
-        assert trade["stop"] == trade["sl_price"]
-        assert trade["target"] == trade["tp_price"]
+        # Canonical keys only: stop/target/hold_days are no longer emitted.
+        assert "stop" not in trade and "target" not in trade
+        assert "hold_days" not in trade
+        assert trade["side"] == "LONG"
+        assert trade["date"] == "2026-10-06"
+        assert trade["entry_date"] == "2026-10-06" and trade["exit_date"] == "2026-10-06"
+        assert trade["hold_duration_minutes"] == 1 * 1440
+        assert trade["gross_pnl_pct"] > 0
+        assert trade["net_pnl_pct"] == round(
+            trade["net_pnl"] / (trade["entry_price"] * trade["quantity"]) * 100, 2
+        )

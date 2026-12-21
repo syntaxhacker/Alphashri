@@ -4,25 +4,25 @@ import * as palette from "@/ui/palette";
 
 describe("typeConfig", () => {
   test("has config for success type", () => {
-    expect(typeConfig.success.icon).toBe("✓");
+    expect(typeConfig.success.icon).toBe("check");
     expect(typeConfig.success.color).toBe(palette.POSITIVE);
     expect(typeConfig.success.borderColor).toBe(palette.POSITIVE);
   });
 
   test("has config for error type", () => {
-    expect(typeConfig.error.icon).toBe("✕");
+    expect(typeConfig.error.icon).toBe("x");
     expect(typeConfig.error.color).toBe(palette.NEGATIVE);
     expect(typeConfig.error.borderColor).toBe(palette.NEGATIVE);
   });
 
   test("has config for warning type", () => {
-    expect(typeConfig.warning.icon).toBe("⚠");
+    expect(typeConfig.warning.icon).toBe("alert-triangle");
     expect(typeConfig.warning.color).toBe(palette.WARNING);
     expect(typeConfig.warning.borderColor).toBe(palette.WARNING);
   });
 
   test("has config for info type", () => {
-    expect(typeConfig.info.icon).toBe("ℹ");
+    expect(typeConfig.info.icon).toBe("info-circle");
     expect(typeConfig.info.color).toBe(palette.INFO);
     expect(typeConfig.info.borderColor).toBe(palette.INFO);
   });

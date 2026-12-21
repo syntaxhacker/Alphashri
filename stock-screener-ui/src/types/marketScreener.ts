@@ -157,6 +157,31 @@ export interface MarketRow extends Partial<MarketExtraFields> {
 /** Backend aggregates block passthrough — F11 lanes own its interpretation. */
 export type MarketAggregates = Record<string, unknown>;
 
+/**
+ * One US index quote riding beside the equity frame (wire `indices`). The
+ * backend emits `close`/`change` (percent) alongside identity and its own
+ * freshness metadata; the envelope's `asOf`/`updateMode` describe the stock
+ * frame only, so an index row never inherits them.
+ */
+export interface MarketIndexQuote {
+  /** Display id (e.g. "SPX"). */
+  symbol?: string | null;
+  name?: string | null;
+  kind?: string | null;
+  currency?: string | null;
+  /** Index level. */
+  close?: number | null;
+  /** Change in percent. */
+  change?: number | null;
+  /** Provider id, e.g. "upstox_global" or "tradingview". */
+  source?: "upstox_global" | "tradingview" | (string & {});
+  /** The row's own stamp, never the envelope's `asOf`. */
+  as_of?: string | null;
+  latency_seconds?: number | null;
+  /** True when the row is delayed (an unknown delay counts as delayed). */
+  delayed?: boolean;
+}
+
 export interface MarketSnapshot {
   asOf: string | null;
   universe: string;
@@ -177,4 +202,9 @@ export interface MarketSnapshot {
   capTierCounts?: Record<string, number>;
   /** Opaque backend aggregates passthrough (validated as a plain record). */
   aggregates?: MarketAggregates | null;
+  /**
+   * US index quotes carried beside the equity frame (wire `indices`; US
+   * universe only). Absent on India frames and legacy cached payloads.
+   */
+  indices?: MarketIndexQuote[];
 }

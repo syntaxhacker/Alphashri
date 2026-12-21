@@ -16,9 +16,12 @@ import { getPnLTextColor } from "@/utils/ui-helpers";
 import {
   activeIndicatorChipWindow,
   markerLegendEntries,
+  newestHit,
   PatternChartBody,
   prioritizeCompactChips,
   resolveCloseSeries,
+  sourceChipLabel,
+  stableSet,
 } from "./PatternChartBody";
 import { displayStatusForHit } from "./patternDisplayStatus";
 import {
@@ -26,6 +29,20 @@ import {
   chartIndicatorPrefs,
   setChartIndicator,
 } from "@/state/chartIndicators";
+
+const dataObjectId = vi.hoisted(() => {
+  const ids = new WeakMap<object, number>();
+  let next = 0;
+  return (value: unknown): string => {
+    if (value == null || typeof value !== "object") return "none";
+    let id = ids.get(value);
+    if (id == null) {
+      id = ++next;
+      ids.set(value, id);
+    }
+    return String(id);
+  };
+});
 
 vi.mock("./PatternTradingViewChart", () => ({
   PatternTradingViewChart: (props: {
@@ -46,6 +63,7 @@ vi.mock("./PatternTradingViewChart", () => ({
       data-market={props.market ?? "unset"}
       data-timeframe={props.timeframe ?? "unset"}
       data-data-candles={String(props.data?.candles.length ?? -1)}
+      data-data-id={dataObjectId(props.data)}
       data-hidden={[...(props.hiddenNames ?? [])].sort().join(",")}
       data-history-count={String(props.historyHits?.length ?? -1)}
       data-history-ids={(props.historyHits ?? []).map((h) => String(h.id ?? h.symbol)).join(",")}
@@ -323,6 +341,70 @@ describe("PatternChartBody", () => {
     );
   });
 
+  test("opens with optional layers hidden and still draws the pattern", () => {
+    const illustrated: PatternHitDTO = {
+      ...HIT,
+      trendlines: [
+        [
+          { t: "2026-09-25", price: 103 },
+          { t: "2026-09-26", price: 106 },
+        ],
+        [
+          { t: "2026-09-25", price: 99 },
+          { t: "2026-09-26", price: 101 },
+        ],
+      ],
+    };
+    const week52: LevelBookLevel = {
+      ...PDH_LEVEL,
+      id: "w52h",
+      kind: "resistance",
+      source: "week52",
+      role: "52w_high",
+      label: null,
+      price: 120,
+    };
+    render(() => (
+      <PatternChartBody
+        hit={illustrated}
+        candles={CANDLES}
+        timeframe="1D"
+        indicators={INDICATORS}
+        srZones={ZONES}
+        levelBook={levelBookWith([week52])}
+      />
+    ));
+
+    const hiddenNames = () =>
+      (screen.getByTestId("pattern-tv-stub").getAttribute("data-hidden") ?? "")
+        .split(",")
+        .filter(Boolean);
+    // Reference levels, IM/OI, studies and zones all open off…
+    expect(hiddenNames()).toEqual(
+      expect.arrayContaining([
+        "IM",
+        "OI",
+        "SMA20",
+        "52W High",
+        "Support",
+        "Resistance",
+        "S/R",
+      ]),
+    );
+    // …while the pattern's own geometry is the hit.
+    expect(screen.getByTestId("patterns-chart-legend-item-Falling Wedge")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // The legend is the switch: IM turns on and leaves the hidden set.
+    const im = screen.getByTestId("patterns-chart-legend-item-IM");
+    expect(im).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(im);
+    expect(im).toHaveAttribute("aria-pressed", "true");
+    expect(hiddenNames()).not.toContain("IM");
+  });
+
   test("with a hit: chart keeps the 80/20 split and the side column renders", () => {
     render(() => <PatternChartBody hit={HIT} candles={CANDLES} />);
     const column = screen.getByTestId("patterns-chart-column");
@@ -589,7 +671,7 @@ describe("PatternChartBody", () => {
     expect(bar.className).toContain("w-full");
 
     const im = screen.getByTestId("patterns-implied-move");
-    expect(im).toHaveTextContent("IM ±5.0% · ±₹67.3 · 29 DEC");
+    expect(im).toHaveTextContent("Implied move (29 Dec expiry) ±5.0% · ±₹67.3");
     expect(im.className).toContain("min-w-0");
     const oi = screen.getByTestId("patterns-oi-levels");
     expect(oi).toHaveTextContent("OI · S 1,350 · R 1,400 · MP 1,350");
@@ -836,6 +918,23 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("patterns-fullscreen-list-stub")).toHaveAttribute("data-count", "4");
   });
 
+  test("an identical rebuild reuses the previous chart data object", () => {
+    const [candles, setCandles] = createSignal(CANDLES);
+    render(() => <PatternChartBody hit={HIT} candles={candles()} />);
+    const chart = screen.getByTestId("pattern-tv-stub");
+    const first = chart.getAttribute("data-data-id");
+    expect(first).not.toBe("none");
+
+    // A new array with identical content: the memo must hand the chart the
+    // very same data object instead of rebuilding every layer downstream.
+    setCandles(CANDLES.map((c) => ({ ...c })));
+    expect(chart.getAttribute("data-data-id")).toBe(first);
+
+    // A real content change still builds a new object.
+    setCandles([...CANDLES, { t: "2026-09-27", o: 104, h: 107, l: 103, c: 106, v: 1300 }]);
+    expect(chart.getAttribute("data-data-id")).not.toBe(first);
+  });
+
   test("clicking the history list calls onSelectHit with the selected hit payload", () => {
     const hits: PatternHitDTO[] = [
       { ...HIT, id: 1, end_date: "2026-09-26", pattern_id: "a", symbol: "AAA" },
@@ -1039,6 +1138,110 @@ describe("PatternChartBody", () => {
     );
   });
 
+  test("source chip: Upstox with 120s latency reads 2m delayed", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={120}
+      />
+    ));
+    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Upstox · 2m delayed");
+  });
+
+  test("source chip: Yahoo without a latency reads delayed, never live", () => {
+    render(() => (
+      <PatternChartBody hit={null} candles={[]} market="usa" source="yahoo" />
+    ));
+    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Yahoo · delayed");
+  });
+
+  test("source chip: 0s latency reads live", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={0}
+      />
+    ));
+    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Upstox · live");
+  });
+
+  test("source chip: 30s latency reads delayed, never live", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={30}
+      />
+    ));
+    const chip = screen.getByTestId("patterns-feed-badge");
+    expect(chip).toHaveTextContent("Upstox · 30s delayed");
+    expect(chip).not.toHaveTextContent("live");
+  });
+
+  test("source chip: latency above the 1s tolerance can never read live", () => {
+    const plain = render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={31}
+      />
+    ));
+    const chip = screen.getByTestId("patterns-feed-badge");
+    expect(chip).toHaveTextContent("Upstox · 31s delayed");
+    expect(chip).not.toHaveTextContent("live");
+    plain.unmount();
+
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        market="usa"
+        source="yahoo"
+        latencySeconds={90}
+      />
+    ));
+    expect(screen.getByTestId("patterns-feed-badge")).toHaveTextContent("Yahoo · 2m delayed");
+  });
+
+  test("source chip: structured source replaces the loose feed/delay labels", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        market="usa"
+        source="upstox"
+        latencySeconds={0}
+        feedLabel="Yahoo"
+        delayLabel="~15 min"
+      />
+    ));
+    const chip = screen.getByTestId("patterns-feed-badge");
+    expect(chip).toHaveTextContent("Upstox · live");
+    expect(chip).not.toHaveTextContent("Yahoo");
+    expect(chip).not.toHaveTextContent("~15 min");
+  });
+
+  test("sourceChipLabel: absent source renders nothing; malformed latency stays delayed", () => {
+    expect(sourceChipLabel(undefined, 5)).toBeNull();
+    expect(sourceChipLabel("", 5)).toBeNull();
+    expect(sourceChipLabel("upstox", undefined)).toBe("Upstox · delayed");
+    expect(sourceChipLabel("upstox", Number.NaN)).toBe("Upstox · delayed");
+    expect(sourceChipLabel("upstox", -1)).toBe("Upstox · delayed");
+    expect(sourceChipLabel("upstox", 0)).toBe("Upstox · live");
+    expect(sourceChipLabel("upstox", 1)).toBe("Upstox · live");
+    expect(sourceChipLabel("upstox", 2)).toBe("Upstox · 2s delayed");
+  });
+
   test("market=usa: close and LTP render in USD with no rupee symbol", () => {
     render(() => (
       <PatternChartBody
@@ -1106,10 +1309,11 @@ describe("PatternChartBody", () => {
     const chart = screen.getByTestId("pattern-tv-stub");
     expect(chart).toHaveAttribute("data-timeframe", "5m");
     expect(chart).toHaveAttribute("data-data-candles", "2");
-    // Default SMA20 is on; every other indicator starts hidden.
+    // Optional studies start hidden; SMA20 is a default-on row but the chart
+    // opens with it off, so only the pattern geometry is drawn.
     expect(chart).toHaveAttribute(
       "data-hidden",
-      "BB,Crosses,Pivots,Resistance,S/R,SMA200,SMA50,Support,VWAP",
+      "BB,Crosses,IM,OI,Pivots,Resistance,S/R,SMA20,SMA200,SMA50,Support,VWAP",
     );
 
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
@@ -1119,6 +1323,9 @@ describe("PatternChartBody", () => {
 
   test("raw zones that cannot be drawn show 'No zones' without a count badge", () => {
     setChartIndicator("srZones", true);
+    // SMA20 is off by default; enable it so the count proves the stale zones
+    // and the book's PDH/PDL session levels are not counted.
+    setChartIndicator("sma20", true);
     const stale: SRZone[] = Array.from({ length: 4 }, (_, index) => ({
       kind: "support",
       top: 110 + index,
@@ -1346,7 +1553,7 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("chart-indicator-vwap-reason")).toHaveTextContent("Intraday only");
   });
 
-  test("default state shows active-indicator chips: SMA20 only (PDH/PDL session levels are not drawn)", () => {
+  test("default state draws no active-indicator chips: SMA20 starts hidden", () => {
     render(() => (
       <PatternChartBody
         hit={HIT}
@@ -1356,13 +1563,9 @@ describe("PatternChartBody", () => {
         levelBook={levelBookWith([PDH_LEVEL, PDL_LEVEL])}
       />
     ));
-    const row = screen.getByTestId("chart-active-indicators");
-    expect(row).toHaveAttribute("data-active-count", "1");
-    expect(row.querySelectorAll("[data-indicator]")).toHaveLength(1);
-    expect(row.querySelector('[data-indicator="sma20"]')).toHaveTextContent("SMA20");
-    expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
-    expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
-    expect(row.querySelector('[data-indicator="sma50"]')).toBeNull();
+    // Every optional study is off on open; the menu still offers SMA20.
+    expect(screen.queryByTestId("chart-active-indicators")).toBeNull();
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("0");
   });
 
   test("a PDH-only LevelBook does not make pdh drawable (session levels are not drawn)", () => {
@@ -1375,11 +1578,9 @@ describe("PatternChartBody", () => {
         levelBook={levelBookWith([PDH_LEVEL])}
       />
     ));
-    const row = screen.getByTestId("chart-active-indicators");
-    expect(row).toHaveAttribute("data-active-count", "1");
-    expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
-    expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
-    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("1");
+    // No optional study is drawn on open, so there is no chip row.
+    expect(screen.queryByTestId("chart-active-indicators")).toBeNull();
+    expect(screen.getByTestId("patterns-chart-indicators-count")).toHaveTextContent("0");
 
     fireEvent.click(screen.getByTestId("patterns-chart-indicators-trigger"));
     expect(screen.queryByTestId("chart-indicator-pdh")).toBeNull();
@@ -1401,10 +1602,7 @@ describe("PatternChartBody", () => {
         levelBook={levelBookWith([legacyPdl])}
       />
     ));
-    const row = screen.getByTestId("chart-active-indicators");
-    expect(row).toHaveAttribute("data-active-count", "1");
-    expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
-    expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
+    expect(screen.queryByTestId("chart-active-indicators")).toBeNull();
   });
 
   test("a week52 level labelled PDH does not make pdh drawable (titles never consulted)", () => {
@@ -1422,10 +1620,7 @@ describe("PatternChartBody", () => {
         levelBook={levelBookWith([week52Mislabel])}
       />
     ));
-    const row = screen.getByTestId("chart-active-indicators");
-    expect(row).toHaveAttribute("data-active-count", "1");
-    expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
-    expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
+    expect(screen.queryByTestId("chart-active-indicators")).toBeNull();
   });
 
   test("a session PDL labelled PDH does not make pdl drawable", () => {
@@ -1443,10 +1638,7 @@ describe("PatternChartBody", () => {
         levelBook={levelBookWith([mislabelledPdl])}
       />
     ));
-    const row = screen.getByTestId("chart-active-indicators");
-    expect(row).toHaveAttribute("data-active-count", "1");
-    expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
-    expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
+    expect(screen.queryByTestId("chart-active-indicators")).toBeNull();
   });
 
   test("a PDH labelled 'Prev High' is not drawn, so no TV title is hidden for it", () => {
@@ -1519,7 +1711,7 @@ describe("PatternChartBody", () => {
     expect(hiddenNames).not.toContain("PDH");
   });
 
-  test("no LevelBook: only the SMA20 chip, no pdh/pdl chips", () => {
+  test("no LevelBook: no active-indicator chip row on open", () => {
     render(() => (
       <PatternChartBody
         hit={HIT}
@@ -1528,11 +1720,7 @@ describe("PatternChartBody", () => {
         indicators={INDICATORS}
       />
     ));
-    const row = screen.getByTestId("chart-active-indicators");
-    expect(row).toHaveAttribute("data-active-count", "1");
-    expect(row.querySelector('[data-indicator="sma20"]')).toHaveTextContent("SMA20");
-    expect(row.querySelector('[data-indicator="pdh"]')).toBeNull();
-    expect(row.querySelector('[data-indicator="pdl"]')).toBeNull();
+    expect(screen.queryByTestId("chart-active-indicators")).toBeNull();
   });
 
   test("all-on chips label every non-Crosses active row including S/R", () => {
@@ -1907,5 +2095,31 @@ describe("PatternChartBody", () => {
     ).toHaveLength(0);
     expect(screen.queryByTestId("dock-panel-skeleton")).toBeNull();
     expect(screen.queryByTestId("dock-panel-identity")).toBeNull();
+  });
+});
+
+describe("stable identity helpers", () => {
+  test("stableSet keeps the previous set when the values are unchanged", () => {
+    const previous = new Set(["a", "b"]);
+    expect(stableSet(previous, new Set(["b", "a"]))).toBe(previous);
+    expect(stableSet(previous, new Set(["a"]))).not.toBe(previous);
+    expect(stableSet(null, new Set(["a"]))).toEqual(new Set(["a"]));
+  });
+
+  test("newestHit matches the one-slot selectLastN order", () => {
+    const hits = [
+      { id: 3, end_date: "2026-09-20", confidence: 90 },
+      { id: 1, end_date: "2026-09-26", confidence: 50 },
+      { id: 2, end_date: "2026-09-26", confidence: 40 },
+    ];
+    expect(newestHit(hits)?.id).toBe(1);
+    expect(newestHit([])).toBeNull();
+    // Full tie keeps the first occurrence, like the stable sort.
+    expect(
+      newestHit([
+        { id: 7, end_date: "2026-09-26", confidence: 50 },
+        { id: 8, end_date: "2026-09-26", confidence: 50 },
+      ])?.id,
+    ).toBe(7);
   });
 });

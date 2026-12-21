@@ -139,10 +139,10 @@ def tag_instruments(tmp_path):
         {"segment": "NSE_EQ", "instrument_type": "EQ", "isin": "INE982V01025", "trading_symbol": "JETFREIGHT"},
     ]), encoding="utf-8")
     universes.set_instruments_path(path)
-    tags_mod._membership.cache_clear()
+    tags_mod._membership_cache_clear()
     yield
     universes.set_instruments_path(None)
-    tags_mod._membership.cache_clear()
+    tags_mod._membership_cache_clear()
 
 
 def test_arm_empty_store_returns_empty(cp_store):

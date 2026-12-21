@@ -8,6 +8,8 @@ Provides:
 - User dependency injection for protected routes
 """
 
+from __future__ import annotations
+
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import secrets
@@ -20,12 +22,9 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
-import bcrypt
-import jwt
 import config
 
 from db.database import get_db
-from db.models import User, UserSession
 
 # Configuration
 # Use centralized config for security settings
@@ -117,7 +116,9 @@ def _user_snapshot(row: User) -> User:
     Detached on purpose: the cached instance must not be mutated or flushed by
     whichever request happens to hold it.
     """
-    return User(
+    from db.models import User as _User
+
+    return _User(
         id=row.id,
         uuid=row.uuid,
         email=row.email,
@@ -190,6 +191,8 @@ class RefreshRequest(BaseModel):
 # Password utilities
 def hash_password(password: str) -> str:
     """Hash a password using bcrypt."""
+    import bcrypt
+
     salt = bcrypt.gensalt()
     hashed = bcrypt.hashpw(password.encode('utf-8'), salt)
     return hashed.decode('utf-8')
@@ -197,6 +200,8 @@ def hash_password(password: str) -> str:
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify a password against its hash."""
+    import bcrypt
+
     try:
         return bcrypt.checkpw(
             plain_password.encode('utf-8'),
@@ -209,6 +214,8 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 # JWT utilities
 def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None) -> tuple[str, str]:
     """Create access token and return (token, jti)."""
+    import jwt
+
     if expires_delta:
         expire = datetime.now(timezone.utc) + expires_delta
     else:
@@ -230,6 +237,10 @@ def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None)
 
 def create_refresh_token(user_id: int, db: Session) -> str:
     """Create refresh token and store session in database."""
+    import jwt
+
+    from db.models import UserSession as _UserSession
+
     expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
     jti = secrets.token_hex(16)
 
@@ -244,7 +255,7 @@ def create_refresh_token(user_id: int, db: Session) -> str:
     token = jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
 
     # Store session in database
-    session = UserSession(
+    session = _UserSession(
         id=jti,
         user_id=user_id,
         expires_at=expire,
@@ -257,6 +268,8 @@ def create_refresh_token(user_id: int, db: Session) -> str:
 
 def decode_token(token: str) -> Optional[dict]:
     """Decode and validate a JWT token."""
+    import jwt
+
     try:
         payload = jwt.decode(token, JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM])
         return payload
@@ -327,13 +340,15 @@ def get_current_user(
     token_id = payload.get("jti")
     user = _cached_user(db, user_id, token_id)
     if user is None:
+        from db.models import User as _User
+
         # Own short-lived session: the request session is neither queried
         # (no pool connection pinned for the handler's duration) nor closed
         # or expunged (handlers/fixtures sharing it stay intact).
         lookup = _lookup_session(db)
         session = lookup if lookup is not None else db
         try:
-            row = session.query(User).filter(User.id == user_id, User.is_active == True).first()
+            row = session.query(_User).filter(_User.id == user_id, _User.is_active == True).first()
             if row is None:
                 raise _unauthorized("User not found or inactive")
             user = _user_snapshot(row)
@@ -354,16 +369,18 @@ def register(
     db: Session = Depends(get_db)
 ):
     """Register a new user."""
+    from db.models import User as _User
+
     hashed_password = hash_password(user_data.password)
 
-    existing_user = db.query(User).filter(User.email == user_data.email).first()
+    existing_user = db.query(_User).filter(_User.email == user_data.email).first()
     if existing_user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email already registered"
         )
 
-    user = User(
+    user = _User(
         email=user_data.email,
         hashed_password=hashed_password,
         display_name=user_data.display_name or user_data.email.split('@')[0],
@@ -389,17 +406,27 @@ def login(
     db: Session = Depends(get_db)
 ):
     """Login and get tokens."""
-    user = db.query(User).filter(User.email == credentials.email).first()
+    from db.database import retry_on_sqlite_lock
 
-    if user is None or not verify_password(credentials.password, user.hashed_password):
-        raise _unauthorized("Invalid email or password")
+    def _login_once():
+        from db.models import User as _User
 
-    if not user.is_active:
-        raise _unauthorized("User account is disabled")
+        user = db.query(_User).filter(_User.email == credentials.email).first()
 
-    # Create tokens
-    access_token, _ = create_access_token(user.id)
-    refresh_token = create_refresh_token(user.id, db)
+        if user is None or not verify_password(credentials.password, user.hashed_password):
+            raise _unauthorized("Invalid email or password")
+
+        if not user.is_active:
+            raise _unauthorized("User account is disabled")
+
+        # Create tokens
+        access_token, _ = create_access_token(user.id)
+        refresh_token = create_refresh_token(user.id, db)
+        return access_token, refresh_token
+
+    # A background writer can hold SQLite's single write lock while the
+    # session row is inserted; retry the transient lock instead of a 500.
+    access_token, refresh_token = retry_on_sqlite_lock(_login_once, session=db)
 
     return TokenResponse(
         access_token=access_token,
@@ -425,10 +452,12 @@ def refresh_token(
     jti = payload.get("jti")
     user_id = int(payload.get("sub"))
 
-    session = db.query(UserSession).filter(
-        UserSession.id == jti,
-        UserSession.user_id == user_id,
-        UserSession.revoked == False,
+    from db.models import UserSession as _UserSession
+
+    session = db.query(_UserSession).filter(
+        _UserSession.id == jti,
+        _UserSession.user_id == user_id,
+        _UserSession.revoked == False,
     ).first()
     if session is None:
         raise HTTPException(
@@ -462,7 +491,9 @@ def logout(
 
     if payload and payload.get("type") == "refresh":
         jti = payload.get("jti")
-        session = db.query(UserSession).filter(UserSession.id == jti).first()
+        from db.models import UserSession as _UserSession
+
+        session = db.query(_UserSession).filter(_UserSession.id == jti).first()
         if session:
             session.revoked = True
             db.commit()
@@ -493,9 +524,11 @@ def update_me(
     db: Session = Depends(get_db)
 ):
     """Update current user settings."""
+    from db.models import User as _User
+
     # Re-read the live row: `user` may be the cached snapshot, which must not be
     # written back through this request's session.
-    row = db.query(User).filter(User.id == user.id).first()
+    row = db.query(_User).filter(_User.id == user.id).first()
     if row is None:
         raise _unauthorized("User not found or inactive")
 

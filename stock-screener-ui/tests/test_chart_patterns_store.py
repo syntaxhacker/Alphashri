@@ -1211,25 +1211,49 @@ def test_display_status_transitions_for_base_hit(last_close, expected):
 
 
 @pytest.mark.parametrize(
-    "last_close",
-    [90.0, 120.0, 130.0, 140.0],  # invalid / armed / breakout / extended geometry
+    "last_close,expected",
+    [
+        (90.0, None),        # below the box bottom: genuinely dead, suppressed
+        (120.0, "armed"),    # intact in-box base: geometry wins over raw failed
+        (130.0, "breakout"),
+        (140.0, "extended"),
+    ],
 )
-def test_display_status_none_for_raw_failed_at_any_geometry(last_close):
-    # Raw failed must never present as a live setup; pct geometry still derives.
+def test_display_status_for_raw_failed_base_follows_box_geometry(last_close, expected):
+    # An intact in-box base is not suppressed just because the raw status says
+    # failed; only a base that lost its box falls back to the raw FAILED state.
     dto = store.attach_derived_fields(
         _derived_hit(status="failed", last_close=last_close)
     )
-    assert dto["display_status"] is None
+    assert dto["display_status"] == expected
     assert dto["pct_to_trigger"] == pytest.approx(
         ((last_close - 130.0) / 130.0) * 100.0
     )
-    # Non-failed raw statuses keep the geometric derivation.
+    # Both raw status spellings derive the same geometry for a live base.
     assert store.display_status_for_hit(
         _derived_hit(status="forming", last_close=120.0)
     ) == "armed"
     assert store.display_status_for_hit(
         _derived_hit(status="FAILED", last_close=120.0)
-    ) is None
+    ) == "armed"
+
+
+def test_display_status_not_suppressed_for_sensex_in_box_base():
+    """SENSEX 1D sat at 84.7% of its box but was labelled failed at 2% under
+    the top; an intact in-box base must still show its geometric state."""
+    dto = store.attach_derived_fields(
+        _derived_hit(
+            status="failed",
+            last_close=83654.4,
+            trendlines=[
+                [{"t": "2025-12-15", "price": 85883.5}],
+                [{"t": "2025-12-15", "price": 71292.88}],
+            ],
+        )
+    )
+    assert dto["trigger_upper"] == 85883.5
+    assert dto["trigger_lower"] == 71292.88
+    assert dto["display_status"] == "armed"
 
 
 def test_display_status_none_for_non_base_and_missing_close():

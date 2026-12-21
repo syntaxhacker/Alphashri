@@ -124,7 +124,15 @@ def test_stream_gate_off_returns_404(client, monkeypatch):
     monkeypatch.setenv("SCREENER_SSE_ENABLED", "0")
     response = client.get("/api/screeners/stream", params={"screener": "trending"})
     assert response.status_code == 404
-    assert response.json() == {"detail": "screener_sse_disabled"}
+    assert response.json() == {
+        "detail": {
+            "code": "screener_stream_disabled",
+            "message": (
+                "Live updates aren't enabled. Use Refresh, or ask an "
+                "administrator to enable live updates."
+            ),
+        },
+    }
     assert screener_stream.subscriber_count() == 0
 
 

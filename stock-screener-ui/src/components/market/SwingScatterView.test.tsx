@@ -99,6 +99,20 @@ vi.mock("@/utils/loadEcharts", () => ({
   }),
 }));
 
+// Count symbol formatting inside the point transform: an identical poll must
+// not run it again (the cached point set is reused).
+const symbolCalls = vi.hoisted(() => ({ count: 0 }));
+vi.mock("@/config/tvSymbols", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/tvSymbols")>();
+  return {
+    ...actual,
+    displaySymbol: (symbol: string) => {
+      symbolCalls.count += 1;
+      return actual.displaySymbol(symbol);
+    },
+  };
+});
+
 const row = (symbol: string, overrides: Partial<MarketRow> = {}): MarketRow => ({
   symbol,
   name: `${symbol} Ltd`,
@@ -1520,5 +1534,33 @@ describe("resolveSwingLabelOverlaps — verifier fixtures (round-5 cross-lane ov
     expect(Math.abs(chips[1]!.y - 75)).toBeGreaterThan(10);
     expectNoExpandedOverlaps(chips);
     expectInsideHost(chips, host);
+  });
+});
+
+describe("SwingScatterView — poll transform reuse", () => {
+  test("an identical poll does not rebuild the point transform", async () => {
+    const { createSignal } = await import("solid-js");
+    const source = [
+      row("AAA", { name: "" }),
+      row("BBB", { name: "", perf1m: -4, sma20: 110 }),
+      row("CCC", { name: "", close: 80, sma20: 70, perf1m: 22 }),
+    ];
+    const [rows, setRows] = createSignal<MarketRow[]>(source);
+    render(() => (
+      <UIProvider>
+        <SwingScatterView rows={rows()} />
+      </UIProvider>
+    ));
+    await vi.waitFor(() => expect(captured.option).toBeTruthy());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const firstOption = captured.option;
+    symbolCalls.count = 0;
+
+    // Fresh array + fresh objects with identical values: the live poll shape.
+    setRows(rows().map((item) => ({ ...item })));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(symbolCalls.count).toBe(0);
+    expect(captured.option).toBe(firstOption);
   });
 });

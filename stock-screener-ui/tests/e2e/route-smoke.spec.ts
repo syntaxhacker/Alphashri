@@ -22,6 +22,20 @@ const IGNORED_CONSOLE = [
 
 const BASE_URL = process.env.ROUTE_SMOKE_BASE_URL ?? "";
 
+/**
+ * Documented "data unavailable" console errors. In CI (and any run without
+ * broker credentials, or with an expired token) the report and patterns pages
+ * cannot load live market data and log these recoverable messages:
+ *   [nifty-report] load failed: Upstox isn't connected, so live market data can't load.
+ *   [patterns] Invalid or expired token
+ * The pages still render their own unavailable/empty state, so these are not
+ * runtime bugs. This allowlist is deliberately narrow: anything else - an
+ * uncaught exception, a pageerror, an "undefined"/NaN message - is still
+ * collected and fails the `toEqual([])` assertion below.
+ */
+const DATA_UNAVAILABLE_CONSOLE =
+  /Upstox isn't connected|Invalid or expired token|market data (?:is )?unavailable/i;
+
 function watchRuntimeErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
@@ -29,6 +43,7 @@ function watchRuntimeErrors(page: Page): string[] {
     if (message.type() !== "error") return;
     const text = message.text();
     if (IGNORED_CONSOLE.some((pattern) => text.includes(pattern))) return;
+    if (DATA_UNAVAILABLE_CONSOLE.test(text)) return;
     errors.push(`console: ${text}`);
   });
   return errors;

@@ -16,11 +16,11 @@ import { narrowLabel, narrowMetricColumns, screenerColumnWidths, useScreenerNarr
 interface ScreenerTableProps {
   stocks: Stock[];
   columns: ColumnDef[];
-  touchedSymbols: Set<string>;
+  touchedSymbols?: Set<string>;
   badgeLabel?: string;
   scoreFormula?: string;
   onSymbolClick: (symbol: string) => void;
-  onSymbolHover: (symbol: string | null) => void;
+  onSymbolHover?: (symbol: string | null) => void;
   /** Opens the options flow for the symbol on the replay path. */
   onReplayOptions?: (symbol: string) => void;
   testId?: string;
@@ -262,7 +262,6 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
                       color="info"
                       size="xs"
                       aria-label={`Replay options for ${displaySymbol(stock.symbol)}`}
-                      title="Replay options"
                       onClick={(e: MouseEvent) => {
                         e.stopPropagation();
                         props.onReplayOptions?.(stock.symbol);
@@ -273,7 +272,7 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
                     </ActionIcon>
                   </Tooltip>
                 </Show>
-                <Show when={props.touchedSymbols.has(stock.symbol) && props.badgeLabel}>
+                <Show when={props.touchedSymbols?.has(stock.symbol) && props.badgeLabel}>
                   <Badge size="xs" variant="light" color="primary" data-testid={`touched-badge-${stock.symbol}`}>
                     {props.badgeLabel}
                   </Badge>
@@ -349,16 +348,6 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
         `}</style>
       </Show>
       <Stack spacing={0} className="flex min-h-0 w-full flex-1 flex-col">
-        {/* Kept in the DOM for existing selectors; the narrow layout no longer
-            scrolls sideways, so a detached cue would only waste a row. */}
-        <Box
-          className="hidden"
-          data-testid="screener-table-scroll-cue"
-        >
-          <Text size="sm" className="text-fin-text-muted">
-            Scroll sideways →
-          </Text>
-        </Box>
         <Box
           ref={(el: HTMLDivElement) => { scrollWrapperEl = el; }}
           className="flex min-h-0 w-full flex-1 flex-col overflow-x-auto overflow-y-hidden overscroll-x-contain focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"

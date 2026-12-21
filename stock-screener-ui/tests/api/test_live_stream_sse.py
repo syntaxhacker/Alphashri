@@ -20,6 +20,8 @@ from unittest.mock import patch, MagicMock, mock_open
 import pytest
 from fastapi import HTTPException
 
+pytestmark = pytest.mark.unit
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
@@ -250,6 +252,56 @@ class TestQueueOverflowAndHeartbeat:
             assert "event: connected" not in content
             assert "event: price" not in content
         app.dependency_overrides.clear()
+
+    def test_missing_token_dict_detail_keeps_code_and_message(self, monkeypatch):
+        """A structured HTTPException detail becomes a structured SSE event."""
+        from fastapi.testclient import TestClient
+        from fastapi import FastAPI
+        from api.paper.live_stream import router as live_router
+        from api.auth import get_current_user
+
+        app = FastAPI()
+        app.include_router(live_router)
+        fake_user = MagicMock()
+        fake_user.id = 999
+        app.dependency_overrides[get_current_user] = lambda: fake_user
+
+        def no_token():
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "upstox_credential_missing",
+                    "detail": "Upstox credential not configured.",
+                },
+            )
+
+        monkeypatch.setattr("api.paper.live_stream._get_upstox_token", no_token)
+
+        with TestClient(app) as client:
+            resp = client.get("/api/paper/live/stream")
+            assert resp.status_code == 200
+            content = b"".join(resp.iter_bytes()).decode()
+
+        data_line = next(
+            line for line in content.splitlines() if line.startswith("data: ")
+        )
+        parsed = json.loads(data_line[len("data: "):])
+        assert parsed == {
+            "type": "error",
+            "code": "upstox_credential_missing",
+            "message": "Upstox credential not configured.",
+        }
+        assert not parsed["message"].startswith(("{", "["))
+        app.dependency_overrides.clear()
+
+    def test_error_event_never_carries_python_repr(self):
+        """Dict details with repr-ish values fall back to a human sentence."""
+        import api.paper.live_stream as mod
+
+        message = mod._human_message({"code": "{'secret': 'token'}"})
+        assert message == mod._DEFAULT_STREAM_ERROR
+        assert not message.startswith(("{", "["))
+        assert "secret" not in message
 
     def test_nosymbols_stream_response_via_endpoint(self, monkeypatch):
         from fastapi.testclient import TestClient

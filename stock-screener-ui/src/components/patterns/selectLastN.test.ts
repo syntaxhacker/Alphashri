@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PatternHitDTO } from "@/types/chartPatterns";
-import { hitsOverlap, selectLastN } from "./selectLastN";
+import { hitsOverlap, selectLastN, sortHitsNewest } from "./selectLastN";
 
 const hit = (
   pattern_id: string,
@@ -84,5 +84,45 @@ describe("selectLastN", () => {
   it("treats touching endpoints as overlap", () => {
     expect(hitsOverlap(hit("a", "2026-01-01", "2026-01-10"), hit("b", "2026-01-10", "2026-01-20"))).toBe(true);
     expect(hitsOverlap(hit("a", "2026-01-01", "2026-01-10"), hit("c", "2026-01-11", "2026-01-20"))).toBe(false);
+  });
+
+  it("sorts a 1000-hit payload once and reuses the order downstream", () => {
+    const hits = Array.from({ length: 1000 }, (_, i) =>
+      hit(
+        `p${i % 17}`,
+        "2026-01-01",
+        `2026-${String((i % 12) + 1).padStart(2, "0")}-${String((i % 28) + 1).padStart(2, "0")}`,
+        i % 100,
+      ),
+    );
+    const sortSpy = vi.spyOn(Array.prototype, "sort");
+    try {
+      const sorted = sortHitsNewest(hits);
+      // Already newest-first: the one-slot and multi-slot selectors reuse it
+      // instead of sorting the same payload again.
+      expect(selectLastN(sorted, 1)[0]).toBe(sorted[0]);
+      expect(selectLastN(sorted, 3)).toHaveLength(3);
+      const payloadSorts = sortSpy.mock.contexts.filter(
+        (ctx) => Array.isArray(ctx) && ctx.length === hits.length,
+      );
+      expect(payloadSorts).toHaveLength(1);
+    } finally {
+      sortSpy.mockRestore();
+    }
+  });
+
+  it("one-slot selection scans an unsorted payload without sorting it", () => {
+    const hits = [
+      hit("old", "2026-01-01", "2026-01-10", 99),
+      hit("new", "2026-03-01", "2026-03-10", 10),
+      hit("mid", "2026-02-01", "2026-02-10", 50),
+    ];
+    const sortSpy = vi.spyOn(Array.prototype, "sort");
+    try {
+      expect(selectLastN(hits, 1).map((h) => h.pattern_id)).toEqual(["new"]);
+      expect(sortSpy).not.toHaveBeenCalled();
+    } finally {
+      sortSpy.mockRestore();
+    }
   });
 });

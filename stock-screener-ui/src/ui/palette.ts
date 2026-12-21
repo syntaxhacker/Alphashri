@@ -523,8 +523,6 @@ export const CHART_LIGHT_DATAZOOM_BG = "#FFFFFF";
 // ----- NinjaTrader high-contrast SMC POC tokens -----
 export const NT_BG = "#0E0E0E";
 export const NT_GRID = "#2A2A2A";
-export const NT_CANDLE_BULL = "#00FF88";
-export const NT_CANDLE_BEAR = "#FF3B30";
 
 // ----- Layout tokens -----
 export const FIN_HEADER_H = 48;   // header height
@@ -672,6 +670,55 @@ export const VIZ_SCALE_PNL = [
   vizPnlStop(VIZ_UP, 0.75),
   vizPnlStop(VIZ_UP, 1.0),
 ];
+
+// ----- Unified chart inks (blue/white family) ------------------------------
+// One data-ink family for every chart: pattern lines, multi-series bars and
+// P&L fills all read blue/slate/white instead of mixing pattern gold/teal,
+// Tableau10 and the red/green P&L pair. Existing CHART_MUTED (declared with the
+// sector-history inks above) is the muted member of this family and is reused
+// rather than redeclared. Every ink is contrast-checked in contrast.test.ts.
+/** Primary series ink: the existing muted pattern blue. */
+export const CHART_PRIMARY = "#5B8DEF";
+/** Secondary series / comparison ink: steel slate. */
+export const CHART_SECONDARY = "#8C9BAA";
+/** Structural gridline: perceptible over the panel, below the axis rule. */
+export const CHART_GRID = "#2A303B";
+/** Axis rule / boundary: a meaningful graphic, held to the 3:1 floor. */
+export const CHART_AXIS = "#606A78";
+/** Axis tick / legend label ink: the text member, held to the 4.5:1 floor. */
+export const CHART_LABEL = "#C3CBD6";
+/** Multi-series ramp (8): alternating luminance so adjacent series separate. */
+export const CHART_SERIES = [
+  CHART_PRIMARY,   // 1 muted blue (pattern look)
+  "#7DD3FC",       // 2 light cyan (existing single-series CHART_LINE)
+  CHART_SECONDARY, // 3 steel slate
+  "#3F6CA6",       // 4 deep steel blue
+  "#A6BBD3",       // 5 pale blue
+  "#4A7FC1",       // 6 medium blue
+  "#C6D4E4",       // 7 near-white blue
+  "#6F8FAF",       // 8 muted steel
+] as const;
+
+// Diverging P&L scale: negative → deep blue, neutral → mid gray, positive →
+// light cyan. Same 9-stop compositeOver construction as VIZ_SCALE_PNL, so a
+// P&L chart keeps sign readability (dark side vs light side) without red/green.
+const CHART_DIVERGING_NEGATIVE = "#3273DE";
+const CHART_DIVERGING_NEUTRAL = "#8A94A6";
+const CHART_DIVERGING_POSITIVE = CHART_LINE;
+const chartDivergeStop = (color: string, a: number) =>
+  compositeOver(color, CHART_DIVERGING_NEUTRAL, a);
+/** 9-stop diverging scale, negative (deep blue) → neutral → positive (light blue). */
+export const CHART_SCALE_DIVERGING = [
+  chartDivergeStop(CHART_DIVERGING_NEGATIVE, 1.0),
+  chartDivergeStop(CHART_DIVERGING_NEGATIVE, 0.75),
+  chartDivergeStop(CHART_DIVERGING_NEGATIVE, 0.5),
+  chartDivergeStop(CHART_DIVERGING_NEGATIVE, 0.25),
+  CHART_DIVERGING_NEUTRAL,
+  chartDivergeStop(CHART_DIVERGING_POSITIVE, 0.25),
+  chartDivergeStop(CHART_DIVERGING_POSITIVE, 0.5),
+  chartDivergeStop(CHART_DIVERGING_POSITIVE, 0.75),
+  chartDivergeStop(CHART_DIVERGING_POSITIVE, 1.0),
+] as const;
 
 // ----- Palette MVP: selectable scale-based families (Storybook-only) -----
 // Vendored dark-scale values from @radix-ui/colors. Every scale has the same

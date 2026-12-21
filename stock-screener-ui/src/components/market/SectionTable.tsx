@@ -58,6 +58,12 @@ function fieldLabel(field: string): string {
   return FIELD_LABELS[field] ?? field.toUpperCase();
 }
 
+/** `NumCell` has no neutral tone; an undirected value reads as dimmed. */
+function pnlTone(value: number): "success" | "error" | "dimmed" {
+  const tone = getPnLTextColor(value);
+  return tone === "neutral" ? "dimmed" : tone;
+}
+
 function formatField(field: string, value: number): string {
   if (PERCENT_FIELDS.has(field)) return formatPercentage(value);
   if (MULTIPLIER_FIELDS.has(field)) return `${value.toFixed(2)}×`;
@@ -101,7 +107,6 @@ function StateView(props: {
         size="xs"
         className="text-ui-micro text-fin-text-muted"
         data-testid={`section-table-reason-${id()}`}
-        title={reason()}
       >
         {reason()}
       </Text>
@@ -170,7 +175,7 @@ function buildSectionColumns(
               value={value}
               align={align}
               format={(number) => formatField(field, number)}
-              tone={PERCENT_FIELDS.has(field) ? getPnLTextColor(value) : undefined}
+              tone={PERCENT_FIELDS.has(field) ? pnlTone(value) : undefined}
               testId={`section-${field}-${row.original.symbol}`}
             />
           );

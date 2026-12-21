@@ -1,6 +1,7 @@
 import { createMemo, For } from "solid-js";
 import { Box } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
+import { useSymbolDock } from "@/components/common/symbolDockContext";
 import { PatternCard } from "./PatternCard";
 
 export interface PatternGridProps {
@@ -14,6 +15,7 @@ export interface PatternGridProps {
 }
 
 export function PatternGrid(props: PatternGridProps) {
+  const dock = useSymbolDock();
   const activeIdentity = createMemo(() => {
     const hit = props.activeHit ?? null;
     return hit
@@ -57,15 +59,27 @@ export function PatternGrid(props: PatternGridProps) {
       >
         <For each={props.hits}>
           {(hit) => (
-            <PatternCard
-              hit={hit}
-              selected={isActive(hit)}
-              onClick={props.onSelect}
-              onExpand={props.onExpand}
-              onShowMembers={props.onShowMembers}
-              onSymbolOpen={props.onSymbolOpen}
-              onChartPrefetch={props.onChartPrefetch}
-            />
+            // Hover intent wrapper: the card itself stays presentational, and
+            // mouseenter (not mousemove) fires once per card entry. The module
+            // warm is shared with the dock; the data warm joins downstream.
+            <Box
+              className="flex min-w-0 flex-col [&>*]:flex-1"
+              data-testid={`patterns-card-intent-${hit.symbol}-${hit.pattern_id}`}
+              onMouseEnter={() => {
+                dock.prefetchChartModule?.();
+                props.onChartPrefetch?.(hit.symbol);
+              }}
+            >
+              <PatternCard
+                hit={hit}
+                selected={isActive(hit)}
+                onClick={props.onSelect}
+                onExpand={props.onExpand}
+                onShowMembers={props.onShowMembers}
+                onSymbolOpen={props.onSymbolOpen}
+                onChartPrefetch={props.onChartPrefetch}
+              />
+            </Box>
           )}
         </For>
       </Box>

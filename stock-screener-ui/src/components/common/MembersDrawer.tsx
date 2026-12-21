@@ -54,15 +54,6 @@ export interface MembersDrawerTestIds {
   chart: (symbol: string) => string;
 }
 
-export interface MembersDrawerTextSx {
-  title?: unknown;
-  subtitle?: unknown;
-  description?: unknown;
-  symbol?: unknown;
-  loading?: unknown;
-  empty?: unknown;
-}
-
 export interface MembersDrawerProps {
   open: boolean;
   onClose: () => void;
@@ -294,9 +285,11 @@ export function MembersDrawer(props: MembersDrawerProps) {
                 <Text fw={700} truncate >
                   {props.title}
                 </Text>
-                <Text c="dimmed" truncate >
-                  {props.subtitle}
-                </Text>
+                <Show when={props.subtitle}>
+                  <Text c="dimmed" truncate >
+                    {props.subtitle}
+                  </Text>
+                </Show>
               </Box>
               <ActionIcon
                 variant="subtle"
@@ -314,6 +307,7 @@ export function MembersDrawer(props: MembersDrawerProps) {
                 value={props.query}
                 onChange={props.onQueryChange}
                 size="xs"
+                aria-label={props.searchPlaceholder}
                 placeholder={props.searchPlaceholder}
                 data-testid={props.ids.search}
                 style={{ width: "100%" }}
@@ -376,7 +370,6 @@ export function MembersDrawer(props: MembersDrawerProps) {
                             <a
                               href={`/chart/${encodeURIComponent(symbol)}`}
                               aria-label={`Open ${symbol} chart`}
-                              title={`Open ${symbol} chart`}
                               data-testid={props.ids.chart(symbol)}
                               style={{
                                 display: "inline-flex",

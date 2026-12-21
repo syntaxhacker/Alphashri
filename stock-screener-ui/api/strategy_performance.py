@@ -1,12 +1,12 @@
 """Aggregated strategy performance across all bots."""
 
+from __future__ import annotations
+
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends
 from api.auth import get_current_user
-from db.database import SessionLocal
-from db.models import User
-from db.models.trade import Trade
 import config
+from db.database import SessionLocal
 
 router = APIRouter(prefix="/api/strategy-performance", tags=["strategy-performance"])
 
@@ -19,55 +19,50 @@ def get_strategy_performance(
     user_id = user.id if hasattr(user, 'id') else 1
     cutoff = datetime.now(config.IST) - timedelta(days=days)
 
+    from sqlalchemy import case, func
+
+    from db.models.trade import Trade
+
     with SessionLocal() as db:
-        # Only the five columns the per-strategy rollup reads; the full trade
-        # row (notes, prices, costs metadata, ...) is not needed here.
-        trades = db.query(
-            Trade.strategy_id,
-            Trade.strategy_name,
-            Trade.net_pnl,
-            Trade.pnl,
-            Trade.costs,
-        ).filter(
-            Trade.user_id == user_id,
-            Trade.is_test == False,
-            Trade.exit_time.isnot(None),
-            Trade.exit_time >= cutoff,
-        ).all()
-
-    from collections import defaultdict
-    perf = defaultdict(lambda: {"trades": 0, "wins": 0, "losses": 0, "net_pnl": 0.0, "total_pnl": 0.0, "costs": 0.0})
-
-    for t in trades:
-        key = (t.strategy_id, t.strategy_name or "Unknown")
-        p = perf[key]
-        p["trades"] += 1
-        net = (t.net_pnl or 0)
-        p["net_pnl"] += net
-        p["total_pnl"] += (t.pnl or 0)
-        p["costs"] += (t.costs or 0)
-        # Canonical (lane15, cf. backtest/stats.py): win = net_pnl > 0,
-        # loss = net_pnl < 0, breakeven (== 0) is neither — old >= 0
-        # counted breakeven as a win. win_rate denominator below stays
-        # trades (total, existing choice); only membership changes.
-        if net > 0:
-            p["wins"] += 1
-        elif net < 0:
-            p["losses"] += 1
+        # Aggregate in SQL: the rollup used to materialise every trade in the
+        # window as rows (5 columns each) only to count/sum them in Python.
+        # The grouped statement returns one row per strategy and is bounded by
+        # the strategy count, not the trade count.
+        rows = (
+            db.query(
+                Trade.strategy_id,
+                Trade.strategy_name,
+                func.count(Trade.id),
+                func.coalesce(func.sum(case((Trade.net_pnl > 0, 1), else_=0)), 0),
+                func.coalesce(func.sum(case((Trade.net_pnl < 0, 1), else_=0)), 0),
+                func.coalesce(func.sum(Trade.net_pnl), 0.0),
+                func.coalesce(func.sum(Trade.pnl), 0.0),
+                func.coalesce(func.sum(Trade.costs), 0.0),
+            )
+            .filter(
+                Trade.user_id == user_id,
+                Trade.is_test == False,
+                Trade.exit_time.isnot(None),
+                Trade.exit_time >= cutoff,
+            )
+            .group_by(Trade.strategy_id, Trade.strategy_name)
+            .all()
+        )
 
     result = []
-    for (sid, sname), data in sorted(perf.items(), key=lambda x: x[1]["net_pnl"], reverse=True):
+    for sid, sname, trades, wins, losses, net_pnl, total_pnl, costs in rows:
         result.append({
             "strategy_id": sid,
-            "strategy_name": sname,
-            "trades": data["trades"],
-            "wins": data["wins"],
-            "losses": data["losses"],
-            "win_rate": round(data["wins"] / data["trades"] * 100, 1) if data["trades"] else 0,
-            "total_pnl": round(data["total_pnl"], 2),
-            "net_pnl": round(data["net_pnl"], 2),
-            "costs": round(data["costs"], 2),
+            "strategy_name": sname or "Unknown",
+            "trades": int(trades or 0),
+            "wins": int(wins or 0),
+            "losses": int(losses or 0),
+            "win_rate": round(int(wins or 0) / int(trades) * 100, 1) if trades else 0,
+            "total_pnl": round(float(total_pnl or 0), 2),
+            "net_pnl": round(float(net_pnl or 0), 2),
+            "costs": round(float(costs or 0), 2),
         })
+    result.sort(key=lambda r: r["net_pnl"], reverse=True)
 
     return {
         "strategies": result,

@@ -10,8 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { setupBrowserMocks } from "../../test-utils/setupBrowser";
 import { createSignal } from "solid-js";
-import type { ChartCandle, ChartIndicators, PatternHitDTO, SRZone } from "@/types/chartPatterns";
+import type { ChartCandle, ChartIndicators, PatternHitDTO, PatternKeyPoint, SRZone } from "@/types/chartPatterns";
 import { toEpochSeconds } from "@/utils/chart/time";
+import { withAlpha } from "@/utils/color";
+import * as palette from "@/ui/palette";
 import type { ImpliedMove } from "@/hooks/useImpliedMove";
 import { buildPatternTVData, type TVMarker } from "./patternTVData";
 import { ZoneBandPrimitive } from "./ZoneBandPrimitive";
@@ -39,6 +41,7 @@ const mocks = vi.hoisted(() => {
       applyOptions: vi.fn(),
       attachPrimitive: vi.fn(),
       detachPrimitive: vi.fn(),
+      priceToCoordinate,
       priceScale: () => ({
         applyOptions: applyPriceScaleOptions,
         getVisibleRange: () => priceRangeState.current,
@@ -54,6 +57,8 @@ const mocks = vi.hoisted(() => {
   const fitContent = vi.fn();
   const setVisibleLogicalRange = vi.fn();
   const timeScaleWidth = vi.fn(() => 300);
+  const timeToCoordinate = vi.fn(() => 100);
+  const priceToCoordinate = vi.fn(() => 100);
   const chartApi = {
     addSeries: vi.fn((_kind?: unknown, _options?: unknown) => makeSeries()),
     removeSeries: vi.fn(),
@@ -65,6 +70,7 @@ const mocks = vi.hoisted(() => {
       width: timeScaleWidth,
       height: () => 24,
       options: () => ({ rightOffset: 12, barSpacing: 5 }),
+      timeToCoordinate,
       getVisibleLogicalRange: vi.fn(() => rangeState.current),
       subscribeVisibleLogicalRangeChange: vi.fn((handler: () => void) => {
         visibleRangeHandlers.add(handler);
@@ -87,6 +93,8 @@ const mocks = vi.hoisted(() => {
     fitContent,
     setVisibleLogicalRange,
     timeScaleWidth,
+    timeToCoordinate,
+    priceToCoordinate,
     chartApi,
     setMarkers,
     CandlestickSeries: { kind: "candlestick" },
@@ -111,19 +119,27 @@ vi.mock("lightweight-charts", () => ({
 
 import {
   COMPACT_INITIAL_BAR_CAP,
+  MIN_BAR_SPACING_PX,
+  PATTERN_FIT_MIN_WIDTH_PX,
   PRICE_AXIS_FONT_HEIGHT_PX,
   PRICE_SCALE_BOTTOM_MARGIN,
   PRICE_SCALE_TOP_MARGIN,
   PRICE_SCALE_TOP_MARGIN_COMPACT,
   ZONE_LABEL_RIGHT_GUTTER,
   PatternTradingViewChart,
+  harmonicKeyPointLabels,
+  initialBarBudget,
   initialVisibleLogicalRange,
   isCompactChartWidth,
   isPriceTickInsideViewport,
+  keyPointDisplayLabel,
   layoutIndicatorTags,
   layoutZoneLabel,
   logicalRangesEqual,
+  parseHarmonicRatios,
   patternChartDataSignature,
+  patternFitLogicalRange,
+  patternGuidesFor,
   priceRangeIncludingLevels,
   priceScaleTopMargin,
   suppressCrossMarkerText,
@@ -284,7 +300,11 @@ describe("PatternTradingViewChart", () => {
       scaleMargins: { top: 0.85, bottom: 0 },
     });
 
-    expect(candleSeries?.createPriceLine).not.toHaveBeenCalled();
+    expect(candleSeries?.createPriceLine).toHaveBeenCalledTimes(1);
+    const guideTitles = (candleSeries?.createPriceLine.mock.calls ?? []).map(
+      (call) => (call[0] as { title?: string }).title,
+    );
+    expect(guideTitles).toEqual(["Breakout"]);
     expect(mocks.setMarkers).toHaveBeenCalledWith([]);
 
     expect(mocks.fitContent).toHaveBeenCalled();
@@ -294,6 +314,133 @@ describe("PatternTradingViewChart", () => {
     const { unmount } = render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
     unmount();
     expect(mocks.chartApi.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps chart instances and animation frames balanced across 5 mount/unmount cycles", () => {
+    const pendingFrames = new Set<number>();
+    let nextFrame = 1;
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation(() => {
+      const id = nextFrame++;
+      pendingFrames.add(id);
+      return id;
+    });
+    const caf = vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id: number) => {
+      pendingFrames.delete(id);
+    });
+    class CapturingRO {
+      static instances: CapturingRO[] = [];
+      readonly callback: (entries: unknown[], observer: unknown) => void;
+      constructor(callback: (entries: unknown[], observer: unknown) => void) {
+        this.callback = callback;
+        CapturingRO.instances.push(this);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      emit(width: number, height: number) {
+        this.callback([{ contentRect: { width, height } }], this);
+      }
+    }
+    vi.stubGlobal("ResizeObserver", CapturingRO);
+    const registry = () =>
+      (window as Window & { __patternChartInstances?: number }).__patternChartInstances;
+    // A zero-width pane leaves the fit flagged tiny, so a resize arms the
+    // bounded retry chain (the frame that used to survive unmount) as well as
+    // the overlay paint.
+    mocks.timeScaleWidth.mockReturnValue(0);
+    try {
+      (window as Window & { __patternChartInstances?: number }).__patternChartInstances = 0;
+      for (let cycle = 1; cycle <= 5; cycle++) {
+        CapturingRO.instances = [];
+        const view = render(() => (
+          <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />
+        ));
+        expect(registry()).toBe(1);
+        CapturingRO.instances.at(-1)!.emit(880, 340);
+        expect(pendingFrames.size).toBeGreaterThan(0);
+        view.unmount();
+        expect(pendingFrames.size).toBe(0);
+        // The lightweight-charts range subscription is released too.
+        expect(mocks.visibleRangeHandlers.size).toBe(0);
+        expect(registry()).toBe(0);
+        expect(mocks.createChart).toHaveBeenCalledTimes(cycle);
+        expect(mocks.chartApi.remove).toHaveBeenCalledTimes(cycle);
+      }
+      expect(caf).toHaveBeenCalled();
+    } finally {
+      mocks.timeScaleWidth.mockReturnValue(300);
+      vi.unstubAllGlobals();
+      raf.mockRestore();
+      caf.mockRestore();
+      (window as Window & { __patternChartInstances?: number }).__patternChartInstances = 0;
+    }
+  });
+
+  it("removes implied-move overlays on disposal even though disposed is already true", () => {
+    const impliedMove: ImpliedMove = {
+      ...makeViewportImpliedMove(),
+      oiLevels: { support: 100, resistance: 116, maxPain: 110, flip: 105 },
+    };
+    const { unmount } = render(() => (
+      <PatternTradingViewChart hit={null} candles={CANDLES} impliedMove={impliedMove} />
+    ));
+    const candleSeries = mocks.createdSeries[0]!;
+    const createdLines = candleSeries.createPriceLine.mock.calls.length;
+    // IM upper/lower + four deduplicated OI levels.
+    expect(createdLines).toBe(6);
+
+    unmount();
+
+    expect(candleSeries.removePriceLine).toHaveBeenCalledTimes(createdLines);
+    // The cone's two line series are removed explicitly, not just by remove().
+    expect(mocks.chartApi.removeSeries).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not create IM/OI overlays when their legend names are hidden", () => {
+    const impliedMove: ImpliedMove = {
+      ...makeViewportImpliedMove(),
+      oiLevels: { support: 100, resistance: 116, maxPain: 110, flip: 105 },
+    };
+    render(() => (
+      <PatternTradingViewChart
+        hit={null}
+        candles={CANDLES}
+        impliedMove={impliedMove}
+        hiddenNames={new Set(["IM", "OI"])}
+      />
+    ));
+    const candleSeries = mocks.createdSeries[0]!;
+    expect(candleSeries.createPriceLine).not.toHaveBeenCalled();
+    // Candle + volume only: the cone's two line series are skipped too.
+    expect(mocks.createdSeries).toHaveLength(2);
+  });
+
+  it("keeps the pattern lines when IM/OI are hidden", () => {
+    const impliedMove: ImpliedMove = {
+      ...makeViewportImpliedMove(),
+      oiLevels: { support: 100, resistance: 116, maxPain: 110, flip: 105 },
+    };
+    render(() => (
+      <PatternTradingViewChart
+        hit={makeHit()}
+        candles={CANDLES}
+        impliedMove={impliedMove}
+        hiddenNames={new Set(["IM", "OI"])}
+      />
+    ));
+    const candleSeries = mocks.createdSeries[0]!;
+    const titles = candleSeries.createPriceLine.mock.calls.map(
+      (call) => (call[0] as { title?: string }).title,
+    );
+    // Only the hit's risk guide remains; no IM band or OI levels.
+    expect(titles).toEqual(["Breakout"]);
+    // Both pattern boundaries are still drawn (visible line series).
+    const visibleLines = mocks.createdSeries.filter((series) =>
+      series.applyOptions.mock.calls.some(
+        (call) => (call[0] as { visible?: boolean })?.visible === true,
+      ),
+    );
+    expect(visibleLines.length).toBeGreaterThanOrEqual(2);
   });
 
   it("does not throw on unmount when chart.remove() reports the chart already disposed", () => {
@@ -483,7 +630,7 @@ describe("PatternTradingViewChart", () => {
     expect(hiddenSeries).toHaveLength(0);
   });
 
-  it("draws no risk price lines; indicator crosses are the only markers", () => {
+  it("draws the breakout guide as a solid white line and no target/stop labels", () => {
     render(() => (
       <PatternTradingViewChart
         hit={makeHit()}
@@ -492,8 +639,12 @@ describe("PatternTradingViewChart", () => {
         timeframe="1D"
       />
     ));
-    const calls = mocks.createdSeries[0]?.createPriceLine.mock.calls ?? [];
-    expect(calls).toHaveLength(0);
+    const calls = (mocks.createdSeries[0]?.createPriceLine.mock.calls ?? []).map(
+      (call) => call[0] as { title: string; lineStyle: number; price: number },
+    );
+    expect(calls.map((call) => call.title)).toEqual(["Breakout"]);
+    expect(calls.some((call) => call.title === "Target" || call.title === "Stop")).toBe(false);
+    expect(calls[0]).toMatchObject({ price: 109, lineStyle: 0 });
 
     const markerCalls = mocks.setMarkers.mock.calls;
     const shown = markerCalls[markerCalls.length - 1]?.[0] as TVMarker[];
@@ -674,6 +825,64 @@ describe("PatternTradingViewChart", () => {
     expect(mocks.chartApi.removeSeries).toHaveBeenCalledTimes(removeSeries);
   });
 
+  it("repaints only the price lines when only a level changes", () => {
+    const base = buildPatternTVData({ candles: CANDLES, hit: makeHit() });
+    const [payload, setPayload] = createSignal(base);
+    render(() => (
+      <PatternTradingViewChart hit={makeHit()} candles={CANDLES} data={payload()} />
+    ));
+
+    const candleSeries = mocks.createdSeries[0]!;
+    const volumeSeries = mocks.createdSeries[1]!;
+    const candleSetData = candleSeries.setData.mock.calls.length;
+    const volumeSetData = volumeSeries.setData.mock.calls.length;
+    expect(candleSeries.createPriceLine).toHaveBeenCalledTimes(1);
+
+    setPayload({
+      ...base,
+      levels: [
+        ...base.levels,
+        { price: 123, color: "#fff", title: "Extra", lineStyle: "solid", width: 1 },
+      ],
+    });
+
+    expect(candleSeries.setData).toHaveBeenCalledTimes(candleSetData);
+    expect(volumeSeries.setData).toHaveBeenCalledTimes(volumeSetData);
+    expect(candleSeries.createPriceLine).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not call setData on an indicator whose points are unchanged", () => {
+    const build = () =>
+      buildPatternTVData({
+        candles: CANDLES.map((c) => ({ ...c })),
+        hit: null,
+        indicators: INDICATORS,
+        timeframe: "1D",
+      });
+    const [payload, setPayload] = createSignal(build());
+    render(() => (
+      <PatternTradingViewChart
+        hit={null}
+        candles={CANDLES}
+        indicators={INDICATORS}
+        timeframe="1D"
+        data={payload()}
+      />
+    ));
+
+    const indicatorSeries = mocks.createdSeries.slice(2);
+    expect(indicatorSeries).toHaveLength(4);
+    const before = indicatorSeries.map((series) => series.setData.mock.calls.length);
+    expect(before.every((count) => count === 1)).toBe(true);
+
+    // Same points in a brand-new data object: no indicator setData may run.
+    setPayload(build());
+
+    indicatorSeries.forEach((series, index) => {
+      expect(series.setData).toHaveBeenCalledTimes(before[index]!);
+    });
+  });
+
   it("repaints when only the last bar close changes", () => {
     const [payload, setPayload] = createSignal(
       buildPatternTVData({ candles: CANDLES, hit: makeHit() }),
@@ -760,7 +969,7 @@ describe("PatternTradingViewChart", () => {
   });
 
   it("pads the initial logical range so edge tick labels are not clipped", () => {
-    render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
+    render(() => <PatternTradingViewChart hit={null} candles={CANDLES} />);
 
     expect(mocks.fitContent).toHaveBeenCalledTimes(1);
     const range = mocks.setVisibleLogicalRange.mock.calls.at(-1)?.[0] as {
@@ -775,6 +984,141 @@ describe("PatternTradingViewChart", () => {
     const plotWidth = mocks.timeScaleWidth();
     expect((-range.from / span) * plotWidth).toBeGreaterThanOrEqual(18);
     expect(((range.to - lastIndex) / span) * plotWidth).toBeGreaterThanOrEqual(18);
+  });
+
+  it("frames the selected pattern window instead of the whole candle set", () => {
+    const many = Array.from({ length: 120 }, (_, index) =>
+      candle(new Date(Date.UTC(2026, 0, 1 + index)).toISOString(), 100 + index, 101 + index),
+    );
+    const start = 60;
+    const end = 66;
+    const hit: PatternHitDTO = {
+      ...makeHit(),
+      trendlines: [
+        [
+          { t: many[start]!.t, price: 160 },
+          { t: many[end]!.t, price: 166 },
+        ],
+      ],
+      key_points: [],
+      pivots: [],
+    };
+    render(() => <PatternTradingViewChart hit={hit} candles={many} />);
+
+    const range = mocks.setVisibleLogicalRange.mock.calls.at(-1)?.[0] as {
+      from: number;
+      to: number;
+    };
+    expect(range.from).toBeGreaterThan(40);
+    expect(range.to).toBeLessThan(90);
+    expect(range.to - range.from).toBeLessThan(30);
+    const width = Number(
+      screen.getByTestId("patterns-tv-chart").getAttribute("data-pattern-fit-px"),
+    );
+    expect(width).toBeGreaterThanOrEqual(PATTERN_FIT_MIN_WIDTH_PX);
+  });
+
+  it("labels every key point on the chart and maps harmonic pivots to X/A/B/C/D", () => {
+    const points = CANDLES.slice(0, 5).map((bar, index) => ({
+      t: bar.t,
+      price: 100 + index,
+      label: index % 2 === 0 ? "H1" : "L1",
+      tone: (index % 2 === 0 ? "bear" : "bull") as "bear" | "bull",
+      kind: (index % 2 === 0 ? "high" : "low") as "high" | "low",
+    }));
+    const hit: PatternHitDTO = {
+      ...makeHit(),
+      family: "harmonic",
+      pattern_id: "gartley",
+      key_points: points,
+      pivots: [],
+    };
+    render(() => <PatternTradingViewChart hit={hit} candles={CANDLES} />);
+
+    const shown = mocks.setMarkers.mock.calls.at(-1)?.[0] as TVMarker[];
+    const keyPoints = shown.filter((marker) => marker.group === "keypoints");
+    expect(keyPoints.map((marker) => marker.text)).toEqual(["X", "A", "B", "C", "D"]);
+    expect(keyPoints.every((marker) => marker.shape === "circle")).toBe(true);
+  });
+
+  it("paints volume in the candle family instead of an unrelated green/red", () => {
+    render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
+    const volumeData = mocks.createdSeries[1]?.setData.mock.calls[0]?.[0] as Array<{
+      color: string;
+    }>;
+    // First candle closes up, second closes down.
+    expect(volumeData[0]?.color).toBe(withAlpha(palette.MARKER_BORDER, 0.35));
+    expect(volumeData[1]?.color).toBe(withAlpha(palette.SCALE_BLUE[6]!, 0.55));
+  });
+
+  it("names the chart canvas and exposes a summary without target/stop", () => {
+    render(() => <PatternTradingViewChart hit={makeHit()} candles={CANDLES} />);
+    const root = screen.getByTestId("patterns-tv-chart");
+    const canvasHost = root.querySelector('[role="img"]');
+    expect(canvasHost).not.toBeNull();
+    const label = canvasHost?.getAttribute("aria-label") ?? "";
+    expect(label).toContain("IRCON");
+    expect(label).toContain("Falling Wedge");
+    const summary = screen.getByTestId("patterns-tv-chart-summary");
+    expect(summary).toHaveClass("sr-only");
+    expect(canvasHost?.getAttribute("aria-describedby")).toBe(summary.id);
+    expect(summary.textContent).toContain("IRCON");
+    expect(summary.textContent).toContain("breakout");
+    expect(summary.textContent).not.toMatch(/Target|Stop/);
+  });
+
+  it("renders a 2×3-point channel as exactly two non-crossing straight boundaries", () => {
+    const base = buildPatternTVData({ candles: CANDLES, hit: null });
+    const [t0, t1, t2] = base.candles.map((bar) => bar.time);
+    const channel = {
+      ...base,
+      lines: [
+        {
+          points: [
+            { time: t0!, value: 10 },
+            { time: t1!, value: 9 },
+            { time: t2!, value: 14 },
+          ],
+          color: "#C9A227",
+          dashed: false,
+          width: 2,
+          name: "Ascending Channel",
+        },
+        {
+          points: [
+            { time: t0!, value: 8 },
+            { time: t1!, value: 11 },
+            { time: t2!, value: 12 },
+          ],
+          color: "#C9A227",
+          dashed: false,
+          width: 2,
+          name: "Ascending Channel",
+        },
+      ],
+    };
+    render(() => <PatternTradingViewChart hit={null} candles={CANDLES} data={channel} />);
+
+    // Candle + volume are the first two series; the boundaries follow.
+    const boundaries = mocks.createdSeries.slice(2);
+    expect(boundaries).toHaveLength(2);
+    const drawn = boundaries.map(
+      (series) => series.setData.mock.calls.at(-1)?.[0] as Array<{ time: number; value: number }>,
+    );
+    expect(drawn.every((points) => points.length === 2)).toBe(true);
+    const [upper, lower] = drawn as [
+      Array<{ time: number; value: number }>,
+      Array<{ time: number; value: number }>,
+    ];
+    const orient = (
+      p: { time: number; value: number },
+      q: { time: number; value: number },
+      r: { time: number; value: number },
+    ) => Math.sign((q.time - p.time) * (r.value - p.value) - (q.value - p.value) * (r.time - p.time));
+    const crossing =
+      orient(upper[0]!, upper[1]!, lower[0]!) !== orient(upper[0]!, upper[1]!, lower[1]!) &&
+      orient(lower[0]!, lower[1]!, upper[0]!) !== orient(lower[0]!, lower[1]!, upper[1]!);
+    expect(crossing).toBe(false);
   });
 
   it("re-runs the identity fit at real width when the mount fit ran at a tiny pane width", async () => {
@@ -1134,6 +1478,125 @@ describe("PatternTradingViewChart", () => {
     expect(() => render(() => <PatternTradingViewChart hit={null} candles={[]} />)).not.toThrow();
     expect(screen.queryByTestId("patterns-tv-partial-badge")).toBeNull();
   });
+
+  /**
+   * Real 2D context for the overlay canvas plus a laid-out parent rect, so the
+   * draw pass reaches the labels instead of bailing at the happy-dom canvas.
+   * `draws.count` counts `setTransform`, called exactly once per full paint.
+   */
+  const mockOverlayCanvas = () => {
+    const draws = { count: 0 };
+    const ctx = {
+      setTransform: vi.fn(() => {
+        draws.count += 1;
+      }),
+      clearRect: vi.fn(),
+      measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText: vi.fn(),
+    };
+    const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      width: 800,
+      height: 400,
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 800,
+      bottom: 400,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const ctxSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(ctx as never);
+    return {
+      draws,
+      restore: () => {
+        rectSpy.mockRestore();
+        ctxSpy.mockRestore();
+      },
+    };
+  };
+
+  const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 40));
+
+  it("coalesces a data + hidden repaint into one overlay frame", async () => {
+    const { draws, restore } = mockOverlayCanvas();
+    try {
+      const [payload, setPayload] = createSignal(
+        buildPatternTVData({ candles: CANDLES, hit: makeHit() }),
+      );
+      const [hidden, setHidden] = createSignal<ReadonlySet<string>>(new Set());
+      render(() => (
+        <PatternTradingViewChart
+          hit={makeHit()}
+          candles={CANDLES}
+          data={payload()}
+          hiddenNames={hidden()}
+        />
+      ));
+      await nextFrame();
+      draws.count = 0;
+
+      setPayload(
+        buildPatternTVData({ candles: CANDLES.map((c) => ({ ...c })), hit: makeHit() }),
+      );
+      setHidden(new Set(["Falling Wedge"]));
+      // Both effects only schedule: nothing paints before the frame.
+      expect(draws.count).toBe(0);
+
+      await nextFrame();
+      // One coalesced paint for the data + hidden change (was three: the two
+      // synchronous effect paints plus the range callback's animation frame).
+      expect(draws.count).toBe(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it("skips offscreen zones before any coordinate conversion", async () => {
+    const { restore } = mockOverlayCanvas();
+    try {
+      mocks.rangeState.current = { from: 2, to: 4 };
+      const offscreen: SRZone = {
+        kind: "support",
+        top: 110,
+        bottom: 100,
+        start_date: CANDLES[0]!.t,
+        end_date: CANDLES[0]!.t,
+        touches: 1,
+        score: 0.5,
+      };
+      const visible: SRZone = {
+        kind: "resistance",
+        top: 108,
+        bottom: 102,
+        start_date: CANDLES[2]!.t,
+        end_date: CANDLES[4]!.t,
+        touches: 1,
+        score: 0.5,
+      };
+      render(() => (
+        <PatternTradingViewChart hit={null} candles={CANDLES} srZones={[offscreen, visible]} />
+      ));
+      await nextFrame();
+
+      const epoch = (value: string) => toEpochSeconds(value);
+      const timeArgs = mocks.timeToCoordinate.mock.calls.map(([time]) => time as number);
+      const priceArgs = mocks.priceToCoordinate.mock.calls.map(([price]) => price as number);
+      // The band outside the visible logical range costs no conversions.
+      expect(timeArgs).not.toContain(epoch(offscreen.start_date!));
+      expect(timeArgs).not.toContain(epoch(offscreen.end_date!));
+      expect(priceArgs).not.toContain(offscreen.top);
+      expect(priceArgs).not.toContain(offscreen.bottom);
+      // The on-screen band still converts and paints.
+      expect(timeArgs).toContain(epoch(visible.start_date!));
+      expect(priceArgs).toContain(visible.top);
+    } finally {
+      restore();
+    }
+  });
 });
 
 describe("layoutIndicatorTags", () => {
@@ -1351,6 +1814,128 @@ describe("initialVisibleLogicalRange", () => {
   it("skips padding when there are no bars or no plot width", () => {
     expect(initialVisibleLogicalRange(0, 12, 300)).toBeNull();
     expect(initialVisibleLogicalRange(500, 12, 30)).toBeNull();
+  });
+});
+
+describe("patternFitLogicalRange", () => {
+  it("keeps the pattern at the minimum width with a small pad of context", () => {
+    const fit = patternFitLogicalRange({
+      startIndex: 60,
+      endIndex: 66,
+      barCount: 120,
+      paneWidth: 520,
+      rightOffset: 12,
+    })!;
+    expect(fit.patternWidthPx).toBeGreaterThanOrEqual(PATTERN_FIT_MIN_WIDTH_PX);
+    expect(fit.from).toBeLessThan(60);
+    expect(fit.to).toBeGreaterThan(66);
+  });
+
+  it("caps the visible span so bars stay at MIN_BAR_SPACING_PX", () => {
+    const fit = patternFitLogicalRange({
+      startIndex: 10,
+      endIndex: 210,
+      barCount: 400,
+      paneWidth: 520,
+      rightOffset: 12,
+    })!;
+    expect(fit.to - fit.from).toBeLessThanOrEqual(Math.floor(520 / MIN_BAR_SPACING_PX));
+  });
+
+  it("clamps the window to the data and its right offset", () => {
+    const fit = patternFitLogicalRange({
+      startIndex: 118,
+      endIndex: 119,
+      barCount: 120,
+      paneWidth: 300,
+      rightOffset: 12,
+    })!;
+    expect(fit.from).toBeGreaterThanOrEqual(-2);
+    expect(fit.to).toBeLessThanOrEqual(119 + 12 + 1);
+  });
+
+  it("returns null for invalid input", () => {
+    expect(
+      patternFitLogicalRange({
+        startIndex: 0,
+        endIndex: 0,
+        barCount: 0,
+        paneWidth: 300,
+      }),
+    ).toBeNull();
+    expect(
+      patternFitLogicalRange({
+        startIndex: Number.NaN,
+        endIndex: 3,
+        barCount: 10,
+        paneWidth: 300,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("initialBarBudget", () => {
+  it("shrinks a compact window so bars keep their spacing", () => {
+    expect(initialBarBudget(390, 390)).toBe(Math.floor(390 / MIN_BAR_SPACING_PX));
+    expect(initialBarBudget(1250, 1250)).toBe(COMPACT_INITIAL_BAR_CAP);
+  });
+});
+
+describe("patternGuidesFor", () => {
+  it("maps breakout to a solid white line and never emits target/stop", () => {
+    const guides = patternGuidesFor(makeHit());
+    expect(guides.map((guide) => guide.name)).toEqual(["Breakout"]);
+    expect(guides.map((guide) => guide.lineStyle)).toEqual(["solid"]);
+    expect(guides[0]?.color).toBe(palette.MARKER_BORDER);
+    expect(guides.some((guide) => guide.name === "Target" || guide.name === "Stop")).toBe(false);
+  });
+
+  it("adds a distinct trigger/neckline and collapses duplicate prices", () => {
+    const guides = patternGuidesFor({
+      ...makeHit(),
+      breakout_level: 1064,
+      trigger_upper: 1112.9,
+      trigger_lower: 1064,
+    });
+    expect(guides.map((guide) => guide.name)).toEqual(["Breakout", "Trigger"]);
+    const deduped = patternGuidesFor({
+      ...makeHit(),
+      breakout_level: 100,
+      trigger_upper: 100,
+      trigger_lower: null,
+    });
+    expect(deduped).toHaveLength(1);
+  });
+
+  it("returns nothing without a hit", () => {
+    expect(patternGuidesFor(null)).toEqual([]);
+  });
+});
+
+describe("harmonic helpers", () => {
+  it("parses ratio labels from notes and ignores non-ratio fractions", () => {
+    expect(
+      parseHarmonicRatios("gartley; B/XA 0.64 C/AB 0.64 D/XA 0.79; forming"),
+    ).toEqual(["B/XA 0.64", "C/AB 0.64", "D/XA 0.79"]);
+    expect(parseHarmonicRatios("inverse W; tops 1113/1111 (0.20% apart)")).toEqual([]);
+    expect(parseHarmonicRatios(null)).toEqual([]);
+  });
+
+  it("maps 4/5-point harmonics to A/B/C/D and X/A/B/C/D", () => {
+    expect(harmonicKeyPointLabels(4)).toEqual(["A", "B", "C", "D"]);
+    expect(harmonicKeyPointLabels(5)).toEqual(["X", "A", "B", "C", "D"]);
+  });
+
+  it("keeps backend labels for non-harmonic families", () => {
+    const point: PatternKeyPoint = {
+      t: "2026-04-02",
+      price: 103,
+      label: "H1",
+      tone: "bear",
+      kind: "high",
+    };
+    expect(keyPointDisplayLabel({ family: "harmonic" }, point, 1, 5)).toBe("A");
+    expect(keyPointDisplayLabel({ family: "reversal" }, point, 1, 5)).toBe("H1");
   });
 });
 

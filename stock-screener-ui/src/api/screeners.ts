@@ -1,14 +1,14 @@
 import { fetchWithAuth } from "../state/auth";
 import type { ScreenerOption, SortDirection } from "../types";
 
+import { apiErrorFromResponse } from "./apiError";
 import { API_BASE } from "@/api/config";
 const SCREENERS_API = `${API_BASE}/api/screeners`;
 
-// Shared !ok handler: parse the server's `detail` message, falling back to the HTTP status.
+// Shared !ok handler: the server's prose detail (or the fallback) as a typed ApiError.
 async function ensureOk(response: Response, fallback: string): Promise<void> {
   if (response.ok) return;
-  const err = await response.json().catch(() => ({ detail: fallback }));
-  throw new Error(err.detail || `HTTP ${response.status}`);
+  throw await apiErrorFromResponse(response, fallback);
 }
 
 export interface CreateScreenerPayload {

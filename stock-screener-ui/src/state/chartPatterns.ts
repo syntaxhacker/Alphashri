@@ -189,6 +189,18 @@ const DEFAULT_RESULTS_LIMIT = 200;
  * matches; 1000 is the backend's `PATTERN_RESULTS_MAX_LIMIT` default.
  */
 const SETUP_FILTER_RESULTS_LIMIT = 1000;
+
+/**
+ * Page size `/results` uses for these filters: the setup-state filter widens
+ * the page because it is applied client-side after the fetch. Exported so
+ * paging UI derives its page count from the same rule as the loader.
+ */
+export function resultsPageLimit(filters: PatternFilters = state.filters): number {
+  return (filters.display_statuses ?? []).length > 0
+    ? SETUP_FILTER_RESULTS_LIMIT
+    : DEFAULT_RESULTS_LIMIT;
+}
+
 /**
  * A combo whose last completed scan is older than this (or that has never been
  * scanned) is considered stale and gets an automatic background refresh, even
@@ -246,6 +258,15 @@ export interface ChartPatternsState {
   summary: PatternSummary | null;
   results: PatternHitDTO[];
   total: number;
+  /**
+   * Server offset of the loaded results window: rows before this offset are
+   * already in `results` (the next page starts here). Streamed appends never
+   * reset it; a fresh (replacing) load starts it at that page's offset.
+   * Optional so external state literals stay valid; absent reads as 0.
+   */
+  resultsOffset?: number;
+  /** True when the server reported rows past the loaded window (more pages). */
+  resultsHasMore?: boolean;
   dataThrough: string | null;
   /** True while a `/results/stream` connection is still appending items. */
   streaming: boolean;
@@ -281,6 +302,8 @@ function createInitialState(): ChartPatternsState {
     summary: null,
     results: [],
     total: 0,
+    resultsOffset: 0,
+    resultsHasMore: false,
     dataThrough: null,
     streaming: false,
     lastScanAsOf: null,
@@ -463,6 +486,36 @@ export function mergeStreamedHits(
   while (i < existingSorted.length) merged.push(existingSorted[i++]);
   while (j < sortedBatch.length) merged.push(sortedBatch[j++]);
   return merged;
+}
+
+/**
+ * Identity used to keep appended pages from duplicating a hit: the stored id
+ * when present, else the same natural key the live bell uses. Server pages are
+ * disjoint for a stable query, but data can move between two page requests.
+ */
+function hitIdentity(hit: PatternHitDTO): string {
+  if (hit.id != null) return `id:${hit.id}`;
+  return liveBellIdentity(hit);
+}
+
+/**
+ * Merge a newly fetched page into the loaded window, dropping hits already
+ * present (a retried/overlapping page or a partial stream followed by its GET
+ * fallback). Keeps the window's sort order via the incremental merge.
+ */
+function mergeAppendedHits(
+  existingSorted: PatternHitDTO[],
+  batch: PatternHitDTO[],
+  sort: string | undefined,
+): PatternHitDTO[] {
+  const seen = new Set(existingSorted.map(hitIdentity));
+  const fresh = batch.filter((hit) => {
+    const key = hitIdentity(hit);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return mergeStreamedHits(existingSorted, fresh, sort);
 }
 
 /**
@@ -878,31 +931,50 @@ function hasClientResultFilter(
 }
 
 function resolveResultsQuery(overrides: Partial<PatternsQuery> = {}): PatternsQuery {
-  // Setup filtering runs client-side after the page is fetched on every
-  // timeframe, so it needs the larger page before narrowing it.
-  const setupFilterActive = (state.filters.display_statuses ?? []).length > 0;
-  const limit = setupFilterActive ? SETUP_FILTER_RESULTS_LIMIT : DEFAULT_RESULTS_LIMIT;
+  const limit = resultsPageLimit();
   return { ...baseQuery(), limit, offset: 0, ...overrides };
 }
 
 /**
- * Load the current result page for the active universe/timeframe/filters.
+ * Load a result page for the active universe/timeframe/filters.
  * Identical concurrent calls join the in-flight load (see `joinInFlight`).
+ * `append` keeps the loaded window and merges the page into it (see
+ * `loadMoreResults`); the default replaces the window.
  */
-export function loadResults(overrides: Partial<PatternsQuery> = {}): Promise<void> {
-  return joinInFlight(inFlightResults, JSON.stringify(resolveResultsQuery(overrides)), () =>
-    loadResultsImpl(overrides),
-  );
+export interface LoadResultsOptions {
+  append?: boolean;
 }
 
-async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<void> {
+export function loadResults(
+  overrides: Partial<PatternsQuery> = {},
+  options: LoadResultsOptions = {},
+): Promise<void> {
+  const key = JSON.stringify(resolveResultsQuery(overrides)) + (options.append ? "|append" : "");
+  return joinInFlight(inFlightResults, key, () => loadResultsImpl(overrides, options));
+}
+
+/**
+ * Load the next page of results, appending it to the loaded window. No-op
+ * while a page is streaming or when the server reported no more rows; the
+ * offset survives every streamed flush, so appends never reset the window.
+ */
+export function loadMoreResults(): Promise<void> {
+  if (state.streaming) return Promise.resolve();
+  if (!state.resultsHasMore) return Promise.resolve();
+  return loadResults({ offset: state.resultsOffset ?? 0 }, { append: true });
+}
+
+async function loadResultsImpl(
+  overrides: Partial<PatternsQuery> = {},
+  options: LoadResultsOptions = {},
+): Promise<void> {
   // Custom scope with no symbols has nothing to show — and must never fall back
   // to an unscoped query, which would return every universe's hits.
   if (state.universe === CUSTOM_UNIVERSE && state.filters.symbols.length === 0) {
     resultsStreamController?.abort();
     resultsStreamController = null;
     inFlightQuerySig = null;
-    patch({ results: [], total: 0, streaming: false });
+    patch({ results: [], total: 0, streaming: false, resultsOffset: 0, resultsHasMore: false });
     return;
   }
 
@@ -912,6 +984,8 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
   const uiSort = state.filters.sort;
   const timeframe = state.timeframe;
   const query = resolveResultsQuery(overrides);
+  const pageOffset = query.offset ?? 0;
+  const append = options.append === true;
   // Stable signature of the resolved query (key order is deterministic: it is
   // always `baseQuery()` plus the same override spread). The wrapper's join
   // handles same-key duplicates; this guards a same-sig re-entry.
@@ -933,15 +1007,33 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
   // skeleton. The first incoming item replaces the old list (later items append
   // as usual). An empty new result set is still recognised from `meta.total`,
   // and the refresh badge owns the pending signal in the meantime.
+  //
+  // Append mode (the next page) never replaces: the loaded window stays
+  // mounted and its offset is untouched by every flush below.
   let replaceOnFirstItem = false;
-  if (state.results.length > 0) {
-    replaceOnFirstItem = true;
+  if (append) {
     patch({ streaming: true, error: null });
+  } else if (state.results.length > 0) {
+    replaceOnFirstItem = true;
+    patch({ streaming: true, error: null, resultsOffset: pageOffset, resultsHasMore: false });
   } else {
-    patch({ results: [], total: 0, streaming: true, error: null });
+    patch({
+      results: [],
+      total: 0,
+      streaming: true,
+      error: null,
+      resultsOffset: pageOffset,
+      resultsHasMore: false,
+    });
   }
   let streamOk = false;
   let streamFailed = false;
+  // Server count for this page and raw items received (before client-only
+  // filters): both feed the paging cursor, which must not depend on how many
+  // rows the display filters kept.
+  let serverTotal = 0;
+  let received = 0;
+
   // Buffered streamed `onItem` appends, flushed once per `STREAM_FLUSH_MS`
   // window (or immediately on done/error) so a 40+ item stream triggers ~one
   // store patch instead of one patch per item. Keeps the final list identical
@@ -961,9 +1053,14 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
     pendingItems = [];
     if (batch.length === 0) return;
     // `state.results` is already ordered by `uiSort`; a same-query reload's
-    // first batch replaces the stale list instead of merging into it.
+    // first batch replaces the stale list instead of merging into it. An
+    // appended page always merges into the loaded window (deduped by hit).
     const base = replaceOnFirstItem ? [] : state.results;
-    patch({ results: mergeStreamedHits(base, batch, uiSort) });
+    patch({
+      results: append
+        ? mergeAppendedHits(base, batch, uiSort)
+        : mergeStreamedHits(base, batch, uiSort),
+    });
     if (replaceOnFirstItem) replaceOnFirstItem = false;
   };
   const scheduleFlush = (): void => {
@@ -1015,6 +1112,7 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
           onMeta: (meta) => {
             if (generation !== resultsGeneration || streamAbandoned) return;
             armIdleTimer();
+            serverTotal = meta.total ?? 0;
             patch({
               total: meta.total ?? 0,
               summary: meta.summary ?? state.summary,
@@ -1030,6 +1128,9 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
           onItem: (item) => {
             if (generation !== resultsGeneration || streamAbandoned) return;
             armIdleTimer();
+            // Count before the client-only filters: the paging cursor follows
+            // the server page, not the rows those filters keep.
+            received += 1;
             maybeNotifyLiveBell(item);
             if (!passesResultFilters(item, state.filters, timeframe)) return;
             pendingItems.push(item);
@@ -1074,8 +1175,12 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
       inFlightQuerySig = null;
       // The streamed `meta.total` is the server count; a client-only filter
       // narrows the rows, so the visible total is the filtered length.
+      // The cursor advances by every received row (pre-filter); an empty page
+      // is the end even if a stale total says otherwise.
       patch({
         streaming: false,
+        resultsOffset: pageOffset + received,
+        resultsHasMore: received > 0 && pageOffset + received < serverTotal,
         ...(hasClientResultFilter(state.filters, timeframe) ? { total: state.results.length } : {}),
       });
       recordResultsSettled(sig);
@@ -1092,10 +1197,16 @@ async function loadResultsImpl(overrides: Partial<PatternsQuery> = {}): Promise<
       if (generation !== resultsGeneration) return;
       const items = applyResultFilters(data.items, state.filters, timeframe);
       patch({
-        results: sortStreamedHits(items, uiSort),
+        // An appended page merges into the loaded window (a partial stream
+        // before this fallback may already have landed some of its rows).
+        results: append
+          ? mergeAppendedHits(state.results, items, uiSort)
+          : sortStreamedHits(items, uiSort),
         total: hasClientResultFilter(state.filters, timeframe) ? items.length : data.total,
         dataThrough: data.data_through ?? null,
         streaming: false,
+        resultsOffset: pageOffset + data.items.length,
+        resultsHasMore: data.items.length > 0 && pageOffset + data.items.length < data.total,
       });
       inFlightQuerySig = null;
       recordResultsSettled(sig);
@@ -1537,6 +1648,15 @@ function jobFromStatusFrame(frame: JobStatusFrame, jobId: string): JobDTO | null
   };
   const num = (value: unknown, fallback: number): number =>
     typeof value === "number" && Number.isFinite(value) ? value : fallback;
+  // `error_code`/`retryable` are forwarded by the backend's status SSE as it
+  // rolls out; read them defensively so an older frame simply omits them.
+  const extras = frame as JobStatusFrame & {
+    error_code?: unknown;
+    retryable?: unknown;
+  };
+  const errorCode =
+    typeof extras.error_code === "string" && extras.error_code ? extras.error_code : null;
+  const retryable = typeof extras.retryable === "boolean" ? extras.retryable : null;
   return {
     ...base,
     status: frame.status,
@@ -1545,6 +1665,8 @@ function jobFromStatusFrame(frame: JobStatusFrame, jobId: string): JobDTO | null
     queue_position:
       frame.queue_position !== undefined ? frame.queue_position : base.queue_position,
     error: frame.error ?? null,
+    ...(errorCode ? { error_code: errorCode } : {}),
+    ...(retryable != null ? { retryable } : {}),
     ...(frame.reused != null
       ? {
           reused: frame.reused,

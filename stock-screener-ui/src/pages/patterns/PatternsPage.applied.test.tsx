@@ -25,12 +25,12 @@ describe("PatternsPage applied filters", () => {
     expect(screen.getByTestId("patterns-applied-filter-quality:strong")).toBeInTheDocument();
   });
 
-  test("applied-filters row stays mounted with a placeholder when no filters are active", () => {
+  test("applied-filters row collapses away when no filters are active", () => {
     r(() => <PatternsPage {...makeProps()} />);
-    const row = screen.getByTestId("patterns-applied-filters");
-    expect(row).toBeInTheDocument();
-    expect(row).toHaveClass("h-6");
-    expect(row).toHaveTextContent("No filters");
+    // The old always-mounted 24px "No filters" band reserved dead space above
+    // every unfiltered result surface.
+    expect(screen.queryByTestId("patterns-applied-filters")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-applied-filters-empty")).not.toBeInTheDocument();
   });
 
   test("removing an applied chip calls setFilter with the value dropped", async () => {

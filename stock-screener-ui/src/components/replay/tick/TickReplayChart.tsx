@@ -51,7 +51,7 @@ export default function TickReplayChart(props: TickReplayChartProps) {
         position: (isLong ? "belowBar" : "aboveBar") as any,
         color: isLong ? palette.MARKER_ENTRY : palette.MARKER_SL,
         shape: (isLong ? "arrowUp" : "arrowDown") as any,
-        text: `${isLong ? "🟢" : "🔴"} ${trade.entry.toFixed(2)}`,
+        text: trade.entry.toFixed(2),
       },
       {
         time: trade.exit_time as Time,

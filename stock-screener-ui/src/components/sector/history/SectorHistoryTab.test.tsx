@@ -295,8 +295,8 @@ describe("SectorHistoryTab", () => {
     expect(screen.getByTestId("rotation-timeline")).toBeInTheDocument();
     expect(screen.getByTestId("sector-history-risk-table")).toBeInTheDocument();
     expect(screen.getByTestId("sector-history-asof")).toHaveTextContent("As of 2026-03-31");
-    expect(screen.getByTestId("sector-history-cached")).toHaveTextContent("LATEST");
-    expect(screen.getByTestId("sector-history-cached")).not.toHaveTextContent("LIVE");
+    expect(screen.getByTestId("sector-history-cached")).toHaveTextContent("Latest month");
+    expect(screen.getByTestId("sector-history-cached")).not.toHaveTextContent("Live");
     expect(screen.getByTestId("sector-history-cached")).toHaveAttribute(
       "title",
       "Latest completed month",
@@ -327,14 +327,14 @@ describe("SectorHistoryTab", () => {
     expect(cumulative).not.toHaveClass("text-fin-positive");
   });
 
-  test("labels a cached month-end payload as CACHED, never LIVE", async () => {
+  test("labels a cached month-end payload as Month-end, never Live", async () => {
     mockFetchSectorHistory.mockResolvedValue(response({ cached: true }));
     renderTab();
 
     const badge = await screen.findByTestId("sector-history-cached");
-    expect(badge).toHaveTextContent("CACHED");
-    expect(badge).not.toHaveTextContent("LIVE");
-    expect(badge).toHaveAttribute("title", "Cached month-end history");
+    expect(badge).toHaveTextContent("Month-end");
+    expect(badge).not.toHaveTextContent("Live");
+    expect(badge).toHaveAttribute("title", "Saved month-end history, not live");
   });
 
   test("passes the exact transition_n from the payload to the persistence matrix", async () => {
@@ -484,17 +484,17 @@ describe("SectorHistoryTab", () => {
     const overview = within(toggle).getByRole("button", { name: "Overview" });
     const lab = within(toggle).getByRole("button", { name: "Rotation Lab" });
     expect(overview).toHaveAttribute("aria-pressed", "true");
-    expect(overview).toHaveClass("bg-fin-primary/20", "text-fin-primary");
+    expect(overview).toHaveClass("bg-fin-primary/12", "text-fin-primary");
     expect(overview).not.toHaveClass("text-fin-text-muted");
     expect(lab).toHaveAttribute("aria-pressed", "false");
     expect(lab).toHaveClass("text-fin-text-muted");
-    expect(lab).not.toHaveClass("bg-fin-primary/20");
+    expect(lab).not.toHaveClass("bg-fin-primary/12");
 
     switchHistoryView("Rotation Lab");
     expect(lab).toHaveAttribute("aria-pressed", "true");
-    expect(lab).toHaveClass("bg-fin-primary/20", "text-fin-primary");
+    expect(lab).toHaveClass("bg-fin-primary/12", "text-fin-primary");
     expect(lab).not.toHaveClass("text-fin-text-muted");
-    expect(overview).not.toHaveClass("bg-fin-primary/20");
+    expect(overview).not.toHaveClass("bg-fin-primary/12");
   });
 
   test("exposes the rank scroll region with an edge hint", async () => {
@@ -886,7 +886,7 @@ describe("SectorHistoryTab", () => {
     await screen.findByTestId("sector-rank-heatmap");
 
     expect(screen.queryByTestId("sector-history-market")).not.toBeInTheDocument();
-    expect(screen.getByTestId("sector-history-market-label")).toHaveTextContent("US");
+    expect(screen.queryByTestId("sector-history-market-label")).not.toBeInTheDocument();
     expect(mockFetchSectorHistory).toHaveBeenCalledWith(
       expect.objectContaining({ market: "america", years: 5 }),
     );
@@ -905,7 +905,7 @@ describe("SectorHistoryTab", () => {
         expect.objectContaining({ market: "america" }),
       );
     });
-    expect(screen.getByTestId("sector-history-market-label")).toHaveTextContent("US");
+    expect(screen.queryByTestId("sector-history-market-label")).not.toBeInTheDocument();
   });
 
   test("shows the empty state when the response has no series", async () => {

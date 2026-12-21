@@ -1,0 +1,44 @@
+[
+  {
+    "file": "figures/schematics/family_candlestick.png",
+    "title": "Candlestick Patterns - stylized schematic contact sheet",
+    "caption": "Stylized reference schematics for the 12 candlestick patterns in PATTERN_CATALOG. Shapes are hand-drawn illustrations of pattern geometry, not market data.",
+    "alt": "Dark-theme contact sheet of 12 candlestick patterns, each panel titled with the pattern name, direction and a simple schematic.",
+    "section": "Candlestick schematics"
+  },
+  {
+    "file": "figures/schematics/family_reversal.png",
+    "title": "Reversal Patterns - stylized schematic contact sheet",
+    "caption": "Stylized reference schematics for the 18 reversal patterns in PATTERN_CATALOG. Shapes are hand-drawn illustrations of pattern geometry, not market data.",
+    "alt": "Dark-theme contact sheet of 18 reversal patterns, each panel titled with the pattern name, direction and a simple schematic.",
+    "section": "Reversal schematics"
+  },
+  {
+    "file": "figures/schematics/family_continuation.png",
+    "title": "Continuation Patterns - stylized schematic contact sheet",
+    "caption": "Stylized reference schematics for the 11 continuation patterns in PATTERN_CATALOG. Shapes are hand-drawn illustrations of pattern geometry, not market data.",
+    "alt": "Dark-theme contact sheet of 11 continuation patterns, each panel titled with the pattern name, direction and a simple schematic.",
+    "section": "Continuation schematics"
+  },
+  {
+    "file": "figures/schematics/family_curve_cup.png",
+    "title": "Curve & Cup Patterns - stylized schematic contact sheet",
+    "caption": "Stylized reference schematics for the 3 curve & cup patterns in PATTERN_CATALOG. Shapes are hand-drawn illustrations of pattern geometry, not market data.",
+    "alt": "Dark-theme contact sheet of 3 curve & cup patterns, each panel titled with the pattern name, direction and a simple schematic.",
+    "section": "Curve & cup schematics"
+  },
+  {
+    "file": "figures/schematics/family_harmonics.png",
+    "title": "Harmonic Patterns - stylized schematic contact sheet",
+    "caption": "Stylized reference schematics for the 5 harmonic patterns in PATTERN_CATALOG. Shapes are hand-drawn illustrations of pattern geometry, not market data.",
+    "alt": "Dark-theme contact sheet of 5 harmonic patterns, each panel titled with the pattern name, direction and a simple schematic.",
+    "section": "Harmonic schematics"
+  },
+  {
+    "file": "figures/schematics/pattern_catalog_overview.png",
+    "title": "Pattern catalog overview - all 49 patterns by family and direction",
+    "caption": "Index of all 49 PATTERN_CATALOG entries grouped by detector family. Border colour shows direction (green bullish, red bearish, amber neutral); a grey dot marks patterns that appear in pattern_verdicts.csv. Stylized reference, not market data.",
+    "alt": "Dark-theme five-column index of 49 chart-pattern names grouped by family (candlestick, reversal, continuation, curve & cup, harmonic), colour-coded by direction.",
+    "section": "Catalog overview"
+  }
+]

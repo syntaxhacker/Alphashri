@@ -114,28 +114,71 @@ function extractDateTimeParts(isoStr: string) {
   return { datePart, timePart };
 }
 
-function parseDateParts(isoStr: string): { d: number; m: number; timePart: string } | null {
+/** An explicit offset (`Z`, `+05:30`, `-0800`) marks a true instant, not wall time. */
+const EXPLICIT_OFFSET_RE = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+
+/**
+ * Wall-clock parts of an instant in IST. Offset-bearing stamps are real
+ * instants, so they are converted (09:30Z reads 15:00 IST) rather than having
+ * the suffix stripped off.
+ */
+function parseIstDateTimeParts(
+  isoStr: string,
+): { y: number; d: number; m: number; timePart: string } | null {
+  const date = new Date(isoStr);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: TZ_IST,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+  const part = (type: string) => Number(parts.find((item) => item.type === type)?.value);
+  const y = part("year");
+  const m = part("month") - 1;
+  const d = part("day");
+  const hour = part("hour") % 24; // some engines render midnight as 24
+  const minute = part("minute");
+  if ([y, m, d, hour, minute].some((value) => Number.isNaN(value))) return null;
+  return { y, d, m, timePart: `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}` };
+}
+
+function parseDateParts(isoStr: string): { y: number; d: number; m: number; timePart: string } | null {
   const { datePart, timePart } = extractDateTimeParts(isoStr);
   if (!datePart) return null;
-  const [_year, month, day] = datePart.split("-");
-  return { d: parseInt(day), m: parseInt(month) - 1, timePart };
+  const [year, month, day] = datePart.split("-");
+  const y = parseInt(year);
+  const m = parseInt(month) - 1;
+  const d = parseInt(day);
+  if (Number.isNaN(y) || Number.isNaN(m) || Number.isNaN(d)) return null;
+  return { y, d, m, timePart };
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /**
- * Format date to human readable: "12th Thu Jan 2025 10:30"
+ * Format date to human readable: "12th Thu Jan 2025 10:30".
+ * The year is omitted for the current year so recent trades stay compact.
+ * Naive stamps are already IST wall clock and are kept verbatim; stamps with
+ * an explicit offset are instants and are rendered in IST.
  */
 export function formatDateTimeHuman(isoStr: string): string {
   if (!isoStr) return "-";
   try {
-    const parsed = parseDateParts(isoStr);
+    const trimmed = isoStr.trim();
+    const parsed =
+      (EXPLICIT_OFFSET_RE.test(trimmed) ? parseIstDateTimeParts(trimmed) : null) ??
+      parseDateParts(isoStr);
     if (!parsed) return "-";
-    const { d, m, timePart } = parsed;
-    const date = new Date(new Date().getFullYear(), m, d);
+    const { y, d, m, timePart } = parsed;
+    const date = new Date(y, m, d);
     const dayName = DAYS[date.getDay()];
     const monthName = shortMonthName(m + 1);
-    return `${d}${getOrdinalSuffix(d)} ${dayName} ${monthName} ${timePart || ""}`;
+    const yearPart = y === new Date().getFullYear() ? "" : ` ${y}`;
+    return `${d}${getOrdinalSuffix(d)} ${dayName} ${monthName}${yearPart} ${timePart || ""}`;
   } catch {
     return "-";
   }
@@ -221,10 +264,12 @@ export function formatTradeTime(isoStr: string): string {
 }
 
 /**
- * Format duration in minutes to human readable: "2h 30m" or "45m"
+ * Format duration in minutes to human readable: "2h 30m" or "45m".
+ * Negative or non-finite input has no duration to show and renders "--".
  */
 export function formatDuration(minutes: number): string {
-  if (!minutes || minutes < 0) return "0m";
+  if (!Number.isFinite(minutes) || minutes < 0) return "--";
+  if (minutes === 0) return "0m";
 
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
@@ -440,11 +485,14 @@ export type PnLTextTone = "success" | "error" | "neutral";
 /**
  * The one-argument form keeps the historical non-negative bucket for callers
  * outside the P&L text family; P&L text/badges opt into `neutralZero` so a flat
- * zero never reads as a gain.
+ * zero never reads as a gain. Non-finite values carry no direction and are
+ * always neutral (never green, never red); call sites that cannot render the
+ * neutral tone should map it (or guard with `Number.isFinite`).
  */
-export function getPnLTextColor(value: number): "success" | "error";
+export function getPnLTextColor(value: number): "success" | "error" | "neutral";
 export function getPnLTextColor(value: number, options: { neutralZero: true }): PnLTextTone;
 export function getPnLTextColor(value: number, options?: { neutralZero?: boolean }): PnLTextTone {
+  if (!Number.isFinite(value)) return "neutral";
   if (value > 0) return "success";
   if (value < 0) return "error";
   return options?.neutralZero ? "neutral" : "success";
@@ -458,7 +506,13 @@ export function getValueColor(value: number | null | undefined): "success" | "er
   return undefined;
 }
 
+/**
+ * Win-rate tone: success at 50%+, dimmed at 40%+, error below. A missing or
+ * non-finite rate has no tone to grade, so it lands in the neutral (dimmed)
+ * bucket instead of reading as a failure.
+ */
 export function getWinRateColor(value: number): string {
+  if (!Number.isFinite(value)) return "dimmed";
   if (value >= 50) return "success";
   if (value >= 40) return "dimmed";
   return "error";

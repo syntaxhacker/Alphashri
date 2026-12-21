@@ -72,6 +72,28 @@ describe("OptionPayoffCard", () => {
     expect(screen.getByText("SHORT CE")).toBeInTheDocument();
   });
 
+  test("renders analytic bounds: long call max win is unbounded (∞)", () => {
+    render(() => <OptionPayoffCard trade={optionTrade()} />);
+    expect(screen.getByText("Max win")).toBeInTheDocument();
+    expect(screen.getByText("∞")).toBeInTheDocument();
+    // Max loss for a long option is the premium paid: 120.5 × 75 ≈ 9k.
+    expect(screen.getByText("-9k")).toBeInTheDocument();
+  });
+
+  test("renders analytic bounds: short call max loss is unbounded (∞)", () => {
+    render(() => <OptionPayoffCard trade={optionTrade({ side: "SELL" })} />);
+    expect(screen.getByText("Max loss")).toBeInTheDocument();
+    expect(screen.getByText("∞")).toBeInTheDocument();
+    expect(screen.getByText("9k")).toBeInTheDocument();
+  });
+
+  test("stat labels are sentence case, not uppercase eyebrows", () => {
+    render(() => <OptionPayoffCard trade={optionTrade()} />);
+    expect(screen.getByText("Underlying")).not.toHaveClass("uppercase");
+    expect(screen.getByText("Strike")).not.toHaveClass("uppercase");
+    expect(screen.getByText("Payoff @ expiry")).not.toHaveClass("uppercase");
+  });
+
   test("is hidden for equity trades", () => {
     render(() => <OptionPayoffCard trade={mockTrade()} />);
     expect(screen.queryByTestId("option-payoff-card")).not.toBeInTheDocument();

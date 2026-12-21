@@ -10,6 +10,7 @@ import {
   useContext,
 } from "solid-js";
 import { cn } from "../cn";
+import { IconChevronRight } from "../icons";
 import { FOCUS_RING_INSET, selectedPaint } from "../selection";
 import type { UITreeProps, UITreeNode } from "../types";
 
@@ -44,9 +45,7 @@ function Chevron(props: { expanded: () => boolean }) {
       style={{ transform: props.expanded() ? "rotate(90deg)" : undefined }}
       aria-hidden="true"
     >
-      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 18l-6-6 6-6" />
-      </svg>
+      <IconChevronRight size={16} aria-hidden="true" />
     </span>
   );
 }

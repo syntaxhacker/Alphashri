@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { strategyParamKeys, getStrategyDefaults } from "./backtestDefaults";
+import {
+  BACKEND_STRATEGY_PARAM_SCHEMA,
+  strategyParamKeys,
+  getStrategyDefaults,
+} from "./backtestDefaults";
 
 // Expected values are backend `get_params()` defaults (backtest/strategies/*),
 // the single source now mirrored by scripts/gen_backtest_defaults.py into
@@ -79,6 +83,25 @@ describe("strategyParamKeys", () => {
       "cooldown_bars",
       "include_costs",
     ]);
+  });
+
+  // The QA seed ships EMA 9/21 and 8/20 crossover presets; both pairs must be
+  // editable in the strategy form, i.e. inside the backend param schema bounds.
+  it("ema_cross schema accepts the seeded 9/21 and 8/20 preset pairs", () => {
+    const schema = BACKEND_STRATEGY_PARAM_SCHEMA.ema_cross;
+    const fast = schema.find((param) => param.key === "ema_fast_period");
+    const slow = schema.find((param) => param.key === "ema_slow_period");
+
+    for (const [fastPeriod, slowPeriod] of [
+      [9, 21],
+      [8, 20],
+    ]) {
+      expect(fastPeriod).toBeGreaterThanOrEqual(fast?.min ?? 0);
+      expect(fastPeriod).toBeLessThanOrEqual(fast?.max ?? Infinity);
+      expect(slowPeriod).toBeGreaterThanOrEqual(slow?.min ?? 0);
+      expect(slowPeriod).toBeLessThanOrEqual(slow?.max ?? Infinity);
+      expect(fastPeriod).toBeLessThan(slowPeriod);
+    }
   });
 });
 

@@ -379,14 +379,14 @@ export function ReportStrips() {
                   {...{
                     "aria-pressed": !store.alerts.soundMuted(),
                     "aria-label": store.alerts.soundMuted()
-                      ? "Unmute critical alert sound"
-                      : "Mute critical alert sound",
+                      ? "Sound off — unmute critical alert sound"
+                      : "Sound on — mute critical alert sound",
                     title: store.alerts.soundMuted()
                       ? "Alert sounds off — click to enable the critical chirp"
                       : "Alert sounds on — critical bursts chirp and flash the tab title",
                   }}
                 >
-                  {store.alerts.soundMuted() ? "🔕" : "🔔"}
+                  {store.alerts.soundMuted() ? "SOUND OFF" : "SOUND ON"}
                 </Button>
                 <Show when={store.alerts.criticalCount() > 0}>
                   <Button
@@ -407,9 +407,9 @@ export function ReportStrips() {
                     store.alerts.trailCursor() !== null || store.alerts.trail().length === 0
                   }
                   onClick={() => store.alerts.playTrail()}
-                  {...{ title: "Replay the day's alerts as toasts (verification only)" }}
+                  {...{ title: "Replay today's alerts as toasts" }}
                 >
-                  {store.alerts.trailCursor() !== null ? "Testing…" : "Test alerts"}
+                  {store.alerts.trailCursor() !== null ? "Replaying…" : "Replay alerts"}
                 </Button>
                 <Button size="sm" variant="subtle" onClick={() => store.alerts.clearTrail()}>
                   Clear

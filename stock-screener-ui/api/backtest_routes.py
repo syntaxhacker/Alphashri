@@ -17,13 +17,15 @@ from api.upstox_token import get_upstox_token
 router = APIRouter(prefix="/api/backtest", tags=["backtest"])
 
 from backtest.api import (
-    BacktestRequestHandler, handle_get_strategies, handle_get_costs, handle_run_backtest,
-    list_backtest_history, get_backtest_history_details, delete_backtest_history,
-    build_backtest_inmem_cache, save_backtest_result,
+    BacktestRequestHandler, MAX_BACKTEST_DAYS, handle_get_strategies, handle_get_costs,
+    handle_run_backtest, list_backtest_history, get_backtest_history_details,
+    delete_backtest_history, build_backtest_inmem_cache, save_backtest_result,
+    paginate_backtest_history, HISTORY_MAX_PAGE_SIZE,
 )
 from backtest.walkforward_api import (
     handle_run_walkforward, build_walkforward_cache_key, build_walkforward_inmem_cache,
 )
+from backtest.monte_carlo import simulate_monte_carlo
 
 _backtest_handler = BacktestRequestHandler()
 
@@ -62,6 +64,69 @@ def _base_backtest_response(data: dict) -> dict:
         'run_time': data.get('run_time'),
         'saved_uuid': data.get('saved_uuid'),
     }
+
+
+# Per-symbol worker errors mix parameter validation (e.g. "cooldown_bars must
+# be >= 0, got -3") with runtime/data failures (e.g. "No data") because the
+# strategies raise both through the same per-symbol try/except. Runtime markers
+# win, so an unavailable provider/client never reads as a bad parameter.
+_RUNTIME_ERROR_MARKERS = (
+    'no data', 'short history', 'no bars', 'not available', 'unavailable',
+    'failed to', 'timeout', 'timed out', 'connection', 'upstream',
+    'api client', 'rate limit', 'too many requests', 'http ',
+)
+_PARAM_ERROR_MARKERS = (
+    'must be', 'invalid', 'unsupported', 'not supported', 'out of range',
+    'at least', 'at most', 'cannot be', 'greater than', 'less than',
+    'between ', 'unknown strategy',
+)
+
+
+def _is_param_error(message) -> bool:
+    """True when a per-symbol error message is a parameter/validation failure."""
+    text = str(message or '').strip().lower()
+    if not text:
+        return False
+    if any(marker in text for marker in _RUNTIME_ERROR_MARKERS):
+        return False
+    return any(marker in text for marker in _PARAM_ERROR_MARKERS)
+
+
+def _error_detail(result: dict) -> str:
+    """One 400 envelope for handler errors.
+
+    Validation failures (from ``validate_params`` or per-symbol strategy
+    errors such as an out-of-range ``cooldown_bars``) use
+    ``Invalid parameters: <message>``. The aggregated
+    ``Backtest failed for all symbols`` message is reserved for runtime/data
+    failures; a mixed failure keeps it because a genuine runtime failure is
+    present.
+    """
+    error = str(result.get('error') or 'Backtest failed')
+    details = result.get('details')
+    if details:
+        message = (
+            '; '.join(str(d) for d in details)
+            if isinstance(details, (list, tuple))
+            else str(details)
+        )
+        return f"Invalid parameters: {message}"
+    if error.startswith('Invalid parameters'):
+        return error
+    if error.startswith('Backtest failed for all symbols'):
+        skipped = [
+            item for item in (result.get('skipped_stocks') or [])
+            if isinstance(item, dict)
+        ]
+        if skipped and all(_is_param_error(item.get('error')) for item in skipped):
+            message = '; '.join(
+                f"{item.get('symbol')}: {item.get('error')}" for item in skipped
+            )
+            return f"Invalid parameters: {message}"
+        return error
+    if _is_param_error(error):
+        return f"Invalid parameters: {error}"
+    return error
 
 
 def _build_full_chart_data(candles: dict, chart_data_raw: dict, or_minutes: int, include_52w_line: bool, timeframe=None) -> dict:
@@ -130,13 +195,205 @@ _formatted_chart_cache = _BoundedTTLCache(max_entries=8, ttl_seconds=300)
 # keeps toggles cheap while still picking up new trades/candles quickly.
 _chart_tf_cache = _BoundedTTLCache(max_entries=32, ttl_seconds=60)
 
+_BACKTEST_TF_MINUTES_TO_ID = {
+    1: "1m", 5: "5m", 15: "15m", 30: "30m", 60: "1h",
+    240: "4h", 1440: "1D", 10080: "1W", 43200: "1M",
+}
+
+
+def _read_cached_tf_candles(symbol: str, tf_id: str):
+    """Best local disk cache frame for a symbol/timeframe (stale-tolerant).
+
+    Used only as a fallback when the live provider fetch fails, so switching
+    the Backtest chart timeframe still shows the requested interval instead of
+    silently returning daily bars labelled as another timeframe.
+    """
+    try:
+        from chart_patterns import candles as chart_candles
+
+        cache_dir = chart_candles.CACHE_DIR / str(tf_id)
+        if not cache_dir.exists():
+            return None
+        safe_symbol = "".join(
+            c if c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&._-" else "_"
+            for c in str(symbol).upper()
+        )
+        prefix = f"{safe_symbol}."
+        paths = sorted(
+            (
+                p
+                for p in cache_dir.glob(f"{safe_symbol}*.v3.pkl")
+                if p.name.startswith(prefix)
+            ),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for path in paths:
+            df = chart_candles._read_pickle_any(path)
+            if df is not None and not getattr(df, "empty", True):
+                return df
+    except Exception:
+        return None
+    return None
+
+
+def _resample_daily_cached(symbol: str, tf_id: str):
+    """Network-free 1W/1M fallback resampled from the cached 1D frame."""
+    try:
+        from chart_patterns import candles as chart_candles
+        from api.chart_patterns import _drop_resampled_after
+
+        daily = chart_candles.fetch_for_timeframe(symbol, "1D")
+        if daily is None or getattr(daily, "empty", True):
+            return None
+        rule = "W-FRI" if tf_id == "1W" else "ME"
+        out = chart_candles._resample_ohlcv(daily, rule)
+        if out is None or getattr(out, "empty", True):
+            return None
+        as_of = chart_candles.frame_last_date(daily)
+        if as_of:
+            out = _drop_resampled_after(out, as_of)
+        return out if out is not None and not getattr(out, "empty", True) else None
+    except Exception:
+        return None
+
+
+def _fallback_tf_candles(symbol: str, tf_id: str, tf_minutes: Optional[int] = None):
+    """Fetch the requested timeframe via the shared chart-pattern provider.
+
+    Falls back to a disk-cached frame (or daily resample for 1W/1M) when the
+    provider is unavailable. Returns None when no honest frame exists.
+    """
+    if tf_id in ("1W", "1M"):
+        try:
+            from chart_patterns import candles as chart_candles
+
+            df = chart_candles.fetch_for_timeframe(symbol, tf_id)
+            if df is not None and not getattr(df, "empty", True):
+                return df
+        except Exception:
+            pass
+        resampled = _resample_daily_cached(symbol, tf_id)
+        if resampled is not None:
+            return resampled
+        return _read_cached_tf_candles(symbol, tf_id)
+    try:
+        from chart_patterns import candles as chart_candles
+
+        df = chart_candles.fetch_for_timeframe(symbol, tf_id)
+        if df is not None and not getattr(df, "empty", True):
+            return df
+        minutes = tf_minutes
+        if minutes is None:
+            for mins, tid in _BACKTEST_TF_MINUTES_TO_ID.items():
+                if tid == tf_id:
+                    minutes = mins
+                    break
+        # No native frame/file: derive from a smaller cached timeframe
+        # (e.g. 30m from 15m, 4h from 1h) so every selector option can work
+        # locally while the provider is down.
+        source_tfs = {
+            30: ("15m", "5m", "1m"),
+            240: ("1h",),
+        }.get(minutes, ())
+        for source_tf in source_tfs:
+            src = _read_cached_tf_candles(symbol, source_tf)
+            if src is None or getattr(src, "empty", True):
+                continue
+            resampled = chart_candles._resample(src, int(minutes))
+            if resampled is not None and not getattr(resampled, "empty", True):
+                return resampled
+    except Exception:
+        pass
+    return _read_cached_tf_candles(symbol, tf_id)
+
+
+def _clip_frame_to_window(df, start, end):
+    """Keep only bars whose calendar date lies inside the backtest window.
+
+    The provider fetch deliberately pads the request by ±2 days so indicators
+    have warm-up context, but the padded sessions must not reach the chart:
+    they add ORB zones for days with no trades and widen ``date_range`` beyond
+    what the backtest covered. Date-level (not timestamp-level) clipping keeps
+    the full first/last session. Non-frames and unparseable indexes pass
+    through unchanged.
+    """
+    if df is None or getattr(df, "empty", True) or start is None or end is None:
+        return df
+    try:
+        import pandas as pd
+
+        index = df.index
+        if not isinstance(index, pd.DatetimeIndex):
+            index = pd.to_datetime(index)
+        start_date = pd.Timestamp(start).date()
+        end_date = pd.Timestamp(end).date()
+        keep = [
+            d is not None and start_date <= d <= end_date
+            for d in index.date
+        ]
+        return df.loc[keep]
+    except Exception:
+        return df
+
+
+def _daily_candles_from_native(candles):
+    """Aggregate native intraday candles to one bar per session date.
+
+    ``tf=1440`` used to hand the native frame (5m for ORB) to the builder while
+    labelling it daily. Grouping the formatted rows by date produces honest
+    daily OHLCV for both DataFrame and array-dict inputs; already-daily input
+    is returned unchanged. Returns None when there is nothing to aggregate.
+    """
+    try:
+        from backtest.chart_data import format_candle_data
+
+        rows = format_candle_data(candles)
+    except Exception:
+        return None
+    if not rows:
+        return None
+    by_date = OrderedDict()
+    for row in rows:
+        day = row.get('date')
+        if not day:
+            continue
+        bucket = by_date.get(day)
+        if bucket is None:
+            by_date[day] = {
+                'open': row['open'],
+                'high': row['high'],
+                'low': row['low'],
+                'close': row['close'],
+                'volume': row.get('volume', 0),
+            }
+        else:
+            bucket['high'] = max(bucket['high'], row['high'])
+            bucket['low'] = min(bucket['low'], row['low'])
+            bucket['close'] = row['close']
+            bucket['volume'] += row.get('volume', 0)
+    if not by_date:
+        return None
+    if len(by_date) == len(rows):
+        # One bar per session already: keep the original object untouched.
+        return candles
+    days = sorted(by_date)
+    return {
+        'index': [f'{day}T00:00:00' for day in days],
+        'open': [by_date[day]['open'] for day in days],
+        'high': [by_date[day]['high'] for day in days],
+        'low': [by_date[day]['low'] for day in days],
+        'close': [by_date[day]['close'] for day in days],
+        'volume': [by_date[day]['volume'] for day in days],
+    }
+
 
 class BacktestRunRequest(BaseModel):
     strategy: str = 'orb'
     variation_id: Optional[str] = None
     symbols: List[str]
     params: Dict[str, Any] = {}
-    days: int = Field(default=90, ge=1, le=365)
+    days: int = Field(default=90, ge=1, le=MAX_BACKTEST_DAYS)
     include_costs: bool = True
     save_to_history: bool = False
     log_to_journal: bool = False
@@ -165,6 +422,26 @@ class WalkForwardRequest(BaseModel):
     score_preset: Optional[str] = None
     save_to_history: bool = False
     log_to_journal: bool = False
+
+
+# Route-level caps for Monte Carlo: the engine owns semantic validation, these
+# keep one request from allocating an unbounded (sims x horizon) matrix.
+MAX_MONTE_CARLO_TRADES = 10_000
+MAX_MONTE_CARLO_HORIZON = 10_000
+MAX_MONTE_CARLO_SIMS = 10_000
+
+
+class MonteCarloRequest(BaseModel):
+    # Deliberately untyped elements: simulate_monte_carlo owns element
+    # validation (booleans/strings/non-finite values), so the route must not
+    # coerce them into floats first. Only the list length is bounded here.
+    trade_pnl: List[Any] = Field(..., min_length=1, max_length=MAX_MONTE_CARLO_TRADES)
+    n_sims: int = Field(default=1000, ge=1, le=MAX_MONTE_CARLO_SIMS)
+    method: str = 'bootstrap'
+    seed: int = Field(default=42, ge=0)
+    initial_equity: float = Field(default=100_000.0, gt=0)
+    ruin_threshold: float = Field(default=0.5, ge=0)
+    horizon: Optional[int] = Field(default=None, ge=1, le=MAX_MONTE_CARLO_HORIZON)
 
 
 # The STRATEGIES registry is static per process (strategy modules are
@@ -214,6 +491,7 @@ async def run_backtest(
 
     body = request.model_dump()
     user_id = body['user_id'] = current_user.id
+    save_to_history = bool(body.get('save_to_history', False))
 
     cache_key = build_backtest_cache_key(
         user_id=user_id,
@@ -233,13 +511,17 @@ async def run_backtest(
         _backtest_handler.set_progress_done()
         response = _base_backtest_response(cached)
         response['from_cache'] = True
-        # A cache hit is still a user-initiated backtest run: persist a fresh
-        # history row for this run and invalidate the history-list cache.
-        saved_uuid = await asyncio.to_thread(save_backtest_result, user_id, cached)
-        response['saved_uuid'] = saved_uuid
-        if saved_uuid:
-            from cache.redis_client import cache_delete_pattern
-            await asyncio.to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
+        # A cache hit is still a user-initiated run, but history is written
+        # only when asked (same gate as handle_run_backtest); never leak the
+        # cached payload's saved_uuid into an unsaved response.
+        if save_to_history:
+            saved_uuid = await asyncio.to_thread(save_backtest_result, user_id, cached)
+            response['saved_uuid'] = saved_uuid
+            if saved_uuid:
+                from cache.redis_client import cache_delete_pattern
+                await asyncio.to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
+        else:
+            response['saved_uuid'] = None
         if include_chart_data:
             candles = cached.get('candles', {}) or {}
             chart_data_raw = cached.get('chart_data', {}) or {}
@@ -267,19 +549,8 @@ async def run_backtest(
     # Surface run failures instead of returning a 200 with an all-null payload
     # (which left the UI stuck in the running state).
     if isinstance(result, dict) and result.get('error'):
-        detail = result['error']
-        details = result.get('details')
-        if details:
-            # Handler `details` is a list of messages; join cleanly (mirrors
-            # walkforward_api's invalid-params join) instead of rendering
-            # the Python list repr into the wire string. A single string
-            # keeps the previous pass-through rendering.
-            if isinstance(details, (list, tuple)):
-                detail = f"{detail}: {'; '.join(str(d) for d in details)}"
-            else:
-                detail = f"{detail}: {details}"
         _backtest_handler.set_progress_done()
-        raise HTTPException(status_code=400, detail=detail)
+        raise HTTPException(status_code=400, detail=_error_detail(result))
 
     _backtest_handler.apply_result_to_cache(result, user_id)
 
@@ -400,6 +671,27 @@ async def run_walkforward(
     return await asyncio.to_thread(_sanitize_for_json, result)
 
 
+@router.post("/montecarlo")
+async def run_monte_carlo(
+    request: MonteCarloRequest,
+    current_user=Depends(get_current_user),
+):
+    """Simulate per-trade P&L paths. Pure analytics: no market data needed."""
+    try:
+        return await asyncio.to_thread(
+            simulate_monte_carlo,
+            list(request.trade_pnl),
+            n_sims=request.n_sims,
+            method=request.method,
+            seed=request.seed,
+            initial_equity=request.initial_equity,
+            ruin_threshold=request.ruin_threshold,
+            horizon=request.horizon,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/chart/{symbol}")
 async def get_chart_data(
     symbol: str,
@@ -425,19 +717,36 @@ async def get_chart_data(
         cached_visuals = cache['chart_data'][symbol].get('visuals')
         bt_config = cache.get('config', {})
         or_minutes = bt_config.get('params', {}).get('or_minutes', 45)
-        strategy = bt_config.get('strategy', '')
+        # The standard run config is only {symbols, days, params}; the strategy
+        # lives at the cache root (same place /run reads it from).
+        strategy = cache.get('strategy', '')
 
         include_52w_line = strategy == '52w_chaser'
         chart_cache_key = None
+        tf_minutes = None
+        tf_id = None
+        chart_timeframe = (bt_config.get('params', {}) or {}).get('timeframe')
 
         if tf is not None:
-            tf_minutes = int(tf)
+            try:
+                tf_minutes = int(str(tf).strip())
+            except (TypeError, ValueError):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Invalid timeframe {tf!r}; expected minutes one of 1,5,15,30,60,240,1440,10080,43200",
+                ) from None
+            tf_id = _BACKTEST_TF_MINUTES_TO_ID.get(tf_minutes)
+            if tf_id is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Unsupported timeframe {tf!r}; expected one of 1,5,15,30,60,240,1440,10080,43200",
+                )
 
             if isinstance(native_candles_df, dict):
                 dates = native_candles_df.get('index', [])
                 if not dates:
-                    candles_df = native_candles_df
                     date_range_start = None
+                    date_range_end = None
                 else:
                     parsed = pd.to_datetime(dates)
                     date_range_start = parsed.min()
@@ -450,56 +759,95 @@ async def get_chart_data(
                     date_range_start = pd.to_datetime(native_candles_df.index).min()
                     date_range_end = pd.to_datetime(native_candles_df.index).max()
 
-            if date_range_start is not None:
-                from_date = (date_range_start - timedelta(days=2)).strftime('%Y-%m-%d')
-                to_date = (date_range_end + timedelta(days=2)).strftime('%Y-%m-%d')
+            # Run identity: a rerun with different trades inside the TTL must
+            # not replay the previous run's markers.
+            try:
+                trades_fp = hash(repr(trades))
+            except Exception:
+                trades_fp = id(trades)
+            chart_cache_key = (
+                current_user.id, symbol.upper(), tf_minutes,
+                str(date_range_start), str(date_range_end),
+                or_minutes, include_52w_line, strategy, trades_fp,
+            )
+            cached_chart = _chart_tf_cache.get(chart_cache_key)
+            if cached_chart is not None:
+                return _sanitize_for_json(cached_chart)
 
-                sym = symbol.upper()
-                # Intraday vs historical depends on the calendar day, so it is
-                # part of the key (a cached intraday frame must not be served
-                # after midnight for the same date range).
-                use_intraday = (
-                    tf_minutes <= 60
-                    and date_range_end.date() == datetime.now(app_config.IST).date()
-                )
-                chart_cache_key = (
-                    current_user.id, sym, tf_minutes, from_date, to_date,
-                    use_intraday, or_minutes, include_52w_line,
-                )
-                cached_chart = _chart_tf_cache.get(chart_cache_key)
-                if cached_chart is not None:
-                    return _sanitize_for_json(cached_chart)
-
-                from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-                upstox_api = UpstoxAPI(
-                    api_key=app_config.UPSTOX_API_KEY or "",
-                    api_secret=app_config.UPSTOX_API_SECRET or "",
-                    quiet=True,
-                )
-                try:
-                    upstox_api.auth_handler.access_token = get_upstox_token()
-                except Exception:
-                    upstox_api.auth_handler.access_token = None
-
-                tf_map = {1: ('minutes', 1), 5: ('minutes', 5), 15: ('minutes', 15), 30: ('minutes', 30), 60: ('hours', 1), 240: ('hours', 4), 1440: ('days', 1), 10080: ('weeks', 1), 43200: ('months', 1)}
-                unit, interval = tf_map.get(tf_minutes, ('minutes', 1))
-
-                if use_intraday:
-                    df_tf = upstox_api.fetch_intraday_data_v3(sym, interval=str(interval))
-                else:
-                    df_tf = upstox_api.fetch_historical_data_v3(
-                        sym, unit=unit, interval=interval,
-                        to_date=to_date, from_date=from_date,
-                    )
-
-                if df_tf is not None and not df_tf.empty:
-                    if df_tf.index.tz is not None:
-                        df_tf.index = df_tf.index.tz_convert(app_config.IST).tz_localize(None)
-                    candles_df = df_tf
+            # 1D may be coarser than the native frame (ORB runs on 5m):
+            # aggregate to one bar per session instead of relabelling 5m bars
+            # as daily. If aggregation is impossible, let the builder infer the
+            # honest native step (timeframe=None) rather than claim 1440.
+            if tf_id == "1D":
+                daily_candles = _daily_candles_from_native(native_candles_df)
+                if daily_candles is not None:
+                    candles_df = daily_candles
+                    chart_timeframe = 1440
                 else:
                     candles_df = native_candles_df
+                    chart_timeframe = None
             else:
-                candles_df = native_candles_df
+                df_tf = None
+                # Preferred live path (kept for environments with a working
+                # Upstox client); any failure falls through to the shared
+                # chart-pattern provider + cached-frame fallback below.
+                if date_range_start is not None and isinstance(native_candles_df, dict) is False:
+                    try:
+                        from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
+                        upstox_api = UpstoxAPI(
+                            api_key=app_config.UPSTOX_API_KEY or "",
+                            api_secret=app_config.UPSTOX_API_SECRET or "",
+                            quiet=True,
+                        )
+                        try:
+                            upstox_api.auth_handler.access_token = get_upstox_token()
+                        except Exception:
+                            upstox_api.auth_handler.access_token = None
+                        from_date = (date_range_start - timedelta(days=2)).strftime('%Y-%m-%d')
+                        to_date = (date_range_end + timedelta(days=2)).strftime('%Y-%m-%d')
+                        use_intraday = (
+                            tf_minutes <= 60
+                            and date_range_end.date() == datetime.now(app_config.IST).date()
+                        )
+                        tf_map = {1: ('minutes', 1), 5: ('minutes', 5), 15: ('minutes', 15), 30: ('minutes', 30), 60: ('hours', 1), 240: ('hours', 4), 10080: ('weeks', 1), 43200: ('months', 1)}
+                        unit, interval = tf_map.get(tf_minutes, ('minutes', 1))
+                        sym = symbol.upper()
+                        if use_intraday:
+                            df_tf = upstox_api.fetch_intraday_data_v3(sym, interval=str(interval))
+                        else:
+                            df_tf = upstox_api.fetch_historical_data_v3(
+                                sym, unit=unit, interval=interval,
+                                to_date=to_date, from_date=from_date,
+                            )
+                        if df_tf is not None and not df_tf.empty and df_tf.index.tz is not None:
+                            df_tf.index = df_tf.index.tz_convert(app_config.IST).tz_localize(None)
+                    except Exception:
+                        df_tf = None
+
+                if df_tf is None or df_tf.empty:
+                    df_tf = await asyncio.to_thread(
+                        _fallback_tf_candles, symbol.upper(), tf_id, tf_minutes
+                    )
+
+                if df_tf is None or df_tf.empty:
+                    raise HTTPException(
+                        status_code=503,
+                        detail=f"No {tf_id} chart data available for {symbol.upper()}",
+                    )
+                # The provider request is padded ±2 days for context; clip the
+                # frame back to the backtest window before building so ORB
+                # zones/date_range cover only sessions the run actually saw.
+                # Weekly/monthly bars are resampled labels that can sit outside
+                # the window, so they keep the provider's own range.
+                if tf_minutes < 10080:
+                    df_tf = _clip_frame_to_window(df_tf, date_range_start, date_range_end)
+                if df_tf is None or df_tf.empty:
+                    raise HTTPException(
+                        status_code=503,
+                        detail=f"No {tf_id} chart data available for {symbol.upper()}",
+                    )
+                candles_df = df_tf
+                chart_timeframe = tf_minutes
         else:
             candles_df = native_candles_df
 
@@ -507,13 +855,37 @@ async def get_chart_data(
             symbol, candles_df, trades, or_minutes,
             include_52w_line=include_52w_line,
             visuals=cached_visuals,
-            timeframe=(int(tf) if tf is not None else (bt_config.get('params', {}) or {}).get('timeframe')),
+            timeframe=chart_timeframe,
         )
         if chart_cache_key is not None:
             _chart_tf_cache.put(chart_cache_key, chart_data)
         return _sanitize_for_json(chart_data)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception:
+        # Internal failure text stays server-side (logger.exception keeps the
+        # traceback, redacted by api.log_redaction where installed); the client
+        # gets a stable code plus retry guidance, never str(e).
+        import logging
+
+        try:
+            from api.log_redaction import redact_sensitive
+        except Exception:  # pragma: no cover - redaction is optional
+            redact_sensitive = str
+
+        logging.getLogger(__name__).exception(
+            "Chart data build failed for %s", redact_sensitive(symbol)
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "chart_data_build_failed",
+                "detail": (
+                    f"Chart data for {symbol} could not be built. "
+                    "Retry once; if it persists, choose another timeframe or symbol."
+                ),
+            },
+        ) from None
 
 
 @router.get("/results")
@@ -526,17 +898,32 @@ async def get_results(current_user=Depends(get_current_user)):
 
 
 @router.get("/history")
-async def list_history(current_user=Depends(get_current_user)):
+async def list_history(
+    limit: Optional[int] = Query(
+        None, ge=1, le=HISTORY_MAX_PAGE_SIZE,
+        description="Optional page size (1-500); omit to keep the full history",
+    ),
+    offset: int = Query(
+        0, ge=0, description="Newest-first rows to skip before the page"),
+    current_user=Depends(get_current_user),
+):
     user_id = current_user.id
     from cache.redis_client import cache_get, cache_set
     _bh_key = f"backtest:{user_id}:history:list"
     _cached = await asyncio.to_thread(cache_get, _bh_key)
     if _cached is not None:
-        return _cached
-    history = await asyncio.to_thread(list_backtest_history, user_id)
-    result = _sanitize_for_json({'history': history})
-    await asyncio.to_thread(cache_set, _bh_key, result, 30)
-    return result
+        result = _cached
+    else:
+        history = await asyncio.to_thread(list_backtest_history, user_id)
+        result = _sanitize_for_json({'history': history})
+        await asyncio.to_thread(cache_set, _bh_key, result, 30)
+    if limit is None and offset == 0:
+        return result
+    # Slice the full cached/DB list rather than caching a page, so a later
+    # unbounded request can never be served a truncated history.
+    rows = result.get('history') if isinstance(result, dict) else result
+    page = paginate_backtest_history(rows, limit=limit, offset=offset)
+    return {'history': page} if isinstance(result, dict) else page
 
 
 @router.get("/history/{uuid}")

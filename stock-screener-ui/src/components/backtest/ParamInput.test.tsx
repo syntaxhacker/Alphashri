@@ -69,10 +69,30 @@ describe("ParamInput", () => {
       fireEvent.input(input, { target: { value: "30" } });
       expect(mockOnChange).toHaveBeenCalledWith(30);
     });
+
+    it("does not write 0 when the numeric input is cleared", () => {
+      const param = mockParam({ type: "number", default: 10 });
+      render(() => <ParamInput param={param} value={10} onChange={mockOnChange} />, {
+        wrapper: Wrapper,
+      });
+      const input = within(screen.getByTestId("param-test_param")).getByRole("spinbutton");
+      fireEvent.input(input, { target: { value: "" } });
+      expect(mockOnChange).not.toHaveBeenCalled();
+    });
+
+    it("still commits a real 0 typed by the user", () => {
+      const param = mockParam({ type: "number", default: 10 });
+      render(() => <ParamInput param={param} value={10} onChange={mockOnChange} />, {
+        wrapper: Wrapper,
+      });
+      const input = within(screen.getByTestId("param-test_param")).getByRole("spinbutton");
+      fireEvent.input(input, { target: { value: "0" } });
+      expect(mockOnChange).toHaveBeenCalledWith(0);
+    });
   });
 
   describe("Select input", () => {
-    it("renders a Select for select type", () => {
+    it("renders every option label for select type", () => {
       const param = mockParam({
         type: "select",
         options: ["option1", "option2", "option3"],
@@ -80,7 +100,12 @@ describe("ParamInput", () => {
       render(() => <ParamInput param={param} value={undefined} onChange={mockOnChange} />, {
         wrapper: Wrapper,
       });
-      expect(screen.getByTestId("param-test_param")).toBeInTheDocument();
+      const options = within(screen.getByTestId("param-test_param")).getAllByRole("option");
+      expect(options.map((option) => option.textContent)).toEqual([
+        "option1",
+        "option2",
+        "option3",
+      ]);
     });
 
     it("displays default value when value is undefined", () => {
@@ -106,16 +131,33 @@ describe("ParamInput", () => {
       expect(within(screen.getByTestId("param-test_param")).getByRole("combobox")).toHaveTextContent("opt1");
     });
 
-    it("renders with all options", () => {
+    it("calls onChange with the selected option value", () => {
       const param = mockParam({
         type: "select",
         options: ["A", "B", "C"],
       });
+      render(() => <ParamInput param={param} value="A" onChange={mockOnChange} />, {
+        wrapper: Wrapper,
+      });
+      const select = within(screen.getByTestId("param-test_param")).getByRole("combobox");
+      fireEvent.input(select, { target: { value: "B" } });
+      expect(mockOnChange).toHaveBeenCalledWith("B");
+    });
+
+    it("maps pattern-trade slugs to friendly labels for the pattern selector", () => {
+      const param = mockParam({
+        key: "pattern_id",
+        label: "Pattern",
+        type: "select",
+        options: ["bear_flag", "bull_flag"],
+        default: "bear_flag",
+      });
       render(() => <ParamInput param={param} value={undefined} onChange={mockOnChange} />, {
         wrapper: Wrapper,
       });
-      const select = screen.getByTestId("param-test_param");
-      expect(select).toBeInTheDocument();
+      expect(within(screen.getByTestId("param-pattern_id")).getByRole("combobox")).toHaveValue(
+        "Bear Flag",
+      );
     });
   });
 

@@ -11,7 +11,7 @@ export function SideBadge(props: SideBadgeProps) {
   const isBuy = () => side().toUpperCase() === "BUY" || side().toUpperCase() === "LONG";
   const arrow = () => (side().toUpperCase() === "BUY" ? "▲" : side().toUpperCase() === "SELL" ? "▼" : "");
   return (
-    <Badge color={isBuy() ? "success" : "error"} variant="filled" size="sm" data-testid={props["data-testid"]}>
+    <Badge color={isBuy() ? "success" : "error"} variant="filled" size={props.size ?? "sm"} data-testid={props["data-testid"]}>
       {arrow()} {side().toUpperCase()}
     </Badge>
   );

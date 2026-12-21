@@ -457,21 +457,26 @@ def is_base_hit(dto) -> bool:
 
 
 def _display_status_with(dto, upper, lower) -> Optional[str]:
-    # A raw-failed pattern never reads as a live setup (armed/breakout/…):
-    # suppressing to None lets consumers fall back to the raw FAILED status.
-    if str(dto.get("status") or "").strip().lower() == "failed":
-        return None
     if not is_base_hit(dto):
         return None
     last_close = _finite_or_none(dto.get("last_close"))
     if last_close is None or last_close <= 0 or upper is None or upper <= 0:
         return None
+    low = _finite_or_none(lower)
+    # A raw-failed pattern never reads as a live setup (armed/breakout/…):
+    # suppressing to None lets consumers fall back to the raw FAILED status.
+    # An intact in-box base is the exception: its status can be stale or
+    # proximity-derived while price still sits inside the box (SENSEX 1D sat
+    # at 84.7% of its box and was labelled failed at 2% under the top), so
+    # geometry wins and suppression only applies once the box is lost.
+    if str(dto.get("status") or "").strip().lower() == "failed":
+        if low is None or last_close < low:
+            return None
     dist = ((last_close - upper) / upper) * 100.0
     if dist > 5:
         return "extended"
     if dist >= 0:
         return "breakout"
-    low = _finite_or_none(lower)
     if low is None or last_close >= low:
         return "armed"
     return "invalid"

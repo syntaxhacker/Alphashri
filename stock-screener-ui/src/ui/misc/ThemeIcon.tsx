@@ -1,5 +1,6 @@
 import { splitProps } from "solid-js";
 import { cn } from "../cn";
+import { containerRadius } from "../layout/Paper";
 import { sxTheme } from "../sxTheme";
 import { alpha } from "../palette";
 import { TYPE_SCALE, typeSize } from "../typography";
@@ -23,14 +24,6 @@ function toPx(size: UIThemeIconProps["size"]): string | undefined {
   if (typeof size === "string" && !isNaN(Number(size))) return `${Number(size)}px`;
   const m: Record<string, string> = { xs: "20px", sm: "28px", md: "36px", lg: "48px", xl: "56px" };
   return m[size as string];
-}
-
-function _radiusValue(radius: UIThemeIconProps["radius"]): string {
-  if (radius == null) return "6px";
-  if (typeof radius === "number") return `${radius}px`;
-  if (radius === "xs") return "4px";
-  if (radius === "xl") return "16px";
-  return "6px";
 }
 
 function resolveColor(color?: string): { main: string; dark: string } {
@@ -66,7 +59,7 @@ export function ThemeIcon(props: UIThemeIconProps) {
 
   const { main, dark } = resolveColor(known.color as string);
   const px = toPx(known.size);
-  const borderRadius = _radiusValue(known.radius);
+  const borderRadius = containerRadius(known.radius ?? "md");
 
   const boxPx = px != null ? Number(px.replace("px", "")) : 36;
   const baseSize = { width: px ?? "36px", height: px ?? "36px", "font-size": `${snapTypeSize(boxPx * 0.5)}px` };

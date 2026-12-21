@@ -21,6 +21,16 @@ import {
 } from "./homePanels";
 import { resetSectionPanels } from "./homeSectionPanels";
 
+// The desk registry defers panel bodies behind Suspense: preload every module
+// these tests mount so the boundary settles on the first flush instead of
+// racing the dynamic chunk under parallel workers.
+await import("../../components/window/panels/marketHeatmap");
+await import("../../components/window/panels/optionsChain");
+await import("../../components/window/panels/sectorDetail");
+await import("../../components/window/panels/sectorHeatmap");
+await import("../../components/window/panels/sectorMovers");
+await import("../../components/window/panels/sectorTable");
+
 vi.mock("../../api/sections", () => ({ fetchSectionScan: vi.fn() }));
 
 const sectionScan = vi.mocked(fetchSectionScan);
@@ -551,7 +561,7 @@ describe("HOME window desk", () => {
     // The controls live in the options-chain window body, not the app chrome.
     // The expiry is a picker fed from the exchange listing, so it carries the
     // same testid but a different element type than the old text field.
-    expect(screen.getByTestId("options-chain-window")).toHaveTextContent("CHAIN");
+    expect(screen.getByTestId("options-chain-window")).toBeInTheDocument();
     expect(screen.getByTestId("options-chain-symbol-input")).toBeInTheDocument();
     expect(screen.getByTestId("options-chain-expiry-input")).toBeInTheDocument();
   });
@@ -596,7 +606,7 @@ describe("HOME window desk", () => {
 
     selectOption(screen.getByLabelText("Add window"), "sector.detail");
     await screen.findByTestId("sector-detail-panel");
-    expect(screen.getByTestId("sector-detail-panel")).toHaveTextContent("SECTOR DETAIL");
+    expect(screen.getByTestId("sector-detail-select")).toBeInTheDocument();
     expect(screen.getByTestId("sector-detail-panel")).not.toHaveTextContent("2026-11-26");
   });
 
@@ -716,8 +726,8 @@ describe("HOME monitor", () => {
     const { transport } = makeTransport();
     mountHome(transport);
 
-    expect(screen.getByTestId("home-view-monitor").className).toContain("min-h-6");
-    expect(screen.getByTestId("home-view-desk").className).toContain("min-h-6");
+    expect(Number.parseFloat(screen.getByTestId("home-view-monitor").style.height)).toBeGreaterThanOrEqual(24);
+    expect(Number.parseFloat(screen.getByTestId("home-view-desk").style.height)).toBeGreaterThanOrEqual(24);
 
     goDesk();
     expect(await screen.findByTestId("home-layout-tabs")).toBeInTheDocument();
@@ -745,7 +755,9 @@ describe("HOME monitor", () => {
     expect(monitor).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
     expect(monitor).toHaveAttribute("role", "region");
 
-    await waitFor(() => expect(screen.getByTestId("pulse-refresh")).toHaveTextContent("LIVE"));
+    await waitFor(() =>
+      expect(screen.getByTestId("pulse-refresh")).toHaveTextContent("CONNECTED"),
+    );
   });
 
   it("(toggle) Desk mounts the window manager and Monitor unmounts it", async () => {

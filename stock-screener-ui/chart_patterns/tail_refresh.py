@@ -19,9 +19,14 @@ Public interface
             latest_bar: datetime | None,
             provider_called: bool,
             error: str | None,
+            error_code: str | None,
+            retryable: bool | None,
         )
 
-    ``appended`` counts timestamps that were not in ``cached``; ``updated``
+    ``error`` is short human prose (never raw exception text) accompanied by a
+    stable ``error_code`` and, when it makes sense, a ``retryable`` hint; the
+    raw provider/SDK failure is logged only. ``appended`` counts timestamps
+    that were not in ``cached``; ``updated``
     counts overlapping timestamps whose OHLC values changed (tail wins).
     ``cache_through`` is the cached frame's last bar (before merge) and
     ``latest_bar`` the merged frame's last bar.  Timestamps are UTC datetimes.
@@ -132,6 +137,37 @@ FAILURE_COOLDOWNS_SEC: tuple[float, ...] = (15.0, 30.0, 60.0, 120.0)
 #: Default provider-call concurrency, clamped to the requested 3–5 range.
 _DEFAULT_MAX_CONCURRENCY = 4
 
+# Stable client-facing tail codes/messages. Raw provider/SDK exceptions are
+# logged only; ``TailMerge`` carries a code plus short prose so chart warnings
+# and notes never echo a traceback or a JSON-ish payload.
+TAIL_ERROR_MARKET_DATA_UNAVAILABLE = "market_data_unavailable"
+TAIL_ERROR_STALE_DATA = "stale_market_data"
+TAIL_ERROR_CACHE_WRITE_FAILED = "cache_write_failed"
+TAIL_ERROR_UNSUPPORTED_TIMEFRAME = "unsupported_timeframe"
+TAIL_ERROR_INVALID_CLOCK = "invalid_clock"
+TAIL_ERROR_REFRESH_FAILED = "tail_refresh_failed"
+
+MARKET_DATA_UNAVAILABLE_MESSAGE = (
+    "Market data was unavailable, so the cached chart is shown. "
+    "Retry in a few minutes; if it keeps failing, contact support."
+)
+STALE_DATA_MESSAGE = (
+    "Live prices were older than the cached chart, so the cached chart is shown."
+)
+CACHE_WRITE_FAILED_MESSAGE = (
+    "The refreshed chart could not be saved; the cached chart is shown."
+)
+UNSUPPORTED_TIMEFRAME_MESSAGE = (
+    "Live updates are not available for this timeframe; the cached chart is shown."
+)
+INVALID_CLOCK_MESSAGE = (
+    "Live updates are temporarily unavailable; the cached chart is shown."
+)
+REFRESH_FAILED_MESSAGE = (
+    "Live updates are temporarily unavailable; the cached chart is shown. "
+    "Retry in a few minutes."
+)
+
 
 @dataclass(frozen=True)
 class TailMerge:
@@ -144,6 +180,10 @@ class TailMerge:
     latest_bar: datetime | None
     provider_called: bool
     error: str | None
+    # Stable machine code + retry hint for ``error`` (None when there is no
+    # error). Defaulted so older positional constructors keep working.
+    error_code: str | None = None
+    retryable: bool | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -230,6 +270,8 @@ def _cached_result(
     *,
     provider_called: bool = False,
     error: Optional[str] = None,
+    error_code: Optional[str] = None,
+    retryable: Optional[bool] = None,
 ) -> TailMerge:
     """A no-change result built from ``cached`` (UTC-normalized)."""
     normalized = _normalize_frame(cached)
@@ -242,6 +284,8 @@ def _cached_result(
             latest_bar=None,
             provider_called=provider_called,
             error=error,
+            error_code=error_code,
+            retryable=retryable,
         )
     last = _as_datetime(_last_timestamp(normalized))
     return TailMerge(
@@ -252,6 +296,8 @@ def _cached_result(
         latest_bar=last,
         provider_called=provider_called,
         error=error,
+        error_code=error_code,
+        retryable=retryable,
     )
 
 
@@ -635,19 +681,34 @@ def _refresh_locked(
                 to_date,
             )
     except Exception as exc:  # noqa: BLE001 - provider failure is fail-soft
-        message = str(exc) or type(exc).__name__
-        _record_failure(key, message)
+        raw_message = str(exc) or type(exc).__name__
+        _record_failure(key, raw_message)
         logger.warning(
             "chart tail refresh failed symbol=%s timeframe=%s from=%s to=%s error=%s",
-            symbol, timeframe, from_date, to_date, message,
+            symbol, timeframe, from_date, to_date, raw_message,
         )
-        return _cached_result(cached, provider_called=True, error=message)
+        return _cached_result(
+            cached,
+            provider_called=True,
+            error=MARKET_DATA_UNAVAILABLE_MESSAGE,
+            error_code=TAIL_ERROR_MARKET_DATA_UNAVAILABLE,
+            retryable=True,
+        )
 
     tail = _normalize_frame(raw_tail)
     if tail is None:
-        message = "provider returned no candles"
-        _record_failure(key, message)
-        return _cached_result(cached, provider_called=True, error=message)
+        _record_failure(key, "provider returned no candles")
+        logger.info(
+            "chart tail refresh returned no candles symbol=%s timeframe=%s",
+            symbol, timeframe,
+        )
+        return _cached_result(
+            cached,
+            provider_called=True,
+            error=MARKET_DATA_UNAVAILABLE_MESSAGE,
+            error_code=TAIL_ERROR_MARKET_DATA_UNAVAILABLE,
+            retryable=True,
+        )
 
     if is_daily:
         # Completed-session only: today's in-progress daily bar (official or
@@ -659,19 +720,26 @@ def _refresh_locked(
 
     tail_last = _last_timestamp(tail)
     if tail_last is not None and tail_last < last_cached:
-        message = "provider tail older than cached frame"
-        _record_failure(key, message)
+        _record_failure(key, "provider tail older than cached frame")
         logger.info(
             "chart tail refresh ignored stale provider symbol=%s timeframe=%s "
             "provider_last=%s cached_last=%s",
             symbol, timeframe, tail_last, last_cached,
         )
-        return _cached_result(cached, provider_called=True, error=message)
+        return _cached_result(
+            cached,
+            provider_called=True,
+            error=STALE_DATA_MESSAGE,
+            error_code=TAIL_ERROR_STALE_DATA,
+            retryable=True,
+        )
 
     merged = merge_candle_tail(cached_view, tail)
     _record_success(key)
 
     error: Optional[str] = None
+    error_code: Optional[str] = None
+    retryable: Optional[bool] = None
     effective = merged.frame
     # A successful provider call always confirms the completed frame, even
     # when it carried no net-new bar: rewrite it so the cache's ``.meta``
@@ -686,7 +754,9 @@ def _refresh_locked(
                 fetched_from=cached_view,
             )
         except Exception as exc:  # noqa: BLE001 - cache write must not lose the frame
-            error = f"cache write failed: {exc}"
+            error = CACHE_WRITE_FAILED_MESSAGE
+            error_code = TAIL_ERROR_CACHE_WRITE_FAILED
+            retryable = True
             logger.warning(
                 "chart tail cache write failed symbol=%s timeframe=%s error=%s",
                 symbol, timeframe, exc,
@@ -695,7 +765,13 @@ def _refresh_locked(
     # Report the disk-reconciled frame so a discarded stale write can never
     # surface as a fresh value in the API payload or its freshness labels.
     result = merge_candle_tail(cached_view, effective)
-    return dataclasses.replace(result, provider_called=True, error=error)
+    return dataclasses.replace(
+        result,
+        provider_called=True,
+        error=error,
+        error_code=error_code,
+        retryable=retryable,
+    )
 
 
 def fetch_live_tail(
@@ -733,11 +809,24 @@ def fetch_live_tail(
     try:
         spec = candles._resolve_timeframe(timeframe)
     except Exception as exc:
-        return _cached_result(normalized_cached, error=f"unsupported timeframe: {exc}")
+        logger.info(
+            "chart tail unsupported timeframe=%s: %s", timeframe, exc,
+        )
+        return _cached_result(
+            normalized_cached,
+            error=UNSUPPORTED_TIMEFRAME_MESSAGE,
+            error_code=TAIL_ERROR_UNSUPPORTED_TIMEFRAME,
+            retryable=False,
+        )
 
     minutes = int(getattr(spec, "minutes", 0) or 0)
     if minutes <= 0:
-        return _cached_result(normalized_cached, error="unsupported timeframe")
+        return _cached_result(
+            normalized_cached,
+            error=UNSUPPORTED_TIMEFRAME_MESSAGE,
+            error_code=TAIL_ERROR_UNSUPPORTED_TIMEFRAME,
+            retryable=False,
+        )
     if minutes >= 1440 and str(timeframe) != "1D":
         # Weekly/monthly bars close on their own period; the normal chart
         # fetch owns them.  Tail refresh is 1D + intraday only.
@@ -746,7 +835,13 @@ def fetch_live_tail(
     try:
         now_ist = _now_ist(now)
     except Exception as exc:  # noqa: BLE001 - bad injected clock is fail-soft
-        return _cached_result(normalized_cached, error=f"invalid now: {exc}")
+        logger.warning("chart tail invalid clock: %s", exc)
+        return _cached_result(
+            normalized_cached,
+            error=INVALID_CLOCK_MESSAGE,
+            error_code=TAIL_ERROR_INVALID_CLOCK,
+            retryable=False,
+        )
     if not _refresh_window_open(now_ist):
         return _cached_result(normalized_cached)
 
@@ -773,10 +868,16 @@ def fetch_live_tail(
         try:
             return future.result()
         except Exception as exc:  # noqa: BLE001 - a waiter never invents data
+            logger.warning(
+                "chart tail waiter failed symbol=%s timeframe=%s: %s",
+                symbol, timeframe, exc,
+            )
             return _cached_result(
                 normalized_cached,
                 provider_called=True,
-                error=str(exc) or type(exc).__name__,
+                error=REFRESH_FAILED_MESSAGE,
+                error_code=TAIL_ERROR_REFRESH_FAILED,
+                retryable=True,
             )
 
     try:
@@ -790,15 +891,16 @@ def fetch_live_tail(
                 target_path,
             )
         except Exception as exc:  # noqa: BLE001 - leader must always publish
-            message = str(exc) or type(exc).__name__
-            _record_failure(key, message)
+            _record_failure(key, str(exc) or type(exc).__name__)
             logger.exception(
                 "chart tail refresh crashed symbol=%s timeframe=%s", symbol, timeframe,
             )
             result = _cached_result(
                 normalized_cached,
                 provider_called=True,
-                error=message,
+                error=REFRESH_FAILED_MESSAGE,
+                error_code=TAIL_ERROR_REFRESH_FAILED,
+                retryable=True,
             )
         future.set_result(result)
     finally:

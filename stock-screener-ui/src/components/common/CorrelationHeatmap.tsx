@@ -3,7 +3,6 @@ import { Box, Loader, Flex, Stack, Text, useColorScheme, typeSize } from "@/ui";
 import { loadEcharts } from "../../utils/loadEcharts";
 import {
   CREAM,
-  BLACK,
   BROWN_DARK,
   TRADING_GREEN,
   TRADING_RED,
@@ -18,7 +17,6 @@ import {
   CHART_SPLIT,
   CHART_LIGHT_BG,
 } from "../../config/colors";
-import { withAlpha } from "../../utils/color";
 import { contrastRatio } from "../../utils/contrast";
 import { chartTooltip } from "@/utils/chart/tooltip";
 
@@ -197,7 +195,6 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
           },
           itemStyle: { borderColor: colors.border, borderWidth: 1 },
           emphasis: {
-            itemStyle: { shadowBlur: 10, shadowColor: withAlpha(BLACK, 0.5) },
             label: { show: true },
           },
         },

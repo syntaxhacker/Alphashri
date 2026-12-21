@@ -90,6 +90,31 @@ const PILLAR_TABS: ReadonlyArray<{ key: PillarKey; label: string }> = [
   { key: "liquidity", label: "LIQUIDITY" },
 ];
 
+/**
+ * `credential_missing` is a server-side configuration problem, not a broker
+ * login, but it has the same remedy as an auth error: open Settings. Fold it
+ * into the auth notice instead of printing the raw backend message.
+ */
+function isAuthConfigKind(kind: string | null | undefined): boolean {
+  return isBrokerAuthKind(kind) || kind === "credential_missing";
+}
+
+/** One short, actionable line per failure class; the server detail stays collapsed. */
+function shortErrorMessage(kind: string | null | undefined): string {
+  switch (kind) {
+    case "rate_limited":
+      return "Too many requests. Wait a moment and retry.";
+    case "network":
+    case "timeout":
+      return "Could not reach the analytics service. Check the connection and retry.";
+    case "upstream":
+    case "server":
+      return "The analytics service could not build this view. Retry in a moment.";
+    default:
+      return "Could not load options analytics for this symbol.";
+  }
+}
+
 export default function OptionsAnalyticsPage(): JSX.Element {
   const params = useParams<{ symbol?: string }>();
   const symbol = createMemo(() => String(params.symbol ?? "").trim().toUpperCase());
@@ -236,32 +261,50 @@ export default function OptionsAnalyticsPage(): JSX.Element {
       </Paper>
 
       <Show when={optionsDashboardState.status === "error" && optionsDashboardState.error}>
-        {(error) => (
-          <Alert
-            color="error"
-            variant="outline"
-            radius={0}
-            data-testid="analytics-error"
-            className="shrink-0"
-          >
-            <ToolbarRow justify="space-between">
-              <Show
-                when={isBrokerAuthKind(error()?.kind)}
-                fallback={<Text size="sm">{error().message}</Text>}
-              >
-                <BrokerAuthNotice connectTestId="analytics-reconnect" size="sm" />
+        {(error) => {
+          const detail = () => String(error().message ?? "").trim();
+          return (
+            <Alert
+              color="error"
+              variant="outline"
+              radius={0}
+              title="Options analytics unavailable"
+              data-testid="analytics-error"
+              className="shrink-0"
+            >
+              <ToolbarRow justify="space-between">
+                <Show
+                  when={isAuthConfigKind(error()?.kind)}
+                  fallback={
+                    <Text size="sm" data-testid="analytics-error-message">
+                      {shortErrorMessage(error()?.kind)}
+                    </Text>
+                  }
+                >
+                  <BrokerAuthNotice connectTestId="analytics-reconnect" size="sm" />
+                </Show>
+                <Button
+                  size="xs"
+                  variant="light"
+                  data-testid="analytics-retry"
+                  onClick={() => void refreshDashboard()}
+                >
+                  Retry
+                </Button>
+              </ToolbarRow>
+              <Show when={detail()}>
+                <details className="mt-1" data-testid="analytics-error-detail">
+                  <summary className="cursor-pointer text-ui-micro opacity-80">
+                    Technical detail
+                  </summary>
+                  <Text size="xs" c="dimmed" className="break-words">
+                    {detail()}
+                  </Text>
+                </details>
               </Show>
-              <Button
-                size="xs"
-                variant="light"
-                data-testid="analytics-retry"
-                onClick={() => void refreshDashboard()}
-              >
-                Retry
-              </Button>
-            </ToolbarRow>
-          </Alert>
-        )}
+            </Alert>
+          );
+        }}
       </Show>
 
       {/* The pillar owns a `flex-1` chain down to the chart grid; without
@@ -280,9 +323,19 @@ export default function OptionsAnalyticsPage(): JSX.Element {
               when={isLoading()}
               fallback={
                 <Center className="h-full" data-testid="analytics-empty">
-                  <Text c="dimmed" size="sm">
-                    No options analytics available for {symbol() || "this symbol"}.
-                  </Text>
+                  <div className="flex flex-col items-center gap-2">
+                    <Text c="dimmed" size="sm">
+                      No options analytics available for {symbol() || "this symbol"}.
+                    </Text>
+                    <Button
+                      size="xs"
+                      variant="light"
+                      data-testid="analytics-empty-retry"
+                      onClick={() => void refreshDashboard()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
                 </Center>
               }
             >
@@ -295,9 +348,9 @@ export default function OptionsAnalyticsPage(): JSX.Element {
           <Show
             when={(optionsDashboardState.data?.expiries.length ?? 0) > 0}
             fallback={
-              <Center className="h-full" data-testid="analytics-empty">
+              <Center className="h-full" data-testid="analytics-empty-expiries">
                 <Text c="dimmed" size="sm">
-                  No expiries available for {symbol()}.
+                  No expiries listed for {symbol()}. Try another symbol.
                 </Text>
               </Center>
             }

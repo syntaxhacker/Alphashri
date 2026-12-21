@@ -60,10 +60,14 @@ vi.mock("@/hooks/useECharts", () => ({
 export const fetchSymbolChart = vi.fn();
 export const fetchPatternMatrix = vi.fn();
 export const fetchPatternHit = vi.fn();
+export const fetchResults = vi.fn();
+export const streamResults = vi.fn();
 vi.mock("@/api/chartPatterns", () => ({
   fetchSymbolChart: (...args: unknown[]) => fetchSymbolChart(...args),
   fetchPatternMatrix: (...args: unknown[]) => fetchPatternMatrix(...args),
   fetchPatternHit: (...args: unknown[]) => fetchPatternHit(...args),
+  fetchResults: (...args: unknown[]) => fetchResults(...args),
+  streamResults: (...args: unknown[]) => streamResults(...args),
 }));
 
 export const fetchPatternImages = vi.fn();

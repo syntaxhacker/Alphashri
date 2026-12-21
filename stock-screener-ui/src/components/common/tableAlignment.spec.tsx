@@ -217,11 +217,11 @@ describe("table alignment across screens", () => {
     );
     const rows = grabGrid("sector-alerts-table");
     expect(rows.length).toBe(2);
-    expect(rows[0].map((c) => c.text)).toEqual(["10:30:00", "IT", "SURGING (1.50%)"]);
-    expect(rows[1].map((c) => c.text)).toEqual(["10:31:00", "Banking", "DROPPING (-0.80%)"]);
+    expect(rows[0].map((c) => c.text)).toEqual(["10:30:00", "IT", "Surging (1.50%)"]);
+    expect(rows[1].map((c) => c.text)).toEqual(["10:31:00", "Banking", "Dropping (-0.80%)"]);
     const moveCells = rows.flatMap((row) => row.slice(2));
-    expect(moveCells.some((c) => c.text.startsWith("SURGING"))).toBe(true);
-    expect(moveCells.some((c) => c.text.startsWith("DROPPING"))).toBe(true);
+    expect(moveCells.some((c) => c.text.startsWith("Surging"))).toBe(true);
+    expect(moveCells.some((c) => c.text.startsWith("Dropping"))).toBe(true);
   });
 
   it("SectorTable: sector left, numeric right", () => {

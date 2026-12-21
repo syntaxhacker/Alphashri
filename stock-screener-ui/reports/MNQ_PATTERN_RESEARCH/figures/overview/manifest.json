@@ -1,0 +1,58 @@
+[
+  {
+    "file": "figures/overview/baseline_by_tf.png",
+    "title": "Unconditional forward return by timeframe and horizon",
+    "caption": "Mean close-to-close forward return at +5/+10/+20 bars for 5m/15m/30m/60m. The long baseline is negative at every timeframe and horizon (-1.14 to -63.11 pts), so bearish patterns get a drift tailwind and bullish patterns fight one. Direction-matched baselines are mandatory.",
+    "alt": "Horizontal diverging bar chart with 12 rows (four timeframes by three horizons). Long baselines are red bars to the left of zero, at every row; green short-mirror bars extend to the right by the same amount. Values range from -0.0035% at 5m +5 to -0.197% at 60m +20.",
+    "section": "Methodology, baselines and costs"
+  },
+  {
+    "file": "figures/overview/regime_path.png",
+    "title": "MNQ 5m price path, Oct 9 - Dec 18 2026",
+    "caption": "The cached 5m sample fell -3,055 pts (-9.8%) from 31,122 to 28,067. Equal thirds returned -2,406 / -2,462 / +1,815 pts: a V-shaped path, but the final third retraces only ~48% of the -6,219-pt peak-to-trough drawdown, so the sample remains a net bear regime.",
+    "alt": "Top panel: blue 5m close line falling from about 31,100 to a low near 25,065 in late November, then recovering to about 28,067. Shaded thirds are annotated -2,406, -2,462 and +1,815 pts. Bottom panel: red drawdown from the running peak, reaching about -6,219 pts.",
+    "section": "Methodology, baselines and costs"
+  },
+  {
+    "file": "figures/overview/evidence_forest.png",
+    "title": "Candidate effects with 95% bootstrap CIs",
+    "caption": "Key intraday candidates (left) and daily ABCD (right) in percentage points of return, with the lanes' 95% bootstrap CIs and a zero line. Every intraday CI spans zero; daily ABCD's CI excludes zero but it has BH q=1.0. Nothing here survives multiplicity correction.",
+    "alt": "Forest plot. Left panel: W/IW +0.001 [-0.093, 0.092], 5m harami +0.045 [-0.007, 0.067], 15m evening star +0.215 [0.051, 0.381], 30m inverse H&S +0.383 [-0.055, 0.631], all yellow except evening star which is green. Right panel: daily ABCD +3.05 [0.18, 5.77], green, with a dashed line at the +1.05% long baseline.",
+    "section": "Evidence tiers"
+  },
+  {
+    "file": "figures/overview/cost_hurdle.png",
+    "title": "Round-turn cost hurdle: ATR share and break-even win rate",
+    "caption": "Left: base 1.25-pt round-turn cost is 3.55% of 5m median ATR, falling to 0.89% at 60m; whiskers span the 0.5-2.5 pt range. Right: break-even win rate at 1R by risk, at 0.5/1.25/2.0 pts cost. At base cost a 10-pt stop needs 56.2% wins and a 35-pt stop 51.8%.",
+    "alt": "Left: blue bars of cost as percent of ATR14, 3.55, 1.98, 1.33 and 0.89 for 5m to 60m, with vertical range whiskers 1.4-7.1, 0.8-4.0, 0.5-2.7 and 0.4-1.8. Right: three declining lines of break-even win rate versus 1R risk from 10 to 141 points, between about 50.4 and 60 percent, with a dashed 50 percent no-cost line.",
+    "section": "Methodology, baselines and costs"
+  },
+  {
+    "file": "figures/overview/detector_coverage.png",
+    "title": "Detector coverage across 49 registered patterns",
+    "caption": "41/49 detectors fired (5,488 raw hits to 4,049 episodes), 8 never fired and 7 have fewer than 5 episodes. The right panel sorts every detector by episodes; the left splits the registry into active, rare and silent.",
+    "alt": "Left: three horizontal bars - 34 active (at least 5 episodes), 7 rare (1-4 episodes), 8 silent. Right: 49 sorted horizontal episode bars, with one_two_three_reversal highest at 580 and the silent detectors at zero, colored blue, yellow and gray.",
+    "section": "Detector QA and action items"
+  },
+  {
+    "file": "figures/overview/detector_status.png",
+    "title": "Episode status and target realism",
+    "caption": "Of 4,049 QA episodes, 42.4% are confirmed, 32.0% forming and 25.7% failed. Measured-move targets are often extreme: 29.0% exceed 5 ATR, median 2.48, p90 10.15, max 81.4; cup_handle and rounding_bottom are 100% above 5 ATR.",
+    "alt": "Three panels: a donut with 1,715 confirmed (green), 1,294 forming (yellow), 1,040 failed (red); a histogram of target/ATR clipped at 15 with median 2.48 and a 5-ATR line, annotated 29.0% above 5 ATR; and horizontal bars of the worst above-5-ATR shares, led by cup_handle and rounding_bottom at 100%.",
+    "section": "Detector QA and action items"
+  },
+  {
+    "file": "figures/overview/event_counts_by_lane.png",
+    "title": "Events analysed per lane, by timeframe",
+    "caption": "Event-set sizes across the nine research lanes (2,620 to 6,952 for the multi-timeframe lanes; 795 confirmed W/IW). Bars stack by timeframe but the lanes share one price sample and overlapping windows, so they are not independent evidence and must not be summed.",
+    "alt": "Horizontal stacked bars sorted by total: reversal-core 6,952, candlestick 5,385, 5m-broad 4,355, 15m-30m 2,620, continuation 1,968, daily/60m 871, W/IW 795, cup/gaps/harmonics 762, reversal-patterns 314; segments colored by timeframe with totals labeled.",
+    "section": "Findings by lane"
+  },
+  {
+    "file": "figures/overview/mfee_mae_positioning.png",
+    "title": "Median MFE vs MAE at +20 bars (R units)",
+    "caption": "Descriptive fixed-R geometry for the 26 patterns with at least 20 clusters: median favourable excursion (green) and median adverse excursion (red, plotted negative) in R. Many patterns have median MAE larger than median MFE; this is not evidence of edge.",
+    "alt": "Dumbbell chart with one row per pattern, red dot on the negative MAE side and green dot on the MFE side connected by a gray line, sorted by MFE. Bullish_harami and bearish_harami have the widest MFE near 4R while one_two_three_reversal has the smallest near 1R; MAE is often larger than MFE.",
+    "section": "Findings by pattern group"
+  }
+]

@@ -223,4 +223,33 @@ describe("FormField", () => {
     const message = screen.getByText("Oops");
     expect(message).toHaveAttribute("aria-live", "polite");
   });
+
+  test("renders an Error object's message instead of [object Object]", () => {
+    render(() => (
+      <FormField id="ticker" error={new Error("Ticker exploded") as never}>
+        {spreadControl}
+      </FormField>
+    ));
+
+    expect(screen.getByText("Ticker exploded")).toHaveAttribute("id", "ticker-error");
+    expect(document.body.textContent).not.toContain("[object Object]");
+  });
+
+  test("renders a plain object's message, or a safe fallback when it has none", () => {
+    render(() => (
+      <FormField id="ticker" error={{ message: "Nope" } as never}>
+        {spreadControl}
+      </FormField>
+    ));
+    expect(screen.getByText("Nope")).toHaveAttribute("id", "ticker-error");
+
+    cleanup();
+    render(() => (
+      <FormField id="ticker" error={{ code: 500 } as never}>
+        {spreadControl}
+      </FormField>
+    ));
+    expect(screen.getByText("Something went wrong")).toHaveAttribute("id", "ticker-error");
+    expect(document.body.textContent).not.toContain("[object Object]");
+  });
 });

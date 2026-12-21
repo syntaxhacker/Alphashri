@@ -1,5 +1,5 @@
 import { createSignal, createMemo, createEffect } from "solid-js";
-import { Text, Select, ScrollArea, Badge, Anchor, Group, Box } from "@/ui";
+import { Text, Select, Badge, Anchor, Group, Box } from "@/ui";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import {
   getPnLTextColor,
@@ -8,8 +8,6 @@ import {
 } from "../../utils/ui-helpers";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { SideBadge } from "../common/BadgeComponents";
-import { alpha } from "@/ui/alpha";
-import * as palette from "@/ui/palette";
 import type { ReplayTrade } from "../../types/replay";
 const EXIT_REASON_COLORS: Record<string, string> = {
   TP: "success",
@@ -46,7 +44,7 @@ function formatHoldDuration(entryTime: string, exitTime: string): string {
 }
 
 export function ReplayTradeLog(props: ReplayTradeLogProps) {
-  let bottomRef: HTMLDivElement | undefined;
+  let logRef: HTMLDivElement | undefined;
   const [symbolFilter, setSymbolFilter] = createSignal("ALL");
 
   const strategyOptions = createMemo(() => {
@@ -78,8 +76,17 @@ export function ReplayTradeLog(props: ReplayTradeLogProps) {
     const running = props.isRunning;
     const count = filteredTrades().length;
     void count;
-    if (running && bottomRef) {
-      bottomRef.scrollIntoView({ behavior: "smooth", block: "end" });
+    if (!running || !logRef) return;
+    // Follow the latest trade in the table's own scrollport. The table owns
+    // vertical scrolling (it is the scroll region), so the sentinel-below-the-
+    // table trick would scroll the page instead of the trade log.
+    const scroller = logRef.querySelector<HTMLElement>('[data-testid="replay-trade-log-table"]')?.parentElement;
+    if (!scroller) return;
+    const top = scroller.scrollHeight;
+    if (typeof scroller.scrollTo === "function") {
+      scroller.scrollTo({ top, behavior: "smooth" });
+    } else {
+      scroller.scrollTop = top;
     }
   });
 
@@ -213,6 +220,7 @@ export function ReplayTradeLog(props: ReplayTradeLogProps) {
 
   return (
     <Box
+      ref={(el: HTMLDivElement) => (logRef = el)}
       data-testid="replay-trade-log"
       style={{ display: "flex", "flex-direction": "column", height: "100%" }}
     >
@@ -239,31 +247,25 @@ export function ReplayTradeLog(props: ReplayTradeLogProps) {
         </Text>
       </Group>
 
-      <ScrollArea style={{ flex: 1 }} h="100%">
-        <TanStackTable<ReplayTrade>
-          metricsPreset="paper"
-          remountChangedRows
-          data={filteredTrades()}
-          columns={columns()}
-          dataTestId="replay-trade-log-table"
-          emptyMessage="No trades yet"
-          getRowStyle={(row) => ({
-            cursor: props.onTradeClick ? "pointer" : undefined,
-            backgroundColor:
-              props.highlightedTradeId === row.id
-                ? alpha(palette.PRIMARY, 0.10)
-                : undefined,
-          })}
-          getRowClassName={(row) =>
-            props.highlightedTradeId === row.id ? "trade-row-highlighted" : ""
-          }
-          getRowTestId={(row) => `replay-trade-row-${row.id}`}
-          stickyHeader
-          dense
-          onRowClick={props.onTradeClick ? handleRowClick : undefined}
-        />
-        <div ref={(el) => { bottomRef = el; }} />
-      </ScrollArea>
+      <TanStackTable<ReplayTrade>
+        metricsPreset="paper"
+        remountChangedRows
+        fillContainer
+        data={filteredTrades()}
+        columns={columns()}
+        dataTestId="replay-trade-log-table"
+        emptyMessage="No trades yet"
+        getRowStyle={() => ({
+          cursor: props.onTradeClick ? "pointer" : undefined,
+        })}
+        getRowClassName={(row) =>
+          props.highlightedTradeId === row.id ? "trade-row-highlighted" : ""
+        }
+        getRowTestId={(row) => `replay-trade-row-${row.id}`}
+        stickyHeader
+        dense
+        onRowClick={props.onTradeClick ? handleRowClick : undefined}
+      />
     </Box>
   );
 }

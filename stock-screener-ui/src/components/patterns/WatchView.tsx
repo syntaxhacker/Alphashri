@@ -18,7 +18,7 @@ import {
 } from "@/ui";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { fetchMarketStatus, fetchWatch, fetchWatchSetups, streamWatch } from "@/api/chartPatterns";
-import type { MarketStatus, WatchRow, WatchSetup } from "@/types/chartPatterns";
+import type { MarketStatus, TFSpec, Universe, WatchRow, WatchSetup } from "@/types/chartPatterns";
 import type { WatchStreamMeta } from "@/api/chartPatterns";
 import { formatNumberIN, formatPercentage, formatTimeOnlyIst } from "@/utils/ui-helpers";
 import type { CsvColumn } from "@/utils/copyCsv";
@@ -156,6 +156,11 @@ export function formatUpdatedShort(
 export interface WatchViewProps {
   universe: string;
   timeframe: string;
+  /** Registry scope options. The matching select renders only with its change handler. */
+  universes?: Universe[];
+  timeframes?: TFSpec[];
+  onUniverseChange?: (value: string) => void;
+  onTimeframeChange?: (value: string) => void;
   minBaseDays?: number | null;
   onOpenSymbol?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
@@ -171,9 +176,20 @@ function stateCell(ctx: { column?: { accessorKey?: unknown }; row: { original: W
   const state = ctxGet(ctx) as WatchRow["state"];
   const row = ctx.row.original as WatchRow;
   const lastTouch = lastTouchDateOf(row);
+  // The two badges are different axes: watch state (armed/triggered/invalidated)
+  // vs pattern status (forming/confirmed/failed). Say so when they diverge.
+  const stateTitle =
+    row.status === "failed" && state !== "invalidated"
+      ? `Watch state: ${state} · pattern failed (see Pattern status)`
+      : `Watch state: ${state}`;
   return (
     <Box className="inline-flex items-center gap-1">
-      <Badge color={stateColor(state)} size="xs" data-testid={`watch-state-${state}`}>
+      <Badge
+        color={stateColor(state)}
+        size="xs"
+        data-testid={`watch-state-${state}`}
+        title={stateTitle}
+      >
         {state}
       </Badge>
       {row.fresh ? (
@@ -348,7 +364,7 @@ const SYMBOL_COLUMN: TableColumnDef<WatchRow> = {
 
 const STATE_COLUMN: TableColumnDef<WatchRow> = {
   id: "state",
-  header: "State",
+  header: "Watch state",
   accessorKey: "state",
   meta: { align: "center" },
   cell: (ctx) => stateCell({ column: ctx.column, row: { original: ctx.row.original as WatchRow } }),
@@ -417,7 +433,7 @@ const BREAKOUT_COLUMNS: TableColumnDef<WatchRow>[] = [
   },
   {
     id: "status",
-    header: "Status",
+    header: "Pattern status",
     accessorKey: "status",
     meta: { align: "center" },
     cell: (ctx) => {
@@ -431,7 +447,14 @@ const BREAKOUT_COLUMNS: TableColumnDef<WatchRow>[] = [
           </Badge>
         );
       }
-      return <StatusBadge status={status} size="xs" data-testid={`watch-status-${status}`} />;
+      return (
+        <StatusBadge
+          status={status}
+          size="xs"
+          data-testid={`watch-status-${status}`}
+          tooltip={`Pattern status: ${status} · independent of watch state`}
+        />
+      );
     },
   },
 ];
@@ -572,6 +595,8 @@ export function sortFor(setup: string): Array<{ id: string; desc: boolean }> {
 export function WatchView(props: WatchViewProps) {
   const universe = () => props.universe;
   const timeframe = () => props.timeframe;
+  const universes = () => props.universes ?? [];
+  const timeframes = () => props.timeframes ?? [];
   const minBaseDays = () => props.minBaseDays ?? null;
   // The 390px toolbar stacks controls instead of shrinking them below a usable
   // width. Cue suppression follows the wider patterns cutoff: the table owns
@@ -626,6 +651,11 @@ export function WatchView(props: WatchViewProps) {
   );
   let requestRef = 0;
   let streamControllerRef: AbortController | null = null;
+  let setupSelectWrap: HTMLDivElement | undefined;
+
+  const focusSetupSelect = () => {
+    setupSelectWrap?.querySelector<HTMLSelectElement>("select")?.focus();
+  };
 
   // Abort any in-flight stream when the view unmounts.
   onCleanup(() => {
@@ -839,6 +869,28 @@ export function WatchView(props: WatchViewProps) {
   });
 
   const setupOptions = createMemo(() => setups().map((s) => ({ value: s.id, label: s.label })));
+  const universeOptions = createMemo(() => {
+    const list = universes();
+    const options =
+      list.length > 0
+        ? list.map((u) => ({ value: u.id, label: u.label }))
+        : [{ value: universe(), label: universeLabel(universe()) }];
+    // A stale URL scope missing from the registry must still render as itself,
+    // never as the first unrelated option.
+    return options.some((o) => o.value === universe())
+      ? options
+      : [{ value: universe(), label: universeLabel(universe()) }, ...options];
+  });
+  const timeframeOptions = createMemo(() => {
+    const list = timeframes();
+    const options =
+      list.length > 0
+        ? list.map((tf) => ({ value: tf.id, label: tf.label || tf.id }))
+        : [{ value: timeframe(), label: timeframe() }];
+    return options.some((o) => o.value === timeframe())
+      ? options
+      : [{ value: timeframe(), label: timeframe() }, ...options];
+  });
   const activeSetup = () => setups().find((s) => s.id === setup()) ?? null;
 
   const filtered = createMemo(() => {
@@ -857,7 +909,8 @@ export function WatchView(props: WatchViewProps) {
           .includes(q)
       )
         return false;
-      if (hideInvalidated() && row.state === "invalidated") return false;
+      if (hideInvalidated() && (row.state === "invalidated" || row.status === "failed"))
+        return false;
       if (stateFilter() !== "all" && row.state !== stateFilter()) return false;
       if (maxAbs != null) {
         const pct = distanceOf(row);
@@ -946,21 +999,53 @@ export function WatchView(props: WatchViewProps) {
           wrap={compactToolbar()}
           className={compactToolbar() ? "w-full shrink-0" : undefined}
         >
-          <Select
-            value={setup()}
-            onChange={(v) => setSetup(String(v ?? "breakout"))}
-            data={
-              setupOptions().length > 0
-                ? setupOptions()
-                : [{ value: "breakout", label: "Breakout" }]
-            }
-            placeholder="Setup"
-            aria-label="Watch setup"
-            w={compactToolbar() ? 150 : 200}
-            size="sm"
-            className="shrink-0"
-            data-testid="watch-setup-select"
-          />
+          <Show when={props.onUniverseChange}>
+            <Select
+              value={universe()}
+              onChange={(v) => {
+                if (v != null) props.onUniverseChange?.(String(v));
+              }}
+              data={universeOptions()}
+              placeholder="Universe"
+              aria-label="Watch universe"
+              w={compactToolbar() ? 130 : 160}
+              size="sm"
+              className="shrink-0"
+              data-testid="watch-universe-select"
+            />
+          </Show>
+          <Show when={props.onTimeframeChange}>
+            <Select
+              value={timeframe()}
+              onChange={(v) => {
+                if (v != null) props.onTimeframeChange?.(String(v));
+              }}
+              data={timeframeOptions()}
+              placeholder="Timeframe"
+              aria-label="Watch timeframe"
+              w={compactToolbar() ? 90 : 100}
+              size="sm"
+              className="shrink-0"
+              data-testid="watch-timeframe-select"
+            />
+          </Show>
+          <div ref={(el) => (setupSelectWrap = el)} className="shrink-0">
+            <Select
+              value={setup()}
+              onChange={(v) => setSetup(String(v ?? "breakout"))}
+              data={
+                setupOptions().length > 0
+                  ? setupOptions()
+                  : [{ value: "breakout", label: "Breakout" }]
+              }
+              placeholder="Setup"
+              aria-label="Watch setup"
+              w={compactToolbar() ? 150 : 200}
+              size="sm"
+              className="shrink-0"
+              data-testid="watch-setup-select"
+            />
+          </div>
           <Tooltip
             label="Gate on time-adjusted intraday volume (vol_adj). Triggered = price + vol_adj ≥ gate."
             className="shrink-0"
@@ -1014,17 +1099,6 @@ export function WatchView(props: WatchViewProps) {
                 : `Updated ${updatedAt()}`}
             </Text>
           </Show>
-          <Show when={snapshotAge()}>
-            <Text
-              size="xs"
-              c="dimmed"
-              className="shrink-0 whitespace-nowrap"
-              title={snapshotAge() ?? undefined}
-              data-testid="watch-snapshot-age"
-            >
-              {compactToolbar() ? (ageShort() ?? snapshotAge()) : snapshotAge()}
-            </Text>
-          </Show>
           <Show
             when={live()}
             fallback={
@@ -1046,14 +1120,22 @@ export function WatchView(props: WatchViewProps) {
               </Tooltip>
             }
           >
-            <Badge
-              color="success"
-              size="xs"
-              className="shrink-0 whitespace-nowrap"
-              data-testid="watch-live-indicator"
+            <Tooltip
+              label={
+                WATCH_AUTO_REFRESH
+                  ? "Market open"
+                  : "Market open · rows update on Refresh"
+              }
             >
-              live
-            </Badge>
+              <Badge
+                color="success"
+                size="xs"
+                className="shrink-0 whitespace-nowrap"
+                data-testid="watch-live-indicator"
+              >
+                {WATCH_AUTO_REFRESH ? "live" : "market open"}
+              </Badge>
+            </Tooltip>
           </Show>
         </ToolbarRow>
       </ToolbarRow>
@@ -1070,14 +1152,29 @@ export function WatchView(props: WatchViewProps) {
             {activeSetup()!.description}
           </Text>
         </Show>
-        <Show when={activeSetup()?.description && streamMeta()}>
+        <Show when={activeSetup()?.description}>
           <Text size="xs" c="dimmed" className="shrink-0 px-1" aria-hidden="true">
             ·
           </Text>
         </Show>
-        <Show when={streamMeta()}>
-          <Text size="xs" c="dimmed" truncate className="min-w-0" data-testid="watch-stream-meta">
-            {`${activeSetup()?.label ?? streamMeta()!.setup} · Vol (adj) ≥ ${streamMeta()!.min_rel_volume}`}
+        <Text
+          size="xs"
+          c="dimmed"
+          className="shrink-0 whitespace-nowrap"
+          data-testid="watch-count"
+        >
+          {countLabel()}
+        </Text>
+        <Show when={snapshotAge()}>
+          <Text
+            size="xs"
+            c="dimmed"
+            truncate
+            className="min-w-0"
+            title={updatedAt() ?? undefined}
+            data-testid="watch-snapshot-age"
+          >
+            {compactToolbar() ? (ageShort() ?? snapshotAge()) : snapshotAge()}
           </Text>
         </Show>
       </ToolbarRow>
@@ -1090,6 +1187,7 @@ export function WatchView(props: WatchViewProps) {
       >
         <TextInput
           placeholder="Search symbol…"
+          aria-label="Search watch symbols"
           value={search()}
           onChange={(v) => setSearch(v ? String(v) : "")}
           size="sm"
@@ -1143,14 +1241,6 @@ export function WatchView(props: WatchViewProps) {
           className="shrink-0 whitespace-nowrap"
           data-testid="watch-hide-etfs"
         />
-        <Text
-          size="xs"
-          c="dimmed"
-          className="shrink-0 whitespace-nowrap"
-          data-testid="watch-count"
-        >
-          {countLabel()}
-        </Text>
         <Show when={streaming() && items().length > 0}>
           <Text size="xs" c="dimmed" className="shrink-0" data-testid="watch-streaming">
             {`loading more… ${formatNumberIN(items().length)} ${items().length === 1 ? "row" : "rows"}`}
@@ -1260,6 +1350,25 @@ export function WatchView(props: WatchViewProps) {
                 <Text size="xs" c="dimmed">
                   {`${universeLabel(universe())} · ${timeframe()} · ${activeSetup()?.label ?? setup()}`}
                 </Text>
+                <ToolbarRow gap={8} justify="center" wrap={false}>
+                  <button
+                    type="button"
+                    onClick={() => void load(true)}
+                    disabled={loading() || refreshing() || streaming()}
+                    data-testid="watch-empty-refresh"
+                    className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Refresh
+                  </button>
+                  <button
+                    type="button"
+                    onClick={focusSetupSelect}
+                    data-testid="watch-empty-change-setup"
+                    className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt"
+                  >
+                    Change setup
+                  </button>
+                </ToolbarRow>
               </Box>
             </Show>
           </Show>

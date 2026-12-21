@@ -26,6 +26,8 @@ from trading.config_loader import (
     get_strategies_by_type,
 )
 
+pytestmark = pytest.mark.unit
+
 
 
 @pytest.mark.unit
@@ -368,6 +370,8 @@ class TestGetStrategyConfig:
         assert isinstance(result, StrategyConfigData)
         assert result.id == 0
         assert result.name == "orb_default"
+        assert result.source == "defaults"
+        assert result.warning == "Saved settings couldn't be loaded; showing defaults."
 
     @patch("db.database.SessionLocal")
     def test_loads_default_config(self, mock_session_local):
@@ -412,6 +416,8 @@ class TestGetStrategyConfig:
         
         assert result.id == 1
         assert result.name == "default_strategy"
+        assert result.source == "db"
+        assert result.warning is None
 
     @patch("db.database.SessionLocal")
     def test_loads_config_by_name(self, mock_session_local):
@@ -1114,13 +1120,13 @@ class TestLogging:
 
     @patch("trading.config_loader.logger")
     @patch("db.database.SessionLocal")
-    def test_logs_warning_on_db_error(self, mock_session_local, mock_logger):
-        """Test that a warning is logged when database fails."""
+    def test_logs_exception_on_db_error(self, mock_session_local, mock_logger):
+        """Test that the exception is logged when database fails."""
         mock_session_local.side_effect = Exception("DB error")
         
         get_strategy_config()
         
-        mock_logger.warning.assert_called_once()
+        mock_logger.exception.assert_called_once()
 
     @patch("trading.config_loader.logger")
     @patch("db.database.SessionLocal")

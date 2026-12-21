@@ -2,8 +2,8 @@ import type { UITheme } from "@/ui";
 import {
   POSITIVE,
   NEGATIVE,
-  BULLISH,
-  BEARISH,
+  MARKER_BORDER,
+  SCALE_BLUE,
   MARKER_ENTRY,
   MARKER_TP,
   MARKER_SL,
@@ -70,16 +70,18 @@ export function getChartThemeColors(isDark: boolean, theme: UITheme | LegacyChar
   };
 }
 
+// Unified candle pair: up = white body/border, down = deep scale blue.
 export const CANDLESTICK_ITEM_STYLE = {
-  color: BULLISH,
-  color0: BEARISH,
-  borderColor: BULLISH,
-  borderColor0: BEARISH,
+  color: MARKER_BORDER,
+  color0: SCALE_BLUE[6],
+  borderColor: MARKER_BORDER,
+  borderColor0: SCALE_BLUE[6],
 };
 
 export function getCandleChange(open: number, close: number) {
   const change = open > 0 ? (((close - open) / open) * 100).toFixed(2) : "0";
-  const changeColor = close >= open ? CANDLESTICK_ITEM_STYLE.color : CANDLESTICK_ITEM_STYLE.color0;
+  // Tooltip delta is semantic (signed gain/loss), not a candle body colour.
+  const changeColor = close >= open ? POSITIVE : NEGATIVE;
   return { change, changeColor };
 }
 

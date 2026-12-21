@@ -111,7 +111,7 @@ function HistoryFilters(props: {
                 ]}
                 value={props.state().filterBot || ""}
                 onChange={(v) => setFilterBot(v)}
-                style={{ width: "160px", "border-radius": "1px" }}
+                w={160}
                 size="xs"
                 data-testid="bot-filter-select"
               />
@@ -125,7 +125,7 @@ function HistoryFilters(props: {
                 ]}
                 value={props.state().filterStrategy != null ? String(props.state().filterStrategy!) : ""}
                 onChange={(v) => setFilterStrategy(v ? Number(v) : null)}
-                style={{ width: "160px", "border-radius": "1px" }}
+                w={160}
                 size="xs"
                 data-testid="strategy-filter-select"
               />
@@ -185,7 +185,7 @@ function DaySummary(props: {
     <div class="paper-day-summary flex items-center justify-between px-1.5 py-0.5 gap-1 flex-nowrap" id={`paper-day-summary-${props.date}`} data-testid={`day-header-${props.date}`}>
       <div class="paper-day-summary-left flex items-center gap-2 flex-nowrap">
         <Text className="paper-day-summary-toggle" size="xs" c="dimmed" style={{ "line-height": 1 }}>
-          {props.expanded ? "▾" : "▸"}
+          {props.expanded ? <IconChevronDown size={12} /> : <IconChevronRight size={12} />}
         </Text>
         <Text className="paper-day-summary-date uppercase font-mono tabular-nums" size="xs" fw={700}>
           {formatDateHeader(props.date)}
@@ -206,11 +206,15 @@ function DaySummary(props: {
   );
 }
 
+function pnlColor(value: number): string {
+  if (value > 0) return palette.POSITIVE;
+  if (value < 0) return palette.NEGATIVE;
+  return palette.TEXT_MUTED;
+}
+
 function TradeStats(props: { trade: PaperTrade }) {
   const grossPnl = () => props.trade.pnl;
   const netPnl = () => props.trade.net_pnl;
-  const grossColor = () => getPnLTextColor(grossPnl());
-  const netColor = () => getPnLTextColor(netPnl());
 
   const entryContext = () => [
     { label: "Trade ID", value: `#${props.trade.trade_id}`, color: palette.PRIMARY },
@@ -224,8 +228,8 @@ function TradeStats(props: { trade: PaperTrade }) {
     { label: "Exit Time", value: formatTimeOnly(props.trade.exit_time), color: palette.TEXT },
     { label: "Exit Price", value: props.trade.exit_price != null ? `₹${props.trade.exit_price.toFixed(2)}` : "-", color: palette.TEXT },
     { label: "Costs", value: `₹${formatNumber(props.trade.costs)}`, color: palette.NEGATIVE },
-    { label: "Gross P&L", value: formatSignedPnl(grossPnl()), color: grossColor() === "success" ? palette.POSITIVE : palette.NEGATIVE },
-    { label: "Net P&L", value: formatSignedPnl(netPnl()), color: netColor() === "success" ? palette.POSITIVE : palette.NEGATIVE },
+    { label: "Gross P&L", value: formatSignedPnl(grossPnl()), color: pnlColor(grossPnl()) },
+    { label: "Net P&L", value: formatSignedPnl(netPnl()), color: pnlColor(netPnl()) },
   ];
 
   return (
@@ -276,7 +280,7 @@ function TradeNotesEditor(props: { trade: PaperTrade }) {
   };
 
   return (
-    <div class="paper-trade-notes-editor p-1.5 border border-fin-border rounded-[1px] bg-fin-surface" id={`paper-trade-notes-${props.trade.trade_id}`}>
+    <div class="paper-trade-notes-editor p-1.5 border border-fin-border rounded-fin bg-fin-surface" id={`paper-trade-notes-${props.trade.trade_id}`}>
       <Stack className="paper-trade-notes-stack gap-2">
         <div class="paper-trade-notes-reason-row flex items-center justify-between gap-2 py-1 border-b border-fin-border" id={`paper-trade-notes-reason-row-${props.trade.trade_id}`}>
           <Text className="paper-trade-notes-label uppercase shrink-0" size="xs" c="dimmed" fw={600} style={{ "letter-spacing": "0.5px" }}>
@@ -572,7 +576,7 @@ function HistoryList(props: {
           </div>
         }
       >
-        <div class="flex-1 min-h-0 flex flex-col" style={{ opacity: props.state().isLoading ? 0.6 : 1, transition: "opacity 0.15s" }}>
+        <div class="flex-1 min-h-0 flex flex-col">
           <TradeHistoryTable
             trades={props.filteredTrades}
             selectedTradeId={props.state().selectedTradeId}

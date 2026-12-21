@@ -522,13 +522,18 @@ test.describe("Chart Patterns page", () => {
   test("shows the stat strip with summary values", async ({ page }) => {
     await expect(page.locator('[data-testid="patterns-stats"]')).toBeVisible();
     await expect(page.locator('[data-testid="patterns-stat-scanned"]')).toContainText("500");
-    // #790: counts always recount the displayed hits (3 mock hits, 2 confirmed);
-    // scanned/data_through still come from the server summary.
-    await expect(page.locator('[data-testid="patterns-stat-patterns"]')).toContainText("3");
-    await expect(page.locator('[data-testid="patterns-stat-in_view"]')).toContainText("3");
+    // The strip no longer duplicates row counts: the active surface's live
+    // region owns the 3 shown hits, while the strip keeps the summary's
+    // decision counters and one freshness line.
+    await expect(page.locator('[data-testid="patterns-stat-patterns"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="patterns-stat-in_view"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="patterns-result-count-live"]')).toContainText(
+      "3 patterns in view",
+    );
     await expect(page.locator('[data-testid="patterns-stat-confirmed"]')).toContainText("2");
-    await expect(page.locator('[data-testid="patterns-stat-bull_bear"]')).toBeVisible();
+    await expect(page.locator('[data-testid="patterns-stat-bull_bear"]')).toContainText("2 / 1");
     await expect(page.locator('[data-testid="patterns-stat-data_through"]')).toContainText("02 Oct 2026");
+    await expect(page.locator('[data-testid="patterns-stat-last_scan"]')).toBeVisible();
   });
 
   test("switching the timeframe select updates the value", async ({ page }) => {

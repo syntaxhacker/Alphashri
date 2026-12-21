@@ -13,6 +13,7 @@ import {
   SURFACE_ALT,
 } from "@/ui/palette";
 import {
+  computeTradePayoffBounds,
   computeTradePayoffSeries,
   optionBreakeven,
   parseOptionSymbol,
@@ -27,10 +28,16 @@ function fmtInr(value: number): string {
 }
 
 function fmtK(value: number): string {
+  if (!Number.isFinite(value)) return "∞";
   const abs = Math.abs(value);
   if (abs >= 1e5) return `${value < 0 ? "-" : ""}${(abs / 1e5).toFixed(1)}L`;
   if (abs >= 1e3) return `${value < 0 ? "-" : ""}${(abs / 1e3).toFixed(0)}k`;
   return String(Math.round(value));
+}
+
+/** Analytic bound: null means unbounded on that side, rendered as "∞". */
+function fmtBound(value: number | null | undefined): string {
+  return value == null ? "∞" : fmtK(value);
 }
 
 export function OptionPayoffChart(props: {
@@ -229,7 +236,7 @@ function Stat(props: { label: string; value: string; tone?: "pos" | "neg" }) {
   const color = () => props.tone === "pos" ? POSITIVE : props.tone === "neg" ? NEGATIVE : undefined;
   return (
     <div class="flex flex-col min-w-0">
-      <Text size="xs" c="dimmed" className="uppercase" style={{ "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.5px" }}>
+      <Text size="xs" c="dimmed">
         {props.label}
       </Text>
       <Text
@@ -253,6 +260,7 @@ export function OptionPayoffCard(props: { trade: PaperTrade }) {
   const [open, setOpen] = createSignal(true);
   const contract = createMemo(() => parseOptionSymbol((props.trade.symbol || "").trim()));
   const series = createMemo(() => computeTradePayoffSeries(props.trade));
+  const bounds = createMemo(() => computeTradePayoffBounds(props.trade));
 
   const ready = () => contract() && series() && series()!.length > 0;
 
@@ -263,8 +271,6 @@ export function OptionPayoffCard(props: { trade: PaperTrade }) {
         const s = () => resolved().series;
         const isShort = () => (props.trade.side || "").toUpperCase() === "SELL";
         const breakeven = () => optionBreakeven(c().optionType, c().strike, props.trade.entry_price);
-        const maxProfit = () => s().reduce((m, p) => Math.max(m, p.pnl), -Infinity);
-        const maxLoss = () => s().reduce((m, p) => Math.min(m, p.pnl), Infinity);
         const net = () => Number.isFinite(props.trade.net_pnl) ? props.trade.net_pnl : null;
 
         return (
@@ -281,7 +287,7 @@ export function OptionPayoffCard(props: { trade: PaperTrade }) {
                 >
                   {open() ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
                 </ActionIcon>
-                <Text size="xs" fw={700} className="uppercase" style={{ "letter-spacing": "0.7px" }} c="dimmed">
+                <Text size="xs" fw={700} c="dimmed">
                   Payoff @ expiry
                 </Text>
                 <Badge size="xs" variant="filled" color={isShort() ? "error" : "success"}>
@@ -300,8 +306,8 @@ export function OptionPayoffCard(props: { trade: PaperTrade }) {
                   </Show>
                 </div>
                 <div class="ml-auto flex gap-4">
-                  <Stat label="Max win" value={fmtK(maxProfit())} tone="pos" />
-                  <Stat label="Max loss" value={fmtK(maxLoss())} tone="neg" />
+                  <Stat label="Max win" value={fmtBound(bounds()?.maxProfit)} tone="pos" />
+                  <Stat label="Max loss" value={fmtBound(bounds()?.maxLoss)} tone="neg" />
                 </div>
               </div>
               <Collapse in={open()}>

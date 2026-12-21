@@ -164,13 +164,12 @@ describe("AgriFluctuationMatrix", () => {
     expect(screen.getByTestId("agri-matrix-sample-wheat")).toHaveTextContent("8m");
     expect(screen.getByTestId("agri-matrix-coverage-wheat")).toHaveTextContent("40%");
 
-    // Tier shares the name line; sample and coverage share the second line.
+    // Tier shares the name line; sample and coverage are one badge on the second.
     const tier = screen.getByTestId("agri-matrix-tier-wheat");
     const sample = screen.getByTestId("agri-matrix-sample-wheat");
-    expect(tier.parentElement).not.toContainElement(sample);
-    expect(sample.parentElement).toContainElement(
-      screen.getByTestId("agri-matrix-coverage-wheat"),
-    );
+    const coverage = screen.getByTestId("agri-matrix-coverage-wheat");
+    expect(tier.parentElement).not.toContainElement(coverage);
+    expect(coverage).toContainElement(sample);
   });
 
   it("selects a commodity on row click and keyboard activation", () => {

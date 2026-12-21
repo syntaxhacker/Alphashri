@@ -5,15 +5,17 @@ import {
   CHART_MUTED,
   CHART_OVERLAY,
   CHART_SPLIT,
+  MARKER_BORDER,
   MARKER_SL,
   MARKER_TP,
   NEGATIVE,
   PATTERN_BOUNDARY,
   POSITIVE,
   PRIMARY,
+  SCALE_BLUE,
 } from "@/ui/palette";
-import { pointsToSeriesData } from "./trendlineMapping";
-import { createAxisIndex } from "./axisIndex";
+import type { AxisPoint } from "./trendlineMapping";
+import { createAxisIndex, type AxisIndex } from "./axisIndex";
 import { formatChartTick, formatChartTimestamp } from "./datetime";
 import { formatChartPrice } from "./chartFormat";
 import type { ChartMarket } from "@/utils/chart/time";
@@ -30,6 +32,38 @@ export const BOUNDARY_COLORS = PATTERN_BOUNDARY;
  * so the ECharts and TradingView engines stay in sync.
  */
 const PATTERN_COLORS = PATTERN_SERIES_COLORS;
+
+const candleAxisCache = new WeakMap<ChartCandle[], AxisIndex>();
+
+/** Axis parsing is O(n); repeated builds over the same candles reuse it. */
+function axisForCandles(candles: ChartCandle[]): AxisIndex {
+  const cached = candleAxisCache.get(candles);
+  if (cached) return cached;
+  const axis = createAxisIndex(candles.map((c) => c.t));
+  candleAxisCache.set(candles, axis);
+  return axis;
+}
+
+/**
+ * Sparse ECharts series data: `[categoryIndex, value]` pairs instead of a
+ * full-length null-filled array. Duplicate indices keep the last value (the
+ * dense builder's array assignment semantics) and pairs come out ascending.
+ */
+function pointsToSparseSeriesData(points: AxisPoint[], length: number): Array<[number, number]> {
+  const pairs: Array<[number, number]> = [];
+  let ascending = true;
+  let previous = -1;
+  for (const point of points) {
+    if (point.index < 0 || point.index >= length) continue;
+    if (point.index <= previous) ascending = false;
+    previous = point.index;
+    pairs.push([point.index, point.price]);
+  }
+  if (ascending) return pairs;
+  const byIndex = new Map<number, number>();
+  for (const [index, price] of pairs) byIndex.set(index, price);
+  return [...byIndex.entries()].sort((a, b) => a[0] - b[0]);
+}
 
 interface TooltipParam {
   axisValue?: unknown;
@@ -116,9 +150,9 @@ export function buildPatternChartOption({
 }: PatternChartOptionInput): Record<string, unknown> {
   const times = candles.map((c) => c.t);
 
-  // Axis parses once per build; every trendline/pivot lookup below reuses it
-  // instead of re-parsing the candle times per group/line/pivot.
-  const axis = createAxisIndex(times);
+  // Axis parses once per candles identity; every trendline/pivot lookup below
+  // reuses it instead of re-parsing the candle times per group/line/pivot.
+  const axis = axisForCandles(candles);
   const markData: Array<Record<string, unknown>> = [];
   if (!compact && hit) {
     if (hit.breakout_level) {
@@ -149,7 +183,12 @@ export function buildPatternChartOption({
       type: "candlestick",
       name: hit?.symbol ?? "Price",
       data: candles.map((c) => [c.o, c.c, c.l, c.h]),
-      itemStyle: { color: POSITIVE, color0: NEGATIVE, borderColor: POSITIVE, borderColor0: NEGATIVE },
+      itemStyle: {
+        color: MARKER_BORDER,
+        color0: SCALE_BLUE[6],
+        borderColor: MARKER_BORDER,
+        borderColor0: SCALE_BLUE[6],
+      },
       barMaxWidth: compact ? 5 : 12,
       silent: compact,
       z: 1,
@@ -204,6 +243,12 @@ export function buildPatternChartOption({
   }
 
   const legendData: string[] = [];
+  const legendSeen = new Set<string>();
+  const addLegend = (name: string) => {
+    if (legendSeen.has(name)) return;
+    legendSeen.add(name);
+    legendData.push(name);
+  };
   const nameCounts = new Map<string, number>();
   groups.forEach((group, index) => {
     const mapped = axis.mapTrendlines(group.lines);
@@ -222,7 +267,7 @@ export function buildPatternChartOption({
         symbolSize: singlePoint ? 6 : undefined,
         connectNulls: true,
         silent: true,
-        data: pointsToSeriesData(points, times.length),
+        data: pointsToSparseSeriesData(points, times.length),
         lineStyle: {
           width: group.selected ? (large ? 3 : 2.5) : large ? 2 : 1.5,
           color,
@@ -251,7 +296,7 @@ export function buildPatternChartOption({
         z: group.selected ? 3 : 2,
       });
     });
-    if (!legendData.includes(seriesName)) legendData.push(seriesName);
+    addLegend(seriesName);
   });
 
   const pivotMarkers: Array<{ index: number; price: number; kind: "high" | "low" }> = [];
@@ -274,7 +319,7 @@ export function buildPatternChartOption({
     const highs = pivotMarkers.filter((p) => p.kind === "high");
     const lows = pivotMarkers.filter((p) => p.kind === "low");
     if (highs.length > 0) {
-      legendData.push("Pivot High");
+      addLegend("Pivot High");
       series.push({
         type: "scatter",
         name: "Pivot High",
@@ -287,7 +332,7 @@ export function buildPatternChartOption({
       });
     }
     if (lows.length > 0) {
-      legendData.push("Pivot Low");
+      addLegend("Pivot Low");
       series.push({
         type: "scatter",
         name: "Pivot Low",

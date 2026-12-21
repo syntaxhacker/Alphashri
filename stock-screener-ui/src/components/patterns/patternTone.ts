@@ -1,12 +1,11 @@
 import { QUALITY_INFO, STATUS_INFO } from "@/config/patternCatalog";
 import {
+  CHART_MUTED,
+  CHART_SCALE_DIVERGING,
   INFO,
   NEUTRAL,
   NEGATIVE,
-  PATTERN_CONFIRMED,
   PATTERN_FAILED,
-  PATTERN_FORMING,
-  PATTERN_MARGINAL,
   POSITIVE,
   TEXT_MUTED,
   WARNING,
@@ -23,11 +22,24 @@ export interface DirectionInfo {
   label: string;
 }
 
+/**
+ * Chart inks for tones come from the unified blue/white family. The diverging
+ * scale's endpoints carry direction (deep blue = down, light blue = up) and its
+ * middle stops carry intensity; none of these values appear in
+ * `PATTERN_LINE_COLORS`, unlike CHART_PRIMARY / CHART_SECONDARY, so a status ink
+ * can never be mistaken for a pattern series line.
+ */
+const CHART_DOWN = CHART_SCALE_DIVERGING[0]!;
+const CHART_MID = CHART_SCALE_DIVERGING[4]!;
+const CHART_SOFT = CHART_SCALE_DIVERGING[6]!;
+const CHART_UP = CHART_SCALE_DIVERGING[8]!;
+
 const STATUS_CHART_COLOR: Record<string, string> = {
-  confirmed: PATTERN_CONFIRMED,
-  forming: PATTERN_FORMING,
+  confirmed: CHART_UP,
+  forming: CHART_SOFT,
+  // The one red: an invalidated pattern is the exception, not a direction.
   failed: PATTERN_FAILED,
-  marginal: PATTERN_MARGINAL,
+  marginal: CHART_MID,
 };
 
 const QUALITY_BADGE_TONE: Record<string, BadgeTone> = {
@@ -51,7 +63,7 @@ export function statusBadgeTone(status: string | null | undefined): BadgeTone {
 }
 
 export function statusChartColor(status: string | null | undefined): string {
-  return STATUS_CHART_COLOR[String(status ?? "").toLowerCase()] ?? TEXT_MUTED;
+  return STATUS_CHART_COLOR[String(status ?? "").toLowerCase()] ?? CHART_MUTED;
 }
 
 export function qualityBadgeTone(quality: string | null | undefined): BadgeTone {
@@ -78,8 +90,8 @@ export function qualityLabel(
 }
 
 export function changeChartColor(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value)) return TEXT_MUTED;
-  return value >= 0 ? PATTERN_CONFIRMED : PATTERN_FAILED;
+  if (value == null || !Number.isFinite(value)) return CHART_MUTED;
+  return value >= 0 ? CHART_UP : CHART_DOWN;
 }
 
 export function changeTextTone(value: number | null | undefined): TextTone {
@@ -87,6 +99,11 @@ export function changeTextTone(value: number | null | undefined): TextTone {
   return value >= 0 ? "success" : "error";
 }
 
+/**
+ * Badge/chip ink, despite the name: matrix chips consume this for their
+ * border, not a chart series. Kept on the semantic inks (green/red/muted) so
+ * badge meaning does not change; the label text still carries the direction.
+ */
 export function textToneChartColor(tone: string | null | undefined): string {
   switch (String(tone ?? "").toLowerCase()) {
     case "success":
@@ -111,6 +128,11 @@ export function directionGlyph(direction: string | null | undefined): DirectionI
   return { glyph: "◆", tone: "dimmed", label: "Unknown" };
 }
 
+/**
+ * Status-pill / badge ink, not chart ink. Left on the semantic colours so a
+ * "warning" pill keeps meaning; reported rather than remapped to the blue
+ * chart family.
+ */
 const DISPLAY_TONE_COLOR: Record<DisplayTone, string> = {
   success: POSITIVE,
   warning: WARNING,

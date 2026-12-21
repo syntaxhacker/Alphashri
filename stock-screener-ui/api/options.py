@@ -408,7 +408,8 @@ def reset_spot_v3_negative_cache() -> None:
 #: internal URLs and token-shaped strings).
 UPSTOX_CREDENTIAL_MISSING_DETAIL = {
     "code": "upstox_credential_missing",
-    "detail": "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment.",
+    "message": "Upstox isn't connected, so live market data can't load.",
+    "hint": "Reconnect Upstox in Settings → Brokers, then retry.",
 }
 UPSTOX_AUTH_REQUIRED_DETAIL = {
     "code": "upstox_auth_required",
@@ -432,16 +433,17 @@ UPSTOX_429_RETRY_AFTER_SEC = 5
 def is_upstox_credential_missing(exc: BaseException) -> bool:
     """True when ``exc`` is the resolver's missing-credential 503.
 
-    Accepts both shapes: the resolver's plain-string detail and the
-    structured ``{"code": "upstox_credential_missing", ...}`` detail raised
-    by :func:`fetch_upstox` below.
+    Accepts the structured ``{"code": "upstox_credential_missing", ...}``
+    detail (the current contract) and the legacy plain-string detail so older
+    callers and fixtures keep working.
     """
     if not isinstance(exc, HTTPException) or exc.status_code != 503:
         return False
     detail = exc.detail
     if isinstance(detail, dict):
         return detail.get("code") == "upstox_credential_missing"
-    return "credential not configured" in str(detail).lower()
+    text = str(detail).lower()
+    return "credential not configured" in text or "isn't connected" in text
 
 
 async def fetch_upstox(
@@ -622,18 +624,18 @@ async def get_fyers_symbol(
     if not fyers_underlying_symbol(underlying):
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_underlying", "detail": f"Unknown Fyers underlying: {underlying!r}"},
+            detail={"code": "invalid_underlying", "detail": f"Unknown underlying '{underlying}'. Use an F&O symbol such as NIFTY."},
         )
     expiry = _validate_expiry(expiry)
     if not math.isfinite(strike) or strike <= 0:
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_strike", "detail": f"bad strike: {strike!r}, want a finite positive number"},
+            detail={"code": "invalid_strike", "detail": "Strike must be a positive number."},
         )
     if (option_type or "").strip().upper() not in ("CE", "PE"):
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_option_type", "detail": f"bad option_type: {option_type!r}, want CE or PE"},
+            detail={"code": "invalid_option_type", "detail": "Option type must be CE or PE."},
         )
     result = await asyncio.to_thread(
         resolve_fyers_option_symbol, underlying, expiry, strike, option_type
@@ -822,7 +824,7 @@ def _validate_expiry(expiry: str) -> str:
     except (TypeError, ValueError):
         raise HTTPException(
             status_code=400,
-            detail={"code": "invalid_expiry", "detail": f"bad expiry: {expiry!r}, want YYYY-MM-DD"},
+            detail={"code": "invalid_expiry", "detail": "Expiry must be a date like 2026-03-27."},
         )
     # Canonical ISO: Upstox is given "2026-03-07", never "2026-3-7".
     return parsed.strftime("%Y-%m-%d")

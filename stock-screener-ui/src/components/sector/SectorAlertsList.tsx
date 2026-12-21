@@ -1,13 +1,18 @@
 import { For, Show } from "solid-js";
 import { Box, Text } from "@/ui";
 import type { SectorAlert } from "./sectorUtils";
-import { formatSectorPercentage as formatPercentage } from "./sectorUtils";
+import { formatSectorPercentage as formatPercentage, SECTOR_MOVE_ALERT_THRESHOLD } from "./sectorUtils";
 import { NEGATIVE, POSITIVE } from "@/ui/palette";
 
 export interface SectorAlertsListProps {
   alerts: SectorAlert[];
   /** Resolves an alert's sector to its lead symbol; absent → label stays inert text. */
   onSectorClick?: (sector: string) => void;
+}
+
+/** The wire enum in sentence case: SURGING reads as "Surging", not an all-caps code. */
+function directionLabel(direction: SectorAlert["direction"]): string {
+  return direction === "SURGING" ? "Surging" : "Dropping";
 }
 
 export function SectorAlertsList(props: SectorAlertsListProps) {
@@ -23,7 +28,7 @@ export function SectorAlertsList(props: SectorAlertsListProps) {
           className="flex flex-col items-center justify-center gap-0.5 p-2"
         >
           <Text size="xs" c="dimmed" ta="center">
-            No new 0.30% sector moves this poll.
+            No new {formatPercentage(SECTOR_MOVE_ALERT_THRESHOLD, 2, false)} sector moves this poll.
           </Text>
           <Text className="text-ui-micro text-fin-text-muted">
             Alerts compare consecutive refreshes.
@@ -66,7 +71,7 @@ export function SectorAlertsList(props: SectorAlertsListProps) {
                 <Box className="inline-flex items-center gap-1">
                   <Box className="size-[5px] rounded-full shrink-0" style={{ "background-color": color }} />
                   <Text className="text-ui-micro font-bold whitespace-nowrap font-mono tabular-nums" style={{ color }}>
-                    {alert.direction} ({formatPercentage(alert.delta, 2, false)})
+                    {directionLabel(alert.direction)} ({formatPercentage(alert.delta, 2, false)})
                   </Text>
                 </Box>
               </Box>

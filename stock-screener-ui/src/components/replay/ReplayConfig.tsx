@@ -1,5 +1,5 @@
 import { createSignal, createMemo, createEffect, For, Show, onMount, onCleanup } from "solid-js";
-import { Text, Select, Button, Switch, MultiSelect, Tooltip, ActionIcon, Badge, TextInput, Modal, Group, Box, Stack } from "@/ui";
+import { Text, Select, Button, Switch, MultiSelect, Tooltip, ActionIcon, TextInput, Modal, Group, Box, Stack } from "@/ui";
 import { IconPlayerPlay, IconPlayerStop, IconX, IconDeviceFloppy, IconFolderOpen, IconTrash } from "@/components/common/Icons";
 import { ScreenerSymbolPicker } from "./ScreenerSymbolPicker";
 import { listBots } from "../../api/bots";
@@ -23,19 +23,6 @@ interface ReplayConfigProps {
   startReplay: () => void;
   stopReplay: () => void;
   reset: () => void;
-}
-
-const MONTHS_SHORT = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-function formatDisplayDate(iso: string): string {
-  if (!iso) return "";
-  const [y, m, d] = iso.split("-");
-  const monthIdx = Number(m) - 1;
-  if (!y || !d || Number.isNaN(monthIdx) || !MONTHS_SHORT[monthIdx]) return iso;
-  return `${d} ${MONTHS_SHORT[monthIdx]} ${y}`;
 }
 
 function getMaxDate(): string {
@@ -168,25 +155,23 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
             data-testid="replay-bot-select"
           />
 
-          <Box data-testid="replay-date-from" className="flex items-center flex-none" style={{ gap: "8px" }}>
-            <span className="text-ui-micro font-mono uppercase tracking-[0.06em] text-fin-text-muted">From</span>
+          <Box data-testid="replay-date-from" className="flex items-center flex-none gap-2">
+            <Text size="xs" c="dimmed">From</Text>
             <TradingDatePicker
               w={112}
               maxDate={maxDate}
               value={props.config.date}
               onChange={(v) => props.setConfig({ date: v })}
             />
-            {props.config.date && <span style={{ display: "none" }}>{formatDisplayDate(props.config.date)}</span>}
           </Box>
-          <Box data-testid="replay-date-to" className="flex items-center flex-none" style={{ gap: "8px" }}>
-            <span className="text-ui-micro font-mono uppercase tracking-[0.06em] text-fin-text-muted">To</span>
+          <Box data-testid="replay-date-to" className="flex items-center flex-none gap-2">
+            <Text size="xs" c="dimmed">To</Text>
             <TradingDatePicker
               w={112}
               maxDate={maxDate}
               value={props.config.end_date}
               onChange={(v) => props.setConfig({ end_date: v })}
             />
-            {props.config.end_date && <span style={{ display: "none" }}>{formatDisplayDate(props.config.end_date)}</span>}
           </Box>
 
           <div className="flex items-center flex-none" style={{ gap: "8px" }}>
@@ -326,35 +311,6 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
             </Show>
           </div>
         </div>
-
-        {/* Symbols already live in the multi-select; this one-line readout replaces the
-            stacked chip block that used to push the config row to its own band. */}
-        <Show when={props.config.symbols.length > 0}>
-          <div
-            data-testid="symbol-chips"
-            className="flex items-center overflow-hidden min-w-0"
-            style={{ gap: "8px", "flex-wrap": "nowrap", "max-height": "18px" }}
-          >
-            <For each={props.config.symbols}>{(symbol) => (
-              <Badge
-                variant="outline"
-                size="xs"
-                style={{ "white-space": "nowrap" }}
-                rightSection={
-                  <IconX
-                    size={12}
-                    style={{ cursor: "pointer" }}
-                    onClick={() =>
-                      props.setConfig({ symbols: props.config.symbols.filter((s) => s !== symbol) })
-                    }
-                  />
-                }
-              >
-                {symbol}
-              </Badge>
-            )}</For>
-          </div>
-        </Show>
       </Box>
 
       {/* Save Config Modal */}

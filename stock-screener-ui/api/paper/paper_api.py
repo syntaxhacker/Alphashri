@@ -7,6 +7,7 @@ import subprocess
 import json
 import time
 import asyncio
+import logging
 from pathlib import Path
 from datetime import datetime
 from typing import Optional, List
@@ -24,6 +25,7 @@ from db.models import User
 import config
 
 console = Console()
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/paper", tags=["Paper Trading"])
 
@@ -200,7 +202,17 @@ def _get_symbol_trades_from_db(user_id: int, symbol: str, date: str) -> list:
             trades.append(d)
         return trades
     except Exception:
-        return []
+        # Returning [] here silently stripped trade markers from the chart.
+        logger.exception("failed to load paper trades for %s on %s", symbol, date)
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "trade_history_unavailable",
+                "message": "Trade history is unavailable right now. Retry shortly.",
+                "symbol": symbol.upper(),
+                "date": date,
+            },
+        )
     finally:
         try:
             db.close()

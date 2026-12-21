@@ -101,6 +101,45 @@ describe("Modal dismissal", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  test("a nested popover dialog owns Escape first", () => {
+    const onClose = vi.fn();
+    const { container } = render(() => (
+      <Modal opened onClose={onClose} title="Chart">
+        <div role="dialog" aria-label="Pattern notes">
+          <button type="button">inside popover</button>
+        </div>
+      </Modal>
+    ));
+    container
+      .querySelector<HTMLElement>('[role="dialog"][aria-label="Pattern notes"] button')!
+      .focus();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  test("an open tooltip owns Escape first, a closed one does not", () => {
+    const onClose = vi.fn();
+    const { container } = render(() => (
+      <Modal opened onClose={onClose} title="Chart">
+        <span role="tooltip">
+          <button type="button">tooltip action</button>
+        </span>
+        <span role="tooltip" aria-hidden="true">
+          <button type="button">closed tooltip action</button>
+        </span>
+      </Modal>
+    ));
+    container.querySelector<HTMLElement>('[role="tooltip"]:not([aria-hidden]) button')!.focus();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+
+    container.querySelector<HTMLElement>('[role="tooltip"][aria-hidden="true"] button')!.focus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   test("the popup is judged before its own handler runs (capture, not after-the-fact)", () => {
     // The real Select closes on the bubble phase and clears aria-expanded there.
     // A bubble listener on document would read "closed" and kill the dialog.
@@ -258,9 +297,9 @@ describe("Modal keyboard containment", () => {
     const close = screen.getByLabelText("close");
     expect(close).toHaveAttribute("type", "button");
     expect(close.className).not.toContain("focus:outline-none");
-    // The × glyph is decorative (CloseButton/Alert precedent): the accessible
-    // name is "close", so the glyph itself stays out of the a11y tree.
-    expect(close.querySelector("[aria-hidden='true']")).toHaveTextContent("×");
+    // The icon is decorative (CloseButton precedent): the accessible name is
+    // "close", so the glyph itself stays out of the a11y tree.
+    expect(close.querySelector("svg[aria-hidden='true']")).not.toBeNull();
   });
 });
 

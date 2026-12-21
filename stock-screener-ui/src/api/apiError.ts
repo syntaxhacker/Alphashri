@@ -66,6 +66,135 @@ export function retryAfterMsOf(response: Response): number | null {
   return null;
 }
 
+/** A string that starts like a serialized object/array is data, not prose. */
+const DICT_SHAPED = /^\s*[[{]/;
+/** How many times a nested `{detail: …}` / stringified object may be unwrapped. */
+const MAX_UNWRAP_DEPTH = 3;
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function stringField(row: Record<string, unknown> | null, ...keys: string[]): string {
+  if (!row) return "";
+  for (const key of keys) {
+    const value = row[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+
+function codeField(row: Record<string, unknown> | null): string | null {
+  return stringField(row, "code") || null;
+}
+
+/** Read `'key': 'value'` from a Python-repr/single-quoted object string. */
+function quotedField(text: string, key: string): string {
+  const pattern = new RegExp(`['"]${key}['"]\\s*:\\s*(['"])([\\s\\S]*?)\\1`);
+  return pattern.exec(text)?.[2]?.trim() ?? "";
+}
+
+/**
+ * Unwrap a stringified error object (`"{'code': 'not_fno', 'detail': '…'}"`)
+ * into a code and a human sentence. Non-dict strings are returned untouched.
+ */
+function unwrapDictString(text: string, depth = 0): { code: string | null; detail: string } {
+  if (!DICT_SHAPED.test(text)) return { code: null, detail: text };
+  if (depth > MAX_UNWRAP_DEPTH) return { code: null, detail: "" };
+
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const unwrapped = fromParsedValue(parsed, depth + 1);
+    if (unwrapped.code || unwrapped.detail) return unwrapped;
+    if (typeof parsed === "string" && !DICT_SHAPED.test(parsed)) {
+      return { code: null, detail: parsed };
+    }
+  } catch {
+    // Single-quoted / Python-repr objects are not JSON; use the tolerant path.
+  }
+
+  return {
+    code: quotedField(text, "code") || null,
+    detail:
+      quotedField(text, "detail") ||
+      quotedField(text, "message") ||
+      quotedField(text, "msg") ||
+      quotedField(text, "hint") ||
+      quotedField(text, "error"),
+  };
+}
+
+/** Extract a code and a human sentence from an already-parsed JSON value. */
+function fromParsedValue(value: unknown, depth = 0): { code: string | null; detail: string } {
+  if (typeof value === "string") {
+    return depth > MAX_UNWRAP_DEPTH ? { code: null, detail: "" } : unwrapDictString(value, depth);
+  }
+
+  if (Array.isArray(value)) {
+    let code: string | null = null;
+    const parts: string[] = [];
+    for (const item of value) {
+      const unwrapped = fromParsedValue(item, depth + 1);
+      code ??= unwrapped.code;
+      if (unwrapped.detail) parts.push(unwrapped.detail);
+    }
+    return { code, detail: parts.join("; ") };
+  }
+
+  const row = asRecord(value);
+  if (!row) return { code: null, detail: "" };
+
+  const code =
+    codeField(row) ?? codeField(asRecord(row.detail)) ?? codeField(asRecord(row.error));
+
+  const direct = stringField(row, "detail", "message", "msg", "hint", "error");
+  if (direct) {
+    const unwrapped = unwrapDictString(direct, depth + 1);
+    return {
+      code: code ?? unwrapped.code,
+      detail: unwrapped.detail || (DICT_SHAPED.test(direct) ? "" : direct),
+    };
+  }
+
+  if (row.detail != null && typeof row.detail === "object") {
+    const nested = fromParsedValue(row.detail, depth + 1);
+    return { code: code ?? nested.code, detail: nested.detail };
+  }
+
+  return { code, detail: "" };
+}
+
+function knownApiCodeMessage(code: string | null, detail: string): string | null {
+  if (code === "upstox_credential_missing") return CREDENTIAL_MISSING_MESSAGE;
+  if (code === "not_fno") {
+    const symbol = /:\s*(\S+)\s*$/.exec(detail)?.[1];
+    if (symbol) return `Not an F&O underlying: ${symbol}`;
+    return detail && !/unknown underlying/i.test(detail) ? detail : "Not an F&O underlying";
+  }
+  if (code === "upstox_auth_required") return "Reconnect Upstox in Settings";
+  return null;
+}
+
+function fallbackMessage(code: string | null, status: number | null, fallback: string): string {
+  return code && status != null ? `${fallback} (HTTP ${status})` : fallback;
+}
+
+/** Replace any leftover JSON fragment so a panel can never render braces. */
+function stripDictFragments(text: string, replacement: string): string {
+  let out = text.trim();
+  for (let i = 0; i <= MAX_UNWRAP_DEPTH && /[{}[\]]/.test(out); i += 1) {
+    const next = out
+      .replace(/\{[^{}]*\}|\[[^[\]]*\]/g, replacement)
+      .replace(/\s+/g, " ")
+      .trim();
+    if (next === out) break;
+    out = next;
+  }
+  return /[{}[\]]/.test(out) ? replacement : out;
+}
+
 /**
  * Plain-words message for a structured backend error. Known codes map to
  * guidance a user can act on; an unknown code keeps the server's own sentence
@@ -79,15 +208,19 @@ export function humanMessageForApiCode(
   status: number | null,
   fallback: string,
 ): string {
-  if (code === "upstox_credential_missing") return CREDENTIAL_MISSING_MESSAGE;
-  if (code === "not_fno") {
-    const symbol = /:\s*(\S+)\s*$/.exec(detail)?.[1];
-    if (symbol) return `Not an F&O underlying: ${symbol}`;
-    return detail && !/unknown underlying/i.test(detail) ? detail : "Not an F&O underlying";
+  const raw = detail ?? "";
+  const dictShaped = DICT_SHAPED.test(raw);
+  const unwrapped = unwrapDictString(raw);
+  const resolvedCode = code ?? unwrapped.code;
+  const replacement =
+    knownApiCodeMessage(resolvedCode, "") ?? fallbackMessage(resolvedCode, status, fallback);
+
+  let message = knownApiCodeMessage(resolvedCode, unwrapped.detail) ?? unwrapped.detail;
+  if (dictShaped || DICT_SHAPED.test(message)) {
+    message = stripDictFragments(message, replacement);
   }
-  if (code === "upstox_auth_required") return "Reconnect Upstox in Settings";
-  if (detail) return detail;
-  return code && status != null ? `${fallback} (HTTP ${status})` : fallback;
+
+  return message || replacement;
 }
 
 function kindForApiCode(code: string | null): ApiErrorKind | null {
@@ -105,34 +238,53 @@ function kindForApiCode(code: string | null): ApiErrorKind | null {
   }
 }
 
-/** `{code, detail}` may sit at the top level or nested under FastAPI's `detail`. */
-function parseErrorBody(body: unknown): { code: string | null; detail: string } {
-  if (!body || typeof body !== "object") return { code: null, detail: "" };
-  const root = body as Record<string, unknown>;
-  const nested =
-    root.detail != null && typeof root.detail === "object" && !Array.isArray(root.detail)
-      ? (root.detail as Record<string, unknown>)
-      : null;
-  const codeOf = (row: Record<string, unknown> | null) =>
-    typeof row?.code === "string" && row.code ? row.code : null;
-  const code = codeOf(nested) ?? codeOf(root);
+/**
+ * Read `{code, detail|message|hint}` from an error body, unwrapping FastAPI's
+ * nested `detail` and stringified objects. The message is always a string:
+ * an object is never returned (or stringified) as the user-facing detail.
+ */
+export function parseErrorBody(body: unknown): { code: string | null; detail: string } {
+  let code: string | null = null;
+  const messages: string[] = [];
 
-  let detail = "";
-  if (typeof nested?.detail === "string") detail = nested.detail;
-  else if (typeof root.detail === "string") detail = root.detail;
-  else if (Array.isArray(root.detail)) {
-    // FastAPI validation errors: keep the human `msg` sentences, drop the JSON.
-    detail = root.detail
-      .map((item) =>
-        item != null && typeof item === "object" && typeof (item as { msg?: unknown }).msg === "string"
-          ? (item as { msg: string }).msg
-          : null,
-      )
-      .filter((msg): msg is string => msg != null)
-      .join("; ");
-  } else if (typeof root.message === "string") detail = root.message;
-  else if (typeof root.error === "string") detail = root.error;
-  return { code, detail };
+  const visit = (value: unknown, depth: number): void => {
+    if (value == null || depth > MAX_UNWRAP_DEPTH) return;
+
+    if (typeof value === "string") {
+      const unwrapped = unwrapDictString(value, depth);
+      code ??= unwrapped.code;
+      if (unwrapped.detail) messages.push(unwrapped.detail);
+      else if (!DICT_SHAPED.test(value) && value.trim()) messages.push(value.trim());
+      return;
+    }
+
+    if (Array.isArray(value)) {
+      // FastAPI validation errors: keep the human `msg` sentences, drop `loc`.
+      for (const item of value) visit(item, depth + 1);
+      return;
+    }
+
+    const row = asRecord(value);
+    if (!row) return;
+
+    code ??= codeField(row);
+
+    const direct = stringField(row, "detail", "message", "hint", "msg", "error");
+    if (direct) {
+      const unwrapped = unwrapDictString(direct, depth);
+      code ??= unwrapped.code;
+      if (unwrapped.detail) messages.push(unwrapped.detail);
+      else if (!DICT_SHAPED.test(direct)) messages.push(direct);
+    }
+
+    for (const key of ["detail", "error", "errors", "message", "data", "context"]) {
+      const child = row[key];
+      if (child != null && typeof child === "object") visit(child, depth + 1);
+    }
+  };
+
+  visit(body, 0);
+  return { code, detail: messages.join("; ") };
 }
 
 /** Build a typed error from a non-ok response, preserving status + Retry-After. */

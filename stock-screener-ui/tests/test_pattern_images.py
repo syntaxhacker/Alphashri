@@ -15,6 +15,8 @@ from db.database import Base, get_db
 # Imported so the table is registered on Base.metadata before create_all.
 from db.models import PatternImage  # noqa: F401
 
+pytestmark = pytest.mark.unit
+
 _PNG = b"\x89PNG\r\n\x1a\n" + b"pixels" * 4
 _PATTERN = "falling_wedge"
 
@@ -198,3 +200,22 @@ def test_delete_removes_row_and_file(api_env):
     # Deleting again is a 404; non-admins are forbidden.
     assert api_env["admin"].delete(f"/api/chart-patterns/image/{_PATTERN}").status_code == 404
     assert api_env["nonadmin"].delete(f"/api/chart-patterns/image/{_PATTERN}").status_code == 403
+
+
+def test_list_is_bounded(api_env):
+    """A table with more rows than the cap must not serialize unbounded."""
+    db = api_env["factory"]()
+    try:
+        for i in range(pi_api.MAX_LISTED_IMAGES + 25):
+            db.add(PatternImage(
+                pattern_id=f"zz_legacy_{i:04d}",
+                filename=f"zz_{i}.png",
+                content_type="image/png",
+                size=1,
+            ))
+        db.commit()
+    finally:
+        db.close()
+
+    listed = api_env["nonadmin"].get("/api/chart-patterns/images").json()
+    assert len(listed["images"]) == pi_api.MAX_LISTED_IMAGES

@@ -407,7 +407,7 @@ export function NiftyTapeTable(props: {
               border: `1px solid ${palette.TAPE_HEADER_RULE}`,
               background: "transparent",
               color: TAPE_CALL_DOI,
-              "border-radius": "9999px",
+              "border-radius": "4px",
               "padding-left": "8px",
               "padding-right": "8px",
               "padding-top": "0",

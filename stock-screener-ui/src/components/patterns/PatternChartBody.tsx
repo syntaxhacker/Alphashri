@@ -18,9 +18,8 @@ import type {
   SRZone,
 } from "@/types/chartPatterns";
 import type { LevelBookPayload } from "@/types/levels";
-import { buildPatternTVData, type TVMarker } from "./patternTVData";
+import { buildPatternTVData, type BuildPatternTVDataResult, type TVMarker } from "./patternTVData";
 import { formatScore, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
-import { selectLastN } from "./selectLastN";
 import { PatternChartLegend, legendEntryBudget } from "./PatternChartLegend";
 import { ChartIndicatorsMenu } from "./ChartIndicatorsMenu";
 import {
@@ -84,6 +83,90 @@ export interface CloseSeries {
 }
 
 const COARSE_TIMEFRAMES = new Set(["1D", "1W", "1M"]);
+
+/** Module-level empties: `?? []` would hand every memo run a new reference. */
+const EMPTY_CANDLES: ChartCandle[] = [];
+const EMPTY_HITS: PatternHitDTO[] = [];
+
+/**
+ * Legend names shared with `PatternTradingViewChart`'s optional IM/OI layers.
+ * Declared locally (not imported) so test doubles that mock only the chart
+ * component keep resolving this module.
+ */
+const IMPLIED_MOVE_LEGEND_NAME = "IM";
+const OI_LEVELS_LEGEND_NAME = "OI";
+
+/**
+ * Reuse `prev` when `next` holds exactly the same values. Effects downstream
+ * key off set identity, so an equal rebuild must not cascade into a repaint.
+ */
+export function stableSet<T>(
+  prev: ReadonlySet<T> | null | undefined,
+  next: ReadonlySet<T>,
+): ReadonlySet<T> {
+  if (!prev || prev.size !== next.size) return next;
+  for (const value of next) {
+    if (!prev.has(value)) return next;
+  }
+  return prev;
+}
+
+/**
+ * Structural equality for the plain chart payload. Revalidation rebuilds it
+ * with identical content; comparing fields (no hashing, no allocation) lets
+ * the data memo return the previous object instead of churning every layer.
+ */
+function sameChartValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!sameChartValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    const aKeys = Object.keys(a);
+    const bKeys = Object.keys(b);
+    if (aKeys.length !== bKeys.length) return false;
+    for (const key of aKeys) {
+      if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+      if (
+        !sameChartValue(
+          (a as Record<string, unknown>)[key],
+          (b as Record<string, unknown>)[key],
+        )
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Newest hit by `end_date`, confidence as tie-break, first wins full ties.
+ * Matches `selectLastN(hits, 1, true)` (with one slot overlap filtering has
+ * nothing to reject) in O(n) without copying or sorting.
+ */
+export function newestHit<T extends Pick<PatternHitDTO, "end_date" | "confidence">>(
+  hits: readonly T[],
+): T | null {
+  let best: T | null = null;
+  let bestEnd = "";
+  let bestConfidence = 0;
+  for (const hit of hits) {
+    const end = hit.end_date ?? "";
+    const confidence = hit.confidence ?? 0;
+    if (best === null || end > bestEnd || (end === bestEnd && confidence > bestConfidence)) {
+      best = hit;
+      bestEnd = end;
+      bestConfidence = confidence;
+    }
+  }
+  return best;
+}
 
 /**
  * Bar change for the header. Daily/weekly/monthly keep the previous period
@@ -227,6 +310,16 @@ export interface PatternChartBodyProps {
   feedLabel?: string;
   /** Delay badge text from the chart payload (`delay_label`), e.g. "~1 min". */
   delayLabel?: string;
+  /**
+   * Data source from the chart payload (`source`), e.g. "upstox"/"yahoo".
+   * Optional: older payloads omit it, and the chip renders nothing then.
+   */
+  source?: string;
+  /**
+   * Payload latency in seconds (`latency_seconds`). Absent/non-finite can
+   * never claim "live"; anything above the live threshold reads as delayed.
+   */
+  latencySeconds?: number;
   /** Symbol for implied move calculation (F&O only). */
   symbol?: string;
   /** Refresh key to force implied move re-fetch when live. */
@@ -280,6 +373,59 @@ export function markerLegendEntries(
 
 /** Compact chip rail budget: three prioritized labels, then `+N`. */
 export const COMPACT_CHIP_LIMIT = 3;
+
+/**
+ * Latency tolerance for the "live" claim: only a genuinely real-time feed is
+ * live. 0s is exact; 1s absorbs clock/rounding slack. Anything above this must
+ * say delayed, never live.
+ */
+export const LIVE_MAX_LATENCY_SECONDS = 1;
+
+/** Payload feed id → chip name: "upstox" → "Upstox", "alpaca-iex" → "Alpaca IEX". */
+export function sourceDisplayName(source: string): string {
+  return source
+    .trim()
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) =>
+      part.toLowerCase() === "iex"
+        ? "IEX"
+        : part.charAt(0).toUpperCase() + part.slice(1).toLowerCase(),
+    )
+    .join(" ");
+}
+
+/** Latency text, rounded up so a delay is never understated: "45s", "2m", "1h". */
+export function formatLatency(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.ceil(s / 60)}m`;
+  return `${Math.ceil(s / 3600)}h`;
+}
+
+/**
+ * Compact source chip: `Upstox · 2m delayed` / `Yahoo · delayed` /
+ * `Upstox · live`. Null when the payload carries no source (older payloads),
+ * so the caller renders nothing. A missing latency reads delayed, and only a
+ * latency within `LIVE_MAX_LATENCY_SECONDS` (a genuine real-time feed) reads
+ * live; anything above renders `{name} · {n}s delayed`.
+ */
+export function sourceChipLabel(
+  source?: string | null,
+  latencySeconds?: number | null,
+): string | null {
+  const name = typeof source === "string" ? sourceDisplayName(source) : "";
+  if (!name) return null;
+  const latency =
+    typeof latencySeconds === "number" &&
+    Number.isFinite(latencySeconds) &&
+    latencySeconds >= 0
+      ? latencySeconds
+      : null;
+  if (latency == null) return `${name} · delayed`;
+  if (latency <= LIVE_MAX_LATENCY_SECONDS) return `${name} · live`;
+  return `${name} · ${formatLatency(latency)} delayed`;
+}
 
 /**
  * Compact chip budget: at most three labels, then `+N`. Wide shows the whole
@@ -341,6 +487,71 @@ const COMPACT_CHIP_ORDER: readonly ChartIndicatorId[] = [
   "vwap",
 ];
 
+/** Harmonic pivots read X/A/B/C/D; other families keep the backend label. */
+const HARMONIC_PIVOT_LABELS = ["X", "A", "B", "C", "D"];
+function harmonicPivotLabel(
+  hit: Pick<PatternHitDTO, "family">,
+  label: string,
+  index: number,
+  count: number,
+): string {
+  if (hit.family !== "harmonic") return label;
+  const labels = count >= 5 ? HARMONIC_PIVOT_LABELS : HARMONIC_PIVOT_LABELS.slice(1);
+  return labels[index] ?? label;
+}
+
+/**
+ * Harmonic pivots carry structural backend labels (`L1`, `H1`, …); the chart
+ * speaks `X/A/B/C/D`. Re-render the legend with the harmonic letters while
+ * keeping the same test ids the shared legend exposes.
+ */
+function HarmonicKeyPointLegend(props: { hit: PatternHitDTO; market?: ChartMarket }) {
+  const points = () => props.hit.key_points ?? [];
+  return (
+    <Show when={points().length > 0}>
+      <Box
+        data-testid="patterns-key-point-legend"
+        className="flex flex-col gap-2 border-t border-fin-border px-4 py-3"
+      >
+        <Text
+          size="xs"
+          c="dimmed"
+          fw={700}
+          className="text-ui-micro uppercase tracking-[0.4px]"
+        >
+          Key points
+        </Text>
+        <Box
+          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-2"
+          data-testid="patterns-key-point-grid"
+        >
+          <For each={points()}>
+            {(point, index) => (
+              <Box
+                className="flex min-w-0 items-baseline gap-2"
+                data-testid="patterns-key-point-item"
+              >
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  fw={600}
+                  className="w-8 shrink-0 text-ui-micro"
+                  data-testid={`patterns-key-point-key-${index()}`}
+                >
+                  {harmonicPivotLabel(props.hit, point.label, index(), points().length)}
+                </Text>
+                <Text size="xs" c="dimmed" className="min-w-0 text-ui-micro">
+                  {formatChartPrice(point.price, props.market)}
+                </Text>
+              </Box>
+            )}
+          </For>
+        </Box>
+      </Box>
+    </Show>
+  );
+}
+
 function FullscreenPanel(props: {
   hit: PatternHitDTO;
   hits?: PatternHitDTO[];
@@ -360,7 +571,7 @@ function FullscreenPanel(props: {
   // candles are the authority whenever the hit cannot be dated or is older.
   const series = createMemo(() =>
     resolveCloseSeries(
-      { hit: props.hit, candles: props.candles ?? [], timeframe: props.timeframe },
+      { hit: props.hit, candles: props.candles ?? EMPTY_CANDLES, timeframe: props.timeframe },
       props.timeZone,
     ),
   );
@@ -379,189 +590,222 @@ function FullscreenPanel(props: {
     props.livePrice != null && (props.marketOpen ?? isMarketOpenNow());
 
   return (
-    <Box
-      data-testid="patterns-fullscreen-panel"
-      className="flex h-full min-w-0 flex-col overflow-y-auto"
-    >
-      <Box className="flex flex-col gap-3 px-4 py-4">
-        <Box className="flex flex-col gap-2">
-          <Box data-testid="patterns-panel-identity" className="flex min-w-0 items-center gap-2">
-            <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
-            <SymbolTvLink
-              symbol={props.hit.symbol}
-              testId="patterns-chart-symbol-link"
-              className="min-w-0 flex-1"
-            >
-              <Text fw={600} className="truncate text-ui-label leading-none">
-                {props.hit.symbol}
-              </Text>
-            </SymbolTvLink>
-          </Box>
-          <Box
-            data-testid="patterns-panel-meta"
-            className="flex min-w-0 flex-wrap items-center justify-between gap-2"
-          >
-            {/* The name wraps to two lines beside the shrink-0 badges instead
-                of truncating to a stub ("Ascending Cha…") at rail width; the
-                6rem floor lets the badges drop to their own line on narrower
-                rails, and `title` stays as the very-narrow last resort. */}
-            <Text
-              size="xs"
-              c="dimmed"
-              title={props.hit.pattern_name}
-              className="min-w-24 flex-1 line-clamp-2 text-ui-micro"
-            >
-              {props.hit.pattern_name}
-            </Text>
-            <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-2">
-              <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
-              <QualityBadge quality={props.hit.quality} />
+    <Box className="flex h-full min-h-0 min-w-0 flex-col">
+      <Box
+        data-testid="patterns-fullscreen-panel"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      >
+        <Box className="flex flex-col gap-3 px-4 py-4">
+          <Box className="flex flex-col gap-2">
+            <Box data-testid="patterns-panel-identity" className="flex min-w-0 items-center gap-2">
+              <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
+              <SymbolTvLink
+                symbol={props.hit.symbol}
+                testId="patterns-chart-symbol-link"
+                className="min-w-0 flex-1"
+              >
+                <Text fw={600} className="truncate text-ui-label leading-none">
+                  {props.hit.symbol}
+                </Text>
+              </SymbolTvLink>
             </Box>
-          </Box>
-          {/* The date anchor + relative age get their own stacked line: in
-              the symbol row a shrink-0 age squeezed long symbols (RELIANCE)
-              to a truncated stub at rail width. */}
-          <Text
-            size="xs"
-            c="dimmed"
-            className="min-w-0 truncate font-mono tabular-nums text-ui-micro"
-            data-testid="patterns-panel-age"
-            title={patternAgeTooltip(props.hit)}
-          >
-            {props.hit.timeframe} · {patternAgeLabel(props.hit)}
-          </Text>
-        </Box>
-
-        <Box
-          className="flex flex-col gap-3"
-          data-testid="patterns-panel-quote-row"
-        >
-          <Box className="flex min-w-0 flex-col gap-2">
-            <Text
-              size="xs"
-              c="dimmed"
-              className="text-ui-micro uppercase tracking-[0.4px]"
-              data-testid="patterns-close-label"
+            <Box
+              data-testid="patterns-panel-meta"
+              className="flex min-w-0 flex-wrap items-center justify-between gap-2"
             >
-              {closeLabel()}
-              <Show when={series().isPartial}>
-                <span
-                  data-testid="patterns-close-partial"
-                  className="ml-1 normal-case tracking-normal"
-                  style={{ color: WARNING }}
-                >
-                  (live)
-                </span>
-              </Show>
-            </Text>
-            <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-close-price-row">
-              <Text fw={600} className="min-w-0 font-mono tabular-nums text-ui-heading leading-none">
-                {formatChartPrice(series().close, props.market)}
-              </Text>
+              {/* The name wraps to two lines beside the shrink-0 badges instead
+                  of truncating to a stub ("Ascending Cha…") at rail width; the
+                  6rem floor lets the badges drop to their own line on narrower
+                  rails, and `title` stays as the very-narrow last resort. */}
               <Text
                 size="xs"
-                fw={600}
-                className="shrink-0 font-mono tabular-nums text-ui-micro"
-                c={series().changePct != null ? getPnLTextColor(series().changePct!) : undefined}
+                c="dimmed"
+                title={props.hit.pattern_name}
+                className="min-w-24 flex-1 line-clamp-2 text-ui-micro"
               >
-                {series().changePct != null ? formatPercentage(series().changePct!, 2) : "—"}
+                {props.hit.pattern_name}
               </Text>
-            </Box>
-            <Show when={showLiveQuote()}>
-              <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-ltp-line">
-                <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
-                  LTP
-                </Text>
-                <Text fw={600} className="font-mono tabular-nums text-ui-label leading-none">
-                  {formatChartPrice(props.livePrice!, props.market)}
-                </Text>
-                <Text
-                  size="xs"
-                  fw={600}
-                  className="font-mono tabular-nums text-ui-micro"
-                  c={props.liveChange != null ? getPnLTextColor(props.liveChange) : undefined}
-                  data-testid="patterns-ltp-change"
-                >
-                  {props.liveChange != null ? formatPercentage(props.liveChange, 2) : "—"}
-                </Text>
+              <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-2">
+                <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
+                <QualityBadge quality={props.hit.quality} />
               </Box>
-            </Show>
-          </Box>
-          <Show when={props.hit.confidence != null}>
-            <Box
-              className="flex w-full min-w-0 flex-col gap-2"
-              data-testid="patterns-confidence"
+            </Box>
+            {/* The date anchor + relative age get their own stacked line: in
+                the symbol row a shrink-0 age squeezed long symbols (RELIANCE)
+                to a truncated stub at rail width. */}
+            <Text
+              size="xs"
+              c="dimmed"
+              className="min-w-0 truncate font-mono tabular-nums text-ui-micro"
+              data-testid="patterns-panel-age"
+              title={patternAgeTooltip(props.hit)}
             >
-              <Box className="flex items-baseline justify-between gap-2">
-                <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
-                  Confidence
+              {props.hit.timeframe} · {patternAgeLabel(props.hit)}
+            </Text>
+          </Box>
+
+          <Box
+            className="flex flex-col gap-3"
+            data-testid="patterns-panel-quote-row"
+          >
+            <Box className="flex min-w-0 flex-col gap-2">
+              <Text
+                size="xs"
+                c="dimmed"
+                className="text-ui-micro uppercase tracking-[0.4px]"
+                data-testid="patterns-close-label"
+              >
+                {closeLabel()}
+                <Show when={series().isPartial}>
+                  <span
+                    data-testid="patterns-close-partial"
+                    className="ml-1 normal-case tracking-normal"
+                    style={{ color: WARNING }}
+                  >
+                    (live)
+                  </span>
+                </Show>
+              </Text>
+              <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-close-price-row">
+                <Text fw={600} className="min-w-0 font-mono tabular-nums text-ui-heading leading-none">
+                  {formatChartPrice(series().close, props.market)}
                 </Text>
                 <Text
                   size="xs"
                   fw={600}
                   className="shrink-0 font-mono tabular-nums text-ui-micro"
-                  data-testid="patterns-confidence-value"
+                  c={series().changePct != null ? getPnLTextColor(series().changePct!) : undefined}
                 >
-                  {formatScore(props.hit.confidence)}%
+                  {series().changePct != null ? formatPercentage(series().changePct!, 2) : "—"}
                 </Text>
               </Box>
+              <Show when={showLiveQuote()}>
+                <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-ltp-line">
+                  <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
+                    LTP
+                  </Text>
+                  <Text fw={600} className="font-mono tabular-nums text-ui-label leading-none">
+                    {formatChartPrice(props.livePrice!, props.market)}
+                  </Text>
+                  <Text
+                    size="xs"
+                    fw={600}
+                    className="font-mono tabular-nums text-ui-micro"
+                    c={props.liveChange != null ? getPnLTextColor(props.liveChange) : undefined}
+                    data-testid="patterns-ltp-change"
+                  >
+                    {props.liveChange != null ? formatPercentage(props.liveChange, 2) : "—"}
+                  </Text>
+                </Box>
+              </Show>
+            </Box>
+            <Show when={props.hit.confidence != null}>
               <Box
-                className="h-1 w-full overflow-hidden rounded-full bg-fin-surface-alt"
-                data-testid="patterns-confidence-bar"
+                className="flex w-full min-w-0 flex-col gap-2"
+                data-testid="patterns-confidence"
               >
+                <Box className="flex items-baseline justify-between gap-2">
+                  <Text size="xs" c="dimmed" className="text-ui-micro uppercase tracking-[0.4px]">
+                    Confidence
+                  </Text>
+                  <Text
+                    size="xs"
+                    fw={600}
+                    className="shrink-0 font-mono tabular-nums text-ui-micro"
+                    data-testid="patterns-confidence-value"
+                  >
+                    {formatScore(props.hit.confidence)}%
+                  </Text>
+                </Box>
                 <Box
-                  className="h-full rounded-full"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, props.hit.confidence ?? 0))}%`,
-                    "background-color": PRIMARY,
-                  }}
-                />
+                  className="h-1 w-full overflow-hidden rounded-full bg-fin-surface-alt"
+                  data-testid="patterns-confidence-bar"
+                >
+                  <Box
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, props.hit.confidence ?? 0))}%`,
+                      "background-color": PRIMARY,
+                    }}
+                  />
+                </Box>
               </Box>
+            </Show>
+          </Box>
+          <Show when={props.impliedMoveReadout}>
+            <Box data-testid="patterns-implied-move" className="min-w-0">
+              <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
+                {props.impliedMoveReadout}
+              </Text>
+            </Box>
+          </Show>
+          <Show when={props.oiLevelsReadout}>
+            <Box data-testid="patterns-oi-levels" className="min-w-0">
+              <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
+                {props.oiLevelsReadout}
+              </Text>
             </Box>
           </Show>
         </Box>
-        <Show when={props.impliedMoveReadout}>
-          <Box data-testid="patterns-implied-move" className="min-w-0">
-            <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
-              {props.impliedMoveReadout}
+
+        <Show when={!props.docked && props.hits && props.onSelectHit}>
+          <Box className="border-t border-fin-border px-4 py-3">
+            <FullscreenPatternList
+              hits={props.hits!}
+              activeKey={activeKey()}
+              onSelect={props.onSelectHit!}
+            />
+          </Box>
+        </Show>
+
+        <Show when={props.hit.notes}>
+          <Box className="flex flex-col gap-2 border-t border-fin-border px-4 py-3">
+            <SectionLabel>Notes</SectionLabel>
+            <Text
+              size="xs"
+              c="dimmed"
+              className="text-ui-micro leading-relaxed [text-wrap:pretty] [overflow-wrap:anywhere]"
+              data-testid="patterns-notes-text"
+            >
+              {props.hit.notes}
             </Text>
           </Box>
         </Show>
-        <Show when={props.oiLevelsReadout}>
-          <Box data-testid="patterns-oi-levels" className="min-w-0">
-            <Text size="xs" c="dimmed" className="min-w-0 break-words font-mono tabular-nums text-ui-micro uppercase tracking-[0.4px]">
-              {props.oiLevelsReadout}
-            </Text>
-          </Box>
+        <Show when={!props.docked}>
+          {props.hit.family === "harmonic" ? (
+            <HarmonicKeyPointLegend hit={props.hit} market={props.market} />
+          ) : (
+            <KeyPointLegend hit={props.hit} />
+          )}
         </Show>
+        <PivotList pivots={props.hit.pivots} market={props.market} />
       </Box>
-
-      <Show when={!props.docked && props.hits && props.onSelectHit}>
-        <Box className="border-t border-fin-border px-4 py-3">
-          <FullscreenPatternList
-            hits={props.hits!}
-            activeKey={activeKey()}
-            onSelect={props.onSelectHit!}
-          />
+      <Show when={props.docked}>
+        {/* Docked panels are ~250px tall: the full grid sits below the fold.
+            The compact row is a footer outside the scrollport so it never
+            covers the last readout line at rest. */}
+        <Box
+          data-testid="patterns-key-point-legend-pinned"
+          className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-fin-border bg-fin-bg px-4 py-1 font-mono text-ui-micro"
+        >
+          <span className="uppercase tracking-[0.4px] text-fin-text-muted">Keys</span>
+          <For each={props.hit.key_points ?? []}>
+            {(point, index) => (
+              <span className="whitespace-nowrap">
+                {harmonicPivotLabel(
+                  props.hit,
+                  point.label,
+                  index(),
+                  props.hit.key_points?.length ?? 0,
+                )}
+                <span className="ml-0.5 text-fin-text-muted">
+                  {formatChartPrice(point.price, props.market)}
+                </span>
+              </span>
+            )}
+          </For>
         </Box>
       </Show>
-
-      <Show when={props.hit.notes}>
-        <Box className="flex flex-col gap-2 border-t border-fin-border px-4 py-3">
-          <SectionLabel>Notes</SectionLabel>
-          <Text
-            size="xs"
-            c="dimmed"
-            className="text-ui-micro leading-relaxed [text-wrap:pretty] [overflow-wrap:anywhere]"
-            data-testid="patterns-notes-text"
-          >
-            {props.hit.notes}
-          </Text>
-        </Box>
-      </Show>
-
-      <KeyPointLegend hit={props.hit} />
-      <PivotList pivots={props.hit.pivots} market={props.market} />
     </Box>
   );
 }
@@ -598,11 +842,14 @@ function FullscreenTV(props: {
   marketOpen?: boolean;
   impliedMove?: ImpliedMove | null;
 }) {
-  // Built exactly once per (candles, hit, overlays, indicators) change; the
-  // legend and the chart receive the same object so timezone/session parsing
-  // can never drift between them.
-  const data = createMemo(() =>
-    buildPatternTVData({
+  // Built once per (candles, hit, overlays, indicators) change; the legend and
+  // the chart receive the same object so timezone/session parsing can never
+  // drift between them. A rebuild with identical content keeps the previous
+  // object: revalidation (phase/LevelBook/poll) would otherwise churn every
+  // downstream memo and effect for nothing.
+  let lastBuiltData: BuildPatternTVDataResult | null = null;
+  const data = createMemo(() => {
+    const next = buildPatternTVData({
       candles: props.candles,
       hit: props.hit,
       overlays: props.overlays,
@@ -612,8 +859,11 @@ function FullscreenTV(props: {
       levelBook: props.levelBook,
       timeframe: props.timeframe ?? undefined,
       timeZone: props.timeZone,
-    }),
-  );
+    });
+    if (lastBuiltData && sameChartValue(lastBuiltData, next)) return lastBuiltData;
+    lastBuiltData = next;
+    return next;
+  });
   const levelEntries = createMemo(() =>
     data()
       .levels.map((level) => ({
@@ -636,25 +886,63 @@ function FullscreenTV(props: {
       value: formatChartPrice(zone.top, props.market).replace(/\.\d+$/, ""),
     }));
   });
-  const guideLegendEntries = createMemo(() => [...levelEntries(), ...zoneEntries()]);
+  // IM/OI are opt-in overlays: one legend entry each (the chart groups the
+  // band + cone and every OI line under these names) so they can be toggled
+  // without crowding the legend with one entry per price line.
+  const impliedLegendEntries = createMemo(() => {
+    const im = props.impliedMove;
+    if (!im) return [];
+    const entries = [{ name: IMPLIED_MOVE_LEGEND_NAME, color: WARNING }];
+    const oi = im.oiLevels;
+    if ([oi.support, oi.resistance, oi.maxPain, oi.flip].some((value) => value != null)) {
+      entries.push({ name: OI_LEVELS_LEGEND_NAME, color: TEXT_MUTED });
+    }
+    return entries;
+  });
+  const guideLegendEntries = createMemo(() => [
+    ...levelEntries(),
+    ...zoneEntries(),
+    ...impliedLegendEntries(),
+  ]);
   const markerEntries = createMemo(() =>
     markerLegendEntries(data().markers, {
       crossesEnabled: chartIndicatorPrefs().crosses,
     }),
   );
 
-  // Per-series show/hide via the legend. Reset whenever the inspected pattern
-  // (or symbol) or the chart's timeframe changes so toggles don't leak between
-  // frames — a stored hit keeps its id across a timeframe switch.
-  const [hidden, setHidden] = createSignal<ReadonlySet<string>>(
-    new Set<string>([PIVOT_LEGEND_NAME]),
+  // Optional layers open hidden: the pattern's own geometry (trendlines, key
+  // points, risk guides) is the hit; LevelBook levels, IM/OI and default-on
+  // studies are opt-in. Legend toggles are stored as overrides rather than a
+  // snapshot so a layer that arrives after first paint still starts hidden.
+  const [hiddenOverrides, setHiddenOverrides] = createSignal<ReadonlyMap<string, boolean>>(
+    new Map(),
   );
+  const defaultHidden = createMemo(() => {
+    const names = new Set<string>([
+      PIVOT_LEGEND_NAME,
+      IMPLIED_MOVE_LEGEND_NAME,
+      OI_LEVELS_LEGEND_NAME,
+    ]);
+    for (const level of data().levels) names.add(level.title);
+    return names;
+  });
+  const hidden = createMemo<ReadonlySet<string>>(() => {
+    const overrides = hiddenOverrides();
+    const next = new Set<string>();
+    for (const name of defaultHidden()) {
+      if (overrides.get(name) !== false) next.add(name);
+    }
+    for (const [name, hide] of overrides) {
+      if (hide) next.add(name);
+    }
+    return next;
+  });
   const chartHitKey = () => (props.hit ? fullscreenHitKey(props.hit) : "");
   createEffect(() => {
     // Track the inspected pattern identity and timeframe so toggles reset.
     void chartHitKey();
     void props.timeframe;
-    setHidden(new Set<string>([PIVOT_LEGEND_NAME]));
+    setHiddenOverrides((prev) => (prev.size === 0 ? prev : new Map()));
   });
   const toggle = (name: string) => {
     // Crosses are an indicator signal: route the marker-group legend toggle
@@ -663,17 +951,20 @@ function FullscreenTV(props: {
       setChartIndicator("crosses", !chartIndicatorPrefs().crosses);
       return;
     }
-    setHidden((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
+    const currentlyHidden = hidden().has(name);
+    setHiddenOverrides((prev) => {
+      const next = new Map(prev);
+      next.set(name, !currentlyHidden);
       return next;
     });
   };
+  let lastLegendHidden: ReadonlySet<string> | null = null;
   const legendHidden = createMemo(() => {
     const next = new Set(hidden());
     if (!chartIndicatorPrefs().crosses) next.add(CROSSES_LEGEND_NAME);
-    return next;
+    const stable = stableSet(lastLegendHidden, next);
+    lastLegendHidden = stable;
+    return stable;
   });
 
   // Container-driven density: the chart column itself decides whether the
@@ -707,6 +998,7 @@ function FullscreenTV(props: {
   // The chart is the authority: map its built indicator lines/markers/zones
   // back to spec ids. Menu rows, chips and counts then match what is drawn even
   // if a caller forwards a partial `indicators` bundle.
+  let lastDrawableIds: ReadonlySet<ChartIndicatorId> | null = null;
   const drawableIndicatorIds = createMemo(() => {
     const present = new Set<ChartIndicatorId>();
     const built = data();
@@ -720,7 +1012,9 @@ function FullscreenTV(props: {
     }
     if (built.markers.some((marker) => marker.group === "crosses")) present.add("crosses");
     if (built.zones.length > 0) present.add("srZones");
-    return present;
+    const stable = stableSet(lastDrawableIds, present);
+    lastDrawableIds = stable;
+    return stable;
   });
   // Before the chart has candles there is no drawable data yet: fall back to
   // the payload so the menu/rows stay informative during first paint.
@@ -731,19 +1025,60 @@ function FullscreenTV(props: {
     ...indicatorCtx(),
     presentIndicatorIds: drawablePresence(),
   }));
+  // Optional studies open hidden too, with the indicator menu as the switch.
+  // A row that ships enabled (SMA20) is only revealed once the user flips it
+  // in this session; preferences already customised before mount are honoured.
+  const initialEnabledIndicators = (): ReadonlySet<ChartIndicatorId> => {
+    const prefs = chartIndicatorPrefs();
+    const customised = CHART_INDICATOR_SPECS.some(
+      (spec) => prefs[spec.id] !== spec.defaultEnabled,
+    );
+    if (!customised) return new Set();
+    return new Set(
+      CHART_INDICATOR_SPECS.filter((spec) => prefs[spec.id]).map((spec) => spec.id),
+    );
+  };
+  const [userEnabledIndicators, setUserEnabledIndicators] = createSignal<
+    ReadonlySet<ChartIndicatorId>
+  >(initialEnabledIndicators());
+  let lastIndicatorPrefs = chartIndicatorPrefs();
+  createEffect(() => {
+    const prefs = chartIndicatorPrefs();
+    const changed = CHART_INDICATOR_SPECS.filter(
+      (spec) => prefs[spec.id] !== lastIndicatorPrefs[spec.id],
+    );
+    lastIndicatorPrefs = prefs;
+    if (changed.length === 0) return;
+    setUserEnabledIndicators((prev) => {
+      const next = new Set(prev);
+      for (const spec of changed) {
+        if (prefs[spec.id]) next.add(spec.id);
+        else next.delete(spec.id);
+      }
+      return next;
+    });
+  });
   // Pattern visibility (legend toggles) resets per inspected hit; indicator
   // preferences are session-scoped and persist across pattern navigation.
   // Inactive/unavailable indicators join the same hidden-name set the chart
   // already consumes, so disabling a row removes its lines/markers/zone tags.
+  let lastCanvasHidden: ReadonlySet<string> | null = null;
   const canvasHidden = createMemo(() => {
     const next = new Set(hidden());
     const prefs = chartIndicatorPrefs();
     const ctx = drawableCtx();
+    const enabled = userEnabledIndicators();
     for (const spec of CHART_INDICATOR_SPECS) {
-      if (prefs[spec.id] && chartIndicatorAvailability(spec.id, ctx).enabled) continue;
+      if (prefs[spec.id] && chartIndicatorAvailability(spec.id, ctx).enabled) {
+        // A row that is on by default still counts as optional: only an
+        // explicit switch-on in the menu reveals it.
+        if (!spec.defaultEnabled || enabled.has(spec.id)) continue;
+      }
       for (const name of spec.visibilityNames) next.add(name);
     }
-    return next;
+    const stable = stableSet(lastCanvasHidden, next);
+    lastCanvasHidden = stable;
+    return stable;
   });
   // Same filter the chart applies to `data().zones`, so the text summary never
   // announces a band that is hidden by a legend toggle or indicator pref.
@@ -753,9 +1088,12 @@ function FullscreenTV(props: {
 
   // DOM chip rail: the lightweight-charts end tags are drawn on canvas and can
   // collide/clip, so active lines also get a stable text label inside the strip.
-  const activeSpecs = createMemo(() =>
-    activeChartIndicatorSpecs(chartIndicatorPrefs(), drawableCtx()),
-  );
+  const activeSpecs = createMemo(() => {
+    const hiddenNow = canvasHidden();
+    return activeChartIndicatorSpecs(chartIndicatorPrefs(), drawableCtx()).filter(
+      (spec) => !spec.visibilityNames.every((name) => hiddenNow.has(name)),
+    );
+  });
   // Crosses already have an interactive legend entry when enabled; the chip
   // rail stays non-interactive and labels only the remaining drawable rows.
   const chipSpecs = createMemo(() => activeSpecs().filter((spec) => spec.id !== "crosses"));
@@ -975,9 +1313,17 @@ export function PatternChartBody(props: PatternChartBodyProps) {
     const applied = labelFor(appliedAsOf());
     return applied ? `Viewing as of ${applied}` : null;
   };
-  const historyHits = createMemo(() => selectLastN(props.hits ?? [], 1, true));
+  const historyHits = createMemo(() => {
+    const hit = newestHit(props.hits ?? EMPTY_HITS);
+    return hit ? [hit] : EMPTY_HITS;
+  });
   const docked = () => props.docked ?? false;
   const fill = () => props.fill ?? false;
+  // Structured payload provenance wins over the loose feed/delay labels: when
+  // both describe the same feed they must not disagree in two chips.
+  const sourceChip = () => sourceChipLabel(props.source, props.latencySeconds);
+  const feedLine = () => [props.feedLabel, props.delayLabel].filter(Boolean).join(" · ");
+  const sourceLine = () => sourceChip() ?? feedLine();
   // The side panel only exists when there is a hit or an explicit empty state.
   // Without it the chart must own the full width instead of keeping an 80%
   // basis next to a 20% dead column (docked mode is unaffected).
@@ -1017,10 +1363,10 @@ export function PatternChartBody(props: PatternChartBodyProps) {
     const im = impliedMove.data();
     if (!im) return null;
     const [, month, day] = im.expiry.split("-");
-    const monthName = (shortMonthName(Number(month)) || month).toUpperCase();
-    const expiryLabel = `${day} ${monthName}`;
+    const monthName = shortMonthName(Number(month)) || month;
+    const expiryLabel = `${day} ${monthName} expiry`;
     const staleLabel = im.stale ? " · STALE" : "";
-    return `IM ±${formatPercentage(Math.abs(im.pct), 1, false)} · ±${formatCurrency(Math.abs(im.pts), 1)} · ${expiryLabel}${staleLabel}`;
+    return `Implied move (${expiryLabel}) ±${formatPercentage(Math.abs(im.pct), 1, false)} · ±${formatCurrency(Math.abs(im.pts), 1)}${staleLabel}`;
   };
 
   const oiLevelsReadout = () => {
@@ -1072,15 +1418,16 @@ export function PatternChartBody(props: PatternChartBodyProps) {
                 : "flex-1"
           }`}
         >
-          <Show when={props.feedLabel || props.delayLabel}>
+          <Show when={sourceLine()}>
             <ToolbarRow justify="flex-start" gap={6} style={{ "padding-bottom": "4px" }}>
               <Text
                 size="xs"
                 c="dimmed"
                 data-testid="patterns-feed-badge"
+                data-source-chip={sourceChip() ? "1" : "0"}
                 className="text-ui-micro uppercase tracking-[0.4px]"
               >
-                {[props.feedLabel, props.delayLabel].filter(Boolean).join(" · ")}
+                {sourceLine()}
               </Text>
             </ToolbarRow>
           </Show>

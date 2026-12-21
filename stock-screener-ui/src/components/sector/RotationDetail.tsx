@@ -12,7 +12,7 @@ import type { RotationPeriod, RotationRow } from "../../types/rotation";
 import { getPnLTextColor } from "../../utils/ui-helpers";
 import { formatSectorPercentage as formatPercentage, clickOnSpace } from "./sectorUtils";
 import { formatReturn, returnTone } from "./rotation/returnVisuals";
-import { ROTATION_STATUS_LABELS, ROTATION_STATUS_COLORS_PANEL } from "./rotationStatus";
+import { ROTATION_STATUS_LABELS, ROTATION_STATUS_COLORS_PANEL, rotationKindTitle, rotationQuadrantTitle } from "./rotationStatus";
 import { displaySymbol } from "@/config/tvSymbols";
 import { chartHrefForSymbol } from "../common/symbolDockContext";
 
@@ -23,6 +23,12 @@ type MetricTone = "success" | "error" | "muted";
 function metricTone(value: number): MetricTone {
   const tone = returnTone(value);
   return tone === "dimmed" ? "muted" : tone;
+}
+
+/** `Metric` has no neutral tone; an undirected value reads as muted. */
+function pnlMetricTone(value: number): MetricTone {
+  const tone = getPnLTextColor(value);
+  return tone === "neutral" ? "muted" : tone;
 }
 
 /** Zero bars are neutral: a green stub would read as a gain. */
@@ -128,7 +134,9 @@ export function RotationDetail(props: RotationDetailProps) {
         </Box>
         <Text c="dimmed" truncate className="block text-ui-micro">
           {row()
-            ? `${row()!.category ? `${row()!.category} · ` : ""}${row()!.kind} · ${row()!.quadrant} · ${row()!.members} members`
+            ? [row()!.category, rotationKindTitle(row()!.kind), rotationQuadrantTitle(row()!.quadrant), `${row()!.members} members`]
+                .filter(Boolean)
+                .join(" · ")
             : "Pick a row in the board or rotation map."}
         </Text>
       </Box>
@@ -139,7 +147,7 @@ export function RotationDetail(props: RotationDetailProps) {
             className="grid grid-cols-4 gap-1 px-2 py-1"
           >
             <Metric label="1M" value={formatReturn(monthly(), 2)} tone={metricTone(monthly())} />
-            <Metric label="RS" value={row()!.rs_1m.toFixed(2)} tone={getPnLTextColor(row()!.rs_1m)} />
+            <Metric label="RS" value={row()!.rs_1m.toFixed(2)} tone={pnlMetricTone(row()!.rs_1m)} />
             <Metric
               label="Breadth"
               value={`${row()!.breadth.toFixed(0)}%`}

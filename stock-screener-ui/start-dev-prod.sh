@@ -4,8 +4,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+# shellcheck source=scripts/dev/lib.sh
+. "$SCRIPT_DIR/scripts/dev/lib.sh"
+
 UI_HOST="${UI_HOST:-0.0.0.0}"
-UI_PORT="${UI_PORT:-5173}"
+UI_PORT="${UI_PORT:-$DEV_UI_PORT}"
 LOG_FILE="${LOG_FILE:-/tmp/alphashri-dev-prod.log}"
 
 if [[ ! -f ".env.production" ]]; then
@@ -19,7 +22,7 @@ echo "Using production backend: $API_URL"
 kill_port() {
   local port=$1
   local pids
-  pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
+  pids="$(port_listener_pids "$port")"
   if [[ -n "$pids" ]]; then
     echo "Killing existing listener(s) on port $port: $pids"
     kill $pids 2>/dev/null || true

@@ -313,7 +313,7 @@ async function navigateToReplayAndRun(page: Page, symbol = "TCS") {
 
   await expect(page.getByTestId("replay-date-from")).toContainText(REPLAY_DATE_DISPLAY);
   await expect(page.getByTestId("replay-date-to")).toContainText(REPLAY_DATE_DISPLAY);
-  await expect(page.getByTestId("symbol-chips")).toContainText(symbol);
+  await expect(page.getByTestId("replay-symbols-select")).toContainText(symbol);
 
   const runBtn = page.locator('[data-testid="replay-run-btn"]');
   await expect(runBtn).toBeEnabled({ timeout: 5000 });

@@ -11,7 +11,7 @@ import { NEGATIVE, POSITIVE, WARNING } from "@/ui/palette";
 import type { LevelBookLevel, LevelBookPayload } from "@/types/levels";
 import { withAlpha } from "@/utils/color";
 import { toEpochSeconds } from "@/utils/chart/time";
-import { createAxisIndex } from "./axisIndex";
+import { createAxisIndex, type AxisIndex } from "./axisIndex";
 import {
   CROSSES_LEGEND_NAME,
   SR_ZONE_COLORS,
@@ -161,6 +161,106 @@ function dedupeByTime(points: TVLinePoint[]): TVLinePoint[] {
   return [...byTime.values()].sort(byTimeAsc);
 }
 
+/**
+ * Parsed candle axis shared by the candle/volume model, indicators and zones.
+ *
+ * `sortedEpochs` keeps a stable identity per (candles, zone) pair so downstream
+ * aligners can memoize work keyed on the axis. The axis index is lazy: builds
+ * without trendline groups never pay its timestamp parse.
+ */
+interface CandleFrame {
+  times: string[];
+  /** Epoch seconds in payload order (`NaN` for unparseable bars). */
+  epochs: number[];
+  /** Deduped, ascending epochs (the drawn candle axis). */
+  sortedEpochs: number[];
+  /** Candles aligned to `sortedEpochs` (last bar wins on duplicate epochs). */
+  sortedCandles: ChartCandle[];
+  tvCandles: TVCandle[];
+  volume: TVVolume[];
+  axis: () => AxisIndex;
+}
+
+const candleFrames = new WeakMap<ChartCandle[], Map<string, CandleFrame>>();
+
+function candleFrame(candles: ChartCandle[], timeZone?: string): CandleFrame {
+  const zoneKey = timeZone ?? "";
+  let byZone = candleFrames.get(candles);
+  if (!byZone) {
+    byZone = new Map();
+    candleFrames.set(candles, byZone);
+  }
+  const cached = byZone.get(zoneKey);
+  if (cached) return cached;
+
+  const times = candles.map((c) => c.t);
+  const epochs: number[] = [];
+  // Fast path: a normal chart payload is already ascending and unique, so the
+  // model is built in a single pass. Any violation falls back to the
+  // dedupe-by-epoch + sort path.
+  let ascendingUnique = true;
+  let previous = Number.NEGATIVE_INFINITY;
+  for (let i = 0; i < times.length; i++) {
+    const epoch = toEpochSeconds(times[i]!, timeZone);
+    epochs.push(epoch);
+    if (!Number.isFinite(epoch) || epoch <= previous) ascendingUnique = false;
+    previous = epoch;
+  }
+
+  let sortedEpochs: number[];
+  let sortedCandles: ChartCandle[];
+  if (ascendingUnique) {
+    sortedEpochs = epochs;
+    sortedCandles = candles;
+  } else {
+    // Dedupe by epoch (last bar wins), sorted ascending.
+    const byEpoch = new Map<number, ChartCandle>();
+    for (let i = 0; i < candles.length; i++) {
+      const epoch = epochs[i]!;
+      if (!Number.isFinite(epoch)) continue;
+      byEpoch.set(epoch, candles[i]!);
+    }
+    sortedEpochs = [...byEpoch.keys()].sort((a, b) => a - b);
+    sortedCandles = sortedEpochs.map((epoch) => byEpoch.get(epoch) as ChartCandle);
+  }
+
+  const lastIndex = sortedCandles.length - 1;
+  const tvCandles: TVCandle[] = [];
+  const volume: TVVolume[] = [];
+  for (let i = 0; i < sortedCandles.length; i++) {
+    const c = sortedCandles[i]!;
+    const time = sortedEpochs[i]!;
+    tvCandles.push({
+      time,
+      open: c.o,
+      high: c.h,
+      low: c.l,
+      close: c.c,
+      // Only the newest bar can still be forming; a stale flag on an older bar
+      // (e.g. after dedupe/reordering) must never restyle a completed candle.
+      ...(i === lastIndex && c.is_partial === true ? { isPartial: true } : {}),
+    });
+    volume.push({
+      time,
+      value: c.v,
+      color: c.c >= c.o ? withAlpha(POSITIVE, 0.9) : withAlpha(NEGATIVE, 0.9),
+    });
+  }
+
+  let axisIndex: AxisIndex | undefined;
+  const frame: CandleFrame = {
+    times,
+    epochs,
+    sortedEpochs,
+    sortedCandles,
+    tvCandles,
+    volume,
+    axis: () => (axisIndex ??= createAxisIndex(times)),
+  };
+  byZone.set(zoneKey, frame);
+  return frame;
+}
+
 export function buildPatternTVData({
   candles,
   hit,
@@ -181,41 +281,14 @@ export function buildPatternTVData({
     markers: [],
     zones: [],
   };
-  const times = candles.map((c) => c.t);
-  if (times.length === 0) return empty;
+  if (candles.length === 0) return empty;
 
-  // Axis parses once per build; every group lookup below reuses it.
-  const axis = createAxisIndex(times);
-
-  const epochs: number[] = times.map((t) => toEpochSeconds(t, timeZone));
+  // One parsed frame per candles identity + zone: timestamps are parsed once
+  // and every lookup below shares the same epoch axis.
+  const frame = candleFrame(candles, timeZone);
+  const { epochs, sortedEpochs, sortedCandles, tvCandles, volume } = frame;
   const epochAt = (index: number): number =>
     index >= 0 && index < epochs.length ? epochs[index]! : NaN;
-
-  // Candles: dedupe by epoch (last bar wins), sorted ascending.
-  const byEpoch = new Map<number, ChartCandle>();
-  candles.forEach((c, i) => {
-    const t = epochs[i]!;
-    if (!Number.isFinite(t)) return;
-    byEpoch.set(t, c);
-  });
-  const sortedEpochs = [...byEpoch.keys()].sort((a, b) => a - b);
-  const sortedCandles = sortedEpochs.map((t) => byEpoch.get(t) as ChartCandle);
-  const lastIndex = sortedCandles.length - 1;
-  const tvCandles: TVCandle[] = sortedCandles.map((c, i) => ({
-    time: sortedEpochs[i]!,
-    open: c.o,
-    high: c.h,
-    low: c.l,
-    close: c.c,
-    // Only the newest bar can still be forming; a stale flag on an older bar
-    // (e.g. after dedupe/reordering) must never restyle a completed candle.
-    ...(i === lastIndex && c.is_partial === true ? { isPartial: true } : {}),
-  }));
-  const volume: TVVolume[] = sortedCandles.map((c, i) => ({
-    time: sortedEpochs[i]!,
-    value: c.v,
-    color: c.c >= c.o ? withAlpha(POSITIVE, 0.9) : withAlpha(NEGATIVE, 0.9),
-  }));
 
   const levels: TVLevel[] = [];
   const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -313,7 +386,7 @@ export function buildPatternTVData({
   const nameCounts = new Map<string, number>();
   const lines: TVLine[] = [];
   groups.forEach((group, index) => {
-    const mapped = axis.mapTrendlines(group.lines);
+    const mapped = frame.axis().mapTrendlines(group.lines);
     if (mapped.length === 0) return;
     const color = PATTERN_TV_COLORS[index % PATTERN_TV_COLORS.length] as string;
     const seen = nameCounts.get(group.name) ?? 0;

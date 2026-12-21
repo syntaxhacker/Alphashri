@@ -503,8 +503,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
   const MarketPanel = () => (
     <div
       data-testid="market-tab-panel"
-      class="min-w-0 min-h-0 overflow-hidden"
-      style={{ display: "flex", flex: 1 }}
+      class="min-w-0 min-h-0 overflow-hidden flex flex-1"
     >
       <Suspense fallback={<PanelFallback />}>
         <ErrorBoundary label="Market screener">
@@ -606,14 +605,12 @@ export function ScreenerPage(props: ScreenerPageProps) {
           data-testid="screener-content"
           flex={1}
           className="flex-1 min-h-0 flex overflow-hidden"
-          style={{ display: "flex" }}
         >
           <Switch fallback={<MarketPanel />}>
             <Match when={activeTab() === "screener"}>
               <div
                 data-testid="screener-panel"
-                class="min-w-0 min-h-0 flex-1 flex-row items-start gap-1 overflow-hidden"
-                style={{ display: "flex", flex: 1 }}
+                class="min-w-0 min-h-0 flex-1 flex flex-row items-start gap-1 overflow-hidden"
               >
                 {/* Below 900px the results own the whole row; the rail stays
                     mounted (and keeps its testids) but is visually removed. */}
@@ -675,8 +672,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
             <Match when={isFnoTab()}>
               <div
                 data-testid="fno-tab-panel"
-                class="min-w-0 min-h-0 overflow-hidden"
-                style={{ display: "flex", flex: 1 }}
+                class="min-w-0 min-h-0 overflow-hidden flex flex-1"
               >
                 <Suspense fallback={<PanelFallback />}>
                   <ErrorBoundary label="F&O screener">
@@ -688,8 +684,7 @@ export function ScreenerPage(props: ScreenerPageProps) {
             <Match when={activeTab() === "watchlist"}>
               <div
                 data-testid="watchlist-tab-panel"
-                class="min-w-0 min-h-0 overflow-hidden"
-                style={{ display: "flex", flex: 1 }}
+                class="min-w-0 min-h-0 overflow-hidden flex flex-1"
               >
                 <Suspense fallback={<PanelFallback />}>
                   <ErrorBoundary label="Watchlist">
@@ -703,9 +698,8 @@ export function ScreenerPage(props: ScreenerPageProps) {
             </Match>
             <Match when={activeTab() === "correlation"}>
               <div
-                data-testid="correlation-config-panel"
-                class="min-w-0 min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
-                style={{ display: "flex", flex: 1 }}
+                data-testid="correlation-tab-panel"
+                class="min-w-0 min-h-0 flex-1 overflow-y-auto overflow-x-hidden flex"
               >
                 <Suspense fallback={<PanelFallback />}>
                   <CorrelationTab />
@@ -714,9 +708,8 @@ export function ScreenerPage(props: ScreenerPageProps) {
             </Match>
             <Match when={activeTab() === "config"}>
               <div
-                data-testid="correlation-config-panel"
-                class="min-w-0 min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
-                style={{ display: "flex", flex: 1 }}
+                data-testid="config-tab-panel"
+                class="min-w-0 min-h-0 flex-1 overflow-y-auto overflow-x-hidden flex"
               >
                 <Suspense fallback={<PanelFallback />}>
                   <ScreenerConfigView

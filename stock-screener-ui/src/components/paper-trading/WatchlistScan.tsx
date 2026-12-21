@@ -12,6 +12,7 @@ import { formatTimeAgo } from "../../utils/ui-helpers";
 import type { PaperScanItem, PaperBotSnapshot } from "../../types/paperTrading";
 import { formatNear } from "./PositionsHelpers";
 import { WatchlistNarrowCards } from "./WatchlistNarrowCards";
+import { statusBorderColor } from "./watchlistStatus";
 import * as palette from "@/ui/palette";
 interface WatchlistScan2Props {
   snapshot: PaperBotSnapshot | null;
@@ -25,13 +26,6 @@ const STATUS_ORDER: Record<string, number> = {
   watching: 1,
   rejected: 2,
   skipped: 3,
-};
-
-const STATUS_BORDER_COLOR: Record<string, string> = {
-  signal: palette.POSITIVE,
-  watching: palette.WARNING,
-  rejected: palette.NEGATIVE,
-  skipped: palette.BORDER,
 };
 
 function isNewSignal(item: PaperScanItem, snapshotTs: string | null) {
@@ -170,7 +164,11 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
       meta: { align: "right" } as any,
       cell: (info) => {
         const val = info.row.original.price;
-        return <Text size="xs" className="font-mono tabular-nums">{val ? `₹${val.toFixed(2)}` : "-"}</Text>;
+        return (
+          <Text size="xs" className="font-mono tabular-nums">
+            {typeof val === "number" && Number.isFinite(val) ? `₹${val.toFixed(2)}` : "-"}
+          </Text>
+        );
       },
     },
     {
@@ -230,32 +228,36 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
     },
   ]);
 
-  const emptyHeader = () => (
-    <>
-      <Group justify="space-between" className="px-2 py-1">
-        <Group gap="xs" className="gap-1">
-          <Text fw={600} size="xs" c="dimmed" className="uppercase">
-            Watchlist Scan
-          </Text>
-          <Badge size="xs" variant="outline" color="warning">
-            No data
+  const scanHeader = () => (
+    <Group justify="space-between" className="px-2 py-1" wrap="nowrap">
+      <Group gap="xs" className="gap-1">
+        <Text fw={600} size="xs" c="dimmed" className="uppercase">
+          Watchlist Scan
+        </Text>
+        <Show when={allItems().length > 0}>
+          <Badge size="xs" variant="filled" color="info" data-testid="watchlist-count">
+            {allItems().length}
           </Badge>
-        </Group>
-        <Group gap="xs" className="gap-1">
-          <Show when={props.onRefresh}>
-            <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} aria-label="Refresh watchlist scan" loading={props.refreshing} data-testid="watchlist-refresh">
-              <IconRefresh size={12} />
-            </ActionIcon>
-          </Show>
-          <Text size="xs" c="dimmed">
-            updated {scanTime()}
-          </Text>
-        </Group>
+        </Show>
       </Group>
-      <Text size="xs" c="warning" className="italic text-center">
-        No recent scan results — bot may be idle, stopped, or rate-limited
-      </Text>
-    </>
+      <Group gap="xs" className="gap-1">
+        <Show when={props.onRefresh}>
+          <ActionIcon
+            size="sm"
+            variant="subtle"
+            onClick={props.onRefresh}
+            aria-label="Refresh watchlist scan"
+            loading={props.refreshing}
+            data-testid="watchlist-refresh"
+          >
+            <IconRefresh size={12} />
+          </ActionIcon>
+        </Show>
+        <Text size="xs" c="dimmed">
+          updated {scanTime()}
+        </Text>
+      </Group>
+    </Group>
   );
 
   return (
@@ -263,33 +265,17 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
       when={props.snapshot && allItems().length > 0}
       fallback={
         <Stack className="gap-1" data-testid="watchlist-scan-card" id="watchlist-scan">
-          {emptyHeader()}
+          {scanHeader()}
+          <Text size="xs" c="dimmed" className="px-2">
+            No recent scan results
+          </Text>
         </Stack>
       }
     >
       <Stack className="gap-1" data-testid="watchlist-scan-card" id="watchlist-scan">
-        <Group justify="space-between" className="px-2 py-1" wrap="nowrap">
-          <Group gap="xs" className="gap-1">
-            <Text fw={600} size="xs" c="dimmed" className="uppercase">
-              Watchlist Scan
-            </Text>
-            <Badge size="xs" variant="filled" color="info" data-testid="watchlist-count">
-              {allItems().length}
-            </Badge>
-          </Group>
-          <Group gap="xs" className="gap-1">
-            <Show when={props.onRefresh}>
-              <ActionIcon size="sm" variant="subtle" onClick={props.onRefresh} aria-label="Refresh watchlist scan" loading={props.refreshing} data-testid="watchlist-refresh">
-                <IconRefresh size={12} />
-              </ActionIcon>
-            </Show>
-            <Text size="xs" c="dimmed">
-              updated {scanTime()}
-            </Text>
-          </Group>
-        </Group>
+        {scanHeader()}
 
-        <ToolbarRow gap={32} style={{ "padding-left": "4px", "padding-right": "4px" }}>
+        <ToolbarRow gap={8} className="px-1">
           <SegmentedControl
             size="xs"
             value={statusFilter()}
@@ -328,7 +314,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
         <Show
           when={!narrow()}
           fallback={
-            <Box class="min-h-0 min-w-0 flex-1 overflow-y-auto">
+            <Box className="min-h-0 min-w-0 flex-1 overflow-y-auto">
               <WatchlistNarrowCards
                 items={visibleItems()}
                 selectedSymbol={props.selectedSymbol}
@@ -337,7 +323,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
             </Box>
           }
         >
-          <ScrollArea className="flex-1" style={{ flex: 1 }}>
+          <ScrollArea className="flex-1">
             <TanStackTable<ScanRow>
               metricsPreset="paper"
               remountChangedRows
@@ -359,7 +345,7 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
                       : undefined,
                   borderLeftWidth: "3px",
                   borderLeftStyle: "solid",
-                  borderLeftColor: STATUS_BORDER_COLOR[row.status] ?? STATUS_BORDER_COLOR.skipped,
+                  borderLeftColor: statusBorderColor(row.status),
                 };
               }}
               getRowTestId={(row) => `scan-row-${row.symbol}`}
@@ -369,18 +355,9 @@ export function WatchlistScan2(props: WatchlistScan2Props) {
           </ScrollArea>
         </Show>
 
-        <Group justify="space-between" className="px-2 py-1">
-          <Group gap="xs" className="gap-1">
-            <Text size="xs" c="dimmed" className="font-mono tabular-nums">
-              Showing {visibleItems().length} of {allItems().length}
-            </Text>
-            <Show when={counts().skipped > 0 && !showSkipped()}>
-              <Text size="xs" c="secondary">
-                +{counts().skipped} skipped
-              </Text>
-            </Show>
-          </Group>
-        </Group>
+        <Text size="xs" c="dimmed" className="px-2 py-1 font-mono tabular-nums">
+          Showing {visibleItems().length} of {allItems().length}
+        </Text>
       </Stack>
     </Show>
   );

@@ -87,6 +87,10 @@ vi.mock("@/components/patterns/PatternChartBody", async () => {
         data-sr-zones={(props.srZones ?? []).length}
         data-live-price={props.livePrice ?? ""}
         data-live-change={props.liveChange ?? ""}
+        data-source={props.source ?? ""}
+        data-latency={props.latencySeconds ?? ""}
+        data-feed-label={props.feedLabel ?? ""}
+        data-delay-label={props.delayLabel ?? ""}
         data-loading={props.loading ? "true" : "false"}
         data-applied-asof={appliedAsOf() ?? ""}
       >
@@ -283,6 +287,14 @@ describe("ChartView (pattern workspace)", () => {
     await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
   });
 
+  it("decodes a percent-encoded route symbol before requesting the chart", async () => {
+    renderPage("/chart/%5EGSPC");
+    // ^GSPC must go out once, not double-encoded as %255EGSPC.
+    await waitFor(() =>
+      expect(fetchSymbolChart).toHaveBeenCalledWith("^GSPC", "1D", STORED_OPTIONS),
+    );
+  });
+
   it("shows the LevelBook freshness chip for a live NSE chart", async () => {
     vi.mocked(fetchLevelBook).mockResolvedValue({
       schema_version: 1,
@@ -417,6 +429,31 @@ describe("ChartView (pattern workspace)", () => {
     await waitFor(() =>
       expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", "1W", STORED_OPTIONS),
     );
+  });
+
+  // Regression: a switch clears the candles while the fetch is in flight; the
+  // loader Match used to precede the chart Match, so every switch unmounted
+  // and recreated the chart (createChart + all series + overlay canvas). The
+  // body must survive the switch instead of being torn down.
+  it("keeps the chart body mounted across timeframe switches", async () => {
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument(),
+    );
+    const body = screen.getByTestId("patterns-fullscreen-body");
+
+    for (const tf of ["1W", "1h", "15m", "1D"]) {
+      fireEvent.change(screen.getByTestId("chart-timeframe-select"), {
+        target: { value: tf },
+      });
+      await waitFor(() =>
+        expect(fetchSymbolChart).toHaveBeenCalledWith("TEST", tf, expect.any(Object)),
+      );
+      // Same DOM node: never disposed by the loading state in between.
+      expect(screen.getByTestId("patterns-fullscreen-body")).toBe(body);
+      // The pre-first-frame loader must not come back after a paint.
+      expect(screen.queryByTestId("chart-loading")).toBeNull();
+    }
   });
 
   it("falls back to exactly one live fetch when there are no stored hits", async () => {
@@ -1254,6 +1291,66 @@ describe("ChartView (US market)", () => {
     expect(view).toHaveAttribute("data-session-date", "2026-11-17");
     expect(screen.getByTestId("chart-us-feed")).toHaveTextContent("yahoo · ~1 min (forming)");
     expect(screen.getByTestId("chart-us-session")).toHaveTextContent("2026-11-17");
+  });
+
+  it("forwards a nonzero vendor latency as an honest delayed chip, never live", async () => {
+    vi.mocked(fetchSymbolChart).mockResolvedValue({
+      ...chartPayload({ symbol: "AAPL" }),
+      market: "usa",
+      source: "upstox",
+      latency_seconds: 20,
+      feed: "upstox",
+      delay_label: "Upstox · 20s delayed",
+    } as ChartPayload);
+    renderPage("/chart/AAPL?market=usa");
+    await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
+
+    const body = screen.getByTestId("patterns-fullscreen-body");
+    // 20s must not be promoted to the structured "live" chip (body threshold
+    // bug), so the honest name + delay label is forwarded instead.
+    expect(body).toHaveAttribute("data-source", "");
+    expect(body).toHaveAttribute("data-latency", "");
+    expect(body).toHaveAttribute("data-feed-label", "Upstox");
+    expect(body).toHaveAttribute("data-delay-label", "20s delayed");
+    const feed = screen.getByTestId("chart-us-feed");
+    expect(feed).toHaveTextContent("Upstox · 20s delayed");
+    expect(feed).not.toHaveTextContent("live");
+  });
+
+  it("keeps the structured source chip for a genuinely real-time (0s) feed", async () => {
+    vi.mocked(fetchSymbolChart).mockResolvedValue({
+      ...chartPayload({ symbol: "AAPL" }),
+      market: "usa",
+      source: "upstox",
+      latency_seconds: 0,
+      feed: "upstox",
+      delay_label: "Upstox · live",
+    } as ChartPayload);
+    renderPage("/chart/AAPL?market=usa");
+    await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
+
+    const body = screen.getByTestId("patterns-fullscreen-body");
+    expect(body).toHaveAttribute("data-source", "upstox");
+    expect(body).toHaveAttribute("data-latency", "0");
+    expect(body).toHaveAttribute("data-feed-label", "");
+    expect(body).toHaveAttribute("data-delay-label", "");
+    expect(screen.getByTestId("chart-us-feed")).toHaveTextContent("Upstox · live");
+  });
+
+  it("renders no source chip when the payload carries no feed metadata", async () => {
+    vi.mocked(fetchSymbolChart).mockResolvedValue({
+      ...chartPayload({ symbol: "AAPL" }),
+      market: "usa",
+    } as ChartPayload);
+    renderPage("/chart/AAPL?market=usa");
+    await waitFor(() => expect(screen.getByTestId("patterns-fullscreen-body")).toBeInTheDocument());
+
+    const body = screen.getByTestId("patterns-fullscreen-body");
+    expect(body).toHaveAttribute("data-source", "");
+    expect(body).toHaveAttribute("data-latency", "");
+    expect(body).toHaveAttribute("data-feed-label", "");
+    expect(body).toHaveAttribute("data-delay-label", "");
+    expect(screen.queryByTestId("chart-us-feed")).toBeNull();
   });
 
   it("never shows the SCAN/LIVE badge or the no-patterns panel for US", async () => {

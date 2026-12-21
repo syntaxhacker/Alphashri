@@ -162,7 +162,10 @@ function Chevron(props: { rotated?: boolean }) {
 function fieldPadding(size?: UISelectProps["size"]): string {
   const box = fieldBox(size);
   const left = box.padX === 8 ? "pl-2" : box.padX === 12 ? "pl-3" : "pl-2.5";
-  return cn(left, "pr-7", TYPE_CLASS[box.fontRole]);
+  // `truncate` (overflow-hidden + ellipsis + nowrap) is what stops a long
+  // selected label from hard-clipping at the chevron gutter in a narrow rail.
+  // It applies to the native select and the searchable input alike.
+  return cn(left, "pr-7", TYPE_CLASS[box.fontRole], "truncate");
 }
 
 /** The box is deliberately not a TextInput box: 6px radius, fixed height, chevron gutter. */
@@ -614,8 +617,15 @@ function SearchableSelect(props: {
       return;
     }
     if (!open()) {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") setOpen(true);
-      else if (e.key === "Enter") {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setOpen(true);
+        setHighlighted(filtered().length > 0 ? 0 : -1);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setOpen(true);
+        setHighlighted(Math.max(filtered().length - 1, 0));
+      } else if (e.key === "Enter") {
         e.preventDefault();
         setOpen(true);
       }
@@ -748,7 +758,10 @@ function SearchableSelect(props: {
                 setQuery(e.currentTarget.value);
                 setOpen(true);
               }}
-              onFocus={() => setOpen(true)}
+              // Opening is explicit: a click, Enter/ArrowDown, or typing. Focus
+              // alone (e.g. Tab into the field) must not cover the page with
+              // an empty listbox.
+              onClick={() => setOpen(true)}
               onBlur={(e) => {
                 // Focus moving into the portalled listbox (or the field's own
                 // controls) is not leaving: closing here unmounts the row

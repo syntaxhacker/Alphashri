@@ -1,8 +1,7 @@
 import { formatNumberIN } from "@/utils/ui-helpers";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { Box } from "@/ui";
-import { Badge, Button, Divider, NumberInput, Select, Text, TextInput, ToolbarRow, useMediaQuery } from "@/ui";
-import * as palette from "@/ui/palette";
+import { Box, Paper, useMediaQuery } from "@/ui";
+import { Badge, Button, Divider, NumberInput, Select, Text, TextInput, ToolbarRow } from "@/ui";
 import { PayoffChart } from "./PayoffChart";
 import {
   breakevens,
@@ -21,7 +20,6 @@ interface SetupCardProps {
   onUpdateLeg: (setupId: string, legId: string, patch: Partial<SetupLeg>) => void;
   onDeleteSetup: (setupId: string) => void;
   onPaperFill: (setup: PaperSetup, info: { conviction: Conviction; plan: string }) => void;
-  glow?: boolean;
 }
 
 function fmtRupee(value: number | null): string {
@@ -31,10 +29,8 @@ function fmtRupee(value: number | null): string {
   return `${sign}₹${formatNumberIN(Math.round(value))}`;
 }
 
-const NARROW_QUERY = "(max-width: 640px)";
-
 export function SetupCard(props: SetupCardProps) {
-  const narrow = useMediaQuery(NARROW_QUERY);
+  const narrow = useMediaQuery("(max-width: 640px)");
   const [conviction, setConviction] = createSignal<Conviction>("MEDIUM");
   const [plan, setPlan] = createSignal("");
 
@@ -59,19 +55,13 @@ export function SetupCard(props: SetupCardProps) {
   const live = createMemo(() => markSetup(setup(), (strike, optionType) => props.ltpOf(strike, optionType)));
 
   return (
-    <Box
+    <Paper
       data-testid={`setup-card-${setup().id}`}
-      w={narrow() ? "100%" : 460}
+      radius="sm"
+      className="flex max-w-full flex-col gap-2 border border-fin-border p-2"
       style={{
         width: narrow() ? "100%" : "460px",
-        "max-width": "100%",
         "flex-shrink": narrow() ? 1 : 0,
-        border: `1px solid ${props.glow ? palette.WARNING : palette.BORDER}`,
-        "border-radius": "1px",
-        padding: "8px",
-        display: "flex",
-        "flex-direction": "column",
-        gap: "8px",
       }}
     >
       <ToolbarRow
@@ -182,6 +172,6 @@ export function SetupCard(props: SetupCardProps) {
           Paper fill
         </Button>
       </ToolbarRow>
-    </Box>
+    </Paper>
   );
 }

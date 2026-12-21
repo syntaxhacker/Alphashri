@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { Button, Paper, ScrollArea, ToolbarRow, useDensity, typeSize } from "@/ui";
 import * as palette from "@/ui/palette";
 import { EmptyState, ErrorAlert, InlineLoader } from "./states";
@@ -50,11 +50,32 @@ const STICKY_HEADER_SHADOW = `0 1px 0 0 var(--color-fin-border), 0 6px 8px -6px 
  */
 export interface TanStackTableStateProps {
   /** Error copy (`true` for the generic line) when the body could not load. */
-  error?: boolean | string;
+  error?: boolean | string | Error;
   /** Retry action rendered beside the error. */
   onRetry?: () => void;
 }
 
+const GENERIC_TABLE_ERROR = "The request failed — retry, it is usually transient";
+
+/**
+ * Safe display text for an error prop. An `Error` contributes its message (or
+ * its specific class name), never the useless `[object Object]`; unknown
+ * objects without a message string fall through to the generic line.
+ */
+function formatTableError(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value instanceof Error) {
+    const message = value.message?.trim();
+    if (message) return message;
+    const name = value.name?.trim();
+    return name && name !== "Error" ? name : "";
+  }
+  if (value && typeof value === "object") {
+    const message = (value as { message?: unknown }).message;
+    if (typeof message === "string") return message;
+  }
+  return "";
+}
 
 /**
  * Near-bottom trigger for growing the row window. A scrollport that does not
@@ -155,6 +176,47 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
     rowHeight: effectiveRowHeight,
   });
 
+  // Roving tab stops: the table is two stops (one header cell, one body row)
+  // instead of one per header and row. The stop is recorded on focus and
+  // normalized from then on, so callers that own their own roving model
+  // (PatternListView passes tabIndex through getRowAttributes) and tests that
+  // address a specific row directly keep working before the first focus.
+  const [activeHeaderId, setActiveHeaderId] = createSignal<string | null>(null);
+  const sortableHeaderIds = createMemo(() =>
+    cols
+      .visibleColumns()
+      .filter((col) => col.enableSorting !== false && sort.enableSorting())
+      .map((col) => String(col.id)),
+  );
+  const effectiveHeaderId = (): string | undefined => {
+    const ids = sortableHeaderIds();
+    const active = activeHeaderId();
+    return active !== null && ids.includes(active) ? active : ids[0];
+  };
+  const headerTabIndex = (id: string) =>
+    activeHeaderId() === null || id === effectiveHeaderId() ? 0 : -1;
+
+  const [activeRowIndex, setActiveRowIndex] = createSignal<number | null>(null);
+  // A windowed body can unmount the active row; fall back to the first mounted
+  // row so the table never loses its single row tab stop.
+  const effectiveRowIndex = createMemo(() => {
+    const active = activeRowIndex();
+    let first = -1;
+    let found = false;
+    for (const item of win.visibleItems()) {
+      if (item.kind !== "row") continue;
+      const index = item.frame().index;
+      if (first < 0) first = index;
+      if (index === active) {
+        found = true;
+        break;
+      }
+    }
+    return found && active !== null ? active : first;
+  });
+  const rowTabIndex = (index: number) =>
+    activeRowIndex() === null || index === effectiveRowIndex() ? 0 : -1;
+
   const ctx: TableRenderContext<T> = {
     props,
     visibleColumns: cols.visibleColumns,
@@ -170,14 +232,16 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
     toggleRow: win.toggleRow,
     isGroupExpanded: win.isGroupExpanded,
     toggleGroup: win.toggleGroup,
+    rowTabIndex,
+    onRowFocus: (index) => setActiveRowIndex(index),
+    headerTabIndex,
+    onHeaderFocus: (id) => setActiveHeaderId(id),
   };
 
-  const errorMessage = () =>
-    typeof props.error === "string"
-      ? props.error
-      : props.error
-        ? "The request failed — retry, it is usually transient"
-        : "";
+  const errorMessage = () => {
+    const text = formatTableError(props.error);
+    return text || (props.error ? GENERIC_TABLE_ERROR : "");
+  };
   const showError = () => !!props.error && props.data.length === 0;
   const showLoading = () => !props.error && props.loading && props.data.length === 0;
   const showEmpty = () => !props.error && !props.loading && props.data.length === 0;
@@ -207,7 +271,10 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
     const reserved = Math.max(0, el.offsetWidth - el.clientWidth);
     const overflows = max > reserved + 2 && scrollsHorizontally;
     setOverflowing(overflows);
-    setAtEnd(!overflows || el.scrollLeft >= max - 2);
+    // Chromium clamps scrollLeft to scrollWidth - offsetWidth (the gutter is not
+    // scrollable), so the old max - 2 check left "← Older" unreachable.
+    const maxScrollLeft = Math.max(0, max - reserved);
+    setAtEnd(!overflows || el.scrollLeft >= maxScrollLeft - 2);
     if (win.isVirtual()) {
       win.setViewport(el.scrollTop, el.clientHeight);
       const row = el.querySelector<HTMLElement>('tbody tr[data-row="stock"]');
@@ -335,7 +402,9 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
           style={{ gap: "8px", "min-height": "22px" }}
           data-testid="table-error-strip"
         >
-          <span class="min-w-0 truncate">{errorMessage()}</span>
+          <span class="min-w-0 truncate" title={errorMessage()}>
+            {errorMessage()}
+          </span>
           <Show when={props.onRetry}>
             <Button size="xs" variant="subtle" color="error" onClick={props.onRetry}>
               Retry

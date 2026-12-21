@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, Index, onCleanup, onMount, Show } from "solid-js";
 import type { Accessor, JSX } from "solid-js";
-import { Text } from "@/ui";
+import { Button } from "@/ui";
 import type { DockPanelContext, DockPanelSpec } from "../dock/types";
 import {
   DEFAULT_WINDOW_SIZE,
@@ -162,24 +162,21 @@ export function WindowManager(props: WindowManagerProps) {
         data-testid="window-manager-toolbar"
         class="flex h-8 shrink-0 items-center gap-2 border-b border-fin-border px-2"
       >
-        <Text size="xs" fw={700}>
-          DESK
-        </Text>
-        <button
-          type="button"
+        <Button
+          size="xs"
+          variant="outline"
           data-testid="window-fit-all"
           title="Fit all windows to current screen"
-          class="min-h-6 rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
           onClick={fitAll}
         >
           Fit all windows
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          size="xs"
+          variant="outline"
           data-testid="window-lock-toggle"
           aria-pressed={locked()}
           title="Lock or unlock window positions"
-          class="min-h-6 rounded-sm border border-fin-border px-2 text-ui-micro text-fin-text hover:bg-fin-surface-alt"
           onClick={() => {
             const next = !locked();
             setLocked(next);
@@ -187,7 +184,7 @@ export function WindowManager(props: WindowManagerProps) {
           }}
         >
           {locked() ? "Unlock" : "Lock"}
-        </button>
+        </Button>
       </div>
 
       <div class="relative flex min-h-0 w-full flex-1 flex-col">

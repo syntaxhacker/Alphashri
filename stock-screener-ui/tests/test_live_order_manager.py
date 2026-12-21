@@ -4,7 +4,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from trading.live_order_manager import LiveOrderManager
+from trading.live_order_manager import LiveOrderError, LiveOrderManager
+
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
@@ -119,14 +121,13 @@ class TestLiveOrderManager:
     def test_place_order_api_failure(self, manager, mock_api):
         mock_api.place_order.return_value = None
 
-        result = manager.place_entry_order(
-            symbol="RELIANCE",
-            side="LONG",
-            quantity=10,
-            price=1520.00,
-        )
-
-        assert result is None
+        with pytest.raises(LiveOrderError, match="RELIANCE.*no response"):
+            manager.place_entry_order(
+                symbol="RELIANCE",
+                side="LONG",
+                quantity=10,
+                price=1520.00,
+            )
 
     def test_place_order_api_error_status(self, manager, mock_api):
         mock_api.place_order.return_value = {
@@ -135,14 +136,13 @@ class TestLiveOrderManager:
             "metadata": {"latency": 5},
         }
 
-        result = manager.place_entry_order(
-            symbol="RELIANCE",
-            side="LONG",
-            quantity=10,
-            price=1520.00,
-        )
-
-        assert result is None
+        with pytest.raises(LiveOrderError, match="RELIANCE.*rejected: error"):
+            manager.place_entry_order(
+                symbol="RELIANCE",
+                side="LONG",
+                quantity=10,
+                price=1520.00,
+            )
 
     def test_place_order_no_order_ids(self, manager, mock_api):
         mock_api.place_order.return_value = {
@@ -151,14 +151,13 @@ class TestLiveOrderManager:
             "metadata": {"latency": 30},
         }
 
-        result = manager.place_entry_order(
-            symbol="RELIANCE",
-            side="LONG",
-            quantity=10,
-            price=1520.00,
-        )
-
-        assert result is None
+        with pytest.raises(LiveOrderError, match="RELIANCE.*no order id"):
+            manager.place_entry_order(
+                symbol="RELIANCE",
+                side="LONG",
+                quantity=10,
+                price=1520.00,
+            )
 
     def test_poll_for_fill_complete(self, manager, mock_api):
         filled_price = manager._poll_for_fill("ORD12345")
@@ -249,14 +248,13 @@ class TestLiveOrderManager:
             "equity": {"available_margin": "1000"},
         }
 
-        result = manager.place_entry_order(
-            symbol="RELIANCE",
-            side="LONG",
-            quantity=10,
-            price=1520.00,
-        )
-
-        assert result is None  # Rejected due to insufficient funds
+        with pytest.raises(LiveOrderError, match="RELIANCE.*insufficient funds"):
+            manager.place_entry_order(
+                symbol="RELIANCE",
+                side="LONG",
+                quantity=10,
+                price=1520.00,
+            )
 
     def test_funds_check_unavailable(self, manager, mock_api):
         del mock_api.get_funds

@@ -434,13 +434,23 @@ failed        Integer     default 0
 skipped       Integer     default 0
 queue_position Integer    nullable
 data_through  String(20)  nullable
-error         String(500) nullable
+error         String(500) nullable     # human message; raw exception text stays in logs
 requested_by  Integer     nullable     # user_id
-params_json   String      nullable
+params_json   String      nullable     # also mirrors error_code / retryable
 created_at    DateTime    server_default now()
 started_at    DateTime    nullable
 finished_at   DateTime    nullable
 ```
+`error` is short human prose, never raw exception/provider text (that is
+logged only). A failure also carries an optional stable snake_case
+`error_code` and a `retryable` boolean; `save_job` persists only the fixed
+columns plus `params_json`, so both are mirrored there and overlaid back onto
+the `JobDTO` on read. `JobDTO` exposes them top-level, e.g.
+`{"error": "Market data unavailable. Retry in a moment.",
+"error_code": "market_data_unavailable", "retryable": true}`. Scan-provenance
+error markers (`hits_flush_error[_code]`, `hits_cleanup_error[_code]`,
+`delete_error[_code]`) and tail-refresh warnings
+(`TailMerge.error`/`error_code`/`retryable`) follow the same shape.
 
 **`pattern_hits`** (`__tablename__ = "pattern_hits"`)
 ```
@@ -616,6 +626,38 @@ Derived-field & risk-strip policy (lane13):
   trigger geometry above is allowed — trigger levels are geometry (the same
   levels `/watch` exposes), not risk sizing. `breakout_score` (a ranking
   signal, not a level) is retained.
+
+### Causality contract
+
+A hit is a decision made from bars up to its own end, with current-view
+annotations layered on top:
+
+- **Frozen at the pattern end.** A hit's geometry (span and prices),
+  `breakout_level`, `target`, `stop`, `confidence` and `pivots` MUST be
+  identical when the detector is re-run on the prefix `frame[:end_idx + 1]`
+  (`end_idx` = the bar of `end_date`). Frame-derived inputs (ATR for stops,
+  volume confirmation, decision-time status) are anchored at `end_idx`, never
+  at the frame's last bar, so a decided hit does not mutate as later bars
+  arrive.
+- **Current-view fields may change.** `status`/`display_status` are evaluated
+  as of the latest bar (the current view): `display_status` is derived on read
+  from the enriched `last_close`, and a later scan may re-report a hit with a
+  different `status`. They may legitimately change as new bars arrive and are
+  not part of the frozen geometry. `bars_ago` is frame-relative by definition
+  (`len(frame) - 1 - end_idx`), so it grows as the frame extends.
+- **Pivot confirmation.** Swing pivots use `left=2, right=2`: a pivot at bar
+  `p` is only known at `p + 2`, so a hit decided at bar `k` uses only pivots
+  confirmed by `k`. Within one scan the trailing window is anchored to the
+  frame end, so repeated reads of the same frame do not drift.
+- **Known-accepted exception.** The continuation structure scanners
+  (ascending/descending channel, rectangle, ascending/descending/symmetric
+  triangle, broadening formation) deliberately fit trailing windows anchored
+  at the frame's last bar. Their historical spans are as-of-scan annotations,
+  not frozen decisions: re-running at `end_idx` can move or drop the span
+  (measured: re-anchoring dropped 9 of 11 real cached hits and cost 2-4s per
+  detector). This is not lookahead - no detector reads past the frame's last
+  bar - but their overlays are snapshots and must not be treated as immutable
+  historical decisions.
 
 ### Rate-limit / live-cache contract
 
@@ -861,15 +903,22 @@ useChartPatterns() -> {
   results: PatternHitDTO[]; total: number;
   selectedSymbol: string | null; setSelectedSymbol(s:string|null):void;
   detail: SymbolDetail | null; detailChart: ChartPayload | null;
-  loading: boolean; error: string | null;
+  loading: boolean; error: string | null; apiError?: ApiError | null;
   scan(): void; refresh(): void; loadSymbol(s:string): void;
 }
 ```
+`error` is always human prose, never a raw exception or a code. Failures also
+carry an optional stable snake_case `error_code` and `retryable` boolean:
+`JobDTO` exposes them top-level (mirrored through `params_json`), scan
+provenance uses `*_error` + `*_error_code`, and tail-refresh warnings use
+`error`/`error_code`/`retryable`. The frontend surfaces the typed detail as
+`apiError` (`{code, message, hint, retryable}`) and uses the code only to pick
+a hint/action, never as the displayed message.
 
 ### Required data-testids (visual/E2E contract — must exist)
 `patterns-page`, `patterns-universe-bar`, `patterns-universe-<id>`,
 `patterns-scan-again`, `patterns-job-status`, `patterns-stats`,
-`patterns-stat-<key>` (keys: `scanned|patterns|in_view|confirmed|bull_bear|data_through`),
+`patterns-stat-<key>` (keys: `scanned|confirmed|bull_bear|data_through|last_scan`; `patterns`/`in_view` are deliberately absent because the active surface's Showing/TF headers own row counts; `patterns-stat-meta` wraps the two freshness values, and `patterns-stat-bullish`/`patterns-stat-bearish` exist when the counters are filterable),
 `patterns-timeframe-select`, `patterns-filter-rail`,
 `patterns-card`, `patterns-card-<symbol>-<pattern_id>`,
 `patterns-card-provisional-<symbol>` (only when `hit.provisional === true`),

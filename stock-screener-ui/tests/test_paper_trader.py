@@ -36,6 +36,8 @@ from trading.paper_trader import (
 )
 from backtest import costs
 
+pytestmark = pytest.mark.unit
+
 
 class TestEnumsAndDataclasses:
     """Tests for enums and dataclasses."""
@@ -392,6 +394,58 @@ class TestPlaceOrder:
             take_profit=2750.0,
         )
         assert order.status == OrderStatus.CANCELLED
+        assert order.reason_code == "duplicate_position"
+        assert order.reason_message == (
+            "You already have an open position in RELIANCE. Close it before opening another."
+        )
+
+    def test_insufficient_cash_cancels_order_with_reason(self):
+        """A cash-rejected order carries the insufficient_cash reason."""
+        trader = PaperTrader(initial_capital=10_000)
+        order = trader.place_order(
+            symbol="RELIANCE",
+            side=OrderSide.BUY,
+            quantity=100,
+            price=2500.0,
+            stop_loss=2400.0,
+            take_profit=2700.0,
+        )
+        assert order.status == OrderStatus.CANCELLED
+        assert order.reason_code == "insufficient_cash"
+        assert order.reason_message == (
+            "Not enough cash to open RELIANCE at this size. Reduce quantity or close a position."
+        )
+
+    def test_unfilled_order_cancels_with_reason(self):
+        """A simulated non-fill carries the no_fill reason."""
+        trader = PaperTrader(initial_capital=1_000_000, fill_probability=0.0)
+        order = trader.place_order(
+            symbol="RELIANCE",
+            side=OrderSide.BUY,
+            quantity=100,
+            price=2500.0,
+            stop_loss=2400.0,
+            take_profit=2700.0,
+        )
+        assert order.status == OrderStatus.CANCELLED
+        assert order.reason_code == "no_fill"
+        assert order.reason_message == (
+            "The paper engine did not fill the RELIANCE order this time. Retry in a moment."
+        )
+
+    def test_filled_order_has_no_reason(self, trader):
+        """A filled order leaves the cancellation reason empty."""
+        order = trader.place_order(
+            symbol="RELIANCE",
+            side=OrderSide.BUY,
+            quantity=100,
+            price=2500.0,
+            stop_loss=2400.0,
+            take_profit=2700.0,
+        )
+        assert order.status == OrderStatus.FILLED
+        assert order.reason_code is None
+        assert order.reason_message is None
 
     def test_order_id_generation(self, trader):
         """Test order IDs are generated sequentially."""

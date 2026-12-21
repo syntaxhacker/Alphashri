@@ -241,6 +241,10 @@ export const IconMinus = makeIcon([
   "M5 12l14 0",
 ]);
 
+export const IconCheck = makeIcon([
+  "M5 12l5 5l10 -10",
+]);
+
 // Tabler copy path; the legacy modules in `components/common/Icons.tsx` and
 // `components/screener/icons.tsx` delegate here instead of carrying copies.
 export const IconCopy = makeIcon([

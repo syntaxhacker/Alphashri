@@ -70,8 +70,9 @@ describe("AgriGroupOverview", () => {
     expect(screen.getByTestId("agri-group-worst-cereals").textContent).toContain("-1.1%");
     expect(screen.queryByTestId("agri-group-tier-cereals")).not.toBeInTheDocument();
     expect(screen.getByTestId("agri-group-overview")).toHaveTextContent(
-      "Tier A is the default broad sample",
+      "Index 100 at window start",
     );
+    expect(screen.getByTestId("agri-group-overview")).not.toHaveTextContent("Tier A");
     expect(screen.getByTestId("agri-group-coverage-cereals").textContent).toContain("140 mandis");
     expect(screen.getByTestId("agri-group-coverage-cereals").textContent).toContain("92% cov");
     expect(screen.getByTestId("agri-group-coverage-cereals").textContent).toContain("2.4% vol");
@@ -143,7 +144,7 @@ describe("AgriGroupOverview", () => {
     expect(screen.getByTestId("agri-group-worst-cereals").textContent).toContain("Rice");
   });
 
-  it("derives Tier C and the thin-sample badge from a small mandi sample", () => {
+  it("derives Tier C and folds the thin-sample note into its badge", () => {
     renderOverview({
       groups: [
         {
@@ -156,14 +157,13 @@ describe("AgriGroupOverview", () => {
       ],
     });
 
-    expect(screen.getByTestId("agri-group-tier-spices")).toHaveTextContent("Tier C");
+    const tier = screen.getByTestId("agri-group-tier-spices");
+    expect(tier).toHaveTextContent("Tier C");
     const thin = screen.getByTestId("agri-group-thin-spices");
-    expect(thin).toHaveTextContent("thin sample");
-    // The thin-sample badge sits on the index subline, clear of the header tier badge.
-    expect(thin.parentElement?.textContent).toContain("100 base");
-    expect(thin.parentElement?.parentElement).not.toContainElement(
-      screen.getByTestId("agri-group-tier-spices"),
-    );
+    expect(thin).toHaveTextContent("thin");
+    // One badge carries both the tier and the thin-sample note.
+    expect(tier).toContainElement(thin);
+    expect(tier).toHaveTextContent("Tier C · thin");
     expect(screen.getByTestId("agri-group-coverage-spices").textContent).toContain("8 mandis");
     expect(screen.getByTestId("agri-group-coverage-spices").textContent).toContain("40% cov");
   });

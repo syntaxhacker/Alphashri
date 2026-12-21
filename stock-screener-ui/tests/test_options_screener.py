@@ -531,7 +531,7 @@ def test_endpoint_otm_bounds_apply_without_rebuild(client):
 def test_endpoint_rejects_bad_preset(client):
     resp = client.get("/api/options/screener?preset=nope")
     assert resp.status_code == 400
-    assert "unknown preset" in resp.json()["detail"]
+    assert "Unknown preset" in resp.json()["detail"]
 
 
 def test_endpoint_rejects_bad_expiry(client):
@@ -648,6 +648,80 @@ def test_endpoint_empty_when_instruments_missing(client, monkeypatch):
     assert body["status"] == "ok"
     assert body["rows"] == []
     assert body["errors"][0]["stage"] == "instruments"
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ({"message": "Readable message", "detail": "ignored"}, "Readable message"),
+        ({"detail": "Detail message", "code": "x"}, "Detail message"),
+        ({"code": "upstox_credential_missing"}, "upstox_credential_missing"),
+        ({"detail": {"nested": 1}, "code": "only_code"}, "only_code"),
+        ({"odd": {"a": 1}}, mod._GENERIC_UPSTREAM_ERROR),
+        ("plain text", "plain text"),
+        ("  spaced  ", "spaced"),
+        ("{'code': 'x'}", mod._GENERIC_UPSTREAM_ERROR),
+        ("[1, 2]", mod._GENERIC_UPSTREAM_ERROR),
+        (RuntimeError("{'code': 'x'}"), mod._GENERIC_UPSTREAM_ERROR),
+        (HTTPException(status_code=401, detail={"detail": "from http"}), "from http"),
+        (HTTPException(status_code=401, detail="plain http"), "plain http"),
+    ],
+)
+def test_human_error_never_returns_a_repr(value, expected):
+    result = mod._human_error(value)
+    assert result == expected
+    assert not result.startswith(("{", "["))
+
+
+def test_endpoint_auth_dict_detail_is_human_prose(client, monkeypatch):
+    async def bad_chain(symbol, instrument_key, expiry, *, force, sem):
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "upstox_credential_missing",
+                "detail": "Upstox analytics token is not configured.",
+            },
+        )
+
+    monkeypatch.setattr(mod, "_get_chain", bad_chain)
+    mod._SNAPSHOT_CACHE.clear()
+    body = client.get("/api/options/screener").json()
+
+    assert body["status"] == "ok"
+    assert body["errors"][0]["stage"] == "auth"
+    error = body["errors"][0]["error"]
+    assert error == "Upstox analytics token is not configured."
+    assert not error.startswith(("{", "["))
+    assert "{'code'" not in error
+    assert all("UPSTOX_ANALYTICS_TOKEN" not in w for w in body["warnings"])
+
+
+def test_endpoint_symbol_fetch_error_is_generic_prose(client, monkeypatch):
+    async def boom(symbol, instrument_key, *, force, sem):
+        if symbol == "WEAKCO":
+            raise RuntimeError("{'code': 'upstream_bad', 'detail': 'secret'}")
+        return MOMENTUM[symbol]
+
+    monkeypatch.setattr(mod, "_get_momentum", boom)
+    mod._SNAPSHOT_CACHE.clear()
+    body = client.get("/api/options/screener").json()
+
+    fetch_errors = [e for e in body["errors"] if e["stage"] == "fetch"]
+    assert fetch_errors
+    for entry in fetch_errors:
+        assert entry["error"] == mod._GENERIC_UPSTREAM_ERROR
+        assert not entry["error"].startswith(("{", "["))
+        assert "RuntimeError" not in entry["error"]
+        assert "secret" not in entry["error"]
+
+
+def test_endpoint_instruments_error_is_human_prose(client, monkeypatch):
+    def missing():
+        raise FileNotFoundError("{'code': 'missing_instruments'}")
+
+    monkeypatch.setattr(mod, "load_contracts", missing)
+    body = client.get("/api/options/screener").json()
+    assert body["errors"][0]["error"] == "F&O instrument file unavailable"
 
 
 # --- PUT side ---------------------------------------------------------------
@@ -905,7 +979,7 @@ def test_endpoint_side_put_returns_only_puts(put_client):
 def test_endpoint_rejects_invalid_side(client):
     resp = client.get("/api/options/screener?side=banana")
     assert resp.status_code == 400
-    assert "side" in resp.json()["detail"]
+    assert "Side must be" in resp.json()["detail"]
 
 
 def test_endpoint_rejects_side_preset_mismatch(client, put_client):

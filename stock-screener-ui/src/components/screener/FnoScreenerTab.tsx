@@ -25,8 +25,11 @@ import type { DockLeg } from "@/state/optionsDock";
 import { buildFnoColumns } from "./fnoColumns";
 import {
   fetchFnoScreener,
+  fnoIssueCode,
+  fnoIssueMessage,
   FNO_PRESETS,
   FNO_PUT_PRESETS,
+  type FnoScreenerIssue,
   type FnoScreenerParams,
   type FnoScreenerPreset,
   type FnoScreenerExpiry,
@@ -54,6 +57,32 @@ const SIDE_OPTIONS = [
   { value: "call", label: "Calls" },
   { value: "put", label: "Puts" },
 ];
+
+/** Codes that mean the Upstox connection itself needs attention. */
+const CREDENTIAL_CODES = new Set([
+  "upstox_credential_missing",
+  "upstox_auth_required",
+  "credential_missing",
+  "unauthorized",
+  "auth",
+]);
+
+const CREDENTIAL_ACTION =
+  "Upstox isn't connected. Connect Upstox in Settings → Brokers, then retry.";
+
+interface BackendIssue {
+  code: string | null;
+  message: string;
+}
+
+function issueFrom(entry: FnoScreenerIssue | null | undefined): BackendIssue | null {
+  if (entry == null || (typeof entry === "string" && !entry.trim())) return null;
+  return { code: fnoIssueCode(entry), message: fnoIssueMessage(entry) };
+}
+
+function isCredentialIssue(issue: BackendIssue | null): boolean {
+  return issue?.code != null && CREDENTIAL_CODES.has(issue.code);
+}
 
 function presetOptions(side: FnoScreenerSide) {
   const presets = side === "put" ? FNO_PUT_PRESETS : FNO_PRESETS;
@@ -194,7 +223,7 @@ export function FnoScreenerTab() {
   };
   const showLoading = () => isLoading() && rows().length === 0;
   const showError = () => error() !== null && rows().length === 0;
-  const backendIssue = createMemo(() => {
+  const backendIssue = createMemo<BackendIssue | null>(() => {
     const d = data();
     const errors = Array.isArray(d?.errors) ? d!.errors : [];
     const warnings = Array.isArray(d?.warnings) ? d!.warnings : [];
@@ -203,15 +232,16 @@ export function FnoScreenerTab() {
       // (errors []): surface it via the warning alert instead of the generic
       // widen-the-range empty copy, whose remedy is wrong for that case.
       const rowCount = Array.isArray(d?.rows) ? d!.rows.length : 0;
-      return rowCount === 0 && warnings[0] ? warnings[0] : null;
+      return rowCount === 0 ? issueFrom(warnings[0]) : null;
     }
     // `FnoScreenerResponse.errors` carries `{symbol, stage, error}` objects
     // (see `api/options_screener.py`); an older payload used bare strings.
-    // Read it structurally so either shape surfaces a message instead of
-    // `undefined`.
-    const first = errors[0];
-    if (typeof first === "string") return first || warnings[0] || "Upstream options data unavailable";
-    return first?.error || warnings[0] || "Upstream options data unavailable";
+    // Normalize either shape here too: a serialized object must never reach the
+    // alert verbatim, and the backend code is kept for credential handling.
+    return (
+      issueFrom(errors[0]) ??
+      issueFrom(warnings[0]) ?? { code: null, message: "Upstream options data unavailable" }
+    );
   });
   const showEmpty = () =>
     !isLoading() && error() === null && rows().length === 0 && backendIssue() === null;
@@ -380,7 +410,9 @@ export function FnoScreenerTab() {
         </Show>
         <Show when={!showLoading() && !showError() && rows().length === 0 && backendIssue()}>
           <Alert color="warning" data-testid="fno-upstream-warning">
-            {backendIssue()}
+            {isCredentialIssue(backendIssue())
+              ? CREDENTIAL_ACTION
+              : backendIssue()?.message}
           </Alert>
         </Show>
         <Show when={showEmpty()}>
@@ -396,8 +428,6 @@ export function FnoScreenerTab() {
             columns={columns()}
             dataTestId="fno-table"
             loading={false}
-            loadingMessage="Scanning F&O setups…"
-            emptyMessage="No F&O matches for these filters"
             enableSorting
             stickyHeader
             fillContainer

@@ -100,12 +100,10 @@ function SolidTradingChart(props: { input: ChartInput | null }) {
 }
 
 function PositionInfo(props: { position: PaperPosition }) {
-  const sideIcon = () => props.position.side === "BUY" ? "▲" : "▼";
-
   return (
     <Group gap="xs" data-testid="position-info" id={`position-info-${props.position.symbol}`}>
       <Badge size="sm" variant="filled" color={props.position.side === "BUY" ? "success" : "error"}>
-        {sideIcon()} {props.position.side}
+        {props.position.side}
       </Badge>
       <Text size="sm" fw={500} className="font-mono tabular-nums">
         {props.position.quantity} @ ₹{props.position.entry_price.toFixed(2)}
@@ -151,18 +149,11 @@ function ChartLegend(props: { orbLabel?: string; hasWeek52: boolean; hasTrades: 
   );
 }
 
-function ChartEmptyState(props: { className: string; icon?: string; children?: import("solid-js").JSX.Element }) {
+function ChartEmptyState(props: { className: string; children?: import("solid-js").JSX.Element }) {
   return (
     <Card className={`paper-chart-empty ${props.className}`} data-testid="paper-chart-empty" id="paper-chart">
-      <div class="paper-chart-empty-content text-center">
-        <Show when={props.icon}>
-          <Text className="paper-chart-empty-icon mb-1" size="lg" c="dimmed">
-            {props.icon}
-          </Text>
-        </Show>
-        <Show when={props.icon} fallback={<div data-testid="chart-placeholder-content">{props.children}</div>}>
-          {props.children}
-        </Show>
+      <div class="paper-chart-empty-content text-center" data-testid="chart-placeholder-content">
+        {props.children}
       </div>
     </Card>
   );
@@ -324,10 +315,7 @@ function ChartHeader(props: { state: ReturnType<typeof getPaperTradingState> }) 
         </PopoverTarget>
         <PopoverDropdown p="xs">
           <Stack className="gap-2">
-            <Group gap="xs">
-              <div class="w-[3px] h-[14px] shrink-0" style={{ "border-radius": "2px", "background-color": PRIMARY }} />
-              <Text size="xs" fw={600}>Range</Text>
-            </Group>
+            <Text size="xs" fw={600}>Range</Text>
             <Group className="gap-2">
               <For each={QUICK_RANGES}>{(r) => (
                 <Button
@@ -343,10 +331,7 @@ function ChartHeader(props: { state: ReturnType<typeof getPaperTradingState> }) 
 
             <Divider className="my-2" />
 
-            <Group gap="xs">
-              <div class="w-[3px] h-[14px] shrink-0" style={{ "border-radius": "2px", "background-color": PRIMARY }} />
-              <Text size="xs" fw={600}>Overlays</Text>
-            </Group>
+            <Text size="xs" fw={600}>Overlays</Text>
             <Group className="gap-2">
               <For each={OVERLAY_ITEMS}>{({ label, key, setter, color }) => (
                 <Box data-testid={`overlay-${label.toLowerCase()}`}>
@@ -376,7 +361,7 @@ function ChartHeader(props: { state: ReturnType<typeof getPaperTradingState> }) 
 
 function getEmptyState(
   state: ReturnType<typeof getPaperTradingState>,
-): { className: string; icon?: string; text: string; subtext?: string } | null {
+): { className: string; text: string; subtext?: string } | null {
   if (!state.selectedSymbol)
     return { className: "paper-chart-empty", text: "Select a position or trade to view chart" };
   if (state.chartLoading)
@@ -384,14 +369,12 @@ function getEmptyState(
   if (!state.chartData)
     return {
       className: "paper-chart-error",
-      icon: "⚠️",
       text: `No data available for ${state.selectedSymbol}`,
       subtext: "Stock data may not be available or symbol is invalid",
     };
   if (!state.chartData.candles || state.chartData.candles.length === 0)
     return {
       className: "paper-chart-no-data",
-      icon: "⚠️",
       text: `No candle data for ${state.selectedSymbol}`,
       subtext: "Market may be closed or data unavailable for this date",
     };
@@ -433,11 +416,11 @@ export function PaperChart(props: { engine?: "echarts" | "tradingview" }) {
         <Card className="paper-chart-container flex flex-col min-h-0 overflow-hidden h-full" data-testid="paper-chart-container" id="paper-chart">
           <ChartHeader state={state()} />
           <div class="paper-chart-body flex-1 min-h-0 relative flex flex-col" id="paper-chart-body">
-            <LoadingOverlay visible={state().chartLoading} zIndex={10} overlayProps={{ blur: 1 }} />
+            <LoadingOverlay visible={state().chartLoading && !!chartInput()} zIndex={10} overlayProps={{ blur: 1 }} />
             <Show
               when={chartInput()}
               fallback={
-                <ChartEmptyState className="paper-chart-loading" icon="⏳">
+                <ChartEmptyState className="paper-chart-loading">
                   <Text className="paper-chart-loading-text" c="dimmed">
                     {state().chartLoading ? `Loading ${state().selectedSymbol} chart...` : "No data"}
                   </Text>
@@ -463,7 +446,7 @@ export function PaperChart(props: { engine?: "echarts" | "tradingview" }) {
       }
     >
       {(empty) => (
-        <ChartEmptyState className={empty().className} icon={empty().icon}>
+        <ChartEmptyState className={empty().className}>
           <Text c="dimmed">{empty().text}</Text>
           <Show when={empty().subtext}>
             {(subtext) => <Text size="sm" c="dimmed" className="mt-2">{subtext()}</Text>}

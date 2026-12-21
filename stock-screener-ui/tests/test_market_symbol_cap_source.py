@@ -2,7 +2,7 @@
 
 The frontend cap ``MARKET_SYMBOL_CAP`` (``src/config/apiLimits.ts``, aliased
 as ``MARKET_SYMBOLS_MAX`` in ``src/api/marketScreener.ts``) and the backend
-cap ``MAX_SYMBOLS`` (``api/market_screen/snapshot.py``) are duplicate integer
+cap ``MAX_SYMBOLS`` (``api/market_screen/config.py``) are duplicate integer
 literals for the same wire limit on ``GET /api/market/snapshot``. Bumping one
 side alone drifts silently: a lower FE cap truncates what the panel can send,
 while a lower BE cap 400s direct callers the panel would happily send.
@@ -22,7 +22,7 @@ pytestmark = pytest.mark.unit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FE_SOURCE = REPO_ROOT / "src" / "config" / "apiLimits.ts"
-BE_SOURCE = REPO_ROOT / "api" / "market_screen" / "snapshot.py"
+BE_SOURCE = REPO_ROOT / "api" / "market_screen" / "config.py"
 
 
 def _parse_fe_symbol_cap(source: str) -> int:
@@ -56,7 +56,7 @@ def _parse_be_max_symbols(source: str) -> int:
     )
     assert len(matches) == 1, (
         "expected exactly one MAX_SYMBOLS integer literal in "
-        f"api/market_screen/snapshot.py, got {len(matches)}: {matches!r}")
+        f"api/market_screen/config.py, got {len(matches)}: {matches!r}")
     return int(matches[0].replace("_", ""))
 
 

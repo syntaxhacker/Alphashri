@@ -1,9 +1,8 @@
 import { Show, For, createEffect, createSignal } from "solid-js";
 import {
-  Modal, Stack, Text, Badge, Group, Button, Paper,
+  Modal, Stack, Text, Group, Button, Box,
   ScrollArea, Loader, Center,
 } from "@/ui";
-import { IconTrendingDown, IconTrendingUp } from "../common/Icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import { fetchSurges } from "../../api/notifications";
 import type { PriceSurgeEvent } from "../../types/notifications";
@@ -47,7 +46,9 @@ export function NotificationsPanel(props: { opened: boolean; onClose: () => void
       setEvents((prev) => (pageNum === 0 ? incoming : mergeSurgeEvents(prev, incoming)));
       setTotal(Number.isFinite(data.total) ? data.total : 0);
       // Viewing the first page acknowledges today's alerts — the bell label
-      // drops back to "Notifications" until new ones arrive.
+      // drops back to "Notifications" until new ones arrive. The title's
+      // `total()` is all-time, so it is labelled as such rather than being
+      // conflated with the today-scoped acknowledgement.
       if (pageNum === 0) acknowledgeFromResponse(data);
     } catch {
       setLoadError("Could not load surge alerts.");
@@ -69,7 +70,7 @@ export function NotificationsPanel(props: { opened: boolean; onClose: () => void
     <Modal
       opened={props.opened}
       onClose={props.onClose}
-      title={`Surge Alerts (${total()})`}
+      title={`Surge Alerts (${total()} all-time)`}
       size="sm"
     >
       <Stack gap="xs">
@@ -96,7 +97,7 @@ export function NotificationsPanel(props: { opened: boolean; onClose: () => void
           style={{ "max-height": "70vh", "min-height": "180px" }}
           data-testid="surge-alerts-scroll"
         >
-          <Stack gap="xs">
+          <Stack gap={0}>
             <For each={events()}>{(ev) => <SurgeCard event={ev} />}</For>
           </Stack>
 
@@ -111,7 +112,6 @@ export function NotificationsPanel(props: { opened: boolean; onClose: () => void
                   void load(next);
                 }}
                 loading={loading()}
-                disabled={loading()}
                 data-testid="surge-alerts-more"
               >
                 Show more
@@ -119,7 +119,7 @@ export function NotificationsPanel(props: { opened: boolean; onClose: () => void
             </Center>
           </Show>
 
-          <Show when={loading() && events().length > 0}>
+          <Show when={loading() && events().length === 0}>
             <Center py="md"><Loader size="sm" /></Center>
           </Show>
         </ScrollArea>
@@ -133,33 +133,29 @@ function SurgeCard(props: { event: PriceSurgeEvent }) {
   const isUp = () => props.event.direction === "up";
   const color = () => (isUp() ? "success" : "error");
   const openSymbol = () => dock.open(props.event.symbol);
+  const symbol = () => displaySymbol(props.event.symbol);
 
   return (
-    <Paper p="xs" data-testid={`surge-card-${props.event.id}`}>
-      <Group justify="space-between" align="center" gap={4}>
-        <Group align="center" gap={4}>
-          <Show when={isUp()} fallback={<IconTrendingDown size={14} />}>
-            <IconTrendingUp size={14} />
-          </Show>
-          <button
-            type="button"
+    <Box
+      data-testid={`surge-card-${props.event.id}`}
+      className="flex flex-col gap-1 border-b border-fin-border-subtle py-1.5 last:border-b-0"
+    >
+      <Group justify="space-between" align="center" gap={4} wrap="nowrap">
+        <Group align="center" gap={4} wrap="nowrap">
+          <Button
+            variant="transparent"
+            size="xs"
             onClick={openSymbol}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                openSymbol();
-              }
-            }}
-            aria-label={`Open ${displaySymbol(props.event.symbol)} chart`}
-            title={displaySymbol(props.event.symbol)}
+            aria-label={`Open ${symbol()} chart`}
+            title={symbol()}
             data-testid={`surge-symbol-${props.event.id}`}
-            className="cursor-pointer border-0 bg-transparent p-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]"
+            className="font-mono"
           >
-            <Text size="sm" fw={600}>{displaySymbol(props.event.symbol)}</Text>
-          </button>
+            {symbol()}
+          </Button>
           <Text size="sm" c={color()} fw={600}>{formatSurgeMove(props.event.move_pct)}</Text>
         </Group>
-        <Badge size="xs" variant="light" color="secondary">{props.event.screen_label}</Badge>
+        <Text size="xs" c="dimmed" truncate className="min-w-0">{props.event.screen_label}</Text>
       </Group>
       <Group align="center" gap={4}>
         <Show when={props.event.price != null}>
@@ -167,6 +163,6 @@ function SurgeCard(props: { event: PriceSurgeEvent }) {
         </Show>
         <Text size="xs" c="dimmed">{formatTimeAgo(props.event.created_at)}</Text>
       </Group>
-    </Paper>
+    </Box>
   );
 }

@@ -34,11 +34,11 @@ export function ScreenerHeader(props: ScreenerHeaderProps) {
         </Box>
       </Show>
       <ToolbarRow data-testid="header-controls" gap={8} wrap={false} style={{ "flex-shrink": 0 }}>
-          <Tooltip label="Refresh">
+          <Tooltip label="Refresh screener data" position="bottom">
             <ActionIcon
               variant="subtle"
               size="sm"
-              aria-label="Refresh"
+              aria-label="Refresh screener data"
               onClick={props.onRefresh}
               loading={props.isLoading}
               data-testid="refresh-btn"

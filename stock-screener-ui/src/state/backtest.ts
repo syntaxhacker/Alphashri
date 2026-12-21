@@ -11,6 +11,8 @@ import type {
 } from "../types/backtest";
 import { createSubscriber } from "./createSubscriber";
 import { getStrategyDefaults, strategyParamKeys } from "../config/backtestDefaults";
+import { patternStrategyToParams } from "../config/patternStrategy";
+import type { SavedPatternStrategy } from "../types/patternStrategy";
 import { createChartActions } from "./backtest/chartActions";
 
 export { getStrategyDefaults, strategyParamKeys };
@@ -18,6 +20,7 @@ export { getStrategyDefaults, strategyParamKeys };
 // Backend/OpenAPI canonical default; the single source for state, URL
 // stripping, history fallback and the config empty-input fallback.
 export const DEFAULT_DAYS = 90;
+export const MAX_BACKTEST_DAYS = 3650;
 
 export interface BacktestState {
   currentView: AppView;
@@ -45,6 +48,12 @@ export interface BacktestState {
   chartLoading: boolean;
   chartOptions: ChartOptions;
 
+  /**
+   * Per-symbol trade rows, the source of truth for the trades panel. The flat
+   * tradeHistory/tradeHistorySymbol pair below is its projection onto the
+   * chart symbol, kept for existing consumers.
+   */
+  tradeHistoryBySymbol: Map<string, Trade[]>;
   tradeHistory: Trade[] | null;
   tradeHistorySymbol: string | null;
 
@@ -89,6 +98,7 @@ const initialBacktestState: BacktestState = {
     date_range: "all",
   },
 
+  tradeHistoryBySymbol: new Map(),
   tradeHistory: null,
   tradeHistorySymbol: null,
 
@@ -118,6 +128,7 @@ export const {
   setChartData,
   setChartLoading,
   setChartOptions,
+  setTradeHistory,
 } = chart;
 
 export function setCurrentView(view: AppView) {
@@ -192,6 +203,21 @@ export function setSelectedStrategy(strategyId: string) {
   notify();
 }
 
+/**
+ * Load a saved/edited pattern combo into the running backtest in one notify.
+ * `setSelectedStrategy` resets params to defaults, so applying the combo uses
+ * this single patch instead of chaining reset + param writes across renders.
+ */
+export function applyPatternStrategy(strategy: SavedPatternStrategy) {
+  state = {
+    ...state,
+    selectedStrategy: "pattern_trade",
+    selectedVariation: null,
+    params: patternStrategyToParams(strategy),
+  };
+  notify();
+}
+
 export function setSelectedSymbols(symbols: string[]) {
   state = { ...state, selectedSymbols: symbols };
   notify();
@@ -257,6 +283,7 @@ export function setResults(results: BacktestResult[], totals: BacktestTotals) {
     progress: { current: 0, total: 0, message: "", running: false },
     chartData: new Map(),
     selectedChartSymbol: null,
+    tradeHistoryBySymbol: new Map(),
     tradeHistory: null,
     tradeHistorySymbol: null,
   };
@@ -279,11 +306,6 @@ export function setProgress(progress: Partial<BacktestProgress>) {
 
 export function setError(error: string | null) {
   state = { ...state, error, isRunning: false };
-  notify();
-}
-
-export function setTradeHistory(trades: Trade[] | null, symbol: string | null) {
-  state = { ...state, tradeHistory: trades, tradeHistorySymbol: symbol };
   notify();
 }
 

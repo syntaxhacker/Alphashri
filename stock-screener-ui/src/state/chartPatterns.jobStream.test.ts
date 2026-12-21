@@ -10,6 +10,7 @@ import {
   streamJobStatus,
   streamResults,
 } from "../api/chartPatterns";
+import type { JobStatusFrame } from "../api/chartPatterns";
 import {
   POLL_INTERVAL_MS,
   getChartPatternsState,
@@ -96,6 +97,32 @@ describe("pollJob job stream", () => {
     expect(mockedFetchJob).not.toHaveBeenCalled();
     expect(mockedFetchResults).toHaveBeenCalled();
     expect(mockedFetchSummary).toHaveBeenCalled();
+  });
+
+  it("carries error_code and retryable from a failed status frame", async () => {
+    setUniverse("nifty500");
+    setJob(makeJob());
+    setScanning(true);
+    const failedFrame = {
+      job_id: "cpj_1",
+      status: "failed",
+      done: 500,
+      total: 500,
+      error: "Market data was unavailable. Retry in a few minutes.",
+      error_code: "market_data_unavailable",
+      retryable: true,
+    } as JobStatusFrame & { error_code: string; retryable: boolean };
+    mockedStreamJobStatus.mockImplementation(async (_id, handlers = {}) => {
+      handlers.onStatus?.(failedFrame);
+    });
+
+    await pollJob("cpj_1");
+
+    const state = getChartPatternsState();
+    expect(state.job?.status).toBe("failed");
+    expect(state.job?.error).toBe("Market data was unavailable. Retry in a few minutes.");
+    expect(state.job?.error_code).toBe("market_data_unavailable");
+    expect(state.job?.retryable).toBe(true);
   });
 
   it("stream error resumes the poll loop", async () => {

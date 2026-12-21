@@ -1,0 +1,214 @@
+{
+  "title": "NIFTY hourly moves — when do the big moves happen?",
+  "source": "Upstox V3 historical-candle minutes/1 — NIFTY index (headline, points-only; volume=0 on index candles)",
+  "data_window": [
+    "2024-01-01 03:45:00+00:00",
+    "2026-12-17 09:59:00+00:00"
+  ],
+  "sessions": 731,
+  "session_dates_first_last": [
+    "2024-01-01",
+    "2026-12-17"
+  ],
+  "hourly_buckets": [
+    "09:15–10:15",
+    "10:15–11:15",
+    "11:15–12:15",
+    "12:15–13:15",
+    "13:15–14:15",
+    "14:15–15:15"
+  ],
+  "n_hourly_buckets": 4386,
+  "n_minute_bars": 274121,
+  "partial_session_dropped": {},
+  "special_weekend_sessions": [
+    "2024-01-20",
+    "2025-02-01",
+    "2026-02-01"
+  ],
+  "day_stats": {
+    "mean_range_pts": 235.4690150478796,
+    "median_range_pts": 208.89999999999782,
+    "mean_range_bp": 98.9521873378503,
+    "median_range_bp": 86.59543753042342,
+    "big_day_threshold_pts": 300.0,
+    "big_day_count": 163,
+    "big_day_pct": 22.29822161422709
+  },
+  "hourly_quantiles": {
+    "p50": 72.77499999999964,
+    "p75": 107.72499999999945,
+    "p80": 119.45000000000073,
+    "p90": 151.875,
+    "p95": 187.13750000000255,
+    "p99": 274.58749999999975
+  },
+  "body_quantiles": {
+    "p50": 29.875,
+    "p75": 59.73750000000018,
+    "p80": 69.95000000000073,
+    "p90": 99.80000000000109,
+    "p95": 128.40000000000146,
+    "p99": 207.97750000000167
+  },
+  "top_range_bucket_pct": {
+    "09:15": 62.7906976744186,
+    "10:15": 9.30232558139535,
+    "11:15": 4.7879616963064295,
+    "12:15": 5.60875512995896,
+    "13:15": 5.88235294117647,
+    "14:15": 11.627906976744185
+  },
+  "top_body_bucket_pct": {
+    "09:15": 40.21887824897401,
+    "10:15": 13.81668946648427,
+    "11:15": 9.849521203830369,
+    "12:15": 9.849521203830369,
+    "13:15": 9.986320109439124,
+    "14:15": 16.27906976744186
+  },
+  "top_points_bucket_pct": {
+    "09:15": 87.00410396716826,
+    "10:15": 2.188782489740082,
+    "11:15": 1.094391244870041,
+    "12:15": 1.3679890560875512,
+    "13:15": 1.231190150478796,
+    "14:15": 7.113543091655266
+  },
+  "opening_hour_corr_day_range": {
+    "pearson": 0.6992101100549533,
+    "spearman": 0.6769784123542035
+  },
+  "opening_direction_match": {
+    "k": 379,
+    "n": 730,
+    "pct": 51.917808219178085,
+    "wilson_lo": 48.2927804388588,
+    "wilson_hi": 55.52275686510436
+  },
+  "top_15m": [
+    {
+      "slot": "09:15",
+      "window": "09:15–09:30",
+      "mean_range_pts": 94.33440492476062,
+      "mean_share_points_pct": 8.390383427355268
+    },
+    {
+      "slot": "09:30",
+      "window": "09:30–09:45",
+      "mean_range_pts": 59.27517099863209,
+      "mean_share_points_pct": 5.615669271186076
+    },
+    {
+      "slot": "09:45",
+      "window": "09:45–10:00",
+      "mean_range_pts": 52.365047879617,
+      "mean_share_points_pct": 4.919262694413582
+    },
+    {
+      "slot": "10:00",
+      "window": "10:00–10:15",
+      "mean_range_pts": 47.41361149110813,
+      "mean_share_points_pct": 4.547236129822774
+    },
+    {
+      "slot": "15:00",
+      "window": "15:00–15:15",
+      "mean_range_pts": 45.396032831737244,
+      "mean_share_points_pct": 4.378514579106825
+    },
+    {
+      "slot": "10:15",
+      "window": "10:15–10:30",
+      "mean_range_pts": 45.286525307797454,
+      "mean_share_points_pct": 4.17817048418529
+    }
+  ],
+  "bottom_15m": [
+    {
+      "slot": "11:45",
+      "window": "11:45–12:00",
+      "mean_range_pts": 34.137414500684,
+      "mean_share_points_pct": 3.337243640008688
+    },
+    {
+      "slot": "13:00",
+      "window": "13:00–13:15",
+      "mean_range_pts": 34.225170998632,
+      "mean_share_points_pct": 3.4656734752079346
+    },
+    {
+      "slot": "13:15",
+      "window": "13:15–13:30",
+      "mean_range_pts": 34.4590287277702,
+      "mean_share_points_pct": 3.4815565747672403
+    },
+    {
+      "slot": "15:15",
+      "window": "15:15–15:30",
+      "mean_range_pts": 34.57311901504801,
+      "mean_share_points_pct": 3.2748821025890806
+    },
+    {
+      "slot": "12:45",
+      "window": "12:45–13:00",
+      "mean_range_pts": 34.5909712722298,
+      "mean_share_points_pct": 3.418912036520197
+    },
+    {
+      "slot": "12:00",
+      "window": "12:00–12:15",
+      "mean_range_pts": 35.012243502052,
+      "mean_share_points_pct": 3.3715639197880685
+    }
+  ],
+  "extreme_windows": [
+    {
+      "window": "First 15m (09:15–09:30)",
+      "high_count": 214,
+      "low_count": 184,
+      "high_pct": 29.2749658002736,
+      "low_pct": 25.170998632010942
+    },
+    {
+      "window": "First 30m (09:15–09:45)",
+      "high_count": 250,
+      "low_count": 240,
+      "high_pct": 34.19972640218879,
+      "low_pct": 32.83173734610123
+    },
+    {
+      "window": "First hour (09:15–10:15)",
+      "high_count": 300,
+      "low_count": 300,
+      "high_pct": 41.03967168262654,
+      "low_pct": 41.03967168262654
+    },
+    {
+      "window": "Last 15m (15:15–15:30)",
+      "high_count": 78,
+      "low_count": 70,
+      "high_pct": 10.6703146374829,
+      "low_pct": 9.575923392612859
+    },
+    {
+      "window": "Last 30m (15:00–15:30)",
+      "high_count": 133,
+      "low_count": 123,
+      "high_pct": 18.194254445964432,
+      "low_pct": 16.82626538987688
+    },
+    {
+      "window": "Last hour (14:30–15:30)",
+      "high_count": 179,
+      "low_count": 185,
+      "high_pct": 24.48700410396717,
+      "low_pct": 25.3077975376197
+    }
+  ],
+  "special_notes": [
+    "Upstox index candles carry zero volume; this report is points/range-based only.",
+    "Special weekend sessions (2024-01-20, 2025-02-01, 2026-02-01) are included; weekday table uses regular Mon-Fri sessions only.",
+    "Daily range >= 300 pts is used as the descriptive 'big day' threshold (about 1.0% high-low range at the sample price level)."
+  ]
+}

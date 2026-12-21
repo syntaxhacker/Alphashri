@@ -1,6 +1,7 @@
 import { For, splitProps } from "solid-js";
 import { compositeOver, pickTextColor } from "@/utils/contrast";
 import { cn } from "../cn";
+import { containerRadius } from "../layout/Paper";
 import * as palette from "../palette";
 import type { UIProgressProps } from "../types";
 
@@ -27,13 +28,6 @@ function resolveColor(color: UIProgressProps["color"]): string {
   if (!color) return palette.PRIMARY;
   if (color.startsWith("#") || color.startsWith("rgb") || color.startsWith("hsl")) return color;
   return COLOR_MAIN[color] ?? palette.PRIMARY;
-}
-
-function radiusValue(radius: UIProgressProps["radius"] | undefined): string | undefined {
-  if (radius == null) return undefined;
-  if (typeof radius === "number") return `${radius}px`;
-  const m: Record<string, string> = { xs: "4px", sm: "6px", md: "8px", lg: "12px", xl: "16px" };
-  return m[radius] ?? undefined;
 }
 
 function hexRgb(hex: string): string {
@@ -63,7 +57,7 @@ export function Progress(props: UIProgressProps) {
   ]);
 
   const h = resolveSize(known.size) ?? "8px";
-  const br = radiusValue(known.radius);
+  const br = containerRadius(known.radius);
   const col = resolveColor(known.color);
   const v = Math.max(0, Math.min(100, known.value ?? 0));
   const transition = known.transitionDuration != null ? `width ${known.transitionDuration}ms` : undefined;

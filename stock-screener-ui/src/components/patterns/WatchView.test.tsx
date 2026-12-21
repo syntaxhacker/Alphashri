@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import type { WatchPayload, WatchRow, WatchSetup } from "@/types/chartPatterns";
 import { WatchView, WATCH_POLL_MS, WATCH_DEFAULT_WITHIN_PCT, WATCH_DEFAULT_MIN_REL_VOLUME, WATCH_SNAPSHOT_TICK_MS, WATCH_AUTO_REFRESH, WATCH_SLOW_HINT_MS, WATCH_DISMISSED_STORAGE_KEY, formatSnapshotAge, universeLabel, isWatchLiveNow } from "./WatchView";
 import { loadHolidays, resetHolidays } from "@/state/holidays";
@@ -216,6 +217,48 @@ describe("WatchView", () => {
     await waitFor(() => expect(mockFetchWatch).toHaveBeenCalledTimes(2));
   });
 
+  test("universe and timeframe selects scope the watch query", async () => {
+    const [universe, setUniverse] = createSignal("nifty500");
+    const [timeframe, setTimeframe] = createSignal("1D");
+    render(() => (
+      <WatchView
+        universe={universe()}
+        timeframe={timeframe()}
+        universes={[
+          { id: "nifty500", label: "NIFTY 500", count: 500 },
+          { id: "all_equity", label: "All NSE Equity", count: 2000 },
+        ]}
+        timeframes={[
+          { id: "1D", label: "1D", minutes: 1440, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 },
+          { id: "1W", label: "1W", minutes: 10080, native: false, source_tf: "1D", max_lookback_days: 730, min_bars: 60 },
+        ]}
+        onUniverseChange={setUniverse}
+        onTimeframeChange={setTimeframe}
+      />
+    ));
+    await waitFor(() => expect(mockFetchWatch).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(within(screen.getByTestId("watch-universe-select")).getByRole("combobox"), {
+      target: { value: "all_equity" },
+    });
+    await waitFor(() =>
+      expect(mockFetchWatch).toHaveBeenLastCalledWith(
+        expect.objectContaining({ universe: "all_equity", timeframe: "1D" }),
+        expect.any(AbortSignal),
+      ),
+    );
+
+    fireEvent.change(within(screen.getByTestId("watch-timeframe-select")).getByRole("combobox"), {
+      target: { value: "1W" },
+    });
+    await waitFor(() =>
+      expect(mockFetchWatch).toHaveBeenLastCalledWith(
+        expect.objectContaining({ universe: "all_equity", timeframe: "1W" }),
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+
   test("row click calls onOpenSymbol with the symbol", async () => {
     const onOpenSymbol = vi.fn();
     render(() => <WatchView universe="nifty500" timeframe="1D" onOpenSymbol={onOpenSymbol} />);
@@ -313,6 +356,21 @@ describe("WatchView", () => {
     expect(screen.getByTestId("watch-empty")).toHaveTextContent("NIFTY 500");
   });
 
+  test("empty state offers Refresh and Change setup actions", async () => {
+    mockFetchWatch.mockResolvedValueOnce({ ...makePayload(), items: [] });
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    await waitFor(() => expect(screen.getByTestId("watch-empty")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("watch-empty-change-setup"));
+    expect(document.activeElement).toBe(
+      within(screen.getByTestId("watch-setup-select")).getByRole("combobox"),
+    );
+
+    fireEvent.click(screen.getByTestId("watch-empty-refresh"));
+    await waitFor(() => expect(mockFetchWatch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
+  });
+
   test("default-sorts by % to trigger (most advanced first)", async () => {
     render(() => <WatchView universe="nifty500" timeframe="1D" />);
     await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
@@ -334,7 +392,9 @@ describe("WatchView", () => {
     render(() => <WatchView universe="nifty500" timeframe="1D" />);
     await waitFor(() => expect(screen.getByTestId("watch-row-TCS")).toBeInTheDocument());
 
-    fireEvent.input(screen.getByTestId("watch-search"), { target: { value: "rel" } });
+    const search = screen.getByTestId("watch-search");
+    expect(search).toHaveAccessibleName("Search watch symbols");
+    fireEvent.input(search, { target: { value: "rel" } });
 
     await waitFor(() => expect(screen.queryByTestId("watch-row-TCS")).not.toBeInTheDocument());
     expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument();
@@ -407,6 +467,37 @@ describe("WatchView", () => {
     await waitFor(() => expect(screen.queryByTestId("watch-row-INFY")).not.toBeInTheDocument());
   });
 
+  test("labels the two status systems and hides failed patterns under Hide inval.", async () => {
+    const base = makePayload().items;
+    mockFetchWatch.mockResolvedValue({
+      ...makePayload(),
+      items: [
+        { ...base[0], symbol: "ARMEDFAIL", state: "armed", status: "failed", pct_to_trigger: 1 },
+        { ...base[1], symbol: "ARMEDOK", state: "armed", status: "forming", pct_to_trigger: 1 },
+      ],
+    });
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    await waitFor(() => expect(screen.getByTestId("watch-row-ARMEDOK")).toBeInTheDocument());
+
+    expect(screen.getByText("Watch state")).toBeInTheDocument();
+    expect(screen.getByText("Pattern status")).toBeInTheDocument();
+    // HIDE INVAL is on by default: a failed pattern is hidden even while armed.
+    expect(screen.queryByTestId("watch-row-ARMEDFAIL")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("watch-hide-invalidated"));
+    await waitFor(() => expect(screen.getByTestId("watch-row-ARMEDFAIL")).toBeInTheDocument());
+
+    expect(screen.getByTestId("watch-status-failed")).toBeInTheDocument();
+    expect(
+      screen.getByTitle("Pattern status: failed · independent of watch state"),
+    ).toBeInTheDocument();
+    const armedTitles = screen
+      .getAllByTestId("watch-state-armed")
+      .map((el) => el.getAttribute("title"));
+    expect(armedTitles).toContain("Watch state: armed · pattern failed (see Pattern status)");
+    expect(armedTitles).toContain("Watch state: armed");
+  });
+
   test("renders a fresh marker for fresh rows", async () => {
     mockFetchWatch.mockResolvedValueOnce({
       ...makePayload(),
@@ -476,7 +567,7 @@ describe("WatchView", () => {
       render(() => <WatchView universe="nifty500" timeframe="1D" />);
       await waitFor(() => expect(mockFetchWatch).toHaveBeenCalledTimes(1));
       await waitFor(() =>
-        expect(screen.getByTestId("watch-live-indicator")).toHaveTextContent("live"),
+        expect(screen.getByTestId("watch-live-indicator")).toHaveTextContent("market open"),
       );
 
       // Fire every captured timer (the market-status probe) and settle: the
@@ -704,7 +795,7 @@ describe("WatchView near_52w", () => {
     render(() => <WatchView universe="nifty500" timeframe="1D" />);
     await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
 
-    for (const header of ["Trigger", "Rel vol", "Vol (adj)", "Base (d)", "Status"]) {
+    for (const header of ["Watch state", "Pattern status", "Trigger", "Rel vol", "Vol (adj)", "Base (d)"]) {
       expect(screen.getByText(header)).toBeInTheDocument();
     }
     expect(screen.getByText(/% to trigger/)).toBeInTheDocument();
@@ -849,7 +940,7 @@ describe("WatchView snapshot age", () => {
     expect(formatSnapshotAge("not-a-date", at("2026-09-30T15:32:00+05:30"))).toBeNull();
   });
 
-  test("renders the snapshot age next to the live indicator", async () => {
+  test("renders the snapshot age next to the market-open indicator", async () => {
     expect(WATCH_AUTO_REFRESH).toBe(false);
     vi.setSystemTime(new Date("2026-09-30T15:32:00+05:30"));
     render(() => <WatchView universe="nifty500" timeframe="1D" />);
@@ -858,7 +949,7 @@ describe("WatchView snapshot age", () => {
     const age = screen.getByTestId("watch-snapshot-age");
     expect(age).toHaveTextContent("snapshot 15:30");
     expect(age).toHaveTextContent("2m ago");
-    expect(screen.getByTestId("watch-live-indicator")).toHaveTextContent("live");
+    expect(screen.getByTestId("watch-live-indicator")).toHaveTextContent("market open");
   });
 
   test("omits the snapshot age when updated_at is missing", async () => {
@@ -898,7 +989,7 @@ describe("WatchView snapshot age", () => {
         expect(screen.getByTestId("watch-snapshot-age")).toHaveTextContent("5m ago"),
       );
       expect(mockFetchWatch).toHaveBeenCalledTimes(1);
-      expect(screen.getByTestId("watch-live-indicator")).toHaveTextContent("live");
+      expect(screen.getByTestId("watch-live-indicator")).toHaveTextContent("market open");
     } finally {
       setSpy.mockRestore();
     }

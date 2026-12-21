@@ -161,7 +161,7 @@ export function buildTermOption(vm: TermVM, ink: string): Record<string, unknown
             {
               xAxis: selectedIndex - 0.5,
               name: `SEL ${selected!.label}`,
-              itemStyle: { color: palette.alpha(palette.PRIMARY, 0.14) },
+              itemStyle: { color: palette.alpha(palette.CHART_SERIES[1], 0.14) },
             },
             { xAxis: selectedIndex + 0.5 },
           ],
@@ -226,9 +226,9 @@ export function buildTermOption(vm: TermVM, ink: string): Record<string, unknown
         data: points.map((point) => [point.label, Number(point.iv.toFixed(2))]),
         showSymbol: true,
         symbolSize: 4,
-        lineStyle: { width: 1.5, color: palette.INFO },
-        itemStyle: { color: palette.INFO },
-        areaStyle: { color: palette.alpha(palette.INFO, 0.18), origin: "start" },
+        lineStyle: { width: 1.5, color: palette.CHART_SERIES[0] },
+        itemStyle: { color: palette.CHART_SERIES[0] },
+        areaStyle: { color: palette.alpha(palette.CHART_SERIES[0], 0.18), origin: "start" },
         label: {
           show: true,
           position: "top",
@@ -250,7 +250,7 @@ export function buildTermOption(vm: TermVM, ink: string): Record<string, unknown
         silent: true,
         data: selected ? [[selected.label, Number(selected.iv.toFixed(2))]] : [],
         symbolSize: 9,
-        itemStyle: { color: palette.PRIMARY, borderColor: palette.BG, borderWidth: 1 },
+        itemStyle: { color: palette.CHART_SERIES[1], borderColor: palette.BG, borderWidth: 1 },
         label: {
           show: true,
           // Beside the marker: `bottom` sat in the x-axis tick band when the
@@ -263,7 +263,7 @@ export function buildTermOption(vm: TermVM, ink: string): Record<string, unknown
           // merged with the point's IV label ("13.2·SEL") over the x tick.
           offset: [6, 12],
           formatter: selected ? "SEL" : "",
-          color: palette.PRIMARY,
+          color: palette.CHART_SERIES[1],
           fontSize: CHART_LABEL_FONT_SIZE,
           fontFamily: palette.MONO,
           backgroundColor: palette.SURFACE,

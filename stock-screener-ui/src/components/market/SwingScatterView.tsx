@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { Box, Text, ToolbarRow, typeSize } from "@/ui";
 import {
   alpha,
@@ -531,6 +531,8 @@ export function formatSwingRelVol(value: number | null | undefined): string {
 
 export interface SwingScatterPoint {
   name: string;
+  /** Stable ECharts datum identity: the symbol keeps its mark across merges. */
+  id: string;
   sym: string;
   /** Series-1 symbol is always "circle"; logos ride the overlay series. */
   symbol: string;
@@ -617,6 +619,7 @@ export function buildSwingPoints(rows: MarketRow[], narrow = false): {
     const cap = capOf(row) > 0 ? row.marketCapCr : null;
     return {
       name: row.symbol,
+      id: row.symbol,
       sym: row.symbol,
       symbol: "circle",
       symbolSize: swingPointSize(cap, maxCap),
@@ -1141,6 +1144,22 @@ export function buildSwingOption(rows: MarketRow[], narrow = false) {
   };
 }
 
+/**
+ * Content signature of every row field buildSwingPoints reads. Poll ticks
+ * hand back fresh arrays/objects carrying identical values; comparing this
+ * string lets the view reuse the previous point set (and skip its sorts and
+ * label slotting) instead of rebuilding it.
+ */
+function swingPointsSignature(rows: readonly MarketRow[]): string {
+  return (rows ?? [])
+    .map((row) =>
+      row
+        ? `${row.symbol}\u0001${row.name ?? ""}\u0001${row.logoid ?? ""}\u0001${row.close}\u0001${row.sma20}\u0001${row.sma50}\u0001${row.perf1m}\u0001${row.marketCapCr}\u0001${row.rsi}\u0001${row.relativeVolume}\u0001${row.pos52w}`
+        : "\u0000",
+    )
+    .join("\u0002");
+}
+
 type ClickParams = { data?: SwingScatterPoint };
 
 /**
@@ -1268,7 +1287,7 @@ const captionStyle = {
   "border-color": VIZ_GRID,
 } as const;
 
-export function SwingScatterView(props: VisRenderProps) {
+export function SwingScatterView(props: VisRenderProps & { embedded?: boolean; toolbarLeading?: JSX.Element }) {
   const [narrow, setNarrow] = createSignal(false);
   // Live chart instance handed up by SwingScatterCanvas; null before init / after dispose.
   const [chartInstance, setChartInstance] = createSignal<any>(null);
@@ -1278,7 +1297,18 @@ export function SwingScatterView(props: VisRenderProps) {
   const resetView = () => {
     chartInstance()?.dispatchAction?.({ type: "restore" });
   };
-  const built = createMemo(() => buildSwingPoints(props.rows ?? []));
+  // Poll ticks deliver fresh arrays/objects even when nothing changed. Keep
+  // the previous point set when the plotted content is identical so the
+  // O(n log n) percentile/label passes (and everything downstream) skip.
+  let pointsCache: { signature: string; value: ReturnType<typeof buildSwingPoints> } | undefined;
+  const built = createMemo(() => {
+    const rows = props.rows ?? [];
+    const signature = swingPointsSignature(rows);
+    if (pointsCache && pointsCache.signature === signature) return pointsCache.value;
+    const value = buildSwingPoints(rows);
+    pointsCache = { signature, value };
+    return value;
+  });
   // Poll ticks arrive as fresh arrays/objects even when nothing changed.
   // Rebuild the option only when a plotted value actually differs; identical
   // polls return the cached option reference, so setOption does not re-run.
@@ -1363,12 +1393,15 @@ export function SwingScatterView(props: VisRenderProps) {
   const countTitle = () =>
     `${built().points.length} of ${total().toLocaleString()} eligible rows plotted (missing close/SMA20/1M return excluded)`;
 
-  return (
-    <VisFrame testId="swing-scatter-view">
+  const body = (
+    <>
       <VisToolbar testId="swing-scatter-toolbar">
-        <Text span size="xs" fw={600} c={VIZ_TEXT}>
-          Extension × Strength
-        </Text>
+        <Show when={props.embedded && props.toolbarLeading}>{props.toolbarLeading}</Show>
+        <Show when={!props.embedded}>
+          <Text span size="xs" fw={600} c={VIZ_TEXT}>
+            Extension × Strength
+          </Text>
+        </Show>
         <Box className="flex-1 min-w-0" />
         <button
           type="button"
@@ -1501,6 +1534,12 @@ export function SwingScatterView(props: VisRenderProps) {
           excluded {built().excludedCount} · missing close/SMA20/1M return
         </Text>
       </ToolbarRow>
-    </VisFrame>
+    </>
+  );
+
+  return props.embedded ? (
+    <Box className="flex min-h-0 flex-1 flex-col" data-testid="swing-scatter-view">{body}</Box>
+  ) : (
+    <VisFrame testId="swing-scatter-view">{body}</VisFrame>
   );
 }

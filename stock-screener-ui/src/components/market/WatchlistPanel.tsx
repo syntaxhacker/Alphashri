@@ -16,6 +16,9 @@ import {
   Box,
   Button,
   Checkbox,
+  Popover,
+  PopoverDropdown,
+  PopoverTarget,
   SegmentedControl,
   Skeleton,
   Text,
@@ -191,8 +194,8 @@ function fmtPct(value: number | null | undefined): string {
 }
 
 function pctColor(value: number | null | undefined): "success" | "error" | undefined {
-  if (!finite(value)) return undefined;
-  return value >= 0 ? "success" : "error";
+  if (!finite(value) || value === 0) return undefined;
+  return value > 0 ? "success" : "error";
 }
 
 function alertProximityLabel(rule: AlertProximityRuleInput, proximity: AlertProximity): string {
@@ -589,6 +592,7 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
   const [adding, setAdding] = createSignal(false);
   const [usaQuery, setUsaQuery] = createSignal("");
   const [usaOpen, setUsaOpen] = createSignal(false);
+  const [usaActive, setUsaActive] = createSignal(-1);
   // `rule: null` = create on this item; a stored rule = edit that rule (id preserved by the store patch).
   const [alertDialogTarget, setAlertDialogTarget] = createSignal<{
     item: WatchlistItem;
@@ -1013,51 +1017,119 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     return (item.alerts ?? []).filter((rule) => rule !== primary);
   };
 
-  const [alertsPopover, setAlertsPopover] = createSignal<{
-    itemId: string;
-    left: number;
-    top: number;
-  } | null>(null);
-  let alertsPopoverEl: HTMLDivElement | undefined;
-  const toggleAlertsPopover = (item: WatchlistItem, event: MouseEvent) => {
-    setAlertsPopover((previous) => {
-      if (previous?.itemId === item.id) return null;
-      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-      const width = 264;
-      const left = Math.max(
-        8,
-        Math.min(rect.right - width, window.innerWidth - width - 8),
-      );
-      const top = rect.bottom + 340 > window.innerHeight ? Math.max(8, rect.top - 344) : rect.bottom + 4;
-      return { itemId: item.id, left, top };
-    });
-  };
+  // One popover at a time: each row's Popover is controlled by the open item
+  // id. Placement, outside-click dismissal and Escape are @/ui Popover's job.
+  const [alertsPopoverItemId, setAlertsPopoverItemId] = createSignal<string | null>(null);
   const alertsPopoverItem = createMemo(() => {
-    const popover = alertsPopover();
-    return popover ? (items().find((item) => item.id === popover.itemId) ?? null) : null;
+    const itemId = alertsPopoverItemId();
+    return itemId ? (items().find((item) => item.id === itemId) ?? null) : null;
   });
   createEffect(() => {
     const item = alertsPopoverItem();
-    if (item && (item.alerts?.length ?? 0) <= 1) setAlertsPopover(null);
+    if (item && (item.alerts?.length ?? 0) <= 1) setAlertsPopoverItemId(null);
   });
-  createEffect(() => {
-    if (!alertsPopover()) return;
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && alertsPopoverEl?.contains(target)) return;
-      if (target?.closest("[data-alerts-popover-trigger]")) return;
-      setAlertsPopover(null);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAlertsPopover(null);
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    onCleanup(() => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    });
-  });
+
+  const alertsPopoverBody = (itemId: string) => (
+    <Show when={items().find((item) => item.id === itemId)}>
+      {(picked) => {
+        const popoverItem = picked();
+        const popoverMarket = isUsMarket(popoverItem.market) ? "usa" : "india";
+        const popoverQuote =
+          quoteByKey().get(`${popoverMarket}:${popoverItem.symbol.toUpperCase()}`) ?? null;
+        const currency = popoverQuote
+          ? descriptorForCurrency(popoverQuote.currency).currencySymbol
+          : undefined;
+        return (
+          <div className="flex min-w-0 flex-col">
+            <div className="flex min-w-0 items-center gap-1">
+              <Text size="xs" fw={600} className="min-w-0 flex-1">
+                {`All alerts · ${popoverItem.symbol}`}
+              </Text>
+              <ActionIcon
+                size="xs"
+                variant="subtle"
+                className="shrink-0"
+                aria-label={`Close all alerts for ${popoverItem.symbol}`}
+                data-testid={`watchlist-alerts-popover-close-${popoverItem.symbol}`}
+                onClick={() => setAlertsPopoverItemId(null)}
+              >
+                <IconX size={12} />
+              </ActionIcon>
+            </div>
+            <For each={extraRulesForItem(popoverItem)}>
+              {(rule) => {
+                // The popover item is captured once, so read the live rule for
+                // toggle state (a toggle flips it in the store).
+                const liveRule = () =>
+                  (picked().alerts ?? []).find((candidate) => candidate.id === rule.id) ?? rule;
+                return (
+                  <div className="flex min-w-0 items-center gap-2 border-t border-fin-border py-1">
+                    <Text size="xs" truncate className="min-w-0 flex-1">
+                      {ruleSummary(rule, currency)}
+                    </Text>
+                    <span className="shrink-0" onClick={(event) => event.stopPropagation()}>
+                      <Checkbox
+                        size="xs"
+                        checked={liveRule().enabled !== false}
+                        aria-label={`${liveRule().enabled === false ? "Enable" : "Disable"} ${liveRule().kind} alert for ${popoverItem.symbol}`}
+                        data-testid={`watchlist-rule-enabled-${rule.id}`}
+                        onChange={(checked) =>
+                          toggleRuleEnabledForItem(popoverItem, liveRule(), checked)
+                        }
+                      />
+                    </span>
+                    {alertRulePair(popoverItem, rule)}
+                  </div>
+                );
+              }}
+            </For>
+            <Show
+              when={confirmingClearAllItem() === popoverItem.id}
+              fallback={
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  color="error"
+                  className="mt-1 shrink-0"
+                  disabled={deletingRuleKey() !== null || clearingAllItem() !== null}
+                  aria-label={`Clear all alerts for ${popoverItem.symbol}`}
+                  data-testid={`watchlist-alert-clear-all-${popoverItem.symbol}`}
+                  onClick={() => armClearAll(popoverItem)}
+                >
+                  Clear all
+                </Button>
+              }
+            >
+              <Box className="mt-1 flex shrink-0 items-center gap-1">
+                <Button
+                  size="xs"
+                  color="error"
+                  disabled={clearingAllItem() === popoverItem.id}
+                  loading={clearingAllItem() === popoverItem.id}
+                  aria-label={`Confirm clear all alerts for ${popoverItem.symbol}`}
+                  data-testid={`watchlist-alert-clear-all-confirm-${popoverItem.symbol}`}
+                  onClick={() => void clearAllAlertRules(popoverItem)}
+                >
+                  Clear all?
+                </Button>
+                <ActionIcon
+                  size="xs"
+                  variant="subtle"
+                  className="shrink-0"
+                  disabled={clearingAllItem() === popoverItem.id}
+                  aria-label={`Cancel clear all alerts for ${popoverItem.symbol}`}
+                  data-testid={`watchlist-alert-clear-all-cancel-${popoverItem.symbol}`}
+                  onClick={() => setConfirmingClearAllItem(null)}
+                >
+                  <IconX size={12} />
+                </ActionIcon>
+              </Box>
+            </Show>
+          </div>
+        );
+      }}
+    </Show>
+  );
 
   const saveAlertRule = async (item: WatchlistItem, rule: AlertRuleDraft, editRuleId: string | null) => {
     const draft = alertRuleDraftToStoreDraft(rule);
@@ -1120,6 +1192,7 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
       if (!saved) throw new Error("Could not add the symbol.");
       setDraftSymbol("");
       setUsaQuery("");
+      setUsaActive(-1);
       refocusAddField();
     } catch (addError) {
       setAddMessage(addError instanceof Error ? addError.message : "Could not add the symbol.");
@@ -1135,15 +1208,28 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     setDraftSymbol("");
     setUsaQuery("");
     setUsaOpen(false);
+    setUsaActive(-1);
     setAddMessage(null);
   };
 
   const usaOptions = createMemo(() => searchUsHubRows(usaQuery(), usHook()?.rows() ?? []));
+  const usaListVisible = () => usaOpen() && usaOptions().length > 0;
+  const usaOptionId = (index: number) => `watchlist-add-symbol-option-${index}`;
+
+  const moveUsaActive = (delta: 1 | -1) => {
+    const length = usaOptions().length;
+    if (length === 0) return;
+    setUsaActive((current) => {
+      if (current < 0) return delta === 1 ? 0 : length - 1;
+      return Math.max(0, Math.min(length - 1, current + delta));
+    });
+  };
 
   const pickUsaRow = (row: MarketRow) => {
     setDraftSymbol(row.symbol.toUpperCase());
     setUsaQuery(row.symbol);
     setUsaOpen(false);
+    setUsaActive(-1);
     setAddMessage(null);
   };
 
@@ -1152,6 +1238,7 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     if (!query) return;
     setDraftSymbol(query);
     setUsaOpen(false);
+    setUsaActive(-1);
     setAddMessage(null);
   };
 
@@ -1238,18 +1325,26 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
               </Text>
             ) : null}
             {quote?.fno && !quote.etf ? (
-              <Box className="inline-flex flex-shrink-0">
-                <Badge size="xs" variant="light" color="info" data-testid={`watchlist-fno-${item.symbol}`}>
-                  F&O
-                </Badge>
-              </Box>
+              <Badge
+                size="xs"
+                variant="light"
+                color="info"
+                className="shrink-0"
+                data-testid={`watchlist-fno-${item.symbol}`}
+              >
+                F&O
+              </Badge>
             ) : null}
             {quote?.etf ? (
-              <Box className="inline-flex flex-shrink-0">
-                <Badge size="xs" variant="light" color="default" data-testid={`watchlist-etf-${item.symbol}`}>
-                  ETF
-                </Badge>
-              </Box>
+              <Badge
+                size="xs"
+                variant="light"
+                color="default"
+                className="shrink-0"
+                data-testid={`watchlist-etf-${item.symbol}`}
+              >
+                ETF
+              </Badge>
             ) : null}
             <Badge
               size="xs"
@@ -1418,26 +1513,45 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
                   </Badge>
                 }
               >
-                <button
-                  type="button"
-                  className="shrink-0 cursor-pointer p-0"
-                  data-alerts-popover-trigger
-                  aria-label={`Show all alerts for ${item.symbol}`}
-                  aria-haspopup="dialog"
-                  aria-expanded={alertsPopover()?.itemId === item.id}
-                  onClick={(event) => toggleAlertsPopover(item, event)}
+                <Popover
+                  opened={alertsPopoverItemId() === item.id}
+                  onChange={(opened) => setAlertsPopoverItemId(opened ? item.id : null)}
+                  onClose={() => setAlertsPopoverItemId(null)}
+                  position="bottom-end"
+                  offset={4}
+                  width={264}
                 >
-                  <Badge
-                    size="xs"
-                    variant="light"
-                    color="info"
-                    className="shrink-0"
-                    title={`Alerts · ${count}`}
-                    data-testid={`watchlist-alerts-count-${item.symbol}`}
-                  >
-                    {`${count}`}
-                  </Badge>
-                </button>
+                  <PopoverTarget>
+                    <button
+                      type="button"
+                      className="shrink-0 cursor-pointer p-0"
+                      aria-label={`Show all alerts for ${item.symbol}`}
+                    >
+                      <Badge
+                        size="xs"
+                        variant="light"
+                        color="info"
+                        className="shrink-0"
+                        title={`Alerts · ${count}`}
+                        data-testid={`watchlist-alerts-count-${item.symbol}`}
+                      >
+                        {`${count}`}
+                      </Badge>
+                    </button>
+                  </PopoverTarget>
+                  <Portal>
+                    <PopoverDropdown
+                      role="dialog"
+                      aria-label={`All alerts for ${item.symbol}`}
+                      data-testid={`watchlist-alerts-popover-${item.symbol}`}
+                      p={2}
+                    >
+                      <div className="max-h-[70vh] overflow-auto">
+                        {alertsPopoverBody(item.id)}
+                      </div>
+                    </PopoverDropdown>
+                  </Portal>
+                </Popover>
               </Show>
             </Show>
             <Show when={closest}>
@@ -1536,46 +1650,81 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
     },
   ];
 
+  // Deliberately not @/ui Select: this is an editable combobox with free-text
+  // commit (Enter accepts a typed symbol even when the hub has no matching
+  // row) and each option carries three fields (symbol, name, exchange).
+  // Select only commits a known option and flattens every row to one label;
+  // Popover/Menu would stamp aria-haspopup="dialog"/"menu" on the input
+  // instead of the combobox contract it needs. The listbox therefore stays
+  // local, with the combobox/option aria wiring spelled out below.
   const usaPicker = (
-    <div className="relative inline-block" style={{ width: "220px" }}>
+    <div className="relative inline-block w-[220px]">
       <TextInput
         size="xs"
         value={usaQuery()}
         onChange={(value) => {
           setUsaQuery(value);
           setUsaOpen(true);
+          setUsaActive(-1);
           setDraftSymbol("");
         }}
         onFocus={() => setUsaOpen(true)}
         onBlur={() => window.setTimeout(() => setUsaOpen(false), 150)}
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            commitUsaQuery();
+            setUsaOpen(true);
+            moveUsaActive(event.key === "ArrowDown" ? 1 : -1);
+          } else if (event.key === "Home" && usaListVisible()) {
+            event.preventDefault();
+            setUsaActive(0);
+          } else if (event.key === "End" && usaListVisible()) {
+            event.preventDefault();
+            setUsaActive(usaOptions().length - 1);
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            const active = usaActive();
+            const picked = usaListVisible() ? usaOptions()[active] : undefined;
+            if (picked) pickUsaRow(picked);
+            else commitUsaQuery();
           } else if (event.key === "Escape") {
             setUsaOpen(false);
+            setUsaActive(-1);
           }
         }}
         placeholder="Symbol"
         aria-label="Symbol"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={usaListVisible()}
+        aria-controls={usaListVisible() ? "watchlist-add-symbol-list" : undefined}
+        aria-activedescendant={
+          usaListVisible() && usaActive() >= 0 ? usaOptionId(usaActive()) : undefined
+        }
         data-testid="watchlist-add-symbol"
         style={{ width: "100%" }}
       />
-      <Show when={usaOpen() && usaOptions().length > 0}>
+      <Show when={usaListVisible()}>
         <div
+          id="watchlist-add-symbol-list"
           role="listbox"
+          aria-label="USA symbols"
           data-testid="watchlist-add-symbol-list"
           className="absolute left-0 top-full z-50 mt-0.5 max-h-[240px] w-full overflow-y-auto rounded border border-fin-border bg-fin-surface"
         >
           <For each={usaOptions()}>
-            {(row) => (
+            {(row, index) => (
               <button
                 type="button"
+                id={usaOptionId(index())}
                 role="option"
-                aria-selected="false"
+                tabIndex={-1}
+                aria-selected={index() === usaActive()}
+                data-active={index() === usaActive() ? "1" : undefined}
                 data-testid={`watchlist-add-symbol-option-${row.symbol}`}
-                className="flex w-full items-center gap-2 px-2 py-1.5 text-left text-ui-micro text-fin-text hover:text-fin-primary"
+                className={`flex w-full items-center gap-2 px-2 py-1.5 text-left text-ui-micro text-fin-text hover:text-fin-primary ${index() === usaActive() ? "text-fin-primary" : ""}`}
                 onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setUsaActive(index())}
                 onClick={() => pickUsaRow(row)}
               >
                 <span className="font-semibold">{row.symbol}</span>
@@ -1824,11 +1973,8 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
       </Show>
 
       <Show when={!isLoading() && !storeError() && items().length === 0}>
-        <div
-          data-testid="watchlist-empty"
-          className="flex flex-1 items-center justify-center p-4"
-        >
-          <Text size="sm" fw={600}>
+        <div data-testid="watchlist-empty" className="p-4">
+          <Text size="xs" c="dimmed">
             No symbols yet — add one above
           </Text>
         </div>
@@ -1839,11 +1985,8 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
           triggeredOnly() && !isLoading() && !storeError() && items().length > 0 && rows().length === 0
         }
       >
-        <div
-          data-testid="watchlist-triggered-empty"
-          className="flex flex-1 items-center justify-center p-4"
-        >
-          <Text size="sm" fw={600}>
+        <div data-testid="watchlist-triggered-empty" className="p-4">
+          <Text size="xs" c="dimmed">
             No triggered alerts yet
           </Text>
         </div>
@@ -1869,129 +2012,6 @@ export function WatchlistPanel(props: WatchlistPanelProps) {
             onRowClick={(row) => openItem(row.item)}
           />
         </div>
-      </Show>
-
-      <Show when={alertsPopoverItem()}>
-        {(picked) => {
-          const popover = alertsPopover()!;
-          const popoverItem = picked();
-          const popoverMarket = isUsMarket(popoverItem.market) ? "usa" : "india";
-          const popoverQuote =
-            quoteByKey().get(`${popoverMarket}:${popoverItem.symbol.toUpperCase()}`) ?? null;
-          const currency = popoverQuote
-            ? descriptorForCurrency(popoverQuote.currency).currencySymbol
-            : undefined;
-          return (
-            <Portal>
-              <div
-                ref={(el) => {
-                  alertsPopoverEl = el;
-                }}
-                role="dialog"
-                aria-label={`All alerts for ${popoverItem.symbol}`}
-                data-testid={`watchlist-alerts-popover-${popoverItem.symbol}`}
-                className="fixed z-50 w-[264px] rounded border border-fin-border bg-fin-surface p-2"
-                style={{
-                  left: `${popover.left}px`,
-                  top: `${popover.top}px`,
-                  "max-height": "70vh",
-                  overflow: "auto",
-                }}
-              >
-                <div className="flex min-w-0 items-center gap-1">
-                  <Text size="xs" fw={600} className="min-w-0 flex-1">
-                    {`All alerts · ${popoverItem.symbol}`}
-                  </Text>
-                  <ActionIcon
-                    size="xs"
-                    variant="subtle"
-                    className="shrink-0"
-                    aria-label={`Close all alerts for ${popoverItem.symbol}`}
-                    data-testid={`watchlist-alerts-popover-close-${popoverItem.symbol}`}
-                    onClick={() => setAlertsPopover(null)}
-                  >
-                    <IconX size={12} />
-                  </ActionIcon>
-                </div>
-                <For each={extraRulesForItem(popoverItem)}>
-                  {(rule) => {
-                    // The popover item is captured once, so read the live
-                    // rule for toggle state (a toggle flips it in the store).
-                    const liveRule = () =>
-                      (picked()?.alerts ?? []).find((candidate) => candidate.id === rule.id) ??
-                      rule;
-                    return (
-                      <div className="flex min-w-0 items-center gap-2 border-t border-fin-border py-1">
-                        <Text
-                          size="xs"
-                          truncate
-                          title={ruleSummary(rule, currency)}
-                          className="min-w-0 flex-1"
-                        >
-                          {ruleSummary(rule, currency)}
-                        </Text>
-                        <span className="shrink-0" onClick={(event) => event.stopPropagation()}>
-                          <Checkbox
-                            size="xs"
-                            checked={liveRule().enabled !== false}
-                            aria-label={`${liveRule().enabled === false ? "Enable" : "Disable"} ${liveRule().kind} alert for ${popoverItem.symbol}`}
-                            data-testid={`watchlist-rule-enabled-${rule.id}`}
-                            onChange={(checked) =>
-                              toggleRuleEnabledForItem(popoverItem, liveRule(), checked)
-                            }
-                          />
-                        </span>
-                        {alertRulePair(popoverItem, rule)}
-                      </div>
-                    );
-                  }}
-                </For>
-                <Show
-                  when={confirmingClearAllItem() === popoverItem.id}
-                  fallback={
-                    <Button
-                      size="xs"
-                      variant="subtle"
-                      color="error"
-                      className="mt-1 shrink-0"
-                      disabled={deletingRuleKey() !== null || clearingAllItem() !== null}
-                      aria-label={`Clear all alerts for ${popoverItem.symbol}`}
-                      data-testid={`watchlist-alert-clear-all-${popoverItem.symbol}`}
-                      onClick={() => armClearAll(popoverItem)}
-                    >
-                      Clear all
-                    </Button>
-                  }
-                >
-                  <Box className="mt-1 flex shrink-0 items-center gap-1">
-                    <Button
-                      size="xs"
-                      color="error"
-                      disabled={clearingAllItem() === popoverItem.id}
-                      loading={clearingAllItem() === popoverItem.id}
-                      aria-label={`Confirm clear all alerts for ${popoverItem.symbol}`}
-                      data-testid={`watchlist-alert-clear-all-confirm-${popoverItem.symbol}`}
-                      onClick={() => void clearAllAlertRules(popoverItem)}
-                    >
-                      Clear all?
-                    </Button>
-                    <ActionIcon
-                      size="xs"
-                      variant="subtle"
-                      className="shrink-0"
-                      disabled={clearingAllItem() === popoverItem.id}
-                      aria-label={`Cancel clear all alerts for ${popoverItem.symbol}`}
-                      data-testid={`watchlist-alert-clear-all-cancel-${popoverItem.symbol}`}
-                      onClick={() => setConfirmingClearAllItem(null)}
-                    >
-                      <IconX size={12} />
-                    </ActionIcon>
-                  </Box>
-                </Show>
-              </div>
-            </Portal>
-          );
-        }}
       </Show>
 
       <Show when={alertTarget()}>

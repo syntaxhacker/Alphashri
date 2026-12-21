@@ -27,27 +27,19 @@ DEFAULT_BASE_REF = "origin/develop"
 # CI's PR gate uses an include filter that only sees marked tests (~660 of
 # ~9,200). This runner maps mostly *unmarked* tests, so it uses CI's other
 # selection: the exclusion expression from the same workflow. It drops exactly
-# the heavy categories while keeping unmarked unit/API tests.
-CI_FAST_MARKER = "unit and not slow"
-CI_EXCLUDE_MARKER = (
-    "not (slow or slow_testcontainers or integration or contract "
-    "or e2e or testcontainers or postgres)"
+# the heavy categories while keeping unmarked unit/API tests. The marker
+# strings and excluded directories live once in scripts/ci/ci_tiers.py,
+# shared with scripts/ci/check_pytest_tiers.py.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+from ci_tiers import (  # noqa: E402
+    EXCLUDED_TEST_DIRS,
+    HEAVY_MARKER as CI_EXCLUDE_MARKER,
+    PR_MARKER as CI_FAST_MARKER,
 )
+
 DEFAULT_MARKER = CI_EXCLUDE_MARKER
 
 CONTRACT_TEST = "tests/contract/test_openapi_sync.py"
-
-# These paths are tagged by tests/conftest.py and/or pytest.ini norecursedirs;
-# running them locally is slow and needs Docker or credentials.
-EXCLUDED_TEST_DIRS = (
-    "tests/integration/",
-    "tests/contract/",
-    "tests/e2e/",
-    "tests/testcontainers/",
-    "tests/needs_review/",
-    "tests/backtest/",
-    "tests/strategies/",
-)
 
 # Frontend/tool roots: this runner only understands backend Python tests.
 IGNORED_SOURCE_DIRS = (

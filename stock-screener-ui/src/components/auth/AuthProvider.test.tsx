@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor, fireEvent } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
-import { AuthProvider, useAuth } from "./AuthProvider";
+import { AuthProvider, clearReturnTo, useAuth } from "./AuthProvider";
 
 const TOKEN_KEY = "alphashri_token";
 const REFRESH_TOKEN_KEY = "alphashri_refresh_token";
@@ -32,12 +32,6 @@ function TestConsumer() {
       <button data-testid="btn-logout" onClick={() => auth.logout()}>
         Logout
       </button>
-      <button
-        data-testid="btn-check-auth"
-        onClick={() => auth.checkAuth?.()}
-      >
-        CheckAuth
-      </button>
       <button data-testid="btn-clear-error" onClick={() => auth.clearError()}>
         ClearError
       </button>
@@ -58,6 +52,9 @@ describe("AuthProvider2", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    sessionStorage.clear();
+    clearReturnTo();
+    window.history.replaceState({}, "", "/");
     mockFetch.mockReset();
     // Default: /api/auth/me returns 401 (no auth)
     mockFetch.mockResolvedValue({
@@ -69,6 +66,9 @@ describe("AuthProvider2", () => {
 
   afterEach(() => {
     cleanup();
+    window.history.replaceState({}, "", "/");
+    sessionStorage.clear();
+    clearReturnTo();
   });
 
   it("provides AuthContext and renders wrapper", () => {
@@ -350,4 +350,118 @@ describe("AuthProvider2", () => {
     });
   });
 
+  it("login restores the deep link the gate interrupted", async () => {
+    window.history.replaceState({}, "", "/backtest?strategy=orb#trades");
+
+    renderWithProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-loading")).toHaveTextContent("false");
+    });
+
+    // The address bar can be normalised while the gate is open; the remembered
+    // destination must still win.
+    window.history.replaceState({}, "", "/screener");
+
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ access_token: "new-token", refresh_token: "new-refresh" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 1, email: "test@test.com" }),
+      });
+
+    await fireEvent.click(screen.getByTestId("btn-login"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-authenticated")).toHaveTextContent("true");
+    });
+    expect(window.location.pathname).toBe("/backtest");
+    expect(window.location.search).toBe("?strategy=orb");
+    expect(window.location.hash).toBe("#trades");
+    expect(sessionStorage.getItem("alphashri_auth_return_to")).toBeNull();
+  });
+
+  it("keeps the default /screener redirect when no deep link was gated", async () => {
+    window.history.replaceState({}, "", "/");
+
+    renderWithProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-loading")).toHaveTextContent("false");
+    });
+
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ access_token: "new-token", refresh_token: "new-refresh" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 1, email: "test@test.com" }),
+      });
+
+    await fireEvent.click(screen.getByTestId("btn-login"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-authenticated")).toHaveTextContent("true");
+    });
+    // AuthProvider leaves "/" alone; the router's RootRedirect owns /screener.
+    expect(window.location.pathname).toBe("/");
+    expect(sessionStorage.getItem("alphashri_auth_return_to")).toBeNull();
+  });
+
+  it.each(["//evil.com", "https://evil.com", "/\\evil.com"])(
+    "ignores an unsafe stored return path (%s)",
+    async (unsafe) => {
+      window.history.replaceState({}, "", "/");
+
+      renderWithProvider();
+      await waitFor(() => {
+        expect(screen.getByTestId("auth-loading")).toHaveTextContent("false");
+      });
+
+      // Seeded after the gate captured its entry URL, so this is the value the
+      // post-login restore actually has to reject.
+      sessionStorage.setItem("alphashri_auth_return_to", unsafe);
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ access_token: "new-token", refresh_token: "new-refresh" }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ id: 1, email: "test@test.com" }),
+        });
+
+      await fireEvent.click(screen.getByTestId("btn-login"));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("auth-authenticated")).toHaveTextContent("true");
+      });
+      expect(window.location.pathname).toBe("/");
+      expect(sessionStorage.getItem("alphashri_auth_return_to")).toBeNull();
+    },
+  );
+
+  it("does not capture or move an already-authenticated deep link", async () => {
+    localStorage.setItem(TOKEN_KEY, "test-token");
+    localStorage.setItem(USER_KEY, JSON.stringify({ id: 1, email: "stored@test.com" }));
+    window.history.replaceState({}, "", "/backtest?x=1#y");
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: 1, email: "stored@test.com" }),
+    });
+
+    renderWithProvider();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-user")).toHaveTextContent("stored@test.com");
+    });
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      "/backtest?x=1#y",
+    );
+    expect(sessionStorage.getItem("alphashri_auth_return_to")).toBeNull();
+  });
 });

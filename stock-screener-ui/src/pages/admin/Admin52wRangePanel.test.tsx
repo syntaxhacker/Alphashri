@@ -51,7 +51,12 @@ describe("Admin52wRangePanel", () => {
     mockFetchWithAuth.mockResolvedValue({ ok: true, json: async () => makeStatus() });
     renderPanel();
     expect(screen.getByText(/Loading LevelBook/i)).toBeInTheDocument();
-    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalledWith(expect.stringContaining("/api/admin/levels/status")));
+    await waitFor(() =>
+      expect(mockFetchWithAuth).toHaveBeenCalledWith(
+        expect.stringContaining("/api/admin/levels/status"),
+        expect.objectContaining({ signal: expect.anything() }),
+      ),
+    );
     await waitFor(() => expect(screen.getByTestId("admin-52w-range-panel")).toBeInTheDocument());
     expect(screen.getAllByText("2466").length).toBeGreaterThan(0);
   });
@@ -196,9 +201,34 @@ describe("Admin52wRangePanel", () => {
     expect(mockFetchWithAuth).toHaveBeenCalledTimes(2);
   });
 
-  it("shows error alert on fetch failure", async () => {
+  it("shows error alert on fetch failure and retries the read", async () => {
     mockFetchWithAuth.mockResolvedValue({ ok: false, json: async () => ({ detail: "Auth failed" }), status: 401 } as any);
     renderPanel();
     await waitFor(() => expect(screen.getByText("Auth failed")).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("admin-52w-error-retry"));
+    await waitFor(() => expect(mockFetchWithAuth.mock.calls.length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("renders an object-shaped job error as text with a retry action", async () => {
+    mockFetchWithAuth.mockResolvedValue({
+      ok: true,
+      json: async () =>
+        makeStatus({
+          job: { status: "failed", error: { detail: "db locked" }, message: "refresh failed" },
+        }),
+    });
+    renderPanel();
+
+    const alert = await screen.findByTestId("admin-52w-failed");
+    expect(alert).toHaveTextContent("db locked");
+    expect(alert).not.toHaveTextContent("[object Object]");
+
+    fireEvent.click(screen.getByTestId("admin-52w-failed-retry"));
+    await waitFor(() =>
+      expect(mockFetchWithAuth).toHaveBeenCalledWith(
+        expect.stringContaining("/api/admin/levels/run"),
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
   });
 });

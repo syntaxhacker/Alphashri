@@ -1,6 +1,7 @@
 import { Show, splitProps } from "solid-js";
 import { badgeTone, componentTokenVar, isCustomColor } from "../componentTokens";
 import { cn } from "../cn";
+import { containerRadius } from "../layout/Paper";
 import * as palette from "../palette";
 import { typeSize, type TypeRole } from "../typography";
 import { pickTextColor } from "@/utils/contrast";
@@ -42,11 +43,12 @@ function badgeBox(size: UIBadgeProps["size"]): BadgeBox {
   return BADGE_BOX[String(size)] ?? BADGE_BOX.sm;
 }
 
+/**
+ * Badge radii come from the one container scale (Paper/Card): xs 2 · sm 4 ·
+ * md 6 · lg 10 · xl 14. An unset radius keeps the badge's 4px default.
+ */
 function radiusValue(radius: UIBadgeProps["radius"] | undefined): string {
-  if (radius == null) return "4px";
-  if (typeof radius === "number") return `${radius}px`;
-  const m: Record<string, string> = { xs: "2px", sm: "4px", md: "4px", lg: "6px", xl: "8px" };
-  return m[radius] ?? "4px";
+  return containerRadius(radius ?? "sm") ?? "4px";
 }
 
 const DOT_SIZE = 5;

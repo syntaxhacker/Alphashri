@@ -101,9 +101,6 @@ export function SectorHeatmapControls(props: SectorHeatmapControlProps) {
           </span>
         </Show>
       </Show>
-      <Show when={props.loading && props.viewMode !== "stock"}>
-        <Loader size="xs" />
-      </Show>
     </Box>
   );
 }

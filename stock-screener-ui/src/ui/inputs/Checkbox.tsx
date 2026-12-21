@@ -1,23 +1,18 @@
-import { createEffect, createMemo, createSignal, createUniqueId, splitProps } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, Show, splitProps } from "solid-js";
 import { cn } from "../cn";
-import { TYPE_SCALE, typeSize } from "../typography";
 import { FOCUS_RING } from "../selection";
+import { IconCheck, IconMinus } from "../icons";
 import type { UICheckboxProps } from "../types";
 
 const BOX_SIDE: Record<string, number> = { xs: 14, sm: 16, md: 16, lg: 18, xl: 18 };
-const SCALE_STEPS = Object.values(TYPE_SCALE).map((s) => s.size);
-
-/** Decorative check mark: sized from the box, snapped to the shared ladder, never < 12px. */
-function snapTypeSize(px: number): number {
-  const nearest = SCALE_STEPS.reduce(
-    (best, step) => (Math.abs(step - px) <= Math.abs(best - px) ? step : best),
-    SCALE_STEPS[0],
-  );
-  return Math.max(typeSize("micro"), nearest);
-}
 
 function boxSide(size?: UICheckboxProps["size"]): number {
   return BOX_SIDE[String(size)] ?? 16;
+}
+
+/** The drawn mark stays inside the box at every size, with a 10px legibility floor. */
+function markSize(size?: UICheckboxProps["size"]): number {
+  return Math.max(10, boxSide(size) - 6);
 }
 
 /**
@@ -126,8 +121,6 @@ export function Checkbox(props: UICheckboxProps) {
             : "var(--color-fin-border-control)",
       "background-color": fill,
       color: "var(--color-fin-bg)",
-      "font-size": `${snapTypeSize(side - 4)}px`,
-      "line-height": `${side - 2}px`,
       ...(known.disabled ? { opacity: "0.45", cursor: "not-allowed" } : {}),
     };
   });
@@ -152,7 +145,6 @@ export function Checkbox(props: UICheckboxProps) {
           inputEl = el;
         }}
         type="checkbox"
-        role="checkbox"
         checked={isControlled() ? isChecked() : undefined}
         defaultChecked={isControlled() ? undefined : known.defaultChecked}
         onChange={handleChange}
@@ -178,7 +170,16 @@ export function Checkbox(props: UICheckboxProps) {
         )}
       />
       <span className={boxClass()} style={boxStyle()} data-part="checkbox-box">
-        {known.indeterminate ? "—" : isChecked() ? "✔" : ""}
+        <Show
+          when={known.indeterminate}
+          fallback={
+            <Show when={isChecked()}>
+              <IconCheck data-part="checkbox-mark" size={markSize(known.size)} />
+            </Show>
+          }
+        >
+          <IconMinus data-part="checkbox-mark" size={markSize(known.size)} />
+        </Show>
       </span>
     </span>
   );

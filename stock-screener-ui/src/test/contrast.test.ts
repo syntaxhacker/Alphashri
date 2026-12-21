@@ -5,6 +5,14 @@ import {
   BORDER_CONTROL,
   BORDER_STRONG,
   BORDER_SUBTLE,
+  CHART_AXIS,
+  CHART_GRID,
+  CHART_LABEL,
+  CHART_MUTED,
+  CHART_PRIMARY,
+  CHART_SCALE_DIVERGING,
+  CHART_SECONDARY,
+  CHART_SERIES,
   INFO,
   LEVEL_CALL_WALL,
   LEVEL_MAX_PAIN,
@@ -62,7 +70,13 @@ import {
   DOI_MOMENT_PILL,
   DOI_PILL_TEXT,
 } from "@/ui/palette";
-import { compositeOver, contrastRatio, parseColor, pickTextColor } from "@/utils/contrast";
+import {
+  compositeOver,
+  contrastRatio,
+  parseColor,
+  pickTextColor,
+  relativeLuminance,
+} from "@/utils/contrast";
 import * as palette from "@/ui/palette";
 
 const AA_TEXT = 4.5;
@@ -459,6 +473,127 @@ describe("contrast — Range52 histogram bins on VIZ_PANEL", () => {
   });
 });
 
+describe("contrast — unified chart inks (blue/white family)", () => {
+  // The unified family must read on every chart surface: the app page/panel
+  // pair and the visualisation pair used by ECharts panels.
+  const CHART_BACKGROUNDS = [
+    ["BG", BG],
+    ["SURFACE", SURFACE],
+    ["VIZ_BG", VIZ_BG],
+    ["VIZ_PANEL", VIZ_PANEL],
+  ] as const;
+
+  // Primary/secondary/muted are also used as text, so they carry the text floor.
+  const INK_CASES: ContrastCase[] = [
+    ["CHART_PRIMARY", CHART_PRIMARY],
+    ["CHART_SECONDARY", CHART_SECONDARY],
+    ["CHART_MUTED", CHART_MUTED],
+  ].flatMap(([name, ink]) =>
+    CHART_BACKGROUNDS.map(([bgName, bg]) => ({
+      label: `${name} as ink on ${bgName}`,
+      fg: ink,
+      bg,
+      min: AA_TEXT,
+    })),
+  );
+
+  it.each(INK_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(
+      min,
+    );
+  });
+
+  // A series line is a meaningful graphic, not text: 3:1 on every surface.
+  const SERIES_CASES: ContrastCase[] = CHART_SERIES.flatMap((ink, index) =>
+    CHART_BACKGROUNDS.map(([bgName, bg]) => ({
+      label: `CHART_SERIES[${index}] as line on ${bgName}`,
+      fg: ink,
+      bg,
+      min: AA_GRAPHIC,
+    })),
+  );
+
+  it.each(SERIES_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
+    const ratio = contrastRatio(fg, bg);
+    expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(
+      min,
+    );
+  });
+
+  it("orders the series ramp for adjacent-series contrast", () => {
+    // Alternating luminance is the point of the order: a neighbouring series
+    // must separate even when the chart draws them side by side.
+    for (let i = 1; i < CHART_SERIES.length; i += 1) {
+      const ratio = contrastRatio(CHART_SERIES[i - 1]!, CHART_SERIES[i]!);
+      expect(ratio, `series ${i - 1}→${i} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(1.5);
+    }
+  });
+
+  it("keeps labels at text contrast and the axis at graphic contrast", () => {
+    for (const [bgName, bg] of CHART_BACKGROUNDS) {
+      const label = contrastRatio(CHART_LABEL, bg);
+      expect(label, `CHART_LABEL on ${bgName} = ${label.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+        AA_TEXT,
+      );
+      const axis = contrastRatio(CHART_AXIS, bg);
+      expect(axis, `CHART_AXIS on ${bgName} = ${axis.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+        AA_GRAPHIC,
+      );
+    }
+  });
+
+  it("keeps the grid perceptible but subordinate to the axis", () => {
+    for (const [bgName, bg] of CHART_BACKGROUNDS) {
+      const grid = contrastRatio(CHART_GRID, bg);
+      const axis = contrastRatio(CHART_AXIS, bg);
+      expect(grid, `CHART_GRID on ${bgName} = ${grid.toFixed(2)}:1`).toBeGreaterThanOrEqual(1.15);
+      expect(grid, `grid ${grid.toFixed(2)} < axis ${axis.toFixed(2)} on ${bgName}`).toBeLessThan(
+        axis,
+      );
+    }
+  });
+
+  describe("CHART_SCALE_DIVERGING", () => {
+    it("has one stop per intensity step", () => {
+      expect(CHART_SCALE_DIVERGING).toHaveLength(9);
+    });
+
+    it("keeps every stop a 3:1 graphic on VIZ_PANEL", () => {
+      for (const [i, stop] of CHART_SCALE_DIVERGING.entries()) {
+        const ratio = contrastRatio(stop, VIZ_PANEL);
+        expect(ratio, `stop ${i} ${stop} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+          AA_GRAPHIC,
+        );
+      }
+    });
+
+    it("picks a 4.5:1 label ink for every stop", () => {
+      for (const [i, stop] of CHART_SCALE_DIVERGING.entries()) {
+        const ink = pickTextColor(stop);
+        const ratio = contrastRatio(ink, stop);
+        expect(ratio, `stop ${i} ${stop}: ${ink} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+          AA_TEXT,
+        );
+      }
+    });
+
+    it("preserves direction: deep blue negative → neutral → light cyan positive", () => {
+      const negative = parseColor(CHART_SCALE_DIVERGING[0]!);
+      const positive = parseColor(CHART_SCALE_DIVERGING[8]!);
+      // Blue dominates red at both ends: no red/green P&L coding.
+      expect(negative.b).toBeGreaterThan(negative.r);
+      expect(positive.b).toBeGreaterThan(positive.r);
+      // Sign still reads by luminance: the negative end is the dark end.
+      const lumNegative = relativeLuminance(CHART_SCALE_DIVERGING[0]!);
+      const lumNeutral = relativeLuminance(CHART_SCALE_DIVERGING[4]!);
+      const lumPositive = relativeLuminance(CHART_SCALE_DIVERGING[8]!);
+      expect(lumNegative).toBeLessThan(lumNeutral);
+      expect(lumNeutral).toBeLessThan(lumPositive);
+    });
+  });
+});
+
 describe("contrast — SectorPeriod dimmed fills on VIZ_PANEL", () => {
   // SectorPeriod cells composite each VIZ_SCALE_PNL stop over VIZ_PANEL at an
   // alpha between 0.30 (centre) and 0.65 (extremes); the single VIZ_TEXT ink
@@ -828,5 +963,106 @@ describe("contrast — pattern glyph/chip inks on SURFACE and active-row tint", 
   it.each(GLYPH_CHIP_CASES)("$label", ({ fg, bg, min }: ContrastCase) => {
     const ratio = contrastRatio(fg, bg);
     expect(ratio, `${fg} on ${bg} = ${ratio.toFixed(2)}:1, need >= ${min}:1`).toBeGreaterThanOrEqual(min);
+  });
+});
+
+describe("contrast — backtest rail state cues", () => {
+  // Every state below is a low-alpha wash (1.05–1.33:1). The contract is that
+  // the wash is never the only cue: a shape/edge/glyph clears 3:1, and every
+  // text ink on the wash clears 4.5:1.
+  const SELECTED_ROW = compositeOver(PRIMARY, SURFACE, 0.08);
+  const LOSS_ROW = layerOver(palette.TINT_LOSS_ROW, SURFACE);
+
+  it("edge bar track: the SURFACE_ALT tint is bounded by a >= 3:1 control edge", () => {
+    expect(contrastRatio(SURFACE_ALT, SURFACE)).toBeLessThan(AA_GRAPHIC); // 1.16:1 tint alone
+    const edge = layerOver(BORDER_CONTROL, SURFACE_ALT);
+    const ratio = contrastRatio(edge, SURFACE_ALT);
+    expect(ratio, `track edge ${edge} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+
+  it("edge zero axis: neutral BORDER_CONTROL replaces the 1.28:1 BROWN hairline", () => {
+    expect(contrastRatio(palette.BROWN, SURFACE_ALT)).toBeLessThan(AA_GRAPHIC);
+    const axis = layerOver(BORDER_CONTROL, SURFACE_ALT);
+    const ratio = contrastRatio(axis, SURFACE_ALT);
+    expect(ratio, `zero axis ${axis} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+
+  it("Monte Carlo gain/loss bars separate without hue", () => {
+    // The two fills are near-isoluminant, so colour alone cannot carry sign...
+    expect(contrastRatio(POSITIVE, NEGATIVE)).toBeLessThan(1.1);
+    // ...the loss hatch stripes that ink over the fill at >= 3:1...
+    expect(contrastRatio(BG, NEGATIVE)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    // ...and every bin fill still reads as a graphic on the panel.
+    for (const fill of [POSITIVE, NEGATIVE, WARNING]) {
+      const ratio = contrastRatio(fill, SURFACE);
+      expect(ratio, `${fill} on SURFACE = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    }
+  });
+
+  it("open panel header: the SURFACE_ALT step is carried by a >= 3:1 edge", () => {
+    expect(contrastRatio(SURFACE_ALT, SURFACE)).toBeLessThan(AA_GRAPHIC); // 1.16:1 step
+    expect(contrastRatio(PRIMARY, SURFACE_ALT)).toBeGreaterThanOrEqual(AA_GRAPHIC); // accent bar
+    const edge = layerOver(BORDER_CONTROL, SURFACE_ALT);
+    expect(contrastRatio(edge, SURFACE_ALT)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+
+  it("selected results row: the 8% wash keeps every P&L ink at AA", () => {
+    // The shared 12% wash was the failure: NEGATIVE measured 4.48:1.
+    expect(contrastRatio(NEGATIVE, compositeOver(PRIMARY, SURFACE, 0.12))).toBeLessThan(AA_TEXT);
+    for (const [name, ink] of [["NEGATIVE", NEGATIVE], ["POSITIVE", POSITIVE], ["TEXT", TEXT]] as const) {
+      const ratio = contrastRatio(ink, SELECTED_ROW);
+      expect(ratio, `${name} on selected row = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+    // Non-colour cue: the 2px amber edge on the same wash.
+    expect(contrastRatio(PRIMARY, SELECTED_ROW)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+
+  it("results row hover: the 7% tint is backed by a >= 3:1 amber edge", () => {
+    const hover = compositeOver(PRIMARY, SURFACE, 0.07);
+    expect(contrastRatio(hover, SURFACE)).toBeLessThan(AA_GRAPHIC); // 1.10:1 tint alone
+    expect(contrastRatio(PRIMARY, hover)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+  });
+
+  it("zoom-highlight trade row: the reduced wash keeps every P&L ink at AA", () => {
+    const oldWash = compositeOver(PRIMARY, SURFACE, 0.18);
+    expect(contrastRatio(NEGATIVE, oldWash)).toBeLessThan(AA_TEXT); // 4.03:1
+    expect(contrastRatio(POSITIVE, oldWash)).toBeLessThan(AA_TEXT); // 4.26:1
+    for (const alphaValue of [0.08, 0.1]) {
+      const wash = compositeOver(PRIMARY, SURFACE, alphaValue);
+      for (const [name, ink] of [["NEGATIVE", NEGATIVE], ["POSITIVE", POSITIVE], ["TEXT", TEXT]] as const) {
+        const ratio = contrastRatio(ink, wash);
+        expect(ratio, `${name} on zoom wash @${alphaValue} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+      expect(contrastRatio(PRIMARY, wash)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    }
+  });
+
+  it("trade loss row: the wash is backed by a >= 3:1 loss edge", () => {
+    expect(contrastRatio(LOSS_ROW, SURFACE)).toBeLessThan(AA_GRAPHIC); // 1.15:1 wash alone
+    expect(contrastRatio(NEGATIVE, SURFACE)).toBeGreaterThanOrEqual(AA_GRAPHIC); // inset edge
+    expect(contrastRatio(NEGATIVE, LOSS_ROW)).toBeGreaterThanOrEqual(AA_TEXT); // loss ink
+  });
+
+  it("resizer: the low-contrast fill is backed by the focus outline and grip", () => {
+    expect(contrastRatio(SURFACE, BG)).toBeLessThan(AA_GRAPHIC); // 1.16:1 fill alone
+    const ring = layerOver(palette.BORDER_FOCUS, BG);
+    expect(contrastRatio(ring, BG)).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    expect(contrastRatio(PRIMARY, BG)).toBeGreaterThanOrEqual(AA_GRAPHIC); // grip
+  });
+
+  it("rail focus ring is BORDER_FOCUS on every surface, never BORDER_INFO", () => {
+    for (const [name, surface] of [["BG", BG], ["SURFACE", SURFACE], ["SURFACE_ALT", SURFACE_ALT]] as const) {
+      const ring = layerOver(palette.BORDER_FOCUS, surface);
+      const ratio = contrastRatio(ring, surface);
+      expect(ratio, `BORDER_FOCUS on ${name} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(AA_GRAPHIC);
+    }
+    const info = layerOver(palette.BORDER_INFO, SURFACE_ALT);
+    expect(contrastRatio(info, SURFACE_ALT)).toBeLessThan(AA_GRAPHIC);
+  });
+
+  it("filled error alert: the hint inherits an ink that clears AA on NEGATIVE", () => {
+    expect(contrastRatio(TEXT_MUTED, NEGATIVE)).toBeLessThan(AA_TEXT); // 1.22:1 old hint
+    expect(pickTextColor(NEGATIVE)).toBe(BG);
+    expect(contrastRatio(pickTextColor(NEGATIVE), NEGATIVE)).toBeGreaterThanOrEqual(AA_TEXT);
   });
 });

@@ -29,17 +29,22 @@ export function PaperPortfolioCard(props: PaperPortfolioCardProps) {
       {(portfolio) => (
         <div class="flex items-center gap-2 px-2 py-1 flex-wrap" data-testid="portfolio-card" id="portfolio-card">
           <Text size="xs" c="dimmed">
-            Val <span class="font-mono tabular-nums">₹{formatNumber(portfolio().total_value)}</span>
+            Value <span class="font-mono tabular-nums">₹{formatNumber(portfolio().total_value)}</span>
           </Text>
           <Text size="xs" c="dimmed">
             Cash <span class="font-mono tabular-nums">₹{formatNumber(portfolio().cash)}</span>
           </Text>
           <Text size="xs" c="dimmed">
-            Mrgn <span class="font-mono tabular-nums">₹{formatNumber(portfolio().margin_used)}</span>
+            Margin <span class="font-mono tabular-nums">₹{formatNumber(portfolio().margin_used)}</span>
           </Text>
-          <Text size="xs" c={pnlColor()} fw={500} className="font-mono tabular-nums">
-            {formatSignedPnl(portfolio().daily_pnl)}
-          </Text>
+          <span class="inline-flex items-baseline gap-1">
+            <Text size="xs" c="dimmed">
+              Day P&L
+            </Text>
+            <Text size="xs" c={pnlColor()} fw={500} className="font-mono tabular-nums">
+              {formatSignedPnl(portfolio().daily_pnl)}
+            </Text>
+          </span>
         </div>
       )}
     </Show>

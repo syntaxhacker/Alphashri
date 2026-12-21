@@ -1,12 +1,10 @@
-import { Show, createContext, onCleanup, type JSX, useContext } from "solid-js";
+import { Show, Suspense, createContext, lazy, onCleanup, type JSX, useContext } from "solid-js";
 import { createStore } from "solid-js/store";
 import { useNavigate } from "@solidjs/router";
 import { Portal } from "@/ui";
 import { fetchChartPreview } from "../../api/chartPreview";
 import { loadEchartsMini } from "../../utils/loadEcharts";
 import { useNotification } from "../../hooks/useNotification";
-import { HoverPreview } from "./preview/HoverPreview";
-import { ExpandedPanel } from "./preview/ExpandedPanel";
 import {
   classifyPreviewResponse,
   notifyErrorOnce,
@@ -20,6 +18,26 @@ import {
   type ExpandedState,
   type HoverState,
 } from "./preview/types";
+
+// Chart preview panels pull the chart renderer (and its pattern helpers) with them.
+// Load them only when a user actually hovers/expands, and warm the chunks on first intent.
+const loadHoverPreviewModule = () => import("./preview/HoverPreview");
+const loadExpandedPanelModule = () => import("./preview/ExpandedPanel");
+const HoverPreview = lazy(() => loadHoverPreviewModule().then((m) => ({ default: m.HoverPreview })));
+const ExpandedPanel = lazy(() => loadExpandedPanelModule().then((m) => ({ default: m.ExpandedPanel })));
+
+let hoverPreviewPreloaded = false;
+let expandedPanelPreloaded = false;
+const preloadHoverPreview = () => {
+  if (hoverPreviewPreloaded) return;
+  hoverPreviewPreloaded = true;
+  void loadHoverPreviewModule();
+};
+const preloadExpandedPanel = () => {
+  if (expandedPanelPreloaded) return;
+  expandedPanelPreloaded = true;
+  void loadExpandedPanelModule();
+};
 
 export type { ChartInstanceBox } from "./preview/types";
 
@@ -105,6 +123,7 @@ export function PreviewChartProvider(props: { children?: JSX.Element }) {
   const showPreviewChart = (event: MouseEvent, symbol: string) => {
     // Prefetch once; repeating the dynamic import on every pointer move is wasted work.
     prefetchEcharts();
+    preloadHoverPreview();
     // Immediately clear any pending show to prevent stale previews
     if (hoverTimer) {
       clearTimeout(hoverTimer);
@@ -185,6 +204,7 @@ export function PreviewChartProvider(props: { children?: JSX.Element }) {
 
   const toggleExpandedChart = (symbol: string) => {
     prefetchEcharts();
+    preloadExpandedPanel();
     hidePreviewChart();
     const wasOpenForSymbol = expandedState.visible && expandedState.symbol === symbol;
     if (wasOpenForSymbol) {
@@ -263,34 +283,38 @@ export function PreviewChartProvider(props: { children?: JSX.Element }) {
 
       <Show when={hoverState.visible && hoverState.symbol}>
         <Portal>
-          <HoverPreview
-            symbol={hoverState.symbol!}
-            x={hoverState.x}
-            y={hoverState.y}
-            data={hoverState.data}
-            loading={hoverState.loading}
-            error={hoverState.error}
-            chartBox={hoverChartBox}
-          />
+          <Suspense fallback={null}>
+            <HoverPreview
+              symbol={hoverState.symbol!}
+              x={hoverState.x}
+              y={hoverState.y}
+              data={hoverState.data}
+              loading={hoverState.loading}
+              error={hoverState.error}
+              chartBox={hoverChartBox}
+            />
+          </Suspense>
         </Portal>
       </Show>
 
       <Show when={expandedState.visible && expandedState.symbol}>
         <Portal>
-          <ExpandedPanel
-            symbol={expandedState.symbol!}
-            data={expandedState.data}
-            loading={expandedState.loading}
-            error={expandedState.error}
-            timeframe={expandedState.timeframe}
-            orMinutes={expandedState.orMinutes}
-            chartBox={expandedChartBox}
-            onTimeframeChange={setTimeframe}
-            onOrMinutesChange={setOrMinutes}
-            onClose={collapseChart}
-            onOpenFull={openFullChart}
-            onRetry={retryExpanded}
-          />
+          <Suspense fallback={null}>
+            <ExpandedPanel
+              symbol={expandedState.symbol!}
+              data={expandedState.data}
+              loading={expandedState.loading}
+              error={expandedState.error}
+              timeframe={expandedState.timeframe}
+              orMinutes={expandedState.orMinutes}
+              chartBox={expandedChartBox}
+              onTimeframeChange={setTimeframe}
+              onOrMinutesChange={setOrMinutes}
+              onClose={collapseChart}
+              onOpenFull={openFullChart}
+              onRetry={retryExpanded}
+            />
+          </Suspense>
         </Portal>
       </Show>
     </PreviewChartContext.Provider>

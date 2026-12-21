@@ -13,6 +13,7 @@ vi.mock("@/api/levels", () => ({
 
 vi.mock("./PatternTradingViewChart", () => ({
   PatternTradingViewChart: () => <div data-testid="patterns-tv-chart" />,
+  patternChartDataSignature: (data: unknown) => JSON.stringify(data),
 }));
 
 const HIT: PatternHitDTO = {
@@ -69,7 +70,7 @@ describe("real modal", () => {
     __resetChartIndicatorPrefsForTests();
   });
 
-  test("renders a real title, timeframe/replay controls and a 28px close button", () => {
+  test("renders a real title, timeframe/replay controls and the 24px shared close button", () => {
     render(() => (
       <PatternFullscreenView
         opened
@@ -89,6 +90,8 @@ describe("real modal", () => {
     expect(screen.getByTestId("patterns-fullscreen-asof-controls")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-fullscreen-asof-from")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-fullscreen-asof-to")).toBeInTheDocument();
-    expect(screen.getByLabelText("close")).toHaveClass("size-7");
+    // Modal renders the shared CloseButton at size="md" (xs control step,
+    // 24px); the old inline button was size-7 (28px).
+    expect(screen.getByLabelText("close")).toHaveClass("w-6", "h-6");
   });
 });

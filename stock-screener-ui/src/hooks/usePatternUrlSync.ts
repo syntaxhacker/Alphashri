@@ -103,6 +103,21 @@ function multiParam(params: URLSearchParams, key: string, plural: string, upper 
 }
 
 /**
+ * Comma-separated values from every repeat of `key`, trimmed, lowercased and
+ * deduped in first-seen order (the `setup=` / `seqstatus=` shapes).
+ */
+function csvLowerValues(params: URLSearchParams, key: string): string[] {
+  const out: string[] = [];
+  for (const raw of params.getAll(key)) {
+    for (const part of raw.split(",")) {
+      const value = part.trim().toLowerCase();
+      if (value && !out.includes(value)) out.push(value);
+    }
+  }
+  return out;
+}
+
+/**
  * Parse the pattern-related query params into an active selection + filter
  * patch. Unknown/blank params are ignored; repeated keys map to array filters.
  * Blank or invalid `universe`/`tf` parse as null (no selection), never as "" —
@@ -124,13 +139,7 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   if (direction.length > 0) filters.direction = direction;
   const status = multiParam(params, "status", "statuses");
   if (status.length > 0) filters.status = status;
-  const setup: string[] = [];
-  for (const raw of params.getAll("setup")) {
-    for (const part of raw.split(",")) {
-      const value = part.trim().toLowerCase();
-      if (value && !setup.includes(value)) setup.push(value);
-    }
-  }
+  const setup = csvLowerValues(params, "setup");
   if (setup.length > 0) filters.display_statuses = setup;
 
   const quality = params.get("quality");
@@ -170,13 +179,7 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   if (sequenceGapDays != null) filters.sequence_gap_days = sequenceGapDays;
   const sequenceMaxBars = numberOrNull(params.get("seqbars"));
   if (sequenceMaxBars != null) filters.sequence_max_bars = sequenceMaxBars;
-  const sequenceStepStatus: string[] = [];
-  for (const raw of params.getAll("seqstatus")) {
-    for (const part of raw.split(",")) {
-      const value = part.trim().toLowerCase();
-      if (value && !sequenceStepStatus.includes(value)) sequenceStepStatus.push(value);
-    }
-  }
+  const sequenceStepStatus = csvLowerValues(params, "seqstatus");
   if (sequenceStepStatus.length > 0) filters.sequence_step_status = sequenceStepStatus;
 
   // Patterns-per-symbol view depth (1/3/5). Non-positive values mean "unset".

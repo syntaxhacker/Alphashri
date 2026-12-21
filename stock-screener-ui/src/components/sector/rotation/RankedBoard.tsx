@@ -2,7 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, type JSX } from "sol
 import { Text } from "@/ui";
 import { alpha, NEGATIVE, POSITIVE, PRIMARY } from "@/ui/palette";
 import type { RotationPeriod, RotationRow } from "@/types/rotation";
-import { ROTATION_QUADRANT_LABELS } from "../rotationStatus";
+import { ROTATION_QUADRANT_LABELS, rotationKindTitle, rotationQuadrantTitle } from "../rotationStatus";
 import {
   finiteReturn,
   formatReturn,
@@ -22,16 +22,26 @@ import {
 // Checkbox | Group | Δ | Return+bar | RS | Mom | [Heading | Travel] | State
 // Round-4 rebalance: RS/Mom minimums widened (40/52px) so label+glyph fit at
 // their maxes too, funded by trimming Return max 120→104 and State max
-// 84→78 and the Δ/checkbox/State minimums. Minimums sum to 440px; + 6×2px
-// gaps + 2×4px padding = 460px exactly. Finite-track growth capacity above
-// the minimums is 46px, so Group holds its 150px floor until the panel
-// exceeds ~506px, then the 1fr Group track absorbs all remaining slack
-// (round-3 truncation defect). The trail variant adds Heading/Travel
-// minimums (66px + 2 gaps) and only renders when trail data is present,
-// which production does not send.
+// 84→78 and the Δ/checkbox/State minimums. Grouped minimums sum to 378px;
+// + 5×2px gaps + 2×4px padding = 396px. The flat State track adds its 62px
+// minimum and one gap back, restoring the round-4 460px budget exactly.
+// Finite-track growth capacity above the minimums is 46px, so Group holds
+// its 150px floor until the panel exceeds ~506px, then the 1fr Group track
+// absorbs all remaining slack (round-3 truncation defect). The trail variant
+// adds Heading/Travel minimums (66px + 2 gaps) and only renders when trail
+// data is present, which production does not send.
+//
+// State is a flat-mode column only: in grouped mode every row already sits
+// under a sticky quadrant header, so a per-row quadrant chip repeats the same
+// word and spends 62-78px doing it. Sorting flattens the groups, so the chip
+// returns with the State track.
 const BOARD_GRID =
+  "grid-cols-[minmax(16px,20px)_minmax(150px,1fr)_minmax(28px,34px)_minmax(92px,104px)_minmax(40px,44px)_minmax(52px,56px)]";
+const BOARD_GRID_STATE =
   "grid-cols-[minmax(16px,20px)_minmax(150px,1fr)_minmax(28px,34px)_minmax(92px,104px)_minmax(40px,44px)_minmax(52px,56px)_minmax(62px,78px)]";
 const BOARD_GRID_TRAIL =
+  "grid-cols-[minmax(16px,20px)_minmax(150px,1fr)_minmax(28px,34px)_minmax(92px,104px)_minmax(40px,44px)_minmax(52px,56px)_minmax(26px,32px)_minmax(40px,48px)]";
+const BOARD_GRID_TRAIL_STATE =
   "grid-cols-[minmax(16px,20px)_minmax(150px,1fr)_minmax(28px,34px)_minmax(92px,104px)_minmax(40px,44px)_minmax(52px,56px)_minmax(26px,32px)_minmax(40px,48px)_minmax(62px,78px)]";
 /** Column-header height is the literal h-[26px] below; group headers stick beneath it. */
 
@@ -192,7 +202,12 @@ export function RankedBoard(props: RankedBoardProps) {
   const hasTrailCols = createMemo(() =>
     props.rows.some((row) => Array.isArray(row.trail) && row.trail.length >= 2),
   );
-  const gridClass = () => (hasTrailCols() ? BOARD_GRID_TRAIL : BOARD_GRID);
+  // Grouped mode already labels the quadrant on every sticky group header.
+  const showState = () => sort() !== null;
+  const gridClass = () => {
+    if (hasTrailCols()) return showState() ? BOARD_GRID_TRAIL_STATE : BOARD_GRID_TRAIL;
+    return showState() ? BOARD_GRID_STATE : BOARD_GRID;
+  };
 
   const groups = createMemo(() => groupRowsByQuadrant(props.rows));
   const sortedRows = createMemo(() =>
@@ -350,7 +365,7 @@ export function RankedBoard(props: RankedBoardProps) {
           <span
             data-testid={`rotation-board-name-${row.id}`}
             class="min-w-0 truncate [flex-shrink:0.05] text-ui-micro font-semibold text-fin-text"
-            title={`${row.category || row.kind} · ${row.quadrant} · ${row.covered}/${row.members} covered`}
+            title={`${row.category || rotationKindTitle(row.kind)} · ${rotationQuadrantTitle(row.quadrant)} · ${row.covered} of ${row.members} members`}
           >
             {`${row.name} `}
           </span>
@@ -416,9 +431,11 @@ export function RankedBoard(props: RankedBoardProps) {
           </span>
         </Show>
 
-        <span class="flex min-w-0 items-center justify-center gap-1">
-          <QuadrantChip row={row} />
-        </span>
+        <Show when={showState()}>
+          <span class="flex min-w-0 items-center justify-center gap-1">
+            <QuadrantChip row={row} />
+          </span>
+        </Show>
         </button>
       </div>
     );
@@ -511,13 +528,15 @@ export function RankedBoard(props: RankedBoardProps) {
               Travel
             </span>
           </Show>
-          <span
-            data-testid="rotation-board-header-state"
-            title="RRG quadrant (RS×Mom vs 50)"
-            class="flex min-w-0 items-center justify-center text-ui-micro font-bold tracking-[0.3px] text-fin-text-muted uppercase"
-          >
-            State
-          </span>
+          <Show when={showState()}>
+            <span
+              data-testid="rotation-board-header-state"
+              title="RRG quadrant (RS×Mom vs 50)"
+              class="flex min-w-0 items-center justify-center text-ui-micro font-bold tracking-[0.3px] text-fin-text-muted uppercase"
+            >
+              State
+            </span>
+          </Show>
         </div>
 
         <Show

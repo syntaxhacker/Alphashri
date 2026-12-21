@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MNQ chart-pattern research wave — unified evidence report</title>
+<style>
+:root{--bg:#0D1117;--panel:#161B22;--raised:#1F242D;--border:#30363D;--text:#E6EDF3;--dim:#B1BAC4;--muted:#8B949E;--blue:#1F6FEB;--blue2:#58A6FF;--green:#3FB950;--red:#F85149;--amber:#D29922;--purple:#BC8CFF}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0 auto;padding:28px 40px 80px;max-width:1500px;line-height:1.55;font-size:14px}
+h1{font-size:30px;margin:0 0 6px;letter-spacing:-.3px}
+h2{font-size:21px;margin:42px 0 12px;padding:0 0 7px 12px;border-left:4px solid var(--blue);border-bottom:1px solid var(--border)}
+h3{font-size:16.5px;margin:26px 0 8px;color:var(--text)}
+h4{font-size:14px;margin:18px 0 6px;color:var(--blue2);text-transform:uppercase;letter-spacing:.6px}
+p{margin:8px 0}
+a{color:var(--blue2)}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:1px 5px;color:#C9D1D9;word-break:break-word}
+.sub{color:var(--dim);font-size:14.5px;margin:0 0 14px}
+.meta{color:var(--muted);font-size:12.5px;margin:0 0 20px}
+.meta b{color:var(--dim)}
+.verdict{border:1px solid #1F6FEB55;border-left:6px solid var(--blue);background:linear-gradient(180deg,#121A26,#0F1520);border-radius:8px;padding:18px 22px;margin:18px 0 24px}
+.verdict h2{border:0;padding:0;margin:0 0 8px;font-size:19px}
+.verdict ol{margin:8px 0 0;padding-left:22px}
+.verdict li{margin:5px 0}
+.warn{background:var(--panel);border-left:3px solid var(--amber);padding:10px 14px;margin:14px 0;border-radius:0 6px 6px 0}
+.good{background:var(--panel);border-left:3px solid var(--green);padding:10px 14px;margin:14px 0;border-radius:0 6px 6px 0}
+.bad{background:var(--panel);border-left:3px solid var(--red);padding:10px 14px;margin:14px 0;border-radius:0 6px 6px 0}
+.note{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:10px 14px;margin:14px 0;color:var(--dim);font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:18px 0 8px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:13px 15px;min-height:104px}
+.card .k{font-size:24px;font-weight:700;letter-spacing:-.5px;line-height:1.2}
+.card .l{font-size:12px;color:var(--dim);margin-top:6px;line-height:1.4}
+.card .s{font-size:11px;color:var(--muted);margin-top:5px}
+.card.g .k{color:var(--green)} .card.r .k{color:var(--red)} .card.a .k{color:var(--amber)} .card.b .k{color:var(--blue2)}
+.table-scroll{overflow-x:auto;margin:12px 0 6px}
+table{border-collapse:collapse;width:100%;font-size:12.5px;margin:0 0 4px}
+th,td{border:1px solid var(--border);padding:5px 7px;text-align:right;vertical-align:top;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}
+td.l,th.l{text-align:left}
+th{background:var(--panel);color:var(--text);font-weight:600;position:sticky;top:0}
+tr:nth-child(even) td{background:#0F141B}
+tr:hover td{background:#151C25}
+.pos{color:var(--green);font-weight:600}.neg{color:var(--red);font-weight:600}.dim{color:var(--dim)}.amb{color:var(--amber);font-weight:600}.mut{color:var(--muted)}
+.src{display:block;font-size:11px;color:var(--muted);margin:3px 0 16px}
+.tag{display:inline-block;font-size:10.5px;padding:1px 6px;border-radius:10px;border:1px solid var(--border);color:var(--dim);background:var(--panel);margin:0 3px 3px 0;white-space:nowrap}
+.tag.g{color:var(--green);border-color:#3FB95055}.tag.r{color:var(--red);border-color:#F8514955}.tag.a{color:var(--amber);border-color:#D2992255}.tag.b{color:var(--blue2);border-color:#58A6FF55}
+.pills{margin:8px 0 18px}
+.pills a{display:inline-block;margin:2px 5px 2px 0;padding:2px 9px;border:1px solid var(--border);border-radius:12px;color:var(--text);text-decoration:none;font-size:12px}
+.pills a:hover{background:var(--panel);border-color:var(--blue2)}
+ul,ol{margin:7px 0;padding-left:24px}
+li{margin:4px 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px 20px}
+.grid2 > div{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 15px}
+.grid2 h4{margin-top:0}
+hr{border:0;border-top:1px solid var(--border);margin:26px 0}
+.foot{color:var(--muted);font-size:12px;margin-top:40px;border-top:1px solid var(--border);padding-top:12px}
+.big{font-size:15px}
+@media (max-width:900px){body{padding:16px}.grid2{grid-template-columns:1fr}}
+
+/* == VISUALS CSS START == */
+figure.fig{margin:18px 0;padding:14px 16px 12px;background:var(--panel);border:1px solid var(--border);border-radius:10px;max-width:1400px}
+figure.fig a{display:block;line-height:0}
+figure.fig img{display:block;width:100%;height:auto;border-radius:6px;background:#0B0F14;border:1px solid #21262D}
+figure.fig figcaption{margin-top:10px;font-size:12.5px;color:var(--dim);line-height:1.5}
+figure.fig .fig-title{font-size:13.5px;font-weight:600;color:var(--text);line-height:1.4}
+figure.fig .fig-caption{margin-top:4px}
+figure.fig .fig-badges{margin:5px 0 2px}
+figure.fig .fig-outcome{margin-top:7px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;color:var(--muted);background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:3px 7px;display:inline-block;line-height:1.45;word-break:break-word}
+figure.fig .fig-note{margin-top:6px;font-size:11.5px;color:var(--muted);font-style:italic}
+figure.gallery-fig{max-width:1250px}
+figure.atlas-fig{max-width:1400px}
+.section-sub{color:var(--dim);font-size:13.5px;margin:0 0 10px;max-width:1100px}
+h3 .count, h2 .count{display:inline-block;font-size:11px;font-weight:600;color:var(--blue2);border:1px solid #58A6FF55;border-radius:10px;padding:0 7px;margin-left:6px;vertical-align:middle;background:#58A6FF14;letter-spacing:0}
+.pills.sub{margin:4px 0 16px}
+.pills.sub a{font-size:11.5px;padding:1px 8px}
+h2[id],h3[id],figure[id]{scroll-margin-top:14px}
+@media (max-width:900px){figure.fig{padding:10px}figure.fig .fig-title{font-size:12.5px}}
+/* == VISUALS CSS END == */
+
+</style></head><body>
+
+<h1>MNQ chart-pattern research wave</h1>
+<p class="sub">Unified evidence report across ten research lanes, W / Inverse W validation and detector QA.</p>
+<p class="meta"><b>Instrument:</b> MNQ=F (Micro E-mini Nasdaq-100 futures) · <b>Scope:</b> 49 registered detectors, 5 pattern families, ≈24k deduped events across lanes (overlapping, not independent) ·
+<b>Intraday data:</b> cached 5m/15m/30m/60m bars, 2026-10-09 → 2026-12-18 UTC (~70 days) · <b>Extended:</b> 2.4y 60m, 2y daily (W/IW), 5y daily (60m/daily lane) ·
+<b>Last updated:</b> 2026-12-19 06:39 UTC<!-- VISUALS META START --> · <b>Embedded visuals:</b> 68 figures (8 overview · 10 analysis · 44 real-MNQ gallery · 6 schematics)<!-- VISUALS META END --> · <b>Companion file:</b> <a href="LEARNINGS.md">LEARNINGS.md</a> · <a href="pattern_verdicts.csv">pattern_verdicts.csv</a></p>
+
+<!-- VISUALS NAV START -->
+<div class="pills"><a href="#visual-dashboard">Visual dashboard</a><a href="#all-charts">All charts</a><a href="#gallery">Pattern gallery</a><a href="#atlas">Pattern atlas</a><a href="#verdict">Verdict</a><a href="#numbers">Key numbers</a><a href="#tiers">Evidence tiers</a><a href="#lanes">Lanes</a><a href="#groups">Pattern groups</a><a href="#wiw">W / IW</a><a href="#qa">Detector QA</a><a href="#method">Methodology</a><a href="#caveats">Caveats</a><a href="#artifacts">Artifacts</a><a href="#next">Next tests</a></div>
+<!-- VISUALS NAV END -->
+
+<div class="verdict" id="verdict">
+<h2>Executive verdict</h2>
+<p class="big"><b>No chart pattern shows a robust standalone or tradable edge on MNQ.</b> After direction-matched baselines, costs, multiplicity and episode de-overlap, every positive result is small, regime-specific, or unproven. This is an evidence report, not a strategy recommendation.</p>
+<ol>
+<li><b>0 patterns pass the full gate stack.</b> The strongest statistical survivors were downgraded on follow-up.</li>
+<li><b>5m bullish harami</b> is the only FDR survivor that passed its follow-up checks (n=467, +0.064pp / 20 bars, q&lt;0.001; clean subset +0.063pp, CI [+0.023,+0.106]) but is still small. The candlestick lane's separate n=620 follow-up calls it a <b>weak watch-list</b> lead: +0.045pp, p=.0165, CI includes 0, sign test null, Bonferroni 1.0, no MFE uplift.</li>
+<li><b>15m evening star</b> is the best replicated nominal lead (+0.176pp at 10 bars, n=64, p=.015, fails multiplicity; the 15m/30m lane measures +0.215% on 15m, day-block CI +0.051..+0.381, p=.009, but the 30m cell is p=.305, the single matched cross-TF pair disagrees, and BH q=.315). <b>Promising, unproven, low-priority watch-list.</b></li>
+<li><b>Daily bullish ABCD</b> is promising at n=19 (de-overlapped +20d +3.05%, CI +0.18..+5.77) but +10d CI includes 0, p=.185 and BH q=1.0. <b>Not robust.</b></li>
+<li><b>W / Inverse W have no reliable edge</b>: 795 confirmed events / 517 clusters, +20-bar edge +0.001%, CI −0.093..+0.092, p=.51. Premarket W is a multiplicity-limited hint (p≈.002 uncorrected).</li>
+<li><b>Many detectors are unassessable on MNQ</b>: 8 of 49 never fire in QA, 7 fire &lt;5 times; harmonics, flags/pennants and V patterns are effectively inert.</li>
+</ol>
+</div>
+
+<!-- VISUALS DASHBOARD START -->
+<h2 id="visual-dashboard">Visual dashboard</h2>
+<p class="section-sub">The four charts that carry the core story: the sample path, candidate effects with confidence intervals, W / Inverse W validation, and detector coverage. Every image in this report is clickable and opens full-size in a new tab; the complete figure sets follow in <a href="#all-charts">All charts</a>, the <a href="#gallery">Pattern gallery</a> and the <a href="#atlas">Pattern atlas</a>.</p>
+<figure class="fig" id="fig-regime-path">
+<a href="figures/overview/regime_path.png" target="_blank" rel="noopener"><img src="figures/overview/regime_path.png" alt="Top panel: blue 5m close line falling from about 31,100 to a low near 25,065 in late November, then recovering to about 28,067. Shaded thirds are annotated -2,406, -2,462 and +1,815 pts. Bottom panel: red drawdown from the running peak, reaching about -6,219 pts."></a>
+<figcaption><div class="fig-title">MNQ 5m price path, Oct 9 - Dec 18 2026</div><div class="fig-caption">The cached 5m sample fell -3,055 pts (-9.8%) from 31,122 to 28,067. Equal thirds returned -2,406 / -2,462 / +1,815 pts: a V-shaped path, but the final third retraces only ~48% of the -6,219-pt peak-to-trough drawdown, so the sample remains a net bear regime.</div></figcaption>
+</figure>
+<figure class="fig" id="fig-evidence-forest">
+<a href="figures/overview/evidence_forest.png" target="_blank" rel="noopener"><img src="figures/overview/evidence_forest.png" alt="Forest plot. Left panel: W/IW +0.001 [-0.093, 0.092], 5m harami +0.045 [-0.007, 0.067], 15m evening star +0.215 [0.051, 0.381], 30m inverse H&amp;S +0.383 [-0.055, 0.631], all yellow except evening star which is green. Right panel: daily ABCD +3.05 [0.18, 5.77], green, with a dashed line at the +1.05% long baseline."></a>
+<figcaption><div class="fig-title">Candidate effects with 95% bootstrap CIs</div><div class="fig-caption">Key intraday candidates (left) and daily ABCD (right) in percentage points of return, with the lanes&#x27; 95% bootstrap CIs and a zero line. Every intraday CI spans zero; daily ABCD&#x27;s CI excludes zero but it has BH q=1.0. Nothing here survives multiplicity correction.</div></figcaption>
+</figure>
+<figure class="fig" id="fig-wiw-edges">
+<a href="figures/analysis/wiw_edges.png" target="_blank" rel="noopener"><img src="figures/analysis/wiw_edges.png" alt="Three-panel dark figure: bars with CI for overall W and IW, a long forest of session slices, and paired target/stop bars by reward-risk bucket."></a>
+<figcaption><div class="fig-title">W / Inverse W validation across slices</div><div class="fig-caption">Three panels from the W/Inverse-W validation lane: (a) overall, W, IW and 60m-extended W 20-bar edges with CIs; (b) session × pattern edges with CI and verdicts; (c) reward:risk geometry buckets showing target-first versus stop-first rates and mean R. Edges and forward means are in pp of price return; mean R is a ratio and target/stop are first-touch rates. CIs are wide and only isolated slices are robust. Source: w-iw-validation/summary.csv.</div></figcaption>
+</figure>
+<figure class="fig" id="fig-detector-coverage">
+<a href="figures/overview/detector_coverage.png" target="_blank" rel="noopener"><img src="figures/overview/detector_coverage.png" alt="Left: three horizontal bars - 34 active (at least 5 episodes), 7 rare (1-4 episodes), 8 silent. Right: 49 sorted horizontal episode bars, with one_two_three_reversal highest at 580 and the silent detectors at zero, colored blue, yellow and gray."></a>
+<figcaption><div class="fig-title">Detector coverage across 49 registered patterns</div><div class="fig-caption">41/49 detectors fired (5,488 raw hits to 4,049 episodes), 8 never fired and 7 have fewer than 5 episodes. The right panel sorts every detector by episodes; the left splits the registry into active, rare and silent.</div></figcaption>
+</figure>
+<!-- VISUALS DASHBOARD END -->
+
+<h2 id="numbers">Key numbers</h2>
+<div class="cards">
+<div class="card b"><div class="k">10 + 2</div><div class="l">research lanes + W/IW validation &amp; detector QA synthesized</div><div class="s">all under mnq-pattern-research/</div></div>
+<div class="card r"><div class="k">0</div><div class="l">patterns passing the full robustness gate after follow-up</div><div class="s">no robust tradable edge</div></div>
+<div class="card a"><div class="k">−9.8%</div><div class="l">MNQ move over the cached period (31,122 → 28,067), V-shaped</div><div class="s">5m thirds: −2,406 / −2,462 / +1,815 pts</div></div>
+<div class="card a"><div class="k">1.25 pts</div><div class="l">base round-turn cost = 5 ticks = $2.50 per contract</div><div class="s">range 0.5–2.5 pts · MNQ $2/pt · tick $0.50</div></div>
+<div class="card a"><div class="k">51.8% / 56.2%</div><div class="l">break-even win rate at 5m 1R with 35-pt / 10-pt risk</div><div class="s">base cost; before any edge</div></div>
+<div class="card b"><div class="k">≈24k</div><div class="l">deduped events across lanes (5,385 candle · 4,355 5m broad · 6,952 reversal core · 795 W/IW …)</div><div class="s">overlapping across lanes, not independent</div></div>
+<div class="card r"><div class="k">+0.001%</div><div class="l">W/IW +20-bar edge vs session-matched baseline (CI −0.093..+0.092, p=.51)</div><div class="s">795 events · 517 clusters · 97% RR&lt;1</div></div>
+<div class="card a"><div class="k">8 / 7 / 7</div><div class="l">detectors never firing / firing &lt;5 times / repaint-by-anchoring</div><div class="s">QA: 4,049 episodes over 49 detectors</div></div>
+<div class="card a"><div class="k">29.0%</div><div class="l">episodes whose measured-move target is &gt;5 ATR away</div><div class="s">median 2.48 ATR · p90 10.15 · max 81.4</div></div>
+<div class="card a"><div class="k">25.7%</div><div class="l">QA episodes with status <code>failed</code></div><div class="s">42.4% confirmed · 32.0% forming</div></div>
+</div>
+<p class="src">Sources: baseline-qa/LEARNINGS.md &amp; FOLLOWUP_qa_triage.md; mnq-5m-broad; candlestick-intraday; reversal-core-intraday; w-iw-validation/LEARNINGS.md.</p>
+
+<h2 id="tiers">Evidence tiers</h2>
+<p>Tiers describe <b>strength of evidence</b>, not profitability. Even Tier B entries are not tradeable without an execution model. Full rows: <a href="pattern_verdicts.csv">pattern_verdicts.csv</a>.</p>
+<div class="table-scroll"><table>
+<tr><th class="l">Tier</th><th class="l">Meaning</th><th class="l">Patterns (representative)</th></tr>
+<tr><td class="l"><span class="tag g">A</span> Robust small edge</td><td class="l">Survives the lane's full correction and follow-up checks</td><td class="l"><b>None after follow-up.</b> Three groups survived BH q&lt;0.10 in the 5m broad lane (H&amp;S, bullish harami, triple bottom); bullish harami is the only FDR survivor that passed its follow-up checks (clean +0.063, CI [+0.023,+0.106]) but is still small and fails the stricter candlestick-lane checks (CI includes 0, sign null, Bonferroni 1.0).</td></tr>
+<tr><td class="l"><span class="tag b">B</span> Watch-list / promising</td><td class="l">Positive, often replicated, but fails multiplicity, de-overlap or OOS</td><td class="l">15m evening star · daily bullish ABCD · 5m H&amp;S bear · 30m inverse H&amp;S · 30m rectangle bear · 5m 1-2-3 both ways · 5m inverse H&amp;S · premarket W · 5m bullish harami (downgraded)</td></tr>
+<tr><td class="l"><span class="tag a">C</span> Unproven / noise</td><td class="l">Near zero, or driven by overlap, status or one window</td><td class="l">5m double/triple bottom (artifact) · 5m triple top · 5m hammer · curve_bearish · cup_handle · inverse cup · pooled 1-2-3 · rounding bottom · diamond pair · 30m ascending triangle · 60m bullish harami · 60m_ext W/IW</td></tr>
+<tr><td class="l"><span class="tag r">D</span> Negative / anti-signal</td><td class="l">Evidence points against the nominal direction; <b>fading is not validated</b></td><td class="l">rising wedge (5m broad, 30m) · descending triangle 30m (inverted) · bullish engulfing 15m/30m · hammer 15m/30m · 30m triple bottom / double bottom · 5m shooting star · 60m bullish engulfing · daily bearish harami/engulfing/evening star/ABCD vs short baseline · bearish reversals 15m/30m</td></tr>
+<tr><td class="l"><span class="tag">E</span> Unassessable / dead</td><td class="l">Never fired, &lt;5 fires, or geometry cannot occur on MNQ</td><td class="l">v_bottom · v_top (8% leg impossible; max 5.4–8.0%) · gartley · crab · island_reversal · exhaustion_gap · symmetric_triangle · broadening_formation · bull_flag · bear_flag · pennant · bat · butterfly · diamond_bottom/top (&lt;5)</td></tr>
+</table></div>
+<p class="src">Tier assignments synthesize each lane's LEARNINGS/FOLLOWUP plus the QA coverage table; see LEARNINGS.md §6.</p>
+
+<h2 id="lanes">Findings by lane</h2>
+
+<div class="table-scroll"><table>
+<tr><th class="l">Lane</th><th class="l">Data / method</th><th>Events</th><th class="l">Headline</th><th class="l">Verdict</th></tr>
+<tr><td class="l"><b>1 · candlestick-intraday</b></td><td class="l">12 candle detectors, 5/15/30/60m, rolling 180-bar window, step 1, cooldown 5, next-open, permutation ×144</td><td>5,385</td><td class="l">No cell survives Bonferroni (min corrected p=.79). Best nominal: 5m harami h20 +0.045% (p=.0165), 15m evening star h10 +0.176% (p=.0125).</td><td class="l"><span class="tag a">unproven</span> harami weak watch-list; evening star promising</td></tr>
+<tr><td class="l"><b>2 · reversal-core-intraday</b></td><td class="l">H&amp;S, inverse H&amp;S, double/triple bottoms/tops + probe; 10-bar cooldown; 220-bar window</td><td>6,952</td><td class="l">5m |edge| ≤ 0.05%. 30m inverse H&amp;S +0.383% (n=75, CI −0.055..+0.631, p=.102, no BH). Bearish reversals underperform the short baseline at 15m/30m.</td><td class="l"><span class="tag a">unproven</span> 30m IHS lead only</td></tr>
+<tr><td class="l"><b>3 · reversal-patterns-intraday</b></td><td class="l">Wedges, diamonds, V, 1-2-3, rounding bottom; 250-bar causal window; step 2 (5m/15m), 1 (30m/60m)</td><td>314</td><td class="l">Every pooled CI includes 0. v_bottom/v_top cannot fire at 8%/20 bars; relaxed 3–4%/40-bar variants are weak and mixed (all CIs include 0, 44 unique structures). Diamonds are the same 11 structures with no directional edge. 54% past stop/target at entry.</td><td class="l"><span class="tag">no evidence</span></td></tr>
+<tr><td class="l"><b>4 · continuation-intraday</b></td><td class="l">Channels, flags, triangles, rectangle, consolidation; 250-bar window, step 1, episode clustering</td><td>1,968</td><td class="l">Channels flat (t≈0.1–0.2). 30m rectangle +0.44% but perm p=.111, q=.710. 30m descending triangle −0.81% (inverted anomaly, perm p=.002, q=.965).</td><td class="l"><span class="tag a">unproven</span> nothing survives FDR</td></tr>
+<tr><td class="l"><b>5 · cup-gaps-harmonics</b></td><td class="l">curve/cup, gaps, harmonics; 250-bar window; runtime steps 5m=5, 15m/30m=2, 60m=1</td><td>762</td><td class="l">curve_bearish +0.11% vs +0.06 excess, but 55% stop-first / 5% target. Breakaway gap 339 events = 29 formations. ABCD −0.72%. Gartley/crab/island/exhaustion = 0.</td><td class="l"><span class="tag">no capturable edge</span></td></tr>
+<tr><td class="l"><b>6 · mnq-5m-broad</b></td><td class="l">All 49 detectors, 5m, every 10th bar; day-block bootstrap; BH over 30–36 groups</td><td>4,355</td><td class="l">34/49 fired. BH q&lt;.10: H&amp;S bear n=26 +0.259%, triple bottom n=137 +0.141%, bullish harami n=467 +0.064%. Follow-up: only harami passes its checks (small); triple/double bottom are degenerate-entry artifacts.</td><td class="l"><span class="tag a">watch-list</span> harami only</td></tr>
+<tr><td class="l"><b>7 · mnq-60m-daily</b></td><td class="l">60m cache + 5y daily; step-1 expanding-window causal scan</td><td>871</td><td class="l">60m nothing convincing. Daily bullish ABCD n=19 (+4.32% at +20d vs +1.05% baseline), hammer n=18 (+2.62%). Follow-up: ABCD de-overlap +3.05% CI +0.18..+5.77 but p=.185, q=1.0; hammer weak/regime-dependent.</td><td class="l"><span class="tag a">promising</span> not robust</td></tr>
+<tr><td class="l"><b>8 · mnq-15m-30m</b></td><td class="l">49 detectors every bar, 220-bar window, freshness ≤6, cooldown 8/4 bars</td><td>2,620 fresh (1,584 / 1,036)</td><td class="l">1,567 / 999 directional. Evening star, 1-2-3 bear, inverse_w bear, descending channel bear positive on both TFs; bullish engulfing and hammer negative on both. Follow-up: 15m evening star stable (p=.009) but 30m p=.305, BH q=.315; bullish engulfing is a weak anti-signal, not a short signal.</td><td class="l"><span class="tag a">leads only</span> nothing survives BH/Bonferroni</td></tr>
+<tr><td class="l"><b>9 · w-iw-validation</b></td><td class="l">W/IW on 4 cached TFs + 2.4y 60m + 2y daily; 180-bar causal window; session-matched baseline; 106 buckets</td><td>795 confirmed / 517 clusters</td><td class="l">+20-bar edge +0.001%, CI −0.093..+0.092, p=.51. W vs IW no difference. 97% RR&lt;1. Premarket W p≈.002 uncorrected only.</td><td class="l"><span class="tag r">no reliable edge</span></td></tr>
+<tr><td class="l"><b>10 · baseline-qa</b></td><td class="l">Data audit, baselines, costs, detector QA (400-bar window, subsampled strides), fixed-R screen</td><td>4,049 QA episodes</td><td class="l">49 registered = 49 catalog, no crashes. 8 never fire, 7 &lt;5, 7 repaint-by-anchoring, 29% targets &gt;5 ATR, 114 ambiguous date labels (2.8%).</td><td class="l"><span class="tag a">QA defects</span> P0/P1/P2 list</td></tr>
+</table></div>
+<p class="src">Sources: each lane's LEARNINGS.md and FOLLOWUP_*.md under /workspaces/test-rag/.agent-artifacts/mnq-pattern-research/.</p>
+
+<h3>Lane notes (what each lane actually established)</h3>
+<div class="grid2">
+<div><h4>1 · Candlestick 5/15/30/60m</h4><p>138 cells, 5,385 events. 11 nominal p&lt;.05 vs 6.9 expected; 20 p&lt;.10 vs 13.8 expected. That excess is what noise plus dependence looks like. Harami's edge is carried by a few large winners (mean 0.030% vs median 0.011% at h20) and has no MFE uplift. Evening star is the better statistical profile (CI excludes 0 at h5/h10, sign and MW agree, cooldown-stable) but is n=64 and session-concentrated. Its p is method-dependent: .0125 in summary.csv (2,000-draw permutation), .0150 in the follow-up re-estimate, .009 in the 15m-30m lane's day-block bootstrap (n=47).</p></div>
+<div><h4>2 · Reversal core</h4><p>6,952 events. The 30m inverse H&amp;S mean is stable at +0.27…+0.36% across every cooldown, entry convention and both day halves; by session it is not stable (US cash +0.030%, win 41%, n=17; IST cash +0.491%; other +0.282%). MFE/MAE asymmetry (1.29 vs 0.85 baseline) supports a mechanism, but p=.102 two-sided and no correction rejects. The other 23 cells are neutral or negative.</p></div>
+<div><h4>3 · Reversal patterns</h4><p>314 events from 27,438 raw firings. Wedges are the only usable n (~105 each) and are flat. V patterns cannot fire at 8%/20 bars; research relaxations to 3–4%/40 bars gave +0.32/+0.41pp (t 1.51–1.71) but all CIs include 0 and 111 rows are 44 unique structures. Diamonds share identical geometry gates and are 11 structures scored twice (unsigned 10-bar 0.242% vs ~0.44% baseline). Among valid brackets, 4 target-first vs 106 stop-first.</p></div>
+<div><h4>4 · Continuation</h4><p>1,968 events. Channels: 110 episodes each, zero edge. Rectangle 30m: 7 episodes, LOO +0.37…+0.50%, cooldown-stable, but perm p=.111 and q=.710. Descending triangle 30m is the most robust-looking anomaly (7 episodes, perm p=.002) and it says bearish patterns rally; q=.965 on the t-family. Costs are second-order for the leads, first-order for channels.</p></div>
+<div><h4>5 · Cup / gaps / harmonics</h4><p>762 events. Only curve_bearish leans positive, and its own bracket stops out 55% of the time while hitting target 5%. Breakaway gap counts are re-emissions of 29 formations with a 59-bar median lag. ABCD is consistently negative. Harmonics are absent or anecdotal.</p></div>
+<div><h4>6 · 5m broad</h4><p>Full detector coverage on 5m. Three FDR survivors, all small. Follow-up shows the triple/double bottom edges live in entries already beyond the stop (clean subsets negative), while H&amp;S (n=26) and inverse H&amp;S (n=27) are too small to trust. Rising wedge is negative (anti-signal) but not cost-clearing.</p></div>
+<div><h4>7 · 60m / daily</h4><p>60m is a 10-week window: no convincing edge. Daily has 5 years and a strong long drift (+1.05% at 20d). Bullish ABCD and hammer beat that drift in-sample, but the follow-up's 102-group correction yields zero rejections. Daily bearish candles underperformed even the short baseline in the bull regime.</p></div>
+<div><h4>8 · 15m / 30m</h4><p>Exhaustive every-bar scan with freshness caps. The same four bearish-label patterns are positive on both TFs, and bullish engulfing/hammer are negative on both. Follow-up over 42 cells: no BH/Bonferroni survivors. 15m evening star is the only stable positive (n=47, +0.215%, CI +0.051..+0.381, p=.009, 0 degenerate, 51% target, mean R +0.37); the 30m cell is p=.305 and the one cross-TF pair disagrees. Bullish engulfing is a weak “avoid longs” tilt (15m p=.23, 30m p=.052, first-half concentrated), not a short signal. o123 / rising wedge / 30m double bottom have 62% / 40% / 28% stop-side degenerate entries.</p></div>
+<div><h4>9 · W / Inverse W</h4><p>795 confirmed events, 517 clusters, extended by 2.4y 60m and 2y daily. No edge overall or per pattern. The measured-move bracket is break-even before costs (mean R −0.003). 106 buckets produce chance-level counts of "robust" cells. Premarket W is the only cross-TF-consistent hint.</p></div>
+<div><h4>10 · Baseline / QA</h4><p>The period is a V: two down thirds then a +1,815-pt third. Direction-matched baselines are mandatory. Base cost is 1.25 pts. Detector QA found no crashes but real defects: edge-anchored repainting, dead patterns, status noise, unreachable targets, ambiguous date labels, and the 60m→1h mapping.</p></div>
+</div>
+
+<h2 id="groups">Findings by pattern group</h2>
+<div class="table-scroll"><table>
+<tr><th class="l">Group</th><th class="l">Best-supported read</th><th class="l">What fails / caveat</th><th class="l">Tier</th></tr>
+<tr><td class="l"><b>Candlesticks</b></td><td class="l">15m evening star bear (+0.176pp h10, n=64; 15m cell +0.215%, CI +0.051..+0.381, p=.009) · 5m bullish harami (+0.045pp, n=620)</td><td class="l">No multiplicity survivor; harami CI includes 0 and sign test is null; evening star h20 fades, 30m p=.305, the single cross-TF pair disagrees and BH q=.315. Bullish engulfing is a weak anti-signal tilt, not a short signal; hammer is negative on 15m/30m.</td><td class="l"><span class="tag a">B/C</span></td></tr>
+<tr><td class="l"><b>Reversal shapes</b></td><td class="l">30m inverse H&amp;S (+0.383%, n=75) · 5m H&amp;S bear (+0.259%, n=26)</td><td class="l">Neither survives correction (p=.102; n=26). Bearish reversals underperform the short baseline at 15m/30m. 5m double/triple bottoms are degenerate-entry artifacts.</td><td class="l"><span class="tag a">B</span></td></tr>
+<tr><td class="l"><b>Wedges / diamonds / V</b></td><td class="l">Nothing; wedges are flat at n≈105</td><td class="l">V bottom/top cannot fire at 8%/20 bars; relaxed 3–4%/40-bar variants are weak and mixed (all CIs include 0, 44 unique structures). Diamond bottom/top share identical gates: one structure with no directional edge. Rising wedge is negative for its bearish label.</td><td class="l"><span class="tag">C/E</span></td></tr>
+<tr><td class="l"><b>Continuation / consolidation</b></td><td class="l">30m rectangle bear (+0.44%, 7 eps) · 30m descending triangle (inverted, −0.81%)</td><td class="l">Rectangle perm p=.111, q=.710; descending triangle q=.965 and points opposite to its label; channels are flat; flags are dead.</td><td class="l"><span class="tag a">C</span></td></tr>
+<tr><td class="l"><b>Cup / curve / gaps</b></td><td class="l">curve_bearish (+0.11%, excess +0.06, n=238)</td><td class="l">Stop-first 55% vs target 5%; edge-anchored detector; breakaway gap is stale/inflated; cup and inverse cup are flat.</td><td class="l"><span class="tag">C</span></td></tr>
+<tr><td class="l"><b>Harmonics</b></td><td class="l">Daily bullish ABCD (+4.32% at +20d, n=19) is the only harmonic with a real sample</td><td class="l">Intraday ABCD −0.72% (n=25); gartley/crab never fire; bat n=8; butterfly n=2. Daily ABCD p=.185, q=1.0.</td><td class="l"><span class="tag a">B</span> daily only</td></tr>
+<tr><td class="l"><b>W / Inverse W</b></td><td class="l">Premarket W hint (+0.362%, p≈.002 uncorrected)</td><td class="l">Overall edge +0.001% (p=.51); W vs IW no difference; 97% RR&lt;1; 5 of 106 buckets nominal at chance level.</td><td class="l"><span class="tag r">D for edge</span></td></tr>
+</table></div>
+<p class="src">Sources: lane summary tables; W/IW summary.csv; baseline-qa posthoc.</p>
+
+<!-- VISUALS CHARTS START -->
+<h2 id="all-charts">All charts — overview / QA</h2>
+<p class="section-sub">The remaining 5 overview and detector-QA figures (the 4 dashboard charts above are not repeated; all 8 overview figures are embedded once across the two sections). Grouped by the manifest's own sections.</p>
+<h3 id="ov-methodology-baselines-and-costs">Methodology, baselines and costs</h3>
+<figure class="fig" id="fig-baseline-by-tf">
+<a href="figures/overview/baseline_by_tf.png" target="_blank" rel="noopener"><img src="figures/overview/baseline_by_tf.png" alt="Horizontal diverging bar chart with 12 rows (four timeframes by three horizons). Long baselines are red bars to the left of zero, at every row; green short-mirror bars extend to the right by the same amount. Values range from -0.0035% at 5m +5 to -0.197% at 60m +20." loading="lazy"></a>
+<figcaption><div class="fig-title">Unconditional forward return by timeframe and horizon</div><div class="fig-caption">Mean close-to-close forward return at +5/+10/+20 bars for 5m/15m/30m/60m. The long baseline is negative at every timeframe and horizon (-1.14 to -63.11 pts), so bearish patterns get a drift tailwind and bullish patterns fight one. Direction-matched baselines are mandatory.</div></figcaption>
+</figure>
+<figure class="fig" id="fig-cost-hurdle">
+<a href="figures/overview/cost_hurdle.png" target="_blank" rel="noopener"><img src="figures/overview/cost_hurdle.png" alt="Left: blue bars of cost as percent of ATR14, 3.55, 1.98, 1.33 and 0.89 for 5m to 60m, with vertical range whiskers 1.4-7.1, 0.8-4.0, 0.5-2.7 and 0.4-1.8. Right: three declining lines of break-even win rate versus 1R risk from 10 to 141 points, between about 50.4 and 60 percent, with a dashed 50 percent no-cost line." loading="lazy"></a>
+<figcaption><div class="fig-title">Round-turn cost hurdle: ATR share and break-even win rate</div><div class="fig-caption">Left: base 1.25-pt round-turn cost is 3.55% of 5m median ATR, falling to 0.89% at 60m; whiskers span the 0.5-2.5 pt range. Right: break-even win rate at 1R by risk, at 0.5/1.25/2.0 pts cost. At base cost a 10-pt stop needs 56.2% wins and a 35-pt stop 51.8%.</div></figcaption>
+</figure>
+<h3 id="ov-detector-qa-and-action-items">Detector QA and action items</h3>
+<figure class="fig" id="fig-detector-status">
+<a href="figures/overview/detector_status.png" target="_blank" rel="noopener"><img src="figures/overview/detector_status.png" alt="Three panels: a donut with 1,715 confirmed (green), 1,294 forming (yellow), 1,040 failed (red); a histogram of target/ATR clipped at 15 with median 2.48 and a 5-ATR line, annotated 29.0% above 5 ATR; and horizontal bars of the worst above-5-ATR shares, led by cup_handle and rounding_bottom at 100%." loading="lazy"></a>
+<figcaption><div class="fig-title">Episode status and target realism</div><div class="fig-caption">Of 4,049 QA episodes, 42.4% are confirmed, 32.0% forming and 25.7% failed. Measured-move targets are often extreme: 29.0% exceed 5 ATR, median 2.48, p90 10.15, max 81.4; cup_handle and rounding_bottom are 100% above 5 ATR.</div></figcaption>
+</figure>
+<h3 id="ov-findings-by-lane">Findings by lane</h3>
+<figure class="fig" id="fig-event-counts-by-lane">
+<a href="figures/overview/event_counts_by_lane.png" target="_blank" rel="noopener"><img src="figures/overview/event_counts_by_lane.png" alt="Horizontal stacked bars sorted by total: reversal-core 6,952, candlestick 5,385, 5m-broad 4,355, 15m-30m 2,620, continuation 1,968, daily/60m 871, W/IW 795, cup/gaps/harmonics 762, reversal-patterns 314; segments colored by timeframe with totals labeled." loading="lazy"></a>
+<figcaption><div class="fig-title">Events analysed per lane, by timeframe</div><div class="fig-caption">Event-set sizes across the nine research lanes (2,620 to 6,952 for the multi-timeframe lanes; 795 confirmed W/IW). Bars stack by timeframe but the lanes share one price sample and overlapping windows, so they are not independent evidence and must not be summed.</div></figcaption>
+</figure>
+<h3 id="ov-findings-by-pattern-group">Findings by pattern group</h3>
+<figure class="fig" id="fig-mfee-mae-positioning">
+<a href="figures/overview/mfee_mae_positioning.png" target="_blank" rel="noopener"><img src="figures/overview/mfee_mae_positioning.png" alt="Dumbbell chart with one row per pattern, red dot on the negative MAE side and green dot on the MFE side connected by a gray line, sorted by MFE. Bullish_harami and bearish_harami have the widest MFE near 4R while one_two_three_reversal has the smallest near 1R; MAE is often larger than MFE." loading="lazy"></a>
+<figcaption><div class="fig-title">Median MFE vs MAE at +20 bars (R units)</div><div class="fig-caption">Descriptive fixed-R geometry for the 26 patterns with at least 20 clusters: median favourable excursion (green) and median adverse excursion (red, plotted negative) in R. Many patterns have median MAE larger than median MFE; this is not evidence of edge.</div></figcaption>
+</figure>
+<!-- VISUALS CHARTS END -->
+
+<!-- VISUALS EVIDENCE START -->
+<h2 id="visual-evidence">Visual evidence by lane</h2>
+<p class="section-sub">The 9 remaining analysis figures, grouped by the manifest's lane sections. The W / Inverse W validation chart is in the <a href="#visual-dashboard">Visual dashboard</a> (10 analysis figures embedded in total).</p>
+<h3 id="an-candlestick-intraday">Candlestick intraday</h3>
+<figure class="fig" id="fig-candlestick-edges">
+<a href="figures/analysis/candlestick_edges.png" target="_blank" rel="noopener"><img src="figures/analysis/candlestick_edges.png" alt="Four-panel horizontal bar chart of candlestick pattern edge versus baseline per timeframe, centered on zero with CI whiskers and amber significance stars; only a handful of bars have stars." loading="lazy"></a>
+<figcaption><div class="fig-title">Candlestick edges vs baseline by timeframe</div><div class="fig-caption">Edge (pp, 10-bar hold) for candlestick patterns with n≥10 across 5m/15m/30m/60m, with approximate 95% CIs and uncorrected significance stars. Most edges sit within noise of zero; the highlighted 5m bullish harami and 15m evening star are among the few uncorrected hits, and none survive Bonferroni across 144 tests. 1 pp = 0.01% of entry price. Source: candlestick-intraday/summary.csv.</div></figcaption>
+</figure>
+<h3 id="an-5m-broad-scan">5m broad scan</h3>
+<figure class="fig" id="fig-broad-5m-effects">
+<a href="figures/analysis/broad_5m_effects.png" target="_blank" rel="noopener"><img src="figures/analysis/broad_5m_effects.png" alt="Two-panel chart: ranked 5m pattern edges with confidence intervals, and paired bars comparing all hits with clean subsets for five patterns; harami stays positive, triple bottom collapses." loading="lazy"></a>
+<figcaption><div class="fig-title">5m broad lane effects and follow-up verdicts</div><div class="fig-caption">Left: top positive and negative 20-bar edges from the 5m broad scan with bootstrap CIs and BH q. Right: all-hit versus clean-subset edge for five followed-up patterns, coloured by verdict. Only bullish harami is a robust lead; head &amp; shoulders is small-n and triple/double bottom are degenerate-level artifacts. Units are pp (1 pp = 0.01%). Source: mnq-5m-broad/summary.csv, mnq-5m-broad/followup_verdict.csv.</div></figcaption>
+</figure>
+<h3 id="an-reversal-patterns">Reversal patterns</h3>
+<figure class="fig" id="fig-reversal-effects">
+<a href="figures/analysis/reversal_effects.png" target="_blank" rel="noopener"><img src="figures/analysis/reversal_effects.png" alt="Three-panel dark chart: a dot-and-CI forest by reversal pattern and timeframe, a set of IHS robustness slices around a baseline tick, and pooled family bars; most intervals cross zero." loading="lazy"></a>
+<figcaption><div class="fig-title">Reversal pattern effects and 30m IHS robustness</div><div class="fig-caption">Top: 20-bar edge versus baseline for six reversal-core patterns across four timeframes with bootstrap CIs and marker area proportional to n. Bottom-left: 30m inverse head &amp; shoulders robustness slices (mean with CI, amber baseline tick, Δ and p). Bottom-right: pooled wedge, diamond, 1-2-3 and rounding edges with σ-based CIs. V-variant pooled 10-bar edges (not drawn): 3%→20b +0.10% (n=18), 3%→40b +0.32% (n=32), 4%→40b +0.41% (n=16). All units are pp. Sources: reversal-core-intraday/summary.csv and followup_ihs_slices.csv; reversal-patterns-intraday/pooled_by_pattern.csv and v_variants_summary.csv.</div></figcaption>
+</figure>
+<h3 id="an-continuation-patterns">Continuation patterns</h3>
+<figure class="fig" id="fig-continuation-effects">
+<a href="figures/analysis/continuation_effects.png" target="_blank" rel="noopener"><img src="figures/analysis/continuation_effects.png" alt="Horizontal bar chart of continuation pattern edges in basis points, nearly all within a fraction of a basis point of zero, with q-values above 0.7 annotated." loading="lazy"></a>
+<figcaption><div class="fig-title">Continuation pattern edges by timeframe</div><div class="fig-caption">Ten-bar excess return in bp for continuation patterns with at least five 50-bar episodes, coloured by sign with amber labels for rectangles, triangles and channels. The largest edge is the 30m rectangle at +0.42 bp; every BH q is ≥0.71, so nothing survives FDR. Units: bp of edge (100 bp = 1 pp). Source: continuation-intraday/summary.csv, followup_multiple_testing.csv.</div></figcaption>
+</figure>
+<h3 id="an-daily-patterns">Daily patterns</h3>
+<figure class="fig" id="fig-daily-abcd">
+<a href="figures/analysis/daily_abcd.png" target="_blank" rel="noopener"><img src="figures/analysis/daily_abcd.png" alt="Three-panel chart: horizon curves for ABCD and hammer versus dashed baselines, de-overlap error bars, and per-year ABCD bars with whiskers." loading="lazy"></a>
+<figcaption><div class="fig-title">Daily ABCD and hammer horizon effects</div><div class="fig-caption">Daily bullish ABCD (n=19) and hammer (n=18) confirmed setups. Panel (a) shows +5/+10/+20 mean returns against the same-timeframe baseline, panel (b) the +20 CI under de-overlap, and panel (c) the ABCD +20 mean by year with small-n warnings. Units are % of entry price; pp deltas are percentage points. Sources: mnq-60m-daily/summary.csv, followup_deoverlap.csv, followup_oos.csv.</div></figcaption>
+</figure>
+<h3 id="an-excursion-geometry">Excursion geometry</h3>
+<figure class="fig" id="fig-mfe-mae-by-lane">
+<a href="figures/analysis/mfe_mae_by_lane.png" target="_blank" rel="noopener"><img src="figures/analysis/mfe_mae_by_lane.png" alt="Left: scatter of MFE against negative MAE coloured by lane with a dashed equality diagonal and a shaded stop-dominated region. Right: horizontal bars of median MFE over absolute MAE by lane." loading="lazy"></a>
+<figcaption><div class="fig-title">MFE / MAE excursion geometry by lane</div><div class="fig-caption">Scatter of mean maximum favourable excursion versus mean maximum adverse excursion for every pattern × timeframe row across eight lanes, plus median MFE/|MAE| per lane. Points cluster on or below the MFE=|MAE| diagonal, i.e. excursions are roughly symmetric and mostly stop-dominated. Units are % of entry price (MAE sign normalised to negative); lanes use different timeframes and windows so the comparison is indicative.</div></figcaption>
+</figure>
+<h3 id="an-multiple-testing">Multiple testing</h3>
+<figure class="fig" id="fig-fdr-multiplicity">
+<a href="figures/analysis/fdr_multiplicity.png" target="_blank" rel="noopener"><img src="figures/analysis/fdr_multiplicity.png" alt="Two-panel dark figure: stepped p-value CDFs by lane against a uniform diagonal, and a dot plot of each lane&#x27;s minimum p with BH and Bonferroni threshold ticks." loading="lazy"></a>
+<figcaption><div class="fig-title">p-value and multiplicity overview across lanes</div><div class="fig-caption">Left: empirical CDFs of p-values per lane against the uniform diagonal; several lanes sit above the diagonal, i.e. have more small p-values than chance. Right: each lane&#x27;s smallest p versus its BH q=0.10 and Bonferroni 0.05 thresholds on a log scale. Across 379 tests, 37 uncorrected p&lt;0.05 hits were observed versus ~19 expected by chance; only the 5m broad harami clears BH. Sources: the p-value columns of each lane&#x27;s summary/multiplicity CSV.</div></figcaption>
+</figure>
+<h3 id="an-cross-timeframe-leaders">Cross-timeframe leaders</h3>
+<figure class="fig" id="fig-cross-tf-leaders">
+<a href="figures/analysis/cross_tf_leaders.png" target="_blank" rel="noopener"><img src="figures/analysis/cross_tf_leaders.png" alt="Horizontal lollipop forest of 15m and 30m pattern edges with red/green CI whiskers, white bootstrap intervals for a few rows, and amber robustness notes on the right." loading="lazy"></a>
+<figcaption><div class="fig-title">Cross-timeframe leaders with confidence intervals</div><div class="fig-caption">Forest plot of 15m/30m leaders and losers: evening star, 1-2-3, inverse W, descending channel, bullish engulfing, hammer, rising wedge and double bottom, showing the 10-bar edge versus baseline in pp with t-based 95% CIs (bootstrap CI overlaid where available) and n. Every candidate fails BH FDR; several flip sign under a 60-bar cooldown. Sources: mnq-15m-30m/summary.csv, followup_multiplicity.csv, followup_bootstrap.csv.</div></figcaption>
+</figure>
+<h3 id="an-horizon-decay">Horizon decay</h3>
+<figure class="fig" id="fig-horizon-curves">
+<a href="figures/analysis/horizon_curves.png" target="_blank" rel="noopener"><img src="figures/analysis/horizon_curves.png" alt="Two-panel line chart: several flat edge curves across 5, 10 and 20 bars on the left; W and inverse-W raw mean curves with baseline crosses on the right." loading="lazy"></a>
+<figcaption><div class="fig-title">Horizon curves for watch-list candidates</div><div class="fig-caption">Left: edge versus baseline at +5/+10/+20 bars for 5m bullish harami, 15m evening star, 15m hammer, and daily ABCD/hammer bulls; curves are flat or noisy rather than decaying smoothly. Right: W and IW raw mean forward returns across horizons (n-weighted over timeframes) with the published 20-bar baseline marked ×. Units are pp for edge and % for raw mean. Sources: candlestick-intraday/summary.csv, mnq-60m-daily/summary.csv, w-iw-validation/summary.csv.</div></figcaption>
+</figure>
+<h3 id="an-w-iw-validation">W / Inverse W validation</h3><p class="src">Chart: <a href="#fig-wiw-edges">W / Inverse W validation across slices</a> in the Visual dashboard above.</p>
+<!-- VISUALS EVIDENCE END -->
+
+<h2 id="wiw">W / Inverse W — final verdict</h2>
+<div class="grid2">
+<div><h4>Sample</h4><ul>
+<li>795 confirmed events (366 W + 429 Inverse W) across 5m/15m/30m/60m, 70 days</li>
+<li>517 independent clusters (35% of events duplicate another TF's event)</li>
+<li>Extended: 2.4y 60m (13,790 bars) and 2y daily (504 bars)</li>
+<li>Raw confirmed set in the event definition: 796 → 518 clusters; the evaluated set is 795 → 517 (one W event lacks a +20-bar horizon)</li>
+<li>The December W gallery: <b>128 individual charts (W 73 + Inverse W 55)</b> of 197 raw events; 69 raw signals are raw-only. Both patterns must pass a paired-span minimum (4 bars: 2-bar inner legs each; 1-bar legs rejected) and the compact/local geometry gate (outer leg ≤24 bars, paired span ≤20 bars, confirmation delay ≤max(12, span)+2 bars, total span ≤48 bars, max gap ≤4.0 hours with no weekend/holiday session gap), with the neckline set by the central pivot P and any wick inside the pair allowed to overshoot it only by max(0.05% of price, 0.1×ATR), and a crossing-L/fallback local shoulder rule; Inverse W also passes an outer M-symmetry gate (outer price levels within 0.35%, each outer fraction 0.02–1.00 of depth); and a post-confirmation next-bar hold gate requires the next bar's close to remain beyond the neckline within tolerance (immediate crossbacks are raw-only). Compact passers: <b>159</b>; quality scoring of the charted set is a geometry score 100×(0.35·side + 0.30·tight + 0.10·compact + 0.10·outer + 0.15·wick), where <code>wick_score</code> = 1−min(1, avg_wick/0.50) from the generic pivot-wick metrics <code>avg_wick</code> / <code>max_wick</code> / <code>wick_dominated</code> (wick-dominated when average wick fraction ≥0.40 and maximum ≥0.65), with recalibrated grades A+ ≥90 / A ≥80 / B ≥65 / C ≥50 / else D, and wick-dominated patterns forced to D with displayed score capped at 49: <b>A+ 6 / A 62 / B 36 / C 1 / D 23</b>. The fixed 1:2 bracket plan (entry = breakout close, stop = B2/T2, target = entry ± 2R, same-day scan with the stop assumed first on a same-bar tie) resolves <b>38 TP / 72 SL / 18 open, net +4.00R</b> (paper geometry, not realised P&amp;L); the exported <code>hold3_pass</code> (all of the next three closes holding the neckline within tolerance; not a chart gate) splits the charted set 100 pass / 28 fail (35 TP / 49 SL / 16 open vs 3 TP / 23 SL / 2 open), and the largest charted span is 45 bars. <b>17 day sections</b> (16 dates with charts; Dec 12 has 1 Inverse W, Dec 19 none); older PNG revisions retained unreferenced</li>
+</ul></div>
+<div><h4>Headline (signed, +20 bars, % of entry)</h4><ul>
+<li>Mean <b>−0.004%</b> vs session-matched baseline <b>−0.005%</b></li>
+<li><b>Edge +0.001%</b>, bootstrap CI <b>−0.093…+0.092</b>, randomization <b>p=0.51</b></li>
+<li>Win 49.3% · MFE +0.76% · MAE −0.75% · median +20 −0.007% (tail-driven means)</li>
+<li>W edge −0.015% (p=.58) vs IW +0.014% (p=.42): <b>no difference</b></li>
+<li>Mean R:R <b>0.87</b>; <b>97% of events have R:R&lt;1</b>; mean R −0.003</li>
+</ul></div>
+</div>
+<h3>What did and did not survive</h3>
+<ul>
+<li><b>No edge overall or by pattern.</b> IW excursions are larger (MFE 0.86 vs 0.65, target 33.3% vs 23.2%, give-back 15.2% vs 10.7%), but returns are the same.</li>
+<li><b>Geometry buckets do not identify a winner.</b> Near-equal paired bottoms are not better than looser ones; wide spans (&gt;40 bars), slow confirmation (&gt;30 bars) and daily W look worst, all non-significant.</li>
+<li><b>Premarket W</b> (04:00–09:30 ET): n=111, +0.362%, CI +0.195..+0.538, p≈.002 uncorrected (summary.csv 0.0015). Positive in every TF and most months, but it is 1 of ~106 tests; Bonferroni ≈0.2. <b>Hypothesis only.</b> Note the window is also the European session.</li>
+<li><b>Tail convention:</b> <code>p_random</code> is the one-sided upper-tail P(draw ≥ observed); for negative edges it is near 1 by construction. <b>Overnight W</b> is a consistent negative (edge −0.211%, table p=.9985 → lower-tail p≈.0015, two-sided ≈.003). <b>RTH afternoon IW</b> is also negative (−0.377%, table p=.992 → lower-tail p≈.008, two-sided ≈.016). <b>RTH midday IW</b> is positive (+0.389%, upper-tail p=.016). With 106 uncorrected buckets, the two negatives are multiple-testing candidates, not robust findings.</li>
+<li><b>60m_ext</b> (+0.153%, CI +0.018..+0.284, p=.026 over 2.4y) is contradicted by the contemporaneous 60m sample (W −0.458, n=14): treat as nonstationarity, not edge.</li>
+<li>106 bucket rows: 5 "robust", 2 negative, 88 inconclusive, 11 weak. At α .05–.10, 5–10 false positives are expected from 106 tests: chance-level.</li>
+</ul>
+<p class="src">Source: w-iw-validation/LEARNINGS.md; w-iw-validation/summary.csv; reports/MNQ_W_PATTERN/LEARNINGS.md.</p>
+
+<h2 id="qa">Detector QA and action items</h2>
+<div class="warn"><b>No crashes.</b> 49 registered detectors == 49 PATTERN_CATALOG entries; no duplicate ids; PATTERN_MIN_BARS covers all. Direction mix 19 bullish / 17 bearish / 13 neutral. <code>detector_errors.log</code> reports no detector errors. Coverage is a subsampled 400-bar walk-forward (strides 100/50/25/10), so counts are lower bounds.</div>
+
+<div class="table-scroll"><table>
+<tr><th class="l">Finding</th><th class="l">Detail</th><th class="l">Impact</th></tr>
+<tr><td class="l"><b>Never fired (8)</b></td><td class="l">symmetric_triangle, broadening_formation, island_reversal, exhaustion_gap, gartley, crab, v_bottom, v_top</td><td class="l">No MNQ evidence. V patterns are geometrically impossible (8% leg threshold vs 5.4–8.0% max).</td></tr>
+<tr><td class="l"><b>Rare &lt;5 episodes (7)</b></td><td class="l">bull_flag 1, bear_flag 3, pennant 1, bat 2, butterfly 1, diamond_bottom 1, diamond_top 1</td><td class="l">Anecdotes only; six are single-TF.</td></tr>
+<tr><td class="l"><b>Repaint-by-anchoring (7)</b></td><td class="l">curve_bearish, rounding_bottom, cup_handle, inverse_cup_handle, bear_flag, bull_flag, butterfly — 282 episodes (7.0%) end exactly at the evaluation bar</td><td class="l">The reported end follows the frame edge. Backtests must timestamp at the scan bar. Not look-ahead inside a call: each call sees only data up to the evaluation bar.</td></tr>
+<tr><td class="l"><b>Status noise</b></td><td class="l">1,715 confirmed (42.4%), 1,294 forming (32.0%), <b>1,040 failed (25.7%)</b>, 0 marginal</td><td class="l">Ignoring status means trading failed setups. High failed shares: consolidation 50%, breakaway_gap 43%, hammer 39%, descending_channel 35%.</td></tr>
+<tr><td class="l"><b>Target realism</b></td><td class="l">Median target 2.48 ATR, p90 10.15, max 81.4; <b>29.0% &gt;5 ATR</b>; median pattern with n≥10 is 36.5%; cup_handle and rounding_bottom 100%</td><td class="l">Never treat <code>target</code> as reachable. Candle targets are tight (hammer 0.97 ATR); structural targets are not.</td></tr>
+<tr><td class="l"><b>fmt_date ambiguity</b></td><td class="l">Date-only labels at 00:00 UTC or 00:00 IST (2 bars/day). <b>114 of 4,049 episodes (2.8%)</b> affected (66 start, 50 end); <code>bars_ago</code> has 0 real mismatches</td><td class="l">Naive parsing makes 18 episodes look start&gt;end; 56 raw hits compare lexicographically wrong. Use <code>bars_ago</code> or full ISO timestamps.</td></tr>
+<tr><td class="l"><b>60m vs 1h</b></td><td class="l"><code>detect_patterns(df_60m,"60m")</code> raises <code>ValueError: Unknown timeframe '60m'</code>; registry has <code>1h</code></td><td class="l">Ingestion must map 60m→1h or add an alias.</td></tr>
+<tr><td class="l"><b>Entry latency</b></td><td class="l"><code>bars_ago</code> median 3–49 by pattern, max 158</td><td class="l">Entering at scan time against old target/stop is often nonsensical; enter at the breakout or filter by status.</td></tr>
+<tr><td class="l"><b>Window-edge clipping</b></td><td class="l">0 of 4,049 episodes start at the left edge of the 400-bar window</td><td class="l">No left-edge clipping evidence at 400 bars.</td></tr>
+<tr><td class="l"><b>Quality vocabulary</b></td><td class="l">fair 2,224 · strong 995 · textbook 830; confidence 47.5–99.0 (mean 65.1, median 62.5)</td><td class="l">Not high/medium/low; don't map to a 3-level scale.</td></tr>
+</table></div>
+<p class="src">Source: baseline-qa/LEARNINGS.md §4; FOLLOWUP_qa_triage.md; detector_qa_posthoc.csv; detector_summary.csv.</p>
+
+<h3>Action list</h3>
+<div class="grid2">
+<div><h4>P0 · invalidates backtests</h4><ol>
+<li>Timestamp edge-anchored patterns at the scan bar (or fix the end position): curve_bearish, rounding_bottom, cup_handle, inverse_cup_handle, bear_flag, bull_flag, butterfly. Root: <code>window_bounds()</code> returns <code>n−1</code>; the flags/butterfly forming branch hard-codes <code>len(df)−1</code>.</li>
+<li>Do not use <code>target</code> as a reachable exit (29% &gt;5 ATR; 100% for cup_handle/rounding_bottom). Use first-touch, fixed-R or MFE/MAE.</li>
+<li>Filter or model <code>status</code> (25.7% failed).</li>
+<li>Compare against direction- and regime-matched baselines (V-shaped period).</li>
+</ol></div>
+<div><h4>P1 · metadata / tooling</h4><ol start="5">
+<li>Fix <code>fmt_date</code>'s daily heuristic (<code>detectors/common.py:195-217</code>) or always include time on intraday frames (114 episodes).</li>
+<li>Map <code>60m → 1h</code> at ingestion or add a <code>60m</code> alias.</li>
+<li>Resolve direction for neutral-catalog patterns (consolidation, rectangle, 1-2-3, ABCD).</li>
+<li><b>Diamond twin:</b> never emit <code>diamond_bottom</code> and <code>diamond_top</code> on the same bar with opposite directions. The geometry gates are identical and they differ only in breakout-side handling (11/11 duplicates). Keep two display ids if needed, but decide the side from the realised breakout (or emit one neutral <code>diamond</code> hit) and de-duplicate accordingly.</li>
+</ol>
+<h4>P2 · coverage / quality</h4><ol start="9">
+<li>Retire or explicitly mark unsupported-on-MNQ patterns (8 never, 7 rare).</li>
+<li>Improve or document dead families: harmonics, flags/pennants, always-forming curve/cup.</li>
+<li><b>V patterns:</b> do not change the shipped 8%/20-bar threshold on this evidence. A dedicated OOS test at 3–4% legs / 40 bars is the right next step (111 research events = 44 unique structures; +0.32pp n=32 t=1.71 / +0.41pp n=16 t=1.51; all CIs include 0, mixed by TF).</li>
+<li>Performance: inverse_w ~131 ms and w_pattern ~110 ms dominate a pass; 5m pass ~0.64 s under load.</li>
+<li>Add a coverage regression check against a small MNQ fixture asserting each pattern fires or is explicitly expected not to.</li>
+</ol></div>
+</div>
+
+<!-- VISUALS GALLERY START -->
+<h2 id="gallery">Pattern gallery — real MNQ detector examples</h2>
+<div class="warn"><b>Real detector examples on MNQ bars.</b> Each chart below is a production detector hit on cached MNQ=F bars with detector geometry drawn as-is. They show what the detectors emit and are <b>illustrative, not evidence of edge</b>; the measured evidence is in the sections above. Full December W / Inverse W gallery: <a href="../MNQ_W_PATTERN/MNQ_W_PATTERN_report.html">MNQ W report</a>.</div>
+<p class="section-sub">44 real-MNQ examples across 7 families (one exemplar per pattern/timeframe where available; some detectors have no hit on MNQ).</p>
+<div class="pills sub"><a href="#gallery-wiw">W / Inverse W (2)</a><a href="#gallery-reversal">Reversal (13)</a><a href="#gallery-curve-cup">Cup &amp; Curve (3)</a><a href="#gallery-gaps">Gaps (1)</a><a href="#gallery-harmonics">Harmonics (4)</a><a href="#gallery-candlestick">Candlestick (12)</a><a href="#gallery-continuation">Continuation (9)</a><a href="#atlas">Pattern atlas</a></div>
+<h3 id="gallery-wiw">W / Inverse W <span class="count">2</span></h3><div class="section-sub">W and Inverse W structures curated from the MNQ W report gallery, same cached bars.</div>
+<figure class="fig gallery-fig" id="fig-gallery-wiw-w-15m-2026-12-04">
+<a href="figures/gallery/wiw_W_15m_2026-12-04.png" target="_blank" rel="noopener"><img src="figures/gallery/wiw_W_15m_2026-12-04.png" alt="Dark candlestick chart of MNQ=F 15m bars showing the five-point W structure with neckline and target." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-04 · 15m · W · confirmed · bullish</div><div class="fig-badges"><span class="tag b">w_pattern</span><span class="tag">15m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">Curated from the MNQ W report gallery (same cached bars); full L-B1-P-B2-R structure drawn by the W scanner. Detector example; not evidence of edge.</div><div class="fig-outcome">Outcome: after +5 +0.07% · source MNQ_W_PATTERN/events.csv</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-wiw-inversew-15m-2026-12-04">
+<a href="figures/gallery/wiw_InverseW_15m_2026-12-04.png" target="_blank" rel="noopener"><img src="figures/gallery/wiw_InverseW_15m_2026-12-04.png" alt="Dark candlestick chart of MNQ=F 15m bars showing the five-point Inverse W structure with neckline and target." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-04 · 15m · Inverse W · confirmed · bearish</div><div class="fig-badges"><span class="tag b">inverse_w</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">Curated from the MNQ W report gallery (same cached bars); full L-B1-P-B2-R structure drawn by the W scanner. Detector example; not evidence of edge.</div><div class="fig-outcome">Outcome: after +5 +1.47% · source MNQ_W_PATTERN/events.csv</div></figcaption>
+</figure>
+<h3 id="gallery-reversal">Reversal <span class="count">13</span></h3><div class="section-sub">Head &amp; shoulders, double/triple tops and bottoms, wedges, diamonds, V shapes, 1-2-3, rounding bottom.</div>
+<figure class="fig gallery-fig" id="fig-gallery-rev-head-shoulders-15m-2026-11-02">
+<a href="figures/gallery/rev_head_shoulders_15m_2026-11-02.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_head_shoulders_15m_2026-11-02.png" alt="Dark candlestick chart of MNQ=F 15m bars around 2026-11-02 20:45 IST showing a detected Head &amp; Shoulders (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-02 · 15m · Head &amp; Shoulders · confirmed · bearish</div><div class="fig-badges"><span class="tag b">head_shoulders</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +0.79% (base +0.01%) · +10 +1.14% (base +0.02%) · +20 +2.16% (base +0.04%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +0.79% (base +0.01%) · +10 +1.14% (base +0.02%) · +20 +2.16% (base +0.04%) · entry 28,886.75</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-rev-inverse-head-shoulders-60m-2026-11-27">
+<a href="figures/gallery/rev_inverse_head_shoulders_60m_2026-11-27.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_inverse_head_shoulders_60m_2026-11-27.png" alt="Dark candlestick chart of MNQ=F 60m bars around 2026-11-27 21:00 IST showing a detected Inverse H&amp;S (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-27 · 60m · Inverse H&amp;S · confirmed · bullish</div><div class="fig-badges"><span class="tag b">inverse_head_shoulders</span><span class="tag">60m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +1.63% (base -0.04%) · +10 +2.26% (base -0.09%) · +20 +1.94% (base -0.20%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +1.63% (base -0.04%) · +10 +2.26% (base -0.09%) · +20 +1.94% (base -0.20%) · entry 26,541.75</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-rev-double-bottom-5m-2026-10-15">
+<a href="figures/gallery/rev_double_bottom_5m_2026-10-15.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_double_bottom_5m_2026-10-15.png" alt="Dark candlestick chart of MNQ=F 5m bars around 2026-10-15 09:45 IST showing a detected Double Bottom (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-10-15 · 5m · Double Bottom · confirmed · bullish</div><div class="fig-badges"><span class="tag b">double_bottom</span><span class="tag">5m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +0.16% (base -0.00%) · +10 +0.23% (base -0.01%) · +20 -0.03% (base -0.01%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +0.16% (base -0.00%) · +10 +0.23% (base -0.01%) · +20 -0.03% (base -0.01%) · entry 29,888.25</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-rev-triple-bottom-5m-2026-10-15">
+<a href="figures/gallery/rev_triple_bottom_5m_2026-10-15.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_triple_bottom_5m_2026-10-15.png" alt="Dark candlestick chart of MNQ=F 5m bars around 2026-10-15 09:45 IST showing a detected Triple Bottom (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-10-15 · 5m · Triple Bottom · confirmed · bullish</div><div class="fig-badges"><span class="tag b">triple_bottom</span><span class="tag">5m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +0.16% (base -0.00%) · +10 +0.23% (base -0.01%) · +20 -0.03% (base -0.01%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +0.16% (base -0.00%) · +10 +0.23% (base -0.01%) · +20 -0.03% (base -0.01%) · entry 29,888.25</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-rev-triple-top-5m-2026-10-12">
+<a href="figures/gallery/rev_triple_top_5m_2026-10-12.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_triple_top_5m_2026-10-12.png" alt="Dark candlestick chart of MNQ=F 5m bars around 2026-10-12 19:00 IST showing a detected Triple Top (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-10-12 · 5m · Triple Top · confirmed · bearish</div><div class="fig-badges"><span class="tag b">triple_top</span><span class="tag">5m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 -0.03% (base +0.00%) · +10 +0.24% (base +0.01%) · +20 +0.15% (base +0.01%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 -0.03% (base +0.00%) · +10 +0.24% (base +0.01%) · +20 +0.15% (base +0.01%) · entry 30,952.25</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-rev-falling-wedge-15m-2026-11-12">
+<a href="figures/gallery/rev_falling_wedge_15m_2026-11-12.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_falling_wedge_15m_2026-11-12.png" alt="Dark candlestick chart of MNQ=F 15m bars around 2026-11-12 20:00 IST showing a detected Falling Wedge (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-12 · 15m · Falling Wedge · confirmed · bullish</div><div class="fig-badges"><span class="tag b">falling_wedge</span><span class="tag">15m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +0.74% (base -0.01%) · +10 +0.66% (base -0.02%) · +20 +0.16% (base -0.04%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +0.74% (base -0.01%) · +10 +0.66% (base -0.02%) · +20 +0.16% (base -0.04%) · entry 28,328.00</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-rev-rising-wedge-15m-2026-11-04">
+<a href="figures/gallery/rev_rising_wedge_15m_2026-11-04.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_rising_wedge_15m_2026-11-04.png" alt="Dark candlestick chart of MNQ=F 15m bars around 2026-11-04 05:45 IST showing a detected Rising Wedge (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-04 · 15m · Rising Wedge · confirmed · bearish</div><div class="fig-badges"><span class="tag b">rising_wedge</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +1.31% (base +0.01%) · +10 +1.49% (base +0.02%) · +20 +0.16% (base +0.04%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +1.31% (base +0.01%) · +10 +1.49% (base +0.02%) · +20 +0.16% (base +0.04%) · entry 28,149.75</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-rev-diamond-bottom-15m-2026-10-27">
+<a href="figures/gallery/rev_diamond_bottom_15m_2026-10-27.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_diamond_bottom_15m_2026-10-27.png" alt="Dark candlestick chart of MNQ=F 15m bars around 2026-10-27 05:30 IST showing a detected Diamond Bottom (forming, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-10-27 · 15m · Diamond Bottom · forming · bullish</div><div class="fig-badges"><span class="tag b">diamond_bottom</span><span class="tag">15m</span><span class="tag g">bullish</span><span class="tag a">forming</span></div><div class="fig-caption">After breakout close: +5 -0.19% (base -0.01%) · +10 -0.35% (base -0.02%) · +20 -0.47% (base -0.04%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 -0.19% (base -0.01%) · +10 -0.35% (base -0.02%) · +20 -0.47% (base -0.04%) · entry 29,557.75</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-rev-diamond-top-15m-2026-11-30">
+<a href="figures/gallery/rev_diamond_top_15m_2026-11-30.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_diamond_top_15m_2026-11-30.png" alt="Dark candlestick chart of MNQ=F 15m bars around 2026-11-30 14:15 IST showing a detected Diamond Top (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-30 · 15m · Diamond Top · confirmed · bearish</div><div class="fig-badges"><span class="tag b">diamond_top</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +0.20% (base +0.01%) · +10 +0.03% (base +0.02%) · +20 +0.51% (base +0.04%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +0.20% (base +0.01%) · +10 +0.03% (base +0.02%) · +20 +0.51% (base +0.04%) · entry 27,051.75</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-rev-rounding-bottom-30m-2026-10-26">
+<a href="figures/gallery/rev_rounding_bottom_30m_2026-10-26.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_rounding_bottom_30m_2026-10-26.png" alt="Dark candlestick chart of MNQ=F 30m bars around 2026-10-26 20:30 IST showing a detected Rounding Bottom (forming, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-10-26 · 30m · Rounding Bottom · forming · bullish</div><div class="fig-badges"><span class="tag b">rounding_bottom</span><span class="tag">30m</span><span class="tag g">bullish</span><span class="tag a">forming</span></div><div class="fig-caption">After breakout close: +5 -0.08% (base -0.02%) · +10 -0.29% (base -0.04%) · +20 -0.21% (base -0.09%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 -0.08% (base -0.02%) · +10 -0.29% (base -0.04%) · +20 -0.21% (base -0.09%) · entry 29,545.00</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-rev-v-bottom-1d-2025-04-09">
+<a href="figures/gallery/rev_v_bottom_1d_2025-04-09.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_v_bottom_1d_2025-04-09.png" alt="Dark candlestick chart of MNQ=F 1D bars around 2025-04-09 (daily) showing a detected V Bottom (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2025-04-09 · 1D · V Bottom · confirmed · bullish</div><div class="fig-badges"><span class="tag b">v_bottom</span><span class="tag">1D</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 -4.68% (base +0.25%) · +10 +0.17% (base +0.48%) · +20 +4.45% (base +1.01%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 -4.68% (base +0.25%) · +10 +0.17% (base +0.48%) · +20 +4.45% (base +1.01%) · entry 19,288.75</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-rev-v-top-1d-2026-06-05">
+<a href="figures/gallery/rev_v_top_1d_2026-06-05.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_v_top_1d_2026-06-05.png" alt="Dark candlestick chart of MNQ=F 1D bars around 2026-06-05 (daily) showing a detected V Top (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-06-05 · 1D · V Top · confirmed · bearish</div><div class="fig-badges"><span class="tag b">v_top</span><span class="tag">1D</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 -2.19% (base -0.25%) · +10 -5.61% (base -0.48%) · +20 -1.26% (base -1.01%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 -2.19% (base -0.25%) · +10 -5.61% (base -0.48%) · +20 -1.26% (base -1.01%) · entry 29,026.50</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-rev-one-two-three-reversal-60m-2026-10-22">
+<a href="figures/gallery/rev_one_two_three_reversal_60m_2026-10-22.png" target="_blank" rel="noopener"><img src="figures/gallery/rev_one_two_three_reversal_60m_2026-10-22.png" alt="Dark candlestick chart of MNQ=F 60m bars around 2026-10-22 21:30 IST showing a detected 1-2-3 Reversal (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-10-22 · 60m · 1-2-3 Reversal · confirmed · bearish</div><div class="fig-badges"><span class="tag b">one_two_three_reversal</span><span class="tag">60m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +0.39% (base +0.04%) · +10 +0.25% (base +0.09%) · +20 +0.24% (base +0.20%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +0.39% (base +0.04%) · +10 +0.25% (base +0.09%) · +20 +0.24% (base +0.20%) · entry 29,239.00</div></figcaption>
+</figure>
+<h3 id="gallery-curve-cup">Cup &amp; Curve <span class="count">3</span></h3><div class="section-sub">Cup &amp; handle, inverse cup &amp; handle and curve detectors.</div>
+<figure class="fig gallery-fig" id="fig-gallery-cup-curve-bearish-5m-2026-11-03">
+<a href="figures/gallery/cup_curve_bearish_5m_2026-11-03.png" target="_blank" rel="noopener"><img src="figures/gallery/cup_curve_bearish_5m_2026-11-03.png" alt="Dark candlestick chart of MNQ=F 5m bars around 2026-11-03 02:20 IST showing a detected Curve Pattern (Bearish) (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-03 · 5m · Curve Pattern (Bearish) · confirmed · bearish</div><div class="fig-badges"><span class="tag b">curve_bearish</span><span class="tag">5m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 -0.22% (base +0.00%) · +10 -0.23% (base +0.01%) · +20 -0.25% (base +0.01%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 -0.22% (base +0.00%) · +10 -0.23% (base +0.01%) · +20 -0.25% (base +0.01%) · entry 28,174.50</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-cup-cup-handle-30m-2026-12-17">
+<a href="figures/gallery/cup_cup_handle_30m_2026-12-17.png" target="_blank" rel="noopener"><img src="figures/gallery/cup_cup_handle_30m_2026-12-17.png" alt="Dark candlestick chart of MNQ=F 30m bars around 2026-12-17 19:30 IST showing a detected Cup &amp; Handle (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-17 · 30m · Cup &amp; Handle · confirmed · bullish</div><div class="fig-badges"><span class="tag b">cup_handle</span><span class="tag">30m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +1.92% (base -0.02%) · +10 +1.97% (base -0.04%) · +20 +1.52% (base -0.09%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +1.92% (base -0.02%) · +10 +1.97% (base -0.04%) · +20 +1.52% (base -0.09%) · entry 27,007.50</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-cup-inverse-cup-handle-5m-2026-11-06">
+<a href="figures/gallery/cup_inverse_cup_handle_5m_2026-11-06.png" target="_blank" rel="noopener"><img src="figures/gallery/cup_inverse_cup_handle_5m_2026-11-06.png" alt="Dark candlestick chart of MNQ=F 5m bars around 2026-11-06 00:10 IST showing a detected Inverse Cup &amp; Handle (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-06 · 5m · Inverse Cup &amp; Handle · confirmed · bearish</div><div class="fig-badges"><span class="tag b">inverse_cup_handle</span><span class="tag">5m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 -0.08% (base +0.00%) · +10 -0.16% (base +0.01%) · +20 -0.12% (base +0.01%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 -0.08% (base +0.00%) · +10 -0.16% (base +0.01%) · +20 -0.12% (base +0.01%) · entry 26,900.50</div></figcaption>
+</figure>
+<h3 id="gallery-gaps">Gaps <span class="count">1</span></h3><div class="section-sub">Breakaway gap.</div>
+<figure class="fig gallery-fig" id="fig-gallery-gap-breakaway-gap-5m-2026-11-04">
+<a href="figures/gallery/gap_breakaway_gap_5m_2026-11-04.png" target="_blank" rel="noopener"><img src="figures/gallery/gap_breakaway_gap_5m_2026-11-04.png" alt="Dark candlestick chart of MNQ=F 5m bars around 2026-11-04 10:45 IST showing a detected Breakaway Gap (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-04 · 5m · Breakaway Gap · confirmed · bullish</div><div class="fig-badges"><span class="tag b">breakaway_gap</span><span class="tag">5m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +0.19% (base -0.00%) · +10 +0.33% (base -0.01%) · +20 +0.36% (base -0.01%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +0.19% (base -0.00%) · +10 +0.33% (base -0.01%) · +20 +0.36% (base -0.01%) · entry 28,115.50</div></figcaption>
+</figure>
+<h3 id="gallery-harmonics">Harmonics <span class="count">4</span></h3><div class="section-sub">ABCD, Gartley, Bat and Butterfly.</div>
+<figure class="fig gallery-fig" id="fig-gallery-harm-abcd-1d-2023-08-07">
+<a href="figures/gallery/harm_abcd_1d_2023-08-07.png" target="_blank" rel="noopener"><img src="figures/gallery/harm_abcd_1d_2023-08-07.png" alt="Dark candlestick chart of MNQ=F 1D bars around 2023-08-07 (daily) showing a detected ABCD (confirmed, bullish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2023-08-07 · 1D · ABCD · confirmed · bullish</div><div class="fig-badges"><span class="tag b">abcd</span><span class="tag">1D</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 -1.39% (base +0.25%) · +10 -3.23% (base +0.48%) · +20 +0.32% (base +1.01%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 -1.39% (base +0.25%) · +10 -3.23% (base +0.48%) · +20 +0.32% (base +1.01%) · entry 15,485.50</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-harm-gartley-1d-2023-09-01">
+<a href="figures/gallery/harm_gartley_1d_2023-09-01.png" target="_blank" rel="noopener"><img src="figures/gallery/harm_gartley_1d_2023-09-01.png" alt="Dark candlestick chart of MNQ=F 1D bars around 2023-09-01 (daily) showing a detected Gartley (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2023-09-01 · 1D · Gartley · confirmed · bearish</div><div class="fig-badges"><span class="tag b">gartley</span><span class="tag">1D</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +0.26% (base -0.25%) · +10 +0.66% (base -0.48%) · +20 +3.43% (base -1.01%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +0.26% (base -0.25%) · +10 +0.66% (base -0.48%) · +20 +3.43% (base -1.01%) · entry 15,516.25</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-harm-bat-60m-2026-11-11">
+<a href="figures/gallery/harm_bat_60m_2026-11-11.png" target="_blank" rel="noopener"><img src="figures/gallery/harm_bat_60m_2026-11-11.png" alt="Dark candlestick chart of MNQ=F 60m bars around 2026-11-11 20:30 IST showing a detected Bat (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-11 · 60m · Bat · confirmed · bearish</div><div class="fig-badges"><span class="tag b">bat</span><span class="tag">60m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +0.23% (base +0.04%) · +10 +0.85% (base +0.09%) · +20 +1.29% (base +0.20%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +0.23% (base +0.04%) · +10 +0.85% (base +0.09%) · +20 +1.29% (base +0.20%) · entry 28,549.50</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-harm-butterfly-15m-2026-11-10">
+<a href="figures/gallery/harm_butterfly_15m_2026-11-10.png" target="_blank" rel="noopener"><img src="figures/gallery/harm_butterfly_15m_2026-11-10.png" alt="Dark candlestick chart of MNQ=F 15m bars around 2026-11-10 01:00 IST showing a detected Butterfly (confirmed, bearish); shaded detection span, detector trendlines, swing pivots, breakout level, measured-move target and stop, and the breakout close marked." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-10 · 15m · Butterfly · confirmed · bearish</div><div class="fig-badges"><span class="tag b">butterfly</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">After breakout close: +5 +0.14% (base +0.01%) · +10 -0.10% (base +0.02%) · +20 +0.17% (base +0.04%) Detector example on real MNQ=F bars; not evidence of edge.</div><div class="fig-outcome">Outcome: +5 +0.14% (base +0.01%) · +10 -0.10% (base +0.02%) · +20 +0.17% (base +0.04%) · entry 28,044.50</div></figcaption>
+</figure>
+<h3 id="gallery-candlestick">Candlestick <span class="count">12</span></h3><div class="section-sub">Single- and multi-bar candle detectors.</div>
+<figure class="fig gallery-fig" id="fig-gallery-candle-hammer-15m-2026-12-17">
+<a href="figures/gallery/candle_hammer_15m_2026-12-17.png" target="_blank" rel="noopener"><img src="figures/gallery/candle_hammer_15m_2026-12-17.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Hammer (bullish, confirmed) on 2026-12-17 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-17 · 15m · Hammer · bullish/confirmed</div><div class="fig-badges"><span class="tag b">hammer</span><span class="tag">15m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">candlestick.detect_hammer · quality fair (conf 62) · outcome +5b +1.32% vs base -0.01% · +10b +2.04% vs base -0.02% · +20b +2.19% vs base -0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +1.32% vs base -0.01% · +10b +2.04% vs base -0.02% · +20b +2.19% vs base -0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-candle-shooting-star-15m-2026-12-10">
+<a href="figures/gallery/candle_shooting_star_15m_2026-12-10.png" target="_blank" rel="noopener"><img src="figures/gallery/candle_shooting_star_15m_2026-12-10.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Shooting Star (bearish, confirmed) on 2026-12-10 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-10 · 15m · Shooting Star · bearish/confirmed</div><div class="fig-badges"><span class="tag b">shooting_star</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">candlestick.detect_shooting_star · quality fair (conf 62) · outcome +5b +0.25% vs base +0.01% · +10b +0.65% vs base +0.02% · +20b +1.17% vs base +0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.25% vs base +0.01% · +10b +0.65% vs base +0.02% · +20b +1.17% vs base +0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-candle-bullish-engulfing-15m-2026-12-18">
+<a href="figures/gallery/candle_bullish_engulfing_15m_2026-12-18.png" target="_blank" rel="noopener"><img src="figures/gallery/candle_bullish_engulfing_15m_2026-12-18.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Bullish Engulfing (bullish, confirmed) on 2026-12-18 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-18 · 15m · Bullish Engulfing · bullish/confirmed</div><div class="fig-badges"><span class="tag b">bullish_engulfing</span><span class="tag">15m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">candlestick.detect_bullish_engulfing · quality fair (conf 62) · outcome +5b +0.45% vs base -0.01% · +10b +1.55% vs base -0.02% · +20b +1.99% vs base -0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.45% vs base -0.01% · +10b +1.55% vs base -0.02% · +20b +1.99% vs base -0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-candle-bearish-engulfing-15m-2026-12-11">
+<a href="figures/gallery/candle_bearish_engulfing_15m_2026-12-11.png" target="_blank" rel="noopener"><img src="figures/gallery/candle_bearish_engulfing_15m_2026-12-11.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Bearish Engulfing (bearish, confirmed) on 2026-12-11 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-11 · 15m · Bearish Engulfing · bearish/confirmed</div><div class="fig-badges"><span class="tag b">bearish_engulfing</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">candlestick.detect_bearish_engulfing · quality fair (conf 62) · outcome +5b +0.01% vs base +0.01% · +10b +0.59% vs base +0.02% · +20b +0.91% vs base +0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.01% vs base +0.01% · +10b +0.59% vs base +0.02% · +20b +0.91% vs base +0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-candle-morning-star-15m-2026-12-17">
+<a href="figures/gallery/candle_morning_star_15m_2026-12-17.png" target="_blank" rel="noopener"><img src="figures/gallery/candle_morning_star_15m_2026-12-17.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Morning Star (bullish, confirmed) on 2026-12-17 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-17 · 15m · Morning Star · bullish/confirmed</div><div class="fig-badges"><span class="tag b">morning_star</span><span class="tag">15m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">candlestick.detect_morning_star · quality fair (conf 62) · outcome +5b +0.41% vs base -0.01% · +10b +0.57% vs base -0.02% · +20b +0.61% vs base -0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.41% vs base -0.01% · +10b +0.57% vs base -0.02% · +20b +0.61% vs base -0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-candle-evening-star-15m-2026-12-16">
+<a href="figures/gallery/candle_evening_star_15m_2026-12-16.png" target="_blank" rel="noopener"><img src="figures/gallery/candle_evening_star_15m_2026-12-16.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Evening Star (bearish, confirmed) on 2026-12-16 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-16 · 15m · Evening Star · bearish/confirmed</div><div class="fig-badges"><span class="tag b">evening_star</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">candlestick.detect_evening_star · quality fair (conf 62) · outcome +5b -0.11% vs base +0.01% · +10b +0.54% vs base +0.02% · +20b +0.13% vs base +0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b -0.11% vs base +0.01% · +10b +0.54% vs base +0.02% · +20b +0.13% vs base +0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-candle-bullish-harami-15m-2026-12-11">
+<a href="figures/gallery/candle_bullish_harami_15m_2026-12-11.png" target="_blank" rel="noopener"><img src="figures/gallery/candle_bullish_harami_15m_2026-12-11.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Bullish Harami (bullish, confirmed) on 2026-12-11 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-11 · 15m · Bullish Harami · bullish/confirmed</div><div class="fig-badges"><span class="tag b">bullish_harami</span><span class="tag">15m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">candlestick.detect_bullish_harami · quality fair (conf 62) · outcome +5b +1.24% vs base -0.01% · +10b +1.64% vs base -0.02% · +20b +1.33% vs base -0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +1.24% vs base -0.01% · +10b +1.64% vs base -0.02% · +20b +1.33% vs base -0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-candle-bearish-harami-15m-2026-12-18">
+<a href="figures/gallery/candle_bearish_harami_15m_2026-12-18.png" target="_blank" rel="noopener"><img src="figures/gallery/candle_bearish_harami_15m_2026-12-18.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Bearish Harami (bearish, confirmed) on 2026-12-18 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-18 · 15m · Bearish Harami · bearish/confirmed</div><div class="fig-badges"><span class="tag b">bearish_harami</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">candlestick.detect_bearish_harami · quality fair (conf 62) · outcome +5b +0.23% vs base +0.01% · +10b -0.48% vs base +0.02% · +20b -1.75% vs base +0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.23% vs base +0.01% · +10b -0.48% vs base +0.02% · +20b -1.75% vs base +0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-candle-piercing-line-5m-2026-12-10">
+<a href="figures/gallery/candle_piercing_line_5m_2026-12-10.png" target="_blank" rel="noopener"><img src="figures/gallery/candle_piercing_line_5m_2026-12-10.png" alt="Dark candlestick chart of MNQ=F 5m bars around a detected Piercing Line (bullish, confirmed) on 2026-12-10 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-10 · 5m · Piercing Line · bullish/confirmed</div><div class="fig-badges"><span class="tag b">piercing_line</span><span class="tag">5m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">candlestick.detect_piercing_line · quality fair (conf 62) · outcome +5b +0.20% vs base -0.00% · +10b -0.23% vs base -0.01% · +20b -0.10% vs base -0.01% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.20% vs base -0.00% · +10b -0.23% vs base -0.01% · +20b -0.10% vs base -0.01%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-candle-dark-cloud-cover-5m-2026-11-10">
+<a href="figures/gallery/candle_dark_cloud_cover_5m_2026-11-10.png" target="_blank" rel="noopener"><img src="figures/gallery/candle_dark_cloud_cover_5m_2026-11-10.png" alt="Dark candlestick chart of MNQ=F 5m bars around a detected Dark Cloud Cover (bearish, confirmed) on 2026-11-10 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-10 · 5m · Dark Cloud Cover · bearish/confirmed</div><div class="fig-badges"><span class="tag b">dark_cloud_cover</span><span class="tag">5m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">candlestick.detect_dark_cloud_cover · quality fair (conf 62) · outcome +5b +0.07% vs base +0.00% · +10b +0.18% vs base +0.01% · +20b +0.89% vs base +0.01% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.07% vs base +0.00% · +10b +0.18% vs base +0.01% · +20b +0.89% vs base +0.01%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-candle-three-white-soldiers-15m-2026-12-17">
+<a href="figures/gallery/candle_three_white_soldiers_15m_2026-12-17.png" target="_blank" rel="noopener"><img src="figures/gallery/candle_three_white_soldiers_15m_2026-12-17.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Three White Soldiers (bullish, confirmed) on 2026-12-17 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-17 · 15m · Three White Soldiers · bullish/confirmed</div><div class="fig-badges"><span class="tag b">three_white_soldiers</span><span class="tag">15m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">candlestick.detect_three_white_soldiers · quality fair (conf 62) · outcome +5b +0.16% vs base -0.01% · +10b +0.14% vs base -0.02% · +20b -0.00% vs base -0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.16% vs base -0.01% · +10b +0.14% vs base -0.02% · +20b -0.00% vs base -0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-candle-black-crows-15m-2026-11-05">
+<a href="figures/gallery/candle_black_crows_15m_2026-11-05.png" target="_blank" rel="noopener"><img src="figures/gallery/candle_black_crows_15m_2026-11-05.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Three Black Crows (bearish, confirmed) on 2026-11-05 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-05 · 15m · Three Black Crows · bearish/confirmed</div><div class="fig-badges"><span class="tag b">black_crows</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">candlestick.detect_black_crows · quality fair (conf 62) · outcome +5b +2.64% vs base +0.01% · +10b +2.14% vs base +0.02% · +20b +3.48% vs base +0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +2.64% vs base +0.01% · +10b +2.14% vs base +0.02% · +20b +3.48% vs base +0.04%</div></figcaption>
+</figure>
+<h3 id="gallery-continuation">Continuation <span class="count">9</span></h3><div class="section-sub">Channels, triangles, rectangles and consolidation.</div>
+<figure class="fig gallery-fig" id="fig-gallery-cont-ascending-channel-30m-2026-12-17">
+<a href="figures/gallery/cont_ascending_channel_30m_2026-12-17.png" target="_blank" rel="noopener"><img src="figures/gallery/cont_ascending_channel_30m_2026-12-17.png" alt="Dark candlestick chart of MNQ=F 30m bars around a detected Ascending Channel (bullish, confirmed) on 2026-12-17 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-17 · 30m · Ascending Channel · bullish/confirmed</div><div class="fig-badges"><span class="tag b">ascending_channel</span><span class="tag">30m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">continuation.detect_ascending_channel · quality textbook (conf 97) · outcome +5b +0.86% vs base -0.02% · +10b +1.30% vs base -0.04% · +20b +0.61% vs base -0.09% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.86% vs base -0.02% · +10b +1.30% vs base -0.04% · +20b +0.61% vs base -0.09%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-cont-descending-channel-5m-2026-10-14">
+<a href="figures/gallery/cont_descending_channel_5m_2026-10-14.png" target="_blank" rel="noopener"><img src="figures/gallery/cont_descending_channel_5m_2026-10-14.png" alt="Dark candlestick chart of MNQ=F 5m bars around a detected Descending Channel (bearish, confirmed) on 2026-10-14 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-10-14 · 5m · Descending Channel · bearish/confirmed</div><div class="fig-badges"><span class="tag b">descending_channel</span><span class="tag">5m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">continuation.detect_descending_channel · quality textbook (conf 97) · outcome +5b +0.09% vs base +0.00% · +10b -0.01% vs base +0.01% · +20b +0.23% vs base +0.01% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.09% vs base +0.00% · +10b -0.01% vs base +0.01% · +20b +0.23% vs base +0.01%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-cont-bull-flag-60m-2026-11-30">
+<a href="figures/gallery/cont_bull_flag_60m_2026-11-30.png" target="_blank" rel="noopener"><img src="figures/gallery/cont_bull_flag_60m_2026-11-30.png" alt="Dark candlestick chart of MNQ=F 60m bars around a detected Bull Flag (bullish, forming) on 2026-11-30 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-30 · 60m · Bull Flag · bullish/forming</div><div class="fig-badges"><span class="tag b">bull_flag</span><span class="tag">60m</span><span class="tag g">bullish</span><span class="tag a">forming</span></div><div class="fig-caption">continuation.detect_bull_flag · quality fair (conf 53) · outcome +5b -0.21% vs base -0.04% · +10b +0.38% vs base -0.09% · +20b +0.28% vs base -0.20% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b -0.21% vs base -0.04% · +10b +0.38% vs base -0.09% · +20b +0.28% vs base -0.20%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-cont-bear-flag-15m-2026-11-06">
+<a href="figures/gallery/cont_bear_flag_15m_2026-11-06.png" target="_blank" rel="noopener"><img src="figures/gallery/cont_bear_flag_15m_2026-11-06.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Bear Flag (bearish, confirmed) on 2026-11-06 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-06 · 15m · Bear Flag · bearish/confirmed</div><div class="fig-badges"><span class="tag b">bear_flag</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">continuation.detect_bear_flag · quality fair (conf 51) · outcome +5b +1.54% vs base +0.01% · +10b +1.93% vs base +0.02% · +20b +0.53% vs base +0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +1.54% vs base +0.01% · +10b +1.93% vs base +0.02% · +20b +0.53% vs base +0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-cont-pennant-60m-2026-11-24">
+<a href="figures/gallery/cont_pennant_60m_2026-11-24.png" target="_blank" rel="noopener"><img src="figures/gallery/cont_pennant_60m_2026-11-24.png" alt="Dark candlestick chart of MNQ=F 60m bars around a detected Pennant (bullish, forming) on 2026-11-24 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-24 · 60m · Pennant · bullish/forming</div><div class="fig-badges"><span class="tag b">pennant</span><span class="tag">60m</span><span class="tag g">bullish</span><span class="tag a">forming</span></div><div class="fig-caption">continuation.detect_pennant · quality fair (conf 63) · outcome +5b +0.22% vs base -0.04% · +10b -0.96% vs base -0.09% · +20b -2.15% vs base -0.20% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.22% vs base -0.04% · +10b -0.96% vs base -0.09% · +20b -2.15% vs base -0.20%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-cont-rectangle-15m-2026-11-13">
+<a href="figures/gallery/cont_rectangle_15m_2026-11-13.png" target="_blank" rel="noopener"><img src="figures/gallery/cont_rectangle_15m_2026-11-13.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Rectangle (bearish, confirmed) on 2026-11-13 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-13 · 15m · Rectangle · bearish/confirmed</div><div class="fig-badges"><span class="tag b">rectangle</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">continuation.detect_rectangle · quality textbook (conf 89) · outcome +5b +1.40% vs base +0.01% · +10b +2.58% vs base +0.02% · +20b +1.77% vs base +0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +1.40% vs base +0.01% · +10b +2.58% vs base +0.02% · +20b +1.77% vs base +0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-cont-ascending-triangle-15m-2026-12-17">
+<a href="figures/gallery/cont_ascending_triangle_15m_2026-12-17.png" target="_blank" rel="noopener"><img src="figures/gallery/cont_ascending_triangle_15m_2026-12-17.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Ascending Triangle (bullish, confirmed) on 2026-12-17 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-17 · 15m · Ascending Triangle · bullish/confirmed</div><div class="fig-badges"><span class="tag b">ascending_triangle</span><span class="tag">15m</span><span class="tag g">bullish</span><span class="tag g">confirmed</span></div><div class="fig-caption">continuation.detect_ascending_triangle · quality textbook (conf 94) · outcome +5b +0.37% vs base -0.01% · +10b +0.61% vs base -0.02% · +20b +0.99% vs base -0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.37% vs base -0.01% · +10b +0.61% vs base -0.02% · +20b +0.99% vs base -0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-cont-descending-triangle-15m-2026-11-20">
+<a href="figures/gallery/cont_descending_triangle_15m_2026-11-20.png" target="_blank" rel="noopener"><img src="figures/gallery/cont_descending_triangle_15m_2026-11-20.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Descending Triangle (bearish, confirmed) on 2026-11-20 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-11-20 · 15m · Descending Triangle · bearish/confirmed</div><div class="fig-badges"><span class="tag b">descending_triangle</span><span class="tag">15m</span><span class="tag r">bearish</span><span class="tag g">confirmed</span></div><div class="fig-caption">continuation.detect_descending_triangle · quality textbook (conf 93) · outcome +5b +1.68% vs base +0.01% · +10b +2.54% vs base +0.02% · +20b +3.74% vs base +0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +1.68% vs base +0.01% · +10b +2.54% vs base +0.02% · +20b +3.74% vs base +0.04%</div></figcaption>
+</figure>
+<figure class="fig gallery-fig" id="fig-gallery-cont-consolidation-15m-2026-12-03">
+<a href="figures/gallery/cont_consolidation_15m_2026-12-03.png" target="_blank" rel="noopener"><img src="figures/gallery/cont_consolidation_15m_2026-12-03.png" alt="Dark candlestick chart of MNQ=F 15m bars around a detected Consolidation (neutral, confirmed) on 2026-12-03 IST." loading="lazy"></a>
+<figcaption><div class="fig-title">2026-12-03 · 15m · Consolidation · neutral/confirmed</div><div class="fig-badges"><span class="tag b">consolidation</span><span class="tag">15m</span><span class="tag ">neutral</span><span class="tag g">confirmed</span></div><div class="fig-caption">continuation.detect_consolidation · quality textbook (conf 98) · outcome +5b +0.38% vs base -0.01% · +10b +0.09% vs base -0.02% · +20b +0.15% vs base -0.04% · detector example; not evidence of edge</div><div class="fig-outcome">Outcome: +5b +0.38% vs base -0.01% · +10b +0.09% vs base -0.02% · +20b +0.15% vs base -0.04%</div></figcaption>
+</figure>
+<!-- VISUALS GALLERY END -->
+
+<!-- VISUALS ATLAS START -->
+<h2 id="atlas">Pattern atlas — all 49 patterns</h2>
+<div class="note"><b>Stylized schematics, not market data.</b> These contact sheets are hand-drawn illustrations of pattern geometry covering every entry in PATTERN_CATALOG (49 patterns). They are a reference index, not detector output and not evidence; real detector examples are in the <a href="#gallery">Pattern gallery</a>.</div>
+<p class="section-sub">6 sheets cover all 49 patterns: the catalog overview index first, then one contact sheet per family.</p>
+<div class="pills sub"><a href="#atlas-pattern-catalog-overview">Catalog overview</a><a href="#atlas-candlestick">Candlestick</a><a href="#atlas-reversal">Reversal</a><a href="#atlas-continuation">Continuation</a><a href="#atlas-curve-cup">Curve &amp; Cup</a><a href="#atlas-harmonics">Harmonics</a></div>
+<figure class="fig atlas-fig" id="atlas-pattern-catalog-overview">
+<a href="figures/schematics/pattern_catalog_overview.png" target="_blank" rel="noopener"><img src="figures/schematics/pattern_catalog_overview.png" alt="Dark-theme five-column index of 49 chart-pattern names grouped by family (candlestick, reversal, continuation, curve &amp; cup, harmonic), colour-coded by direction." loading="lazy"></a>
+<figcaption><div class="fig-title">Pattern catalog overview - all 49 patterns by family and direction</div><div class="fig-badges"><span class="tag a">stylized schematic</span><span class="tag">not market data</span></div><div class="fig-caption">Index of all 49 PATTERN_CATALOG entries grouped by detector family. Border colour shows direction (green bullish, red bearish, amber neutral); a grey dot marks patterns that appear in pattern_verdicts.csv. Stylized reference, not market data.</div><div class="fig-note">Reference geometry only; no MNQ bars or detector output are shown.</div></figcaption>
+</figure>
+<figure class="fig atlas-fig" id="atlas-candlestick">
+<a href="figures/schematics/family_candlestick.png" target="_blank" rel="noopener"><img src="figures/schematics/family_candlestick.png" alt="Dark-theme contact sheet of 12 candlestick patterns, each panel titled with the pattern name, direction and a simple schematic." loading="lazy"></a>
+<figcaption><div class="fig-title">Candlestick Patterns - stylized schematic contact sheet</div><div class="fig-badges"><span class="tag a">stylized schematic</span><span class="tag">not market data</span></div><div class="fig-caption">Stylized reference schematics for the 12 candlestick patterns in PATTERN_CATALOG. Shapes are hand-drawn illustrations of pattern geometry, not market data.</div><div class="fig-note">Reference geometry only; no MNQ bars or detector output are shown.</div></figcaption>
+</figure>
+<figure class="fig atlas-fig" id="atlas-reversal">
+<a href="figures/schematics/family_reversal.png" target="_blank" rel="noopener"><img src="figures/schematics/family_reversal.png" alt="Dark-theme contact sheet of 18 reversal patterns, each panel titled with the pattern name, direction and a simple schematic." loading="lazy"></a>
+<figcaption><div class="fig-title">Reversal Patterns - stylized schematic contact sheet</div><div class="fig-badges"><span class="tag a">stylized schematic</span><span class="tag">not market data</span></div><div class="fig-caption">Stylized reference schematics for the 18 reversal patterns in PATTERN_CATALOG. Shapes are hand-drawn illustrations of pattern geometry, not market data.</div><div class="fig-note">Reference geometry only; no MNQ bars or detector output are shown.</div></figcaption>
+</figure>
+<figure class="fig atlas-fig" id="atlas-continuation">
+<a href="figures/schematics/family_continuation.png" target="_blank" rel="noopener"><img src="figures/schematics/family_continuation.png" alt="Dark-theme contact sheet of 11 continuation patterns, each panel titled with the pattern name, direction and a simple schematic." loading="lazy"></a>
+<figcaption><div class="fig-title">Continuation Patterns - stylized schematic contact sheet</div><div class="fig-badges"><span class="tag a">stylized schematic</span><span class="tag">not market data</span></div><div class="fig-caption">Stylized reference schematics for the 11 continuation patterns in PATTERN_CATALOG. Shapes are hand-drawn illustrations of pattern geometry, not market data.</div><div class="fig-note">Reference geometry only; no MNQ bars or detector output are shown.</div></figcaption>
+</figure>
+<figure class="fig atlas-fig" id="atlas-curve-cup">
+<a href="figures/schematics/family_curve_cup.png" target="_blank" rel="noopener"><img src="figures/schematics/family_curve_cup.png" alt="Dark-theme contact sheet of 3 curve &amp; cup patterns, each panel titled with the pattern name, direction and a simple schematic." loading="lazy"></a>
+<figcaption><div class="fig-title">Curve &amp; Cup Patterns - stylized schematic contact sheet</div><div class="fig-badges"><span class="tag a">stylized schematic</span><span class="tag">not market data</span></div><div class="fig-caption">Stylized reference schematics for the 3 curve &amp; cup patterns in PATTERN_CATALOG. Shapes are hand-drawn illustrations of pattern geometry, not market data.</div><div class="fig-note">Reference geometry only; no MNQ bars or detector output are shown.</div></figcaption>
+</figure>
+<figure class="fig atlas-fig" id="atlas-harmonics">
+<a href="figures/schematics/family_harmonics.png" target="_blank" rel="noopener"><img src="figures/schematics/family_harmonics.png" alt="Dark-theme contact sheet of 5 harmonic patterns, each panel titled with the pattern name, direction and a simple schematic." loading="lazy"></a>
+<figcaption><div class="fig-title">Harmonic Patterns - stylized schematic contact sheet</div><div class="fig-badges"><span class="tag a">stylized schematic</span><span class="tag">not market data</span></div><div class="fig-caption">Stylized reference schematics for the 5 harmonic patterns in PATTERN_CATALOG. Shapes are hand-drawn illustrations of pattern geometry, not market data.</div><div class="fig-note">Reference geometry only; no MNQ bars or detector output are shown.</div></figcaption>
+</figure>
+<!-- VISUALS ATLAS END -->
+
+<h2 id="method">Methodology, baselines and costs</h2>
+<h3>Rules applied across lanes</h3>
+<div class="table-scroll"><table>
+<tr><th class="l">Rule</th><th class="l">Implementation</th><th class="l">Why it matters here</th></tr>
+<tr><td class="l">Causal scans only</td><td class="l">Trailing 180/220/250-bar windows ending at the scan bar; no future data passed; signal timestamped at the scan bar</td><td class="l">Pattern ends are often only known later; causal timing removes look-ahead but creates entry latency.</td></tr>
+<tr><td class="l">Next-bar-open entry</td><td class="l">Open of the bar after detection/confirmation; no perfect fills at breakout levels</td><td class="l">Breakout-level fills flattered every early pass (e.g. 15m triple top +0.39% → −0.00%).</td></tr>
+<tr><td class="l">Dedupe / cooldowns</td><td class="l">5–12 bars per lane; 10 common; 30/40/60-bar sensitivity checks; W/IW cross-TF clusters at 120 min</td><td class="l">A pattern living 100 bars otherwise contributes ~10 "independent" events.</td></tr>
+<tr><td class="l">Freshness caps</td><td class="l">5m broad <code>bars_ago&lt;10</code>; 15m/30m ≤6 bars (81%/84% kept); uncapped set as sensitivity</td><td class="l">Stale re-emissions have stale target/stop geometry.</td></tr>
+<tr><td class="l">Direction-matched baseline</td><td class="l">Long baseline for bullish, short for bearish; neutral patterns are not trades; session/regime matching where possible</td><td class="l">The sample fell 9.8%: a bearish pattern gets a tailwind and a bullish one a headwind.</td></tr>
+<tr><td class="l">Episode clustering</td><td class="l">Gap &gt;50 bars (continuation), cross-TF single-linkage clusters (W/IW), de-overlap/cooldown variants</td><td class="l">Effective n is far below event n; CIs on events are optimistic.</td></tr>
+<tr><td class="l">Degenerate entries</td><td class="l">Next open already beyond target/stop → excluded from hit-rate denominators and reported separately</td><td class="l">32–60% of events in several lanes; they inflate naive hit rates and some "edges".</td></tr>
+<tr><td class="l">Multiplicity</td><td class="l">Raw p, Bonferroni (family or ×144/×102) and/or BH q per lane</td><td class="l">Dozens to hundreds of cells per lane: nominal p&lt;.05 is expected by chance.</td></tr>
+<tr><td class="l">Costs</td><td class="l">Charged separately from gross means; 0.5 / 1.25 / 2.0 pts scenarios; 1.0/1.75/2.5 sensitivity</td><td class="l">A gross edge below 1.25 pts is not tradable regardless of win rate.</td></tr>
+</table></div>
+
+<h3>Baselines (next-open entry, % unless noted)</h3>
+<div class="table-scroll"><table>
+<tr><th>TF</th><th>20-bar long mean</th><th>20-bar short mean</th><th>20-bar long win</th><th>20-bar std (pts)</th><th>median ATR14 (pts)</th></tr>
+<tr><td>5m</td><td class="neg">−0.0141% (−4.56 pts)</td><td class="pos">+0.0141%</td><td>48.3%</td><td>141.7</td><td>35.22</td></tr>
+<tr><td>15m</td><td class="neg">−0.0431% (−14.02 pts)</td><td class="pos">+0.0431%</td><td>48.7%</td><td>253.1</td><td>63.21</td></tr>
+<tr><td>30m</td><td class="neg">−0.0929% (−29.98 pts)</td><td class="pos">+0.0929%</td><td>47.1%</td><td>363.5</td><td>94.16</td></tr>
+<tr><td>60m</td><td class="neg">−0.1970% (−63.11 pts)</td><td class="pos">+0.1970%</td><td>46.5%</td><td>516.0</td><td>140.93</td></tr>
+<tr><td>daily 5y</td><td class="pos">+1.05%</td><td class="neg">−1.05%</td><td>61%</td><td>—</td><td>—</td></tr>
+</table></div>
+<p class="src">Source: baseline-qa/baseline_by_tf.csv; mnq-60m-daily/LEARNINGS.md. Daily is a different (bullish) regime and is used only for daily-pattern context.</p>
+
+<h3>Cost model</h3>
+<div class="table-scroll"><table>
+<tr><th class="l">Scenario</th><th>Commission</th><th>Slippage ticks</th><th>Total $</th><th>Total pts</th><th>Total ticks</th></tr>
+<tr><td class="l">Low</td><td>$0.50</td><td>1</td><td>$1.00</td><td>0.50</td><td>2</td></tr>
+<tr><td class="l"><b>Base</b></td><td><b>$1.50</b></td><td><b>2</b></td><td><b>$2.50</b></td><td><b>1.25</b></td><td><b>5</b></td></tr>
+<tr><td class="l">High</td><td>$2.50</td><td>3</td><td>$4.00</td><td>2.00</td><td>8</td></tr>
+</table></div>
+<p>MNQ = <b>$2.00/point</b>, tick <b>0.25 pt = $0.50</b>. Cost is 3.55% / 1.98% / 1.33% / 0.89% of median ATR on 5m/15m/30m/60m. <b>Break-even win rate at base cost:</b> 56.2% (10-pt 1R), 53.1% (20-pt), <b>51.8% (35-pt)</b>, 51.0% (63-pt), 50.4% (141-pt); at 2R: 37.5% / 35.4% / 34.5% / 34.0% / 33.6%. A nominal 1:1 at 10-pt risk is only 0.78:1 net of cost.</p>
+<p class="src">Source: baseline-qa/cost_scenarios.csv, cost_vs_baseline.csv, breakeven_winrate.csv. Commission/spread are assumptions, not broker-verified.</p>
+
+<h2 id="caveats">Caveats</h2>
+<div class="warn"><ul style="margin:0">
+<li><b>One instrument, one short regime</b> (~10 weeks intraday; 2.4–5y for extended 60m/daily), a V-shaped bear-then-bull path. Edges are regime-relative.</li>
+<li><b>Overlapping windows and cross-pattern co-firing</b>: effective n is far below event n; bootstrap CIs and permutation p-values are optimistic. W/IW measured 35% cross-TF duplication.</li>
+<li><b>Continuous front contract</b>: roll gaps and unadjusted prices can mimic patterns or dominate returns around rolls; no roll audit was possible.</li>
+<li><b>Costs are assumptions</b>, not broker fills; commission and spread vary by broker and hour.</li>
+<li><b>Detector thresholds are in-sample</b> and tuned by the project, not this study; no OOS split exists inside the cached window.</li>
+<li><b>Coverage is subsampled or runtime-stepped</b> in several lanes, so counts are lower bounds and short formations can be missed.</li>
+<li><b>60m horizons span overnight/weekend gaps</b> (20 bars ≈ 20 hours); futures sessions are nearly 24h with no RTH filter.</li>
+<li><b>MFE/MAE use bar highs/lows</b> (optimistic fills) with no intrabar ordering; same-bar target+stop is usually counted as stop.</li>
+<li><b>Multiple testing</b>: dozens to hundreds of cells per lane; nominal p&lt;.05 cells are expected by chance, and none survive the strict corrections.</li>
+<li><b>The 2026-11-23 outlier bar</b> (+810 pts, 8.2× ATR) inflates tail statistics; consider winsorizing at ±5 ATR.</li>
+<li>All results are gross of taxes, financing and position sizing; no portfolio-level drawdown analysis was done.</li>
+</ul></div>
+
+<h2 id="artifacts">Artifacts and reproduction</h2>
+<p>Source lanes live under <code>/workspaces/test-rag/.agent-artifacts/mnq-pattern-research/</code>. Commands below run from <code>/workspaces/Alphashri/stock-screener-ui</code> with <code>PYTHONPATH=.</code> and the canonical venv <code>.venv/bin/python</code>.</p>
+<div class="table-scroll"><table>
+<tr><th class="l">Lane</th><th class="l">Folder</th><th class="l">Primary artifacts</th><th class="l">Reproduce</th></tr>
+<tr><td class="l">1 candlestick</td><td class="l"><code>candlestick-intraday/</code></td><td class="l">LEARNINGS.md · FOLLOWUP_candlestick_leads.md · events.csv · summary.csv · followup_checks.csv</td><td class="l"><code>run_research.py</code> · <code>followup_validation.py</code></td></tr>
+<tr><td class="l">2 reversal core</td><td class="l"><code>reversal-core-intraday/</code></td><td class="l">LEARNINGS.md · FOLLOWUP_inverse_hs.md · events.csv · summary.csv · baseline.csv · followup_ihs_*.csv</td><td class="l"><code>scan_reversals.py</code> · <code>followup_inverse_hs.py</code></td></tr>
+<tr><td class="l">3 reversal patterns</td><td class="l"><code>reversal-patterns-intraday/</code></td><td class="l">LEARNINGS.md · FOLLOWUP_dead_patterns.md · events.csv · summary.csv · pooled_by_pattern.csv · v_variants_summary.csv · diamond_structures.csv · summary_output.txt</td><td class="l"><code>bench_detectors.py</code> · <code>scan.py --tf … --step …</code> · <code>summarize.py</code> · <code>extra_cuts.py</code> · <code>followup_dead_patterns.py</code></td></tr>
+<tr><td class="l">4 continuation</td><td class="l"><code>continuation-intraday/</code></td><td class="l">LEARNINGS.md · FOLLOWUP_continuation.md · events.csv · summary.csv · followup_*.csv</td><td class="l"><code>scan_eval.py</code> · <code>make_tables.py</code> · <code>followup_validation.py</code></td></tr>
+<tr><td class="l">5 cup/gaps/harmonics</td><td class="l"><code>cup-gaps-harmonics-intraday/</code></td><td class="l">LEARNINGS.md · events.csv · summary.csv · scan_meta.csv · baselines.csv · tables.md</td><td class="l"><code>scan_patterns.py --tf {60m,30m,15m,5m}</code> → <code>--merge</code> · <code>make_report.py</code></td></tr>
+<tr><td class="l">6 5m broad</td><td class="l"><code>mnq-5m-broad/</code></td><td class="l">LEARNINGS.md · FOLLOWUP_fdr_hits.md · events.csv · summary.csv · meta.json · followup_*.csv</td><td class="l"><code>SCAN_STEP=10 SCAN_JOBS=4 SCAN_CAP=480 … scan.py</code> · <code>analyze.py</code> · <code>followup.py</code></td></tr>
+<tr><td class="l">7 60m/daily</td><td class="l"><code>mnq-60m-daily/</code></td><td class="l">LEARNINGS.md · FOLLOWUP_daily_leads.md · events.csv · summary.csv · run_meta.json · tables.md · followup_*.csv</td><td class="l"><code>fetch_daily.py</code> · <code>scan_and_eval.py</code> · <code>make_tables.py</code> · <code>followup.py</code></td></tr>
+<tr><td class="l">8 15m/30m</td><td class="l"><code>mnq-15m-30m/</code></td><td class="l">LEARNINGS.md · FOLLOWUP_leaders.md · events.csv · summary.csv · events_all.csv · summary_all.csv · confluence.csv · meta.json · followup_*.csv</td><td class="l"><code>scan_eval.py</code> · <code>followup_validation.py</code></td></tr>
+<tr><td class="l">9 W/IW</td><td class="l"><code>w-iw-validation/</code></td><td class="l">LEARNINGS.md · events.csv · events_enriched.csv · summary.csv · baseline*.csv · data/ · scripts/ · scan_meta.json · analysis_output.txt</td><td class="l"><code>scripts/validate_vs_detector.py</code> · <code>scripts/w_scan.py --tf …</code> · <code>scripts/analyze.py</code></td></tr>
+<tr><td class="l">10 baseline/QA</td><td class="l"><code>baseline-qa/</code></td><td class="l">LEARNINGS.md · FOLLOWUP_qa_triage.md · baseline_by_tf.csv · cost_scenarios.csv · breakeven_winrate.csv · detector_qa_posthoc.csv · detector_summary.csv · followup_repaint_summary.csv · followup_target_reachability.csv · pattern_screen_summary.csv</td><td class="l"><code>baseline_stats.py</code> · <code>cost_sensitivity.py</code> · <code>data_audit.py</code> · <code>detector_qa.py --mode all</code> · <code>qa_postprocess.py</code> · <code>pattern_screen.py</code> · <code>followup_repaint.py</code></td></tr>
+<tr><td class="l">W gallery</td><td class="l"><a href="../MNQ_W_PATTERN/"><code>reports/MNQ_W_PATTERN/</code></a></td><td class="l"><a href="../MNQ_W_PATTERN/LEARNINGS.md">LEARNINGS.md</a> · <a href="../MNQ_W_PATTERN/MNQ_W_PATTERN_report.html">MNQ_W_PATTERN_report.html</a> · events.csv · events.json · data/manifest.json</td><td class="l"><code>.venv/bin/python reports/MNQ_W_PATTERN/generate_mnq_w_report.py</code></td></tr>
+<tr><td class="l"><b>This synthesis</b></td><td class="l"><code>reports/MNQ_PATTERN_RESEARCH/</code></td><td class="l"><a href="LEARNINGS.md">LEARNINGS.md</a> · MNQ_PATTERN_RESEARCH_report.html · <a href="pattern_verdicts.csv">pattern_verdicts.csv</a></td><td class="l">no code; documents only</td></tr>
+</table></div>
+<div class="note">Absolute paths are shown as text because a file:// link from a served report is blocked by browsers. Every lane folder contains its own LEARNINGS.md, scripts and CSVs; read those for event-level audit.</div>
+
+<h2 id="next">What we'd test next</h2>
+<ol>
+<li><b>Out-of-sample replication</b> on more MNQ history (or NQ/other index futures) for the only leads worth a second look: 5m bullish harami, 15m evening star (15m only), 30m inverse H&amp;S, daily bullish ABCD, 30m rectangle, 30m descending triangle, curve_bearish.</li>
+<li><b>Pre-register the premarket-W hypothesis</b> (and the overnight-W loser) with a fixed multiplicity plan before looking at new data.</li>
+<li><b>Do not retune the shipped V threshold yet</b>: run a dedicated OOS test at 3–4% legs / 40 bars (44 unique structures, +0.32/+0.41pp, all CIs include 0 here) before touching production. Harmonics and flags remain unassessable on MNQ; test them where their geometry can occur.</li>
+<li><b>First-touch / fixed-R exits with R:R ≥ 1</b> (e.g. a tighter structural stop) instead of measured-move targets that are unreachable in 29%+ of episodes.</li>
+<li><b>Regime-conditional evaluation</b> (bull/bear halves, drawdown state) with matched baselines, not just direction-matched ones.</li>
+<li><b>Session/time-of-day and ATR-matched baselines for every pattern</b>, not only W/IW.</li>
+<li><b>Causal confirmation re-entry</b> one bar after a confirming close (harami and evening-star confirmation effects were contaminated by the entry bar).</li>
+<li><b>10y daily history</b> for daily ABCD/hammer to test whether the 2021–2026 bull regime explains the bearish-pattern underperformance.</li>
+<li><b>Fix the P0 QA issues and re-run coverage</b>, then re-test the patterns whose reported ends move with the scan frame.</li>
+<li><b>Hierarchical multiplicity control</b> by pattern family instead of a flat 102/138/392-cell family, so family-level effects are not buried.</li>
+</ol>
+
+<div class="foot">
+MNQ chart-pattern research wave · unified report · generated 2026-12-19 05:30 UTC from the ten completed lane artifacts, the W/IW validation and the W gallery methodology. No source code, tests, git state, changelog or reports index was modified. All numbers are traceable to the artifacts listed above; see <a href="LEARNINGS.md">LEARNINGS.md</a> Appendix A for spot-checked values and Appendix B for unresolved discrepancies (W/IW 795/517 vs 796/518; premarket W p .002 vs .0015; harami +0.064pp vs +0.045pp across lanes; evening star 15m-only despite positive 15m/30m cell means).
+</div>
+
+</body></html>

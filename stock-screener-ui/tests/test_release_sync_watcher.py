@@ -96,6 +96,22 @@ def _stub_sync_loop(monkeypatch, env: dict[str, str], *, cancel_after: int):
     return delays, ticks, run
 
 
+def test_redact_strips_bot_token_and_bearer_header():
+    sample = (
+        "HTTPError for https://api.telegram.org/bot123:ABC/sendMessage "
+        "headers={'Authorization': 'Bearer ghp_bearer_value'} "
+        "?token=plain-token&access_token=oauth-token"
+    )
+    cleaned = watcher._redact(sample)
+
+    assert "bot123:ABC" not in cleaned
+    assert "ghp_bearer_value" not in cleaned
+    assert "plain-token" not in cleaned
+    assert "oauth-token" not in cleaned
+    assert "bot[REDACTED]" in cleaned
+    assert "Bearer [REDACTED]" in cleaned
+
+
 class TestLatest52wAsOf:
     def test_max_52w_date_across_releases_ignores_agri_and_other_names(
         self, monkeypatch: pytest.MonkeyPatch
@@ -416,6 +432,22 @@ class TestSyncOnce:
         assert watcher.sync_once() == "error"
         assert "RuntimeError: boom" in capsys.readouterr().out
         run_sync.assert_called_once()
+
+    def test_error_log_redacts_github_token(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ):
+        _stub_env(monkeypatch, {"GITHUB_TOKEN": "ghp_secret_value"})
+        run_sync = _stub_freshness(
+            monkeypatch, {"52w": _pointer("52w", "2026-12-01", "w-fp")}, _applied()
+        )
+        run_sync.side_effect = RuntimeError(
+            "403 for https://api.github.com/repos/x?access_token=ghp_secret_value"
+        )
+
+        assert watcher.sync_once() == "error"
+        out = capsys.readouterr().out
+        assert "ghp_secret_value" not in out
+        assert "[REDACTED]" in out
 
     def test_busy_when_sync_holds_the_state_lock(self, monkeypatch, tmp_path: Path):
         state = tmp_path / "refresh_runs.json"

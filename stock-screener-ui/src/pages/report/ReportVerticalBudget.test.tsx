@@ -141,6 +141,21 @@ vi.mock("@/components/notifications/MarketAlertCard", () => ({
 }));
 
 const { NiftyReportShell } = await import("./NiftyReportShell");
+// The workspace (and the strips drawer) are lazy boundaries. Warm their module
+// graphs during collection so a first render resolves in a microtask instead of
+// paying the transform inside the assertion window on a loaded box.
+await import("./ReportWorkspace");
+await import("./ReportStrips");
+
+async function mount() {
+  render(() => (
+    <UIProvider>
+      <NiftyReportShell />
+    </UIProvider>
+  ));
+  // Every test asserts against the real workspace, never its skeleton.
+  await screen.findByTestId("nifty-main-row");
+}
 
 // L1 makes desk content the single scroll owner (overflow-y:auto) and removes
 // the second clipping owner. Until that lane lands, clipping is only safe
@@ -168,11 +183,7 @@ afterEach(() => {
 
 describe("Index Report vertical budget", () => {
   test("the chart row keeps its full stretch while the tape bands collapse in the dock", async () => {
-    render(() => (
-      <UIProvider>
-        <NiftyReportShell />
-      </UIProvider>
-    ));
+    await mount();
 
     const main = await screen.findByTestId("nifty-main-row");
     expect(main.getAttribute("data-chart-primary")).toBe("true");
@@ -196,11 +207,7 @@ describe("Index Report vertical budget", () => {
   });
 
   test("the page root still does not scroll with the disclosure mounted", async () => {
-    render(() => (
-      <UIProvider>
-        <NiftyReportShell />
-      </UIProvider>
-    ));
+    await mount();
 
     const panel = screen.getByTestId("nifty-report-panel");
     const content = screen.getByTestId("nifty-report-content");
@@ -217,11 +224,7 @@ describe("Index Report vertical budget", () => {
 
 describe("Index Report desktop chart/dock share", () => {
   test("the dock bay has a usable minimum height when open", async () => {
-    render(() => (
-      <UIProvider>
-        <NiftyReportShell />
-      </UIProvider>
-    ));
+    await mount();
 
     expect(screen.getByTestId("desk-dock-idle")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("desk-dock-strips"));
@@ -234,11 +237,7 @@ describe("Index Report desktop chart/dock share", () => {
   });
 
   test("no strip or dock testid was lost when the bay took the reclaimed space", async () => {
-    render(() => (
-      <UIProvider>
-        <NiftyReportShell />
-      </UIProvider>
-    ));
+    await mount();
 
     for (const id of [
       "nifty-toolbar",
@@ -270,12 +269,8 @@ describe("Index Report desktop chart/dock share", () => {
 
 describe("Index Report desktop desk rail (chart + numbers coexist)", () => {
   async function mountDesk() {
-    render(() => (
-      <UIProvider>
-        <NiftyReportShell />
-      </UIProvider>
-    ));
-    return screen.findByTestId("nifty-main-row");
+    await mount();
+    return screen.getByTestId("nifty-main-row");
   }
 
   test("(a) walls and breadth are visible before any dock tab is opened", async () => {

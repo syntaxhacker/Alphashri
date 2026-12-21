@@ -78,7 +78,7 @@ class SmcCandleAdapter:
 
         def _exit(i, reason):
             nonlocal entry_price, position_side, current_entry_time
-            nonlocal position_peak, position_low, last_exit_bar, sl_state, tp_state
+            nonlocal position_peak, position_low, last_exit_bar, sl_state, tp_state, note_state
             cur = float(candles.close[i])
             qty = trade_size
             rec = build_trade_record(
@@ -125,6 +125,7 @@ class SmcCandleAdapter:
             position_low = None
             sl_state = None
             tp_state = None
+            note_state = ""
 
         def _enter(price, side, sl, tp, i, note):
             nonlocal entry_price, position_side, current_entry_time
@@ -211,6 +212,10 @@ class SmcCandleAdapter:
                 closes.clear()
                 day_candles.clear()
                 current_date = date
+                # Bar-based cooldown is intraday: do not let an exit near the
+                # previous close block entries at the next session's open.
+                bar_number = 0
+                last_exit_bar = None
             close_f = float(candles.close[i])
             high_f = float(candles.high[i])
             low_f = float(candles.low[i])
@@ -220,8 +225,9 @@ class SmcCandleAdapter:
             day_candles.append(
                 {"open": float(candles.open[i]), "high": high_f, "low": low_f, "close": close_f}
             )
-            if len(closes) < swing_lookback + 2:
-                continue
+            # Manage an open position before the history gate: a position
+            # carried overnight must still be checked against its SL/TP on the
+            # first bars of the new session, before swing history is rebuilt.
             if position_side is not None:
                 # _manage: peak/low from this bar, close-based SL before TP
                 if position_peak is not None and high_f > position_peak:
@@ -236,6 +242,8 @@ class SmcCandleAdapter:
                     _exit(i, "TP")
                 elif position_side == "SHORT" and close_f <= tp_state:
                     _exit(i, "TP")
+                continue
+            if len(closes) < swing_lookback + 2:
                 continue
             if last_exit_bar is not None and (bar_number - last_exit_bar) < 3:
                 continue

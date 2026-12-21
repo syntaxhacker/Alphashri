@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 import { Box, Text, ToolbarRow, typeSize } from "@/ui";
 import {
   alpha,
@@ -486,7 +486,7 @@ function RsiAdxCanvas(props: {
   );
 }
 
-export function RsiAdxScatterView(props: VisRenderProps) {
+export function RsiAdxScatterView(props: VisRenderProps & { embedded?: boolean; toolbarLeading?: JSX.Element }) {
   const [narrow, setNarrow] = createSignal(false);
   // Live chart instance handed up by RsiAdxCanvas; null before init / after dispose.
   let chartInstance: any = null;
@@ -520,12 +520,15 @@ export function RsiAdxScatterView(props: VisRenderProps) {
   const countTitle = () =>
     `${selection().plotted.length} of ${total().toLocaleString()} eligible rows plotted (largest caps first)`;
 
-  return (
-    <VisFrame testId="rsi-adx-view">
+  const body = (
+    <>
       <VisToolbar testId="rsi-adx-toolbar">
-        <Text span size="xs" fw={600} c={VIZ_TEXT}>
-          RSI × ADX
-        </Text>
+        <Show when={props.embedded && props.toolbarLeading}>{props.toolbarLeading}</Show>
+        <Show when={!props.embedded}>
+          <Text span size="xs" fw={600} c={VIZ_TEXT}>
+            RSI × ADX
+          </Text>
+        </Show>
         <Box className="flex-1 min-w-0" />
         <button
           type="button"
@@ -640,6 +643,12 @@ export function RsiAdxScatterView(props: VisRenderProps) {
           area ∝ √market cap
         </Text>
       </ToolbarRow>
-    </VisFrame>
+    </>
+  );
+
+  return props.embedded ? (
+    <Box className="flex min-h-0 flex-1 flex-col" data-testid="rsi-adx-view">{body}</Box>
+  ) : (
+    <VisFrame testId="rsi-adx-view">{body}</VisFrame>
   );
 }

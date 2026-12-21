@@ -298,11 +298,6 @@ function GroupCard(props: {
       data-group={key()}
       data-selected={props.selected ? "true" : "false"}
       aria-pressed={props.onSelect ? (props.selected ? "true" : "false") : undefined}
-      title={
-        tier()
-          ? `${props.group.label} · ${coverageTierTitle(tier())}`
-          : `${props.group.label} group overview`
-      }
       onClick={props.onSelect ? () => props.onSelect?.(key()) : undefined}
       className={[
         "flex min-w-0 flex-col gap-1 rounded-[4px] border bg-fin-surface p-2 text-left",
@@ -327,6 +322,9 @@ function GroupCard(props: {
             data-testid={`agri-group-tier-${key()}`}
           >
             Tier {tier()}
+            <Show when={tier() === "C"}>
+              <span data-testid={`agri-group-thin-${key()}`}> · thin</span>
+            </Show>
           </Badge>
         </Show>
       </Box>
@@ -353,16 +351,6 @@ function GroupCard(props: {
             >
               {formatChangePct(change())}
             </Text>
-          </Show>
-        </Box>
-        <Box className="mt-0.5 flex min-w-0 items-center justify-between gap-1">
-          <Text size="xs" c="dimmed" className={MICRO_LABEL}>
-            100 base
-          </Text>
-          <Show when={tier() === "C"}>
-            <Badge size="xs" color={AGRI_DOWN} data-testid={`agri-group-thin-${key()}`}>
-              thin sample
-            </Badge>
           </Show>
         </Box>
       </Box>
@@ -463,7 +451,7 @@ export function AgriGroupOverview(props: AgriGroupOverviewProps) {
   };
 
   const description = () =>
-    `Index 100 at window start · breadth = % commodities up · Tier A is the default broad sample; only B/C badges flag thinner coverage · as of ${formatAgriSessionDate(asOf())}`;
+    `Index 100 at window start · breadth = % commodities up · as of ${formatAgriSessionDate(asOf())}`;
 
   return (
     <CompactPanel

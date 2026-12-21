@@ -31,7 +31,10 @@ def test_missing_analytics_token_fails_loudly(monkeypatch):
     monkeypatch.delenv(ANALYTICS_ENV, raising=False)
     with pytest.raises(RuntimeError) as excinfo:
         upstox_common.token()
-    assert str(excinfo.value) == upstox_token._MISSING_TOKEN_DETAIL
+    assert "upstox_credential_missing" in str(excinfo.value)
+    assert "Upstox isn't connected" in str(excinfo.value)
+    # The CLI-facing RuntimeError must not expose the operator env var.
+    assert ANALYTICS_ENV not in str(excinfo.value)
 
 
 @pytest.mark.unit
@@ -45,7 +48,8 @@ def test_http_failure_is_translated_to_a_cli_error(monkeypatch):
     monkeypatch.setattr(upstox_token, "get_upstox_token", _boom)
     with pytest.raises(RuntimeError) as excinfo:
         upstox_common.token()
-    assert str(excinfo.value) == upstox_token._MISSING_TOKEN_DETAIL
+    assert "upstox_credential_missing" in str(excinfo.value)
+    assert "Upstox isn't connected" in str(excinfo.value)
     assert secret not in str(excinfo.value)
 
 

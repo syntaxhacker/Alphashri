@@ -5,6 +5,7 @@ All calls are non-blocking (fire-and-forget via thread pool) to avoid
 slowing down the scan loop. Failures are logged but never crash the bot.
 """
 
+import re
 import threading
 import time
 from collections import deque
@@ -33,6 +34,47 @@ except AttributeError:
 _API_URL = f"https://api.telegram.org/bot{_BOT_TOKEN}/sendMessage"
 _MAX_MSGS_PER_MINUTE = 25
 _COOLDOWN_SECONDS = 60
+
+# Credentials can reach a log line through a requests exception (the URL
+# embeds the bot token), a response body or a header echoed in an error.
+_SECRET_PATTERNS = (
+    (re.compile(r"access_token=\S+"), "access_token=[REDACTED]"),
+    (re.compile(r"token=\S+"), "token=[REDACTED]"),
+    (re.compile(r"bot\d+:[A-Za-z0-9_-]+"), "bot[REDACTED]"),
+    (re.compile(r"Bearer\s+\S+", re.IGNORECASE), "Bearer [REDACTED]"),
+)
+
+
+def _redact(value: Any) -> str:
+    """Strip credentials from anything that may be printed."""
+    text = str(value)
+    for pattern, replacement in _SECRET_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def _describe_exception(exc: BaseException) -> str:
+    """Safe one-line exception summary: type plus status/description.
+
+    A requests exception's ``str`` embeds the request URL, and the Telegram
+    URL contains the bot token, so it is never printed raw.
+    """
+    parts = [type(exc).__name__]
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    if status is not None:
+        parts.append(f"status={status}")
+    reason = getattr(response, "reason", None)
+    if reason:
+        parts.append(f"reason={_redact(reason)}")
+    # Non-HTTP errors (and request errors without a response) keep their
+    # redacted message; an attached request/response means it may carry the
+    # full URL, so only the fields above are logged.
+    if response is None and getattr(exc, "request", None) is None:
+        detail = _redact(exc)
+        if detail:
+            parts.append(detail)
+    return " ".join(parts)
 
 _send_times: deque = deque()
 _send_lock = threading.Lock()
@@ -126,9 +168,11 @@ def _send_message(
             if resp.status_code == 200:
                 console.print("[green]✅ Telegram sent[/green]")
             else:
-                console.print(f"[yellow]Telegram {resp.status_code}: {resp.text[:100]}[/yellow]")
+                console.print(
+                    f"[yellow]Telegram {resp.status_code}: {_redact(resp.text[:100])}[/yellow]"
+                )
         except Exception as e:
-            console.print(f"[red]Telegram error: {e}[/red]")
+            console.print(f"[red]Telegram error: {_describe_exception(e)}[/red]")
 
     try:
         _THREAD_POOL.submit(_do_send)

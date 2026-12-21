@@ -1278,8 +1278,7 @@ export function SectorHeatmapView(props: SectorHeatmapViewProps) {
         >
           <h2 class="text-ui-label font-semibold text-fin-text">Pick a sector</h2>
           <p class="mt-1 text-ui-micro text-fin-text-muted">
-            Showing every stock at once is too small to label on this screen. Pick a sector to see
-            readable stock tiles.
+            Showing every stock at once is too small to label on this screen.
           </p>
           <Show
             when={props.sectors.length > 0}

@@ -233,8 +233,8 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
           palette.SCALE_BLUE[8],
           palette.SCALE_BLUE[5],
           palette.RAMP_NEUTRAL,
-          palette.SCALE_ORANGE[4],
-          palette.SCALE_ORANGE[2],
+          palette.SCALE_BLUE[2],
+          palette.SCALE_BLUE[0],
         ],
       },
     },
@@ -340,7 +340,7 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
           selectedRow != null
             ? {
                 silent: true,
-                itemStyle: { color: palette.alpha(palette.INFO, 0.14) },
+                itemStyle: { color: palette.alpha(palette.CHART_SERIES[0], 0.14) },
                 label: {
                   show: true,
                   formatter: "SEL",
@@ -348,7 +348,7 @@ export function buildSurfaceOption(input: SurfaceChartInput): Record<string, unk
                   // horizontal and clear of the strike column it marks.
                   rotate: 0,
                   position: "insideTop" as const,
-                  color: palette.INFO,
+                  color: palette.CHART_SERIES[0],
                   fontSize: CHART_LABEL_FONT_SIZE,
                   backgroundColor: palette.SURFACE,
                   padding: [1, 3],

@@ -49,10 +49,9 @@ describe("LoginForm", () => {
     expect(screen.getByTestId("login-submit-btn")).toBeInTheDocument();
   });
 
-  it("renders header with subtitle", () => {
+  it("renders a task-first header", () => {
     renderWithProvider(<LoginForm />);
-    expect(screen.getByText("Alphashri")).toBeInTheDocument();
-    expect(screen.getByText("Sign in to your account")).toBeInTheDocument();
+    expect(screen.getByTestId("auth-header")).toHaveTextContent("Sign in");
   });
 
   it("shows error alert when error is set from useAuth", () => {

@@ -9,6 +9,10 @@ import {
 import * as palette from "@/ui/palette";
 import type { Bar } from "./types";
 
+// One candle ink family across the blue/white charts: up = white, down = deep steel blue.
+const CANDLE_UP = palette.MARKER_BORDER;
+const CANDLE_DOWN = palette.SCALE_BLUE[6] ?? palette.NEGATIVE;
+
 export interface NtChartApi {
   getChart: () => IChartApi | null;
   getSeries: () => ISeriesApi<"Candlestick"> | null;
@@ -60,7 +64,8 @@ export default function NtChart(props: NtChartProps) {
     disposed = false;
     let instanceDisposed = false;
     const cs = chart.addSeries(CandlestickSeries, {
-      upColor: palette.NT_CANDLE_BULL, downColor: palette.NT_CANDLE_BEAR,
+      upColor: CANDLE_UP, downColor: CANDLE_DOWN,
+      wickUpColor: CANDLE_UP, wickDownColor: CANDLE_DOWN,
       borderVisible: false, wickVisible: true,
     });
     seriesRef = cs;
@@ -108,7 +113,7 @@ export default function NtChart(props: NtChartProps) {
     if (vs) {
       vs.setData(bars.map((b) => ({
         time: b.time as Time, value: b.volume ?? 0,
-        color: b.close >= b.open ? "rgba(0,255,136,0.45)" : "rgba(255,59,48,0.45)",
+        color: palette.alpha(b.close >= b.open ? CANDLE_UP : CANDLE_DOWN, 0.45),
       })));
     }
     chart.timeScale().fitContent();

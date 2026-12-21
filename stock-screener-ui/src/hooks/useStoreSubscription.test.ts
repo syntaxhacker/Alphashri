@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { useStoreSnapshot, useStoreSubscription } from "./useStoreSubscription";
+import { useStoreFields, useStoreSnapshot, useStoreSubscription } from "./useStoreSubscription";
 import { renderSolidHook } from "../test-utils/solidRenderHook";
 
 afterEach(() => {
@@ -66,6 +66,25 @@ describe("useStoreSubscription", () => {
     unmount();
 
     expect(unsub2).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useStoreFields", () => {
+  it("forwards its field list to subscribeToFields and unsubscribes on unmount", () => {
+    const unsubscribe = vi.fn();
+    const subscribeToFields = vi.fn().mockReturnValue(unsubscribe);
+
+    const { unmount } = renderSolidHook(() =>
+      useStoreFields(subscribeToFields, ["positions", "portfolio"]),
+    );
+
+    expect(subscribeToFields).toHaveBeenCalledTimes(1);
+    expect(subscribeToFields.mock.calls[0][0]).toEqual(["positions", "portfolio"]);
+    expect(typeof subscribeToFields.mock.calls[0][1]).toBe("function");
+
+    unmount();
+
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 });
 

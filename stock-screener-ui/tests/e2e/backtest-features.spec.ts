@@ -10,12 +10,10 @@ import {
   mockBacktestHistory,
   selectSymbolFromMultiselect,
   withTradeHistoryPanel,
-  ensureResultsPanelOpen,
 } from "./helpers/backtestHelpers";
 import {
   runBacktest,
   clickFirstTradeRow,
-  ensureConfigPanelCollapsed,
   ensureTradesPanelOpen,
 } from "./helpers/flowsB";
 
@@ -173,15 +171,6 @@ const mockChartData = {
   total_trades: 1,
 };
 
-async function expectRowHighlighted(page: Page) {
-  // BacktestPage.highlightTradeRow adds .trade-row-highlighted to the clicked
-  // row (background tint via style.css) and clears it after 3s.
-  await expect(page.locator('[data-testid="trade-history-row-0"]')).toHaveClass(
-    /trade-row-highlighted/,
-    { timeout: 5000 },
-  );
-}
-
 async function expectChartIntact(page: Page) {
   // The chart migrated from ECharts to lightweight-charts (TradingViewChart);
   // there is no window.echarts instance to poll. The zoom target is the
@@ -194,10 +183,26 @@ async function expectChartIntact(page: Page) {
   });
 }
 
+/**
+ * Open the Results stage. The stage strip mounts one body at a time and Chart
+ * is the default, so an empty-state check must select Results first. Address
+ * the tab by its stable data-testid and wait for the body it controls:
+ * aria-selected is the tab's own state, stage-body-results the mounted panel.
+ * Idempotent.
+ */
+async function ensureResultsPanelOpen(page: Page) {
+  const tab = page.locator('[data-testid="panel-toggle-results"]');
+  await expect(tab).toBeVisible({ timeout: 10000 });
+  if ((await tab.getAttribute("aria-selected")) !== "true") {
+    await tab.click();
+  }
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator('[data-testid="stage-body-results"]')).toBeVisible({ timeout: 10000 });
+}
+
 async function openTradeHistoryForReliance(page: Page) {
   // RELIANCE is the only mock symbol whose chart data includes trades. Clicking its
   // result row opens the chart and populates the trade history panel.
-  await ensureConfigPanelCollapsed(page);
   const relianceRow = page.locator('[data-testid="result-row-RELIANCE"]');
   await expect(relianceRow).toBeVisible({ timeout: 15000 });
   await relianceRow.scrollIntoViewIfNeeded({ timeout: 15000 });
@@ -209,14 +214,6 @@ async function openTradeHistoryForReliance(page: Page) {
   await expect(page.locator('[data-testid="trade-history-row-0"]')).toHaveCount(1, {
     timeout: 15000,
   });
-}
-
-async function expectChartHighlighted(page: Page) {
-  // Row click zooms the lightweight-charts view to that trade (async, ~120ms)
-  // and flashes the row highlight. Verify both: the highlight class on the row
-  // and the chart container intact for the selected symbol.
-  await expectRowHighlighted(page);
-  await expectChartIntact(page);
 }
 
 test.describe("Backtest Features", () => {
@@ -269,6 +266,9 @@ test.describe("Backtest Features", () => {
     test("should display zoom dropdown with All, 30D, 7D, 1D options", async ({ page }) => {
       await gotoBacktest(page);
       await runBacktest(page, "results-summary");
+      // A run stages Results; the zoom control lives in the Chart stage.
+      await page.locator('[data-testid="panel-toggle-chart"]').click();
+      await expect(page.locator('[data-testid="stage-body-chart"]')).toBeVisible();
       const zoomSelect = page.locator('[data-testid="chart-zoom-select"] select');
       await expect(zoomSelect).toBeVisible();
       // Non-searchable Select -> native <select>, so there is no role=listbox
@@ -284,6 +284,8 @@ test.describe("Backtest Features", () => {
     test("should display symbol tabs when multiple symbols in results", async ({ page }) => {
       await gotoBacktest(page);
       await runBacktest(page, "results-summary");
+      await page.locator('[data-testid="panel-toggle-chart"]').click();
+      await expect(page.locator('[data-testid="stage-body-chart"]')).toBeVisible();
       const chartTabs = page.locator('[data-testid="chart-tabs"]');
       await expect(chartTabs).toBeVisible();
       await expect(page.locator('[data-testid="chart-tab-RELIANCE"]')).toBeVisible();
@@ -292,54 +294,30 @@ test.describe("Backtest Features", () => {
     test("should switch chart when clicking different symbol tab", async ({ page }) => {
       await gotoBacktest(page);
       await runBacktest(page, "results-summary");
+      await page.locator('[data-testid="panel-toggle-chart"]').click();
+      await expect(page.locator('[data-testid="stage-body-chart"]')).toBeVisible();
       await expect(page.locator('[data-testid="chart-tabs"]')).toBeVisible();
     });
   });
 
-  test.describe("Trade Row Click -> Chart Zoom", () => {
-    test("should highlight trade row when clicked", async ({ page }) => {
+  test.describe("Trade Ledger -> Chart", () => {
+    test("should open the RELIANCE ledger for the clicked result row", async ({ page }) => {
       await clickFirstTradeRow(page);
-      await expectChartHighlighted(page);
-    });
-  });
-
-  test.describe("Trade Row Highlight", () => {
-    test("should highlight trade row with golden background when clicked", async ({ page }) => {
-      await clickFirstTradeRow(page);
-
-      // The row flash (.trade-row-highlighted, tinted background via style.css)
-      // proves the click registered; the chart zoom target must stay intact.
-      await expectChartHighlighted(page);
+      const panel = page.locator('[data-testid="trade-history-panel"]');
+      await expect(panel).toContainText("RELIANCE Trades");
+      await expect(page.locator('[data-testid="trade-history-row-0"]')).toBeVisible();
     });
 
-    test("should keep chart highlighted after click (no stale timeout state)", async ({ page }) => {
-      const firstTradeRow = await clickFirstTradeRow(page);
-
-      // The row flash is transient by design (BacktestPage.highlightTradeRow
-      // clears .trade-row-highlighted after 3s); the chart zoom persists.
-      // Verify the highlight fired, then wait past that window and require the
-      // chart instance to persist with no stale highlight class left behind.
-      await expectRowHighlighted(page);
+    test("should keep the chart mounted after the ledger selection settles", async ({ page }) => {
+      await clickFirstTradeRow(page);
+      await page.locator('[data-testid="panel-toggle-chart"]').click();
+      await expect(page.locator('[data-testid="stage-body-chart"]')).toBeVisible();
+      // Past the transient row-flash window, the chart for the selected
+      // symbol is still mounted (no stale timeout unmounts or resets it).
       const clickedAt = Date.now();
-      await page.waitForFunction(
-        (t0) => {
-          const chart = document.querySelector('[data-testid="tradingview-chart"]');
-          return (
-            Date.now() - t0 >= 3500 &&
-            chart instanceof HTMLElement &&
-            chart.offsetParent !== null
-          );
-        },
-        clickedAt,
-        { timeout: 10000 },
-      );
-      await expect(firstTradeRow).not.toHaveClass(/trade-row-highlighted/);
-      await expect(page.locator('[data-testid="echarts-container"]')).toBeVisible({
-        timeout: 10000,
-      });
-      await expect(page.locator('[data-testid="trade-history-row-0"]')).toBeVisible({
-        timeout: 10000,
-      });
+      await page.waitForFunction((t0) => Date.now() - t0 >= 3500, clickedAt, { timeout: 10000 });
+      await expect(page.locator(".trade-row-highlighted")).toHaveCount(0);
+      await expectChartIntact(page);
     });
   });
 
@@ -348,7 +326,7 @@ test.describe("Backtest Features", () => {
       await gotoBacktest(page);
       await runBacktest(page, "results-summary");
       await expect(page.locator('[data-testid="results-table"]')).toBeVisible();
-      await ensureConfigPanelCollapsed(page);
+      await ensureResultsPanelOpen(page);
       // TanStackTable renders native <th> headers — select the Net PnL header by text
       const netPnlHeader = page.locator('[data-testid="results-table"] th', {
         hasText: /Net PnL/i,
@@ -369,7 +347,7 @@ test.describe("Backtest Features", () => {
     test("should toggle sort direction when clicking same column twice", async ({ page }) => {
       await gotoBacktest(page);
       await runBacktest(page, "results-summary");
-      await ensureConfigPanelCollapsed(page);
+      await ensureResultsPanelOpen(page);
       const netPnlHeader = page.locator('[data-testid="results-table"] th', {
         hasText: /Net PnL/i,
       });
@@ -383,17 +361,23 @@ test.describe("Backtest Features", () => {
       await expect(
         page.locator('[data-testid="results-table"] tbody tr').first(),
       ).toHaveAttribute("data-testid", "result-row-NETWEB");
-      // Click 2: TanStackTable cycles desc -> asc -> cleared, so the sort indicator is
-      // removed and rows fall back to the parent's default (desc) ordering
+      // Click 2: the table sets enableSortingRemoval={false} and the page owns
+      // the sort pair, so the direction toggles asc -> desc (never cleared).
       await netPnlHeader.click();
       await expect(page.locator('[data-testid="results-table"]')).toBeVisible({
         timeout: 5000,
       });
       await expect(netPnlHeader).not.toContainText("▲");
-      await expect(netPnlHeader).not.toContainText("▼");
+      await expect(netPnlHeader).toContainText("▼");
       await expect(
         page.locator('[data-testid="results-table"] tbody tr').first(),
       ).toHaveAttribute("data-testid", "result-row-RELIANCE");
+      // Click 3: desc -> asc again, proving the direction toggles both ways.
+      await netPnlHeader.click();
+      await expect(netPnlHeader).toContainText("▲");
+      await expect(
+        page.locator('[data-testid="results-table"] tbody tr').first(),
+      ).toHaveAttribute("data-testid", "result-row-NETWEB");
     });
   });
 
@@ -464,11 +448,15 @@ test.describe("Backtest Features", () => {
     test("should display chart legend", async ({ page }) => {
       await gotoBacktest(page);
       await runBacktest(page, "results-summary");
-      await ensureConfigPanelCollapsed(page);
+      await ensureResultsPanelOpen(page);
       const firstRow = page.locator('[data-testid^="result-row-"]').first();
       await expect(firstRow).toBeVisible({ timeout: 5000 });
       await firstRow.scrollIntoViewIfNeeded({ timeout: 15000 });
       await firstRow.click();
+      // The chart is a stage of its own; the row click selects the symbol and
+      // populates its data, then the user opens Chart.
+      await page.locator('[data-testid="panel-toggle-chart"]').click();
+      await expect(page.locator('[data-testid="stage-body-chart"]')).toBeVisible();
       await expect(page.locator('[data-testid="echarts-container"]')).toBeVisible({
         timeout: 15000,
       });
@@ -568,7 +556,7 @@ test.describe("Backtest Features", () => {
       await runBacktest(page, "results-summary");
       // TP/SL is no longer a results column: it renders in the expandable
       // detail sub-row (detail-tpsl-*, BacktestResultsTable column budget).
-      await ensureConfigPanelCollapsed(page);
+      await ensureResultsPanelOpen(page);
       const toggle = page.locator('[data-testid="result-toggle-RELIANCE"]');
       await expect(toggle).toBeVisible({ timeout: 15000 });
       await toggle.scrollIntoViewIfNeeded({ timeout: 15000 });
@@ -590,10 +578,10 @@ test.describe("Backtest Features", () => {
       const runBtn = page.locator('[data-testid="run-backtest-btn"]');
       await runBtn.click();
 
-      const runMenuBtn = page.locator('[data-testid="run-menu-btn"]');
+      const runMenuBtn = page.locator('[data-testid="run-card-menu-btn"]');
       await runMenuBtn.click();
 
-      const resetBtn = page.locator('[data-testid="reset-btn"]');
+      const resetBtn = page.locator('[data-testid="run-card-clear"]');
       await expect(resetBtn).toBeVisible({ timeout: 5000 });
       await resetBtn.click();
 
@@ -603,8 +591,21 @@ test.describe("Backtest Features", () => {
   });
 
   test.describe("Symbol Chips", () => {
+    // The page seeds NETWEB + SBILIFE; the chip representation overflows with
+    // more than two, so start from an empty selection when asserting one tag.
+    async function clearSymbols(page: Page) {
+      const clearBtn = page
+        .locator('[data-testid="symbol-multiselect"]')
+        .getByRole("button", { name: "Clear selection" });
+      if (await clearBtn.isVisible().catch(() => false)) {
+        await clearBtn.click();
+        await expect(clearBtn).toBeHidden({ timeout: 5000 });
+      }
+    }
+
     test("should display symbol chips after adding symbols", async ({ page }) => {
       await gotoBacktest(page);
+      await clearSymbols(page);
       await selectSymbolFromMultiselect(page, "RELIANCE");
       // At ≤5 selected symbols the MultiSelect tag is the only representation
       // (D08/R10); chip-* badges exist only for overflow symbols beyond 5.
@@ -615,16 +616,23 @@ test.describe("Backtest Features", () => {
     test("should show clear all symbols button when symbols are selected", async ({ page }) => {
       await gotoBacktest(page);
       await selectSymbolFromMultiselect(page, "RELIANCE");
-      const clearBtn = page.locator('[data-testid="clear-symbols-btn"]');
+      // The standalone clear button is gone; the MultiSelect's `clearable`
+      // adornment is the clear affordance now (SymbolChips.tsx).
+      const clearBtn = page
+        .locator('[data-testid="symbol-multiselect"]')
+        .getByRole("button", { name: "Clear selection" });
       await expect(clearBtn).toBeVisible({ timeout: 5000 });
     });
 
     test("should clear all symbols when clear button clicked", async ({ page }) => {
       await gotoBacktest(page);
+      await clearSymbols(page);
       await selectSymbolFromMultiselect(page, "RELIANCE");
       const tag = page.locator('[data-part="multiselect-tag"]', { hasText: "RELIANCE" }).first();
       await expect(tag).toBeVisible({ timeout: 5000 });
-      const clearBtn = page.locator('[data-testid="clear-symbols-btn"]');
+      const clearBtn = page
+        .locator('[data-testid="symbol-multiselect"]')
+        .getByRole("button", { name: "Clear selection" });
       await clearBtn.click();
       await expect(tag).not.toBeVisible({
         timeout: 5000,
@@ -633,20 +641,17 @@ test.describe("Backtest Features", () => {
       await expect(runBtn).toBeDisabled();
     });
 
-    test("should remove individual symbol chip on close", async ({ page }) => {
+    test("should remove individual symbol chip with the keyboard", async ({ page }) => {
       await gotoBacktest(page);
+      await clearSymbols(page);
       await selectSymbolFromMultiselect(page, "RELIANCE");
-      // At ≤5 selected symbols the removable representation is the MultiSelect
-      // tag (D08/R10), whose × button is aria-labelled "Remove RELIANCE".
+      // The shared field no longer renders per-tag × buttons (clearable=false);
+      // SymbolChips owns removal: ArrowLeft focuses the last tag, Delete drops it.
       const tag = page.locator('[data-part="multiselect-tag"]', { hasText: "RELIANCE" }).first();
       await expect(tag).toBeVisible({ timeout: 5000 });
-      // The search listbox stays open over the field after selecting, so a
-      // pointer click is intercepted and never reaches the button. Dismiss it
-      // the way the component expects — a mousedown outside the field — then
-      // the remove button is reachable.
-      await page.locator("body").click({ position: { x: 5, y: 5 } });
-      await expect(page.locator('[data-part="multiselect-listbox"]')).toHaveCount(0, { timeout: 5000 });
-      await tag.getByRole("button", { name: /remove/i }).click();
+      await page.locator('[data-testid="symbol-multiselect"] input').focus();
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("Delete");
       await expect(tag).not.toBeVisible({
         timeout: 5000,
       });
@@ -657,13 +662,14 @@ test.describe("Backtest Features", () => {
     test("should open run dropdown menu with options", async ({ page }) => {
       await gotoBacktest(page);
       await selectSymbolFromMultiselect(page, "RELIANCE");
-      const runMenuBtn = page.locator('[data-testid="run-menu-btn"]');
+      const runMenuBtn = page.locator('[data-testid="run-card-menu-btn"]');
       await expect(runMenuBtn).toBeEnabled({ timeout: 5000 });
       await runMenuBtn.click();
       await expect(page.getByRole("menu")).toBeVisible({ timeout: 5000 });
-      await expect(page.getByText("Run Backtest")).toBeVisible();
-      await expect(page.getByText("Run & Save to History")).toBeVisible();
-      await expect(page.getByText("Reset Config")).toBeVisible();
+      // The Run card menu owns the secondary actions: Run & save and Clear
+      // setup. The plain Run action is the primary run-backtest-btn.
+      await expect(page.getByTestId("run-card-run-save")).toBeVisible();
+      await expect(page.getByTestId("run-card-clear")).toBeVisible();
     });
   });
 

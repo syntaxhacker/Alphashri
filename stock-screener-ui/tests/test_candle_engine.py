@@ -341,6 +341,20 @@ def test_build_trade_record_short_matches_mixin():
     assert got["quantity"] == 40
 
 
+def test_build_trade_record_threads_side_into_costs():
+    from backtest.costs import calculate_trading_costs
+
+    entry_time = datetime(2026, 1, 6, 10, 0, tzinfo=_IST)
+    exit_time = datetime(2026, 1, 6, 11, 30, tzinfo=_IST)
+    got = build_trade_record(200.0, 190.0, entry_time, exit_time, 50, "SHORT", "TP")
+
+    short_costs = calculate_trading_costs(200.0, 190.0, 50, side="SHORT")["total_costs"]
+    legacy_long_costs = calculate_trading_costs(200.0, 190.0, 50)["total_costs"]
+    assert got["trading_costs"] == short_costs
+    assert got["trading_costs"] != legacy_long_costs
+    assert got["net_pnl"] == round(500.0 - short_costs, 2)
+
+
 def test_build_trade_record_sl_tp_from_extra_matches_mixin():
     kwargs = dict(
         entry_price=50.0,

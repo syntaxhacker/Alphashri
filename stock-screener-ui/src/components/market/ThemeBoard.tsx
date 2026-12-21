@@ -782,9 +782,6 @@ export function ThemeBoard(props: VisRenderProps) {
                   <Text span size="sm" c={VIZ_MUTED}>
                     Themes are available for the India universe
                   </Text>
-                  <Text span size="xs" c={VIZ_MUTED}>
-                    Switch to the India universe to explore curated sector themes.
-                  </Text>
                 </Show>
               </Box>
             }

@@ -1,10 +1,9 @@
-import { typeSize } from "@/ui";
+import { Text } from "@/ui";
 import { createMemo, Show } from "solid-js";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { CompactPanel } from "../common/compact";
 import { getPnLTextColor } from "../../utils/ui-helpers";
-import * as palette from "@/ui/palette";
 import type { ReplaySummary } from "../../types/replay";
 
 interface ReplaySummaryProps {
@@ -51,9 +50,7 @@ export function ReplaySummaryPanel(props: ReplaySummaryProps) {
       accessorKey: "name",
       meta: { align: "left" },
       cell: ({ row }) => (
-        <span style={{ "font-weight": row.original.isTotal ? 700 : 500, "font-size": `${typeSize("micro")}px` }}>
-          {row.original.name}
-        </span>
+        <Text size="xs" fw={row.original.isTotal ? 700 : 500}>{row.original.name}</Text>
       ),
     },
     {
@@ -62,16 +59,7 @@ export function ReplaySummaryPanel(props: ReplaySummaryProps) {
       accessorKey: "trades",
       meta: { align: "right" },
       cell: ({ row }) => (
-        <span
-          style={{
-            "font-weight": row.original.isTotal ? 700 : 400,
-            "font-size": `${typeSize("micro")}px`,
-            "text-align": "right",
-            display: "block",
-          }}
-        >
-          {row.original.trades}
-        </span>
+        <Text size="xs" ta="right" fw={row.original.isTotal ? 700 : 400}>{row.original.trades}</Text>
       ),
     },
     {
@@ -80,16 +68,7 @@ export function ReplaySummaryPanel(props: ReplaySummaryProps) {
       accessorKey: "win_rate",
       meta: { align: "right" },
       cell: ({ row }) => (
-        <span
-          style={{
-            "font-weight": row.original.isTotal ? 700 : 400,
-            "font-size": `${typeSize("micro")}px`,
-            "text-align": "right",
-            display: "block",
-          }}
-        >
-          {row.original.win_rate.toFixed(1)}%
-        </span>
+        <Text size="xs" ta="right" fw={row.original.isTotal ? 700 : 400}>{row.original.win_rate.toFixed(1)}%</Text>
       ),
     },
     {
@@ -100,18 +79,9 @@ export function ReplaySummaryPanel(props: ReplaySummaryProps) {
       cell: ({ row }) => {
         const val = row.original.net_pnl;
         return (
-          <span
-            style={{
-              "font-weight": 500,
-              "font-size": `${typeSize("micro")}px`,
-              "text-align": "right",
-              display: "block",
-              color: getPnLTextColor(val) === "success" ? palette.POSITIVE : palette.NEGATIVE,
-            }}
-          >
-            {val >= 0 ? "+" : ""}
-            {val.toFixed(2)}
-          </span>
+          <Text size="xs" ta="right" fw={500} c={getPnLTextColor(val)}>
+            {val >= 0 ? "+" : ""}{val.toFixed(2)}
+          </Text>
         );
       },
     },
@@ -122,24 +92,11 @@ export function ReplaySummaryPanel(props: ReplaySummaryProps) {
       meta: { align: "right" },
       cell: ({ row }) => {
         const val = row.original.profit_factor;
-        const color =
-          val != null && val > 1
-            ? palette.POSITIVE
-            : val != null && val < 1
-              ? palette.NEGATIVE
-              : palette.TEXT_MUTED;
+        const tone = val != null && val > 1 ? "success" : val != null && val < 1 ? "error" : "dimmed";
         return (
-          <span
-            style={{
-              "font-weight": row.original.isTotal ? 700 : 400,
-              "font-size": `${typeSize("micro")}px`,
-              "text-align": "right",
-              display: "block",
-              color,
-            }}
-          >
+          <Text size="xs" ta="right" fw={row.original.isTotal ? 700 : 400} c={tone}>
             {val != null ? val.toFixed(2) : "N/A"}
-          </span>
+          </Text>
         );
       },
     },
@@ -157,7 +114,6 @@ export function ReplaySummaryPanel(props: ReplaySummaryProps) {
           enableSorting={false}
           stickyHeader={false}
           dense
-          getRowClassName={(row) => (row.isTotal ? "replay-summary-total" : undefined)}
         />
       </CompactPanel>
     </Show>

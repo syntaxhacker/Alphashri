@@ -22,7 +22,9 @@ vi.mock("../../utils/loadEcharts", () => ({ loadEcharts: mocks.load }));
 import {
   BacktestEquityCurve,
   buildEquityCurveOption,
+  compactEquityExtent,
   deriveEquityCurve,
+  maxDrawdownPctText,
   niceDrawdownInterval,
   EQUITY_CHART_HEIGHT,
 } from "./BacktestEquityCurve";
@@ -152,31 +154,94 @@ describe("deriveEquityCurve", () => {
 });
 
 describe("buildEquityCurveOption", () => {
-  test("dual pane: equity series, negated drawdown series, legend names, IST date labels", () => {
+  test("single grid: equity line over the drawdown area, no legend, IST date labels", () => {
     const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
-    expect(opt.legend.data).toEqual(["Cumulative net P&L (₹)", "Drawdown (₹)"]);
-    expect(opt.grid).toHaveLength(2);
+    expect(opt.legend).toBeUndefined();
+    expect(opt.title).toBeUndefined();
+    expect(opt.grid).toHaveLength(1);
     expect(opt.series).toHaveLength(2);
-    expect(opt.series[0].name).toBe("Cumulative net P&L (₹)");
-    expect(opt.series[0].data).toEqual([0, 100, -50, 50]);
-    expect(opt.series[0].gridIndex).toBe(0);
-    expect(opt.series[1].name).toBe("Drawdown (₹)");
-    expect(opt.series[1].data).toEqual([0, 0, -150, -50]);
-    expect(opt.series[1].gridIndex).toBe(1);
+    // Area first (background), line second (foreground).
+    expect(opt.series[0].name).toBe("Drawdown (₹)");
+    expect(opt.series[0].data).toEqual([0, 0, 150, 50]);
+    expect(opt.series[0].lineStyle.width).toBe(0);
+    expect(opt.series[0].areaStyle.origin).toBe("start");
+    expect(opt.series[1].name).toBe("Cumulative net P&L (₹)");
+    expect(opt.series[1].data).toEqual([0, 100, -50, 50]);
     // 04:30Z = 10:00 IST same session date; start point reuses the first trade's date.
-    expect(opt.xAxis[1].data).toEqual(["2026-01-05", "2026-01-05", "2026-01-06", "2026-01-07"]);
-    expect(opt.xAxis[0].axisLabel.show).toBe(false);
+    expect(opt.xAxis[0].data).toEqual(["2026-01-05", "2026-01-05", "2026-01-06", "2026-01-07"]);
+  });
+
+  test("folds the two pane titles into y-axis names", () => {
+    const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
+    expect(opt.yAxis.map((a: any) => a.name)).toEqual(["Equity (₹)", "Drawdown (₹)"]);
+    // Equity on the left scale, drawdown area on the right.
+    expect(opt.series[1].yAxisIndex).toBe(0);
+    expect(opt.series[0].yAxisIndex).toBe(1);
+  });
+
+  test("compact sparkline keeps the ₹ scale and the start/end dates, drops only the axis names", () => {
+    const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE), { compact: true }) as any;
+    expect(opt.grid[0]).toMatchObject({ left: 48, right: 6, top: 8, bottom: 14 });
+    expect(opt.yAxis.map((a: any) => a.name)).toEqual([undefined, undefined]);
+    // Equity scale labels the line's real extent (zero baseline included).
+    expect(opt.yAxis[0].min).toBe(-50);
+    expect(opt.yAxis[0].max).toBe(100);
+    expect(opt.yAxis[0].interval).toBe(150);
+    expect(opt.yAxis[0].axisLabel.formatter(-50)).toBe("-₹50");
+    expect(opt.yAxis[0].axisLabel.formatter(100)).toBe("₹100");
+    // Edge labels are pinned inside the strip so the 12px text is not clipped.
+    expect(opt.yAxis[0].axisLabel.verticalAlignMinLabel).toBe("bottom");
+    expect(opt.yAxis[0].axisLabel.verticalAlignMaxLabel).toBe("top");
+    // The drawdown axis stays unlabelled in the strip.
+    expect(opt.yAxis[1].axisLabel.show).toBe(false);
+    // Dates: only the two ends are labelled, aligned to their edges.
+    const interval = opt.xAxis[0].axisLabel.interval;
+    expect(opt.xAxis[0].data.map((value: string, i: number) => interval(i, value))).toEqual([
+      true,
+      false,
+      false,
+      true,
+    ]);
+    expect(opt.xAxis[0].axisLabel.alignMinLabel).toBe("left");
+    expect(opt.xAxis[0].axisLabel.alignMaxLabel).toBe("right");
+    expect(opt.xAxis[0].axisLine.show).toBe(false);
+    expect(opt.series[1].data).toEqual([0, 100, -50, 50]);
+  });
+
+  test("compactEquityExtent anchors at ₹0 and never returns a zero span", () => {
+    expect(compactEquityExtent(deriveEquityCurve(FIXTURE).points)).toEqual({ min: -50, max: 100 });
+    const winners = deriveEquityCurve([
+      trade({ exit_time: "2026-01-05T04:30:00Z", net_pnl: 100 }),
+      trade({ exit_time: "2026-01-06T04:30:00Z", net_pnl: 50 }),
+    ]).points;
+    expect(compactEquityExtent(winners)).toEqual({ min: 0, max: 150 });
+    const losers = deriveEquityCurve([
+      trade({ exit_time: "2026-01-05T04:30:00Z", net_pnl: -50 }),
+      trade({ exit_time: "2026-01-06T04:30:00Z", net_pnl: -50 }),
+    ]).points;
+    expect(compactEquityExtent(losers)).toEqual({ min: -100, max: 0 });
+    const flat = deriveEquityCurve([
+      trade({ exit_time: "2026-01-05T04:30:00Z", net_pnl: 0 }),
+    ]).points;
+    expect(compactEquityExtent(flat)).toEqual({ min: 0, max: 1 });
+    expect(compactEquityExtent([])).toEqual({ min: 0, max: 1 });
+  });
+
+  test("tooltip names the drawdown denominator, not just the hover title", () => {
+    const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
+    const text = opt.tooltip.formatter([{ dataIndex: 2 }]);
+    expect(text).toContain("Drawdown (₹): -₹150 (150.0% of peak P&L)");
   });
 
   test("marks the max-drawdown trough; no mark when there is no drawdown", () => {
     const withDd = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
-    const mark = withDd.series[1].markPoint.data[0];
-    expect(mark.coord).toEqual([2, -150]);
+    const mark = withDd.series[0].markPoint.data[0];
+    expect(mark.coord).toEqual([2, 150]);
 
     const noDd = buildEquityCurveOption(
       deriveEquityCurve([trade({ exit_time: "2026-01-05T04:30:00Z", net_pnl: 10 })]),
     ) as any;
-    expect(noDd.series[1].markPoint).toBeUndefined();
+    expect(noDd.series[0].markPoint).toBeUndefined();
   });
 });
 
@@ -189,45 +254,59 @@ describe("axis configuration (drawdown pane density)", () => {
     expect(niceDrawdownInterval(0)).toBe(1);
   });
 
-  test("drawdown axis: pinned at 0, explicit interval, compact ₹ labels", () => {
+  test("drawdown axis: magnitude from 0 to a nice ceiling, compact ₹ labels", () => {
     const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
     const ddAxis = opt.yAxis[1];
-    expect(ddAxis.max).toBe(0);
-    expect(ddAxis.interval).toBe(100); // FIXTURE maxDD = 150, ~2 intervals
+    expect(ddAxis.min).toBe(0);
+    expect(ddAxis.max).toBe(200); // FIXTURE maxDD = 150, step 100
+    expect(ddAxis.interval).toBe(100); // ~2 intervals
     expect(ddAxis.axisLabel.formatter(0)).toBe("₹0");
-    expect(ddAxis.axisLabel.formatter(-500)).toBe("₹-500");
-    expect(ddAxis.axisLabel.formatter(-5000)).toBe("₹-5.0K");
-    expect(ddAxis.axisLabel.formatter(-15128)).toBe("₹-15.1K");
+    expect(ddAxis.axisLabel.formatter(500)).toBe("-₹500");
+    expect(ddAxis.axisLabel.formatter(5000)).toBe("-₹5.0K");
+    expect(ddAxis.axisLabel.formatter(15128)).toBe("-₹15.1K");
     // Equity axis uses the same compact formatter (full precision stays in tooltip/header).
     expect(opt.yAxis[0].axisLabel.formatter(9200)).toBe("₹9.2K");
     expect(opt.yAxis[0].axisLabel.formatter(-9200)).toBe("₹-9.2K");
   });
 
-  test("grids reserve label space (containLabel) and the drawdown pane is taller", () => {
+  test("one grid reserves label space (containLabel), so most of the host is plot", () => {
     const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
-    expect(opt.grid.map((g: any) => g.containLabel)).toEqual([true, true]);
-    // Rebalanced panes inside the fixed 260px host: equity 104px @top30, drawdown 68px @top156.
-    expect(opt.grid[0]).toMatchObject({ top: 30, height: 104 });
-    expect(opt.grid[1]).toMatchObject({ top: 156, height: 68 });
+    expect(opt.grid).toHaveLength(1);
+    expect(opt.grid[0].containLabel).toBe(true);
+    // Fixed 260px host: only a 18px top + 24px x-axis band leaves the plot.
+    expect(opt.grid[0]).toMatchObject({ top: 18, bottom: 24 });
+    expect(opt.grid[0].height).toBeUndefined();
   });
 
-  test("Max DD annotation flips inside the plot at the edges, full text kept", () => {
-    const posFor = (nets: number[]) => {
-      const series = deriveEquityCurve(
-        nets.map((net_pnl, i) =>
-          trade({ exit_time: `2026-01-${String(5 + i).padStart(2, "0")}T04:30:00Z`, net_pnl }),
-        ),
-      );
-      return (buildEquityCurveOption(series) as any).series[1].markPoint.label;
-    };
-    // Trough index 2 of 4 points (frac 0.67) -> label to the left of the point.
-    const late = posFor([100, -150, 100]);
-    expect(late.position).toBe("left");
-    expect(late.formatter).toBe("Max DD ₹150 (150.0% of peak)");
-    // Trough early (frac < 0.25) -> label to the right.
-    expect(posFor([1000, -500, ...Array(10).fill(10)]).position).toBe("right");
-    // Trough mid-plot -> above the point.
-    expect(posFor([100, 100, -150, 100, 100, 100]).position).toBe("top");
+  test("Max DD dot marks the trough with no in-plot label (the footer carries the text)", () => {
+    const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
+    const [dot] = opt.series[0].markPoint.data;
+    expect(dot.coord).toEqual([2, 150]);
+    expect(dot.label.show).toBe(false);
+  });
+
+  test("no positive peak: pct reads '— of peak P&L', never a measured 0.0%", () => {
+    expect(maxDrawdownPctText(150, 150)).toBe("150.0% of peak P&L");
+    expect(maxDrawdownPctText(100, 0)).toBe("— of peak P&L");
+    expect(maxDrawdownPctText(0, 0)).toBe("0.0% of peak P&L");
+    const allLosses = deriveEquityCurve([
+      trade({ exit_time: "2026-01-05T04:30:00Z", net_pnl: -50 }),
+      trade({ exit_time: "2026-01-06T04:30:00Z", net_pnl: -50 }),
+    ]);
+    // The drawdown area still gets its trough dot; only the misleading 0.0%
+    // text is gone (rendered as the footer's "— of peak P&L").
+    expect((buildEquityCurveOption(allLosses) as any).series[0].markPoint.data[0].coord).toEqual([2, 100]);
+  });
+
+  test("repeated session dates render one x-axis tick, not duplicates", () => {
+    const opt = buildEquityCurveOption(deriveEquityCurve(FIXTURE)) as any;
+    const formatter = opt.xAxis[0].axisLabel.formatter;
+    // The synthetic start point reuses the first trade's date.
+    expect(opt.xAxis[0].data).toEqual(["2026-01-05", "2026-01-05", "2026-01-06", "2026-01-07"]);
+    expect(formatter("2026-01-05", 0)).toBe("2026-01-05");
+    expect(formatter("2026-01-05", 1)).toBe("");
+    expect(formatter("2026-01-06", 2)).toBe("2026-01-06");
+    expect(formatter("2026-01-07", 3)).toBe("2026-01-07");
   });
 });
 
@@ -244,17 +323,48 @@ describe("BacktestEquityCurve component", () => {
     render(() => <BacktestEquityCurve trades={FIXTURE} />);
     expect(screen.getByText("Equity curve")).toBeInTheDocument();
     expect(screen.getByText(/pooled across symbols/)).toBeInTheDocument();
-    expect(screen.getByTestId("backtest-equity-maxdd")).toHaveTextContent("Max DD ₹150 (150.0% of peak)");
-    expect(screen.getByTestId("backtest-equity-maxdd")).toHaveTextContent("150.0% of peak");
+    expect(screen.getByTestId("backtest-equity-maxdd")).toHaveTextContent("Max DD ₹150 (150.0% of peak P&L)");
+    expect(screen.getByTestId("backtest-equity-maxdd")).toHaveTextContent("150.0% of peak P&L");
     const host = screen.getByTestId("backtest-equity-chart");
     expect(host.style.height).toBe(`${EQUITY_CHART_HEIGHT}px`);
     expect(host).toHaveAttribute("aria-label", expect.stringContaining("equity curve"));
 
     await vi.waitFor(() => expect(mocks.setOption).toHaveBeenCalled());
     const opt = mocks.setOption.mock.calls[0]![0] as any;
-    expect(opt.series[0].data).toEqual([0, 100, -50, 50]);
-    expect(opt.series[1].data).toEqual([0, 0, -150, -50]);
+    expect(opt.series[0].data).toEqual([0, 0, 150, 50]);
+    expect(opt.series[1].data).toEqual([0, 100, -50, 50]);
     expect(mocks.init.mock.calls[0]![0]).toBe(host);
+  });
+
+  test("compact mode drops header/stats and honours the host height", async () => {
+    render(() => <BacktestEquityCurve trades={FIXTURE} compact height={72} />);
+    // No title, no stats row: the page header owns those.
+    expect(screen.queryByText("Equity curve")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("backtest-equity-maxdd")).not.toBeInTheDocument();
+    const host = screen.getByTestId("backtest-equity-chart");
+    expect(host.style.height).toBe("72px");
+    await vi.waitFor(() => expect(mocks.setOption).toHaveBeenCalled());
+    const opt = mocks.setOption.mock.calls[0]![0] as any;
+    expect(opt.grid[0]).toMatchObject({ left: 48, right: 6, top: 8, bottom: 14 });
+    expect(opt.yAxis[0].axisLabel.formatter(100)).toBe("₹100");
+  });
+
+  test("compact empty state keeps the same reserved height", () => {
+    render(() => <BacktestEquityCurve trades={[]} compact height={72} />);
+    expect(screen.getByTestId("backtest-equity-empty").style.height).toBe("72px");
+  });
+
+  test("footer dashes the MaxDD percentage when there is no positive peak", () => {
+    render(() => (
+      <BacktestEquityCurve
+        trades={[
+          trade({ exit_time: "2026-01-05T04:30:00Z", net_pnl: -50 }),
+          trade({ exit_time: "2026-01-06T04:30:00Z", net_pnl: -50 }),
+        ]}
+      />
+    ));
+    expect(screen.getByTestId("backtest-equity-maxdd")).toHaveTextContent("Max DD ₹100 (— of peak P&L)");
+    expect(screen.getByTestId("backtest-equity-maxdd")).not.toHaveTextContent("0.0% of peak P&L");
   });
 
   test("custom title replaces the default", () => {

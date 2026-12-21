@@ -31,7 +31,7 @@ describe("SectorAlertsList", () => {
       { timestamp: "10:30:00", sector: "IT", direction: "SURGING" as const, delta: 1.5 },
     ];
     render(() => <SectorAlertsList alerts={alerts} />);
-    expect(screen.getByText("SURGING (1.50%)")).toBeInTheDocument();
+    expect(screen.getByText("Surging (1.50%)")).toBeInTheDocument();
   });
 
   it("shows DROPPING alert with negative percentage", () => {
@@ -39,7 +39,7 @@ describe("SectorAlertsList", () => {
       { timestamp: "10:30:00", sector: "Banking", direction: "DROPPING" as const, delta: -0.8 },
     ];
     render(() => <SectorAlertsList alerts={alerts} />);
-    expect(screen.getByText("DROPPING (-0.80%)")).toBeInTheDocument();
+    expect(screen.getByText("Dropping (-0.80%)")).toBeInTheDocument();
   });
 
   it("renders multiple alerts", () => {
@@ -48,8 +48,8 @@ describe("SectorAlertsList", () => {
       { timestamp: "10:31:00", sector: "Banking", direction: "DROPPING" as const, delta: -0.8 },
     ];
     render(() => <SectorAlertsList alerts={alerts} />);
-    expect(screen.getByText("SURGING (1.50%)")).toBeInTheDocument();
-    expect(screen.getByText("DROPPING (-0.80%)")).toBeInTheDocument();
+    expect(screen.getByText("Surging (1.50%)")).toBeInTheDocument();
+    expect(screen.getByText("Dropping (-0.80%)")).toBeInTheDocument();
   });
 
   it("shows SURGING alert with green badge", () => {
@@ -57,8 +57,8 @@ describe("SectorAlertsList", () => {
       { timestamp: "10:30:00", sector: "IT", direction: "SURGING" as const, delta: 1.5 },
     ];
     render(() => <SectorAlertsList alerts={alerts} />);
-    expect(screen.getByText("SURGING (1.50%)")).toBeInTheDocument();
-    expect(screen.getByText(/SURGING/)).toBeInTheDocument();
+    expect(screen.getByText("Surging (1.50%)")).toBeInTheDocument();
+    expect(screen.getByText(/Surging/)).toBeInTheDocument();
   });
 
   it("shows DROPPING alert with red badge", () => {
@@ -66,8 +66,8 @@ describe("SectorAlertsList", () => {
       { timestamp: "10:30:00", sector: "Banking", direction: "DROPPING" as const, delta: -0.8 },
     ];
     render(() => <SectorAlertsList alerts={alerts} />);
-    expect(screen.getByText("DROPPING (-0.80%)")).toBeInTheDocument();
-    expect(screen.getByText(/DROPPING/)).toBeInTheDocument();
+    expect(screen.getByText("Dropping (-0.80%)")).toBeInTheDocument();
+    expect(screen.getByText(/Dropping/)).toBeInTheDocument();
   });
 
   it("turns the sector label into a real button with Enter/Space activation", () => {

@@ -49,8 +49,8 @@ describe("ThemeIcon", () => {
   test("maps radius presets to the border-radius token", () => {
     const cases: Array<[UIThemeIconProps["radius"], string]> = [
       [undefined, "6px"],
-      ["xs", "4px"],
-      ["xl", "16px"],
+      ["xs", "2px"],
+      ["xl", "14px"],
       [8, "8px"],
     ];
 

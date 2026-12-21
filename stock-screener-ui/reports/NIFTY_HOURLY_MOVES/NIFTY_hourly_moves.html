@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIFTY hourly moves — when do the big moves happen?</title>
+<style>
+:root{--bg:#000;--surface:#13161C;--raised:#1F242D;--border:#2C313B;--text:#E8E8E8;--muted:#9B9B9B;--dim:#AEB6C2;--amber:#FFB020;--blue:#63B3FF;--green:#2FE08A;--red:#FF5C6C;--violet:#B79CFF;--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}html{background:var(--bg);color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{width:100%;max-width:1480px;margin:0 auto;padding:clamp(16px,2.4vw,32px)}
+header.masthead{border-top:2px solid var(--amber);padding-top:18px}
+.eyebrow{margin:0 0 6px;color:var(--amber);font:600 11px/1.4 var(--mono);letter-spacing:.16em;text-transform:uppercase}
+h1{margin:0;font-size:clamp(28px,3.3vw,44px);line-height:1.05;letter-spacing:-.02em}
+.lede{max-width:85ch;margin:12px 0 0;color:var(--dim);font-size:15px}
+.stamp{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px 18px;font:11px/1.5 var(--mono);color:var(--muted)}
+.stamp b{color:var(--text);font-weight:600}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+.jump a{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--surface);border-radius:4px;padding:6px 10px;color:var(--text);font-size:12px;text-decoration:none}
+.jump a:hover{border-color:var(--amber);color:var(--amber)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:1px;margin:22px 0 0;background:var(--border);border:1px solid var(--border)}
+.stat{background:var(--surface);padding:12px 14px;min-width:0}
+.stat span{display:block;color:var(--muted);font:600 10px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.stat strong{display:block;margin-top:4px;font:700 22px/1.1 var(--mono);color:var(--text)}
+.stat em{display:block;margin-top:4px;color:var(--muted);font:11px/1.35 var(--mono);font-style:normal}
+main{display:flex;flex-direction:column;gap:18px;margin-top:22px}
+section{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:20px}
+h2{margin:0 0 6px;font-size:19px;letter-spacing:-.01em}
+h3{margin:16px 0 6px;font-size:14px;color:var(--text)}
+p{margin:8px 0 0;color:var(--dim)}
+p.lead{color:var(--text);font-size:15px}
+ul.findings{margin:12px 0 0;padding-left:20px;color:var(--dim)}
+ul.findings li{margin:6px 0} ul.findings b{color:var(--text)}
+.kicker{display:inline-block;border:1px solid #3B4658;border-radius:999px;padding:2px 8px;font:600 10px/1.5 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:8px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-top:14px}
+.card{background:var(--raised);border:1px solid var(--border);border-radius:5px;padding:12px 14px}
+.card h3{margin:0 0 4px;font-size:13px} .card p{font-size:12px;margin-top:4px}
+.fig{margin:14px 0 0;background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:8px}
+.fig svg{display:block;width:100%;height:auto}
+.cap{margin-top:8px;color:var(--muted);font:11px/1.4 var(--mono)}
+.table-wrap{overflow:auto;border:1px solid var(--border);border-radius:4px;margin-top:12px}
+table{width:100%;border-collapse:collapse;min-width:820px}
+th,td{padding:7px 9px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;font-size:12px}
+th{position:sticky;top:0;background:var(--raised);color:var(--dim);font:600 10px/1.35 var(--mono);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+tr:last-child td{border-bottom:none} td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+td .sub{display:block;color:var(--muted);font:10px/1.35 var(--mono);margin-top:2px;white-space:nowrap}
+tr.partial td{background:#151A22;color:var(--dim)} .muted{color:var(--muted)}
+.callout{margin-top:12px;border-left:3px solid var(--amber);background:#171B22;padding:10px 12px;color:var(--dim)}
+.callout b{color:var(--text)} .callout.red{border-left-color:var(--red)} .callout.blue{border-left-color:var(--blue)}
+.good{color:var(--green)} .bad{color:var(--red)} .amber{color:var(--amber)} .blue{color:var(--blue)}
+footer{margin-top:22px;padding-top:14px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
+code{font-family:var(--mono);font-size:11px;color:var(--dim)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="masthead">
+  <p class="eyebrow">NIFTY Index · Hourly &amp; 15-minute clock study</p>
+  <h1>NIFTY hourly moves — when do the big moves happen?</h1>
+  <p class="lede">A session-aligned study of where NIFTY's hourly and 15-minute moves concentrate: the opening hour dominates, the closing hour is second, midday is the quiet stretch, and the size of the opening hour sets the day's tempo. Points-only NIFTY index candles; descriptive timing, not a trading signal.</p>
+  <div class="stamp">
+    <span><b>Data</b> Upstox V3 NIFTY index 1m · 09:15–15:30 IST</span>
+    <span><b>Window</b> 2024-01-01 → 2026-12-17</span>
+    <span><b>Sample</b> 731 complete sessions · 4,386 full hourly buckets · 274,121 one-minute bars</span>
+    <span><b>Volume</b> points-only (index volume = 0)</span>
+    <span><b>Built</b> reports/NIFTY_HOURLY_MOVES/NIFTY_hourly_moves.html</span>
+  </div>
+  <nav class="jump" aria-label="Report sections">
+    <a href="#takeaways">Key findings</a>
+    <a href="#clock">15-minute clock</a>
+    <a href="#hourly">Hourly buckets</a>
+    <a href="#big-hours">Big-hour frequency</a>
+    <a href="#opening">Opening-hour tempo</a>
+    <a href="#extremes">Day high / low timing</a>
+    <a href="#scale">Big days vs quiet days</a>
+    <a href="#method">Method &amp; caveats</a>
+  </nav>
+  <div class="stats">
+    <div class="stat"><span>Mean day range</span><strong>235.5 pts</strong><em>99 bp high-low</em></div>
+    <div class="stat"><span>Opening hour mean range</span><strong>134.7 pts</strong><em>56.4 bp · 09:15–10:15</em></div>
+    <div class="stat"><span>Opening hour share</span><strong>23.5%</strong><em>of day&#x27;s points travelled</em></div>
+    <div class="stat"><span>Open is biggest hour</span><strong>63%</strong><em>of sessions by hourly range</em></div>
+    <div class="stat"><span>Top-10% hours in open</span><strong>28.5%</strong><em>vs 6.3% avg other hours</em></div>
+    <div class="stat"><span>First 15m mean range</span><strong>94 pts</strong><em>2.4× the rest-of-day 15m average</em></div>
+  </div>
+</header>
+
+<main>
+<section id="takeaways">
+  <span class="kicker">Bottom line</span>
+  <h2>Big moves cluster at the open, with a second burst into the close</h2>
+  <p class="lead">Across 731 complete sessions, the first 60 minutes (09:15–10:15 IST) is the dominant volatility bucket: it averages <b>134.7 NIFTY points</b> of high-low range (56.4 bp), carries <b>23.5%</b> of the day's one-minute points travelled, and is the single largest-range hour on <b>63%</b> of days. The 14:15–15:15 hour is second (83.8 pts, 16.1% share), with the final 15 minutes carrying an outsized share of the day's highs and lows. The quiet stretch is 11:15–14:15: every midday hour averages only 73–85 pts.</p>
+  <ul class="findings">
+    <li><b>The opening 15 minutes are the hottest single window:</b> 09:15–09:30 averages <b>94.3 pts</b> range, 2.4× the average of the other 24 quarter-hour windows, and contributes 8.4% of the whole session's points travelled versus a uniform 4.0% per slot.</li>
+    <li><b>Big hours are opening hours:</b> an hour with range ≥152 pts (top decile) occurs <b>28.5%</b> of the time in the opening hour but only 4.9–8.1% in every other full hour. 200+ point range hours are <b>11.6%</b> of opening hours versus 1.9–2.9% elsewhere.</li>
+    <li><b>Direction is a coin toss:</b> opening hour closed higher 48.2% of the time, and every bucket is near 46–51%; directional bodies ≥1% are rare (10 of 4,386 hours, 6 in the opening hour). This is a volatility-timing pattern, not a directional edge.</li>
+    <li><b>The opening hour sets the day's size:</b> opening-hour range correlates with full-day range at r=0.70 (Spearman ρ=0.68). In the busiest opening-hour quartile, the average day range is 338 pts and 54% of days exceed 300 pts; in the quietest quartile it is 153 pts and 3%.</li>
+    <li><b>Highs and lows are U-shaped:</b> 29.3% of session highs and 25.2% of lows form in the first 15 minutes; another 18.2% / 16.8% arrive in the final 30 minutes (15:00–15:30). Midday rarely prints the extreme.</li>
+    <li><b>Robust across months:</b> the opening hour is 1.4–2.3× the average of the other five full hours in every month of the sample.</li>
+  </ul>
+</section>
+
+<section id="clock">
+  <span class="kicker">01 · 15-minute clock</span>
+  <h2>The day's volatility is front-loaded, then fades into a lunch lull before the close</h2>
+  <p>Mean high-low range per 15-minute slot across 731 sessions. Each bar is the slot's own high-low range in index points; the last slot (15:15–15:30) is a full 15-minute window into the 15:30 close.</p>
+  <div class="fig"><svg viewBox="0 0 1180 330" role="img" aria-label="Mean 15-minute high-low range by slot (NIFTY points)" preserveAspectRatio="xMidYMid meet">
+<text x="62" y="18" fill="#E8E8E8" font-size="13" font-weight="700">Mean 15-minute high-low range by slot (NIFTY points)</text>
+<line x1="62" y1="266.0" x2="1158" y2="266.0" stroke="#2C313B" stroke-width="1" />
+<text x="54" y="270.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">0</text>
+<line x1="62" y1="207.0" x2="1158" y2="207.0" stroke="#2C313B" stroke-width="1" />
+<text x="54" y="211.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">30</text>
+<line x1="62" y1="148.0" x2="1158" y2="148.0" stroke="#2C313B" stroke-width="1" />
+<text x="54" y="152.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">60</text>
+<line x1="62" y1="89.0" x2="1158" y2="89.0" stroke="#2C313B" stroke-width="1" />
+<text x="54" y="93.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">90</text>
+<line x1="62" y1="30.0" x2="1158" y2="30.0" stroke="#2C313B" stroke-width="1" />
+<text x="54" y="34.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">120</text>
+<text x="16" y="148.0" fill="#9B9B9B" font-size="11" transform="rotate(-90 16 148.0)" text-anchor="middle">mean 15m range (NIFTY pts)</text>
+<rect x="69.5" y="80.5" width="28.9" height="185.5" rx="2" fill="#FFB020"><title>09:15–09:30: 94.3 pts</title></rect>
+<text x="83.9" y="75.5" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">94</text>
+<text x="83.9" y="282" text-anchor="end" transform="rotate(-45 83.9 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">09:15</text>
+<rect x="113.3" y="149.4" width="28.9" height="116.6" rx="2" fill="#C9912F"><title>09:30–09:45: 59.3 pts</title></rect>
+<text x="127.8" y="144.4" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">59</text>
+<text x="127.8" y="282" text-anchor="end" transform="rotate(-45 127.8 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">09:30</text>
+<rect x="157.1" y="163.0" width="28.9" height="103.0" rx="2" fill="#C9912F"><title>09:45–10:00: 52.4 pts</title></rect>
+<text x="171.6" y="158.0" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">52</text>
+<text x="171.6" y="282" text-anchor="end" transform="rotate(-45 171.6 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">09:45</text>
+<rect x="201.0" y="172.8" width="28.9" height="93.2" rx="2" fill="#C9912F"><title>10:00–10:15: 47.4 pts</title></rect>
+<text x="215.4" y="167.8" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">47</text>
+<text x="215.4" y="282" text-anchor="end" transform="rotate(-45 215.4 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">10:00</text>
+<rect x="244.8" y="176.9" width="28.9" height="89.1" rx="2" fill="#3A4658"><title>10:15–10:30: 45.3 pts</title></rect>
+<text x="259.3" y="171.9" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">45</text>
+<text x="259.3" y="282" text-anchor="end" transform="rotate(-45 259.3 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">10:15</text>
+<rect x="288.7" y="185.0" width="28.9" height="81.0" rx="2" fill="#3A4658"><title>10:30–10:45: 41.2 pts</title></rect>
+<text x="303.1" y="282" text-anchor="end" transform="rotate(-45 303.1 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">10:30</text>
+<rect x="332.5" y="189.4" width="28.9" height="76.6" rx="2" fill="#3A4658"><title>10:45–11:00: 38.9 pts</title></rect>
+<text x="347.0" y="282" text-anchor="end" transform="rotate(-45 347.0 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">10:45</text>
+<rect x="376.3" y="192.8" width="28.9" height="73.2" rx="2" fill="#3A4658"><title>11:00–11:15: 37.2 pts</title></rect>
+<text x="390.8" y="282" text-anchor="end" transform="rotate(-45 390.8 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">11:00</text>
+<rect x="420.2" y="195.0" width="28.9" height="71.0" rx="2" fill="#3A4658"><title>11:15–11:30: 36.1 pts</title></rect>
+<text x="434.6" y="282" text-anchor="end" transform="rotate(-45 434.6 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">11:15</text>
+<rect x="464.0" y="195.6" width="28.9" height="70.4" rx="2" fill="#3A4658"><title>11:30–11:45: 35.8 pts</title></rect>
+<text x="478.5" y="282" text-anchor="end" transform="rotate(-45 478.5 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">11:30</text>
+<rect x="507.9" y="198.9" width="28.9" height="67.1" rx="2" fill="#3A4658"><title>11:45–12:00: 34.1 pts</title></rect>
+<text x="522.3" y="282" text-anchor="end" transform="rotate(-45 522.3 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">11:45</text>
+<rect x="551.7" y="197.1" width="28.9" height="68.9" rx="2" fill="#3A4658"><title>12:00–12:15: 35.0 pts</title></rect>
+<text x="566.2" y="282" text-anchor="end" transform="rotate(-45 566.2 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">12:00</text>
+<rect x="595.5" y="196.3" width="28.9" height="69.7" rx="2" fill="#3A4658"><title>12:15–12:30: 35.4 pts</title></rect>
+<text x="610.0" y="282" text-anchor="end" transform="rotate(-45 610.0 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">12:15</text>
+<rect x="639.4" y="195.0" width="28.9" height="71.0" rx="2" fill="#3A4658"><title>12:30–12:45: 36.1 pts</title></rect>
+<text x="653.8" y="282" text-anchor="end" transform="rotate(-45 653.8 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">12:30</text>
+<rect x="683.2" y="198.0" width="28.9" height="68.0" rx="2" fill="#3A4658"><title>12:45–13:00: 34.6 pts</title></rect>
+<text x="697.7" y="282" text-anchor="end" transform="rotate(-45 697.7 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">12:45</text>
+<rect x="727.1" y="198.7" width="28.9" height="67.3" rx="2" fill="#3A4658"><title>13:00–13:15: 34.2 pts</title></rect>
+<text x="741.5" y="282" text-anchor="end" transform="rotate(-45 741.5 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">13:00</text>
+<rect x="770.9" y="198.2" width="28.9" height="67.8" rx="2" fill="#3A4658"><title>13:15–13:30: 34.5 pts</title></rect>
+<text x="785.4" y="282" text-anchor="end" transform="rotate(-45 785.4 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">13:15</text>
+<rect x="814.7" y="192.6" width="28.9" height="73.4" rx="2" fill="#3A4658"><title>13:30–13:45: 37.3 pts</title></rect>
+<text x="829.2" y="282" text-anchor="end" transform="rotate(-45 829.2 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">13:30</text>
+<rect x="858.6" y="195.3" width="28.9" height="70.7" rx="2" fill="#3A4658"><title>13:45–14:00: 35.9 pts</title></rect>
+<text x="873.0" y="282" text-anchor="end" transform="rotate(-45 873.0 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">13:45</text>
+<rect x="902.4" y="191.2" width="28.9" height="74.8" rx="2" fill="#3A4658"><title>14:00–14:15: 38.0 pts</title></rect>
+<text x="916.9" y="282" text-anchor="end" transform="rotate(-45 916.9 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">14:00</text>
+<rect x="946.3" y="191.3" width="28.9" height="74.7" rx="2" fill="#4A8FD8"><title>14:15–14:30: 38.0 pts</title></rect>
+<text x="960.7" y="282" text-anchor="end" transform="rotate(-45 960.7 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">14:15</text>
+<rect x="990.1" y="187.7" width="28.9" height="78.3" rx="2" fill="#4A8FD8"><title>14:30–14:45: 39.8 pts</title></rect>
+<text x="1004.6" y="282" text-anchor="end" transform="rotate(-45 1004.6 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">14:30</text>
+<rect x="1033.9" y="190.3" width="28.9" height="75.7" rx="2" fill="#4A8FD8"><title>14:45–15:00: 38.5 pts</title></rect>
+<text x="1048.4" y="282" text-anchor="end" transform="rotate(-45 1048.4 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">14:45</text>
+<rect x="1077.8" y="176.7" width="28.9" height="89.3" rx="2" fill="#63B3FF"><title>15:00–15:15: 45.4 pts</title></rect>
+<text x="1092.2" y="171.7" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">45</text>
+<text x="1092.2" y="282" text-anchor="end" transform="rotate(-45 1092.2 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">15:00</text>
+<rect x="1121.6" y="198.0" width="28.9" height="68.0" rx="2" fill="#63B3FF"><title>15:15–15:30: 34.6 pts</title></rect>
+<text x="1136.1" y="193.0" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">35</text>
+<text x="1136.1" y="282" text-anchor="end" transform="rotate(-45 1136.1 282)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">15:15</text>
+<line x1="62" y1="266" x2="1158" y2="266" stroke="#2C313B" stroke-width="1"/>
+</svg>
+    <div class="cap">Open slots amber, close window blue, midday muted. All 25 slots are full 15-minute windows (09:15–15:30 IST).</div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h3>Hottest windows</h3><p>09:15 (94.3 pts), 09:30 (59.3 pts), 09:45 (52.4 pts), 10:00 (47.4 pts), 15:00 (45.4 pts)</p></div>
+    <div class="card"><h3>Quietest windows</h3><p>11:45 (34.1 pts), 13:00 (34.2 pts), 13:15 (34.5 pts), 15:15 (34.6 pts), 12:45 (34.6 pts)</p></div>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>15m slot</th><th class="num">Mean range (pts)</th><th class="num">Median range</th><th class="num">P90 range</th><th class="num">Mean |body|</th><th class="num">Share of day points</th><th class="num">Day HIGH here</th><th class="num">Day LOW here</th></tr></thead>
+    <tbody>
+    <tr><td><b>09:15</b><span class="sub">09:15–09:30</span></td><td class="num"><b>94.3</b></td><td class="num">82.0</td><td class="num">146.0</td><td class="num">49.3</td><td class="num"><b>8.4%</b></td><td class="num">214 <span class="muted">(29.3%)</span></td><td class="num">184 <span class="muted">(25.2%)</span></td></tr><tr><td><b>09:30</b><span class="sub">09:30–09:45</span></td><td class="num"><b>59.3</b></td><td class="num">54.2</td><td class="num">94.7</td><td class="num">30.8</td><td class="num"><b>5.6%</b></td><td class="num">36 <span class="muted">(4.9%)</span></td><td class="num">56 <span class="muted">(7.7%)</span></td></tr><tr><td><b>09:45</b><span class="sub">09:45–10:00</span></td><td class="num"><b>52.4</b></td><td class="num">45.0</td><td class="num">86.3</td><td class="num">27.4</td><td class="num"><b>4.9%</b></td><td class="num">29 <span class="muted">(4.0%)</span></td><td class="num">42 <span class="muted">(5.7%)</span></td></tr><tr><td><b>10:00</b><span class="sub">10:00–10:15</span></td><td class="num"><b>47.4</b></td><td class="num">41.3</td><td class="num">77.5</td><td class="num">24.1</td><td class="num"><b>4.5%</b></td><td class="num">21 <span class="muted">(2.9%)</span></td><td class="num">18 <span class="muted">(2.5%)</span></td></tr><tr><td><b>10:15</b><span class="sub">10:15–10:30</span></td><td class="num"><b>45.3</b></td><td class="num">38.7</td><td class="num">76.7</td><td class="num">23.7</td><td class="num"><b>4.2%</b></td><td class="num">22 <span class="muted">(3.0%)</span></td><td class="num">14 <span class="muted">(1.9%)</span></td></tr><tr><td><b>10:30</b><span class="sub">10:30–10:45</span></td><td class="num"><b>41.2</b></td><td class="num">34.4</td><td class="num">70.7</td><td class="num">20.6</td><td class="num"><b>3.9%</b></td><td class="num">20 <span class="muted">(2.7%)</span></td><td class="num">15 <span class="muted">(2.1%)</span></td></tr><tr><td><b>10:45</b><span class="sub">10:45–11:00</span></td><td class="num"><b>38.9</b></td><td class="num">32.6</td><td class="num">63.6</td><td class="num">19.7</td><td class="num"><b>3.7%</b></td><td class="num">15 <span class="muted">(2.1%)</span></td><td class="num">20 <span class="muted">(2.7%)</span></td></tr><tr><td><b>11:00</b><span class="sub">11:00–11:15</span></td><td class="num"><b>37.2</b></td><td class="num">31.3</td><td class="num">60.2</td><td class="num">18.4</td><td class="num"><b>3.6%</b></td><td class="num">14 <span class="muted">(1.9%)</span></td><td class="num">13 <span class="muted">(1.8%)</span></td></tr><tr><td><b>11:15</b><span class="sub">11:15–11:30</span></td><td class="num"><b>36.1</b></td><td class="num">30.2</td><td class="num">59.8</td><td class="num">17.8</td><td class="num"><b>3.5%</b></td><td class="num">8 <span class="muted">(1.1%)</span></td><td class="num">19 <span class="muted">(2.6%)</span></td></tr><tr><td><b>11:30</b><span class="sub">11:30–11:45</span></td><td class="num"><b>35.8</b></td><td class="num">30.3</td><td class="num">61.6</td><td class="num">17.6</td><td class="num"><b>3.4%</b></td><td class="num">17 <span class="muted">(2.3%)</span></td><td class="num">4 <span class="muted">(0.5%)</span></td></tr><tr><td><b>11:45</b><span class="sub">11:45–12:00</span></td><td class="num"><b>34.1</b></td><td class="num">29.0</td><td class="num">55.1</td><td class="num">17.2</td><td class="num"><b>3.3%</b></td><td class="num">8 <span class="muted">(1.1%)</span></td><td class="num">12 <span class="muted">(1.6%)</span></td></tr><tr><td><b>12:00</b><span class="sub">12:00–12:15</span></td><td class="num"><b>35.0</b></td><td class="num">28.5</td><td class="num">59.4</td><td class="num">17.8</td><td class="num"><b>3.4%</b></td><td class="num">10 <span class="muted">(1.4%)</span></td><td class="num">15 <span class="muted">(2.1%)</span></td></tr><tr><td><b>12:15</b><span class="sub">12:15–12:30</span></td><td class="num"><b>35.4</b></td><td class="num">28.7</td><td class="num">58.8</td><td class="num">17.2</td><td class="num"><b>3.4%</b></td><td class="num">13 <span class="muted">(1.8%)</span></td><td class="num">14 <span class="muted">(1.9%)</span></td></tr><tr><td><b>12:30</b><span class="sub">12:30–12:45</span></td><td class="num"><b>36.1</b></td><td class="num">28.4</td><td class="num">60.4</td><td class="num">18.5</td><td class="num"><b>3.5%</b></td><td class="num">11 <span class="muted">(1.5%)</span></td><td class="num">8 <span class="muted">(1.1%)</span></td></tr><tr><td><b>12:45</b><span class="sub">12:45–13:00</span></td><td class="num"><b>34.6</b></td><td class="num">28.3</td><td class="num">56.6</td><td class="num">17.2</td><td class="num"><b>3.4%</b></td><td class="num">17 <span class="muted">(2.3%)</span></td><td class="num">14 <span class="muted">(1.9%)</span></td></tr><tr><td><b>13:00</b><span class="sub">13:00–13:15</span></td><td class="num"><b>34.2</b></td><td class="num">29.2</td><td class="num">57.8</td><td class="num">16.3</td><td class="num"><b>3.5%</b></td><td class="num">16 <span class="muted">(2.2%)</span></td><td class="num">12 <span class="muted">(1.6%)</span></td></tr><tr><td><b>13:15</b><span class="sub">13:15–13:30</span></td><td class="num"><b>34.5</b></td><td class="num">30.2</td><td class="num">56.9</td><td class="num">16.4</td><td class="num"><b>3.5%</b></td><td class="num">10 <span class="muted">(1.4%)</span></td><td class="num">7 <span class="muted">(1.0%)</span></td></tr><tr><td><b>13:30</b><span class="sub">13:30–13:45</span></td><td class="num"><b>37.3</b></td><td class="num">32.0</td><td class="num">62.3</td><td class="num">18.1</td><td class="num"><b>3.6%</b></td><td class="num">17 <span class="muted">(2.3%)</span></td><td class="num">18 <span class="muted">(2.5%)</span></td></tr><tr><td><b>13:45</b><span class="sub">13:45–14:00</span></td><td class="num"><b>35.9</b></td><td class="num">31.2</td><td class="num">58.6</td><td class="num">17.7</td><td class="num"><b>3.6%</b></td><td class="num">14 <span class="muted">(1.9%)</span></td><td class="num">16 <span class="muted">(2.2%)</span></td></tr><tr><td><b>14:00</b><span class="sub">14:00–14:15</span></td><td class="num"><b>38.0</b></td><td class="num">32.4</td><td class="num">62.8</td><td class="num">18.3</td><td class="num"><b>3.8%</b></td><td class="num">16 <span class="muted">(2.2%)</span></td><td class="num">18 <span class="muted">(2.5%)</span></td></tr><tr><td><b>14:15</b><span class="sub">14:15–14:30</span></td><td class="num"><b>38.0</b></td><td class="num">33.2</td><td class="num">62.0</td><td class="num">18.6</td><td class="num"><b>3.8%</b></td><td class="num">24 <span class="muted">(3.3%)</span></td><td class="num">27 <span class="muted">(3.7%)</span></td></tr><tr><td><b>14:30</b><span class="sub">14:30–14:45</span></td><td class="num"><b>39.8</b></td><td class="num">34.9</td><td class="num">64.2</td><td class="num">20.2</td><td class="num"><b>4.0%</b></td><td class="num">17 <span class="muted">(2.3%)</span></td><td class="num">27 <span class="muted">(3.7%)</span></td></tr><tr><td><b>14:45</b><span class="sub">14:45–15:00</span></td><td class="num"><b>38.5</b></td><td class="num">32.4</td><td class="num">64.7</td><td class="num">18.9</td><td class="num"><b>4.0%</b></td><td class="num">29 <span class="muted">(4.0%)</span></td><td class="num">35 <span class="muted">(4.8%)</span></td></tr><tr><td><b>15:00</b><span class="sub">15:00–15:15</span></td><td class="num"><b>45.4</b></td><td class="num">39.4</td><td class="num">75.2</td><td class="num">25.1</td><td class="num"><b>4.4%</b></td><td class="num">55 <span class="muted">(7.5%)</span></td><td class="num">53 <span class="muted">(7.3%)</span></td></tr><tr><td><b>15:15</b><span class="sub">15:15–15:30</span></td><td class="num"><b>34.6</b></td><td class="num">29.5</td><td class="num">57.4</td><td class="num">20.0</td><td class="num"><b>3.3%</b></td><td class="num">78 <span class="muted">(10.7%)</span></td><td class="num">70 <span class="muted">(9.6%)</span></td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout"><b>How to read it:</b> the 09:15–09:30 slot alone contributes 8.4% of the session's one-minute points travelled even though it is just 4% of the 25 quarter-hour slots. The 11:15–13:15 stretch is the cheapest time for range; the 14:45–15:15 slots pick up again as the close approaches.</div>
+</section>
+
+<section id="hourly">
+  <span class="kicker">02 · Full hourly buckets</span>
+  <h2>Opening hour: biggest range, biggest body, most points travelled</h2>
+  <p>Hours aligned to the 09:15 IST open (60 minutes each). The 15:15–15:30 partial is shown separately at the bottom and excluded from the headline comparison.</p>
+  <div class="fig"><svg viewBox="0 0 1180 320" role="img" aria-label="Mean hourly range and body by hourly bucket" preserveAspectRatio="xMidYMid meet">
+<text x="62" y="18" fill="#E8E8E8" font-size="13" font-weight="700">Hourly buckets aligned to the 09:15 IST open</text>
+<rect x="62" y="8" width="12" height="12" rx="2" fill="#FFB020"/><text x="80" y="18" fill="#AEB6C2" font-size="11">Mean hourly range</text>
+<rect x="262" y="8" width="12" height="12" rx="2" fill="#63B3FF"/><text x="280" y="18" fill="#AEB6C2" font-size="11">Mean |body| (net move)</text>
+<line x1="62" y1="262.0" x2="1158" y2="262.0" stroke="#2C313B" stroke-width="1"/>
+<text x="54" y="266.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">0</text>
+<line x1="62" y1="204.0" x2="1158" y2="204.0" stroke="#2C313B" stroke-width="1"/>
+<text x="54" y="208.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">45</text>
+<line x1="62" y1="146.0" x2="1158" y2="146.0" stroke="#2C313B" stroke-width="1"/>
+<text x="54" y="150.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">90</text>
+<line x1="62" y1="88.0" x2="1158" y2="88.0" stroke="#2C313B" stroke-width="1"/>
+<text x="54" y="92.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">135</text>
+<line x1="62" y1="30.0" x2="1158" y2="30.0" stroke="#2C313B" stroke-width="1"/>
+<text x="54" y="34.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">180</text>
+<rect x="104.0" y="88.4" width="49.3" height="173.6" rx="2" fill="#FFB020"><title>09:15–10:15 — Mean hourly range: 134.7 pts</title></rect>
+<text x="128.7" y="83.4" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">135</text>
+<rect x="157.3" y="174.4" width="49.3" height="87.6" rx="2" fill="#63B3FF"><title>09:15–10:15 — Mean |body| (net move): 68.0 pts</title></rect>
+<text x="182.0" y="169.4" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">68</text>
+<text x="153.3" y="302" text-anchor="middle" fill="#E8E8E8" font-size="12" font-family="ui-monospace,monospace">09:15</text>
+<text x="153.3" y="316" text-anchor="middle" fill="#9B9B9B" font-size="10">09:15–10:15</text>
+<rect x="286.7" y="152.8" width="49.3" height="109.2" rx="2" fill="#FFB020"><title>10:15–11:15 — Mean hourly range: 84.7 pts</title></rect>
+<text x="311.3" y="147.8" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">85</text>
+<rect x="340.0" y="206.3" width="49.3" height="55.7" rx="2" fill="#63B3FF"><title>10:15–11:15 — Mean |body| (net move): 43.2 pts</title></rect>
+<text x="364.7" y="201.3" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">43</text>
+<text x="336.0" y="302" text-anchor="middle" fill="#E8E8E8" font-size="12" font-family="ui-monospace,monospace">10:15</text>
+<text x="336.0" y="316" text-anchor="middle" fill="#9B9B9B" font-size="10">10:15–11:15</text>
+<rect x="469.3" y="167.3" width="49.3" height="94.7" rx="2" fill="#FFB020"><title>11:15–12:15 — Mean hourly range: 73.4 pts</title></rect>
+<text x="494.0" y="162.3" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">73</text>
+<rect x="522.7" y="214.0" width="49.3" height="48.0" rx="2" fill="#63B3FF"><title>11:15–12:15 — Mean |body| (net move): 37.2 pts</title></rect>
+<text x="547.3" y="209.0" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">37</text>
+<text x="518.7" y="302" text-anchor="middle" fill="#E8E8E8" font-size="12" font-family="ui-monospace,monospace">11:15</text>
+<text x="518.7" y="316" text-anchor="middle" fill="#9B9B9B" font-size="10">11:15–12:15</text>
+<rect x="652.0" y="168.5" width="49.3" height="93.5" rx="2" fill="#FFB020"><title>12:15–13:15 — Mean hourly range: 72.6 pts</title></rect>
+<text x="676.7" y="163.5" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">73</text>
+<rect x="705.3" y="215.5" width="49.3" height="46.5" rx="2" fill="#63B3FF"><title>12:15–13:15 — Mean |body| (net move): 36.1 pts</title></rect>
+<text x="730.0" y="210.5" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">36</text>
+<text x="701.3" y="302" text-anchor="middle" fill="#E8E8E8" font-size="12" font-family="ui-monospace,monospace">12:15</text>
+<text x="701.3" y="316" text-anchor="middle" fill="#9B9B9B" font-size="10">12:15–13:15</text>
+<rect x="834.7" y="165.9" width="49.3" height="96.1" rx="2" fill="#FFB020"><title>13:15–14:15 — Mean hourly range: 74.6 pts</title></rect>
+<text x="859.3" y="160.9" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">75</text>
+<rect x="888.0" y="214.6" width="49.3" height="47.4" rx="2" fill="#63B3FF"><title>13:15–14:15 — Mean |body| (net move): 36.8 pts</title></rect>
+<text x="912.7" y="209.6" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">37</text>
+<text x="884.0" y="302" text-anchor="middle" fill="#E8E8E8" font-size="12" font-family="ui-monospace,monospace">13:15</text>
+<text x="884.0" y="316" text-anchor="middle" fill="#9B9B9B" font-size="10">13:15–14:15</text>
+<rect x="1017.3" y="154.0" width="49.3" height="108.0" rx="2" fill="#FFB020"><title>14:15–15:15 — Mean hourly range: 83.8 pts</title></rect>
+<text x="1042.0" y="149.0" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">84</text>
+<rect x="1070.7" y="207.6" width="49.3" height="54.4" rx="2" fill="#63B3FF"><title>14:15–15:15 — Mean |body| (net move): 42.2 pts</title></rect>
+<text x="1095.3" y="202.6" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">42</text>
+<text x="1066.7" y="302" text-anchor="middle" fill="#E8E8E8" font-size="12" font-family="ui-monospace,monospace">14:15</text>
+<text x="1066.7" y="316" text-anchor="middle" fill="#9B9B9B" font-size="10">14:15–15:15</text>
+<line x1="62" y1="262" x2="1158" y2="262" stroke="#2C313B" stroke-width="1"/>
+</svg>
+    <div class="cap">Mean high-low range and mean absolute open-to-close body per full hourly bucket; 4,386 hourly observations (731 sessions × 6 buckets).</div>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Bucket</th><th class="num">Hours</th><th class="num">Mean range (pts)</th><th class="num">Median range</th><th class="num">P90 range</th><th class="num">P95 range</th><th class="num">Mean |body|</th><th class="num">Mean range (bp)</th><th class="num">Up %</th><th class="num">Share of day points</th><th class="num">Largest-range hour on % of days</th><th class="num">Hours ≥152 pts</th><th class="num">Hours ≥200 pts</th></tr></thead>
+    <tbody><tr><td><b>09:15</b><span class="sub">09:15–10:15</span></td><td class="num">731</td><td class="num"><b>134.7</b></td><td class="num">121.6</td><td class="num">209.5</td><td class="num">244.0</td><td class="num">68.0</td><td class="num">56.4</td><td class="num">48.2%</td><td class="num"><b>23.5%</b></td><td class="num">62.8%</td><td class="num">28.5%</td><td class="num">11.6%</td></tr>
+<tr><td><b>10:15</b><span class="sub">10:15–11:15</span></td><td class="num">731</td><td class="num"><b>84.7</b></td><td class="num">72.5</td><td class="num">140.4</td><td class="num">171.9</td><td class="num">43.2</td><td class="num">35.5</td><td class="num">52.7%</td><td class="num"><b>15.3%</b></td><td class="num">9.3%</td><td class="num">7.1%</td><td class="num">2.7%</td></tr>
+<tr><td><b>11:15</b><span class="sub">11:15–12:15</span></td><td class="num">731</td><td class="num"><b>73.4</b></td><td class="num">60.6</td><td class="num">122.7</td><td class="num">149.6</td><td class="num">37.2</td><td class="num">30.8</td><td class="num">51.3%</td><td class="num"><b>13.6%</b></td><td class="num">4.8%</td><td class="num">4.9%</td><td class="num">1.9%</td></tr>
+<tr><td><b>12:15</b><span class="sub">12:15–13:15</span></td><td class="num">731</td><td class="num"><b>72.6</b></td><td class="num">57.5</td><td class="num">123.2</td><td class="num">161.1</td><td class="num">36.1</td><td class="num">30.4</td><td class="num">53.1%</td><td class="num"><b>13.8%</b></td><td class="num">5.6%</td><td class="num">6.0%</td><td class="num">2.1%</td></tr>
+<tr><td><b>13:15</b><span class="sub">13:15–14:15</span></td><td class="num">731</td><td class="num"><b>74.6</b></td><td class="num">63.8</td><td class="num">126.5</td><td class="num">154.7</td><td class="num">36.8</td><td class="num">31.2</td><td class="num">48.8%</td><td class="num"><b>14.5%</b></td><td class="num">5.9%</td><td class="num">5.5%</td><td class="num">2.6%</td></tr>
+<tr><td><b>14:15</b><span class="sub">14:15–15:15</span></td><td class="num">731</td><td class="num"><b>83.8</b></td><td class="num">71.8</td><td class="num">143.4</td><td class="num">176.4</td><td class="num">42.2</td><td class="num">35.0</td><td class="num">46.0%</td><td class="num"><b>16.1%</b></td><td class="num">11.6%</td><td class="num">8.1%</td><td class="num">2.9%</td></tr><tr class="partial"><td><b>15:15</b><span class="sub">15:15–15:30 (15m partial)</span></td><td class="num">731</td><td class="num">34.6</td><td class="num">29.5</td><td class="num">57.4</td><td class="num">72.5</td><td class="num">20.0</td><td class="num">14.4</td><td class="num">52.8%</td><td class="num">3.3%</td><td class="num">—</td><td class="num">0.5%</td><td class="num">0.1%</td></tr></tbody>
+  </table></div>
+  <div class="callout blue"><b>Range vs net travel:</b> opening hour mean high-low range is 134.7 pts but mean |body| is 68.0 pts — the open is mostly fast two-way movement, not one-way drift. The up-rate is 48.2% in the opening hour and stays between 46.0% and 53.1% across all six buckets.</div>
+</section>
+
+<section id="big-hours">
+  <span class="kicker">03 · Big-hour frequency</span>
+  <h2>When is an hour big? Mostly the first one</h2>
+  <p>Pooled hourly ranges have median 73 pts, p80 119 pts, p90 152 pts and p99 275 pts. The table counts how often each threshold is crossed and how concentrated those hours are in the opening bucket.</p>
+  <div class="fig"><svg viewBox="0 0 1180 300" role="img" aria-label="Share of hours exceeding big-range thresholds by hourly bucket" preserveAspectRatio="xMidYMid meet">
+<text x="56" y="17" fill="#E8E8E8" font-size="13" font-weight="700">How often is the hour a big-range hour?</text>
+<rect x="56" y="26" width="11" height="11" rx="2" fill="#63B3FF"/><text x="73" y="36" fill="#AEB6C2" font-size="11">Top 10% range hours (≥152 pts)</text>
+<rect x="356" y="26" width="11" height="11" rx="2" fill="#FF5C6C"/><text x="373" y="36" fill="#AEB6C2" font-size="11">200+ point range hours</text>
+<line x1="56" y1="248.0" x2="1160" y2="248.0" stroke="#2C313B" stroke-width="1"/>
+<text x="48" y="252.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">0%</text>
+<line x1="56" y1="197.0" x2="1160" y2="197.0" stroke="#2C313B" stroke-width="1"/>
+<text x="48" y="201.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">10%</text>
+<line x1="56" y1="146.0" x2="1160" y2="146.0" stroke="#2C313B" stroke-width="1"/>
+<text x="48" y="150.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">20%</text>
+<line x1="56" y1="95.0" x2="1160" y2="95.0" stroke="#2C313B" stroke-width="1"/>
+<text x="48" y="99.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">30%</text>
+<line x1="56" y1="44.0" x2="1160" y2="44.0" stroke="#2C313B" stroke-width="1"/>
+<text x="48" y="48.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">40%</text>
+<rect x="92.8" y="102.9" width="55.2" height="145.1" rx="2" fill="#63B3FF"><title>09:15–10:15 — Top 10% range hours (≥152 pts): 28.5%</title></rect>
+<text x="120.4" y="97.9" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">28.5%</text>
+<rect x="152.0" y="188.7" width="55.2" height="59.3" rx="2" fill="#FF5C6C"><title>09:15–10:15 — 200+ point range hours: 11.6%</title></rect>
+<text x="179.6" y="183.7" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">11.6%</text>
+<text x="148.0" y="286" text-anchor="middle" fill="#E8E8E8" font-size="12" font-family="ui-monospace,monospace">09:15</text>
+<rect x="276.8" y="211.7" width="55.2" height="36.3" rx="2" fill="#63B3FF"><title>10:15–11:15 — Top 10% range hours (≥152 pts): 7.1%</title></rect>
+<text x="304.4" y="206.7" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">7.1%</text>
+<rect x="336.0" y="234.0" width="55.2" height="14.0" rx="2" fill="#FF5C6C"><title>10:15–11:15 — 200+ point range hours: 2.7%</title></rect>
+<text x="363.6" y="229.0" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">2.7%</text>
+<text x="332.0" y="286" text-anchor="middle" fill="#E8E8E8" font-size="12" font-family="ui-monospace,monospace">10:15</text>
+<rect x="460.8" y="222.9" width="55.2" height="25.1" rx="2" fill="#63B3FF"><title>11:15–12:15 — Top 10% range hours (≥152 pts): 4.9%</title></rect>
+<text x="488.4" y="217.9" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">4.9%</text>
+<rect x="520.0" y="238.2" width="55.2" height="9.8" rx="2" fill="#FF5C6C"><title>11:15–12:15 — 200+ point range hours: 1.9%</title></rect>
+<text x="547.6" y="233.2" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">1.9%</text>
+<text x="516.0" y="286" text-anchor="middle" fill="#E8E8E8" font-size="12" font-family="ui-monospace,monospace">11:15</text>
+<rect x="644.8" y="217.3" width="55.2" height="30.7" rx="2" fill="#63B3FF"><title>12:15–13:15 — Top 10% range hours (≥152 pts): 6.0%</title></rect>
+<text x="672.4" y="212.3" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">6.0%</text>
+<rect x="704.0" y="237.5" width="55.2" height="10.5" rx="2" fill="#FF5C6C"><title>12:15–13:15 — 200+ point range hours: 2.1%</title></rect>
+<text x="731.6" y="232.5" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">2.1%</text>
+<text x="700.0" y="286" text-anchor="middle" fill="#E8E8E8" font-size="12" font-family="ui-monospace,monospace">12:15</text>
+<rect x="828.8" y="220.1" width="55.2" height="27.9" rx="2" fill="#63B3FF"><title>13:15–14:15 — Top 10% range hours (≥152 pts): 5.5%</title></rect>
+<text x="856.4" y="215.1" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">5.5%</text>
+<rect x="888.0" y="234.7" width="55.2" height="13.3" rx="2" fill="#FF5C6C"><title>13:15–14:15 — 200+ point range hours: 2.6%</title></rect>
+<text x="915.6" y="229.7" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">2.6%</text>
+<text x="884.0" y="286" text-anchor="middle" fill="#E8E8E8" font-size="12" font-family="ui-monospace,monospace">13:15</text>
+<rect x="1012.8" y="206.8" width="55.2" height="41.2" rx="2" fill="#63B3FF"><title>14:15–15:15 — Top 10% range hours (≥152 pts): 8.1%</title></rect>
+<text x="1040.4" y="201.8" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">8.1%</text>
+<rect x="1072.0" y="233.3" width="55.2" height="14.7" rx="2" fill="#FF5C6C"><title>14:15–15:15 — 200+ point range hours: 2.9%</title></rect>
+<text x="1099.6" y="228.3" text-anchor="middle" fill="#E8E8E8" font-size="10" font-family="ui-monospace,monospace">2.9%</text>
+<text x="1068.0" y="286" text-anchor="middle" fill="#E8E8E8" font-size="12" font-family="ui-monospace,monospace">14:15</text>
+<line x1="56" y1="248" x2="1160" y2="248" stroke="#2C313B" stroke-width="1"/>
+</svg>
+    <div class="cap">Percentage of hours in each bucket crossing the top-decile threshold (151.9 pts) and a fixed 200-point range threshold.</div>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Big-hour definition</th><th class="num">Threshold</th><th class="num">Hours</th><th class="num">% of hours</th><th class="num">In 09:15–10:15</th><th class="num">Open rate vs other hours</th><th>Most common bucket</th></tr></thead>
+    <tbody><tr><td><b>Top 20% hourly range (p80)</b></td><td class="num">119.5 points</td><td class="num">879</td><td class="num">20.0%</td><td class="num">379 <span class="muted">(43.1%)</span></td><td class="num">51.8% vs 13.7% <span class="muted">(3.8×)</span></td><td>09:15</td></tr>
+<tr><td><b>Top 10% hourly range (p90)</b></td><td class="num">151.9 points</td><td class="num">439</td><td class="num">10.0%</td><td class="num">208 <span class="muted">(47.4%)</span></td><td class="num">28.5% vs 6.3% <span class="muted">(4.5×)</span></td><td>09:15</td></tr>
+<tr><td><b>200+ point hourly range</b></td><td class="num">200.0 points</td><td class="num">174</td><td class="num">4.0%</td><td class="num">85 <span class="muted">(48.9%)</span></td><td class="num">11.6% vs 2.4% <span class="muted">(4.8×)</span></td><td>09:15</td></tr>
+<tr><td><b>1% directional body (100 bp)</b></td><td class="num">100.0 bp</td><td class="num">27</td><td class="num">0.6%</td><td class="num">13 <span class="muted">(48.1%)</span></td><td class="num">1.8% vs 0.4% <span class="muted">(4.6×)</span></td><td>09:15</td></tr></tbody>
+  </table></div>
+  <div class="callout"><b>Key number:</b> the opening bucket is <b>51.8%</b> likely to clear the top-quintile threshold (119.5 pts), versus 13.7% in any other hour (3.8×); it holds 43.1% of all top-quintile hours. For the 200+ point threshold it is 11.6% vs 2.4% (4.8×).</div>
+</section>
+
+<section id="opening">
+  <span class="kicker">04 · Opening-hour tempo</span>
+  <h2>A busy open tends to become a bigger day — not a predictable direction</h2>
+  <p>Across the 731 sessions, opening-hour range and full-session range move together (Pearson r=0.70, Spearman ρ=0.68). Splitting sessions by opening-hour range quartile makes the odds visible; the direction check stays near a coin flip.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Opening-hour quartile</th><th class="num">Sessions</th><th class="num">Mean open range (pts)</th><th class="num">Mean day range (pts)</th><th class="num">Median day range</th><th class="num">Day range ≥300 pts</th></tr></thead>
+    <tbody><tr><td><b>Q1 quiet open</b><span class="sub">open range 40.9–93.3 pts</span></td><td class="num">183</td><td class="num">75.6</td><td class="num"><b>152.6</b></td><td class="num">133.1</td><td class="num"><b>2.7%</b></td></tr>
+<tr><td><b>Q2</b><span class="sub">open range 93.8–121.6 pts</span></td><td class="num">183</td><td class="num">107.2</td><td class="num"><b>204.3</b></td><td class="num">185.2</td><td class="num"><b>10.4%</b></td></tr>
+<tr><td><b>Q3</b><span class="sub">open range 121.8–159.9 pts</span></td><td class="num">182</td><td class="num">138.1</td><td class="num"><b>247.1</b></td><td class="num">224.1</td><td class="num"><b>22.5%</b></td></tr>
+<tr><td><b>Q4 busy open</b><span class="sub">open range 160.5–789.7 pts</span></td><td class="num">183</td><td class="num">217.9</td><td class="num"><b>337.9</b></td><td class="num">308.2</td><td class="num"><b>53.6%</b></td></tr></tbody>
+  </table></div>
+  <div class="callout blue"><b>Direction check:</b> Opening-hour direction matched the rest-of-day direction 379/730 times (51.9%, 95% CI 48.3–55.5%) — no directional edge. A large opening range changes how far the day is likely to travel, not which way it closes.</div>
+</section>
+
+<section id="extremes">
+  <span class="kicker">05 · Day high / low timing</span>
+  <h2>The day's extremes are U-shaped: open and close, rarely the middle</h2>
+  <p>Time of the session's highest print and lowest print, counted per 731 sessions. Ties within a 15-minute slot are counted once (first occurrence).</p>
+  <div class="fig"><svg viewBox="0 0 1180 310" role="img" aria-label="Time of day for session high and low" preserveAspectRatio="xMidYMid meet">
+<text x="54" y="17" fill="#E8E8E8" font-size="13" font-weight="700">Where the session high and low happen (count of sessions; first occurrence on ties)</text>
+<rect x="54" y="26" width="11" height="11" rx="2" fill="#63B3FF"/><text x="71" y="36" fill="#AEB6C2" font-size="11">Day HIGH occurred in this 15m slot</text>
+<rect x="364" y="26" width="11" height="11" rx="2" fill="#FF5C6C"/><text x="381" y="36" fill="#AEB6C2" font-size="11">Day LOW occurred in this 15m slot</text>
+<line x1="54" y1="246.0" x2="1160" y2="246.0" stroke="#2C313B" stroke-width="1"/>
+<text x="46" y="250.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">0</text>
+<line x1="54" y1="195.5" x2="1160" y2="195.5" stroke="#2C313B" stroke-width="1"/>
+<text x="46" y="199.5" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">55</text>
+<line x1="54" y1="145.0" x2="1160" y2="145.0" stroke="#2C313B" stroke-width="1"/>
+<text x="46" y="149.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">110</text>
+<line x1="54" y1="94.5" x2="1160" y2="94.5" stroke="#2C313B" stroke-width="1"/>
+<text x="46" y="98.5" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">165</text>
+<line x1="54" y1="44.0" x2="1160" y2="44.0" stroke="#2C313B" stroke-width="1"/>
+<text x="46" y="48.0" text-anchor="end" fill="#9B9B9B" font-size="11" font-family="ui-monospace,monospace">220</text>
+<rect x="62.8" y="49.5" width="13.3" height="196.5" rx="1.5" fill="#63B3FF"><title>09:15 — Day HIGH occurred in this 15m slot: 214 sessions</title></rect>
+<rect x="79.1" y="77.1" width="13.3" height="168.9" rx="1.5" fill="#FF5C6C"><title>09:15 — Day LOW occurred in this 15m slot: 184 sessions</title></rect>
+<text x="76.1" y="262" text-anchor="end" transform="rotate(-45 76.1 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">09:15</text>
+<rect x="107.1" y="212.9" width="13.3" height="33.1" rx="1.5" fill="#63B3FF"><title>09:30 — Day HIGH occurred in this 15m slot: 36 sessions</title></rect>
+<rect x="123.4" y="194.6" width="13.3" height="51.4" rx="1.5" fill="#FF5C6C"><title>09:30 — Day LOW occurred in this 15m slot: 56 sessions</title></rect>
+<rect x="151.3" y="219.4" width="13.3" height="26.6" rx="1.5" fill="#63B3FF"><title>09:45 — Day HIGH occurred in this 15m slot: 29 sessions</title></rect>
+<rect x="167.6" y="207.4" width="13.3" height="38.6" rx="1.5" fill="#FF5C6C"><title>09:45 — Day LOW occurred in this 15m slot: 42 sessions</title></rect>
+<text x="164.6" y="262" text-anchor="end" transform="rotate(-45 164.6 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">09:45</text>
+<rect x="195.6" y="226.7" width="13.3" height="19.3" rx="1.5" fill="#63B3FF"><title>10:00 — Day HIGH occurred in this 15m slot: 21 sessions</title></rect>
+<rect x="211.8" y="229.5" width="13.3" height="16.5" rx="1.5" fill="#FF5C6C"><title>10:00 — Day LOW occurred in this 15m slot: 18 sessions</title></rect>
+<rect x="239.8" y="225.8" width="13.3" height="20.2" rx="1.5" fill="#63B3FF"><title>10:15 — Day HIGH occurred in this 15m slot: 22 sessions</title></rect>
+<rect x="256.1" y="233.1" width="13.3" height="12.9" rx="1.5" fill="#FF5C6C"><title>10:15 — Day LOW occurred in this 15m slot: 14 sessions</title></rect>
+<text x="253.1" y="262" text-anchor="end" transform="rotate(-45 253.1 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">10:15</text>
+<rect x="284.0" y="227.6" width="13.3" height="18.4" rx="1.5" fill="#63B3FF"><title>10:30 — Day HIGH occurred in this 15m slot: 20 sessions</title></rect>
+<rect x="300.3" y="232.2" width="13.3" height="13.8" rx="1.5" fill="#FF5C6C"><title>10:30 — Day LOW occurred in this 15m slot: 15 sessions</title></rect>
+<rect x="328.3" y="232.2" width="13.3" height="13.8" rx="1.5" fill="#63B3FF"><title>10:45 — Day HIGH occurred in this 15m slot: 15 sessions</title></rect>
+<rect x="344.6" y="227.6" width="13.3" height="18.4" rx="1.5" fill="#FF5C6C"><title>10:45 — Day LOW occurred in this 15m slot: 20 sessions</title></rect>
+<text x="341.6" y="262" text-anchor="end" transform="rotate(-45 341.6 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">10:45</text>
+<rect x="372.5" y="233.1" width="13.3" height="12.9" rx="1.5" fill="#63B3FF"><title>11:00 — Day HIGH occurred in this 15m slot: 14 sessions</title></rect>
+<rect x="388.8" y="234.1" width="13.3" height="11.9" rx="1.5" fill="#FF5C6C"><title>11:00 — Day LOW occurred in this 15m slot: 13 sessions</title></rect>
+<rect x="416.8" y="238.7" width="13.3" height="7.3" rx="1.5" fill="#63B3FF"><title>11:15 — Day HIGH occurred in this 15m slot: 8 sessions</title></rect>
+<rect x="433.0" y="228.6" width="13.3" height="17.4" rx="1.5" fill="#FF5C6C"><title>11:15 — Day LOW occurred in this 15m slot: 19 sessions</title></rect>
+<text x="430.0" y="262" text-anchor="end" transform="rotate(-45 430.0 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">11:15</text>
+<rect x="461.0" y="230.4" width="13.3" height="15.6" rx="1.5" fill="#63B3FF"><title>11:30 — Day HIGH occurred in this 15m slot: 17 sessions</title></rect>
+<rect x="477.3" y="242.3" width="13.3" height="3.7" rx="1.5" fill="#FF5C6C"><title>11:30 — Day LOW occurred in this 15m slot: 4 sessions</title></rect>
+<rect x="505.2" y="238.7" width="13.3" height="7.3" rx="1.5" fill="#63B3FF"><title>11:45 — Day HIGH occurred in this 15m slot: 8 sessions</title></rect>
+<rect x="521.5" y="235.0" width="13.3" height="11.0" rx="1.5" fill="#FF5C6C"><title>11:45 — Day LOW occurred in this 15m slot: 12 sessions</title></rect>
+<text x="518.5" y="262" text-anchor="end" transform="rotate(-45 518.5 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">11:45</text>
+<rect x="549.5" y="236.8" width="13.3" height="9.2" rx="1.5" fill="#63B3FF"><title>12:00 — Day HIGH occurred in this 15m slot: 10 sessions</title></rect>
+<rect x="565.8" y="232.2" width="13.3" height="13.8" rx="1.5" fill="#FF5C6C"><title>12:00 — Day LOW occurred in this 15m slot: 15 sessions</title></rect>
+<rect x="593.7" y="234.1" width="13.3" height="11.9" rx="1.5" fill="#63B3FF"><title>12:15 — Day HIGH occurred in this 15m slot: 13 sessions</title></rect>
+<rect x="610.0" y="233.1" width="13.3" height="12.9" rx="1.5" fill="#FF5C6C"><title>12:15 — Day LOW occurred in this 15m slot: 14 sessions</title></rect>
+<text x="607.0" y="262" text-anchor="end" transform="rotate(-45 607.0 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">12:15</text>
+<rect x="638.0" y="235.9" width="13.3" height="10.1" rx="1.5" fill="#63B3FF"><title>12:30 — Day HIGH occurred in this 15m slot: 11 sessions</title></rect>
+<rect x="654.2" y="238.7" width="13.3" height="7.3" rx="1.5" fill="#FF5C6C"><title>12:30 — Day LOW occurred in this 15m slot: 8 sessions</title></rect>
+<rect x="682.2" y="230.4" width="13.3" height="15.6" rx="1.5" fill="#63B3FF"><title>12:45 — Day HIGH occurred in this 15m slot: 17 sessions</title></rect>
+<rect x="698.5" y="233.1" width="13.3" height="12.9" rx="1.5" fill="#FF5C6C"><title>12:45 — Day LOW occurred in this 15m slot: 14 sessions</title></rect>
+<text x="695.5" y="262" text-anchor="end" transform="rotate(-45 695.5 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">12:45</text>
+<rect x="726.4" y="231.3" width="13.3" height="14.7" rx="1.5" fill="#63B3FF"><title>13:00 — Day HIGH occurred in this 15m slot: 16 sessions</title></rect>
+<rect x="742.7" y="235.0" width="13.3" height="11.0" rx="1.5" fill="#FF5C6C"><title>13:00 — Day LOW occurred in this 15m slot: 12 sessions</title></rect>
+<rect x="770.7" y="236.8" width="13.3" height="9.2" rx="1.5" fill="#63B3FF"><title>13:15 — Day HIGH occurred in this 15m slot: 10 sessions</title></rect>
+<rect x="787.0" y="239.6" width="13.3" height="6.4" rx="1.5" fill="#FF5C6C"><title>13:15 — Day LOW occurred in this 15m slot: 7 sessions</title></rect>
+<text x="784.0" y="262" text-anchor="end" transform="rotate(-45 784.0 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">13:15</text>
+<rect x="814.9" y="230.4" width="13.3" height="15.6" rx="1.5" fill="#63B3FF"><title>13:30 — Day HIGH occurred in this 15m slot: 17 sessions</title></rect>
+<rect x="831.2" y="229.5" width="13.3" height="16.5" rx="1.5" fill="#FF5C6C"><title>13:30 — Day LOW occurred in this 15m slot: 18 sessions</title></rect>
+<rect x="859.2" y="233.1" width="13.3" height="12.9" rx="1.5" fill="#63B3FF"><title>13:45 — Day HIGH occurred in this 15m slot: 14 sessions</title></rect>
+<rect x="875.4" y="231.3" width="13.3" height="14.7" rx="1.5" fill="#FF5C6C"><title>13:45 — Day LOW occurred in this 15m slot: 16 sessions</title></rect>
+<text x="872.4" y="262" text-anchor="end" transform="rotate(-45 872.4 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">13:45</text>
+<rect x="903.4" y="231.3" width="13.3" height="14.7" rx="1.5" fill="#63B3FF"><title>14:00 — Day HIGH occurred in this 15m slot: 16 sessions</title></rect>
+<rect x="919.7" y="229.5" width="13.3" height="16.5" rx="1.5" fill="#FF5C6C"><title>14:00 — Day LOW occurred in this 15m slot: 18 sessions</title></rect>
+<rect x="947.6" y="224.0" width="13.3" height="22.0" rx="1.5" fill="#63B3FF"><title>14:15 — Day HIGH occurred in this 15m slot: 24 sessions</title></rect>
+<rect x="963.9" y="221.2" width="13.3" height="24.8" rx="1.5" fill="#FF5C6C"><title>14:15 — Day LOW occurred in this 15m slot: 27 sessions</title></rect>
+<text x="960.9" y="262" text-anchor="end" transform="rotate(-45 960.9 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">14:15</text>
+<rect x="991.9" y="230.4" width="13.3" height="15.6" rx="1.5" fill="#63B3FF"><title>14:30 — Day HIGH occurred in this 15m slot: 17 sessions</title></rect>
+<rect x="1008.2" y="221.2" width="13.3" height="24.8" rx="1.5" fill="#FF5C6C"><title>14:30 — Day LOW occurred in this 15m slot: 27 sessions</title></rect>
+<rect x="1036.1" y="219.4" width="13.3" height="26.6" rx="1.5" fill="#63B3FF"><title>14:45 — Day HIGH occurred in this 15m slot: 29 sessions</title></rect>
+<rect x="1052.4" y="213.9" width="13.3" height="32.1" rx="1.5" fill="#FF5C6C"><title>14:45 — Day LOW occurred in this 15m slot: 35 sessions</title></rect>
+<text x="1049.4" y="262" text-anchor="end" transform="rotate(-45 1049.4 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">14:45</text>
+<rect x="1080.4" y="195.5" width="13.3" height="50.5" rx="1.5" fill="#63B3FF"><title>15:00 — Day HIGH occurred in this 15m slot: 55 sessions</title></rect>
+<rect x="1096.6" y="197.3" width="13.3" height="48.7" rx="1.5" fill="#FF5C6C"><title>15:00 — Day LOW occurred in this 15m slot: 53 sessions</title></rect>
+<rect x="1124.6" y="174.4" width="13.3" height="71.6" rx="1.5" fill="#63B3FF"><title>15:15 — Day HIGH occurred in this 15m slot: 78 sessions</title></rect>
+<rect x="1140.9" y="181.7" width="13.3" height="64.3" rx="1.5" fill="#FF5C6C"><title>15:15 — Day LOW occurred in this 15m slot: 70 sessions</title></rect>
+<text x="1137.9" y="262" text-anchor="end" transform="rotate(-45 1137.9 262)" fill="#9B9B9B" font-size="10" font-family="ui-monospace,monospace">15:15</text>
+<line x1="54" y1="246" x2="1160" y2="246" stroke="#2C313B" stroke-width="1"/>
+</svg>
+    <div class="cap">Counts by 15-minute slot. The high and low can both occur in the opening auction/minute, so the two series are independent.</div>
+  </div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Window</th><th class="num">Day HIGH count (%)</th><th class="num">Day LOW count (%)</th></tr></thead>
+    <tbody><tr><td><b>First 15m (09:15–09:30)</b></td><td class="num">214 <span class="muted">(29.3%)</span></td><td class="num">184 <span class="muted">(25.2%)</span></td></tr>
+<tr><td><b>First 30m (09:15–09:45)</b></td><td class="num">250 <span class="muted">(34.2%)</span></td><td class="num">240 <span class="muted">(32.8%)</span></td></tr>
+<tr><td><b>First hour (09:15–10:15)</b></td><td class="num">300 <span class="muted">(41.0%)</span></td><td class="num">300 <span class="muted">(41.0%)</span></td></tr>
+<tr><td><b>Last 15m (15:15–15:30)</b></td><td class="num">78 <span class="muted">(10.7%)</span></td><td class="num">70 <span class="muted">(9.6%)</span></td></tr>
+<tr><td><b>Last 30m (15:00–15:30)</b></td><td class="num">133 <span class="muted">(18.2%)</span></td><td class="num">123 <span class="muted">(16.8%)</span></td></tr>
+<tr><td><b>Last hour (14:30–15:30)</b></td><td class="num">179 <span class="muted">(24.5%)</span></td><td class="num">185 <span class="muted">(25.3%)</span></td></tr></tbody>
+  </table></div>
+</section>
+
+<section id="scale">
+  <span class="kicker">06 · Big days vs quiet days</span>
+  <h2>Big days get bigger everywhere, but keep the same clock shape</h2>
+  <p>Splitting sessions by full-day range quartile shows the opening and closing hours scaling together with midday. The table shows mean hourly range (and share of the day's points in brackets) per bucket for each day-size quartile.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Day-size quartile</th><th class="num">09:15</th><th class="num">10:15</th><th class="num">11:15</th><th class="num">12:15</th><th class="num">13:15</th><th class="num">14:15</th></tr></thead>
+    <tbody><tr><td><b>Q1 quiet day</b><span class="sub">183 sessions · mean day range 121.0 pts</span></td><td class="num"><b>88.2</b><span class="sub">24.1%</span></td><td class="num"><b>54.4</b><span class="sub">15.2%</span></td><td class="num"><b>45.8</b><span class="sub">13.4%</span></td><td class="num"><b>43.8</b><span class="sub">13.4%</span></td><td class="num"><b>45.7</b><span class="sub">14.2%</span></td><td class="num"><b>54.4</b><span class="sub">16.2%</span></td></tr>
+<tr><td><b>Q2</b><span class="sub">183 sessions · mean day range 181.1 pts</span></td><td class="num"><b>117.0</b><span class="sub">23.7%</span></td><td class="num"><b>74.1</b><span class="sub">15.1%</span></td><td class="num"><b>61.5</b><span class="sub">13.5%</span></td><td class="num"><b>60.3</b><span class="sub">13.7%</span></td><td class="num"><b>63.9</b><span class="sub">14.5%</span></td><td class="num"><b>75.5</b><span class="sub">16.2%</span></td></tr>
+<tr><td><b>Q3</b><span class="sub">182 sessions · mean day range 242.3 pts</span></td><td class="num"><b>142.9</b><span class="sub">23.5%</span></td><td class="num"><b>89.0</b><span class="sub">15.5%</span></td><td class="num"><b>76.4</b><span class="sub">13.5%</span></td><td class="num"><b>75.3</b><span class="sub">13.9%</span></td><td class="num"><b>77.8</b><span class="sub">14.4%</span></td><td class="num"><b>84.5</b><span class="sub">16.0%</span></td></tr>
+<tr><td><b>Q4 big day</b><span class="sub">183 sessions · mean day range 397.6 pts</span></td><td class="num"><b>190.8</b><span class="sub">22.6%</span></td><td class="num"><b>121.3</b><span class="sub">15.5%</span></td><td class="num"><b>110.1</b><span class="sub">13.8%</span></td><td class="num"><b>110.9</b><span class="sub">14.2%</span></td><td class="num"><b>110.9</b><span class="sub">14.8%</span></td><td class="num"><b>120.7</b><span class="sub">16.1%</span></td></tr></tbody>
+  </table></div>
+  <div class="callout"><b>Monthly stability:</b> opening-hour mean range versus the average of the other five hours stays between 1.4× and 2.3× in every month from 2024-01 to 2026-12.</div>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Month</th><th class="num">Sessions</th><th class="num">Open hour mean range (pts)</th><th class="num">Other hours avg (pts)</th><th class="num">Open ÷ other</th><th class="num">Open share of day points</th></tr></thead>
+    <tbody><tr><td><b>2024-01</b></td><td class="num">22</td><td class="num">119.6</td><td class="num">70.7</td><td class="num"><b>1.69×</b></td><td class="num">22.8%</td></tr>
+<tr><td><b>2024-02</b></td><td class="num">21</td><td class="num">111.6</td><td class="num">81.4</td><td class="num"><b>1.37×</b></td><td class="num">21.8%</td></tr>
+<tr><td><b>2024-03</b></td><td class="num">18</td><td class="num">123.2</td><td class="num">73.5</td><td class="num"><b>1.67×</b></td><td class="num">22.7%</td></tr>
+<tr><td><b>2024-04</b></td><td class="num">20</td><td class="num">104.4</td><td class="num">63.9</td><td class="num"><b>1.63×</b></td><td class="num">23.7%</td></tr>
+<tr><td><b>2024-05</b></td><td class="num">21</td><td class="num">119.3</td><td class="num">80.6</td><td class="num"><b>1.48×</b></td><td class="num">23.0%</td></tr>
+<tr><td><b>2024-06</b></td><td class="num">19</td><td class="num">178.6</td><td class="num">116.8</td><td class="num"><b>1.53×</b></td><td class="num">24.1%</td></tr>
+<tr><td><b>2024-07</b></td><td class="num">22</td><td class="num">115.5</td><td class="num">73.2</td><td class="num"><b>1.58×</b></td><td class="num">22.7%</td></tr>
+<tr><td><b>2024-08</b></td><td class="num">21</td><td class="num">104.8</td><td class="num">70.3</td><td class="num"><b>1.49×</b></td><td class="num">22.7%</td></tr>
+<tr><td><b>2024-09</b></td><td class="num">21</td><td class="num">104.9</td><td class="num">66.4</td><td class="num"><b>1.58×</b></td><td class="num">22.5%</td></tr>
+<tr><td><b>2024-10</b></td><td class="num">22</td><td class="num">157.9</td><td class="num">89.0</td><td class="num"><b>1.78×</b></td><td class="num">25.2%</td></tr>
+<tr><td><b>2024-11</b></td><td class="num">18</td><td class="num">189.3</td><td class="num">95.4</td><td class="num"><b>1.98×</b></td><td class="num">25.7%</td></tr>
+<tr><td><b>2024-12</b></td><td class="num">21</td><td class="num">125.8</td><td class="num">86.1</td><td class="num"><b>1.46×</b></td><td class="num">22.1%</td></tr>
+<tr><td><b>2025-01</b></td><td class="num">23</td><td class="num">133.5</td><td class="num">92.5</td><td class="num"><b>1.44×</b></td><td class="num">22.6%</td></tr>
+<tr><td><b>2025-02</b></td><td class="num">20</td><td class="num">142.7</td><td class="num">84.6</td><td class="num"><b>1.69×</b></td><td class="num">23.3%</td></tr>
+<tr><td><b>2025-03</b></td><td class="num">19</td><td class="num">157.2</td><td class="num">69.9</td><td class="num"><b>2.25×</b></td><td class="num">25.8%</td></tr>
+<tr><td><b>2025-04</b></td><td class="num">19</td><td class="num">189.6</td><td class="num">82.5</td><td class="num"><b>2.30×</b></td><td class="num">27.8%</td></tr>
+<tr><td><b>2025-05</b></td><td class="num">21</td><td class="num">178.8</td><td class="num">87.3</td><td class="num"><b>2.05×</b></td><td class="num">25.8%</td></tr>
+<tr><td><b>2025-06</b></td><td class="num">21</td><td class="num">137.7</td><td class="num">68.6</td><td class="num"><b>2.01×</b></td><td class="num">25.2%</td></tr>
+<tr><td><b>2025-07</b></td><td class="num">23</td><td class="num">98.3</td><td class="num">59.8</td><td class="num"><b>1.64×</b></td><td class="num">23.5%</td></tr>
+<tr><td><b>2025-08</b></td><td class="num">19</td><td class="num">110.1</td><td class="num">65.8</td><td class="num"><b>1.67×</b></td><td class="num">22.6%</td></tr>
+<tr><td><b>2025-09</b></td><td class="num">22</td><td class="num">98.1</td><td class="num">56.9</td><td class="num"><b>1.72×</b></td><td class="num">21.1%</td></tr>
+<tr><td><b>2025-10</b></td><td class="num">20</td><td class="num">115.8</td><td class="num">68.7</td><td class="num"><b>1.69×</b></td><td class="num">22.1%</td></tr>
+<tr><td><b>2025-11</b></td><td class="num">19</td><td class="num">112.2</td><td class="num">62.5</td><td class="num"><b>1.80×</b></td><td class="num">23.6%</td></tr>
+<tr><td><b>2025-12</b></td><td class="num">22</td><td class="num">98.4</td><td class="num">55.9</td><td class="num"><b>1.76×</b></td><td class="num">22.4%</td></tr>
+<tr><td><b>2026-01</b></td><td class="num">20</td><td class="num">133.7</td><td class="num">86.1</td><td class="num"><b>1.55×</b></td><td class="num">24.1%</td></tr>
+<tr><td><b>2026-02</b></td><td class="num">21</td><td class="num">162.8</td><td class="num">87.4</td><td class="num"><b>1.86×</b></td><td class="num">23.2%</td></tr>
+<tr><td><b>2026-03</b></td><td class="num">19</td><td class="num">203.8</td><td class="num">121.2</td><td class="num"><b>1.68×</b></td><td class="num">22.5%</td></tr>
+<tr><td><b>2026-04</b></td><td class="num">20</td><td class="num">178.1</td><td class="num">89.5</td><td class="num"><b>1.99×</b></td><td class="num">24.2%</td></tr>
+<tr><td><b>2026-05</b></td><td class="num">19</td><td class="num">140.5</td><td class="num">88.8</td><td class="num"><b>1.58×</b></td><td class="num">23.3%</td></tr>
+<tr><td><b>2026-06</b></td><td class="num">21</td><td class="num">119.8</td><td class="num">81.5</td><td class="num"><b>1.47×</b></td><td class="num">21.4%</td></tr>
+<tr><td><b>2026-07</b></td><td class="num">23</td><td class="num">104.7</td><td class="num">61.0</td><td class="num"><b>1.72×</b></td><td class="num">21.9%</td></tr>
+<tr><td><b>2026-08</b></td><td class="num">21</td><td class="num">86.0</td><td class="num">49.5</td><td class="num"><b>1.74×</b></td><td class="num">21.8%</td></tr>
+<tr><td><b>2026-09</b></td><td class="num">21</td><td class="num">105.5</td><td class="num">60.7</td><td class="num"><b>1.74×</b></td><td class="num">23.4%</td></tr>
+<tr><td><b>2026-10</b></td><td class="num">20</td><td class="num">176.4</td><td class="num">90.1</td><td class="num"><b>1.96×</b></td><td class="num">25.4%</td></tr>
+<tr><td><b>2026-11</b></td><td class="num">19</td><td class="num">187.1</td><td class="num">94.7</td><td class="num"><b>1.98×</b></td><td class="num">25.7%</td></tr>
+<tr><td><b>2026-12</b></td><td class="num">13</td><td class="num">178.4</td><td class="num">85.8</td><td class="num"><b>2.08×</b></td><td class="num">25.7%</td></tr></tbody>
+  </table></div>
+  <h3>Regular weekday check</h3>
+  <p>Weekday table excludes the 3 special weekend sessions (2024-01-20, 2025-02-01, 2026-02-01); the pattern is stable across Monday–Friday.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Weekday</th><th class="num">Sessions</th><th class="num">Mean day range (pts)</th><th class="num">Mean day range (bp)</th><th class="num">Mean open-hour range (pts)</th></tr></thead>
+    <tbody><tr><td><b>Monday</b></td><td class="num">147</td><td class="num">231.2</td><td class="num">97.0</td><td class="num">143.1</td></tr>
+<tr><td><b>Tuesday</b></td><td class="num">148</td><td class="num">237.9</td><td class="num">100.5</td><td class="num">135.7</td></tr>
+<tr><td><b>Wednesday</b></td><td class="num">145</td><td class="num">218.0</td><td class="num">91.8</td><td class="num">126.4</td></tr>
+<tr><td><b>Thursday</b></td><td class="num">146</td><td class="num">242.0</td><td class="num">101.6</td><td class="num">129.7</td></tr>
+<tr><td><b>Friday</b></td><td class="num">142</td><td class="num">244.0</td><td class="num">102.0</td><td class="num">139.0</td></tr></tbody>
+  </table></div>
+</section>
+
+<section id="method">
+  <span class="kicker">07 · Method &amp; caveats</span>
+  <h2>What this is — and what it is not</h2>
+  <ul class="findings">
+    <li><b>Source and window:</b> Upstox V3 historical NIFTY index one-minute candles, cached for the NIFTY open/close EDA. Window 2024-01-01 03:45:00+00:00 → 2026-12-17 09:59:00+00:00; 731 complete sessions (2024-01-01 → 2026-12-17). No partial sessions in the cache (every session has at least 360 in-session bars).</li>
+    <li><b>Session definition:</b> 09:15 ≤ IST time &lt; 15:30, pinned by IST session date. Full hourly buckets start at 09:15, 10:15, 11:15, 12:15, 13:15 and 14:15; the 15:15–15:30 partial is excluded from hourly headlines and shown separately. 15-minute slots are 25 consecutive windows from 09:15 through 15:15.</li>
+    <li><b>Points-only:</b> NIFTY index candles carry zero volume on every bar in this feed; no volume statistic is fabricated. “Points travelled” is the sum of each 1-minute high–low range; “range” is the hourly/15m high–low extent; “body” is the open-to-close net move.</li>
+    <li><b>Sample composition:</b> 731 complete sessions: 728 regular Monday–Friday sessions plus 3 special weekend sessions (2024-01-20, 2025-02-01, 2026-02-01, included in the full sample for consistency with the source cache). The weekday table uses regular weekdays only.</li>
+    <li><b>Descriptive, not predictive:</b> thresholds and quartiles are in-sample; no trading strategy, costs, slippage or out-of-sample test is claimed. A wide open raising the odds of a wide day is a timing statement, not a direction signal.</li>
+    <li><b>Ties and rounding:</b> where multiple minutes print the same session high/low, the first occurrence defines the slot; “2,500 pts” style numbers are rounded to 1 decimal in tables and the HTML does not imply tick precision.</li>
+  </ul>
+</section>
+</main>
+<footer>
+  <p>Generated by <code>scripts/market/build_nifty_hourly_moves.py</code> from cached Upstox V3 NIFTY index 1-minute bars in <code>reports/NIFTY_OPEN_CLOSE_EDA/data/</code>. Data outputs: <code>reports/NIFTY_HOURLY_MOVES/data/</code>. Reproduce: <code>.venv/bin/python scripts/market/build_nifty_hourly_moves.py</code> → <code>.venv/bin/python scripts/market/reports_index.py</code> <code>--check</code>.</p>
+</footer>
+</div>
+</body>
+</html>

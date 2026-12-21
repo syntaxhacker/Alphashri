@@ -72,6 +72,33 @@ describe("PatternChartLegend", () => {
     expect(screen.getByText("Falling Wedge")).toBeInTheDocument();
   });
 
+  test("paints legend chrome with the unified chart ink tokens", () => {
+    render(() => (
+      <PatternChartLegend
+        lines={[
+          { name: "Alpha", value: "₹10.00", color: palette.PATTERN_FORMING },
+          { name: "Bravo", color: palette.PATTERN_CONFIRMED },
+        ]}
+        maxEntries={1}
+      />
+    ));
+
+    // Swatch keeps the pattern-palette colour and only its ring is chrome.
+    const swatch = screen.getByTestId("patterns-chart-legend-swatch-Alpha");
+    expect(swatch).toHaveStyle({ "background-color": palette.PATTERN_FORMING });
+    expect(swatch).toHaveStyle({ "border-color": palette.CHART_GRID });
+
+    expect(screen.getByTestId("patterns-chart-legend-label-Alpha")).toHaveStyle({
+      color: palette.CHART_LABEL,
+    });
+    expect(screen.getByTestId("patterns-chart-legend-value-Alpha")).toHaveStyle({
+      color: palette.CHART_MUTED,
+    });
+    expect(screen.getByTestId("patterns-chart-legend-overflow")).toHaveStyle({
+      color: palette.CHART_MUTED,
+    });
+  });
+
   test("renders nothing when there are no lines", () => {
     const { container } = render(() => <PatternChartLegend lines={[]} />);
     expect(screen.queryByTestId("patterns-chart-legend")).toBeNull();

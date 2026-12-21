@@ -21,6 +21,11 @@ export const FILTER_MODAL_OVERLAY_COLOR = palette.alpha(palette.BG, 0.78);
 export const FILTER_MODAL_EDGE_FADE_CLASS =
   "pointer-events-none absolute inset-x-0 top-0 h-3 bg-gradient-to-b from-fin-surface to-transparent";
 const SCROLL_STEP_PX = 80;
+/**
+ * The draft chip count recomputes on every keystroke; the footer projection
+ * waits for a pause so it does not flicker while a number is being typed.
+ */
+export const FILTER_COUNT_DEBOUNCE_MS = 250;
 
 export type FilterModalModel = Pick<
   PatternsPageModel,
@@ -41,8 +46,10 @@ export type FilterModalModel = Pick<
   | "applyDraft"
 > & {
   // Optional so non-page constructions (stories/fixtures) stay valid; the
-  // page model always provides it (read-only scopes disable replay scans).
+  // page model always provides them (read-only scopes disable replay scans).
   replayDisabled?: () => boolean;
+  /** Chips currently applied to the results (the Filters badge count). */
+  activeFilterCount?: () => number;
 };
 
 /** Draft filter rail modal and its staged-change footer. */
@@ -83,6 +90,47 @@ export function FilterModal(props: { model: FilterModalModel }) {
     queueMicrotask(syncCue);
   });
 
+  // The footer always names what is applied; while editing, a debounced
+  // projection of the draft sits beside it ("N staged · M applied") instead of
+  // replacing the applied count with the draft one.
+  const [projectedChipCount, setProjectedChipCount] = createSignal(m.draftChipCount());
+  createEffect(() => {
+    const next = m.draftChipCount();
+    if (!m.draftDirty()) {
+      setProjectedChipCount(next);
+      return;
+    }
+    const timer = window.setTimeout(() => setProjectedChipCount(next), FILTER_COUNT_DEBOUNCE_MS);
+    onCleanup(() => window.clearTimeout(timer));
+  });
+  const appliedChipCount = () => m.activeFilterCount?.();
+  const hintText = () => {
+    const applied = appliedChipCount();
+    if (m.draftDirty()) {
+      return `${formatNumberIN(projectedChipCount())} staged${
+        applied != null ? ` · ${formatNumberIN(applied)} applied` : ""
+      } · ⌘/Ctrl+Enter`;
+    }
+    const results = m.filteredLatest().length;
+    const shown = `${formatNumberIN(results)} result${results === 1 ? "" : "s"} shown`;
+    return applied != null ? `${formatNumberIN(applied)} applied · ${shown}` : shown;
+  };
+  // Escape, the backdrop and the title-bar × all call onClose. A dirty draft
+  // used to vanish silently even though the title announced unsaved changes;
+  // every close now goes through cancelDraft, guarded by a confirm.
+  const requestClose = () => {
+    if (m.draftDirty()) {
+      // happy-dom (tests) has no window.confirm; a non-browser host must not
+      // make dismissing the dialog impossible.
+      const discard =
+        typeof window.confirm === "function"
+          ? window.confirm("Discard unsaved filter changes?")
+          : true;
+      if (!discard) return;
+    }
+    m.cancelDraft();
+  };
+
   const onScrollKeyDown = (event: KeyboardEvent) => {
     // A focused control (Select, input, combobox) owns its arrow keys: those
     // events bubble out of the rail but must not also scroll the dialog. Only
@@ -97,7 +145,7 @@ export function FilterModal(props: { model: FilterModalModel }) {
   return (
     <Modal
       opened={m.filtersOpen()}
-      onClose={() => m.setFiltersOpen(false)}
+      onClose={requestClose}
       title={m.draftDirty() ? "Filters · unsaved changes" : "Filters"}
       size={FILTER_MODAL_MAX_WIDTH}
       overlayProps={{ color: FILTER_MODAL_OVERLAY_COLOR }}
@@ -166,9 +214,7 @@ export function FilterModal(props: { model: FilterModalModel }) {
         </Button>
         <ToolbarRow gap={8}>
           <Text size="xs" c="dimmed" data-testid="patterns-filters-hint">
-            {m.draftDirty()
-              ? `${formatNumberIN(m.draftChipCount())} filter${m.draftChipCount() === 1 ? "" : "s"} staged · ⌘/Ctrl+Enter`
-              : `${formatNumberIN(m.filteredLatest().length)} result${m.filteredLatest().length === 1 ? "" : "s"} shown`}
+            {hintText()}
           </Text>
           <Button
             size="sm"

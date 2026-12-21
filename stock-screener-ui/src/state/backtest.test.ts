@@ -34,6 +34,7 @@ import type {
   BacktestResult,
   BacktestTotals,
   SymbolChartData,
+  Trade,
 } from "../types/backtest";
 
 vi.mock("../api/chartBuilder", () => ({
@@ -584,6 +585,50 @@ describe("setTradeHistory", () => {
     const state = getState();
     expect(state.tradeHistory).toEqual([]);
     expect(state.tradeHistorySymbol).toBe("RELIANCE");
+    expect(state.tradeHistoryBySymbol.get("RELIANCE")).toEqual([]);
+  });
+
+  it("keeps each symbol's trades and projects the selected chart symbol", () => {
+    const a = [{ net_pnl: 1 } as Trade];
+    const b = [{ net_pnl: 2 } as Trade];
+    setTradeHistory(a, "AAA");
+    setTradeHistory(b, "BBB");
+    // No chart selection yet: the pair follows the last write (legacy view).
+    expect(getState().tradeHistorySymbol).toBe("BBB");
+    expect(getState().tradeHistory).toEqual(b);
+
+    setSelectedChartSymbol("AAA");
+    expect(getState().tradeHistorySymbol).toBe("AAA");
+    expect(getState().tradeHistory).toEqual(a);
+
+    setSelectedChartSymbol("BBB");
+    expect(getState().tradeHistorySymbol).toBe("BBB");
+    expect(getState().tradeHistory).toEqual(b);
+  });
+
+  it("a batch chart write for another symbol cannot overwrite the pair", () => {
+    setTradeHistory([{ net_pnl: 1 } as Trade], "AAA");
+    setSelectedChartSymbol("AAA");
+    setChartDataBatch({
+      BBB: {
+        symbol: "BBB",
+        candles: [],
+        trades: [{ trade_id: 1, type: "entry", trade: { net_pnl: 2 } }],
+      } as unknown as SymbolChartData,
+    });
+    const state = getState();
+    expect(state.tradeHistorySymbol).toBe("AAA");
+    expect(state.tradeHistory).toEqual([{ net_pnl: 1 }]);
+    expect(state.tradeHistoryBySymbol.has("BBB")).toBe(true);
+  });
+
+  it("setResults clears the per-symbol store", () => {
+    setTradeHistory([{ net_pnl: 1 } as Trade], "AAA");
+    setResults([], { gross_pnl: 0, total_costs: 0, net_pnl: 0, trades: 0, win_rate: 0 });
+    const state = getState();
+    expect(state.tradeHistoryBySymbol.size).toBe(0);
+    expect(state.tradeHistory).toBeNull();
+    expect(state.tradeHistorySymbol).toBeNull();
   });
 });
 

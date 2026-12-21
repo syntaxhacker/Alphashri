@@ -36,8 +36,8 @@ describe("formatElapsed", () => {
     expect(formatElapsed(twoHoursAgo)).toBe("2h");
   });
 
-  test("returns 0m for invalid date string", () => {
-    expect(formatElapsed("not-a-date")).toBe("0m");
+  test("returns -- for invalid date string", () => {
+    expect(formatElapsed("not-a-date")).toBe("--");
   });
 });
 

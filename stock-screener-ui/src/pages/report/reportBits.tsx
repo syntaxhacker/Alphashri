@@ -29,7 +29,6 @@ export function LocalCompactPanel(props: {
         class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 border-b border-fin-border bg-fin-surface shrink-0 max-[640px]:flex-col max-[640px]:items-stretch"
       >
         <span class="min-w-0 break-words text-ui-label font-bold uppercase tracking-[0.08em] text-fin-primary">
-          {"· "}
           {props.title}
         </span>
         <Show when={props.action}>{props.action}</Show>

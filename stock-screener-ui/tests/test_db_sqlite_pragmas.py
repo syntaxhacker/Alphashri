@@ -26,7 +26,7 @@ class TestPragmaSet:
     def test_every_connection_gets_wal_and_timeouts(self, file_engine):
         with file_engine.connect() as conn:
             assert conn.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
-            assert conn.exec_driver_sql("PRAGMA busy_timeout").scalar() == 5000
+            assert conn.exec_driver_sql("PRAGMA busy_timeout").scalar() == db_database.SQLITE_BUSY_TIMEOUT_MS
             # NORMAL == 1
             assert conn.exec_driver_sql("PRAGMA synchronous").scalar() == 1
             assert conn.exec_driver_sql("PRAGMA cache_size").scalar() == -8192
@@ -37,7 +37,7 @@ class TestPragmaSet:
             first.commit()
         with file_engine.connect() as second:
             assert second.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
-            assert second.exec_driver_sql("PRAGMA busy_timeout").scalar() == 5000
+            assert second.exec_driver_sql("PRAGMA busy_timeout").scalar() == db_database.SQLITE_BUSY_TIMEOUT_MS
 
     def test_wal_files_created_next_to_db(self, tmp_path):
         path = tmp_path / "wal.db"
@@ -112,7 +112,7 @@ class TestPragmaStatements:
 
         assert executed == [
             "PRAGMA journal_mode=WAL",
-            "PRAGMA busy_timeout=5000",
+            f"PRAGMA busy_timeout={db_database.SQLITE_BUSY_TIMEOUT_MS}",
             "PRAGMA synchronous=NORMAL",
             "PRAGMA cache_size=-8192",
             "close",

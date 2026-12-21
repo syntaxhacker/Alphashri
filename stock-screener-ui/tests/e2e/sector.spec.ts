@@ -330,7 +330,7 @@ test.describe("Sector Dashboard - Navigation State", () => {
 
   test("should navigate away from sector view to other views", async ({ page }) => {
     await gotoSector(page);
-    await page.getByRole("button", { name: "Screener", exact: true }).click();
+    await page.getByRole("link", { name: "Screener", exact: true }).click();
     await expect(page.getByTestId("app-shell")).toBeVisible();
     await expect(page).not.toHaveURL(/\/sector/);
   });

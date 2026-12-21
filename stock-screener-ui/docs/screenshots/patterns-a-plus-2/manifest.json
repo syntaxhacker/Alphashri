@@ -1,0 +1,34 @@
+{
+  "feature": "patterns-a-plus-2",
+  "route": "/patterns",
+  "head": "a15f4d665",
+  "viewports": [1600],
+  "sha256": {
+    "all-timeframes-after-1600.png": "f90187476eabb7e5b44c0ae025a2f095cec912211406c619cf18658b8bc34af2",
+    "all-timeframes-before-1600.png": "362ef43694812794af9cb2fd548d8917745d81fd3475aa1e92f27aeb43c7dac9",
+    "dock-reversal-keys-legend-after-1600.png": "c80d2e81a4dd12d2e004d586eb9c96f72b570e240cba5186bd1c3cab860bc268",
+    "dock-reversal-keys-legend-before-1600.png": "1fe8ea67dc8b65e165c6f0b1b6b191c3d167063e6c9a3b5af48c17376b9820a5"
+  },
+  "states": [
+    {
+      "id": "all-timeframes-before",
+      "covers": "Patterns -> All timeframes with only the 1D column populated: the single populated 1D column stretches to about 805 px and pushes its chip stack about 470 px away from the symbol column.",
+      "files": { "1600": "all-timeframes-before-1600.png" }
+    },
+    {
+      "id": "all-timeframes-after",
+      "covers": "Same All-timeframes state after the fix: the 1D column is narrow (owner-measured 149 px) with the chip adjacent to the 128 px symbol column and a 1131 px full-width trailing spacer.",
+      "files": { "1600": "all-timeframes-after-1600.png" }
+    },
+    {
+      "id": "dock-reversal-keys-legend-before",
+      "covers": "Patterns -> chart dock, APOLLOHOSP 1-2-3 Reversal: the sticky KEYS legend at the bottom paints over the OI readout line, hiding the lower half of the glyphs.",
+      "files": { "1600": "dock-reversal-keys-legend-before-1600.png" }
+    },
+    {
+      "id": "dock-reversal-keys-legend-after",
+      "covers": "Same dock state after the fix: KEYS is a footer outside the scrollport, so the OI line (S 9,000 - R 9,500 - MP 9,400) is fully readable above it (owner-measured OI bottom 959.2 vs legend top 962, zero overlap).",
+      "files": { "1600": "dock-reversal-keys-legend-after-1600.png" }
+    }
+  ]
+}

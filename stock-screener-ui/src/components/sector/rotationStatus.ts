@@ -11,7 +11,7 @@ import {
   ROTATION_WEAKENING,
   TEXT_MUTED,
 } from "@/ui/palette";
-import type { RotationQuadrant, RotationStatus } from "@/types/rotation";
+import type { RotationKind, RotationQuadrant, RotationStatus } from "@/types/rotation";
 
 export { RotationStatus };
 
@@ -61,6 +61,17 @@ export const ROTATION_QUADRANT_LABELS: Record<RotationQuadrant, string> = {
   weakening: "WEAKENING",
   lagging: "LAGGING",
 };
+
+/** Sentence-case quadrant name for prose (tooltips, detail subtitles). */
+export function rotationQuadrantTitle(quadrant: RotationQuadrant): string {
+  const label = ROTATION_QUADRANT_LABELS[quadrant];
+  return label.charAt(0) + label.slice(1).toLowerCase();
+}
+
+/** Singular kind name for prose; the selector keeps the plural options. */
+export function rotationKindTitle(kind: RotationKind): string {
+  return kind === "theme" ? "Theme" : kind === "industry" ? "Industry" : "Sector";
+}
 
 export const ROTATION_QUADRANT_COLORS_BOARD: Record<RotationQuadrant, string> = {
   leading: ROTATION_LEADING,

@@ -167,7 +167,10 @@ class TestGetStrategyConfig:
         resp = auth_client.get("/api/paper/config")
 
         assert resp.status_code == 500
-        assert "Failed to load config" in resp.json()["detail"]
+        detail = resp.json()["detail"]
+        assert detail["code"] == "strategy_config_load_failed"
+        # The raw exception text stays in the server log, never the response.
+        assert "DB connection failed" not in resp.text
 
     @patch("trading.config_loader.get_strategy_config")
     def test_get_config_returns_all_fields(self, mock_get, auth_client):

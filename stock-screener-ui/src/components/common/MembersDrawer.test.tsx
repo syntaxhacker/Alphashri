@@ -73,7 +73,6 @@ describe("MembersDrawer", () => {
     );
     const chart = screen.getByTestId(ids.chart("TCS"));
     expect(chart).toHaveAttribute("href", "/chart/TCS");
-    expect(chart).toHaveAttribute("title", "Open TCS chart");
     expect(chart).toHaveAccessibleName("Open TCS chart");
     chart.focus();
     expect(document.activeElement).toBe(chart);
@@ -104,6 +103,7 @@ describe("MembersDrawer", () => {
 
     const input = screen.getByTestId(ids.search);
     expect(input).toHaveAttribute("placeholder", "Filter symbols");
+    expect(input).toHaveAccessibleName("Filter symbols");
     expect(input).toHaveValue("RELI");
     fireEvent.input(input, { target: { value: "TCS" } });
     expect(onQueryChange).toHaveBeenCalledWith("TCS");

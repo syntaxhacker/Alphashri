@@ -80,7 +80,7 @@ export const CHART_INDICATOR_SPECS: readonly ChartIndicatorSpec[] = [
     group: "MAs",
     color: INDICATOR_SERIES_META.sma20.color,
     dash: INDICATOR_SERIES_META.sma20.lineStyle,
-    defaultEnabled: true,
+    defaultEnabled: false,
     availability: { kind: "always" },
     tagPriority: 10,
     payloadKeys: ["sma20", "sma_20"],
@@ -192,7 +192,7 @@ export const CHART_INDICATOR_GROUPS: readonly ChartIndicatorGroup[] = GROUP_ORDE
 
 /** Canonical defaults; every entry is explicit so a schema change fails loudly. */
 export const DEFAULT_CHART_INDICATOR_PREFS: ChartIndicatorPrefs = {
-  sma20: true,
+  sma20: false,
   sma50: false,
   sma200: false,
   vwap: false,

@@ -134,12 +134,14 @@ export function IndexMoversModal(props: IndexMoversModalProps) {
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [tab, setTab] = createSignal<TabValue>("gainers");
+  const [reloadKey, setReloadKey] = createSignal(0);
   let abortController: AbortController | null = null;
   let mounted = true;
 
   createEffect(() => {
     if (!open()) return;
     index();
+    reloadKey();
     mounted = true;
     abortController?.abort();
     const controller = new AbortController();
@@ -185,6 +187,48 @@ export function IndexMoversModal(props: IndexMoversModalProps) {
   });
 
   const isStale = () => data()?.stale === true;
+
+  /** One state at a time: loading / error / empty share a single region so the
+   *  modal never stacks two status surfaces over the same table slot. */
+  const state = createMemo<"loading" | "error" | "empty" | "ready">(() => {
+    if (loading() && !data()) return "loading";
+    if (error() && !data()) return "error";
+    if (data() && rows().length === 0) return "empty";
+    return "ready";
+  });
+
+  const stateView = () => {
+    switch (state()) {
+      case "loading":
+        return (
+          <>
+            <Loader size="xs" color={palette.PRIMARY} />
+            <Text span size="xs" c="dimmed" style={{ "margin-left": "8px" }}>
+              loading movers…
+            </Text>
+          </>
+        );
+      case "error":
+        return (
+          <>
+            <Text span size="xs" c="error" fw={700} data-report-text="value" class="text-ui-body">
+              unavailable
+            </Text>
+            <Button size="sm" variant="subtle" onClick={() => setReloadKey((key) => key + 1)}>
+              Retry
+            </Button>
+          </>
+        );
+      case "empty":
+        return (
+          <Text span size="xs" c="dimmed">
+            No movers data
+          </Text>
+        );
+      default:
+        return null;
+    }
+  };
 
   return (
     <LocalPanelModal
@@ -234,39 +278,13 @@ export function IndexMoversModal(props: IndexMoversModalProps) {
         </div>
       }
     >
-      <Show when={loading() && !data()}>
-        <div
-          class="flex items-center justify-center min-h-[120px] text-fin-text-muted"
-        >
-          <Loader size="xs" color={palette.PRIMARY} />
-          <Text span size="xs" c="dimmed" style={{ "margin-left": "8px" }}>
-            loading movers…
-          </Text>
+      <Show when={state() !== "ready"}>
+        <div class="flex items-center justify-center min-h-[120px] gap-2 flex-wrap text-fin-text-muted">
+          {stateView()}
         </div>
       </Show>
 
-      <Show when={error() && !data()}>
-        <div
-          class="flex items-center justify-center min-h-[120px] gap-2 flex-wrap"
-        >
-          <Text span size="xs" c="error" fw={700} data-report-text="value" class="text-ui-body">
-            unavailable
-          </Text>
-          <Button size="sm" variant="subtle" onClick={() => window.location.reload()}>
-            Retry
-          </Button>
-        </div>
-      </Show>
-
-      <Show when={data() && rows().length === 0}>
-        <div class="flex items-center justify-center min-h-[120px] text-fin-text-muted">
-          <Text span size="xs" c="dimmed">
-            No movers data
-          </Text>
-        </div>
-      </Show>
-
-      <Show when={data() && rows().length > 0}>
+      <Show when={state() === "ready"}>
         <div class="min-w-0">
           <MoversTable rows={rows()} index={index()} onOpenSymbol={openSymbol} />
         </div>

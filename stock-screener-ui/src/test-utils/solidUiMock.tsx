@@ -45,6 +45,7 @@ const FORWARDED = [
   "onSubmit",
   "onKeyUp",
   "tabIndex",
+  "disabled",
   "href",
   "type",
   "title",

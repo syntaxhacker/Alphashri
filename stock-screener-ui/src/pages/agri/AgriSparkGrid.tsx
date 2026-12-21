@@ -54,12 +54,6 @@ function SparkCell(props: { row: AgriSparkRow; selected: boolean; onSelect: (key
       title={title()}
       style={props.selected ? { "border-color": AGRI_ACCENT } : undefined}
       onClick={() => props.onSelect(props.row.key)}
-      onKeyDown={(event: KeyboardEvent) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          props.onSelect(props.row.key);
-        }
-      }}
       className={[
         "flex min-w-0 flex-col gap-1 rounded-[4px] border p-2 text-left",
         "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-text",
@@ -105,16 +99,12 @@ function SparkCell(props: { row: AgriSparkRow; selected: boolean; onSelect: (key
         </Show>
       </svg>
       <Box className="flex min-w-0 w-full flex-col gap-0.5">
-        <Text
-          className="w-full truncate font-mono tabular-nums text-ui-micro"
-          title="Latest modal ₹/quintal"
-        >
+        <Text className="w-full truncate font-mono tabular-nums text-ui-micro">
           {formatAgriPrice(props.row.modal)}
         </Text>
         <Text
           className="w-full truncate font-mono tabular-nums text-ui-micro"
           style={{ color: changeColour() }}
-          title="Change vs. the prior month (1M)"
         >
           {formatChangePct(props.row.change)}
         </Text>

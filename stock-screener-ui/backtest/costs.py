@@ -28,7 +28,8 @@ def calculate_trading_costs(entry_price: float, exit_price: float, quantity: int
         entry_price: Price at which position was entered
         exit_price: Price at which position was exited
         quantity: Number of shares traded
-        side: "LONG" or "SHORT"
+        side: "LONG" or "SHORT"; defaults to "LONG" for backwards compatibility
+            (any value other than "SHORT" keeps the LONG leg mapping)
 
     Returns:
         dict with buy_costs, sell_costs, total_costs, and breakdown

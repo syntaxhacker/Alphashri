@@ -1,5 +1,5 @@
 import { createMemo, createSignal, Index, Show } from "solid-js";
-import { Badge, Text, Tooltip, Button, Modal, Stack, ToolbarRow } from "@/ui";
+import { Badge, Text, Button, Modal, Stack, ToolbarRow } from "@/ui";
 import { getPaperTradingState, subscribe, setSelectedSymbol, setSelectedTradeId } from "../../state/paperTrading";
 import type { PaperPosition } from "../../types/paperTrading";
 import { useStoreSnapshot } from "./storeSnapshot";
@@ -27,28 +27,18 @@ function LoadingState() {
   );
 }
 
-function EmptyOrLoadingState() {
-  return (
-    <div class="paper-positions-empty-loading flex items-center justify-center py-8 flex-1 min-h-40" id="paper-positions-empty-loading" data-testid="positions-panel">
-      <EmptyPositions />
-    </div>
-  );
-}
-
 function CloseAllButton(props: { closing: boolean; onRequestClose: () => void }) {
   return (
-    <Tooltip label="Close all positions at current prices">
-      <Button
-        size="xs"
-        variant="light"
-        color="error"
-        loading={props.closing}
-        onClick={props.onRequestClose}
-        data-testid="close-all-positions"
-      >
-        {props.closing ? "Closing..." : "Close All"}
-      </Button>
-    </Tooltip>
+    <Button
+      size="xs"
+      variant="light"
+      color="error"
+      loading={props.closing}
+      onClick={props.onRequestClose}
+      data-testid="close-all-positions"
+    >
+      {props.closing ? "Closing..." : "Close All"}
+    </Button>
   );
 }
 
@@ -164,7 +154,7 @@ export function PaperPositionsTable(props: { activeBotId?: string | null }) {
 
   return (
     <Show when={!loading()} fallback={<LoadingState />}>
-      <Show when={!empty()} fallback={<EmptyOrLoadingState />}>
+      <Show when={!empty()} fallback={<EmptyPositions />}>
         <Stack className="paper-positions-table-container" id="paper-positions-table-container" spacing={0.25} data-testid="positions-table-container">
           <div class="paper-positions-header flex items-center justify-between gap-1 px-1 py-0.5" id="paper-positions-header">
             <div class="paper-positions-header-left flex items-center gap-1">

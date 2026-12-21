@@ -1,5 +1,5 @@
 import { Show, For, createMemo, createSignal, onMount, onCleanup } from "solid-js";
-import { Box, Card, Text, Button, Stack, SimpleGrid, Badge, ToolbarRow, Tooltip, typeSize } from "@/ui";
+import { Box, Card, Text, Button, Stack, SimpleGrid, Badge, ToolbarRow, Tooltip } from "@/ui";
 import { IconRefresh, IconPlayerPlay, IconPlayerStop } from "../common/Icons";
 import type { BotConfig, BotStatus, BotTrade } from "../../types/bots";
 import { loadBotStatus, loadBotTrades } from "../../state/bots";
@@ -69,7 +69,7 @@ export function BotStatusPanel(props: BotStatusPanelProps) {
       id="bot-status-panel"
       className="bot-status-panel flex h-full min-h-0 flex-col overflow-hidden"
     >
-      <Stack spacing={1} gap="sm" className="flex flex-1 min-h-0 flex-col gap-2 p-2">
+      <Stack gap="sm" className="flex flex-1 min-h-0 flex-col p-2">
         <Card
           padding="xs"
           id="bot-header-card"
@@ -87,14 +87,7 @@ export function BotStatusPanel(props: BotStatusPanelProps) {
                 statusUnknown={status()?.status === "unknown"}
                 data-testid="bot-running-badge"
               />
-              <Show
-                when={props.bot.live_trading}
-                fallback={
-                  <Badge color="success" variant="filled" size="xs" data-testid="paper-trading-badge">
-                    PAPER
-                  </Badge>
-                }
-              >
+              <Show when={props.bot.live_trading}>
                 <Badge color="error" variant="filled" size="xs" data-testid="live-trading-badge">
                   LIVE
                 </Badge>
@@ -142,7 +135,6 @@ export function BotStatusPanel(props: BotStatusPanelProps) {
                 size="xs"
                 onClick={handleRefresh}
                 data-testid="refresh-bot-status-btn"
-                style={{ height: "24px" }}
               >
                 Refresh
               </Button>
@@ -173,8 +165,7 @@ export function BotStatusPanel(props: BotStatusPanelProps) {
         <Show when={status()?.strategies}>
           <Box data-testid="strategies-status" className="shrink-0">
             <ToolbarRow gap={8} wrap={false} className="px-2" style={{ height: "24px" }}>
-              <Box w={4} h={14} className="rounded-sm bg-fin-text-muted" />
-              <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ "font-size": `${typeSize("micro")}px`, "letter-spacing": "0.06em", "text-transform": "uppercase" }}>
+              <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ "letter-spacing": "0.06em" }}>
                 Strategy Status
               </Text>
               <Badge size="xs" variant="light" color="secondary">

@@ -13,6 +13,7 @@ Strategy logic:
 """
 
 import logging
+import math
 from datetime import datetime
 from typing import Dict, List, Optional
 
@@ -33,7 +34,7 @@ from .base_52w import (
 add_project_root_to_path(__file__)
 
 from trading.week52.defaults import TargetDefaults
-from trading.week52_utils import calculate_52w_high, get_date_from_ns
+from trading.week52_utils import get_date_from_ns
 
 from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
 from backtest.adapters.week52_target import Week52TargetCandleAdapter
@@ -213,7 +214,7 @@ if _NAUTILUS_AVAILABLE:
             """Exit the long position. Delegates to shared (uses reset_cooldown_to=1 to preserve target's prior cooldown timing)."""
             if not self._in_position:
                 return
-            # Delegate handles P&L, append (with both 52w_high keys), close, most resets.
+            # Delegate handles P&L, append (canonical 52w_high), close, most resets.
             # We pass reset=1 to match target's original "self._bars_since_exit = 1"
             self._common_exit_long(price, reason, bar_time, reset_cooldown_to=1)
             # Note: mixin already did the close_all_positions; original did it after append but order of side-effects preserved for practical purposes.
@@ -228,6 +229,64 @@ if _NAUTILUS_AVAILABLE:
             # target specific containers already handled in _reset_52w_common via hasattr
 else:
     Week52TargetNautilusStrategy = None
+
+
+def _coerce_param_number(value):
+    """Return (number, None) for a numeric value, else (None, reason).
+
+    Booleans are rejected explicitly: bool is an int subclass, so True would
+    otherwise pass a range check as 1.
+    """
+    if isinstance(value, bool):
+        return None, "must be a number, not a boolean"
+    if isinstance(value, str):
+        try:
+            number = float(value.strip())
+        except ValueError:
+            return None, f"must be a number, got {value!r}"
+    else:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return None, f"must be a number, got {value!r}"
+    if not math.isfinite(number):
+        return None, "must be a finite number"
+    return number, None
+
+
+def _bounds_text(low, high) -> str:
+    if low is not None and high is not None:
+        return f"between {low:g} and {high:g}"
+    if low is not None:
+        return f"at least {low:g}"
+    return f"at most {high:g}"
+
+
+def _validate_declared_params(specs, values):
+    """Coerce and range-check numeric params against their get_params() bounds.
+
+    Returns (coerced, errors). ``coerced`` keeps a numeric value even when it
+    is out of range so cross-field checks still see it; ``errors`` carries one
+    user-facing message per violation.
+    """
+    coerced = {}
+    errors = []
+    for spec in specs:
+        if spec.type != 'number':
+            continue
+        raw = values.get(spec.key, spec.default)
+        number, reason = _coerce_param_number(raw)
+        if reason is not None:
+            errors.append(f"{spec.label} ({spec.key}) {reason}")
+            continue
+        coerced[spec.key] = number
+        if (spec.min is not None and number < spec.min) or (
+            spec.max is not None and number > spec.max
+        ):
+            errors.append(
+                f"{spec.label} ({spec.key}) must be {_bounds_text(spec.min, spec.max)}"
+            )
+    return coerced, errors
 
 
 # API Wrapper Class
@@ -306,14 +365,18 @@ class Week52TargetStrategy(BaseStrategy):
         ]
 
     def validate_params(self, params: Dict) -> List[str]:
-        """Validate strategy parameters."""
-        errors = []
-        if params.get('entry_threshold_pct', TargetDefaults.entry_threshold_pct) <= 0:
-            errors.append('entry_threshold_pct must be positive')
-        if params.get('stop_loss_pct', TargetDefaults.sl_pct) <= 0:
-            errors.append('stop_loss_pct must be positive')
-        if params.get('trailing_stop_pct', TargetDefaults.trailing_stop_pct) <= 0:
-            errors.append('trailing_stop_pct must be positive')
+        """Type- and range-check params against the get_params() declarations."""
+        params = params if isinstance(params, dict) else {}
+
+        # Canonical fallbacks stay literal here: the defaults-parity guard
+        # reads them from this function's source.
+        canonical = {
+            'entry_threshold_pct': params.get('entry_threshold_pct', TargetDefaults.entry_threshold_pct),
+            'stop_loss_pct': params.get('stop_loss_pct', TargetDefaults.sl_pct),
+            'trailing_stop_pct': params.get('trailing_stop_pct', TargetDefaults.trailing_stop_pct),
+        }
+
+        _coerced, errors = _validate_declared_params(self.get_params(), {**canonical, **params})
         return errors
 
     def run(self, symbols: List[str], days: int, params: Dict, progress_callback=None) -> Dict:

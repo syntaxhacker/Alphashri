@@ -253,6 +253,19 @@ describe("UniverseBar", () => {
     expect(screen.getByTestId("patterns-universe-nifty50").className).not.toMatch(/(^|\s)min-h-6(\s|$)/);
   });
 
+  test("paste dialog is named by its title and the textarea has an accessible name", async () => {
+    render(() => <UniverseBar {...makeProps({ onPasteSymbols: vi.fn() })} />);
+    fireEvent.click(screen.getByTestId("patterns-paste-symbols"));
+
+    const dialog = await screen.findByTestId("patterns-paste-modal");
+    const title = within(dialog).getByText("Paste symbols");
+    expect(dialog).toHaveAttribute("aria-labelledby", title.id);
+    expect(dialog).not.toHaveAttribute("aria-label");
+    expect(screen.getByTestId("patterns-paste-symbols-input")).toHaveAccessibleName(
+      "Paste symbols",
+    );
+  });
+
   test("Escape closes the paste dialog", async () => {
     render(() => <UniverseBar {...makeProps({ onPasteSymbols: vi.fn() })} />);
     fireEvent.click(screen.getByTestId("patterns-paste-symbols"));

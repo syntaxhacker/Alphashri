@@ -78,7 +78,7 @@ Everything below in this file describes the work; it does not grant the main age
 2. Pre-PR gate: `bun run lint`, `bun run build`, `bun run typecheck`, targeted unit + E2E for the touched areas, `bun run audit:evidence` whenever `src/api/**` changed (every frozen manifest head must not predate the change — refresh via `--fix` in a clean worktree if the main tree's `src/api` is dirty; see fast-path item 10), exact screenshot-bypass marker check when bypassing (`<!-- screenshot-gate: skip -->` + Reason — free-text `BYPASS-SCREENSHOT` markers fail the gate, verified #581), the unconditional filesystem-scanning guards, and the test/perf/evidence audits in `## Integration & audit gates` when the change is a data path or UI work.
 3. `git push -u origin <branch>`, then `gh pr create --base develop`. The body lists areas changed, behaviour changes (auth, migrations), verification commands/counts, and a test plan.
 4. Wait for checks. PR-to-`develop` runs **E2E Smoke (22)** + frontend unit on changed test files only/lint + the **1,153-test Python fast tier across 6 shards** (`unit and not slow`) + GitGuardian; **E2E Full (16 shards) never runs on PR-to-develop**. Push to `main` / the 02:00 nightly schedule instead run the full **11,233-test exclusion sweep** (`not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)`) across the same 6 shards — that is the debt alarm, not a PR gate (the full suite carries a known ~230-failure debt and is not a gate until green). Frontend unit on PR-to-develop gates only changed test files; the full 4-shard Vitest suite runs on PR-to-main/nightly. Full E2E is deliberately main-only: it runs on push to `main`, on PR-to-`main`, and on the 02:00 nightly schedule, because 16 shards are slow and the smoke set is the accepted gate for feature branches. There is **no `workflow_dispatch` trigger** in `test.yml`, so a branch cannot request the full suite — treat smoke plus the touched test files as the gate, and let the release PR to `main` run the rest.
-5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** screenshots (390 legacy/optional per the desktop-only standing rule below) for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI and fixes every defect it finds in the same session (recapture + regrade); the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity).
+5. **UI evidence and visual gate.** For user-visible UI changes, the implementer captures **1600×1000** screenshots (390 legacy/optional per the desktop-only standing rule below) for every changed mode/selector and loaded/loading/error/empty state, commits them under `docs/screenshots/<feature>/` with a manifest, and embeds the raw URLs in the PR body. An independent verifier grades the actual PNGs + running UI and fixes every defect it finds in the same session (recapture + regrade); the main agent records A+ as approver and is the sole git actor. **No `git commit`, `git push`, or PR before A+**; only A+ ships and a user rejection voids it. Superseded evidence is removed in the same commit, with PR body/comments naming only current files and the 200/404/folder-match checks passing. Capture/naming/manifest/replacement **and PR-body raw-URL table format**: `docs/SCREENSHOT_EVIDENCE.md`; gate: `UI_RULES.md` §7; evidence data authenticity: [`UI_RULES.md` §7.7](./UI_RULES.md#77-evidence-data-authenticity). **Every UI change also carries before/after evidence:** the PR body has a `state | before | after` table for each changed state at **1600×1000 night theme**, both images embedded as openable raw URLs (never a local path). "Before" is captured from the PR's base commit (for an uncommitted work-in-progress branch: from the branch tip before the change). If the main app server already serves the new code, run the base commit from a separate worktree on a second port and capture there — never `git checkout` the working tree. Stills are required; videos are optional. This adds to the A+ gate above; it does not replace the independent verifier.
 6. Merge with `gh pr merge <n> --merge` (preserves commit messages/measurements; do not squash a multi-commit bundle unless the user asks). Never `--admin`/bypass.
 7. `git switch develop && git pull --ff-only`; verify the merge commit and that the key files/fields actually landed.
 8. Delete the merged branch with `git branch -d <branch>` and `git push origin --delete <branch>` — only after step 7 verifies. An ancestor `feat/…` branch is also redundant; confirm before deleting it.
@@ -602,6 +602,15 @@ ORBSignalGenerator (orb_signals.py)  ← extends BaseSignalGenerator (no longer 
 - **Why**: OAuth access tokens expire daily at 03:30 IST with no refresh token, so they cannot power unattended jobs; Upstox validation hits a User-category endpoint needing a whitelisted static IP. The Analytics Token covers candles, quotes and option-chain GETs but **cannot place or modify orders**.
 - **Migration waves**: Wave 1 defines the resolver, config, CI/script and test contract. Later waves migrate read-only consumers (`api/options.py`, `api/paper/live_stream.py`, `chart_patterns/watch.py`, reports and broker-hub callers), remove the OAuth/DB/file fallbacks, and finally delete the deprecated shims and aliases. `upstox_auth.py`'s DB→file loader is legacy plumbing until those waves — no app read path may use it. Never call `UpstoxAuthHandler.validate_token()` on the Analytics Token.
 
+## Market Data Sources (provider order + honesty)
+- **Upstox is preferred** for Indian market data (candles, quotes, option chain, futures, reports) and now for global indices/indicators via the **Global Instruments file** (`market_data/global_instruments.py` → `market_data/providers/upstox_global.py`). The per-surface map is `docs/MARKET_DATA_SOURCES.md`.
+- **Yahoo/yfinance is a fallback only** (US stocks when Alpaca is unconfigured, US futures, the global commodity ticker, India sector-index history, the Nifty 15 m report chart). Never present a fallback as the primary feed; label it.
+- **Every response/UI must label its source and delay** (`source`, `feed`, `delay_label`, `latency_seconds`, `delayed`, `quotes_live`, `update_mode`, `as_of`).
+- **Never claim live when `latency_seconds > 30`** (30 s matches `CHAIN_STALE_AFTER_MS`). Unknown delay is not zero: emit null plus an explicit delayed/unknown label. Use the feed's declared delay, not HTTP round-trip time, to decide.
+- **Never silently return empty on provider failure**: return a typed error, `available: false`, `stale: true` with a reason, or a warning code. An empty list is only honest when the source really has no rows.
+- Fallbacks are per row/field and labelled; never merge providers into one unlabelled series.
+- Missing credentials fail loudly (Upstox `503` from `get_upstox_token()`, TradingView cookies required); no anonymous or delayed fallback without saying so.
+
 ## Upstox Data Debugging
 - `scripts/test_upstox_data.py` — quick V3 API health check: tests LTP + intraday for 5 symbols, detects Cloudflare 1015 blocks and token expiry
 - Run with: `python scripts/test_upstox_data.py` (no venv needed, uses only `requests`)
@@ -861,21 +870,24 @@ Container/sandbox rebuilds erase `/tmp` — a server restart has already destroy
 
 ### Codespaces git authentication
 
-In Codespaces, do not trust the default `origin` credential or VS Code `askpass.sh` — it can resolve to another account or hang on an invisible username prompt. Before any push, verify with `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status`, and run `gh pr create/view/checks/merge` the same way so the CLI uses that account. Push feature branches with prompts disabled and explicit token auth; never print, commit or log the token:
+**Mandatory:** from Codespaces, code is pushed **only as the `syntaxhacker` GitHub account, using a token obtained through `gh`** — never with the Codespaces `GITHUB_TOKEN`/`GH_TOKEN` environment token and never as any other account. Do not trust the default `origin` credential or VS Code `askpass.sh`; it can resolve to another account or hang on an invisible username prompt.
 
-```bash
-TOKEN=$(env -u GITHUB_TOKEN -u GH_TOKEN gh auth token)
-GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false git push "https://x-access-token:${TOKEN}@github.com/<owner>/<repo>.git" HEAD:refs/heads/<feature-branch>
-```
+1. **Before any push/PR:** `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status` must show `Logged in to github.com account syntaxhacker`.
+2. **If it does not,** run the device-flow login as `syntaxhacker` and wait for success:
+   ```bash
+   env -u GITHUB_TOKEN -u GH_TOKEN gh auth login --hostname github.com --git-protocol https --web
+   ```
+   It prints a one-time code + https://github.com/login/device (clipboard warning is harmless). Relay **only** the code + URL to the user; the user signs in as `syntaxhacker` and authorizes. The code expires in ~15 min — restart the flow for a fresh one if expired. Verify step 1 again before pushing.
+3. **Get the token only via `gh`:** `TOKEN=$(env -u GITHUB_TOKEN -u GH_TOKEN gh auth token)`. Never print, log, commit or paste it.
+4. **Push feature branches** with prompts disabled and explicit token auth; run `gh pr ...` with the same `env -u GITHUB_TOKEN -u GH_TOKEN` prefix:
+   ```bash
+   GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false git push \
+     "https://x-access-token:${TOKEN}@github.com/syntaxhacker/Alphashri.git" \
+     HEAD:refs/heads/<branch>
+   ```
+5. **Never use the Codespaces-injected `GITHUB_TOKEN`** for git/gh in this repo (it can belong to another account), and **never push to `develop`/`main`**.
 
-If a push shows no progress for >30s and an `askpass.sh` child exists, kill it; do not wait.
-
-**Device-flow sign-in** — use this when `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status` shows not logged in (or logged in as the wrong account):
-
-1. Agent starts the device flow in the background: `env -u GITHUB_TOKEN -u GH_TOKEN gh auth login --hostname github.com --git-protocol https --web` (background shell; it prints a one-time code + https://github.com/login/device; the clipboard warning is harmless in Codespaces).
-2. Agent relays **only** the one-time code + device URL to the user (never any token). The user signs in as `syntaxhacker` and authorizes; the code expires in ~15 min — if expired, restart the flow for a fresh code.
-3. Wait for the background `gh` process to report "Logged in as syntaxhacker", then verify `env -u GITHUB_TOKEN -u GH_TOKEN gh auth status` shows account `syntaxhacker` with repo scope (`repo`) before any push/PR.
-4. Never ask the user to paste a token; never print, commit, or log tokens. Push still uses `GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false` with the token from `gh auth token` (the prescribed pattern above remains).
+If a push shows no progress for >30s and an `askpass.sh` child exists, kill it; do not wait. Never ask the user to paste a token.
 
 ## Performance budgets and checks
 
@@ -950,6 +962,7 @@ Large features fail at the seams, not in the lanes. A green lane report is not a
 - Re-read every PNG before attaching. Reject clipped axes/labels, missing scroll hints, overlapping ticks, `-0.0%`, blank canvases, and tables clipped without an affordance.
 - Manifest + sha256 + `head`; `bun run audit:evidence`; `node scripts/check-evidence-urls.mjs <pr>` for 200/404/tracked-set match.
 - Replace superseded files in the same commit; PR body/comments name only the current set. Any UI change voids A+ and requires a full recapture + regrade.
+- before/after: pair each changed state's new capture with its base-commit capture at the same 1600×1000 night-theme state, list both in the manifest and embed both in the PR body as openable URLs (`state | before | after`); stills required, video optional.
 
 ### 4. Large-refactor orchestration
 - Dependency order: foundation lanes first (shared math, chart base, matrix primitives), then consumer lanes, then tests/evidence/docs. Do not let consumers invent their own primitives.
@@ -1018,7 +1031,7 @@ Capture mechanics and manifest/URL checks: [`docs/SCREENSHOT_EVIDENCE.md`](./doc
 - See [MUTATION_TESTING.md](./MUTATION_TESTING.md) for advanced testing guide
 
 ## Agent Fleet / Subagent Routing
-- **Default and only subagent model: `opencode-go/muse-ember-1.1-free` (Muse Ember 1.1 Free).** Every subagent call MUST pass `model: "opencode-go/muse-ember-1.1-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model without explicit approval. **Run a minimum of 35 subagents in parallel per task** (user limit, 2026-12-09; keep at least 35 lanes active and the pool full until the task is done — if fewer than 35 disjoint write slices exist, fill the remaining lanes with read-only research, audit or verification slices; never overlap ownership or manufacture fake lanes to hit the number). **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (deprecated model, closed), or its work is done and independent verification needs a fresh reader. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9`; do not keep a second copy of the pool here.
+- **Default and only subagent model: `opencode-go/subq-savant-1.4-free` (SubQ Savant 1.4 Free).** Every subagent call MUST pass `model: "opencode-go/subq-savant-1.4-free"` explicitly; omitting the model (which falls back to a harness default) is a violation. Do not use `commandcode/*` or any other provider/model without explicit approval. **Run a minimum of 35 subagents in parallel per task** (user limit, 2026-12-09; keep at least 35 lanes active and the pool full until the task is done — if fewer than 35 disjoint write slices exist, fill the remaining lanes with read-only research, audit or verification slices; never overlap ownership or manufacture fake lanes to hit the number). **Prefer reusing an existing owner session over spawning a new one:** send the defect back to the subagent that owns those files (a follow-up keeps its context and file history). Spawn a new session only when a genuinely new file set needs an owner, the previous session is unusable (deprecated model, closed), or its work is done and independent verification needs a fresh reader. Model routing and concurrency are owned by `SUBAGENT_RULES.md §9`; do not keep a second copy of the pool here.
 - **Poor mode (user-triggered).** When the user says **"we poor"**, do not read/open/create/capture images or screenshots and do not call image tools. Verify programmatically only; state that the visual A+ gate is uncertified until the user changes it.
 - **Always dispatch subagents in the background by default** (`background: true`). Do not wait on a foreground subagent unless the user explicitly asks for a blocking result. Keep working on non-overlapping integration/tests; merge when each lane reports.
 - Free-tier quota is finite — if a free model returns `Free usage limit reached`, report it and retry later or escalate that one agent, stating why.
@@ -1043,7 +1056,7 @@ finished because time is up or CI is green on one lane. The loop runs until the 
 3. **Dispatch several lanes in parallel.** One agent, one file set, one measurable outcome. The current
    user limit is **a minimum of 35 active subagents in parallel**; keep at least 35 lanes active,
    the pool full, and refill as each one reports (read-only research/audit/verification slices count
-   toward the 35 when disjoint write slices are fewer; never overlap ownership). Never let two owners touch one file. Pass the model explicitly (`model: "opencode-go/muse-ember-1.1-free"`). Give
+   toward the 35 when disjoint write slices are fewer; never overlap ownership). Never let two owners touch one file. Pass the model explicitly (`model: "opencode-go/subq-savant-1.4-free"`). Give
    each a self-contained brief with the token/API contract,
    the target mapping, verification commands and a required before/after count. The main agent keeps
    working on non-overlapping review, gates or evidence only after the lane is quiet.

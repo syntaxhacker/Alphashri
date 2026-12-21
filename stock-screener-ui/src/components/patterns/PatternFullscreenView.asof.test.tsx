@@ -18,6 +18,7 @@ vi.mock("@/api/levels", () => ({
 
 vi.mock("./PatternTradingViewChart", () => ({
   PatternTradingViewChart: () => <div data-testid="patterns-tv-chart" />,
+  patternChartDataSignature: (data: unknown) => JSON.stringify(data),
 }));
 
 const HIT: PatternHitDTO = {

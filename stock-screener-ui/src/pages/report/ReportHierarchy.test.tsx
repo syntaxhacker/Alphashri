@@ -122,13 +122,19 @@ vi.mock("./reportCells", () => ({
 }));
 
 const { NiftyReportShell } = await import("./NiftyReportShell");
+// The workspace is a lazy boundary. Warm its module graph during collection so
+// a first render resolves in a microtask instead of paying the transform inside
+// the assertion window on a loaded box.
+await import("./ReportWorkspace");
 
-function mount() {
-  return render(() => (
+async function mount() {
+  render(() => (
     <UIProvider>
       <NiftyReportShell />
     </UIProvider>
   ));
+  // Every test asserts against the real workspace, never its skeleton.
+  await screen.findByTestId("nifty-main-row");
 }
 
 afterEach(() => {
@@ -139,7 +145,7 @@ afterEach(() => {
 
 describe("Index Report desk hierarchy", () => {
   test("the chart is the only stretched panel above the dock", async () => {
-    mount();
+    await mount();
 
     const content = screen.getByTestId("nifty-report-content");
     const main = await screen.findByTestId("nifty-main-row", {}, { timeout: 5000 });
@@ -156,7 +162,7 @@ describe("Index Report desk hierarchy", () => {
   });
 
   test("every pre-existing metric stays reachable in the page tree, dock included", async () => {
-    mount();
+    await mount();
 
     for (const id of [
       "nifty-stat-spot",
@@ -201,8 +207,8 @@ describe("Index Report desk hierarchy", () => {
     }
   });
 
-  test("the report content is the only scroll owner; the page root never scrolls", () => {
-    mount();
+  test("the report content is the only scroll owner; the page root never scrolls", async () => {
+    await mount();
 
     const panel = screen.getByTestId("nifty-report-panel");
     const content = screen.getByTestId("nifty-report-content");
@@ -212,8 +218,8 @@ describe("Index Report desk hierarchy", () => {
     expect(content.style.overflowY).toBe("auto");
   });
 
-  test("LEVEL 1 focus is an in-shell state; LEVEL 2 fullscreen stays separate", () => {
-    mount();
+  test("LEVEL 1 focus is an in-shell state; LEVEL 2 fullscreen stays separate", async () => {
+    await mount();
 
     const panel = screen.getByTestId("nifty-report-panel");
     expect(panel).toHaveAttribute("data-chart-focus", "false");

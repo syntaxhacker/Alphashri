@@ -93,16 +93,15 @@ export function AppLayout(props: AppLayoutProps) {
 
   return (
     <Box
-      className="flex h-screen overflow-hidden bg-fin-bg"
+      // `overflow-x: clip` (not hidden) keeps the shell from ever becoming a
+      // horizontal scroll container: a fixed, closed overlay parked off-screen
+      // must not be reachable by a focus/scrollIntoView shift.
+      className="flex h-screen overflow-x-clip overflow-y-hidden bg-fin-bg"
       style={{
-        display: "flex",
-        height: "100vh",
-        overflow: "hidden",
         // Paint containment stops nested scrollers' overflow from inflating
         // the document scrollHeight (viewport containment contract): every
         // route's own scrollport still scrolls inside the shell.
         contain: "paint",
-        "background-color": palette.BG,
       }}
       id="app-shell"
       data-testid="app-shell"
@@ -133,35 +132,14 @@ export function AppLayout(props: AppLayoutProps) {
             data-testid="app-mobile-nav-scrim"
             aria-hidden="true"
             onClick={() => closeMobile()}
-            style={{
-              display: "block",
-              position: "fixed",
-              top: "0px",
-              right: "0px",
-              bottom: "0px",
-              left: "0px",
-              "background-color": palette.alpha(palette.BG, 0.78),
-              "z-index": 1299,
-            }}
+            className="fixed inset-0 z-[1299]"
+            style={{ "background-color": palette.alpha(palette.BG, 0.78) }}
           />
         </Show>
         <div
           data-testid="app-mobile-drawer"
-          style={{
-            display: mobileOpened() ? "flex" : "none",
-            position: "fixed",
-            top: "0px",
-            left: "0px",
-            bottom: "0px",
-            width: "168px",
-            "box-sizing": "border-box",
-            "flex-direction": "column",
-            "min-height": "0px",
-            overflow: "hidden",
-            "z-index": 1300,
-            "background-color": palette.SURFACE,
-            "border-right": `1px solid ${palette.BORDER}`,
-          }}
+          className="fixed inset-y-0 left-0 z-[1300] box-border min-h-0 w-[168px] flex-col overflow-hidden border-r border-fin-border bg-fin-surface"
+          style={{ display: mobileOpened() ? "flex" : "none" }}
         >
           <SidebarHeader
             mobile
@@ -181,15 +159,8 @@ export function AppLayout(props: AppLayoutProps) {
         <div
           id="app-navbar"
           data-testid="app-navbar"
-          style={{
-            display: "flex",
-            width: `${navWidth()}px`,
-            "flex-direction": "column",
-            "flex-shrink": "0",
-            "min-height": "0px",
-            transition: "width 0.2s ease-in-out",
-            overflow: "hidden",
-          }}
+          className="flex min-h-0 shrink-0 flex-col overflow-hidden transition-[width] duration-200 ease-in-out"
+          style={{ width: `${navWidth()}px` }}
         >
           <SidebarHeader
             rail={desktopCollapsed()}
@@ -207,15 +178,6 @@ export function AppLayout(props: AppLayoutProps) {
       <Box
         component="main"
         className="flex-1 min-w-0 min-h-0 overflow-hidden bg-fin-bg flex flex-col"
-        style={{
-          "flex-grow": 1,
-          "min-width": "0px",
-          "min-height": "0px",
-          overflow: "hidden",
-          "background-color": palette.BG,
-          display: "flex",
-          "flex-direction": "column",
-        }}
         id="app-main"
         data-testid="app-main"
       >
@@ -228,52 +190,21 @@ export function AppLayout(props: AppLayoutProps) {
           <div
             data-testid="app-mobile-nav-bar"
             className="sticky top-0 z-[1299] flex h-11 shrink-0 items-center bg-fin-bg px-1"
-            style={{
-              position: "sticky",
-              top: "0px",
-              "z-index": 1299,
-              display: "flex",
-              "align-items": "center",
-              "flex-shrink": 0,
-              height: "44px",
-              "box-sizing": "border-box",
-              "padding-left": "4px",
-              "padding-right": "4px",
-              "background-color": palette.BG,
-            }}
           >
             <ActionIcon
               aria-label="Toggle navigation"
               onClick={toggleMobile}
               data-testid="app-mobile-nav-toggle"
-              className="rounded-fin border border-fin-border"
-              style={{
-                display: "inline-flex",
-                width: "36px",
-                height: "36px",
-                "background-color": palette.SURFACE,
-                border: `1px solid ${palette.BORDER}`,
-              }}
+              size={36}
+              variant="outline"
+              className="rounded-fin"
             >
               <IconMenu2 size={18} />
             </ActionIcon>
           </div>
         </Show>
 
-        <Box
-          className="flex-1 min-h-0 flex flex-col w-full"
-          style={{
-            flex: 1,
-            "min-height": "0px",
-            display: "flex",
-            "flex-direction": "column",
-            width: "100%",
-            padding: "0px",
-            margin: "0px",
-          }}
-        >
-          {props.children}
-        </Box>
+        <Box className="flex-1 min-h-0 flex flex-col w-full">{props.children}</Box>
       </Box>
     </Box>
   );

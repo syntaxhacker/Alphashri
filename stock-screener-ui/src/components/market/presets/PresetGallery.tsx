@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import {
+  ActionIcon,
   Badge,
   Box,
   Button,
@@ -363,8 +364,9 @@ export function PresetGallery(props: PresetGalleryProps) {
               />
             </Box>
             <Show when={query() !== ""}>
-              <button
-                type="button"
+              <ActionIcon
+                size="xs"
+                variant="subtle"
                 aria-label="Clear preset search"
                 data-testid="market-preset-search-clear"
                 onClick={() => {
@@ -372,10 +374,9 @@ export function PresetGallery(props: PresetGalleryProps) {
                   setCursor(-1);
                   focusSearch();
                 }}
-                className="flex min-h-6 min-w-6 items-center justify-center rounded-sm border border-fin-border text-fin-text-muted hover:text-fin-text hover:bg-fin-surface-alt cursor-pointer"
               >
                 <IconX size={12} />
-              </button>
+              </ActionIcon>
             </Show>
           </Box>
           <div

@@ -60,6 +60,27 @@ BUILTIN_TIMEFRAME_IDS: list[str] = list(TIMEFRAME_IDS)
 
 _BY_ID = {tf.id: tf for tf in TIMEFRAMES}
 
+#: Accepted alternative ids mapped to their canonical registered id. The
+#: strategy layer names the one-hour bar ``"60m"`` while the India data layer
+#: registers it as ``"1h"``; resolving the alias here keeps every consumer
+#: (candle fetch, scan, engine) on one spec. Futures data has its own
+#: ``"60m"`` provider mapping and never goes through this registry.
+TIMEFRAME_ALIASES: dict[str, str] = {"60m": "1h"}
+
+
+def resolve_timeframe_id(tf_id: str) -> str:
+    """Canonical registered id for ``tf_id`` (alias-aware, no validation).
+
+    A directly registered id always wins over an alias, so a custom ``"60m"``
+    timeframe stays addressable if an admin ever creates one.
+    """
+    try:
+        if tf_id not in _BY_ID and tf_id in TIMEFRAME_ALIASES:
+            return TIMEFRAME_ALIASES[tf_id]
+    except TypeError:
+        pass
+    return tf_id
+
 
 def register_timeframe(spec: TFSpec) -> None:
     tf_id = spec.id
@@ -87,11 +108,14 @@ def unregister_timeframe(tf_id: str) -> None:
 def get_timeframe(tf_id: str) -> TFSpec:
     """Return the :class:`TFSpec` for ``tf_id``.
 
+    ``"60m"`` is accepted as an alias of the registered ``"1h"`` spec and
+    returns that same spec (canonical id ``"1h"``).
+
     Raises:
         ValueError: when ``tf_id`` is not a registered timeframe id.
     """
     try:
-        return _BY_ID[tf_id]
+        return _BY_ID[resolve_timeframe_id(tf_id)]
     except (KeyError, TypeError):
         raise ValueError(
             f"Unknown timeframe {tf_id!r}. Known: {TIMEFRAME_IDS}"

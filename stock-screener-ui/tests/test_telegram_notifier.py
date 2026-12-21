@@ -204,6 +204,47 @@ class TestSendMessage:
         captured = capsys.readouterr()
         assert "Telegram error" in captured.out or "Telegram error" in captured.err
 
+    @patch('trading.telegram_notifier.requests')
+    def test_request_exception_log_never_contains_bot_token(
+        self, mock_requests, monkeypatch, capsys
+    ):
+        """A requests error embeds the URL, and the URL embeds the bot token."""
+        monkeypatch.setattr(tgn, "_is_available", lambda: True)
+        monkeypatch.setattr(
+            tgn, "_API_URL", "https://api.telegram.org/bot123:ABC/sendMessage"
+        )
+        mock_pool = MagicMock()
+
+        def run_func(func):
+            mock_requests.post.side_effect = Exception(
+                "Max retries exceeded with url: /bot123:ABC/sendMessage"
+            )
+            func()
+
+        mock_pool.submit.side_effect = run_func
+        monkeypatch.setattr(tgn, "_THREAD_POOL", mock_pool)
+        tgn._send_message("Test")
+        captured = capsys.readouterr()
+        output = (captured.out + captured.err).replace("\n", "")
+        assert "bot123:ABC" not in output
+        assert "Telegram error: Exception" in output
+
+
+def test_redact_strips_bot_token_and_bearer_header():
+    sample = (
+        "HTTPError for https://api.telegram.org/bot123:ABC/sendMessage "
+        "headers={'Authorization': 'Bearer eyJhbGciOi.payload.sig'} "
+        "?token=plain-token&access_token=oauth-token"
+    )
+    cleaned = tgn._redact(sample)
+
+    assert "bot123:ABC" not in cleaned
+    assert "eyJhbGciOi.payload.sig" not in cleaned
+    assert "plain-token" not in cleaned
+    assert "oauth-token" not in cleaned
+    assert "bot[REDACTED]" in cleaned
+    assert "Bearer [REDACTED]" in cleaned
+
 
 class TestPublicSendFunctions:
     """Tests for the public send_* wrapper functions."""

@@ -87,7 +87,13 @@ class TestDebugApi:
 
         r = client_with_auth.get("/api/debug/52w/RELIANCE")
         assert r.status_code == 503
-        assert "UPSTOX_API_KEY" in r.json()["detail"]
+        detail = r.json()["detail"]
+        # 5xx string details are normalized to a generic envelope: the raw
+        # exception text (and the env var it names) never reaches the client.
+        assert detail["code"] == "internal_error"
+        assert detail["message"]
+        assert "UPSTOX_API_KEY" not in r.text
+        assert "not configured" not in r.text.lower()
 
     def test_missing_analytics_token_returns_503(self, client_with_auth, monkeypatch):
         import config
@@ -99,7 +105,9 @@ class TestDebugApi:
         assert r.status_code == 503
         detail = r.json()["detail"]
         assert detail["code"] == "upstox_credential_missing"
-        assert "UPSTOX_ANALYTICS_TOKEN" in detail["detail"]
+        assert detail["message"]
+        assert detail["hint"]
+        assert "UPSTOX_ANALYTICS_TOKEN" not in r.text
 
     def test_no_hardcoded_secrets_in_module(self):
         text = Path(ROOT / "api" / "debug_api.py").read_text()

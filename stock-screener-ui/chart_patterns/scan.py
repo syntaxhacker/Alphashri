@@ -704,13 +704,20 @@ def run_job(job_id: str) -> None:
         else:
             symbols, names = _load_symbols(universe)
     except Exception as exc:
+        logger.warning(
+            "scan %s: symbol universe load failed: %s", job_id, exc, exc_info=True,
+        )
         if _is_cancelled(job_id):
             jobs_mod.update_state(
                 job_id, status="cancelled", finished_at=_now()
             )
         else:
             jobs_mod.update_state(
-                job_id, status="failed", error=str(exc)[:500], finished_at=_now()
+                job_id, status="failed",
+                error=jobs_mod.UNIVERSE_UNAVAILABLE_MESSAGE,
+                error_code=jobs_mod.ERROR_UNIVERSE_UNAVAILABLE,
+                retryable=True,
+                finished_at=_now(),
             )
         return
 
@@ -732,12 +739,21 @@ def run_job(job_id: str) -> None:
                 min_volume_m=min_volume_m,
                 min_avg_volume_10d=min_avg_volume_10d,
             )
-            prefilter_message = str(
-                _prefilter_info.get("message") or f"TV prefilter: {before} → {len(symbols)}"
+            prefilter_message = jobs_mod.client_message(
+                _prefilter_info.get("message")
+                or f"Volume pre-filter: {before} → {len(symbols)}",
+                fallback="Volume pre-filter applied.",
             )
         except Exception as exc:
             symbols = list(symbols)
-            prefilter_message = f"TV prefilter: {before} → {len(symbols)} (fail-open: {exc})"
+            logger.warning(
+                "scan %s: TV volume prefilter unavailable (%s); "
+                "scanning all %d symbols",
+                job_id, exc, len(symbols),
+            )
+            prefilter_message = (
+                f"Volume pre-filter unavailable; scanning all {len(symbols)} symbols."
+            )
         prefilter_dropped = before - len(symbols)
         names = {s: names.get(s) for s in symbols if s in names} if names else {}
         total = len(symbols)
@@ -887,10 +903,10 @@ def run_job(job_id: str) -> None:
             store.save_hits_batch([(job_id, batch)])
         except Exception as exc:  # DB write failure must not abort symbol work
             if flush_error is None:
-                flush_error = f"{type(exc).__name__}: {exc}"[:500]
+                flush_error = jobs_mod.HIT_PERSIST_FAILED_MESSAGE
             logger.error(
-                "scan %s: hit batch flush failed (%d hits)", job_id, len(batch),
-                exc_info=True,
+                "scan %s: hit batch flush failed (%d hits): %s",
+                job_id, len(batch), exc, exc_info=True,
             )
             return False, len(batch)
         return True, len(batch)
@@ -906,9 +922,10 @@ def run_job(job_id: str) -> None:
             store.delete_hits_for_job(job_id)
         except Exception as exc:
             logger.error(
-                "scan %s: cancelled-job hit cleanup failed", job_id, exc_info=True,
+                "scan %s: cancelled-job hit cleanup failed: %s",
+                job_id, exc, exc_info=True,
             )
-            return f"{type(exc).__name__}: {exc}"[:500]
+            return jobs_mod.HIT_CLEANUP_FAILED_MESSAGE
         return None
 
     if not symbols:
@@ -1176,9 +1193,15 @@ def run_job(job_id: str) -> None:
         if flush_error:
             _cancel_provenance["hits_flush_failed"] = True
             _cancel_provenance["hits_flush_error"] = flush_error
+            _cancel_provenance["hits_flush_error_code"] = (
+                jobs_mod.ERROR_HIT_PERSIST_FAILED
+            )
         if _cleanup_error:
             _cancel_provenance["hits_cleanup_failed"] = True
             _cancel_provenance["hits_cleanup_error"] = _cleanup_error
+            _cancel_provenance["hits_cleanup_error_code"] = (
+                jobs_mod.ERROR_HIT_CLEANUP_FAILED
+            )
         jobs_mod.update_state(
             job_id, status="cancelled", done=done, failed=failed,
             skipped=skipped, no_hits=no_hits, reused_hits=reused_hits,
@@ -1199,13 +1222,16 @@ def run_job(job_id: str) -> None:
             # A failed job is excluded from reuse by latest_completed_job().
             # Nothing was produced, so flush nothing and leave the previous
             # job's hits intact.
-            error_msg = (
-                f"all {failed}/{total} symbols failed during fetch/detect; "
-                "no data produced (upstream auth, rate limit or feed failure)"
+            logger.warning(
+                "scan %s: all %d/%d symbols failed during fetch/detect; "
+                "no data produced (upstream auth, rate limit or feed failure)",
+                job_id, failed, total,
             )
-            logger.warning("scan %s: %s", job_id, error_msg)
             jobs_mod.update_state(
-                job_id, status="failed", error=error_msg[:500],
+                job_id, status="failed",
+                error=jobs_mod.MARKET_DATA_UNAVAILABLE_MESSAGE,
+                error_code=jobs_mod.ERROR_MARKET_DATA_UNAVAILABLE,
+                retryable=True,
                 done=done, failed=failed, skipped=skipped, no_hits=no_hits,
                 reused_hits=reused_hits, data_through=max_date, finished_at=_now(),
                 provenance=_done_provenance,
@@ -1227,9 +1253,15 @@ def run_job(job_id: str) -> None:
             if flush_error:
                 _cancel_provenance["hits_flush_failed"] = True
                 _cancel_provenance["hits_flush_error"] = flush_error
+                _cancel_provenance["hits_flush_error_code"] = (
+                    jobs_mod.ERROR_HIT_PERSIST_FAILED
+                )
             if _cleanup_error:
                 _cancel_provenance["hits_cleanup_failed"] = True
                 _cancel_provenance["hits_cleanup_error"] = _cleanup_error
+                _cancel_provenance["hits_cleanup_error_code"] = (
+                    jobs_mod.ERROR_HIT_CLEANUP_FAILED
+                )
             jobs_mod.update_state(
                 job_id, status="cancelled", done=done, failed=failed,
                 skipped=skipped, no_hits=no_hits, reused_hits=reused_hits,
@@ -1245,14 +1277,22 @@ def run_job(job_id: str) -> None:
         if not _flush_ok or flush_error:
             _flush_provenance = dict(_done_provenance)
             _flush_provenance["hits_flush_failed"] = True
-            _flush_provenance["hits_flush_error"] = flush_error or "hit flush failed"
-            _flush_msg = (
-                f"hit flush failed ({_flush_provenance['hits_flush_error']}); "
-                "job not completed so previous hits remain authoritative"
+            _flush_provenance["hits_flush_error"] = (
+                flush_error or jobs_mod.HIT_PERSIST_FAILED_MESSAGE
             )
-            logger.error("scan %s: %s", job_id, _flush_msg)
+            _flush_provenance["hits_flush_error_code"] = (
+                jobs_mod.ERROR_HIT_PERSIST_FAILED
+            )
+            logger.error(
+                "scan %s: hit flush failed (%s); job not completed so "
+                "previous hits remain authoritative",
+                job_id, flush_error or "unknown",
+            )
             jobs_mod.update_state(
-                job_id, status="failed", error=_flush_msg[:500],
+                job_id, status="failed",
+                error=jobs_mod.HIT_PERSIST_FAILED_MESSAGE,
+                error_code=jobs_mod.ERROR_HIT_PERSIST_FAILED,
+                retryable=True,
                 done=done, failed=failed, skipped=skipped, no_hits=no_hits,
                 reused_hits=reused_hits, data_through=max_date, finished_at=_now(),
                 provenance=_flush_provenance,
@@ -1307,14 +1347,18 @@ def run_job(job_id: str) -> None:
                 # pinned): surface the supersede failure in provenance
                 # instead of swallowing it. Unscoped dedupe reads keep the
                 # newest row per identity, so stale rows stay shadowed.
-                _delete_msg = f"{type(exc).__name__}: {exc}"[:500]
                 logger.error(
                     "scan %s: supersede delete_hits_for failed: %s",
-                    job_id, _delete_msg, exc_info=True,
+                    job_id, exc, exc_info=True,
                 )
                 _delete_provenance = dict(_done_provenance)
                 _delete_provenance["delete_failed"] = True
-                _delete_provenance["delete_error"] = _delete_msg
+                _delete_provenance["delete_error"] = (
+                    jobs_mod.SUPERSEDE_FAILED_MESSAGE
+                )
+                _delete_provenance["delete_error_code"] = (
+                    jobs_mod.ERROR_SUPERSEDE_FAILED
+                )
                 jobs_mod.update_state(
                     job_id, provenance=_delete_provenance,
                     params={**_done_state["params"],

@@ -1,5 +1,5 @@
 import { Show } from "solid-js";
-import { ActionIcon, CopyButton, Text, Button, Tooltip } from "@/ui";
+import { ActionIcon, CopyButton, Text, Button } from "@/ui";
 import { IconCheck, IconCopy, IconX } from "@/components/common/Icons";
 import type { PaperPosition } from "../../types/paperTrading";
 import { formatPercentage, formatSignedPnl, getPnLTextColor } from "../../utils/ui-helpers";
@@ -53,7 +53,7 @@ export function SelectedPositionBar(props: SelectedPositionBarProps) {
                   )}
                 </CopyButton>
               </span>
-              <div class="paper-selected-bar-side flex items-center px-2 py-1 rounded-[1px]" style={{ "background-color": alpha(pos().side === "BUY" ? palette.POSITIVE : palette.NEGATIVE, 0.08) }}>
+              <div class="paper-selected-bar-side flex items-center px-2 py-1 rounded-sm" style={{ "background-color": alpha(pos().side === "BUY" ? palette.POSITIVE : palette.NEGATIVE, 0.08) }}>
                 <Text className="paper-selected-bar-side-text" size="xs" fw={600} c={sideColor()}>
                   {pos().side}
                 </Text>
@@ -67,7 +67,7 @@ export function SelectedPositionBar(props: SelectedPositionBarProps) {
                 <Text className="paper-selected-bar-label" size="xs" c="dimmed">Curr</Text>
                 <Text className="paper-selected-bar-value font-mono tabular-nums" size="xs" fw={500}>₹{pos().current_price.toFixed(2)}</Text>
               </div>
-              <div class="paper-selected-bar-pnl flex items-center px-2 py-1 rounded-[1px]" style={{ "background-color": alpha(pos().pnl >= 0 ? palette.POSITIVE : palette.NEGATIVE, 0.1) }}>
+              <div class="paper-selected-bar-pnl flex items-center px-2 py-1 rounded-sm" style={{ "background-color": alpha(pos().pnl >= 0 ? palette.POSITIVE : palette.NEGATIVE, 0.1) }}>
                 <Text className="paper-selected-bar-pnl-text font-mono tabular-nums" size="xs" c={getPnLTextColor(pos().pnl)} fw={700}>
                   {formatSignedPnl(pos().pnl)} ({formatPercentage(pos().pnl_pct, 2, false)})
                 </Text>
@@ -82,23 +82,20 @@ export function SelectedPositionBar(props: SelectedPositionBarProps) {
               </div>
             </div>
             <Show when={props.onClose}>
-              {(onClose) => {
-                return (
-                  <Tooltip label="Close position">
-                    <Button
-                      className="paper-selected-bar-close"
-                      size="xs"
-                      variant="filled"
-                      color="error"
-                      leftSection={<IconX size={12} />}
-                      onClick={() => onClose()(pos().symbol, pos().current_price)}
-                      data-testid="close-selected-position"
-                    >
-                      Close
-                    </Button>
-                  </Tooltip>
-                );
-              }}
+              {(onClose) => (
+                <Button
+                  className="paper-selected-bar-close"
+                  size="xs"
+                  variant="filled"
+                  color="error"
+                  leftSection={<IconX size={12} />}
+                  onClick={() => onClose()(pos().symbol, pos().current_price)}
+                  data-testid="close-selected-position"
+                  aria-label="Close position"
+                >
+                  Close
+                </Button>
+              )}
             </Show>
           </div>
         );

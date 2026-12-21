@@ -23,7 +23,7 @@ const BASE = "http://localhost:8765/api/options-paper";
 const ok = (payload: unknown) =>
   ({ ok: true, status: 200, json: async () => payload }) as unknown as Response;
 const httpError = (status: number, body: string) =>
-  ({ ok: false, status, text: async () => body }) as unknown as Response;
+  ({ ok: false, status, json: async () => ({ detail: body }) }) as unknown as Response;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -705,8 +705,8 @@ describe("options paper API client", () => {
 
     const first = fetchReplaySessions();
     const second = fetchReplaySessions();
-    const firstRejection = expect(first).rejects.toThrow("HTTP 503");
-    const secondRejection = expect(second).rejects.toThrow("HTTP 503");
+    const firstRejection = expect(first).rejects.toThrow("sessions down");
+    const secondRejection = expect(second).rejects.toThrow("sessions down");
     await firstRejection;
     await secondRejection;
     expect(mockedFetch).toHaveBeenCalledTimes(1);
@@ -717,10 +717,10 @@ describe("options paper API client", () => {
     expect(mockedFetch).toHaveBeenCalledTimes(2);
   });
 
-  test("HTTP failures surface status and a short body", async () => {
+  test("HTTP failures surface the readable server detail", async () => {
     mockedFetch.mockResolvedValueOnce(httpError(422, "invalid leg: strike unavailable"));
     await expect(placeOptionPaperOrder(request)).rejects.toThrow(
-      "Failed to place paper order (HTTP 422): invalid leg: strike unavailable",
+      "invalid leg: strike unavailable",
     );
   });
 

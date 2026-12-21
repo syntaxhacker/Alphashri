@@ -450,6 +450,29 @@ describe("PaperHistoryTable", () => {
       expect(header.textContent).toContain("+₹5.0K");
     });
 
+    test("day header badges keep semantic colours (wins positive, losses negative)", () => {
+      mockStateStore.trades = [
+        mockTrade({ trade_id: "w1", exit_time: "2026-05-09T10:30:00Z", net_pnl: 10000 }),
+        mockTrade({ trade_id: "l1", exit_time: "2026-05-09T11:30:00Z", net_pnl: -5000, symbol: "TCS" }),
+      ];
+      r();
+      const header = screen.getByTestId("day-group-2026-05-09");
+      const wins = header.querySelector(".paper-day-summary-wins") as HTMLElement;
+      const losses = header.querySelector(".paper-day-summary-losses") as HTMLElement;
+      expect(wins.style.backgroundColor).toContain("ui-badge-positive-main");
+      expect(losses.style.backgroundColor).toContain("ui-badge-negative-main");
+    });
+
+    test("day header zero-count badges are muted, not green/red", () => {
+      mockStateStore.trades = [
+        mockTrade({ trade_id: "w1", exit_time: "2026-05-09T10:30:00Z", net_pnl: 10000 }),
+      ];
+      r();
+      const header = screen.getByTestId("day-group-2026-05-09");
+      const losses = header.querySelector(".paper-day-summary-losses") as HTMLElement;
+      expect(losses.style.backgroundColor).toContain("ui-badge-muted-main");
+    });
+
     test("day header totals describe only the filtered rows, not the full day", () => {
       mockStateStore.filterStrategy = 1;
       mockStateStore.trades = [

@@ -13,9 +13,11 @@ Tests cover:
 """
 
 import pytest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest.mock import Mock, MagicMock, patch
 from dataclasses import asdict
+
+import pandas as pd
 
 from backtest.strategies.orb import (
     ORBStrategy,
@@ -24,6 +26,8 @@ from backtest.strategies.orb import (
     get_ist_time,
     run_single_stock_backtest,
 )
+from backtest.adapters.orb import OrbCandleAdapter
+from backtest.candle_engine import CandleData
 from backtest.strategies.base import StrategyParam
 
 pytestmark = pytest.mark.unit
@@ -321,6 +325,87 @@ class TestORBStrategyValidateParams:
             'take_profit_pct': '1.2',
         })
         assert errors == []
+
+
+# key -> (declared min, declared max, fragment of the bound error message)
+_ORB_NUMERIC_BOUNDS = {
+    'or_minutes': (15, 120, 'OR Period'),
+    'sl_pct': (0.1, 5.0, 'Stop Loss %'),
+    'take_profit_pct': (0.2, 4.0, 'Take Profit %'),
+    'trade_size': (1, 5000, 'Trade Size'),
+    'cooldown_bars': (0, 20, 'Cooldown Bars'),
+    'breakout_buffer_pct': (0.0, 1.0, 'Breakout Buffer %'),
+}
+
+# Audit-evidence values (121, 999, 999999, 0.01) plus one step past each edge.
+_ORB_OUT_OF_RANGE = [
+    ('or_minutes', 5),
+    ('or_minutes', 14),
+    ('or_minutes', 121),
+    ('or_minutes', 999),
+    ('sl_pct', 0.01),
+    ('sl_pct', 0.09),
+    ('sl_pct', 5.01),
+    ('sl_pct', 10.0),
+    ('take_profit_pct', 0.01),
+    ('take_profit_pct', 0.19),
+    ('take_profit_pct', 4.01),
+    ('take_profit_pct', 10.0),
+    ('trade_size', -1),
+    ('trade_size', 0),
+    ('trade_size', 5001),
+    ('trade_size', 999999),
+    ('cooldown_bars', -1),
+    ('cooldown_bars', 21),
+    ('breakout_buffer_pct', -0.01),
+    ('breakout_buffer_pct', 1.01),
+]
+
+_ORB_BOUNDARIES = [
+    (key, value)
+    for key, (low, high, _) in _ORB_NUMERIC_BOUNDS.items()
+    for value in (low, high)
+]
+
+
+class TestORBParamBounds:
+    """Every numeric min/max declared in get_params() is enforced, inclusive."""
+
+    def test_covers_every_declared_numeric_param(self):
+        declared = {
+            p.key: (p.min, p.max)
+            for p in ORBStrategy.get_params()
+            if p.type == 'number'
+        }
+        assert declared == {
+            key: (low, high)
+            for key, (low, high, _) in _ORB_NUMERIC_BOUNDS.items()
+        }
+
+    @pytest.mark.parametrize(
+        'key, value',
+        _ORB_OUT_OF_RANGE,
+        ids=[f'{key}={value}' for key, value in _ORB_OUT_OF_RANGE],
+    )
+    def test_out_of_range_rejected(self, key, value):
+        fragment = _ORB_NUMERIC_BOUNDS[key][2]
+        errors = ORBStrategy().validate_params({key: value})
+        assert any(fragment in e for e in errors), errors
+
+    @pytest.mark.parametrize(
+        'key, value',
+        _ORB_BOUNDARIES,
+        ids=[f'{key}={value}' for key, value in _ORB_BOUNDARIES],
+    )
+    def test_inclusive_boundary_accepted(self, key, value):
+        """A boundary value raises no bound error.
+
+        The SL < TP cross-check may still fire (e.g. sl_pct=5.0 with the
+        default TP 1.2), so only the bound message is asserted absent.
+        """
+        fragment = _ORB_NUMERIC_BOUNDS[key][2]
+        errors = ORBStrategy().validate_params({key: value})
+        assert all(fragment not in e for e in errors), errors
 
 
 class TestORBStrategyDefaultParams:
@@ -624,6 +709,49 @@ class TestRunSingleStockBacktest:
         assert include_costs is False
         assert enable_shorts is True
         assert cooldown_bars == 5
+
+
+class TestORBNautilusEntryORSnapshot:
+    """Entry-day opening range must survive a session-boundary recalculation."""
+
+    def _create_strategy(self):
+        from nautilus_trader.model import BarType, InstrumentId, Venue
+
+        venue = Venue("SIMULATED")
+        instrument_id = InstrumentId.from_str(f"TEST.{venue}")
+        bar_type = BarType.from_str(f"{instrument_id}-5-MINUTE-LAST-EXTERNAL")
+        return ORBNautilusStrategy(ORBConfig(instrument_id=instrument_id, bar_type=bar_type))
+
+    def test_exit_records_entry_day_or_after_new_session(self):
+        from types import SimpleNamespace
+
+        strategy = self._create_strategy()
+        strategy._or_levels = {'or_high': 100.5, 'or_low': 99.5}
+        strategy._submit_market_entry = lambda is_long=True: None
+        strategy._check_entry(101.0, datetime(2026, 10, 28, 9, 30))
+
+        # Day 2 recalculates the opening range before exit handling.
+        strategy._or_levels = {'or_high': 110.5, 'or_low': 109.5}
+        strategy._exit(
+            SimpleNamespace(close=110.2),
+            SimpleNamespace(quantity=100),
+            "EOD",
+            datetime(2026, 10, 29, 15, 15),
+        )
+
+        trade = strategy.trades[-1]
+        assert trade['date'] == '2026-10-28'
+        assert (trade['or_high'], trade['or_low']) == (100.5, 99.5)
+
+    def test_on_reset_clears_entry_or_snapshot(self):
+        strategy = self._create_strategy()
+        strategy._entry_or_high = 100.5
+        strategy._entry_or_low = 99.5
+
+        strategy.on_reset()
+
+        assert strategy._entry_or_high is None
+        assert strategy._entry_or_low is None
 
 
 class TestORBStrategyIntegration:
@@ -946,18 +1074,18 @@ class TestEdgeCases:
         assert all("OR Period" not in e for e in errors)
 
     def test_or_period_above_max(self):
-        """Test: OR period above max is not caught by validation."""
+        """Test: OR period above max is rejected."""
         strategy = ORBStrategy()
         errors = strategy.validate_params({'or_minutes': 150})
-        assert all("OR Period" not in e for e in errors)
+        assert any("OR Period" in e and "120" in e for e in errors)
 
-    def test_zero_trade_size_not_validated(self):
-        """Test: Zero trade size handling."""
+    def test_zero_trade_size_rejected(self):
+        """Test: Zero trade size is below the declared minimum."""
         strategy = ORBStrategy()
         params = strategy.get_default_params()
         params['trade_size'] = 0
         errors = strategy.validate_params(params)
-        assert errors == []
+        assert any("Trade Size" in e for e in errors)
 
     def test_negative_values_not_caught(self):
         """Test: Negative values behavior."""
@@ -1086,3 +1214,163 @@ class TestTakeProfitKeyResolution:
         strategy = ORBStrategy()
         errors = strategy.validate_params({'sl_pct': 1.3})
         assert any("Stop Loss" in e and "Take Profit" in e for e in errors)
+
+
+# ---------------------------------------------------------------------------
+# days entry window: entries are gated, the full frame still warms up
+# ---------------------------------------------------------------------------
+
+_ORB_PARAMS = {
+    "or_minutes": 15,
+    "sl_pct": 1.0,
+    "take_profit_pct": 1.2,
+    "trade_size": 100,
+    "enable_shorts": False,
+    "cooldown_bars": 3,
+    "breakout_buffer_pct": 0.3,
+}
+
+
+def _orb_day(day, base=100.0):
+    """One 5-min ORB session: 15-min opening range, breakout, TP exit."""
+    stamp = pd.Timestamp(day, tz="Asia/Kolkata")
+    rows = []
+    for minute in (0, 5, 10):
+        ts = stamp + pd.Timedelta(hours=9, minutes=15 + minute)
+        rows.append((ts, base - 0.5, base, base - 1.0, base - 0.5, 1000))
+    ts = stamp + pd.Timedelta(hours=9, minutes=30)
+    rows.append((ts, base - 0.5, base + 1.2, base - 0.6, base + 1.0, 1000))
+    ts = stamp + pd.Timedelta(hours=9, minutes=35)
+    rows.append((ts, base + 1.0, base + 2.8, base + 0.9, base + 2.5, 1000))
+    return rows
+
+
+def _orb_frame(days):
+    rows = []
+    for day in days:
+        rows.extend(_orb_day(day))
+    return (
+        pd.DataFrame(
+            rows, columns=["ts", "open", "high", "low", "close", "volume"]
+        )
+        .set_index("ts")
+        .sort_index()
+    )
+
+
+def _run_window(frame, days=None, today=None, params=None):
+    kwargs = {"today": today} if today is not None else {}
+    return OrbCandleAdapter().run_on_candles(
+        CandleData.from_frame(frame),
+        dict(params or _ORB_PARAMS),
+        "TEST",
+        days=days,
+        **kwargs,
+    )
+
+
+class TestORBDaysWindow:
+    """The `days` window gates entries only; history still runs."""
+
+    TODAY = date(2026, 1, 10)
+    DAYS = [
+        date(2026, 1, 5),
+        date(2026, 1, 8),
+        date(2026, 1, 10),
+        date(2026, 1, 12),
+    ]
+
+    def _frame(self):
+        return _orb_frame(self.DAYS)
+
+    def test_entry_before_window_excluded(self):
+        trades = _run_window(self._frame(), days=2, today=self.TODAY)
+        assert "2026-01-05" not in {t["date"] for t in trades}
+
+    def test_boundary_day_included(self):
+        trades = _run_window(self._frame(), days=2, today=self.TODAY)
+        assert "2026-01-08" in {t["date"] for t in trades}
+
+    def test_entry_after_today_excluded(self):
+        trades = _run_window(self._frame(), days=2, today=self.TODAY)
+        assert "2026-01-12" not in {t["date"] for t in trades}
+
+    def test_window_is_inclusive_of_both_edges(self):
+        trades = _run_window(self._frame(), days=2, today=self.TODAY)
+        assert [t["date"] for t in trades] == ["2026-01-08", "2026-01-10"]
+
+    def test_warmup_frame_is_still_fully_simulated(self):
+        frame = self._frame()
+        windowed = _run_window(frame, days=2, today=self.TODAY)
+        full = _run_window(frame)
+        # Without a window every session trades -- the frame really was run.
+        assert [t["date"] for t in full] == [d.isoformat() for d in self.DAYS]
+        # The in-window trades are exactly the full run's window slice, so
+        # pre-window history does not change them (warm-up, not truncation).
+        assert windowed == [
+            t for t in full if "2026-01-08" <= t["date"] <= "2026-01-10"
+        ]
+
+    def test_days_none_trades_all(self):
+        assert len(_run_window(self._frame())) == len(self.DAYS)
+
+    def test_days_from_params_matches_kwarg(self):
+        from_params = _run_window(
+            self._frame(), params={**_ORB_PARAMS, "days": 2}, today=self.TODAY
+        )
+        assert from_params == _run_window(self._frame(), days=2, today=self.TODAY)
+
+    def test_invalid_days_rejected(self):
+        with pytest.raises(ValueError):
+            _run_window(self._frame(), days=0)
+
+    def test_historical_frame_uses_its_own_trailing_days(self):
+        # A replay frame with no overlap with today's window is evaluated
+        # over its own trailing `days` instead of silently trading nothing.
+        frame = _orb_frame([date(2024, 1, 15), date(2024, 1, 16), date(2024, 1, 17)])
+        trades = _run_window(frame, days=10, today=date(2026, 12, 19))
+        assert [t["date"] for t in trades] == [
+            "2024-01-15",
+            "2024-01-16",
+            "2024-01-17",
+        ]
+
+
+class TestORBRunDaysWindow:
+    """run_single_stock_backtest threads `days` into trades and candles."""
+
+    def test_run_gates_trades_and_chart_to_days(self, monkeypatch):
+        from backtest.strategies.orb import IST
+
+        today = datetime.now(IST).date()
+        frame = _orb_frame(
+            [today - timedelta(days=5), today - timedelta(days=2), today]
+        )
+
+        class _FakeClient:
+            def fetch_historical_data_v3(self, **kwargs):
+                return frame.copy()
+
+            def fetch_intraday_data_v3(self, **kwargs):
+                return None
+
+        client = _FakeClient()
+        monkeypatch.setattr(
+            "backtest.utils.get_upstox_client_from_db", lambda quiet=True: (client, None)
+        )
+        monkeypatch.setattr(
+            "backtest.utils.get_upstox_client_with_token",
+            lambda token, quiet=True: (client, None),
+        )
+        monkeypatch.setenv("BACKTEST_ENGINE", "candle")
+
+        out = run_single_stock_backtest(("TEST", dict(_ORB_PARAMS), 2, None))
+
+        assert out["success"] is True
+        trade_dates = {t["date"] for t in out["trade_list"]}
+        assert trade_dates == {
+            (today - timedelta(days=2)).isoformat(),
+            today.isoformat(),
+        }
+        candle_dates = {str(stamp)[:10] for stamp in out["candles"]["index"]}
+        assert trade_dates <= candle_dates

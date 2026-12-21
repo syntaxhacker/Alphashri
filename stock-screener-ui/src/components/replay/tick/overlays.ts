@@ -163,9 +163,8 @@ export function tradeMarkers(trade: ReplayTrade): { time: number; kind: MarkerKi
     trade.result === "TP" ? "exit-tp"
     : trade.sl === trade.entry ? "exit-be"
     : trade.result === "TRAIL" ? "exit-trail" : "exit-sl";
-  const exitEmoji = trade.result === "TP" ? "🎯" : trade.result === "TRAIL" ? "🏁" : trade.sl === trade.entry ? "➖" : "🛑";
   return [
     { time: trade.time, kind: isLong ? "entry-long" : "entry-short", text: `${trade.entry.toFixed(2)}` },
-    { time: trade.exit_time, kind: exitKind, text: `${exitEmoji} ${trade.result} ${trade.exit.toFixed(2)}` },
+    { time: trade.exit_time, kind: exitKind, text: `${trade.result} ${trade.exit.toFixed(2)}` },
   ];
 }

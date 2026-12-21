@@ -1,54 +1,86 @@
-// useBacktestLayout — right-rail layout state for the backtest page.
-// The rail holds collapsible panels (Config / Results / Trades / Edge /
-// Walk-forward); the chart is full-bleed to the left. Panel open-state and
-// rail width are persisted.
+// useBacktestLayout - console layout state for the backtest page.
+// The rail is a three-band console (Run card / Config / Run index) and the main
+// area is a stage with exactly one active tab. Stage mode, the robustness
+// sub-tab, the index open-state and the rail width are persisted.
 import { createEffect, createSignal } from "solid-js";
 
-export type BacktestPanelId = "config" | "results" | "trades" | "edge" | "walkforward";
+/**
+ * Legacy rail panel ids. The six-peer accordion is gone, but the type stays
+ * exported because CollapsiblePanel (still the generic primitive used by
+ * stories) names its sections with it.
+ */
+export type BacktestPanelId =
+  | "config"
+  | "results"
+  | "trades"
+  | "edge"
+  | "walkforward"
+  | "montecarlo";
 export type BacktestChartMode = "all" | "trades";
+/** One stage tab: Chart nests the chart + equity strip, Robustness nests the two tools. */
+export type BacktestStageMode = "chart" | "results" | "trades" | "edge" | "robustness";
+export type BacktestRobustnessTab = "walkforward" | "montecarlo";
 
 export interface BacktestLayoutState {
   railWidth: number;
-  panels: Record<BacktestPanelId, boolean>;
   chartMode: BacktestChartMode;
+  stage: BacktestStageMode;
+  robustnessTab: BacktestRobustnessTab;
+  indexOpen: boolean;
 }
 
-const STORAGE_KEY = "alphashri.backtest.layout.v1";
+/** Current key. The console shape (stage/index) lives here. */
+export const LAYOUT_STORAGE_KEY = "alphashri.backtest.layout.v2";
+/** Read-only migration source: the six-panel v1 payload is never rewritten. */
+export const LAYOUT_LEGACY_KEY = "alphashri.backtest.layout.v1";
 
 export const RAIL_MIN_WIDTH = 320;
-export const RAIL_MAX_WIDTH = 760;
-export const RAIL_DEFAULT_WIDTH = 440;
+/** The rail never hosts a table any more, so 560 is the widest useful form. */
+export const RAIL_MAX_WIDTH = 560;
+export const RAIL_DEFAULT_WIDTH = 360;
 
-const DEFAULT_PANELS: Record<BacktestPanelId, boolean> = {
-  config: true,
-  results: false,
-  trades: false,
-  edge: false,
-  walkforward: false,
-};
+const STAGE_MODES: readonly BacktestStageMode[] = [
+  "chart",
+  "results",
+  "trades",
+  "edge",
+  "robustness",
+];
 
 function clampWidth(w: number): number {
   return Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, Math.round(w) || RAIL_DEFAULT_WIDTH));
 }
 
 function defaultState(): BacktestLayoutState {
-  return { railWidth: RAIL_DEFAULT_WIDTH, panels: { ...DEFAULT_PANELS }, chartMode: "all" };
+  return {
+    railWidth: RAIL_DEFAULT_WIDTH,
+    chartMode: "all",
+    stage: "chart",
+    robustnessTab: "walkforward",
+    indexOpen: false,
+  };
 }
 
 function loadState(): BacktestLayoutState {
   const base = defaultState();
   if (typeof localStorage === "undefined") return base;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    // v2 wins; v1 is read only when no v2 payload exists (one-way migration).
+    // The legacy key is left in place - readable, never rewritten.
+    const raw =
+      localStorage.getItem(LAYOUT_STORAGE_KEY) ?? localStorage.getItem(LAYOUT_LEGACY_KEY);
     if (!raw) return base;
-    const saved = JSON.parse(raw) as Partial<BacktestLayoutState>;
+    // v1 payloads carry `panels` (six booleans). They are deliberately ignored:
+    // restoring "all panels open" is the cram this console replaces - the stage
+    // is one selection, so the bad state cannot recur.
+    const saved = JSON.parse(raw) as Partial<BacktestLayoutState> & { panels?: unknown };
     if (saved.railWidth) base.railWidth = clampWidth(saved.railWidth);
-    if (saved.panels) {
-      (Object.keys(base.panels) as BacktestPanelId[]).forEach((id) => {
-        if (typeof saved.panels?.[id] === "boolean") base.panels[id] = saved.panels[id] as boolean;
-      });
-    }
     if (saved.chartMode === "all" || saved.chartMode === "trades") base.chartMode = saved.chartMode;
+    if (saved.stage && STAGE_MODES.includes(saved.stage)) base.stage = saved.stage;
+    if (saved.robustnessTab === "walkforward" || saved.robustnessTab === "montecarlo") {
+      base.robustnessTab = saved.robustnessTab;
+    }
+    if (typeof saved.indexOpen === "boolean") base.indexOpen = saved.indexOpen;
   } catch {
     /* ignore corrupt storage */
   }
@@ -58,13 +90,16 @@ function loadState(): BacktestLayoutState {
 export interface BacktestLayoutApi {
   /** Reactive accessors for the layout state. */
   railWidth: () => number;
-  panels: () => Record<BacktestPanelId, boolean>;
   chartMode: () => BacktestChartMode;
-  togglePanel: (id: BacktestPanelId) => void;
-  setPanelOpen: (id: BacktestPanelId, open: boolean) => void;
-  openPanel: (id: BacktestPanelId) => void;
+  stage: () => BacktestStageMode;
+  robustnessTab: () => BacktestRobustnessTab;
+  indexOpen: () => boolean;
   setRailWidth: (w: number) => void;
   setChartMode: (mode: BacktestChartMode) => void;
+  setStage: (mode: BacktestStageMode) => void;
+  setRobustnessTab: (tab: BacktestRobustnessTab) => void;
+  toggleIndex: () => void;
+  setIndexOpen: (open: boolean) => void;
   reset: () => void;
 }
 
@@ -75,43 +110,32 @@ export function useBacktestLayout(): BacktestLayoutApi {
     const s = state();
     if (typeof localStorage === "undefined") return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+      localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(s));
     } catch {
       /* storage unavailable */
     }
   });
 
-  const togglePanel = (id: BacktestPanelId) => {
-    setState((p) => ({ ...p, panels: { ...p.panels, [id]: !p.panels[id] } }));
+  const patch = (next: Partial<BacktestLayoutState>) => {
+    setState((p) => {
+      const keys = Object.keys(next) as (keyof BacktestLayoutState)[];
+      const changed = keys.some((key) => p[key] !== next[key]);
+      return changed ? { ...p, ...next } : p;
+    });
   };
-
-  const setPanelOpen = (id: BacktestPanelId, open: boolean) => {
-    setState((p) => (p.panels[id] === open ? p : { ...p, panels: { ...p.panels, [id]: open } }));
-  };
-
-  const openPanel = (id: BacktestPanelId) => {
-    setState((p) => (p.panels[id] ? p : { ...p, panels: { ...p.panels, [id]: true } }));
-  };
-
-  const setRailWidth = (w: number) => {
-    setState((p) => ({ ...p, railWidth: clampWidth(w) }));
-  };
-
-  const setChartMode = (mode: BacktestChartMode) => {
-    setState((p) => (p.chartMode === mode ? p : { ...p, chartMode: mode }));
-  };
-
-  const reset = () => setState(defaultState());
 
   return {
     railWidth: () => state().railWidth,
-    panels: () => state().panels,
     chartMode: () => state().chartMode,
-    togglePanel,
-    setPanelOpen,
-    openPanel,
-    setRailWidth,
-    setChartMode,
-    reset,
+    stage: () => state().stage,
+    robustnessTab: () => state().robustnessTab,
+    indexOpen: () => state().indexOpen,
+    setRailWidth: (w) => patch({ railWidth: clampWidth(w) }),
+    setChartMode: (mode) => patch({ chartMode: mode }),
+    setStage: (mode) => patch({ stage: mode }),
+    setRobustnessTab: (tab) => patch({ robustnessTab: tab }),
+    toggleIndex: () => setState((p) => ({ ...p, indexOpen: !p.indexOpen })),
+    setIndexOpen: (open) => patch({ indexOpen: open }),
+    reset: () => setState(defaultState()),
   };
 }

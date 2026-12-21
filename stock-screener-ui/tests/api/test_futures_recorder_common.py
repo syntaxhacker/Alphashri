@@ -68,6 +68,57 @@ def test_search_params_differ_only_by_the_exchange_pin():
     assert "exchanges" not in sf._SPEC.search_params
 
 
+class _FakeResponse:
+    status_code = 503
+    text = '{"status":"error","errors":[{"message":"service down"}]}'
+
+    def json(self):
+        return {}
+
+
+class _FakeClient:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def get(self, url, params=None, headers=None):
+        return _FakeResponse()
+
+
+async def test_get_json_logs_the_upstream_body_and_raises_a_readable_error(
+        monkeypatch, caplog):
+    monkeypatch.setattr(common.httpx, "AsyncClient", _FakeClient)
+
+    with caplog.at_level("WARNING", logger="api.reports_api.futures_common"):
+        with pytest.raises(common.UpstoxRequestError) as raised:
+            await common.get_json("https://api.upstox.com/v2/x", None, "tok")
+
+    assert str(raised.value) == "Upstox request failed (HTTP 503); retrying"
+    assert raised.value.status_code == 503
+    # The body is for the server log only, never the exception/status text.
+    assert "service down" in caplog.text
+    assert "service down" not in str(raised.value)
+
+
+async def test_upstream_http_error_status_is_readable(monkeypatch):
+    async def _get_json(url, params, token):
+        raise common.UpstoxRequestError(503)
+
+    monkeypatch.setattr(nf, "_token", lambda: "tok")
+    monkeypatch.setattr(nf, "_get_json", _get_json)
+
+    out = await nf.record_tick(_now())
+
+    assert out["status"] == "no-contract"
+    assert nf.status()["last_error"] == (
+        "contract: Upstox request failed (HTTP 503); retrying")
+
+
 async def test_nifty_search_sends_the_pinned_exchange(monkeypatch):
     seen: dict = {}
 

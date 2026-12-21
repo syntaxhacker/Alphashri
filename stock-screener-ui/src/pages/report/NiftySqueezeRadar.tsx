@@ -295,9 +295,9 @@ export function NiftySqueezeRadar(props: NiftySqueezeRadarProps) {
             color: STAGE_COLOR[stage()],
             "background-color":
               stage() === "TRIGGER"
-                ? "rgba(63,185,80,0.14)"
+                ? palette.alpha(palette.POSITIVE, 0.14)
                 : stage() === "ARMING" || stage() === "PRE-BLAST"
-                  ? "rgba(210,153,34,0.12)"
+                  ? palette.alpha(palette.WARNING, 0.12)
                   : "transparent",
           }}
         >
@@ -401,7 +401,6 @@ export function NiftySqueezeRadar(props: NiftySqueezeRadarProps) {
           style={{
             left: `calc(${proximity()}% - 1px)`,
             "background-color": STAGE_COLOR[stage()],
-            "box-shadow": `0 0 4px ${STAGE_COLOR[stage()]}`,
           }}
         />
       </div>
@@ -423,7 +422,7 @@ export function NiftySqueezeRadar(props: NiftySqueezeRadarProps) {
                 class="px-[4px] py-[1px] rounded-[3px] text-ui-micro font-bold whitespace-nowrap shrink-0"
                 style={{
                   border: `1px solid ${c.points > 0 ? palette.POSITIVE : palette.NEGATIVE}`,
-                  "background-color": c.points > 0 ? "rgba(63,185,80,0.10)" : "rgba(248,81,73,0.08)",
+                  "background-color": c.points > 0 ? palette.alpha(palette.POSITIVE, 0.1) : palette.alpha(palette.NEGATIVE, 0.08),
                   color: c.points > 0 ? palette.POSITIVE : palette.NEGATIVE,
                 }}
               >

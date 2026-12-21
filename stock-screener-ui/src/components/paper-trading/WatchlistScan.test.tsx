@@ -165,14 +165,13 @@ describe("WatchlistScan2", () => {
   // ──────────────────────────────────────────────
 
   describe("empty states", () => {
-    test("renders No data when snapshot is null", () => {
+    test("renders the empty message when snapshot is null", () => {
       r(() => <WatchlistScan2 snapshot={null} selectedSymbol={null} />);
       expect(card()).toBeInTheDocument();
       expect(screen.getByText(/No recent scan results/)).toBeInTheDocument();
-      expect(screen.getByText("No data")).toBeInTheDocument();
     });
 
-    test("renders No data when scan_items is empty", () => {
+    test("renders the empty message when scan_items is empty", () => {
       r(
         <WatchlistScan2
           snapshot={{
@@ -524,19 +523,11 @@ describe("WatchlistScan2", () => {
       expect(screen.getByText(/Showing 4 of 5/)).toBeInTheDocument();
     });
 
-    test("shows +X skipped when skipped items are hidden", () => {
+    test("shows all rows when skipped items are shown", async () => {
       const snap = createMockSnapshot();
       r(() => <WatchlistScan2 snapshot={snap} selectedSymbol={null} />);
-      expect(screen.getByText(/\+1 skipped/)).toBeInTheDocument();
-    });
-
-    test("hides +X skipped when skipped items are shown", async () => {
-      const snap = createMockSnapshot();
-      r(() => <WatchlistScan2 snapshot={snap} selectedSymbol={null} />);
-      expect(screen.getByText(/\+1 skipped/)).toBeInTheDocument();
       await fireEvent.click(screen.getByLabelText(/Skipped/));
       expect(screen.getByText(/Showing 5 of 5/)).toBeInTheDocument();
-      expect(screen.queryByText(/\+1 skipped/)).not.toBeInTheDocument();
     });
   });
 

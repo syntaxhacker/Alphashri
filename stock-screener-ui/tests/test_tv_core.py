@@ -82,7 +82,7 @@ def test_resolve_market():
     assert tv.resolve_market("usa") == "america"
     assert tv.resolve_market("america") == "america"
     assert tv.resolve_market("global") == "global"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Use one of: india, usa, global, futures"):
         tv.resolve_market("nowhere")
 
 

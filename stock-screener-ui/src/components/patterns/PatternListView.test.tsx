@@ -8,7 +8,7 @@ vi.mock("@/ui", async () => {
 });
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { cleanup, render, screen, within, fireEvent } from "@solidjs/testing-library";
+import { cleanup, render, screen, within, fireEvent, waitFor } from "@solidjs/testing-library";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { PatternListView } from "./PatternListView";
 
@@ -138,16 +138,94 @@ describe("PatternListView", () => {
     expect(onOrderChange).toHaveBeenLastCalledWith([hits[1], hits[0]]);
   });
 
-  test("marks the hit currently shown in the docked chart", () => {
+  test("marks the hit currently shown in the docked chart for sight and AT", () => {
     const hits = [makeHit({ id: 1, symbol: "AAA" }), makeHit({ id: 2, symbol: "BBB" })];
     render(() => <PatternListView hits={hits} onSelect={vi.fn()} activeHit={hits[1]} />);
-    expect(screen.getByTestId("patterns-list-row-BBB-falling_wedge-2")).toHaveAttribute(
-      "data-active",
-      "true",
+    const active = screen.getByTestId("patterns-list-row-BBB-falling_wedge-2");
+    // data-active stays for the visual contract; aria-current announces it.
+    expect(active).toHaveAttribute("data-active", "true");
+    expect(active).toHaveAttribute("aria-current", "true");
+    const idle = screen.getByTestId("patterns-list-row-AAA-falling_wedge-1");
+    expect(idle).not.toHaveAttribute("data-active");
+    expect(idle).not.toHaveAttribute("aria-current");
+  });
+
+  test("keeps one row in the tab order and moves it with arrow/Home/End", async () => {
+    const hits = [
+      makeHit({ id: 1, symbol: "AAA", confidence: 90 }),
+      makeHit({ id: 2, symbol: "BBB", confidence: 80 }),
+      makeHit({ id: 3, symbol: "CCC", confidence: 70 }),
+    ];
+    render(() => <PatternListView hits={hits} onSelect={vi.fn()} />);
+    const rows = () =>
+      within(screen.getByTestId("patterns-list")).getAllByTestId(/^patterns-list-row-/);
+    expect(rows().map((row) => row.tabIndex)).toEqual([0, -1, -1]);
+
+    rows()[0].focus();
+    fireEvent.keyDown(rows()[0], { key: "ArrowDown" });
+    await waitFor(() => expect(document.activeElement).toBe(rows()[1]));
+    expect(rows().map((row) => row.tabIndex)).toEqual([-1, 0, -1]);
+
+    fireEvent.keyDown(rows()[1], { key: "End" });
+    await waitFor(() => expect(document.activeElement).toBe(rows()[2]));
+
+    fireEvent.keyDown(rows()[2], { key: "Home" });
+    await waitFor(() => expect(document.activeElement).toBe(rows()[0]));
+
+    fireEvent.keyDown(rows()[0], { key: "ArrowUp" });
+    expect(document.activeElement).toBe(rows()[0]);
+  });
+
+  test("Enter and Space activate the focused row", () => {
+    const onSelect = vi.fn();
+    const hit = makeHit({ id: 1, symbol: "AAA" });
+    render(() => <PatternListView hits={[hit]} onSelect={onSelect} />);
+    const row = screen.getByTestId("patterns-list-row-AAA-falling_wedge-1");
+    row.focus();
+    fireEvent.keyDown(row, { key: "Enter" });
+    fireEvent.keyDown(row, { key: " " });
+    expect(onSelect).toHaveBeenCalledTimes(2);
+    expect(onSelect).toHaveBeenNthCalledWith(1, hit);
+    expect(onSelect).toHaveBeenNthCalledWith(2, hit);
+  });
+
+  test("windows a 500-hit result: 80 mounted rows, full aria row count", async () => {
+    const hits = Array.from({ length: 500 }, (_, i) =>
+      makeHit({ id: i + 1, symbol: `SYM${i}`, confidence: 100 - i }),
     );
-    expect(screen.getByTestId("patterns-list-row-AAA-falling_wedge-1")).not.toHaveAttribute(
-      "data-active",
+    render(() => <PatternListView hits={hits} onSelect={vi.fn()} />);
+    const table = screen.getByTestId("patterns-list");
+    const mounted = () => within(table).getAllByTestId(/^patterns-list-row-/);
+    // Before windowing this mounted all 500 rows x 13 columns.
+    expect(mounted()).toHaveLength(80);
+    expect(table).toHaveAttribute("aria-rowcount", "500");
+    expect(mounted()[0]).toHaveAttribute("aria-rowindex", "1");
+    expect(mounted()[79]).toHaveAttribute("aria-rowindex", "80");
+
+    // End jumps to the last row: the transient focus index mounts it, then
+    // clears so a later wheel scroll is not anchored to it.
+    mounted()[0].focus();
+    fireEvent.keyDown(mounted()[0], { key: "End" });
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-rowindex")).toBe("500"),
     );
+    expect(mounted().length).toBeLessThanOrEqual(80);
+
+    // Wheel-scrolling away must not stay anchored to the focused row: the
+    // tab stop follows the viewport, so the mounted window still covers it.
+    const scrollport = table.closest(".paper-tanstack-scroll") as HTMLElement;
+    Object.defineProperty(scrollport, "clientHeight", { configurable: true, value: 180 });
+    scrollport.scrollTop = 200 * 18;
+    fireEvent.scroll(scrollport);
+    await waitFor(() =>
+      expect(
+        mounted().some((row) => row.getAttribute("aria-rowindex") === "201"),
+      ).toBe(true),
+    );
+    const tabStops = mounted().filter((row) => row.tabIndex === 0);
+    expect(tabStops).toHaveLength(1);
+    expect(tabStops[0]).toHaveAttribute("aria-rowindex", "201");
+    expect(mounted().length).toBeLessThanOrEqual(80);
   });
 
   test("renders the dense table with one row per hit and all columns", () => {
@@ -174,9 +252,15 @@ describe("PatternListView", () => {
     );
     expect(region).toHaveAttribute("data-scroll", "vertical");
     expect(region.className).toContain("overflow-x-auto");
-    expect(region.className).toContain("overflow-y-auto");
+    // The table's scrollport owns vertical overflow (and the virtual window).
+    expect(region.className).toContain("overflow-y-hidden");
     expect(region.className).toContain("[&_td:first-of-type]:sticky");
     expect(region).toContainElement(screen.getByTestId("patterns-list"));
+    // The surrounding region keeps its name while the table gets its own.
+    expect(screen.getByTestId("patterns-list")).toHaveAttribute(
+      "aria-label",
+      "Pattern results, list",
+    );
     const cue = screen.getByTestId("patterns-list-scroll-cue");
     expect(cue).toHaveTextContent("Scroll sideways →");
     expect(cue.className).toContain("md:hidden");
@@ -553,6 +637,69 @@ describe("PatternListView", () => {
     expect(badge.getAttribute("title")).toContain("CONFIRMED");
     expect(badge.parentElement?.className).toContain("overflow-hidden");
     expect(badge.parentElement?.className).toContain("[&>span>span]:truncate");
+  });
+
+  test("micro symbol cell opens the in-app chart from the symbol text and keeps TradingView on the ↗ icon", () => {
+    stubListResizeObserver();
+    const onSymbolOpen = vi.fn();
+    render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} onSymbolOpen={onSymbolOpen} />);
+    emitListWidth(500);
+
+    const text = screen.getByTestId("patterns-list-tv-IRCON");
+    // The symbol body is the in-app action, not an external TradingView link.
+    expect(text.tagName).toBe("BUTTON");
+    expect(text).not.toHaveAttribute("href");
+    expect(text).toHaveAccessibleName("Open IRCON chart");
+    // A truncated symbol still names itself on hover.
+    const label = within(text).getByTitle("IRCON");
+    expect(label).toHaveAttribute("title", "IRCON");
+    // The text keeps a width floor instead of collapsing to 0px.
+    expect(text.parentElement?.parentElement?.style.minWidth).toBe("3.5ch");
+
+    fireEvent.click(text);
+    expect(onSymbolOpen).toHaveBeenCalledWith("IRCON");
+
+    const tv = screen.getByTestId("symbol-tv-IRCON");
+    expect(tv.tagName).toBe("A");
+    expect(tv).toHaveAttribute("href", "https://www.tradingview.com/chart/?symbol=NSE%3AIRCON");
+  });
+
+  test("micro symbol cell caps trailing badges and secondary actions into one +N menu", () => {
+    stubListResizeObserver();
+    const onShowMembers = vi.fn();
+    const onSymbolOpen = vi.fn();
+    const onChartPrefetch = vi.fn();
+    render(() => (
+      <PatternListView
+        hits={[makeHit({ symbol: "NIFTY", tags: ["F&O"] } as unknown as Partial<PatternHitDTO>)]}
+        onSelect={vi.fn()}
+        onShowMembers={onShowMembers}
+        onSymbolOpen={onSymbolOpen}
+        onChartPrefetch={onChartPrefetch}
+      />
+    ));
+    emitListWidth(500);
+
+    // One tag stays in the cell; everything secondary collapses into +N.
+    expect(screen.getByTestId("patterns-list-tag-fno-NIFTY")).toHaveTextContent("F&O");
+    const more = screen.getByTestId("patterns-list-symbol-more-NIFTY");
+    // copy + chart + options + no candles + members
+    expect(more).toHaveTextContent("+5");
+    const details = more.closest("details") as HTMLElement;
+    expect(details).not.toBeNull();
+    expect(details).not.toHaveAttribute("open");
+    expect(within(details).getByTestId("patterns-list-no-chart-NIFTY")).toBeInTheDocument();
+    expect(within(details).getByTestId("patterns-list-members-NIFTY")).toBeInTheDocument();
+    expect(within(details).getByTestId("symbol-copy-NIFTY")).toBeInTheDocument();
+    expect(within(details).getByTestId("symbol-options-NIFTY")).toBeInTheDocument();
+
+    const chart = within(details).getByTestId("patterns-list-chart-NIFTY");
+    fireEvent.mouseEnter(chart);
+    expect(onChartPrefetch).toHaveBeenCalledWith("NIFTY");
+    fireEvent.click(chart);
+    expect(onSymbolOpen).toHaveBeenCalledWith("NIFTY");
+    fireEvent.click(within(details).getByTestId("patterns-list-members-NIFTY"));
+    expect(onShowMembers).toHaveBeenCalledWith("NIFTY");
   });
 
   test("crafted row: every cell shows the formatted payload value, TF label and IST age tooltip", () => {

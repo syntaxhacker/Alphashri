@@ -246,8 +246,9 @@ def test_unknown_format_is_400(client, bad):
     assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["code"] == "invalid_format"
-    assert "unknown format" in detail["detail"]
-    assert bad in detail["detail"]
+    assert "unknown format" in detail["message"]
+    assert bad in detail["message"]
+    assert "detail" not in detail
     # Validated before the scan: a typo must not burn a TradingView call.
     build.assert_not_called()
 

@@ -45,6 +45,25 @@ describe("PatternImageManager", () => {
     expect(screen.getAllByTestId("pattern-image-placeholder")).toHaveLength(49);
   });
 
+  test("upload is a real button driving a focusable, sr-only file input", async () => {
+    mockedFetch.mockResolvedValue({});
+
+    render(() => <PatternImageManager />);
+
+    const input = await screen.findByTestId("pattern-image-upload-falling_wedge");
+    expect(input).not.toHaveStyle({ display: "none" });
+    expect(input.className).toContain("sr-only");
+
+    const button = screen.getByRole("button", { name: "Upload image for Falling Wedge" });
+    expect(button.tagName).toBe("BUTTON");
+    expect(button).not.toHaveAttribute("role");
+    expect(button).not.toHaveAttribute("tabindex");
+
+    const click = vi.spyOn(input, "click").mockImplementation(() => {});
+    fireEvent.click(button);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
   test("uploading a file calls the API and refreshes the card", async () => {
     mockedFetch
       .mockResolvedValueOnce({})

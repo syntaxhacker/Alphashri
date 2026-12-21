@@ -107,9 +107,12 @@ const EMPTY_KIND_DEFAULTS: Record<
   failed: {
     tone: "error",
     title: "Could not load",
-    description: "The request failed — retry, it is usually transient",
+    description: "The request failed",
   },
 };
+
+/** Only promised when a retry control is actually rendered. */
+const FAILED_RETRY_DESCRIPTION = "The request failed — retry, it is usually transient";
 
 interface EmptyStateProps {
   icon?: JSX.Element;
@@ -124,6 +127,10 @@ interface EmptyStateProps {
   tone?: EmptyStateTone;
   /** Exactly one recovery control; omit it when the state is not recoverable. */
   action?: JSX.Element;
+  /** Convenience recovery control: rendered as a Retry button when no `action` is given. */
+  onRetry?: () => void;
+  /** Label for the retry control derived from `onRetry` (default "Retry"). */
+  retryLabel?: string;
   /** stack = centred card inside a panel; row = one dense band inside a rail. */
   layout?: "stack" | "row";
   /** Lets a caller keep asserting the explanation it used to render inline. */
@@ -139,9 +146,27 @@ export function EmptyState(props: EmptyStateProps) {
   const tone = () => props.tone ?? kindDefault()?.tone ?? "muted";
   const ink = () => EMPTY_TONE_INK[tone()];
   const title = () => props.title ?? kindDefault()?.title ?? "";
-  const description = () => props.description ?? kindDefault()?.description;
+  // The retry instruction is only true when a retry control is actually there.
+  const description = () =>
+    props.description ??
+    (props.kind === "failed" && props.onRetry
+      ? FAILED_RETRY_DESCRIPTION
+      : kindDefault()?.description);
   const row = () => props.layout === "row";
   const testId = () => props["data-testid"] ?? props.dataTestid;
+  // `action` wins so a state never offers two recovery controls.
+  const recovery = () =>
+    props.action ??
+    (props.onRetry ? (
+      <Button
+        size="xs"
+        variant="default"
+        onClick={props.onRetry}
+        data-testid={testId() ? `${testId()}-retry` : undefined}
+      >
+        {props.retryLabel ?? "Retry"}
+      </Button>
+    ) : undefined);
   const glyphSize = () => (row() ? 14 : 18);
   const fallbackGlyph = () => {
     if (props.emoji) return <Text size="xs" style={{ "line-height": "1" }}>{props.emoji}</Text>;
@@ -245,9 +270,9 @@ export function EmptyState(props: EmptyStateProps) {
             {props.hint}
           </Text>
         </Show>
-        <Show when={props.action}>
+        <Show when={recovery()}>
           <div class="shrink-0" style={{ display: "flex", "align-items": "center", gap: "6px" }}>
-            {props.action}
+            {recovery()}
           </div>
         </Show>
       </div>
@@ -255,24 +280,76 @@ export function EmptyState(props: EmptyStateProps) {
   );
 }
 
+/** Safe display text for anything an error path might hand us. */
+function formatErrorText(value: unknown): string {
+  if (value == null) return "";
+  if (typeof value === "string") {
+    return value.trim() === "[object Object]" ? "Unknown error" : value;
+  }
+  if (value instanceof Error) {
+    const message = value.message?.trim();
+    if (message && message !== "[object Object]") return message;
+    return value.name && value.name !== "Error" ? value.name : "Unknown error";
+  }
+  if (typeof value === "object") {
+    try {
+      const json = JSON.stringify(value);
+      if (json && json !== "{}" && json !== "null") return json;
+    } catch {
+      // Circular / BigInt payloads fall through to the textual form.
+    }
+    const text = String(value);
+    return text === "[object Object]" ? "Unknown error" : text;
+  }
+  return String(value);
+}
+
 interface ErrorAlertProps {
   title?: string;
-  message: string;
+  /** Plain copy or an `Error`; both are rendered as safe display text. */
+  message: string | Error;
   onClose?: () => void;
   "data-testid"?: string;
   /** @deprecated kebab-case `data-testid` is the supported spelling. */
   dataTestid?: string;
   className?: string;
+  /** Retained for compatibility; a Retry renders whenever `onRetry` is present. */
   withRetry?: boolean;
   onRetry?: () => void;
+  /** Muted second line under the message. */
+  hint?: string;
+  /** Optional diagnostics, collapsed behind a "Technical detail" disclosure. */
+  detail?: string | Error;
+  /** Label for the Retry button (default "Retry"). */
+  retryLabel?: string;
 }
 
 export function ErrorAlert(props: ErrorAlertProps) {
   const testId = () => props["data-testid"] ?? props.dataTestid;
+  const errorName = () => {
+    if (!(props.message instanceof Error)) return undefined;
+    const name = props.message.name?.trim();
+    return name && name !== "Error" ? name : undefined;
+  };
+  const message = () => formatErrorText(props.message);
+  // An Error's own name is the most specific title; otherwise the presence of
+  // a recovery action distinguishes "could not load" from a generic failure.
+  // Never repeat the message as the heading.
+  const title = () => {
+    if (props.title != null) return props.title;
+    const summary = errorName() ?? (props.onRetry ? "Could not load" : "Request failed");
+    return summary === message() ? "Error" : summary;
+  };
+  const detail = () => {
+    const text = formatErrorText(props.detail).trim();
+    return text || undefined;
+  };
+  const hint = () =>
+    props.hint ?? (detail() ? "Expand the technical detail if you need to report this." : undefined);
   return (
     <Alert
       icon={<IconAlertCircle size="1rem" />}
-      title={props.title ?? "Error"}
+      title={title()}
       color="error"
       variant="filled"
       withCloseButton={!!props.onClose}
@@ -284,23 +361,56 @@ export function ErrorAlert(props: ErrorAlertProps) {
     >
       {/* Narrow rails stack the message and a full-width Retry; wide alerts keep
           one compact row with the action pushed to the trailing edge. */}
-      <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <Text span class="min-w-0" data-testid={testId() ? `${testId()}-message` : undefined}>
-          {props.message}
-        </Text>
-        <Show when={props.withRetry && props.onRetry}>
-          <div class="flex w-full justify-end sm:w-auto" data-testid={testId() ? `${testId()}-action` : undefined}>
-            <Button
-              variant="filled"
-              color="error"
-              size="sm"
-              onClick={props.onRetry}
-              className="w-full sm:w-auto"
-              data-testid={testId() ? `${testId()}-retry` : undefined}
+      <div class="flex flex-col gap-2">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <Text span class="min-w-0" data-testid={testId() ? `${testId()}-message` : undefined}>
+            {message()}
+          </Text>
+          <Show when={props.onRetry}>
+            <div class="flex w-full justify-end sm:w-auto" data-testid={testId() ? `${testId()}-action` : undefined}>
+              <Button
+                variant="filled"
+                color="error"
+                size="sm"
+                onClick={props.onRetry}
+                className="w-full sm:w-auto"
+                data-testid={testId() ? `${testId()}-retry` : undefined}
+              >
+                {props.retryLabel ?? "Retry"}
+              </Button>
+            </div>
+          </Show>
+        </div>
+        <Show when={hint()}>
+          <Text
+            span
+            class="min-w-0"
+            data-testid={testId() ? `${testId()}-hint` : undefined}
+            style={{ "font-size": `${typeSize("micro")}px`, "line-height": "1.35", opacity: 0.85 }}
+          >
+            {hint()}
+          </Text>
+        </Show>
+        <Show when={detail()}>
+          <details data-testid={testId() ? `${testId()}-detail` : undefined}>
+            <summary
+              class="cursor-pointer select-none"
+              style={{ "font-size": `${typeSize("micro")}px`, "line-height": "1.35", opacity: 0.9 }}
             >
-              Retry
-            </Button>
-          </div>
+              Technical detail
+            </summary>
+            <pre
+              class="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words"
+              style={{
+                "font-size": `${typeSize("micro")}px`,
+                "line-height": "1.35",
+                margin: 0,
+                opacity: 0.9,
+              }}
+            >
+              {detail()}
+            </pre>
+          </details>
         </Show>
       </div>
     </Alert>

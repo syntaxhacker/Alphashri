@@ -1,0 +1,94 @@
+{
+  "feature": "backtest-a-plus-2",
+  "route": "/backtest",
+  "head": "a15f4d665",
+  "viewports": [1600],
+  "sha256": {
+    "chart-equity-open-after-1600.png": "b9aa5f22d29773ce7bf1eac5b6fbf997257ad3ef3c9d12cb66cd28aa3310b2b0",
+    "chart-equity-open-before-1600.png": "1e0824f7a0f9ccedd6009e5a8b7fd343cb2a0f7020bb3364f6f2c10c1032b714",
+    "edge-loaded-after-1600.png": "8e798591f116583a2641707fc3443619adaf4661cc2ada0473bb6402a0518d20",
+    "edge-loaded-before-1600.png": "115b394c0ed5e72cb33e9274ed9ec6eb1549376609d8b9086741781ebbc48486",
+    "history-loading-after-1600.png": "46ff7620369a7d177d2ca1501336e6d2903f53d2783ac99c60f5b5c2174287c2",
+    "history-loading-before-1600.png": "b41b490a71aaa6c695d786595d0c63bd9a4d8f0e3c2cb304179fbb153d2e3233",
+    "montecarlo-loaded-after-1600.png": "48289d0fa26b4ff3c186c342243b92fc78ae9077089dad59794046d0e3ee9143",
+    "montecarlo-loaded-before-1600.png": "3276deb4359b49bc0efa146e05295aeba695e2b0c40ef69a2c4e2ab0f874bca9",
+    "run-index-rail-560-after-1600.png": "51707d9f7e1ad93f19aee22773df8e8d581e880adcdb131394fe14fa71839878",
+    "run-index-rail-560-before-1600.png": "37aa2cfd89dcd2d548216b344166f622458cfca4a5eefc6db4b774e32eefc210",
+    "trades-loaded-after-1600.png": "eb63886ef23e3eb25075004c041b730a76ac03767b9c864b607c6491a8a2dfae",
+    "trades-loaded-before-1600.png": "90bce655776362cb69f9638db64cab4a0ab918828816896a7a0019b45313cd44",
+    "walkforward-result-after-1600.png": "ac3cae2ef09b29d2a1789fcc6ab946b7e3540541a6f96fa0d3dd36a5af808009",
+    "walkforward-result-before-1600.png": "39a19b419362722c3ca75e27c43d493e46727d554f6aae43138f04fe920e7088"
+  },
+  "states": [
+    {
+      "id": "montecarlo-loaded-before",
+      "covers": "Backtest -> Robustness -> Monte Carlo (default rail 440) loaded on 2 symbols / 38 trades: every histogram bar collapses to its 2 px min-height because the percentage height never resolves against the flex container, the content ends around y290 leaving the stage empty below, and the cards read EXPECTANCY -Rs150 / MAX DD (P50) 2.3% with no pooled-sample note.",
+      "files": { "1600": "montecarlo-loaded-before-1600.png" }
+    },
+    {
+      "id": "montecarlo-loaded-after",
+      "covers": "Same Monte Carlo state after the fix: the histogram fills the stage (tallest bar measured 744 px at rail 320/440/560 per FINAL v2), the axis sits at the bottom edge, the caption now reads 'pooled 38 trades across 2 symbols - expectancy is per trade', and the cards read EXPECTANCY -Rs179/trade / MAX DD (P50) 2.4%.",
+      "files": { "1600": "montecarlo-loaded-after-1600.png" }
+    },
+    {
+      "id": "edge-loaded-before",
+      "covers": "Backtest -> Edge, NETWEB 20 trades: the side chip is the unexplained abbreviation 'L 20', and the right-hand columns read '+Rs7248  8t  63%' with no header naming net / trade count / win rate.",
+      "files": { "1600": "edge-loaded-before-1600.png" }
+    },
+    {
+      "id": "edge-loaded-after",
+      "covers": "Same Edge state after the fix: the chip reads 'Long 20', and a 'net - n - win' key labels the right-hand columns (e.g. +Rs7248, 8t, 63%).",
+      "files": { "1600": "edge-loaded-after-1600.png" }
+    },
+    {
+      "id": "chart-equity-open-before",
+      "covers": "Backtest -> Chart with the Equity strip open: the sparkline shows the realised-P&L line, drawdown shade and worst-drawdown dot but has no Rs scale and no start/end dates; the header only gives Final and Max DD.",
+      "files": { "1600": "chart-equity-open-before-1600.png" }
+    },
+    {
+      "id": "chart-equity-open-after",
+      "covers": "Same Chart/Equity state after the fix: the 72 px strip keeps its size but adds Rs6.0K and -Rs21.1K scale ticks and 2026-09-29 -> 2026-12-17 date ends (Final -Rs6.2K / Max DD -Rs27.2K unchanged).",
+      "files": { "1600": "chart-equity-open-after-1600.png" }
+    },
+    {
+      "id": "history-loading-before",
+      "covers": "Backtest -> Results -> History loading (mocked): two loading cues - the 'Loading history...' header text at the top and a spinner floating in the middle of an otherwise empty panel.",
+      "files": { "1600": "history-loading-before-1600.png" }
+    },
+    {
+      "id": "history-loading-after",
+      "covers": "Same History-loading state after the fix: a single centred loader labelled 'Loading history...' and a quiet header count - no second cue.",
+      "files": { "1600": "history-loading-after-1600.png" }
+    },
+    {
+      "id": "walkforward-result-before",
+      "covers": "Backtest -> Robustness -> Walk-forward result (28 windows): TEST START prints raw ISO timestamps such as '2026-09-07 09:15' while the rest of the app uses short dates.",
+      "files": { "1600": "walkforward-result-before-1600.png" }
+    },
+    {
+      "id": "walkforward-result-after",
+      "covers": "Same Walk-forward result after the fix: TEST START reads '07 Sep, 09:15' (full ISO kept in the cell title); window rows, win counts, OOS counts and test-net values are unchanged.",
+      "files": { "1600": "walkforward-result-after-1600.png" }
+    },
+    {
+      "id": "trades-loaded-before",
+      "covers": "Backtest -> Trades, NETWEB 20 trades: the summary reads 'Exp Rs-4  Avg W/L Rs3988 / Rs-4884' - one-significant-digit expectancy and no thousands separators - and the P&L column is rounded to whole rupees.",
+      "files": { "1600": "trades-loaded-before-1600.png" }
+    },
+    {
+      "id": "trades-loaded-after",
+      "covers": "Same Trades state after the fix: 'Exp Rs-4.19  Avg W/L Rs3,988.22 / Rs-4,883.8' with shared precision and grouping, and the P&L column shows grouped 2-dp values (e.g. Rs8,616.37).",
+      "files": { "1600": "trades-loaded-after-1600.png" }
+    },
+    {
+      "id": "run-index-rail-560-before",
+      "covers": "Backtest at rail 560 with the Results/History stage open: the RUN INDEX summaries lower-case the feature names ('monte carlo', 'walk-forward').",
+      "files": { "1600": "run-index-rail-560-before-1600.png" }
+    },
+    {
+      "id": "run-index-rail-560-after",
+      "covers": "Same rail-560 RUN INDEX after the fix: the summaries read 'Monte Carlo' and 'Walk-forward', matching the tab labels. Caveat: the open stage differs between the two captures (History before, Monte Carlo after); the RUN INDEX row is the compared element.",
+      "files": { "1600": "run-index-rail-560-after-1600.png" }
+    }
+  ]
+}

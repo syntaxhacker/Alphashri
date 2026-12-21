@@ -729,7 +729,6 @@ class NewsQueueEnqueueRequest(BaseModel):
 @router.post("/api/admin/news-queue/enqueue")
 async def enqueue_news_analysis(body: NewsQueueEnqueueRequest, current_user=Depends(get_current_user)):
     _require_admin(current_user)
-    _ensure_queue_table()
 
     from sqlalchemy import text
     from db.database import engine as _eng
@@ -772,15 +771,21 @@ async def enqueue_news_analysis(body: NewsQueueEnqueueRequest, current_user=Depe
         """
     )
 
-    with _eng.connect() as conn:
-        conn.execute(text("DELETE FROM news_analysis_queue WHERE status = 'pending'"))
-        conn.execute(insert_sql, {"limit": effective_limit})
-        enqueued_row = conn.execute(
-            text("SELECT COUNT(*) FROM news_analysis_queue WHERE status = 'pending'")
-        ).scalar()
-        conn.commit()
+    def _enqueue() -> int:
+        # Sync DB work (table ensure + write transaction) runs in a worker
+        # thread: it must not stall the event loop while the SQLite writer is
+        # busy with a background recorder.
+        _ensure_queue_table()
+        with _eng.connect() as conn:
+            conn.execute(text("DELETE FROM news_analysis_queue WHERE status = 'pending'"))
+            conn.execute(insert_sql, {"limit": effective_limit})
+            enqueued_row = conn.execute(
+                text("SELECT COUNT(*) FROM news_analysis_queue WHERE status = 'pending'")
+            ).scalar()
+            conn.commit()
+        return int(enqueued_row or 0)
 
-    enqueued = int(enqueued_row or 0)
+    enqueued = await asyncio.to_thread(_enqueue)
     return {"enqueued": enqueued, "limit": requested_limit}
 
 

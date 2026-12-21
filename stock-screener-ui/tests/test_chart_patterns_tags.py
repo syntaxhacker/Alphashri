@@ -6,12 +6,14 @@ Rules (verified against the NSE instruments file):
   NIFTYBEES INF204KB14I2). Genuine companies are INE… (JETFREIGHT
   INE982V01025, SHANTIGOLD INE06ZD01017) — never name/ticker heuristics.
 * F&O stock        — in get_universe("nse_fo") (218 equity underlyings).
-* Instruments load once per path (lru_cache); any failure -> empty sets,
+* Instruments load once per path (locked cache); any failure -> empty sets,
   never raises; unknown symbol -> [].
 """
 from __future__ import annotations
 
 import json
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -38,10 +40,10 @@ def _canonical_instruments_path():
     """Each test starts at the canonical instruments path with an empty tag
     cache; restored on teardown so later test files (watch / api) reload it."""
     universes.set_instruments_path(None)
-    tags_mod._membership.cache_clear()
+    tags_mod._membership_cache_clear()
     yield
     universes.set_instruments_path(None)
-    tags_mod._membership.cache_clear()
+    tags_mod._membership_cache_clear()
 
 
 def _write_tmp_instruments(tmp_path: Path, records: list[dict]) -> Path:
@@ -53,7 +55,7 @@ def _write_tmp_instruments(tmp_path: Path, records: list[dict]) -> Path:
 def _use_tmp_instruments(monkeypatch, tmp_path: Path, records: list[dict]) -> Path:
     path = _write_tmp_instruments(tmp_path, records)
     universes.set_instruments_path(path)
-    tags_mod._membership.cache_clear()
+    tags_mod._membership_cache_clear()
     return path
 
 
@@ -159,18 +161,65 @@ def test_instruments_parsed_once_per_path(tmp_path, monkeypatch):
         {"segment": "NSE_EQ", "instrument_type": "EQ", "isin": "INF0ABCD1234",
          "trading_symbol": "ETF1"},
     ])
-    before = tags_mod._membership.cache_info()
+    calls: list = []
+    orig_load = tags_mod._load
+
+    def _counting_load(path):
+        calls.append(path)
+        return orig_load(path)
+
+    monkeypatch.setattr(tags_mod, "_load", _counting_load)
+    tags_mod._membership_cache_clear()
     tags_mod.fno_symbols()
     tags_mod.etf_symbols()
     tags_mod.tags_for("STOCK1")
     tags_mod.tags_for("etf1")
     tags_mod.is_fno("STOCK1")
     tags_mod.is_etf("ETF1")
-    after = tags_mod._membership.cache_info()
-    assert after.misses == before.misses + 1   # exactly one parse
-    assert after.hits == before.hits + 7        # remaining seven calls cached
+    assert len(calls) == 1  # exactly one parse
     assert tags_mod.fno_symbols() == frozenset({"STOCK1"})
     assert tags_mod.etf_symbols() == frozenset({"ETF1"})
+
+
+def test_concurrent_first_lookups_parse_once(tmp_path, monkeypatch):
+    """Eight threads racing the first lookup share one parse.
+
+    ``lru_cache`` used to let every concurrent miss run the 48 MB parse
+    (measured 3.8 s wall for 8 vs 0.5 s for one); the locked cache is
+    single-flight.
+    """
+    _use_tmp_instruments(monkeypatch, tmp_path, [
+        {"segment": "NSE_FO", "underlying_type": "EQUITY",
+         "underlying_symbol": "STOCK1"},
+    ])
+    calls: list = []
+    orig_load = tags_mod._load
+
+    def _slow_load(path):
+        calls.append(path)
+        time.sleep(0.05)
+        return orig_load(path)
+
+    monkeypatch.setattr(tags_mod, "_load", _slow_load)
+    tags_mod._membership_cache_clear()
+    n = 8
+    barrier = threading.Barrier(n)
+    results: list = []
+    lock = threading.Lock()
+
+    def worker():
+        barrier.wait()
+        value = tags_mod.fno_symbols()
+        with lock:
+            results.append(value)
+
+    threads = [threading.Thread(target=worker) for _ in range(n)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5.0)
+    assert len(calls) == 1, f"concurrent misses parsed {len(calls)} times"
+    assert results == [frozenset({"STOCK1"})] * n
 
 
 def test_return_types_are_frozensets():
@@ -181,7 +230,7 @@ def test_return_types_are_frozensets():
 
 def test_missing_or_bad_instruments_file_never_raises(tmp_path, monkeypatch):
     universes.set_instruments_path(tmp_path / "does_not_exist.json")
-    tags_mod._membership.cache_clear()
+    tags_mod._membership_cache_clear()
     assert tags_mod.fno_symbols() == frozenset()
     assert tags_mod.etf_symbols() == frozenset()
     assert tags_mod.tags_for("RELIANCE") == []
@@ -192,7 +241,7 @@ def test_missing_or_bad_instruments_file_never_raises(tmp_path, monkeypatch):
     garbage = tmp_path / "garbage.json"
     garbage.write_text("{not valid json", encoding="utf-8")
     universes.set_instruments_path(garbage)
-    tags_mod._membership.cache_clear()
+    tags_mod._membership_cache_clear()
     assert tags_mod.tags_for("ANYTHING") == []
 
 

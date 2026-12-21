@@ -1,7 +1,7 @@
 import { createEffect, createMemo, onMount } from "solid-js";
 import * as optionsState from "../state/optionsStore";
 import {
-  subscribe,
+  OPTIONS_STORE_FIELDS,
   subscribeToFields,
   getAvailableExpiries,
   getFilteredChain,
@@ -9,7 +9,7 @@ import {
   getAvailableUnderlyingSymbols,
 } from "../state/optionsStore";
 import { getMoneyness } from "../utils/options";
-import { useStoreSubscription } from "./useStoreSubscription";
+import { useStoreFields } from "./useStoreSubscription";
 import type { OptionContract } from "../api/upstoxOptions";
 import type { OptionsFilters } from "../state/optionsStore";
 export type { OptionsFilters };
@@ -56,19 +56,21 @@ export function buildStrikeMatrix(
 }
 
 export function useOptionsState() {
-  // The global version still drives the cheap field getters below, preserving
-  // the store's "notify every subscriber on every write" contract. The
-  // expensive derivations subscribe to their own inputs instead: a loading or
-  // positions notification must not re-filter and re-sort the option chain.
-  const version = useStoreSubscription(subscribe);
-  const chainVersion = useStoreSubscription((cb) =>
-    subscribeToFields(["optionChain", "filters", "spotPrice"], cb),
-  );
-  const expiryVersion = useStoreSubscription((cb) => subscribeToFields(["expiries"], cb));
-  const underlyingVersion = useStoreSubscription((cb) => subscribeToFields(["underlyings"], cb));
-  const selectionVersion = useStoreSubscription((cb) =>
-    subscribeToFields(["selectedUnderlying", "selectedExpiry"], cb),
-  );
+  // Field-scoped, not the global channel: the getters below collectively read
+  // every field, so this is the same wake set without registering a wildcard
+  // listener that a spot-price tick would fan out to.
+  const version = useStoreFields(subscribeToFields, OPTIONS_STORE_FIELDS);
+  const chainVersion = useStoreFields(subscribeToFields, [
+    "optionChain",
+    "filters",
+    "spotPrice",
+  ]);
+  const expiryVersion = useStoreFields(subscribeToFields, ["expiries"]);
+  const underlyingVersion = useStoreFields(subscribeToFields, ["underlyings"]);
+  const selectionVersion = useStoreFields(subscribeToFields, [
+    "selectedUnderlying",
+    "selectedExpiry",
+  ]);
 
   // The store is a module singleton. Reading the subscription counter first is
   // what makes every getter below re-run when it notifies.

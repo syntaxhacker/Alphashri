@@ -55,6 +55,7 @@ import { SESSION_MINUTES, SESSION_START_MIN } from "@/utils/marketClock";
 import * as palette from "@/ui/palette";
 import { fetchChartPreview, previewDaysForDate } from "@/api/chartPreview";
 import { IconChartBar } from "@/ui/icons";
+import { IconPlayerPause, IconPlayerPlay } from "@/components/common/Icons";
 import { pathChartOption, spotFallbackCandles as toFallbackCandles, toSpotChartCandles } from "./replayCharts";
 import { prefersReducedMotion, reducedMotionClass, transitionClass } from "./replayMotion";
 import { FOCUS_RING_INSET } from "@/ui/selection";
@@ -440,42 +441,6 @@ function ErrorDetail(props: { detail: string | null }) {
   );
 }
 
-function PlayGlyph() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="13"
-      height="13"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M7 4v16l13 -8l-13 -8" />
-    </svg>
-  );
-}
-
-function PauseGlyph() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="13"
-      height="13"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M9 5v14M15 5v14" />
-    </svg>
-  );
-}
-
 function StatValue(props: { text: string; tooltip?: string; color?: string }) {
   return (
     <Text
@@ -652,7 +617,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
     return session.source || "recorded chain snapshots";
   };
   const sessionRowLine1 = (session: ReplaySession) =>
-    `▶ ${session.underlying} · recorded ${fmtDay(session.date)} · expiry ${fmtDay(session.expiry)} · ${session.frames} chain snapshots recorded that day${session.source === "snapshot" ? "" : ` · ${sourceGloss(session)}`}${
+    `${session.underlying} · recorded ${fmtDay(session.date)} · expiry ${fmtDay(session.expiry)} · ${session.frames} chain snapshots recorded that day${session.source === "snapshot" ? "" : ` · ${sourceGloss(session)}`}${
       session.usableFrames != null && session.usableFrames !== session.frames
         ? ` · ${session.usableFrames} usable for this expiry`
         : ""
@@ -1796,8 +1761,8 @@ export function ReplayPanel(props: ReplayPanelProps) {
       disabled={frames().length < 2}
       onClick={togglePlay}
     >
-      <Show when={playing()} fallback={<PlayGlyph />}>
-        <PauseGlyph />
+      <Show when={playing()} fallback={<IconPlayerPlay size={14} />}>
+        <IconPlayerPause size={14} />
       </Show>
       <span className="ml-1">
         {playing() ? "Pause" : atLastFrame() ? "Replay from start" : index() > 0 ? "Resume" : "Play"}
@@ -2411,7 +2376,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                         data-testid="replay-launcher-confirm"
                         role="alertdialog"
                         aria-label="Confirm replay start"
-                        className="w-full shrink-0 rounded-fin border border-fin-border-default p-2"
+                        className="w-full shrink-0 border-t border-fin-border-subtle pt-2"
                       >
                         <Text size="xs" className="whitespace-normal break-words text-center">
                           {`This starts a paper BUY of ATM ${confirm().strike.toLocaleString("en-IN")} CE ×${confirm().lots} lot from the ${fmtDay(confirm().session.date)} recording (entry 09:15). Your current Dock structure won't be used.`}
@@ -2617,7 +2582,6 @@ export function ReplayPanel(props: ReplayPanelProps) {
               <TabsList
                 className={`min-w-0 flex-1 overflow-x-auto border-b-0 ${isNarrow() ? "[mask-image:linear-gradient(to_right,black_88%,transparent)] [-webkit-mask-image:linear-gradient(to_right,black_88%,transparent)]" : ""}`}
                 data-testid="replay-view-tablist"
-                style={{ "border-bottom-width": "0" }}
               >
                 <Tab value="payoff" data-testid="replay-view-tab-payoff" className="shrink-0 whitespace-nowrap">
                   {isNarrow() ? "Payoff" : "Expiry payoff"}

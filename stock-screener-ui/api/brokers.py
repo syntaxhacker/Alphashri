@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import hashlib
 import logging
 from datetime import datetime, timedelta
@@ -7,7 +9,6 @@ from fastapi.responses import RedirectResponse
 
 from api.auth import get_current_user
 from api.upstox_token import UPSTOX_ANALYTICS_TOKEN_ENV, get_upstox_token
-from db.models import User, get_shared_broker_token, save_broker_token, delete_broker_token
 import config
 
 router = APIRouter(prefix="/api/brokers", tags=["brokers"])
@@ -56,6 +57,8 @@ def _fyers_app_hash(app_id: str, secret: str) -> str:
 
 
 def _get_fyers_status() -> dict:
+    from db.models import get_shared_broker_token
+
     token_data = get_shared_broker_token("fyers")
     if not token_data or not token_data.get("access_token"):
         return {
@@ -138,9 +141,12 @@ async def fyers_auth():
     """Redirect to the Fyers v3 OAuth authorization URL."""
     app_id, secret = _get_fyers_credentials()
     if not app_id or not secret:
+        logger.error(
+            "Fyers OAuth is not configured: FYERS_CLIENT_ID and FYERS_SECRET_ID must be set"
+        )
         raise HTTPException(
             status_code=500,
-            detail="FYERS_CLIENT_ID and FYERS_SECRET_ID must be set in environment",
+            detail="Fyers is not configured. Contact your administrator.",
         )
 
     redirect_uri = f"{config.API_BASE_URL}/api/brokers/fyers/callback"
@@ -164,9 +170,12 @@ async def fyers_callback(
 
     app_id, secret = _get_fyers_credentials()
     if not app_id or not secret:
+        logger.error(
+            "Fyers OAuth is not configured: FYERS_CLIENT_ID and FYERS_SECRET_ID must be set"
+        )
         raise HTTPException(
             status_code=500,
-            detail="FYERS_CLIENT_ID and FYERS_SECRET_ID must be set in environment",
+            detail="Fyers is not configured. Contact your administrator.",
         )
 
     payload = {
@@ -186,7 +195,7 @@ async def fyers_callback(
             status_code=502,
             detail={
                 "code": "fyers_unavailable",
-                "detail": "Fyers is temporarily unavailable. Retry shortly.",
+                "message": "Fyers is temporarily unavailable. Retry shortly.",
             },
         )
 
@@ -199,7 +208,7 @@ async def fyers_callback(
             status_code=502,
             detail={
                 "code": "fyers_token_exchange_failed",
-                "detail": "Fyers rejected the auth code exchange. Reconnect Fyers in Settings.",
+                "message": "Fyers rejected the auth code exchange. Reconnect Fyers in Settings.",
             },
         )
 
@@ -211,28 +220,32 @@ async def fyers_callback(
             status_code=502,
             detail={
                 "code": "fyers_token_exchange_failed",
-                "detail": "Fyers did not return an access token. Reconnect Fyers in Settings.",
+                "message": "Fyers did not return an access token. Reconnect Fyers in Settings.",
             },
         )
+
+    from db.models import save_broker_token
 
     save_broker_token("fyers", access_token, user_id=None, refresh_token=data.get("refresh_token"))
     return RedirectResponse(url=f"{config.FRONTEND_URL}/settings?fyers=connected")
 
 
 @router.post("/fyers/refresh")
-async def fyers_refresh(user: User = Depends(get_current_user)):
+async def fyers_refresh(user=Depends(get_current_user)):
     """Refresh the stored Fyers access token using the stored refresh token."""
     try:
-        from api.fyers_refresh import ensure_fyers_access_token
+        from api.fyers_refresh import ensure_fyers_access_token_async
 
-        ensure_fyers_access_token()
+        # The refresh POST is bounded HTTP; await the thread-offloaded variant
+        # so this async route never blocks the event loop.
+        await ensure_fyers_access_token_async()
     except Exception:
         logger.warning("fyers token refresh failed", exc_info=True)
         raise HTTPException(
             status_code=400,
             detail={
                 "code": "fyers_refresh_failed",
-                "detail": "Fyers token refresh failed. Reconnect Fyers in Settings.",
+                "message": "Fyers token refresh failed. Reconnect Fyers in Settings.",
             },
         )
 
@@ -248,7 +261,9 @@ async def fyers_refresh(user: User = Depends(get_current_user)):
 
 
 @router.post("/fyers/disconnect")
-async def fyers_disconnect(user: User = Depends(get_current_user)):
+async def fyers_disconnect(user=Depends(get_current_user)):
     """Clear the stored Fyers token."""
+    from db.models import delete_broker_token
+
     delete_broker_token("fyers", user_id=None)
     return {"success": True}

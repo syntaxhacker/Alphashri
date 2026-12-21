@@ -1,6 +1,5 @@
 import { createMemo, splitProps } from "solid-js";
 import { cn } from "../cn";
-import * as palette from "../palette";
 import { TYPE_CLASS, type TypeRole } from "../typography";
 import type { JSX } from "solid-js";
 import type { UITitleProps } from "../types";
@@ -40,26 +39,15 @@ const TONE_CLASS: Record<string, string> = {
   success: "text-fin-positive",
   error: "text-fin-negative",
   warning: "text-fin-warning",
-  info: "text-fin-primary",
+  info: "text-fin-info",
   danger: "text-fin-negative",
   dimmed: "text-fin-text-muted",
   default: "text-fin-text",
 };
 
-const TONE_COLOR: Record<string, string> = {
-  primary: palette.PRIMARY,
-  secondary: palette.TEXT_MUTED,
-  success: palette.POSITIVE,
-  error: palette.NEGATIVE,
-  warning: palette.WARNING,
-  info: palette.INFO,
-  danger: palette.NEGATIVE,
-  dimmed: palette.TEXT_MUTED,
-  default: palette.TEXT,
-};
-
+/** `c` also takes a raw colour; that is the one case an inline value is correct. */
 function isLiteralColor(c: string): boolean {
-  return c.startsWith("#") || c.startsWith("rgb") || c.includes(".");
+  return /^(#|rgba?\(|hsla?\()/i.test(c);
 }
 
 const TITLE_TAGS: Record<string, (props: any) => JSX.Element> = {
@@ -90,9 +78,7 @@ export function Title(props: UITitleProps) {
     const tone = known.c as string | undefined;
     const cls = tone != null ? TONE_CLASS[tone] : undefined;
     const o: Record<string, string | number | undefined> = {};
-    if (tone != null) {
-      o.color = TONE_COLOR[tone] ?? (isLiteralColor(tone) ? tone : undefined);
-    }
+    if (tone != null && cls == null && isLiteralColor(tone)) o.color = tone;
     if (known.fw != null) o["font-weight"] = known.fw;
     if (known.ta != null) o["text-align"] = known.ta;
     if (known.lh != null) o["line-height"] = known.lh;

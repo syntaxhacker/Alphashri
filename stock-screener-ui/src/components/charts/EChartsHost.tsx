@@ -9,6 +9,29 @@ const hasArea = (size?: { width: number; height: number }): size is { width: num
 // the subtree after the mount effect already ran).
 const CONNECT_RETRY_DELAY_MS = 50;
 
+// One window listener serves every mounted host. A report desk can hold a
+// dozen charts; binding a resize handler per host multiplied both the listener
+// count and the work each window resize event dispatched.
+const windowResizeListeners = new Set<() => void>();
+let windowResizeBound = false;
+const dispatchWindowResize = () => {
+  for (const listener of windowResizeListeners) listener();
+};
+function subscribeWindowResize(listener: () => void): () => void {
+  windowResizeListeners.add(listener);
+  if (!windowResizeBound) {
+    window.addEventListener("resize", dispatchWindowResize);
+    windowResizeBound = true;
+  }
+  return () => {
+    windowResizeListeners.delete(listener);
+    if (windowResizeListeners.size === 0 && windowResizeBound) {
+      window.removeEventListener("resize", dispatchWindowResize);
+      windowResizeBound = false;
+    }
+  };
+}
+
 /** Only the lifecycle methods the host owns are exposed to consumers. */
 export type EChartsHostInstance = Pick<
   ECharts.ECharts,
@@ -54,6 +77,7 @@ export function EChartsHost(props: EChartsHostProps) {
   let resizeFrame = 0;
   let resizeUseCachedSize = true;
   let connectRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  let unsubscribeResize: (() => void) | undefined;
 
   // An observation can arrive while the host is mounted but its node has been
   // detached (e.g. a window desk removed the panel). ECharts throws when a
@@ -180,7 +204,7 @@ export function EChartsHost(props: EChartsHostProps) {
     const el = hostEl;
     if (!el) return;
 
-    window.addEventListener("resize", onWindowResize);
+    unsubscribeResize = subscribeWindowResize(onWindowResize);
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver((entries) => {
         const rect = entries[entries.length - 1]?.contentRect;
@@ -196,7 +220,8 @@ export function EChartsHost(props: EChartsHostProps) {
   onCleanup(() => {
     disposed = true;
     stopConnectRetry();
-    window.removeEventListener("resize", onWindowResize);
+    unsubscribeResize?.();
+    unsubscribeResize = undefined;
     resizeObserver?.disconnect();
     resizeObserver = undefined;
     if (resizeFrame) {

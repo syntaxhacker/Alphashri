@@ -4,7 +4,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import type { PatternFilters } from "@/types/chartPatterns";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
-import { PatternFilterRail, type PatternFilterRailProps } from "./PatternFilterRail";
+import {
+  FILTER_SECTIONS,
+  PatternFilterRail,
+  type PatternFilterRailProps,
+} from "./PatternFilterRail";
 
 vi.mock("@/ui", async () => {
   const { mockSolidUi } = await import("@/test-utils/solidUiMock");
@@ -508,6 +512,23 @@ describe("PatternFilterRail", () => {
     expect(screen.queryByTestId("patterns-reset")).not.toBeInTheDocument();
   });
 
+  test("panel layout groups the sheet into four tasks under a sticky nav", () => {
+    render(() => <PatternFilterRail {...makeProps({ layout: "panel" })} />);
+    const nav = screen.getByTestId("patterns-filter-section-nav");
+    expect(nav).toHaveClass("sticky");
+    for (const section of FILTER_SECTIONS) {
+      expect(screen.getByTestId(`patterns-filter-section-${section.id}`)).toHaveTextContent(
+        section.label,
+      );
+      expect(screen.getByTestId(`patterns-filter-group-${section.id}`)).toBeInTheDocument();
+    }
+    // Grouping never unmounts controls: the Advanced region stays behind its
+    // collapsed toggle and every section is still reachable in the scroll.
+    expect(screen.getByTestId("patterns-filter-group-price-volume")).toContainElement(
+      screen.getByTestId("patterns-filter-advanced"),
+    );
+  });
+
   test("panel layout renders every control group", () => {
     render(() => <PatternFilterRail {...makeProps({ layout: "panel" })} />);
     expect(screen.getByTestId("patterns-filter-rail")).toBeInTheDocument();
@@ -736,10 +757,27 @@ describe("PatternFilterRail", () => {
     expect(screen.getByTestId("patterns-filter-min-breakout")).toBeInTheDocument();
   });
 
-  test("explains range and breakout scoring scope", () => {
+  test("info tips are focusable help buttons described by their explanation", () => {
     render(() => <PatternFilterRail {...makeProps()} />);
-    expect(screen.getByTestId("patterns-range-info")).toBeInTheDocument();
-    expect(screen.getByTestId("patterns-breakout-info")).toBeInTheDocument();
+    const cases: Array<[string, string, string]> = [
+      ["patterns-setup-state-info", "About Setup state", "Consolidation bases only"],
+      ["patterns-quality-info", "About Shape quality", "Textbook"],
+      ["patterns-history-info", "About Patterns per symbol", "Overlap"],
+      ["patterns-range-info", "About Range ≤ %", "Bases only"],
+      ["patterns-breakout-info", "About Breakout score", "Bases score higher"],
+    ];
+    for (const [testId, name, description] of cases) {
+      const trigger = screen.getByTestId(testId);
+      expect(trigger.tagName, testId).toBe("BUTTON");
+      expect(trigger).toHaveAttribute("type", "button");
+      expect(trigger).toHaveAccessibleName(name);
+      // A button is in the tab order by default: the (i) is keyboard reachable,
+      // unlike the old non-focusable Text glyph.
+      expect(trigger).not.toHaveAttribute("tabindex", "-1");
+      const describedBy = trigger.getAttribute("aria-describedby");
+      expect(describedBy, testId).toBeTruthy();
+      expect(document.getElementById(describedBy!)).toHaveTextContent(description);
+    }
   });
 
   test("enters score and breakout thresholds", () => {

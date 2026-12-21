@@ -304,10 +304,19 @@ async def screener_stream(
     """Notify on each recompute: ``connected`` first (current ``last_updated``,
     a scalar when scoped, a map when not), ``snapshot-freshness`` per recompute,
     ``heartbeat`` every 15s idle, ``resync`` before a deliberate close.
-    Pre-stream failures: 401 (auth), 404 ``screener_sse_disabled`` (gate off).
+    Pre-stream failures: 401 (auth), 404 ``screener_stream_disabled`` (gate off).
     """
     if not sse_enabled():
-        raise HTTPException(status_code=404, detail="screener_sse_disabled")
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "code": "screener_stream_disabled",
+                "message": (
+                    "Live updates aren't enabled. Use Refresh, or ask an "
+                    "administrator to enable live updates."
+                ),
+            },
+        )
     wanted = _norm_screener(screener)
     sub = subscribe(wanted)
     initial_latest = latest_freshness(wanted)

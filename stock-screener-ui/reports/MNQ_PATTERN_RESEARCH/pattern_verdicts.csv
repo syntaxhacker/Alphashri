@@ -1,0 +1,63 @@
+lane,pattern,timeframe,n,horizon,mean/edge,baseline,verdict,source_artifact
+mnq-5m-broad,bullish_harami,5m,467,20 bars,+0.064pp delta,-0.0185% long,"one of 3 BH q<0.10 survivors; the only FDR survivor that passed its follow-up checks: clean subset +0.063pp, CI [+0.023,+0.106] - robust lead (small)",mnq-5m-broad/FOLLOWUP_fdr_hits.md
+candlestick-intraday,bullish_harami,5m,620,20 bars,+0.045% edge,-0.0148%,"weak watch-list (separate n=620 sample): h20 CI includes 0; sign p=.247; Bonferroni 1.0; no MFE uplift; confirmation effect not causal",candlestick-intraday/FOLLOWUP_candlestick_leads.md
+mnq-5m-broad,head_shoulders,5m,26,20 bars,+0.259pp delta,+0.0185% short,promising not robust (strongest per event; n=26; clean n=8),mnq-5m-broad/FOLLOWUP_fdr_hits.md
+mnq-5m-broad,triple_bottom,5m,137,20 bars,+0.141pp delta,-0.0185% long,likely noise/artifact (edge lives in entries already beyond stop: +0.307 vs clean -0.032),mnq-5m-broad/FOLLOWUP_fdr_hits.md
+mnq-5m-broad,double_bottom,5m,143,20 bars,+0.099pp delta,-0.0185% long,likely noise/artifact (degenerate +0.284 vs clean -0.031),mnq-5m-broad/FOLLOWUP_fdr_hits.md
+mnq-5m-broad,inverse_head_shoulders,5m,27,20 bars,+0.165pp delta,-0.0185% long,promising not robust (clean n=14 CI crosses 0),mnq-5m-broad/FOLLOWUP_fdr_hits.md
+mnq-5m-broad,one_two_three_reversal,bearish 5m,341,20 bars,+0.062pp delta,+0.0185% short,promising not robust (clean CI crosses 0),mnq-5m-broad/FOLLOWUP_fdr_hits.md
+mnq-5m-broad,one_two_three_reversal,bullish 5m,333,20 bars,+0.052pp delta,-0.0185% long,promising not robust (clean CI crosses 0),mnq-5m-broad/FOLLOWUP_fdr_hits.md
+mnq-5m-broad,rising_wedge,bearish 5m,106,20 bars,-0.090pp delta,+0.0185% short,anti-signal not robust (clean -0.161; sessions disagree; costs kill it),mnq-5m-broad/FOLLOWUP_fdr_hits.md
+mnq-5m-broad,triple_top,bearish 5m,114,20 bars,+0.078pp delta,+0.0185% short,nominal only (q=0.34),mnq-5m-broad/summary.csv
+mnq-5m-broad,hammer,bullish 5m,77,20 bars,+0.116pp delta,-0.0185% long,nominal only (q=0.34),mnq-5m-broad/summary.csv
+candlestick-intraday,evening_star,15m,64,10 bars,+0.176% edge,+0.0229%,promising unproven (p=.0125; CI +0.064..+0.336; cooldown40 +0.21pp n=42; Bonferroni 1.0; 15m only - 30m p=.305 in cross-TF lane),candlestick-intraday/FOLLOWUP_candlestick_leads.md
+candlestick-intraday,shooting_star,5m,80,20 bars,-0.110% mean,+0.015% short,negative/anti-signal unproven,candlestick-intraday/summary.csv
+candlestick-intraday,bullish_engulfing,60m,54,20 bars,-0.577% mean,-0.206% long,negative/anti-signal unproven,candlestick-intraday/summary.csv
+reversal-core-intraday,inverse_head_shoulders,30m,75,20 bars,+0.383% edge,-0.0971%,unproven lead (CI -0.055..+0.631; p=.102; BH/FDR rejects nothing),reversal-core-intraday/FOLLOWUP_inverse_hs.md
+reversal-core-intraday,head_shoulders,30m,32,20 bars,-0.472% edge,+0.0971% short,negative vs short baseline,reversal-core-intraday/summary.csv
+reversal-core-intraday,triple_top,30m,97,20 bars,-0.217% edge,+0.0971% short,negative vs short baseline,reversal-core-intraday/summary.csv
+reversal-core-intraday,double_top_probe,30m,140,20 bars,-0.161% edge,+0.0971% short,negative vs short baseline (probe detector),reversal-core-intraday/summary.csv
+reversal-patterns-intraday,falling_wedge,pooled 5/15/30/60m,106,10 bars,-0.007% edge,direction-matched,flat/no evidence (CI includes 0),reversal-patterns-intraday/pooled_by_pattern.csv
+reversal-patterns-intraday,rising_wedge,pooled 5/15/30/60m,105,10 bars,-0.009% edge,direction-matched,flat/no evidence (CI includes 0),reversal-patterns-intraday/pooled_by_pattern.csv
+reversal-patterns-intraday,one_two_three_reversal,pooled 5/15/30/60m,12,10 bars,+0.096% edge,direction-matched,anecdote only (n=12),reversal-patterns-intraday/pooled_by_pattern.csv
+reversal-patterns-intraday,rounding_bottom,pooled 5/15/30/60m,69,10 bars,-0.028% edge,direction-matched,no evidence (always forming; full-window span),reversal-patterns-intraday/pooled_by_pattern.csv
+reversal-patterns-intraday,diamond_bottom+diamond_top,pooled,11 structures,10 bars,±0.084% edge,direction-matched,unassessable: identical geometry gates - 11/11 duplicates; up/down exact mirrors; unsigned abs(10-bar) 0.242% vs ~0.44% baseline; no directional or expansion edge; treat as one structure split by breakout side,reversal-patterns-intraday/FOLLOWUP_dead_patterns.md
+reversal-patterns-intraday,v_bottom+v_top,all,0,20 bars,n/a,n/a,"shipped 8%/20-bar setting dead: 8% leg within 20 bars impossible (max observed 5.4-8.0%); research 3-4%/40-bar variants: +0.32pp (n=32 t=1.71) / +0.41pp (n=16 t=1.51), all CIs include 0, mixed by TF - OOS test only",reversal-patterns-intraday/FOLLOWUP_dead_patterns.md
+continuation-intraday,rectangle,bearish 30m,12,10 bars,+0.44% mean,+0.0269% short,suggestive unproven (7 episodes; perm p=.111; BH q=.710; 15m/60m do not replicate sign),continuation-intraday/FOLLOWUP_continuation.md
+continuation-intraday,descending_triangle,30m,17,10 bars,-0.81% mean,+0.0269% short,inverted anomaly: bearish label followed by rallies; perm p=.002 but cluster-t q=.965; not established,continuation-intraday/FOLLOWUP_continuation.md
+continuation-intraday,ascending_triangle,30m,15,10 bars,+0.35% mean,-0.0269% long,one-window artifact (85% of mean from one episode; perm p=.145),continuation-intraday/FOLLOWUP_continuation.md
+continuation-intraday,ascending_channel,pooled,770,10 bars,+0.00% mean,direction-matched,flat/no edge (MFE ~= |MAE|; target 14-30% vs stop 35-55%),continuation-intraday/LEARNINGS.md
+continuation-intraday,descending_channel,pooled,785,10 bars,-0.01% mean,direction-matched,flat/no edge,continuation-intraday/LEARNINGS.md
+cup-gaps-harmonics-intraday,curve_bearish,pooled 5/15/30/60m,238,20 bars,+0.11% mean,+0.06 excess (dir-matched),mild drift lean unproven; edge-anchored QA; 55.4% stop-first vs 5.4% target,cup-gaps-harmonics-intraday/LEARNINGS.md
+cup-gaps-harmonics-intraday,cup_handle,pooled,109,20 bars,-0.02% mean,+0.02 excess,no edge (target 1.7% vs stop 64.4% of valid),cup-gaps-harmonics-intraday/LEARNINGS.md
+cup-gaps-harmonics-intraday,inverse_cup_handle,pooled,41,20 bars,+0.02% mean,-0.04 excess,no edge,cup-gaps-harmonics-intraday/LEARNINGS.md
+cup-gaps-harmonics-intraday,breakaway_gap,pooled,339,20 bars,-0.02% mean (29 distinct: -0.12),near-zero excess,inflated/stale: 339 events = 29 formations; median lag 59 bars; 68% invalid levels,cup-gaps-harmonics-intraday/LEARNINGS.md
+cup-gaps-harmonics-intraday,abcd,pooled 15/30/60m,25,20 bars,-0.72% mean,-0.69 excess,negative/unproven (win 16%; every valid-level event hit stop),cup-gaps-harmonics-intraday/LEARNINGS.md
+cup-gaps-harmonics-intraday,bat,pooled 30/60m,8,20 bars,+0.14% mean,n/a,anecdote (distinct formations -0.34),cup-gaps-harmonics-intraday/LEARNINGS.md
+cup-gaps-harmonics-intraday,butterfly,pooled,2,20 bars,-0.77% mean,n/a,anecdote,cup-gaps-harmonics-intraday/LEARNINGS.md
+mnq-60m-daily,abcd,bullish daily,19,+20 days,+4.32% mean (+3.27pp delta),+1.05%,promising not robust (de-overlap +3.05% CI +0.18..+5.77; +10d CI includes 0; p=.185; BH q=1.0),mnq-60m-daily/FOLLOWUP_daily_leads.md
+mnq-60m-daily,hammer,bullish daily,18,+20 days,+2.62% mean (+1.57pp delta),+1.05%,weak/regime-dependent (CIs include 0; p=.574; bear/drawdown subset negative),mnq-60m-daily/FOLLOWUP_daily_leads.md
+mnq-60m-daily,bearish_harami,bearish daily,34,+20 days,-2.63% mean,-0.51% short,negative vs short baseline in 5y bull sample,mnq-60m-daily/summary.csv
+mnq-60m-daily,abcd,bearish daily,11,+20 days,-3.89% mean,-0.51% short,negative vs short baseline,mnq-60m-daily/summary.csv
+mnq-60m-daily,evening_star,bearish daily,10,+20 days,-5.56% mean,-0.51% short,negative vs short baseline (n=10),mnq-60m-daily/summary.csv
+mnq-60m-daily,bullish_harami,60m,33,+10 bars,+0.27pp delta,-0.11%,no convincing 60m edge (win 45%),mnq-60m-daily/summary.csv
+mnq-15m-30m,evening_star,bearish 15m,47,10 bars,+0.215% mean (day-block CI +0.051..+0.381),+0.023% short,low-priority watch-list: p=.009; stable at 10-60 cooldowns/halves/London-US; 0 degenerate; 51% target; mean R +0.37; fails BH q=.315,mnq-15m-30m/FOLLOWUP_leaders.md
+mnq-15m-30m,evening_star,bearish 30m,19,10 bars,+0.180% mean (CI -0.169..+0.545),+0.046% short,not significant (p=.305); uncapped mean +0.036%; not cross-TF validated,mnq-15m-30m/FOLLOWUP_leaders.md
+mnq-15m-30m,evening_star,cross-TF pair 15m vs 30m,1,20 bars,+0.351% vs -1.296%,n/a,only matched pair and it disagrees: no confluence confirmation,mnq-15m-30m/FOLLOWUP_leaders.md
+mnq-15m-30m,one_two_three_reversal,bearish 15m,96,10 bars,+0.134% mean,+0.023% short,nominal lead: p=.009 but 62% stop-side degenerate entries (clean +0.194%); 30m p=.238; geometry unusable for most events,mnq-15m-30m/FOLLOWUP_leaders.md
+mnq-15m-30m,inverse_w,bearish 15m,32,10 bars,+0.095% mean,+0.023% short,nominal lead,mnq-15m-30m/summary.csv
+mnq-15m-30m,descending_channel,bearish 15m,25,10 bars,+0.127% mean,+0.023% short,nominal lead,mnq-15m-30m/summary.csv
+mnq-15m-30m,bullish_engulfing,bullish 15m,228,10 bars,-0.058% mean,-0.023% long,"weak anti-signal (""avoid longs"") not a short signal: p=.23, CI includes 0; no BH/Bonferroni survivors",mnq-15m-30m/FOLLOWUP_leaders.md
+mnq-15m-30m,bullish_engulfing,bullish 30m,140,10 bars,-0.170% mean,-0.046% long,"weak anti-signal: p=.052 (CI upper +0.002), first-half concentrated, flips at 60-bar cooldown; no corrected significance",mnq-15m-30m/FOLLOWUP_leaders.md
+mnq-15m-30m,hammer,bullish 15m,49,10 bars,-0.070% mean,-0.023% long,"negative (also negative 30m) but CIs wide, no correction survives",mnq-15m-30m/FOLLOWUP_leaders.md
+mnq-15m-30m,rising_wedge,bearish 30m,30,10 bars,-0.378% mean,+0.046% short,"negative/anti-signal: 40% degenerate, 45% overlap, flips at 60 bars; BH q=.338",mnq-15m-30m/FOLLOWUP_leaders.md
+mnq-15m-30m,double_bottom,bullish 30m,18,10 bars,-0.448% mean,-0.046% long,"negative: CI excludes 0 (p=.007) but n=18, 28% degenerate, 89% stop, BH q=.224 - not trustworthy",mnq-15m-30m/FOLLOWUP_leaders.md
+w-iw-validation,W+Inverse W,all (5/15/30/60m+60m_ext+1d),795,20 bars,+0.001% edge,-0.005% (session-matched),no reliable edge (CI -0.093..+0.092; p=.51),w-iw-validation/summary.csv
+w-iw-validation,W,all,366,20 bars,-0.015% edge,+0.019%,no edge (p=.58),w-iw-validation/summary.csv
+w-iw-validation,Inverse W,all,429,20 bars,+0.014% edge,-0.026%,no edge (p=.42),w-iw-validation/summary.csv
+w-iw-validation,W,premarket (04:00-09:30 ET),111,20 bars,+0.362% edge,session-matched,hint only: p=.002 uncorrected; Bonferroni ~0.2; 1 of ~106 tests,w-iw-validation/summary.csv
+w-iw-validation,W,overnight (20:00-04:00 ET),104,20 bars,-0.211% edge,session-matched,"consistent negative; table p=.9985 is upper-tail, equivalent lower-tail p≈.0015 (two-sided ≈.003); 2 negative of 106 uncorrected buckets - candidate, not robust",w-iw-validation/summary.csv
+w-iw-validation,Inverse W,RTH afternoon (ET),32,20 bars,-0.377% edge,session-matched,"negative; table p=.992 is upper-tail, lower-tail p≈.008 (two-sided ≈.016); 2 negative of 106 uncorrected buckets - candidate, not robust",w-iw-validation/summary.csv
+w-iw-validation,W+Inverse W,60m_ext (2.4y),261,20 bars,+0.153% edge,-0.006%,unconfirmed nonstationarity (contemporaneous 60m opposite sign),w-iw-validation/summary.csv
+baseline-qa,inverse_head_shoulders,screening all TFs,29,fixed-R 100 bars,+0.45R net,0R,screening only - not evidence (regime-timed clusters),baseline-qa/pattern_screen_summary.csv
+baseline-qa,rising_wedge,screening all TFs,27,fixed-R 100 bars,-0.31R net,0R,screening only - not evidence,baseline-qa/pattern_screen_summary.csv

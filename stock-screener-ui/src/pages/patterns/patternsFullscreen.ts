@@ -642,6 +642,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     return directController.signal;
   };
 
+  /** Pick the hit to show from a newest-first list (sorted once by the caller). */
   const resolveHit = (hits: PatternHitDTO[]): PatternHitDTO | null => {
     const picked = selectedHit;
     if (picked) {
@@ -651,7 +652,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       const match = hits.find((h) => fullscreenHitIdentity(h) === fullscreenHitIdentity(picked));
       if (match) return mergeFetchedHit(picked, match);
     }
-    return newestHit(hits);
+    return hits[0] ?? null;
   };
 
   // Symbol-chart responses live in the module-level cache above (`symbol|tf|l`
@@ -981,7 +982,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
           ...staleFields(chart),
           ...chartProblem(chart),
           hit: preserveCurrentHit
-            ? matches ?? newestHit(hits)
+            ? matches ?? hits[0] ?? null
             : resolveHit(hits),
           hits,
           candles,
@@ -1169,7 +1170,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       hit:
         keepHit ??
         (sameFrame ? current!.hit : null) ??
-        (cachedHits.length ? newestHit(cachedHits) : null),
+        cachedHits[0] ?? null,
       hits: cachedHits.length ? cachedHits : sameFrame ? current!.hits : [],
       timeframe: tf,
       candles: seedCandles,
@@ -1299,7 +1300,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         ? {
             ...prev,
             timeframe: tf,
-            hit: keptHit ?? (cachedHits.length ? newestHit(cachedHits) : null),
+            hit: keptHit ?? cachedHits[0] ?? null,
             hits: cachedHits.length ? cachedHits : keptHits,
             // Seed the new frame from cache; otherwise keep the painted series
             // until the new one lands (the skeleton stays confined to the chart).

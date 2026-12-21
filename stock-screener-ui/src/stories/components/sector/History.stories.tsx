@@ -52,8 +52,8 @@ export const HeaderOverview: Story = {
     docs: {
       description: {
         story:
-          "Full-width band: lookback select, Overview/Rotation Lab toggle and the CACHED read. The " +
-          "years and view controls are live signals in this story.",
+          "Full-width band: lookback select, Overview/Rotation Lab toggle and the Month-end read. " +
+          "The years and view controls are live signals in this story.",
       },
     },
   },
@@ -65,7 +65,6 @@ export const HeaderOverview: Story = {
         <SectorFrame testId="story-history-header-frame">
           <SectorSection title="Sector history header" detail="overview · cached · live controls" testId="story-history-header-section">
             <HistoryHeader
-              market="india"
               years={years()}
               view={view()}
               loading={false}
@@ -87,17 +86,16 @@ export const HeaderLabLoadingLatest: Story = {
     docs: {
       description: {
         story:
-          "Full-width band in Rotation Lab view with the refresh spinner lit and the LATEST (uncached) " +
-          "read for the US market.",
+          "Full-width band in Rotation Lab view with the refresh spinner lit and the Latest month " +
+          "(uncached) read.",
       },
     },
   },
   render: () =>
     solidStory(() => (
       <SectorFrame testId="story-history-header-lab-frame">
-        <SectorSection title="Sector history header" detail="lab · loading · latest (US)" testId="story-history-header-lab-section">
+        <SectorSection title="Sector history header" detail="lab · loading · latest month" testId="story-history-header-lab-section">
           <HistoryHeader
-            market="america"
             years={10}
             view="lab"
             loading

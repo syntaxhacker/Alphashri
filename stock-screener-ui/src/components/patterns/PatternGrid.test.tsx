@@ -12,7 +12,9 @@ import type { PatternHitDTO } from "@/types/chartPatterns";
 import { PatternGrid } from "./PatternGrid";
 
 vi.mock("./PatternMiniChart", () => ({
-  PatternMiniChart: () => <div data-testid="mini-stub" />,
+  PatternMiniChart: (props: { animate?: boolean }) => (
+    <div data-testid="mini-stub" data-animate={props.animate ? "true" : "false"} />
+  ),
 }));
 
 function makeHit(overrides: Partial<PatternHitDTO> = {}): PatternHitDTO {
@@ -57,6 +59,21 @@ describe("PatternGrid", () => {
     const cards = screen.getAllByTestId("patterns-card");
     expect(cards[1]).toHaveAttribute("data-selected", "true");
     expect(cards[0]).not.toHaveAttribute("data-selected");
+  });
+
+  test("only the selected card asks its mini chart to animate", () => {
+    const hits = [
+      makeHit({ id: 11, symbol: "AAA" }),
+      makeHit({ id: 22, symbol: "BBB" }),
+      makeHit({ id: 33, symbol: "CCC" }),
+    ];
+    render(() => <PatternGrid hits={hits} onSelect={vi.fn()} activeHit={hits[1]} />);
+    const stubs = screen.getAllByTestId("mini-stub");
+    expect(stubs.map((stub) => stub.getAttribute("data-animate"))).toEqual([
+      "false",
+      "true",
+      "false",
+    ]);
   });
 
   test("marks only the exact hit across symbol, timeframe, pattern, start and end", () => {

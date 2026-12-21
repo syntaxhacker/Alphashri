@@ -3,6 +3,7 @@ import type { PreviewCandle, PivotLevel } from "../../api/chartPreview";
 import type { ORBZone } from "../../types/backtest";
 import { buildChartOption, buildORBLine, formatTooltip } from "./chartRenderer";
 import { CHART_BG, CHART_LIGHT_BG, CHART_OVERLAY } from "../../config/colors";
+import { MARKER_BORDER, SCALE_BLUE } from "@/ui/palette";
 import { buildPivotSeries } from "../../utils/chartLineBuilders";
 import { formatTimeLabel } from "@/utils/chart/time";
 
@@ -56,6 +57,17 @@ describe("buildChartOption", () => {
     expect(opt.yAxis.type).toBe("value");
     expect(typeof opt.series).toBe("object");
     expect(opt.series.length).toBe(3);
+  });
+
+  it("paints candles white up and deep steel blue down", () => {
+    const opt = buildChartOption({ symbol: "TEST", candles, size: "expanded" });
+    const candle = opt!.series.find((s: any) => s.type === "candlestick");
+    expect(candle.itemStyle).toEqual({
+      color: MARKER_BORDER,
+      color0: SCALE_BLUE[6],
+      borderColor: MARKER_BORDER,
+      borderColor0: SCALE_BLUE[6],
+    });
   });
 
   it("builds dark theme colors by default", () => {

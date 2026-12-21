@@ -2,6 +2,7 @@
 import { describe, expect, test } from "vitest";
 import {
   buildPayoffSeries,
+  computeTradePayoffBounds,
   computeTradePayoffSeries,
   displayOptionSymbol,
   isOptionTrade,
@@ -340,5 +341,35 @@ describe("computeTradePayoffSeries", () => {
 
   test("returns null for an equity trade", () => {
     expect(computeTradePayoffSeries(mockTrade())).toBeNull();
+  });
+});
+
+describe("computeTradePayoffBounds", () => {
+  test("long call: unbounded max profit, max loss capped at the premium", () => {
+    const bounds = computeTradePayoffBounds(
+      mockTrade({ symbol: "NIFTY 2026-10-19 22900CE", side: "BUY", quantity: 75, entry_price: 120.5 }),
+    )!;
+    expect(bounds.maxProfit).toBeNull();
+    expect(bounds.maxLoss).toBeCloseTo(-120.5 * 75, 6);
+  });
+
+  test("short call: max profit capped at the premium, unbounded max loss", () => {
+    const bounds = computeTradePayoffBounds(
+      mockTrade({ symbol: "NIFTY 2026-10-19 22900CE", side: "SELL", quantity: 75, entry_price: 120.5 }),
+    )!;
+    expect(bounds.maxProfit).toBeCloseTo(120.5 * 75, 6);
+    expect(bounds.maxLoss).toBeNull();
+  });
+
+  test("long put: both sides finite (spot is floored at zero)", () => {
+    const bounds = computeTradePayoffBounds(
+      mockTrade({ symbol: "NIFTY 2026-10-19 22900PE", side: "BUY", quantity: 75, entry_price: 120.5 }),
+    )!;
+    expect(bounds.maxProfit).toBeCloseTo((22900 - 120.5) * 75, 6);
+    expect(bounds.maxLoss).toBeCloseTo(-120.5 * 75, 6);
+  });
+
+  test("returns null for an equity trade", () => {
+    expect(computeTradePayoffBounds(mockTrade())).toBeNull();
   });
 });

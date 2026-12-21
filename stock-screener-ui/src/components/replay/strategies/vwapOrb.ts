@@ -1,6 +1,5 @@
 // vwap-orb — first ReplayStrategyPlugin. Ports the original /poc/tick-replay page:
 // 1m NQ=F candles + live-forming subs, opening-range breakout above/below VWAP.
-import { orRangeLabel } from "@/utils/replayTime";
 import { TZ_IST_LABEL } from "@/config/constants";
 import type { ReplayStrategyPlugin } from "../core/plugin";
 
@@ -33,12 +32,9 @@ const vwapOrb: ReplayStrategyPlugin = {
       or_end: json.or_end ?? 0,
     },
   }),
-  summary: (bundle, json) => {
-    const secs = json?.sub_secs ?? 2;
-    const hist = json?.hist_bars;
+  summary: (_bundle, json) => {
     const orMin = json?.or_minutes ?? 15;
-    const first = bundle?.bars?.[0]?.time;
-    return `1m NQ=F candles, forming bar ticks live from ${secs}s subs${bundle?.basis != null ? ` · basis +${bundle.basis.toFixed(1)}` : ""}${hist ? ` · +${hist} overnight bars` : ""} · OR ${orMin}m${first ? ` (${orRangeLabel(first, orMin)})` : ""} · LONG above OR-H + VWAP / SHORT below OR-L + VWAP · SL opposite edge, TP nearest structure · ${TZ_IST_LABEL}`;
+    return `NQ 1m candles · OR ${orMin}m · long above OR-H + VWAP / short below OR-L + VWAP · SL at the opposite edge, TP at nearest structure · ${TZ_IST_LABEL}`;
   },
 };
 

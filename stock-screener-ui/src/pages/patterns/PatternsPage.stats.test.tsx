@@ -12,9 +12,12 @@ describe("PatternsPage", () => {
 
   test("renders every required stat key", () => {
     r(() => <PatternsPage {...makeProps()} />);
-    for (const key of ["scanned", "patterns", "in_view", "confirmed", "bull_bear", "data_through"]) {
+    for (const key of ["scanned", "confirmed", "bull_bear", "data_through", "last_scan"]) {
       expect(screen.getByTestId(`patterns-stat-${key}`)).toBeInTheDocument();
     }
+    // Row counters are owned by the active surface's Showing/TF headers.
+    expect(screen.queryByTestId("patterns-stat-patterns")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-stat-in_view")).not.toBeInTheDocument();
     expect(screen.getByTestId("patterns-stat-bull_bear")).toHaveTextContent("1 / 0");
   });
 

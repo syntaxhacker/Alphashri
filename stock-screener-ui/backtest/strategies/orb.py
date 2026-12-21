@@ -83,7 +83,7 @@ if _project_root_dir not in sys.path:
 from trading.orb_utils import calculate_or_levels as utils_calculate_or_levels
 
 from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
-from backtest.adapters.orb import OrbCandleAdapter
+from backtest.adapters.orb import OrbCandleAdapter, orb_entry_window
 from backtest.candle_engine import CandleData
 
 register_adapter("orb", OrbCandleAdapter())
@@ -132,7 +132,41 @@ def resolve_take_profit_pct(params: Dict) -> float:
     return 1.2
 
 
-def _legacy_trades_on_frame(df_copy, symbol, or_minutes, sl_pct, tp_pct, trade_size, enable_shorts, cooldown_bars, breakout_buffer_pct):
+def _frame_session_dates(df) -> List:
+    """IST session date per bar, exactly as the candle adapter sees it."""
+    return [
+        day.astype("datetime64[D]").astype(object)
+        for day in CandleData.from_frame(df).ist_date
+    ]
+
+
+def _build_candle_payload(df, session_dates, entry_window):
+    """Chart candles for the entry window plus a short warm-up lead-in.
+
+    The same window gates entries, so a trade marker can never fall outside
+    the candle payload's date range. ``entry_window=None`` keeps the full
+    frame (days=None).
+    """
+    start = 0
+    if entry_window is not None and len(df):
+        for i, day in enumerate(session_dates):
+            if day >= entry_window[0]:
+                start = max(0, i - 5)
+                break
+        else:
+            start = max(0, len(df) - 1)
+    view = df.iloc[start:]
+    return {
+        'index': [idx.strftime('%Y-%m-%dT%H:%M:%S') if hasattr(idx, 'strftime') else str(idx)[:19] for idx in view.index],
+        'open': view['open'].tolist(),
+        'high': view['high'].tolist(),
+        'low': view['low'].tolist(),
+        'close': view['close'].tolist(),
+        'volume': view['volume'].tolist() if 'volume' in view.columns else [0] * len(view),
+    }
+
+
+def _legacy_trades_on_frame(df_copy, symbol, or_minutes, sl_pct, tp_pct, trade_size, enable_shorts, cooldown_bars, breakout_buffer_pct, entry_window=None):
     """Legacy nautilus/sim trades production, extracted verbatim from run_single_stock_backtest."""
     venue = Venue("SIMULATED")
     instrument_id = InstrumentId.from_str(f"{symbol}.{venue}")
@@ -166,6 +200,8 @@ def _legacy_trades_on_frame(df_copy, symbol, or_minutes, sl_pct, tp_pct, trade_s
         enable_shorts=enable_shorts,
         cooldown_bars=cooldown_bars,
         breakout_buffer_pct=breakout_buffer_pct,
+        entry_window_start=entry_window[0].isoformat() if entry_window else None,
+        entry_window_end=entry_window[1].isoformat() if entry_window else None,
     )
 
     engine = BacktestEngine(config=BacktestEngineConfig(trader_id=TraderId("BACKTESTER-001")))
@@ -191,6 +227,7 @@ def _legacy_trades_on_frame(df_copy, symbol, or_minutes, sl_pct, tp_pct, trade_s
 def run_single_stock_backtest(args):
     """Run backtest for a single stock in isolation."""
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
+    days_int = int(days) if days is not None else None
 
     try:
         from backtest.utils import get_upstox_client_from_db, get_upstox_client_with_token
@@ -207,7 +244,10 @@ def run_single_stock_backtest(args):
 
         today = datetime.now(IST)
         to_date = today.strftime('%Y-%m-%d')
-        from_date = (today - timedelta(days=days + 30)).strftime('%Y-%m-%d')
+        # Warm-up fetch: the days window plus 30 extra calendar days. The
+        # simulation still runs the whole frame; only entries are gated.
+        fetch_days = (days_int + 30) if days_int is not None else 120
+        from_date = (today - timedelta(days=fetch_days)).strftime('%Y-%m-%d')
 
         if access_token:
             upstox_api, error = get_upstox_client_with_token(access_token, quiet=True)
@@ -238,6 +278,16 @@ def run_single_stock_backtest(args):
 
         df_copy.attrs["orb_timeframe"] = timeframe
 
+        # One IST session-date row per bar; the entry window is computed once
+        # and shared by the candle adapter, the legacy strategy and the chart
+        # payload so trades and candles can never disagree.
+        session_dates = _frame_session_dates(df_copy)
+        entry_window = orb_entry_window(
+            days_int,
+            min(session_dates),
+            max(session_dates),
+        )
+
         if get_engine_name() == "candle":
             trades = get_adapter("orb").run_on_candles(
                 CandleData.from_frame(df_copy),
@@ -251,6 +301,7 @@ def run_single_stock_backtest(args):
                     "breakout_buffer_pct": breakout_buffer_pct,
                 },
                 symbol,
+                days=days_int,
             )
             if trades is None:
                 return {'symbol': symbol, 'success': False, 'error': 'No bars'}
@@ -268,18 +319,12 @@ def run_single_stock_backtest(args):
             if not _NAUTILUS_AVAILABLE:
                 return {"symbol": symbol, "success": False, "error": "nautilus_trader not available (requires Rust toolchain per AGENTS.md)"}
             trades = _legacy_trades_on_frame(
-                df_copy, symbol, or_minutes, sl_pct, tp_pct, trade_size, enable_shorts, cooldown_bars, breakout_buffer_pct
+                df_copy, symbol, or_minutes, sl_pct, tp_pct, trade_size, enable_shorts, cooldown_bars, breakout_buffer_pct,
+                entry_window=entry_window,
             )
 
         # Output candles with IST times (from original df, not UTC-localized df_copy)
-        candle_data = {
-            'index': [idx.strftime('%Y-%m-%dT%H:%M:%S') if hasattr(idx, 'strftime') else str(idx)[:19] for idx in df.index],
-            'open': df['open'].tolist(),
-            'high': df['high'].tolist(),
-            'low': df['low'].tolist(),
-            'close': df['close'].tolist(),
-            'volume': df['volume'].tolist() if 'volume' in df.columns else [0] * len(df),
-        }
+        candle_data = _build_candle_payload(df, session_dates, entry_window)
 
         if not trades:
             return {
@@ -352,6 +397,8 @@ if _NAUTILUS_AVAILABLE:
             self._enable_shorts = config.enable_shorts
             self._cooldown_bars = config.cooldown_bars
             self._breakout_buffer_pct = config.breakout_buffer_pct
+            self._entry_window_start = config.entry_window_start
+            self._entry_window_end = config.entry_window_end
 
             self._current_date = None
             self._or_levels = None  # Dict from calculate_or_levels()
@@ -361,6 +408,11 @@ if _NAUTILUS_AVAILABLE:
             self._position_side = None
             self._last_exit_bar = None
             self._bar_number = 0
+            # Opening range frozen at entry: the trade record must report the
+            # entry session's OR, even when a carried position exits after the
+            # next session has recalculated self._or_levels.
+            self._entry_or_high = None
+            self._entry_or_low = None
 
             self.trades = []
             self._current_entry_time = None
@@ -433,6 +485,13 @@ if _NAUTILUS_AVAILABLE:
             if self._or_levels is None:
                 return
 
+            # Only entries inside the requested days window; the full frame
+            # still warms up the opening range and position state.
+            if self._entry_window_start and self._entry_window_end:
+                session = bar_time_ist.date().isoformat()
+                if not (self._entry_window_start <= session <= self._entry_window_end):
+                    return
+
             if self._is_in_cooldown_bars(self._bar_number, self._last_exit_bar, self._cooldown_bars):
                 return
 
@@ -449,6 +508,8 @@ if _NAUTILUS_AVAILABLE:
                 self._sl_price = close_f * (1 + self._sl_pct / 100)
                 self._tp_price = close_f * (1 - self._tp_pct / 100)
                 self._current_entry_time = bar_time_ist
+                self._entry_or_high = or_high
+                self._entry_or_low = or_low
                 self._position_peak = close_f
                 self._position_low = close_f
             elif long_entry:
@@ -458,6 +519,8 @@ if _NAUTILUS_AVAILABLE:
                 self._sl_price = close_f * (1 - self._sl_pct / 100)
                 self._tp_price = close_f * (1 + self._tp_pct / 100)
                 self._current_entry_time = bar_time_ist
+                self._entry_or_high = or_high
+                self._entry_or_low = or_low
                 self._position_peak = close_f
                 self._position_low = close_f
 
@@ -497,6 +560,12 @@ if _NAUTILUS_AVAILABLE:
                     _sl_price = _ep * (1 - self._sl_pct / 100) if _sl_price is None else _sl_price
                     _tp_price = _ep * (1 + self._tp_pct / 100) if _tp_price is None else _tp_price
 
+            # Store the opening range frozen at entry (not the exit session's,
+            # which may already have been recalculated for a carried position).
+            # getattr: _exit is also exercised on bare instances built via __new__.
+            entry_or_high = getattr(self, '_entry_or_high', None)
+            entry_or_low = getattr(self, '_entry_or_low', None)
+
             self.trades.append({
                 'entry_price': self._entry_price,
                 'exit_price': cur_price,
@@ -511,8 +580,8 @@ if _NAUTILUS_AVAILABLE:
                 'exit_reason': reason,
                 'hold_duration_minutes': hold_minutes,
                 'date': self._current_entry_time.strftime('%Y-%m-%d') if self._current_entry_time else None,
-                'or_high': self._or_levels['or_high'] if self._or_levels else None,
-                'or_low': self._or_levels['or_low'] if self._or_levels else None,
+                'or_high': entry_or_high,
+                'or_low': entry_or_low,
                 'side': self._position_side,
                 'peak_price': round(self._position_peak, 2) if self._position_peak else cur_price,
                 'low_price': round(self._position_low, 2) if self._position_low else cur_price,
@@ -523,6 +592,8 @@ if _NAUTILUS_AVAILABLE:
             self.close_all_positions(self._instrument_id)
             self._position_side = None
             self._entry_price = None
+            self._entry_or_high = None
+            self._entry_or_low = None
             self._sl_price = None
             self._tp_price = None
             self._current_entry_time = None
@@ -540,6 +611,8 @@ if _NAUTILUS_AVAILABLE:
             self._or_defined = False
             self._position_side = None
             self._entry_price = None
+            self._entry_or_high = None
+            self._entry_or_low = None
 else:
     ORBNautilusStrategy = None
 
@@ -555,6 +628,8 @@ if _NAUTILUS_AVAILABLE:
         enable_shorts: bool = False
         cooldown_bars: int = 3
         breakout_buffer_pct: float = 0.3
+        entry_window_start: str | None = None
+        entry_window_end: str | None = None
 else:
     ORBConfig = None
 
@@ -654,8 +729,46 @@ class ORBStrategy(BaseStrategy):
             _or_minutes = -1  # fails the minimum check below instead of raising
         if _or_minutes < 15:
             errors.append("OR Period must be at least 15 minutes")
-        if float(params.get('sl_pct', 1.0)) >= resolve_take_profit_pct(params):
+        elif _or_minutes > 120:
+            errors.append("OR Period must be at most 120 minutes")
+
+        try:
+            _sl_pct = float(params.get('sl_pct', 1.0))
+        except (TypeError, ValueError):
+            _sl_pct = -1.0  # fails the range check below instead of raising
+        if not 0.1 <= _sl_pct <= 5.0:
+            errors.append("Stop Loss % must be between 0.1 and 5.0")
+
+        try:
+            _tp_pct = resolve_take_profit_pct(params)
+        except (TypeError, ValueError):
+            _tp_pct = -1.0  # fails the range check below instead of raising
+        if not 0.2 <= _tp_pct <= 4.0:
+            errors.append("Take Profit % must be between 0.2 and 4.0")
+        if _sl_pct >= _tp_pct:
             errors.append("Stop Loss must be less than Take Profit")
+
+        try:
+            _trade_size = int(params.get('trade_size', 100))
+        except (TypeError, ValueError):
+            _trade_size = -1  # fails the range check below instead of raising
+        if not 1 <= _trade_size <= 5000:
+            errors.append("Trade Size must be between 1 and 5000")
+
+        try:
+            _cooldown_bars = int(params.get('cooldown_bars', 3))
+        except (TypeError, ValueError):
+            _cooldown_bars = -1  # fails the range check below instead of raising
+        if not 0 <= _cooldown_bars <= 20:
+            errors.append("Cooldown Bars must be between 0 and 20")
+
+        try:
+            _breakout_buffer_pct = float(params.get('breakout_buffer_pct', 0.3))
+        except (TypeError, ValueError):
+            _breakout_buffer_pct = -1.0  # fails the range check below instead of raising
+        if not 0.0 <= _breakout_buffer_pct <= 1.0:
+            errors.append("Breakout Buffer % must be between 0.0 and 1.0")
+
         if str(params.get('timeframe', '5')) not in {'1', '5', '15'}:
             errors.append("Timeframe must be one of 1, 5, 15")
 

@@ -56,6 +56,30 @@ describe("Select — reads as a dropdown", () => {
   });
 });
 
+/**
+ * A long selected label in a 320px rail used to hard-clip at the chevron
+ * gutter. `truncate` is the shared answer for both field variants.
+ */
+describe("Select — long values at narrow widths", () => {
+  test("the native field ellipsizes instead of hard-clipping", () => {
+    render(() => (
+      <Select
+        data={[{ value: "long", label: "A very long saved combination name that cannot fit a 320px rail" }]}
+        value="long"
+        data-testid="ellipsis-native"
+      />
+    ));
+    const select = screen.getByTestId("ellipsis-native").querySelector("select")!;
+    expect(select.className).toContain("truncate");
+  });
+
+  test("the searchable input ellipsizes too", () => {
+    render(() => <Select searchable data={["a"]} value="a" data-testid="ellipsis-searchable" />);
+    const input = screen.getByTestId("ellipsis-searchable").querySelector("input")!;
+    expect(input.className).toContain("truncate");
+  });
+});
+
 const UNIVERSES = [
   { value: "all_equity", label: "All NSE" },
   { value: "nifty500", label: "Nifty 500" },
@@ -88,7 +112,7 @@ function option(label: string): HTMLElement {
 }
 
 async function openMenu(): Promise<HTMLElement> {
-  fireEvent.focus(screen.getByRole("combobox"));
+  fireEvent.click(screen.getByRole("combobox"));
   return screen.findByRole("listbox");
 }
 
@@ -178,7 +202,7 @@ describe("Select — portalled listbox (searchable)", () => {
     const onChange = vi.fn();
     render(() => <UniverseHarness onChange={onChange} />);
     const combo = screen.getByRole("combobox");
-    fireEvent.focus(combo);
+    fireEvent.click(combo);
     await screen.findByRole("listbox");
 
     // Highlight index 1 (Nifty 500), then narrow to a single row. Without the
@@ -269,7 +293,7 @@ describe("Select — grouped options", () => {
     const onChange = vi.fn();
     render(() => <Select searchable data={GROUPED_OPTIONS} onChange={onChange} aria-label="Grouped" />);
     const combo = screen.getByRole("combobox");
-    fireEvent.focus(combo);
+    fireEvent.click(combo);
     await screen.findByRole("listbox");
 
     // The header has to exist as a non-option row — otherwise "skipping" it is vacuous.
@@ -289,7 +313,7 @@ describe("Select — grouped options", () => {
   test("(d) a search matching only group B drops group A's now-empty header", async () => {
     render(() => <Select searchable data={GROUPED_OPTIONS} aria-label="Grouped" />);
     const combo = screen.getByRole("combobox");
-    fireEvent.focus(combo);
+    fireEvent.click(combo);
     await screen.findByRole("listbox");
     (combo as HTMLInputElement).value = "trend";
     fireEvent.input(combo);
@@ -696,6 +720,39 @@ describe("Select — control scale and states", () => {
     expect(listboxEl()).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  test("focus alone keeps the searchable listbox closed", () => {
+    render(() => <UniverseHarness />);
+    const combo = screen.getByRole("combobox");
+    fireEvent.focus(combo);
+    expect(listboxEl()).toBeNull();
+    expect(combo).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("ArrowDown opens the listbox and activates the first option", async () => {
+    render(() => <UniverseHarness />);
+    const combo = screen.getByRole("combobox");
+    fireEvent.keyDown(combo, { key: "ArrowDown" });
+    expect(await screen.findByRole("listbox")).toBeInTheDocument();
+    expect(combo).toHaveAttribute("aria-expanded", "true");
+    expect(highlightedText()).toBe("All NSE");
+    expect(combo).toHaveAttribute("aria-activedescendant", option("All NSE").id);
+  });
+
+  test("Escape closes the listbox without clearing the committed value", async () => {
+    const onChange = vi.fn();
+    render(() => (
+      <Select searchable data={UNIVERSES} value="nifty500" onChange={onChange} aria-label="Universe" />
+    ));
+    const combo = screen.getByRole("combobox") as HTMLInputElement;
+    fireEvent.click(combo);
+    await screen.findByRole("listbox");
+    fireEvent.keyDown(combo, { key: "Escape" });
+    expect(listboxEl()).toBeNull();
+    expect(combo).toHaveAttribute("aria-expanded", "false");
+    expect(combo).toHaveValue("Nifty 500");
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });
 
 describe("Select — form error accessibility", () => {
@@ -734,7 +791,13 @@ describe("Select — form error accessibility", () => {
 
     expect(combo).toHaveAttribute("aria-invalid", "true");
     expect(combo).toHaveAttribute("aria-describedby", "universe-error");
+    expect(combo).toHaveAttribute("aria-expanded", "false");
+    // Tabbing into the field must not cover the page with an empty listbox.
     fireEvent.focus(combo);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(combo).toHaveAttribute("aria-expanded", "false");
+    // A click (like Enter/ArrowDown) opens it on demand.
+    fireEvent.click(combo);
     expect(await screen.findByRole("listbox")).toBeInTheDocument();
     expect(combo).toHaveAttribute("aria-expanded", "true");
   });

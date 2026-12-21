@@ -14,6 +14,23 @@ _TTL = 300
 _CACHE_MAX = 200
 
 
+def _futures_source_meta(as_of=None) -> dict:
+    """Yahoo provenance labels for US futures responses.
+
+    Imported lazily (and with a safe fallback) because ``market_data.futures_data``
+    pulls in yfinance, while the replay endpoints of this module do not need it.
+    """
+    try:
+        from market_data.futures_data import source_meta
+    except Exception:
+        return {
+            "source": "yahoo",
+            "as_of": str(as_of) if as_of is not None else None,
+            "delayed": True,
+        }
+    return source_meta(as_of)
+
+
 def _cache_put(key, data):
     if len(_cache) >= _CACHE_MAX:  # evict oldest entries first
         for k in sorted(_cache, key=lambda k: _cache[k]["ts"])[: len(_cache) - _CACHE_MAX + 1]:
@@ -101,7 +118,8 @@ def get_nq(
         else:
             df = yf.download("NQ=F", period=period, interval=interval, progress=False, auto_adjust=True)
         if df.empty:
-            return {"symbol": "NQ=F", "interval": interval, "bars": [], "error": "empty from yfinance"}
+            return {"symbol": "NQ=F", "interval": interval, "bars": [],
+                    "error": "empty from yahoo", **_futures_source_meta()}
         # yfinance with single ticker returns MultiIndex columns; flatten
         if hasattr(df.columns, "levels"):
             df.columns = df.columns.droplevel(1) if df.columns.nlevels > 1 else df.columns
@@ -119,11 +137,20 @@ def get_nq(
                 bars.append({"time": t, "open": round(o, 2), "high": round(h, 2), "low": round(l, 2), "close": round(c, 2), "volume": v})
             except Exception:
                 continue
-        data = {"symbol": "NQ=F", "interval": interval, "count": len(bars), "bars": bars}
+        data = {
+            "symbol": "NQ=F",
+            "interval": interval,
+            "count": len(bars),
+            "bars": bars,
+            **_futures_source_meta(
+                pd.Timestamp(bars[-1]["time"], unit="s", tz="UTC") if bars else None
+            ),
+        }
         _cache[key] = {"ts": now, "data": data}
         return data
     except Exception as e:
-        return {"symbol": "NQ=F", "interval": interval, "bars": [], "error": str(e)}
+        return {"symbol": "NQ=F", "interval": interval, "bars": [],
+                "error": str(e), **_futures_source_meta()}
 
 
 def detect_smc_signals(bars: list, warmup: int = 30) -> list:
@@ -173,8 +200,9 @@ def get_smc_trades(date: str = Query(..., description="YYYY-MM-DD")):
 
     resp = get_nq(period="1d", interval="1m", date=date)
     bars = resp.get("bars") or []
+    source_fields = {k: resp[k] for k in ("source", "as_of", "delayed") if k in resp}
     if len(bars) < 30:
-        out = {"date": date, "bars": bars, "trades": []}
+        out = {"date": date, "bars": bars, "trades": [], **source_fields}
         if resp.get("error"):
             out["error"] = resp["error"]
         return out
@@ -208,7 +236,8 @@ def get_smc_trades(date: str = Query(..., description="YYYY-MM-DD")):
         t.update(result="EOD", pnl=round(last["close"] - t["entry"], 2), exit_time=last["time"], held_bars=len(bars) - 1 - t["entry_idx"])
         trades.append(t)
 
-    data = {"date": date, "count": len(trades), "bars": bars, "trades": trades}
+    data = {"date": date, "count": len(trades), "bars": bars, "trades": trades,
+            **source_fields}
     _cache[key] = {"ts": now, "data": data}
     return data
 

@@ -136,10 +136,10 @@ describe("RotationBoard grouped default", () => {
       "title",
       "Δ rank = RS 1M rank − RS 1W rank (backend). + means the 1-week rank is better than the 1-month rank.",
     );
-    expect(screen.getByTestId("rotation-board-header-state")).toHaveAttribute(
-      "title",
-      "RRG quadrant (RS×Mom vs 50)",
-    );
+    // Grouped mode labels the quadrant on the sticky group header, so the
+    // per-row State column is not rendered at all.
+    expect(screen.queryByTestId("rotation-board-header-state")).not.toBeInTheDocument();
+    expect(document.querySelector('[data-testid^="rotation-board-quadrant-"]')).toBeNull();
   });
 
   test("within-group order is Euclidean distance desc: Consumer (85,35) beats Retail (55,15)", () => {
@@ -195,7 +195,7 @@ describe("RotationBoard grouped default", () => {
     expect(headerMins[4]).toBeGreaterThan(29);
     expect(headerMins[5]).toBeGreaterThan(42);
     expect(headerMins[1]).toBeGreaterThanOrEqual(150);
-    expect(screen.getByTestId("rotation-board-header-state").textContent).toBe("State");
+    expect(screen.queryByTestId("rotation-board-header-state")).not.toBeInTheDocument();
 
     for (const key of ["group", "delta", "return", "rs", "mom"] as const) {
       expect(screen.getByTestId(`rotation-board-sort-${key}`).textContent).not.toContain("…");
@@ -495,6 +495,11 @@ describe("RotationBoard grouped default", () => {
     ];
     renderBoard(rows, "1M", "tech");
 
+    // Grouped rows already carry the quadrant on their sticky group header;
+    // the chip is the flat-mode State column, so sorting brings it back.
+    expect(screen.queryByTestId("rotation-board-quadrant-tech")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("rotation-board-sort-rs"));
+
     const quadrant = screen.getByTestId("rotation-board-quadrant-tech");
     expect(quadrant).toHaveAttribute("data-quadrant", "leading");
     expect(quadrant).toHaveTextContent("LEADING");
@@ -555,6 +560,9 @@ describe("RotationBoard grouped default", () => {
       { rank_delta: 4, breadth: 72, rs_1m: 9.1, status: "booming", covered: 7, members: 10 },
     );
     renderBoard([row], "1M", "tech");
+    // The quadrant chip is the flat-mode State column; grouped mode names the
+    // quadrant on the sticky group header instead.
+    fireEvent.click(screen.getByTestId("rotation-board-sort-return"));
 
     const rowElement = screen.getByTestId("rotation-row-tech");
     expect(screen.queryByTestId("rotation-board-rank-tech")).toBeNull();
@@ -564,7 +572,7 @@ describe("RotationBoard grouped default", () => {
     expect(rowElement.textContent).not.toContain("stocks");
     expect(screen.getByTestId("rotation-board-name-tech")).toHaveAttribute(
       "title",
-      "Technology · leading · 7/10 covered",
+      "Technology · Leading · 7 of 10 members",
     );
     expect(rowElement.getAttribute("aria-label") ?? "").toContain("7 of 10 members covered");
     expect(rowElement).toHaveTextContent("LEADING");
@@ -653,17 +661,23 @@ describe("RotationBoard grouped default", () => {
     expect(header.className).toContain("minmax(92px,104px)");
     expect(header.className).toContain("minmax(40px,44px)");
     expect(header.className).toContain("minmax(52px,56px)");
-    expect(header.className).toContain("minmax(62px,78px)");
-    // Round-4 truncation budget: track minimums + 2px gaps + 4px side padding
-    // must fit a 460px panel inner width so Group never falls below 150px,
-    // while RS/Mom minimums (40/52) leave label+glyph room at their maxes.
+    // Grouped mode drops the State track: the sticky group header names it.
+    expect(header.className).not.toContain("minmax(62px,78px)");
+    // Round-4 truncation budget: grouped track minimums + 2px gaps + 4px side
+    // padding must fit a 460px panel inner width so Group never falls below
+    // 150px, while RS/Mom minimums (40/52) leave label+glyph room at their
+    // maxes. The State track returns only in flat (sorted) mode.
     const mins = [...header.className.matchAll(/minmax\((\d+)px/g)].map((m) => Number(m[1]));
-    expect(mins).toEqual([16, 150, 28, 92, 40, 52, 62]);
+    expect(mins).toEqual([16, 150, 28, 92, 40, 52]);
     expect(mins.reduce((sum, min) => sum + min, 0) + (mins.length - 1) * 2 + 8).toBeLessThanOrEqual(
       460,
     );
     expect(header).toHaveClass("gap-x-[2px]");
     expect(header).toHaveClass("px-[4px]");
+
+    fireEvent.click(screen.getByTestId("rotation-board-sort-return"));
+    expect(header.className).toContain("minmax(62px,78px)");
+    expect(screen.getByTestId("rotation-board-header-state")).toHaveTextContent("State");
 
     const first = screen.getByTestId("rotation-row-r0");
     // Row box (height/padding) lives on the outer container; focus ring on the select button.
@@ -692,7 +706,7 @@ describe("RotationBoard grouped default", () => {
     expect(screen.getByTestId("rotation-row-long").textContent).not.toContain("stocks");
     expect(name).toHaveAttribute(
       "title",
-      "Diversified Financials · weakening · 7/42 covered",
+      "Diversified Financials · Weakening · 7 of 42 members",
     );
     expect(screen.getByTestId("rotation-row-long").getAttribute("aria-label") ?? "").toContain(
       "7 of 42 members covered",
@@ -702,7 +716,7 @@ describe("RotationBoard grouped default", () => {
   test("shows No groups for empty rows, with the header but no group headers", () => {
     renderBoard([], "1M");
     expect(screen.getByTestId("rotation-board")).toHaveTextContent("No groups");
-    expect(screen.getByTestId("rotation-board-header-state")).toHaveTextContent("State");
+    expect(screen.queryByTestId("rotation-board-header-state")).not.toBeInTheDocument();
     expect(document.querySelector('[data-testid^="rotation-board-group-"]')).toBeNull();
   });
 
@@ -972,6 +986,8 @@ describe("RotationBoard axe structure (no nested interactive, label-in-name)", (
       ],
       "1M",
     );
+    // The chip only renders once sorting flattens the groups.
+    fireEvent.click(screen.getByTestId("rotation-board-sort-return"));
 
     const row = screen.getByTestId("rotation-row-tech");
     expect(row.getAttribute("aria-label") ?? "").toMatch(
@@ -1015,7 +1031,7 @@ describe("RotationBoard story fixtures", () => {
   });
 
   test("ranks are a 1..20 permutation and rank_delta never exceeds rank-1", () => {
-    expect([...ROTATION_BOARD_ROWS.map((row) => row.rank)].sort((a, b) => a - b)).toEqual(
+    expect(ROTATION_BOARD_ROWS.map((row) => row.rank).sort((a, b) => a - b)).toEqual(
       Array.from({ length: ROTATION_BOARD_ROWS.length }, (_, index) => index + 1),
     );
     for (const fixtureRow of ROTATION_BOARD_ROWS) {

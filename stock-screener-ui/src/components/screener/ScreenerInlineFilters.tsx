@@ -1,11 +1,11 @@
 import { Show, For } from "solid-js";
 import type { JSX } from "solid-js";
-import { Box, Badge, Button, Paper, Text, typeSize } from "@/ui";
+import { Box, Badge, Button, Paper, Text } from "@/ui";
 import { subscribe, profileMetaById } from "../../state";
 import { useStoreSnapshot } from "../../hooks/useStoreSubscription";
 import { fetchData } from "../../api";
 import { DEFAULT_SCREENER_MODE, DEFAULT_SCREENER_PROVIDER } from "@/config/constants";
-import * as palette from "@/ui/palette";
+import type { ProfileFilter } from "./types";
 
 interface ScreenerInlineFiltersProps {
   activeScreener: string;
@@ -37,7 +37,7 @@ const ROW_CLASS =
 export function ScreenerInlineFilters(props: ScreenerInlineFiltersProps) {
   const store = useStoreSnapshot(subscribe, () => profileMetaById);
   const profileMeta = () => store()?.[props.activeScreener];
-  const filters = (): any[] => profileMeta()?.filters || [];
+  const filters = (): ProfileFilter[] => profileMeta()?.filters || [];
   const notes = () => props.notes ?? [];
   const status = () => props.status ?? "";
   const embedded = () => props.embedded ?? false;
@@ -107,7 +107,7 @@ function FilterNotes(props: { notes: string[] }) {
 }
 
 function FilterChips(props: {
-  filters: any[];
+  filters: ProfileFilter[];
   activeScreener: string;
   provider?: string;
   mode?: string;
@@ -131,21 +131,13 @@ function FilterChips(props: {
           Filters:
         </Text>
         <For each={props.filters}>
-          {(f: any) => (
+          {(f) => (
             <Badge
-              size="xs"
+              size="md"
               variant="light"
               color="secondary"
               title={f.label}
               data-testid={`filter-chip-${f.key}`}
-              style={{
-                "font-size": `${typeSize("micro")}px`,
-                height: "24px",
-                "background-color": palette.SURFACE_ALT,
-                color: palette.TEXT,
-                border: `1px solid ${palette.BORDER}`,
-                "border-radius": 0,
-              }}
             >
               {f.label || f.key}
             </Badge>
@@ -168,7 +160,6 @@ function FilterChips(props: {
               "manual",
             )
           }
-          style={{ "font-size": `${typeSize("micro")}px`, height: "24px", "text-transform": "none" }}
         >
           Apply
         </Button>

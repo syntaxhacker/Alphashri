@@ -8,7 +8,7 @@ import {
   Show,
   type Accessor,
 } from "solid-js";
-import { Box, Menu, MenuDropdown, MenuItem, MenuTarget, Select, Text, ToolbarRow } from "@/ui";
+import { Box, Menu, MenuDropdown, MenuItem, MenuTarget, SegmentedControl, Select, Text, ToolbarRow } from "@/ui";
 import { IconX } from "@/ui/icons";
 import { HomeMonitorView } from "../../components/home/HomeMonitorView";
 import { SessionPulseBar } from "../../components/home/SessionPulseBar";
@@ -480,39 +480,16 @@ export function HomePage(props: HomePageProps) {
           data={HOME_MARKET_OPTIONS}
           onChange={(value) => handleMarketChange(value)}
         />
-        <div
+        <SegmentedControl
           data-testid="home-view-toggle"
-          role="group"
           aria-label="Home view"
-          class="flex items-center gap-1"
-        >
-          <button
-            type="button"
-            data-testid="home-view-monitor"
-            aria-pressed={!isDesk()}
-            class={`min-h-6 rounded-sm border px-2 text-ui-micro ${
-              !isDesk()
-                ? "border-fin-primary bg-fin-surface-alt text-fin-text"
-                : "border-fin-border text-fin-text-muted hover:bg-fin-surface-alt"
-            }`}
-            onClick={() => setView("monitor")}
-          >
-            Monitor
-          </button>
-          <button
-            type="button"
-            data-testid="home-view-desk"
-            aria-pressed={isDesk()}
-            class={`min-h-6 rounded-sm border px-2 text-ui-micro ${
-              isDesk()
-                ? "border-fin-primary bg-fin-surface-alt text-fin-text"
-                : "border-fin-border text-fin-text-muted hover:bg-fin-surface-alt"
-            }`}
-            onClick={() => setView("desk")}
-          >
-            Desk
-          </button>
-        </div>
+          value={view()}
+          onChange={(value) => setView(value === "desk" ? "desk" : "monitor")}
+          data={[
+            { value: "monitor", label: "Monitor", testId: "home-view-monitor" },
+            { value: "desk", label: "Desk", testId: "home-view-desk" },
+          ]}
+        />
         <Show when={isDesk()}>
           <Select
             aria-label="Add window"
@@ -575,7 +552,6 @@ export function HomePage(props: HomePageProps) {
                       type="button"
                       data-testid={`home-layout-tab-${slug(layout.name ?? "")}-close`}
                       aria-label={`Close ${layout.name ?? "Main"} layout`}
-                      title={`Close ${layout.name ?? "Main"} layout`}
                       class={`mr-1 grid h-6 w-6 shrink-0 place-items-center rounded-sm leading-none text-fin-text-muted hover:bg-fin-border hover:text-fin-negative ${
                         config().active === layout.name
                           ? "opacity-100"

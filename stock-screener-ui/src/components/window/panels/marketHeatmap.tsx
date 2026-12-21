@@ -511,7 +511,6 @@ function MarketHeatmapPanel(props: {
               size="xs"
               variant="subtle"
               aria-label="Refresh market snapshot"
-              title="Refresh market snapshot"
               data-testid="market-heatmap-refresh"
               onClick={() => snapshot.refresh(true)}
             >

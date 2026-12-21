@@ -25,6 +25,16 @@ import api.chart_patterns as cp_api
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _clear_enrich_timeout_markers():
+    # Warm the lazy 48 MB instruments parse (tags_for) so the first timed test
+    # measures the stream budget, not a one-time cold load outside it.
+    cp_api.tags_for("__WARM__")
+    cp_api._reset_results_enrich_timeouts()
+    yield
+    cp_api._reset_results_enrich_timeouts()
+
+
 def _make_df(n: int = 80) -> pd.DataFrame:
     idx = pd.date_range("2026-01-01", periods=n, freq="D", tz="UTC")
     base = np.linspace(100.0, 130.0, n)
@@ -188,6 +198,66 @@ def test_results_stream_worker_fast_path_emits_all_items(monkeypatch, caplog):
     assert {it["symbol"] for it in emitted} == {"FASTA", "FASTB"}
     assert all(it["candles"] and it["last_close"] is not None for it in emitted)
     assert "budget deadline" not in caplog.text
+
+
+def test_results_stream_timeout_marks_key_and_repeat_skips_fetch(monkeypatch, caplog):
+    """A stream timeout marks its unfinished keys; a repeat stream within the
+    marker window skips their fetches instead of waiting the budget again."""
+    release = threading.Event()
+    started = threading.Event()
+    calls: list = []
+    calls_lock = threading.Lock()
+    df = _make_df()
+
+    def _fetch(symbol, timeframe, **kwargs):
+        with calls_lock:
+            calls.append(symbol)
+        if symbol == "SLOW":
+            started.set()
+            release.wait(10.0)
+        return df
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _fetch)
+    monkeypatch.setattr(cp_api, "_RESULTS_ENRICH_TIMEOUT_SEC", 0.2, raising=False)
+
+    out: queue.Queue = queue.Queue()
+    with caplog.at_level("WARNING", logger="api.chart_patterns"):
+        worker, _ = _run_worker(
+            cp_api._stream_results_worker,
+            {
+                "items": [_hit("SLOW")], "default_timeframe": "1D",
+                "fetch_lb": cp_api.config.READ_LOOKBACK_BARS,
+                "lookback_bars": None, "out": out, "stop": threading.Event(),
+            },
+        )
+        try:
+            assert started.wait(timeout=1.0), "slow fetch never started"
+            assert not worker.is_alive()
+            assert cp_api._results_enrich_recently_timed_out(("SLOW", "1D"))
+            _drain(out)
+        finally:
+            release.set()
+            worker.join(5.0)
+
+    with calls_lock:
+        calls.clear()
+    out2: queue.Queue = queue.Queue()
+    worker2, elapsed2 = _run_worker(
+        cp_api._stream_results_worker,
+        {
+            "items": [_hit("SLOW"), _hit("FAST")], "default_timeframe": "1D",
+            "fetch_lb": cp_api.config.READ_LOOKBACK_BARS,
+            "lookback_bars": None, "out": out2, "stop": threading.Event(),
+        },
+    )
+    assert not worker2.is_alive()
+    events = _drain(out2)
+    with calls_lock:
+        assert calls == ["FAST"], f"marked key was fetched again: {calls}"
+    assert elapsed2 < 1.0
+    emitted = {payload["symbol"]: payload for kind, payload in events if kind == "item"}
+    assert emitted["SLOW"]["candles"] == []
+    assert emitted["FAST"]["candles"]
 
 
 def test_results_stream_worker_zero_budget_disables_deadline(monkeypatch, caplog):

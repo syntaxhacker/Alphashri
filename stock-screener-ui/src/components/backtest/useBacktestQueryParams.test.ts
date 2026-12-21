@@ -5,10 +5,13 @@ import {
   configToPayload,
   decodeConfig,
   encodeConfig,
+  parseBacktestQuery,
+  payloadToUrl,
+  sanitizeConfigPayload,
   urlToPayload,
   type BacktestConfigInput,
 } from "./useBacktestQueryParams";
-import { DEFAULT_DAYS } from "../../state/backtest";
+import { DEFAULT_DAYS, MAX_BACKTEST_DAYS } from "../../state/backtest";
 import { getStrategyDefaults } from "../../config/backtestDefaults";
 
 // Backend orb get_params defaults (orb.py) — the values URL stripping must
@@ -65,6 +68,45 @@ describe("backtest URL payload round-trip", () => {
     expect(urlToPayload(new URLSearchParams("?p=not-valid-lz"))).toBeNull();
   });
 
+  test("plain query parameters load a readable config without compression", () => {
+    expect(
+      urlToPayload(
+        new URLSearchParams("?strategy=pattern_trade&symbols=WAAREEENER&days=365"),
+      ),
+    ).toEqual({
+      strategy: "pattern_trade",
+      symbols: ["WAAREEENER"],
+      days: 365,
+    });
+  });
+
+  test("plain query accepts repeated/comma symbols, pattern shortcut and costs flag", () => {
+    expect(
+      urlToPayload(
+        new URLSearchParams(
+          "?strategy=pattern_trade&symbol=waareeener&symbol=TCS&pattern=bear_flag&includeCosts=false",
+        ),
+      ),
+    ).toEqual({
+      strategy: "pattern_trade",
+      symbols: ["WAAREEENER", "TCS"],
+      includeCosts: false,
+      params: { pattern_id: "bear_flag" },
+    });
+  });
+
+  test("payloadToUrl percent-encodes '+' so shared links stay intact", () => {
+    // This payload's compressed form contains '+'.
+    const url = payloadToUrl({ strategy: "pattern_trade", symbols: ["WAAREEENER"], days: 365 });
+    expect(url).not.toBeNull();
+    expect(url!.slice(2)).not.toContain("+");
+    expect(urlToPayload(new URLSearchParams(url!))).toEqual({
+      strategy: "pattern_trade",
+      symbols: ["WAAREEENER"],
+      days: 365,
+    });
+  });
+
   test("sl_pct and stop_loss_pct round-trip as distinct keys", () => {
     const params = { sl_pct: 2.0, stop_loss_pct: 0.7, tp_pct: 3.0, take_profit_pct: 4.0 };
     expect(decodeConfig(encodeConfig({ strategy: "orb", params }))).toEqual({
@@ -101,6 +143,153 @@ describe("backtest URL payload round-trip", () => {
     expect(DEFAULT_DAYS).toBe(90);
     expect(configToPayload(orbInput({ ...ORB_BACKEND_DEFAULTS }))).toEqual({});
     expect(configToPayload({ ...orbInput({ ...ORB_BACKEND_DEFAULTS }), days: 180 }).days).toBe(180);
+  });
+});
+
+const encodedPayload = (raw: unknown) =>
+  `?p=${compressToEncodedURIComponent(JSON.stringify(raw))}`;
+
+describe("malformed p= payloads are validated, never thrown", () => {
+  test.each([
+    ["symbols string", { y: "NIFTY" }],
+    ["strategy number", { s: 123 }],
+    ["symbols object", { y: { a: 1 } }],
+  ])("rejects %s", (_label, raw) => {
+    expect(() => urlToPayload(new URLSearchParams(encodedPayload(raw)))).not.toThrow();
+    expect(urlToPayload(new URLSearchParams(encodedPayload(raw)))).toBeNull();
+    const parsed = parseBacktestQuery(new URLSearchParams(encodedPayload(raw)));
+    expect(parsed.payload).toBeNull();
+    expect(parsed.issues.length).toBeGreaterThan(0);
+  });
+
+  test("non-object JSON payloads are rejected", () => {
+    for (const raw of [null, 42, "text", [1, 2]]) {
+      expect(sanitizeConfigPayload(raw).valid).toBe(false);
+    }
+  });
+
+  test("keeps valid fields and reports the bad ones", () => {
+    const parsed = parseBacktestQuery(
+      new URLSearchParams(encodedPayload({ s: "orb", y: ["RELIANCE", 42, "tcs"], d: "abc" })),
+    );
+    expect(parsed.payload).toEqual({ strategy: "orb", symbols: ["RELIANCE", "TCS"] });
+    expect(parsed.issues.join(" ")).toMatch(/symbol/i);
+    expect(parsed.issues.join(" ")).toMatch(/days/i);
+  });
+
+  test("drops non-primitive param values", () => {
+    const parsed = parseBacktestQuery(
+      new URLSearchParams(encodedPayload({ r: { sl_pct: { nested: 1 }, timeframe: [1] } })),
+    );
+    expect(parsed.payload).toBeNull();
+    expect(parsed.issues.length).toBeGreaterThan(0);
+  });
+
+  test("normalizes and clamps days", () => {
+    expect(urlToPayload(new URLSearchParams(encodedPayload({ d: "365" })))?.days).toBe(365);
+    expect(urlToPayload(new URLSearchParams(encodedPayload({ d: 45.9 })))?.days).toBe(45);
+    expect(urlToPayload(new URLSearchParams(encodedPayload({ d: 1e9 })))?.days).toBe(
+      MAX_BACKTEST_DAYS,
+    );
+    expect(urlToPayload(new URLSearchParams(encodedPayload({ d: -5 })))?.days).toBe(1);
+    expect(urlToPayload(new URLSearchParams(encodedPayload({ d: "abc" })))).toBeNull();
+    expect(urlToPayload(new URLSearchParams(encodedPayload({ d: {} })))).toBeNull();
+  });
+
+  test("normalizes enum options and clamps numbers to the generated schema", () => {
+    const payload = urlToPayload(
+      new URLSearchParams(
+        encodedPayload({
+          s: "trendline_fvg",
+          r: {
+            timeframe: "15",
+            side: "sideways",
+            min_touches: -5,
+            max_hold_bars: 999999,
+          },
+        }),
+      ),
+    );
+    expect(payload?.params).toEqual({
+      timeframe: "1D",
+      side: "both",
+      min_touches: 2,
+      max_hold_bars: 500,
+    });
+  });
+
+  test("normalizes cost flags and drops unreadable ones", () => {
+    expect(urlToPayload(new URLSearchParams(encodedPayload({ c: "yes" })))?.includeCosts).toBe(true);
+    expect(urlToPayload(new URLSearchParams(encodedPayload({ c: "0" })))?.includeCosts).toBe(false);
+    expect(urlToPayload(new URLSearchParams(encodedPayload({ c: "maybe" })))).toBeNull();
+  });
+
+  test("drops unknown strategy ids together with their params", () => {
+    const parsed = parseBacktestQuery(
+      new URLSearchParams(encodedPayload({ s: "unknown_strategy_xyz", r: { sl_pct: 2 } })),
+    );
+    expect(parsed.payload).toBeNull();
+    expect(parsed.issues.join(" ")).toContain("unknown_strategy_xyz");
+  });
+
+  test("drops unknown variation ids when the registry is available", () => {
+    const search = new URLSearchParams("?variation=does-not-exist-123");
+    expect(urlToPayload(search)).toEqual({ variation: "does-not-exist-123" });
+    const parsed = parseBacktestQuery(search, { variationIds: new Set(["real-id"]) });
+    expect(parsed.payload).toBeNull();
+    expect(parsed.issues.join(" ")).toContain("does-not-exist-123");
+  });
+
+  test("drops unknown pattern shortcut ids", () => {
+    expect(urlToPayload(new URLSearchParams("?pattern=not_a_pattern"))).toBeNull();
+    expect(urlToPayload(new URLSearchParams("?pattern=bear_flag"))).toEqual({
+      params: { pattern_id: "bear_flag" },
+    });
+  });
+});
+
+describe("p= precedence over plain params", () => {
+  const validP = compressToEncodedURIComponent(JSON.stringify({ d: 120, y: ["TCS"] }));
+
+  test("a fully valid p= wins", () => {
+    const parsed = parseBacktestQuery(
+      new URLSearchParams(`?strategy=trendline_fvg&days=30&p=${validP}`),
+    );
+    expect(parsed.source).toBe("p");
+    expect(parsed.payload).toEqual({ days: 120, symbols: ["TCS"] });
+  });
+
+  test("a fully valid p= suppresses issues from shadowed plain params", () => {
+    const parsed = parseBacktestQuery(new URLSearchParams(`?days=abc&p=${validP}`));
+    expect(parsed.source).toBe("p");
+    expect(parsed.issues).toEqual([]);
+  });
+
+  test("a corrupt p= falls back to plain params", () => {
+    const parsed = parseBacktestQuery(
+      new URLSearchParams("?strategy=trendline_fvg&days=30&p=not-valid-lz"),
+    );
+    expect(parsed.source).toBe("plain");
+    expect(parsed.payload).toEqual({ strategy: "trendline_fvg", days: 30 });
+    expect(parsed.issues.length).toBeGreaterThan(0);
+  });
+
+  test("a partially invalid p= falls back to plain params", () => {
+    const badP = compressToEncodedURIComponent(
+      JSON.stringify({ d: { nested: true }, y: ["TCS"] }),
+    );
+    const parsed = parseBacktestQuery(
+      new URLSearchParams(`?strategy=trendline_fvg&days=30&p=${badP}`),
+    );
+    expect(parsed.source).toBe("plain");
+    expect(parsed.payload).toEqual({ strategy: "trendline_fvg", days: 30 });
+  });
+
+  test("a partially invalid p= without plain params keeps its valid fields", () => {
+    const badP = compressToEncodedURIComponent(JSON.stringify({ s: "orb", d: {} }));
+    const parsed = parseBacktestQuery(new URLSearchParams(`?p=${badP}`));
+    expect(parsed.source).toBe("p");
+    expect(parsed.payload).toEqual({ strategy: "orb" });
   });
 });
 

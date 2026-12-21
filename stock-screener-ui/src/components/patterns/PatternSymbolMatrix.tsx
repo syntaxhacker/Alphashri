@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { alpha } from "@/ui/alpha";
 import { badgeTone, componentTokenVar } from "@/ui/componentTokens";
 import { Box, Text } from "@/ui";
@@ -12,7 +12,7 @@ import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { hasIndexMembers } from "@/config/indexGroups";
 import { MembersButton } from "./MembersButton";
-import { PatternScrollRegion } from "./PatternScrollRegion";
+import { PatternScrollRegion, useRovingRowNavigation } from "./PatternScrollRegion";
 import {
   formatTfLabel,
   isFresherHit,
@@ -47,11 +47,14 @@ const MIN_MATRIX_WIDTH = 720;
 const MIN_COLUMN_WIDTH = 76;
 
 interface PreparedChips {
+  /** First page of chips, rendered while collapsed. */
   shown: PatternMatrixHitDTO[];
+  /** Every chip, revealed by the `+N` control. */
+  ordered: PatternMatrixHitDTO[];
   extra: number;
 }
 
-const EMPTY_CHIPS: PreparedChips = { shown: [], extra: 0 };
+const EMPTY_CHIPS: PreparedChips = { shown: [], ordered: [], extra: 0 };
 
 const STATUS_RANK: Record<string, number> = { confirmed: 0, forming: 1, failed: 2, marginal: 2 };
 const DIRECTION_RANK: Record<string, number> = { bullish: 0, bearish: 1, neutral: 2 };
@@ -257,7 +260,9 @@ function PatternChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternM
         props.onSelect(hit());
       }}
       title={`${label()} — ${displayStatusForHit(hit()).label}`}
-      className="inline-flex h-4 shrink-0 cursor-pointer select-none items-center whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none"
+      // h-6 (24px) meets the WCAG 2.5.8 target minimum; the dense row grows to
+      // fit and the table's measured row height keeps spacer maths honest.
+      className="inline-flex h-6 shrink-0 cursor-pointer select-none items-center whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none"
       style={{
         "border-color": alpha(textToneChartColor(tone()), 0.45),
         background: componentTokenVar(`ui-badge-${badge()}-wash`),
@@ -304,13 +309,41 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
       if (cached && cached.tfs === tfs) {
         derived = cached.derived;
       } else {
-        const byTimeframe = new Map<string, PatternMatrixHitDTO>();
+        // Group the surviving hits per timeframe: the glyph columns, the row's
+        // best and the chip list all read from this one pass, never from the
+        // backend cell map alone (that map still describes hits the active
+        // filters may have removed).
+        const groups = new Map<string, PatternMatrixHitDTO[]>();
         for (const hit of row.hits) {
           if (!allowed.has(hit.timeframe)) continue;
-          const prev = byTimeframe.get(hit.timeframe);
-          if (!prev || isFresherHit(hit, prev)) byTimeframe.set(hit.timeframe, hit);
+          const group = groups.get(hit.timeframe);
+          if (group) group.push(hit);
+          else groups.set(hit.timeframe, [hit]);
         }
-        const hits = [...byTimeframe.values()];
+        const timeframes: Record<string, MatrixCell> = {};
+        const hits: PatternMatrixHitDTO[] = [];
+        for (const [tf, group] of groups) {
+          let latest = group[0];
+          for (const hit of group) {
+            if (isFresherHit(hit, latest)) latest = hit;
+          }
+          hits.push(latest);
+          const base = row.timeframes[tf];
+          // The backend cell aggregates every stored hit for the timeframe
+          // while `row.hits` carries only the latest per timeframe. Keep the
+          // aggregate count while the cell still describes a surviving hit;
+          // once filters remove that hit, only what is left is real.
+          const baseStillShown =
+            base != null && (base.best_id == null || group.some((hit) => hit.id === base.best_id));
+          timeframes[tf] = {
+            direction: latest.direction,
+            status: latest.status,
+            count: baseStillShown ? Math.max(base.count, group.length) : group.length,
+            confidence: latest.confidence ?? base?.confidence ?? null,
+            patterns: latest.pattern_name ? [latest.pattern_name] : [],
+            best_id: latest.id ?? null,
+          };
+        }
         if (hits.length === 0) {
           derived = null;
         } else {
@@ -329,10 +362,14 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
             const backendBest = hits.find((hit) => sameMatrixHit(row.best!, hit));
             if (backendBest) best = backendBest;
           }
-          derived = { ...row, hits, best, hit_count: hits.length };
+          derived = { ...row, hits, best, hit_count: hits.length, timeframes };
           const ordered = orderedChips(hits);
           const shown = ordered.slice(0, MAX_CHIPS);
-          chipsByRow.set(derived, { shown, extra: ordered.length - shown.length });
+          chipsByRow.set(derived, {
+            shown,
+            ordered,
+            extra: ordered.length - shown.length,
+          });
         }
         cached = { tfs, derived };
         rowCache.set(row, cached);
@@ -343,12 +380,47 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
     return out;
   });
 
+  const [rootEl, setRootEl] = createSignal<HTMLDivElement>();
+  // One row in the tab order; Up/Down/Home/End move focus across the full
+  // sorted set (the table keeps the focused row mounted while virtualizing).
+  const roving = useRovingRowNavigation({
+    container: rootEl,
+    rowCount: () => visibleRows().length,
+  });
+
+  // `+N` reveals the chips the collapsed cell hides, per symbol.
+  const [expandedChips, setExpandedChips] = createSignal<ReadonlySet<string>>(new Set());
+  const isChipsExpanded = (symbol: string) => expandedChips().has(symbol);
+  const toggleChips = (symbol: string) =>
+    setExpandedChips((prev) => {
+      const next = new Set(prev);
+      if (next.has(symbol)) next.delete(symbol);
+      else next.add(symbol);
+      return next;
+    });
+
   const onRowClick = (row: PatternMatrixRow) => {
     if (row.best) props.onSelect(row.best);
   };
 
+  // `range_pos` is only produced by the consolidation detector (a base hit);
+  // every other pattern leaves it null. A window without a single base
+  // position would render the Pos % column as nothing but dashes, so it is
+  // dropped entirely instead. A memo (not a plain read) keeps the columns memo
+  // from rebuilding on row churn while the boolean stays unchanged.
+  const hasPosValues = createMemo(() =>
+    visibleRows().some(
+      (row) =>
+        row.best != null &&
+        isBaseHit(row.best) &&
+        row.best.range_pos != null &&
+        Number.isFinite(row.best.range_pos),
+    ),
+  );
+
   // Cell renderers read the volatile props (selection, chip callbacks) only when
-  // invoked, so this memo depends solely on the ordered timeframe list.
+  // invoked, so this memo depends solely on the ordered timeframe list (plus
+  // the Pos % presence boolean, which only notifies when it flips).
   const columns = createMemo<TableColumnDef<PatternMatrixRow>[]>(() => {
     matrixStats.columnsBuilds += 1;
     const tfColumns: TableColumnDef<PatternMatrixRow>[] = orderedTimeframes().map((tf) => ({
@@ -418,55 +490,92 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
           <NumText value={ctx.row.original.best?.confidence} format={formatScore} />
         ),
       },
-      {
-        id: "pos",
-        header: () => (
-          <abbr
-            title="Position within the pattern's price range, 0% at the low and 100% at the high."
-            className="cursor-help no-underline"
-          >
-            Pos %
-          </abbr>
-        ),
-        accessorFn: (row) => row.best?.range_pos ?? null,
-        size: 64,
-        meta: { align: "right" },
-        cell: (ctx) => {
-          const best = ctx.row.original.best;
-          return (
-            <NumText
-              // accessorFn stays numeric for sorting; only the rendered cell
-              // is gated because non-base rows have no meaningful range_pos.
-              value={isBaseHit(best) ? best?.range_pos : null}
-              format={formatRangePos}
-              testId={`patterns-matrix-pos-${ctx.row.original.symbol}`}
-            />
-          );
-        },
-      },
+      // Shown only when the loaded window actually carries a base position:
+      // a full column of dashes teaches nothing (see `hasPosValues`).
+      ...(hasPosValues()
+        ? [
+            {
+              id: "pos",
+              header: () => (
+                <abbr
+                  title="Position within a consolidation base's price range: 0% at the base low, 100% at the base high. Only consolidation patterns have a base range, so every other pattern shows a dash."
+                  className="cursor-help no-underline"
+                >
+                  Pos %
+                </abbr>
+              ),
+              accessorFn: (row: PatternMatrixRow) => row.best?.range_pos ?? null,
+              size: 64,
+              meta: { align: "right" },
+              cell: (ctx) => {
+                const best = ctx.row.original.best;
+                return (
+                  <NumText
+                    // accessorFn stays numeric for sorting; only the rendered
+                    // cell is gated because non-base rows have no meaningful
+                    // range_pos.
+                    value={isBaseHit(best) ? best?.range_pos : null}
+                    format={formatRangePos}
+                    testId={`patterns-matrix-pos-${ctx.row.original.symbol}`}
+                  />
+                );
+              },
+            } satisfies TableColumnDef<PatternMatrixRow>,
+          ]
+        : []),
       {
         id: "patterns",
         header: "Patterns",
-        accessorKey: "hit_count",
-        meta: { align: "center" },
+        // Sort by the chips the cell actually shows (the filtered hits), not
+        // the backend hit_count, which may count hits the active filters hid.
+        accessorFn: (row) => row.hits.length,
+        // Left like the chip row itself: a centred header over a left-aligned
+        // chip stack was the mismatch the audit flagged.
+        meta: { align: "left" },
         cell: (ctx) => {
-          const chips = chipsByRow.get(ctx.row.original) ?? EMPTY_CHIPS;
+          const chips = () => chipsByRow.get(ctx.row.original) ?? EMPTY_CHIPS;
+          const symbol = () => ctx.row.original.symbol;
+          const expanded = () => isChipsExpanded(symbol());
+          const shown = () => (expanded() ? chips().ordered : chips().shown);
           const title = () => {
-            const labels = chips.shown.map(
+            const labels = shown().map(
               (hit) => `${hit.pattern_name} ${formatTfLabel(hit.timeframe)}`,
             );
-            if (chips.extra > 0) labels.push(`+${chips.extra} more`);
+            if (!expanded() && chips().extra > 0) labels.push(`+${chips().extra} more`);
             return labels.join(", ") || undefined;
           };
           return (
             <Box className="flex items-center gap-1 overflow-hidden" title={title()}>
-              <For each={chips.shown}>
+              <For each={shown()}>
                 {(hit) => <PatternChip hit={hit} onSelect={props.onSelect} />}
               </For>
-              <Show when={chips.extra > 0}>
-                <Text c="dimmed" className="shrink-0 text-ui-micro leading-none">
-                  {`+${chips.extra}`}
-                </Text>
+              <Show when={chips().extra > 0}>
+                {/* The overflow count is an action, not a caption: it is
+                    focusable and reveals the hidden chips (and collapses them). */}
+                <button
+                  type="button"
+                  data-testid={`patterns-matrix-chips-more-${symbol()}`}
+                  aria-expanded={expanded()}
+                  aria-label={
+                    expanded()
+                      ? `Show fewer patterns for ${symbol()}`
+                      : `Show ${chips().extra} more patterns for ${symbol()}`
+                  }
+                  title={expanded() ? "Show fewer patterns" : `Show ${chips().extra} more patterns`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    toggleChips(symbol());
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    toggleChips(symbol());
+                  }}
+                  className="inline-flex h-6 shrink-0 cursor-pointer items-center rounded-[3px] border border-fin-border px-1 text-ui-micro leading-none text-fin-text-muted hover:text-fin-text focus-visible:outline-2 focus-visible:outline-fin-primary"
+                >
+                  {expanded() ? "−" : `+${chips().extra}`}
+                </button>
               </Show>
             </Box>
           );
@@ -478,23 +587,30 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
   const activeSymbol = () => props.activeSymbol ?? null;
 
   return (
+    <div ref={setRootEl} className="flex min-h-0 min-w-0 flex-1 flex-col">
     <PatternScrollRegion
       testId="patterns-matrix-scroll-region"
       cueTestId="patterns-matrix-scroll-cue"
       ariaLabel="Pattern matrix, scroll vertically for more rows and sideways for more columns"
       stickyFirstColumn
       vertical
+      onKeyDown={roving.onKeyDown}
     >
       <TanStackTable<PatternMatrixRow>
         data={visibleRows()}
         columns={columns()}
         dataTestId="patterns-symbol-matrix"
+        ariaLabel="Pattern symbol matrix"
         dense
         loading={props.loading}
         emptyMessage={props.emptyMessage ?? PATTERNS_EMPTY_COPY}
         enableSorting
         stickyHeader
         fillContainer
+        // True windowing: the table's own scrollport owns vertical overflow,
+        // so a large matrix mounts only the window around the viewport.
+        virtualize
+        focusIndex={roving.index()}
         // One derived width keeps the table inside its panel: it scrolls rather
         // than widening the docked-chart viewport at 1366px.
         minTableWidth={Math.max(MIN_MATRIX_WIDTH, columns().length * MIN_COLUMN_WIDTH)}
@@ -508,12 +624,19 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
               }
             : undefined
         }
-        getRowAttributes={(row) => ({
-          "data-active": activeSymbol() && row.symbol === activeSymbol() ? "true" : undefined,
-        })}
+        getRowAttributes={(row, index) => {
+          const active = Boolean(activeSymbol() && row.symbol === activeSymbol());
+          return {
+            // Announced, not only painted: aria-current names the docked row;
+            // data-active stays for the visual tests.
+            ...(active ? { "data-active": "true", "aria-current": "true" } : {}),
+            ...roving.rowAttributes(index),
+          };
+        }}
         getRowTestId={(row) => `patterns-matrix-row-${row.symbol}`}
         onSortedRowsChange={props.onRowsChange}
       />
     </PatternScrollRegion>
+    </div>
   );
 }

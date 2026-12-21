@@ -21,8 +21,16 @@ export function NavbarLinksGroup(props: NavbarLinksGroupProps) {
     const IconC = props.icon;
     return (
       <Box
-        role="button"
-        onClick={() => {
+        component="a"
+        href={props.link}
+        onClick={(event: MouseEvent) => {
+          // Preserve native link affordances (new tab/window via middle-click or
+          // modifier-click, right-click copy link); plain clicks stay SPA-fast.
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+            props.onNavigate?.();
+            return;
+          }
+          event.preventDefault();
           navigate(props.link);
           props.onNavigate?.();
         }}
@@ -31,7 +39,7 @@ export function NavbarLinksGroup(props: NavbarLinksGroupProps) {
         id={`nav-link-${props.label.toLowerCase().replace(/\s+/g, "-")}`}
         aria-label={props.label}
         title={props.label}
-        className="flex items-center gap-1.5 rounded-fin px-1.5 py-1 min-w-0 cursor-pointer transition-colors"
+        className="flex items-center gap-1.5 rounded-fin px-1.5 py-1 min-w-0 cursor-pointer transition-colors no-underline"
         style={{
           "justify-content": collapsed() ? "center" : "flex-start",
           ...(props.active

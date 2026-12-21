@@ -121,8 +121,8 @@ describe("OrderFlowPage", () => {
     expect(await screen.findByTestId("orderflow-footprint-canvas")).toBeInTheDocument();
     expect(screen.getByTestId("orderflow-stat-last")).toHaveTextContent("25,750.50");
     expect(screen.getByTestId("orderflow-stat-delta")).toHaveTextContent("+120");
-    expect(screen.getByText("5-level book")).toBeInTheDocument();
-    expect(screen.getByText("side inferred")).toBeInTheDocument();
+    expect(screen.getByTestId("orderflow-stat-feed")).toHaveTextContent("5-level book");
+    expect(screen.getByText(/Side is inferred from the touch/)).toBeInTheDocument();
     expect(screen.getByText("BIG ORDERS")).toBeInTheDocument();
     expect(screen.getByText("RESTING WALLS")).toBeInTheDocument();
     expect(screen.getByTestId("orderflow-stats-table")).toBeInTheDocument();
@@ -204,6 +204,49 @@ describe("OrderFlowPage", () => {
     mockedSession.mockRejectedValue(new Error("broker session expired"));
     render(() => <OrderFlowPage />);
     expect(await screen.findByTestId("orderflow-error")).toHaveTextContent("broker session expired");
+    // The failed fetch still offers a retry instead of a dead end.
+    expect(screen.getByTestId("orderflow-refresh")).toBeInTheDocument();
+  });
+
+  test("describes a non-Error rejection instead of rendering [object Object]", async () => {
+    mockedStatus.mockRejectedValue({ detail: "broker session expired" });
+    mockedSession.mockRejectedValue({ detail: "broker session expired" });
+    render(() => <OrderFlowPage />);
+
+    const alert = await screen.findByTestId("orderflow-error");
+    expect(alert).toHaveTextContent("broker session expired");
+    expect(alert).not.toHaveTextContent("[object Object]");
+  });
+
+  test("retries an initial-load failure from the error band", async () => {
+    mockedStatus
+      .mockRejectedValueOnce(new Error("upstream down"))
+      .mockResolvedValue(sampleOrderFlowStatus() as never);
+    mockedSession.mockRejectedValueOnce(new Error("upstream down")).mockResolvedValue({
+      live: false,
+      session: null,
+      symbol: "NIFTY-FUT",
+      reason: "no_session",
+      market_open: true,
+      capabilities: { depth_levels: 5, has_order_counts: true, prints: true, side_inferred: true },
+    } as never);
+    render(() => <OrderFlowPage />);
+
+    await screen.findByTestId("orderflow-error");
+    fireEvent.click(screen.getByTestId("orderflow-retry"));
+    await waitFor(() => expect(mockedSession).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByTestId("orderflow-error")).not.toBeInTheDocument());
+  });
+
+  test("legend distinguishes buy prints from sell prints", async () => {
+    mockedSession.mockResolvedValue(sampleOrderFlowPayload() as never);
+    render(() => <OrderFlowPage />);
+    await screen.findByTestId("orderflow-footprint-canvas");
+
+    expect(screen.getByText("Buy print")).toBeInTheDocument();
+    expect(screen.getByText("Sell print")).toBeInTheDocument();
+    // The old single swatch only showed the buy ink.
+    expect(screen.queryByText("Print")).not.toBeInTheDocument();
   });
 
   test("shows candle legend only in candles view", async () => {
@@ -310,7 +353,7 @@ describe("OrderFlowPage", () => {
     expect(readout).toHaveTextContent("");
   });
 
-  test("disconnected Fyers health produces one friendly toast, stale hint and alert", async () => {
+  test("disconnected Fyers health shows the primary alert and inline hint, without a toast", async () => {
     mockFetchBrokerHealth.mockResolvedValue({
       connected: false,
       broker: "fyers",
@@ -320,23 +363,19 @@ describe("OrderFlowPage", () => {
     });
     render(() => <OrderFlowPage />);
 
-    await waitFor(() => expect(mockAddNotification).toHaveBeenCalledTimes(1));
-    expect(mockAddNotification).toHaveBeenCalledWith({
-      type: "error",
-      message:
+    await waitFor(() =>
+      expect(screen.getByTestId("orderflow-broker-alert")).toHaveTextContent(
         "Fyers token expired or missing. Reconnect Fyers in Settings → Brokers, then start the recorder.",
-      duration: 15000,
-    });
-
+      ),
+    );
     expect(screen.getByTestId("orderflow-stat-feed")).toHaveTextContent(
       "token expired/missing · reconnect",
     );
-    expect(screen.getByTestId("orderflow-broker-alert")).toHaveTextContent(
-      "Fyers token expired or missing. Reconnect Fyers in Settings → Brokers, then start the recorder.",
-    );
+    // Two surfaces only: the primary alert and the inline feed hint.
+    expect(mockAddNotification).not.toHaveBeenCalled();
   });
 
-  test("repeated broker-health polls do not duplicate the disconnect toast", async () => {
+  test("repeated broker-health polls keep one alert and never toast", async () => {
     vi.useFakeTimers();
     mockFetchBrokerHealth.mockResolvedValue({
       connected: false,
@@ -347,13 +386,15 @@ describe("OrderFlowPage", () => {
     });
     render(() => <OrderFlowPage />);
     await vi.advanceTimersByTimeAsync(0);
-    expect(mockAddNotification).toHaveBeenCalledTimes(1);
     expect(mockFetchBrokerHealth).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByTestId("orderflow-broker-alert")).toHaveLength(1);
+    expect(mockAddNotification).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(60_000);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(mockFetchBrokerHealth).toHaveBeenCalledTimes(3);
-    expect(mockAddNotification).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByTestId("orderflow-broker-alert")).toHaveLength(1);
+    expect(mockAddNotification).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 

@@ -25,6 +25,13 @@ import api.chart_patterns as cp_api
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(autouse=True)
+def _clear_enrich_timeout_markers():
+    cp_api._reset_results_enrich_timeouts()
+    yield
+    cp_api._reset_results_enrich_timeouts()
+
+
 def _make_df(n: int = 80) -> pd.DataFrame:
     idx = pd.date_range("2026-01-01", periods=n, freq="D", tz="UTC")
     base = np.linspace(100.0, 130.0, n)
@@ -306,3 +313,36 @@ def test_pool_failure_under_budget_logs_skipped_fallback(monkeypatch, caplog):
     assert "executor setup failed" in caplog.text
     assert "serial fallback skipped" in caplog.text
     assert "POOLFAIL 1D" in caplog.text
+
+
+def test_recent_timeout_is_not_retried_immediately(monkeypatch):
+    """A repeat load inside the timeout window skips the hung key."""
+    fetch, release, wait_idle = _blocking_fetch()
+    calls: list = []
+
+    def _counting_fetch(symbol, timeframe, **kwargs):
+        calls.append((symbol, timeframe))
+        return fetch(symbol, timeframe, **kwargs)
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _counting_fetch)
+    monkeypatch.setattr(cp_api, "_RESULTS_ENRICH_TIMEOUT_SEC", 0.1, raising=False)
+
+    try:
+        thread, outcome, elapsed = _call_bounded(
+            lambda: cp_api._enrich_with_candles([_hit("SLOWX")], "1D")
+        )
+        assert not thread.is_alive(), f"enrichment hung past deadline ({elapsed:.2f}s)"
+        assert "error" not in outcome, outcome.get("error")
+        assert len(calls) == 1
+    finally:
+        release.set()
+        wait_idle()
+
+    started = time.monotonic()
+    out = cp_api._enrich_with_candles([_hit("SLOWX")], "1D")
+    repeat_elapsed = time.monotonic() - started
+
+    assert len(calls) == 1, "recently timed-out key must not be fetched again"
+    assert repeat_elapsed < 0.5
+    assert out[0]["candles"] == []
+    assert out[0]["last_close"] is None

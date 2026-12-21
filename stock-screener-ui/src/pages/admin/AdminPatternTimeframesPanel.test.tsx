@@ -289,7 +289,8 @@ describe("AdminPatternTimeframesPanel", () => {
     fireEvent.click(screen.getByTestId("admin-tf-add"));
 
     expect(await screen.findByTestId("admin-tf-add-error")).toHaveTextContent("invalid timeframe");
-    expect(screen.getByTestId("admin-tf-error")).toHaveTextContent("invalid timeframe");
+    // One surface per error: the add failure is not duplicated in the action alert.
+    expect(screen.getAllByText("invalid timeframe")).toHaveLength(1);
     expect(screen.queryByTestId("admin-tf-row-7m")).toBeNull();
   });
 

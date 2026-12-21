@@ -240,8 +240,9 @@ describe("AggregatedDashboard", () => {
     const axisLabel = chartOptions.get("bot-comparison-chart")?.xAxis?.axisLabel;
     expect(axisLabel).toBeDefined();
     expect(axisLabel.hideOverlap).toBe(true);
-    expect(axisLabel.formatter(12000)).toBe("₹12k");
-    expect(axisLabel.formatter(15000)).toBe("₹15k");
+    // Shared formatCurrencyCompact is the single compact-currency descriptor.
+    expect(axisLabel.formatter(12000)).toBe("₹12.0K");
+    expect(axisLabel.formatter(15000)).toBe("₹15.0K");
   });
 
   it("uses available bots in the bot filter and fetches selected bot analytics", async () => {

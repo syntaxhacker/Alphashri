@@ -131,6 +131,9 @@ function PatternsWorkspace(props: PatternsPageProps) {
                 copyFailed={vm.copyFailed}
                 streaming={vm.streaming}
                 total={vm.total}
+                resultsOffset={vm.resultsOffset}
+                resultsHasMore={vm.resultsHasMore}
+                loadMore={vm.loadMore}
               />
             }
           />
@@ -138,7 +141,10 @@ function PatternsWorkspace(props: PatternsPageProps) {
             data-testid="near-trigger-rail-slot"
             className={railReserved() ? "min-h-8 flow-root" : "flow-root"}
           >
-            <NearTriggerRail hits={vm.results()} onSelect={vm.openChartHit} />
+            {/* Same visible list the results table paints: filteredLatest()
+                applies sequence/history and the index group, so the rail can
+                never contradict the table under active filters. */}
+            <NearTriggerRail hits={vm.filteredLatest()} onSelect={vm.openChartHit} />
           </div>
           <ResultsSurface model={resultsModel} results={<ResultsView model={vm} />} />
         </Tabs.Panel>

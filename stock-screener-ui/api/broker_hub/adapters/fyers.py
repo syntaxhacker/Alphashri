@@ -23,6 +23,7 @@ import config
 
 from api.broker_hub.adapters.base import (
     OrderFlowAdapter,
+    broker_display_name,
     make_depth,
     register_adapter,
     sanitize_adapter_error,
@@ -31,6 +32,24 @@ from api.broker_hub.symbols import fyers_symbol  # noqa: F401  (re-exported)
 from common.numbers import float_or_default
 
 logger = logging.getLogger(__name__)
+
+
+def _actionable_socket_error(broker: str, error: object, action: str) -> str:
+    """One sanitized line that names the broker and offers one next action.
+
+    Raw SDK text only enters through ``sanitize_adapter_error`` (which redacts
+    credentials and truncates HTTP dumps); it is never interpolated into the
+    message by hand.
+    """
+    name = broker_display_name(broker)
+    detail = sanitize_adapter_error(broker, error).strip()
+    if "Reconnect" in detail and "Settings" in detail:
+        # Auth failure: the sanitizer already produced the full instruction.
+        return detail
+    if not detail or detail == f"{broker} feed error":
+        return f"{name} feed error. {action}"
+    return f"{name} feed error: {detail.rstrip('.')}. {action}"
+
 
 _DEPTH_TYPE = "dp"
 _QUOTE_TYPE = "sf"
@@ -702,18 +721,36 @@ class FyersTbtAdapter(OrderFlowAdapter):
                 self._data.connect()
                 self._data.keep_running()
             except Exception as exc:  # noqa: BLE001 - quotes are optional
+                logger.warning("fyers quote socket unavailable: %s", exc)
                 if on_error is not None:
-                    on_error(sanitize_adapter_error(self.name, f"fyers quote socket unavailable: {exc}"))
+                    name = broker_display_name(self.name)
+                    on_error(
+                        _actionable_socket_error(
+                            self.name,
+                            exc,
+                            f"Reconnect {name} in Settings → Brokers if it persists.",
+                        )
+                    )
 
         tbt = tbt_factory or _default_tbt_socket_factory
+
+        def _on_tbt_error(*args) -> None:
+            detail = " ".join(str(x) for x in args)
+            logger.warning("fyers TBT socket error: %s", detail)
+            if on_error is not None:
+                name = broker_display_name(self.name)
+                on_error(
+                    _actionable_socket_error(
+                        self.name,
+                        detail,
+                        f"Reconnect {name} in Settings → Brokers, then restart the feed.",
+                    )
+                )
+
         self._tbt = tbt(
             access_token=token,
             on_depth_update=_on_depth,
-            on_error=(
-                lambda *a: on_error(sanitize_adapter_error(self.name, " ".join(str(x) for x in a)))
-            )
-            if on_error
-            else None,
+            on_error=_on_tbt_error,
             reconnect=False,
         )
         self._tbt.connect()
@@ -767,7 +804,15 @@ class FyersTbtAdapter(OrderFlowAdapter):
         except Exception as exc:  # noqa: BLE001 - undo the bookkeeping on failure
             self._subscribed.discard(broker_symbol)
             self._quote_symbols = sorted(self._subscribed)
-            raise RuntimeError(f"TBT subscribe failed for {broker_symbol}: {exc}") from exc
+            logger.warning("TBT subscribe failed for %s: %s", broker_symbol, exc)
+            name = broker_display_name(self.name)
+            raise RuntimeError(
+                _actionable_socket_error(
+                    self.name,
+                    exc,
+                    f"Reconnect {name} in Settings → Brokers, then retry.",
+                )
+            ) from exc
         return True
 
     def disconnect(self) -> None:
