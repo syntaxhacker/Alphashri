@@ -467,6 +467,38 @@ describe("BacktestConfig", () => {
     expect(onDaysChange).toHaveBeenCalledWith(DEFAULT_DAYS);
   });
 
+  it("warns inline when Stop Loss is not below Take Profit", () => {
+    render(
+      () => (
+        <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "orb",
+            selectedVariation: "var-1",
+            params: { sl_pct: 2, take_profit_pct: 1 },
+          })}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.getByTestId("sl-tp-error")).toHaveTextContent("SL must be < TP");
+  });
+
+  it("hides the SL/TP warning when Stop Loss is below Take Profit", () => {
+    render(
+      () => (
+        <BacktestConfig
+          {...defaultProps({
+            selectedStrategy: "orb",
+            selectedVariation: "var-1",
+            params: { sl_pct: 1, take_profit_pct: 2 },
+          })}
+        />
+      ),
+      { wrapper: Wrapper },
+    );
+    expect(screen.queryByTestId("sl-tp-error")).not.toBeInTheDocument();
+  });
+
   it("hides the include_costs param for ema_cross (top-level checkbox is sole control)", () => {
     const strategy = mockStrategy({
       id: "ema_cross",

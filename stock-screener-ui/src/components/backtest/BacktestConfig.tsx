@@ -323,6 +323,17 @@ export function BacktestConfig(props: BacktestConfigProps) {
   const slParam = createMemo(() => coreParams().find((p) => /^(stop_loss_pct|sl_pct)$/.test(p.key)));
   const tpParam = createMemo(() => coreParams().find((p) => /^(take_profit_pct|tp_pct)$/.test(p.key)));
   const hasSlTp = () => Boolean(slParam() && tpParam());
+  // The backend rejects SL >= TP ("Stop Loss must be less than Take Profit"):
+  // surface that beside the inputs instead of only after a failed run.
+  const slTpError = createMemo(() => {
+    const sl = slParam();
+    const tp = tpParam();
+    if (!sl || !tp) return null;
+    const slValue = Number(props.params[sl.key]);
+    const tpValue = Number(props.params[tp.key]);
+    if (!Number.isFinite(slValue) || !Number.isFinite(tpValue)) return null;
+    return slValue >= tpValue ? "Stop Loss must be less than Take Profit" : null;
+  });
   const gridParams = createMemo(() =>
     coreParams().filter((p) => p !== slParam() && p !== tpParam()),
   );
@@ -634,6 +645,18 @@ export function BacktestConfig(props: BacktestConfigProps) {
                     width={64}
                   />
                 </span>
+                <Show when={slTpError()}>
+                  {(message) => (
+                    <Text
+                      size="xs"
+                      className="min-w-0 truncate text-fin-negative"
+                      title={message()}
+                      data-testid="sl-tp-error"
+                    >
+                      SL must be &lt; TP
+                    </Text>
+                  )}
+                </Show>
               </Box>
             </Show>
             <Box className="flex h-7 items-center">
