@@ -12,7 +12,11 @@ import type {
   PatternTradeSide,
   SavedPatternStrategy,
 } from "../types/patternStrategy";
-import type { BacktestParamValue } from "./backtestDefaults.generated";
+import {
+  BACKEND_STRATEGY_DEFAULTS,
+  BACKEND_STRATEGY_PARAM_SCHEMA,
+  type BacktestParamValue,
+} from "./backtestDefaults.generated";
 
 export const PATTERN_STRATEGIES_SCOPE = "backtest.pattern_strategies";
 export const PATTERN_STRATEGIES_VERSION = 1;
@@ -25,18 +29,59 @@ export const MAX_PATTERN_RULES = 20;
  */
 export const CURRENT_PATTERN_COMBO_ID = "current-pattern-combo";
 
-export const DEFAULT_PATTERN_TIMEFRAME: PatternTimeframe = "1D";
-export const DEFAULT_PATTERN_EXIT_MODE: PatternExitMode = "hold";
-export const DEFAULT_PATTERN_RR_TARGET = 2;
-export const MIN_PATTERN_RR_TARGET = 0.5;
-export const MAX_PATTERN_RR_TARGET = 5;
+/**
+ * Pattern-trade plan bounds, options and defaults come from the backend
+ * `get_params()` artifact (`backtestDefaults.generated.ts`), never restated
+ * here: the same numbers drive the UI clamps and the backend validation.
+ */
+type PatternTradeParam = (typeof BACKEND_STRATEGY_PARAM_SCHEMA)[string][number];
+
+const PATTERN_TRADE_PARAMS: readonly PatternTradeParam[] =
+  BACKEND_STRATEGY_PARAM_SCHEMA.pattern_trade ?? [];
+const PATTERN_TRADE_DEFAULTS: Readonly<Record<string, BacktestParamValue>> =
+  BACKEND_STRATEGY_DEFAULTS.pattern_trade ?? {};
+
+function patternTradeNumber(key: string, field: "min" | "max" | "default"): number {
+  const param = PATTERN_TRADE_PARAMS.find((entry) => entry.key === key);
+  const value = field === "default" ? param?.default : param?.[field];
+  if (typeof value !== "number") {
+    throw new Error(`pattern_trade.${key}.${field} missing from the generated backend schema`);
+  }
+  return value;
+}
+
+function patternTradeString(key: string): string {
+  const value = PATTERN_TRADE_DEFAULTS[key];
+  if (typeof value !== "string") {
+    throw new Error(`pattern_trade.${key} missing from the generated backend defaults`);
+  }
+  return value;
+}
+
+export const DEFAULT_PATTERN_TIMEFRAME = patternTradeString("timeframe") as PatternTimeframe;
+export const DEFAULT_PATTERN_EXIT_MODE = patternTradeString("exit_mode") as PatternExitMode;
+export const DEFAULT_PATTERN_RR_TARGET = patternTradeNumber("rr_target", "default");
+export const MIN_PATTERN_RR_TARGET = patternTradeNumber("rr_target", "min");
+export const MAX_PATTERN_RR_TARGET = patternTradeNumber("rr_target", "max");
 
 /** Trade-plan bounds shared by normalization (clamp) and validation (messages). */
 const PLAN_LIMITS = {
-  holdingBars: { min: 1, max: 60 },
-  stopLossPct: { min: 0, max: 50 },
-  takeProfitPct: { min: 0, max: 100 },
-  tradeSize: { min: 1, max: 5000 },
+  holdingBars: {
+    min: patternTradeNumber("holding_bars", "min"),
+    max: patternTradeNumber("holding_bars", "max"),
+  },
+  stopLossPct: {
+    min: patternTradeNumber("stop_loss_pct", "min"),
+    max: patternTradeNumber("stop_loss_pct", "max"),
+  },
+  takeProfitPct: {
+    min: patternTradeNumber("take_profit_pct", "min"),
+    max: patternTradeNumber("take_profit_pct", "max"),
+  },
+  tradeSize: {
+    min: patternTradeNumber("trade_size", "min"),
+    max: patternTradeNumber("trade_size", "max"),
+  },
 } as const;
 
 export const PATTERN_TIMEFRAME_OPTIONS: Array<{ value: PatternTimeframe; label: string }> = [
@@ -53,11 +98,11 @@ export const PATTERN_EXIT_MODE_OPTIONS: Array<{ value: PatternExitMode; label: s
 ];
 
 export const DEFAULT_PATTERN_TRADE_PLAN: PatternTradePlan = {
-  side: "auto",
-  holding_bars: 1,
-  stop_loss_pct: 0,
-  take_profit_pct: 0,
-  trade_size: 100,
+  side: patternTradeString("side") as PatternTradeSide,
+  holding_bars: patternTradeNumber("holding_bars", "default"),
+  stop_loss_pct: patternTradeNumber("stop_loss_pct", "default"),
+  take_profit_pct: patternTradeNumber("take_profit_pct", "default"),
+  trade_size: patternTradeNumber("trade_size", "default"),
   timeframe: DEFAULT_PATTERN_TIMEFRAME,
   exit_mode: DEFAULT_PATTERN_EXIT_MODE,
   rr_target: DEFAULT_PATTERN_RR_TARGET,

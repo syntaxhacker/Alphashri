@@ -220,15 +220,14 @@ export function formatAgriPrice(value: number | null | undefined): string {
   })}`;
 }
 
-/** Arrivals in quintals, compacted with the Indian lakh/crore ladder. */
+/**
+ * Arrivals in quintals, compacted with the Indian lakh/crore ladder. The
+ * ladder itself is the INR descriptor's (`CURRENCIES.INR.compact`); this only
+ * appends the arrivals unit.
+ */
 export function formatArrivals(value: number | null | undefined): string {
   if (!isFiniteNumber(value)) return "—";
-  const sign = value < 0 ? "-" : "";
-  const abs = Math.abs(value);
-  if (abs >= 1e7) return `${sign}${(abs / 1e7).toFixed(1)}Cr ${AGRI_ARRIVALS_UNIT}`;
-  if (abs >= 1e5) return `${sign}${(abs / 1e5).toFixed(1)}L ${AGRI_ARRIVALS_UNIT}`;
-  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(1)}K ${AGRI_ARRIVALS_UNIT}`;
-  return `${sign}${Math.round(abs)} ${AGRI_ARRIVALS_UNIT}`;
+  return `${CURRENCIES.INR.compact(value)} ${AGRI_ARRIVALS_UNIT}`;
 }
 
 /** Signed one-decimal percentage: `+2.4%` / `-1.8%`; null/NaN stay visible as `—`. */

@@ -1,4 +1,5 @@
 import { BIG_INDEX_IDS } from "./indexGroups";
+import { INDIAN_INDEX_IDS } from "./tvSymbols";
 
 export type IndiaTreeKind = "group" | "index" | "sector" | "theme";
 
@@ -10,54 +11,11 @@ export interface IndiaTreeNode {
   children?: IndiaTreeNode[];
 }
 
-// Canonical ids from `INDEX_TV_SYMBOLS` in tvSymbols.ts (isIndianIndex);
-// big-group ids first in indexGroups.ts order, the rest alphabetical.
-const OTHER_INDEX_IDS = [
-  "INDIAVIX",
-  "NIFTYAUTO",
-  "NIFTYCAPMKT",
-  "NIFTYCEMENT",
-  "NIFTYCHEMICALS",
-  "NIFTYCOMMODITIES",
-  "NIFTYCONSDUR",
-  "NIFTYCONSUMPTION",
-  "NIFTYCPSE",
-  "NIFTYDEFENCE",
-  "NIFTYDIGITAL",
-  "NIFTYENERGY",
-  "NIFTYEV",
-  "NIFTYFMCG",
-  "NIFTYHOUSING",
-  "NIFTYINFRA",
-  "NIFTYINTERNET",
-  "NIFTYIT",
-  "NIFTYMEDIA",
-  "NIFTYMETAL",
-  "NIFTYMFG",
-  "NIFTYMIDCAP100",
-  "NIFTYMIDCAP150",
-  "NIFTYMIDCAP50",
-  "NIFTYMNC",
-  "NIFTYMOBILITY",
-  "NIFTYNEWCONS",
-  "NIFTYNONCYC",
-  "NIFTYOILGAS",
-  "NIFTYPHARMA",
-  "NIFTYPSE",
-  "NIFTYPSUBANK",
-  "NIFTYPVTBANK",
-  "NIFTYRAILWAYS",
-  "NIFTYREALTY",
-  "NIFTYRURAL",
-  "NIFTYSERV",
-  "NIFTYSMLCAP100",
-  "NIFTYSMLCAP250",
-  "NIFTYSMLCAP50",
-  "NIFTYTOTALMKT",
-  "NIFTYTRANSLOG",
-] as const;
-
 const BIG_INDEX_ID_SET: ReadonlySet<string> = new Set(BIG_INDEX_IDS);
+
+// One index vocabulary (`INDEX_TV_SYMBOLS` in tvSymbols.ts, via isIndianIndex):
+// big-group ids first in indexGroups.ts order, the rest alphabetical.
+const OTHER_INDEX_IDS = INDIAN_INDEX_IDS.filter((id) => !BIG_INDEX_ID_SET.has(id)).sort();
 
 // Exact TradingView sector strings from GET /api/market/snapshot?universe=all_equity
 // (row `sector` values and the payload `sectors` aggregate agree), sorted.
