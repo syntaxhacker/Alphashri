@@ -941,8 +941,13 @@ def test_lookback_variant_served_from_default_cache(cache_dir, monkeypatch):
 
 
 def test_lookback_window_beyond_default_still_fetches(cache_dir, monkeypatch):
-    """lb500 on 1D needs ~1050 calendar days — beyond the 730-day default
-    window — so the default entry cannot cover it and the feed is used."""
+    """A lookback beyond what the cached default entry holds must refetch.
+
+    900 bars on 1D needs ~1260 calendar days (and more bars than the 800-bar
+    cached frame), so the default entry cannot cover it and the feed is used.
+    The old 500-bar case sat exactly on the 730-day boundary and flipped with
+    the calendar date.
+    """
     idx = pd.date_range(end=pd.Timestamp.now(tz="UTC").normalize(), periods=800, freq="D")
     base = [100.0] * len(idx)
     frame = pd.DataFrame(
@@ -958,7 +963,7 @@ def test_lookback_window_beyond_default_still_fetches(cache_dir, monkeypatch):
 
     monkeypatch.setattr(candles_mod, "_feed_frame", _feed)
     assert candles_mod.fetch_for_timeframe("AAA", "1D") is not None
-    assert candles_mod.fetch_for_timeframe("AAA", "1D", lookback_bars=500) is not None
+    assert candles_mod.fetch_for_timeframe("AAA", "1D", lookback_bars=900) is not None
     assert calls == [("AAA", "1D"), ("AAA", "1D")]
 
 
