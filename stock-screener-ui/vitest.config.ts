@@ -14,6 +14,8 @@ export default defineConfig({
     exclude: [
       "**/node_modules/**",
       "**/tests/e2e/**",
+      // Playwright-owned spec: a bare vitest run must not collect it.
+      "**/tests/visual/**",
       "**/dist/**",
       "**/coverage/**",
       "**/poc/**",
