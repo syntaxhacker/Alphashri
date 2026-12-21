@@ -1,0 +1,148 @@
+{
+  "feature": "market-followups",
+  "route": "/market",
+  "head": "c6ef019e51a7697904c06de41e3a6b7a2fd1adcc",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "all-nse-table-1600.png": "f5518547df963f7184c428091fecbd21f0dec9902a949211e9613c36a6d8446b",
+    "chart-live-after-1600.png": "7fee24cd19ba069613dfef52e910fc476d8fa23ba44c7300d59c99a75b38a798",
+    "chart-live-before-1600.png": "5b5558c913035934d7653c772a92b52e6ae37b2359ac84c6aa279c83df6ed15a",
+    "heatmap-metric-day-change-1600.png": "9b333b9203f2912a77ae07b35ee4cdf221772442d0a10841b03d0b66f8424b05",
+    "radar-error-1600.png": "b474cb2765053240f197e525dc77169dd5e676fa6c51fdbe16fe8bb82beae2d0",
+    "radar-loaded-1600.png": "82201ccd13f77e79f67593f5c1d143f87d267f2a3a4f4df6c5218c96b2f607a9",
+    "radar-sector-profile-after-1600.png": "d816089887246e0fecf29ea93379964ee1bb5ee7bd308ff97e814ce1e82b6363",
+    "radar-sector-profile-before-1600.png": "9fb5c00c3c2386135e8d7bd1270c4ced235b57aff45c7eb93d2229d0a34332ec",
+    "universe-multiselect-aapl-1600.png": "ef945acd176ff8d1631ab9c86c8e7dde0ef6d1def3ed49fd150bf4d2381b1c39",
+    "universe-multiselect-merged-1600.png": "96f53d29be5e68baa1f31fa3b13685d36622cbd8086bf6720daa65b62fa585ba",
+    "us-heatmap-theme-grouping-1600.png": "ffd59dff4473717d04b310eaf491fcba1732bd91ab915eb4aaee6d0929e8e860",
+    "us-themes-board-1600.png": "9b520a3a4f2fef8c61ac01bcdc36de1fca6cd79074617939236cc6ec4683ff9b",
+    "vis-barrace-outlier-1600.png": "dfe2dad20cfb1a7f7819710ccb2d49df6497ef80b4bbfc3735b6e141dfe9c9ce",
+    "vis-themes-normal-1600.png": "5b3aeaaa5d6a594a4a35ab5a595ea6aad55a6937fd2d5522846bf1ebb9d5495a",
+    "vis-themes-outlier-1600.png": "6dc94ccc7bb5e3d8cf10241db57de3dfc28ac5320c278ffa731b086e37e4b602",
+    "vis-universe-switch-after-1600.png": "b272ff581e3d5b447f432d4727a268f0a6df075a6d76cbee653d475a593b5c7b",
+    "vis-universe-switch-before-1600.png": "dec5a6599a39dc0dafc8293e286811fcf10bf67951fd7e629f5b0b1e54542b03"
+  },
+  "states": [
+    {
+      "id": "universe-multiselect-merged",
+      "covers": "Market > Screener, Table view, with the universe selector holding two chips at once - 'India · All NSE' and 'USA · S&P 500' - over the 4,122-row table (as of 23:00) quoting Indian names in ₹ (RELIANCE ₹1,235.5, HDFCBANK ₹868.45, ...), sorted by market cap.",
+      "files": {
+        "1600": "universe-multiselect-merged-1600.png"
+      }
+    },
+    {
+      "id": "universe-multiselect-aapl",
+      "covers": "Same merged universe (India · All NSE + USA · S&P 500 chips) with the search box set to 'AAP' and a single AAPL row - Apple Inc., Electron..., $339.42, MCAP $4,932.5t - so a US name quotes in $ while the India chip stays selected.",
+      "files": {
+        "1600": "universe-multiselect-aapl-1600.png"
+      }
+    },
+    {
+      "id": "us-themes-board",
+      "covers": "Market > Vis > Themes on the USA universe: the board lists 16 US themes with 1D change bars from Nuclear & Uranium +2.92% down to Semiconductor Equipment -3.83%, each row carrying % and n · A/D counts (e.g. Magnificent Seven +1.35%, 7 · 7/0).",
+      "files": {
+        "1600": "us-themes-board-1600.png"
+      }
+    },
+    {
+      "id": "us-heatmap-theme-grouping",
+      "covers": "Market > Vis > Heatmap on the USA universe with Theme grouping on and LOGOS on: tiles are boxed and titled by US theme (Defence & Aerospace, Cybersecurity, Oil & Gas, Cloud & SaaS, Space, Biotech, Nuclear & Uranium, EV & Charging, AI & Semiconductors, Retail & E-commerce, Fintech & Payments) and the header reads '31 themed stocks · 11 themes · 146 without theme'.",
+      "files": {
+        "1600": "us-heatmap-theme-grouping-1600.png"
+      }
+    },
+    {
+      "id": "radar-loaded",
+      "covers": "Market > Vis > Radar on All NSE: a 6-axis sector radar (1D ±4%, 1W ±6.5%, 1M ±10.5%, 3M ±21%, 6M ±29.5%, 1Y ±51%) with 5 sector polygons, the legend and the exact-value table below (Distribution Services -3.98% 1D ... Health Services -2.13% ...).",
+      "files": {
+        "1600": "radar-loaded-1600.png"
+      }
+    },
+    {
+      "id": "radar-error",
+      "covers": "Same Radar tab on Nifty 50 with a simulated feed failure: the stage shows only the red line 'Sector feed unavailable (simulated)' and a Retry button - no chart - i.e. the error state is rendered instead of a blank or crashed panel.",
+      "files": {
+        "1600": "radar-error-1600.png"
+      }
+    },
+    {
+      "id": "radar-sector-profile-before",
+      "covers": "Sector profile radar card, earlier capture: 'SECTOR PROFILE · 3 SECTORS · 6 AXES' normalized 0-100, each axis labelled with its 0-100 hint, a plain Finance/Technology/Energy legend and a bare value table (e.g. Finance 58/64/72/51/68/80).",
+      "files": {
+        "1600": "radar-sector-profile-before-1600.png"
+      }
+    },
+    {
+      "id": "radar-sector-profile-after",
+      "covers": "Same Sector profile card, polished capture: axis labels drop the redundant 0-100 hints, the legend gains series swatches, 'SCALE 0-100 · NORMALIZED' replaces the corner numbers, polygons are gradient-filled and the table rows carry inline bars with the same values (Finance 58/64/72/51/68/80).",
+      "files": {
+        "1600": "radar-sector-profile-after-1600.png"
+      }
+    },
+    {
+      "id": "vis-themes-normal",
+      "covers": "Market > Vis > Themes on NIFTY 200 with ordinary data: the 25-theme board, top bar Drones & Space +2.80%, and the scale note 'bar = 1D change · length = |change| · H/L = % within 5% of 52W high / 10% of 52W low' with no cap.",
+      "files": {
+        "1600": "vis-themes-normal-1600.png"
+      }
+    },
+    {
+      "id": "vis-themes-outlier",
+      "covers": "Same Themes board with an outlier in the data: Drones & Space reads +60.00% but its bar stops at the chart edge, the axis top reads +2.13% and the footnote adds 'scale capped at ±2.13%' - the other rows keep readable bar lengths instead of collapsing.",
+      "files": {
+        "1600": "vis-themes-outlier-1600.png"
+      }
+    },
+    {
+      "id": "vis-barrace-outlier",
+      "covers": "Market > Vis > Bar race on NIFTY 200, Rel vol metric: a 1000.0x row (360ONE) sits at the top while the axis only spans 0.0-2.7x, with the footer 'colour = day change · raced metric: Rel vol · top 20 of 40 · scale capped: axis 2.7x'.",
+      "files": {
+        "1600": "vis-barrace-outlier-1600.png"
+      }
+    },
+    {
+      "id": "vis-universe-switch-before",
+      "covers": "Market > Vis > Heatmap, grouped by sector, on Nifty 50 before the universe switch: '50 stocks · 16 sectors' drawn as titled sector boxes (Finance, Non-Energy Minerals, Distribution Services, ...) with the Day Change legend 'saturates past bounds'.",
+      "files": {
+        "1600": "vis-universe-switch-before-1600.png"
+      }
+    },
+    {
+      "id": "vis-universe-switch-after",
+      "covers": "Same grouped Heatmap right after switching the universe to All NSE: the selector reads 'All NSE' and the map renders '3629 stocks · 21 sectors' in grouped mode, with no error panel and no skeleton.",
+      "files": {
+        "1600": "vis-universe-switch-after-1600.png"
+      }
+    },
+    {
+      "id": "heatmap-metric-day-change",
+      "covers": "Market > Vis > Heatmap on All NSE after a metric switch to Day Change, grouped by sector and filtered to Sector: Health Technology - the whole map is the single Health Technology box, '169 stocks · 1 sectors', with tiles such as JAGSNPHARM +7.5%, SMT +5.4%, ORCHPHARMA -4.6% and '+N' markers for hidden smaller names.",
+      "files": {
+        "1600": "heatmap-metric-day-change-1600.png"
+      }
+    },
+    {
+      "id": "chart-live-before",
+      "covers": "Chart page for RELIANCE 1D before the live tick: the Bullish Harami day candle with Breakout ₹1273.58 and Neckline ₹1227.30 levels, right rail LTP ₹1234.20 -0.95%, confidence 47.5% and 1 forming pattern.",
+      "files": {
+        "1600": "chart-live-before-1600.png"
+      }
+    },
+    {
+      "id": "chart-live-after",
+      "covers": "Same RELIANCE 1D chart after the live tick (~15 s later): the forming candle and right rail update to LTP ₹1234.40 -0.93% while the Breakout/Neckline levels and the pattern card (Bullish Harami, forming · 1d, 47.5%) stay put.",
+      "files": {
+        "1600": "chart-live-after-1600.png"
+      }
+    },
+    {
+      "id": "all-nse-table",
+      "covers": "Market > Screener, Table view, All NSE universe: 3,629 rows as of 17:03 sorted by market cap, Indian names in ₹ (RELIANCE ₹1,235.5 ... NTPC ₹319.05) - the All NSE switch state on the table route.",
+      "files": {
+        "1600": "all-nse-table-1600.png"
+      }
+    }
+  ]
+}
