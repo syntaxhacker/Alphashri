@@ -22,6 +22,8 @@ if str(ROOT) not in sys.path:
 
 from api import heatmap  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 NAN = float("nan")
 
