@@ -19,7 +19,7 @@
 import { ANALYTICS_DEFAULT_EXPIRIES, ANALYTICS_MAX_EXPIRIES } from "../config/optionsAnalytics";
 import { API_ENDPOINTS } from "./config";
 import { requestJson } from "./optionsDock";
-import { finiteNumber, finiteText } from "./wireParse";
+import { finiteNumber, finiteText, firstPresent } from "./wireParse";
 
 export { OptionDockError, type DockErrorKind } from "./optionsDock";
 
@@ -341,14 +341,6 @@ const WARNING_MESSAGES: Record<string, string> = {
 
 type IvSide = "CE" | "PE";
 
-/** First non-null/undefined value; `false` and `0` are real values. */
-function first(...values: unknown[]): unknown {
-  for (const value of values) {
-    if (value !== undefined && value !== null) return value;
-  }
-  return undefined;
-}
-
 function finiteArray(value: unknown): number[] {
   if (!Array.isArray(value)) return [];
   const out: number[] = [];
@@ -444,12 +436,12 @@ function normalizeExpiry(raw: unknown, topSpot: number | null): AnalyticsExpiry 
 
   return {
     date,
-    dte: finiteNumber(first(row.dteDays, row.dte)),
-    atmIv: finiteNumber(first(row.atmIv, row.atm_iv)),
-    rr25: finiteNumber(first(metrics.rr25, row.rr25)),
-    bf25: finiteNumber(first(metrics.fly25, row.bf25)),
-    slope: finiteNumber(first(metrics.slope, row.slope)),
-    fitR2: finiteNumber(first(metrics.r2, row.fit_r2)),
+    dte: finiteNumber(firstPresent(row.dteDays, row.dte)),
+    atmIv: finiteNumber(firstPresent(row.atmIv, row.atm_iv)),
+    rr25: finiteNumber(firstPresent(metrics.rr25, row.rr25)),
+    bf25: finiteNumber(firstPresent(metrics.fly25, row.bf25)),
+    slope: finiteNumber(firstPresent(metrics.slope, row.slope)),
+    fitR2: finiteNumber(firstPresent(metrics.r2, row.fit_r2)),
     n: finiteNumber(metrics.n),
     probability: row.probability ? normalizeProbability(row.probability) : null,
     points,
@@ -461,7 +453,7 @@ function normalizeTermPoint(raw: unknown): AnalyticsTermPoint | null {
   const row = raw as RawTermPoint;
   return {
     dte: finiteNumber(row.dte),
-    atmIv: finiteNumber(first(row.atmIv, row.atm_iv)),
+    atmIv: finiteNumber(firstPresent(row.atmIv, row.atm_iv)),
     rr25: finiteNumber(row.rr25),
     bf25: finiteNumber(row.bf25),
   };
@@ -497,16 +489,16 @@ function levelDetail(raw: unknown): AnalyticsLevelDetail | null {
 
 function normalizeGex(raw: RawLevels["gex"]): AnalyticsLevels["gex"] {
   return {
-    support: levelDetail(first(raw?.support))?.strike ?? null,
-    resistance: levelDetail(first(raw?.resistance))?.strike ?? null,
-    fuelUp: levelDetail(first(raw?.fuelUp, raw?.fuel_up))?.strike ?? null,
-    fuelDown: levelDetail(first(raw?.fuelDown, raw?.fuel_down))?.strike ?? null,
+    support: levelDetail(firstPresent(raw?.support))?.strike ?? null,
+    resistance: levelDetail(firstPresent(raw?.resistance))?.strike ?? null,
+    fuelUp: levelDetail(firstPresent(raw?.fuelUp, raw?.fuel_up))?.strike ?? null,
+    fuelDown: levelDetail(firstPresent(raw?.fuelDown, raw?.fuel_down))?.strike ?? null,
   };
 }
 
 function normalizeLevels(raw: RawLevels | null | undefined): AnalyticsLevels {
   const detail = (camel: unknown, snake: unknown): AnalyticsLevelDetail | null =>
-    levelDetail(first(camel, snake));
+    levelDetail(firstPresent(camel, snake));
   const gex = raw?.gex ?? null;
   return {
     callWall: detail(raw?.callWall, raw?.call_wall)?.strike ?? null,
@@ -518,10 +510,10 @@ function normalizeLevels(raw: RawLevels | null | undefined): AnalyticsLevels {
       putWall: detail(raw?.putWall, raw?.put_wall),
       maxPain: detail(raw?.maxPain, raw?.max_pain),
       gex: {
-        support: levelDetail(first(gex?.support)),
-        resistance: levelDetail(first(gex?.resistance)),
-        fuelUp: levelDetail(first(gex?.fuelUp, gex?.fuel_up)),
-        fuelDown: levelDetail(first(gex?.fuelDown, gex?.fuel_down)),
+        support: levelDetail(firstPresent(gex?.support)),
+        resistance: levelDetail(firstPresent(gex?.resistance)),
+        fuelUp: levelDetail(firstPresent(gex?.fuelUp, gex?.fuel_up)),
+        fuelDown: levelDetail(firstPresent(gex?.fuelDown, gex?.fuel_down)),
       },
     },
   };
@@ -600,7 +592,7 @@ export function normalizeAnalytics(raw: RawAnalyticsResponse | null | undefined)
   // The backend carries levels on each expiry, not at the top level. The front
   // expiry's chain is the one the walls card describes.
   const firstExpiry = rawExpiries.length > 0 ? (rawExpiries[0] as RawExpiry | null) : null;
-  const rawLevels = first(source.levels, firstExpiry?.levels);
+  const rawLevels = firstPresent(source.levels, firstExpiry?.levels);
 
   const term = (Array.isArray(source.term) ? source.term : [])
     .map(normalizeTermPoint)
@@ -610,12 +602,12 @@ export function normalizeAnalytics(raw: RawAnalyticsResponse | null | undefined)
     .filter((warning): warning is AnalyticsWarning => warning !== null);
 
   return {
-    symbol: String(first(source.symbol, source.underlying) ?? "").trim().toUpperCase(),
+    symbol: String(firstPresent(source.symbol, source.underlying) ?? "").trim().toUpperCase(),
     spot,
-    asOf: finiteText(first(source.asOf, source.as_of)),
-    quotesLive: first(source.quotesLive, source.quotes_live) === true,
-    marketState: finiteText(first(source.marketState, source.market_state)),
-    sessionDate: finiteText(first(source.sessionDate, source.session_date)),
+    asOf: finiteText(firstPresent(source.asOf, source.as_of)),
+    quotesLive: firstPresent(source.quotesLive, source.quotes_live) === true,
+    marketState: finiteText(firstPresent(source.marketState, source.market_state)),
+    sessionDate: finiteText(firstPresent(source.sessionDate, source.session_date)),
     expiries,
     term,
     surface: normalizeSurface(source.surface ?? null),

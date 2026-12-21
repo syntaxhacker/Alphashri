@@ -76,6 +76,25 @@ export function buildUrl(
   return queryString ? `${API_BASE}${endpoint}?${queryString}` : `${API_BASE}${endpoint}`;
 }
 
+/**
+ * Read a response body as JSON without rejecting an empty body: an empty
+ * payload is `{}` (some 204-ish endpoints answer with no content), while a
+ * malformed body throws `<label> response was not valid JSON`. Prefers
+ * `response.text()` so the empty case is distinguishable from invalid JSON.
+ */
+export async function readJsonBody(response: Response, label: string): Promise<unknown> {
+  if (typeof response.text === "function") {
+    const raw = await response.text();
+    if (raw.trim() === "") return {};
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      throw new Error(`${label} response was not valid JSON`);
+    }
+  }
+  return response.json() as Promise<unknown>;
+}
+
 export async function apiGet<T>(
   endpoint: string,
   params?: Record<string, string | number | boolean>,

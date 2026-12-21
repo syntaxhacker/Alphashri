@@ -4,6 +4,7 @@ import {
   CREDENTIAL_MISSING_MESSAGE,
   apiErrorFromResponse,
   asApiError,
+  formatErrorDetail,
   humanMessageForApiCode,
   isAbortError,
   kindFromStatus,
@@ -252,6 +253,33 @@ describe("isAbortError / asApiError", () => {
   test("asApiError marks an abort with the aborted kind", () => {
     const wrapped = asApiError(new DOMException("Aborted", "AbortError"), "fallback");
     expect(wrapped.kind).toBe("aborted");
+  });
+});
+
+describe("formatErrorDetail", () => {
+  test("renders FastAPI 422 arrays as '<field>: <msg>' sentences", () => {
+    expect(
+      formatErrorDetail([
+        { loc: ["body", "train_days"], msg: "Input should be a valid integer" },
+        { loc: ["body", "window"], msg: "Field required" },
+      ]),
+    ).toBe("train_days: Input should be a valid integer; window: Field required");
+  });
+
+  test("unwraps nested detail up to the default depth of 2", () => {
+    expect(formatErrorDetail({ detail: { detail: "inner" } })).toBe("inner");
+    expect(formatErrorDetail({ detail: { detail: { detail: "too deep" } } })).toBeNull();
+  });
+
+  test("honours a deeper maxDepth for prod 500/503 envelopes", () => {
+    expect(formatErrorDetail({ detail: { detail: { detail: "inner" } } }, 3)).toBe("inner");
+  });
+
+  test("passes strings and numbers through and drops empties", () => {
+    expect(formatErrorDetail("boom")).toBe("boom");
+    expect(formatErrorDetail("")).toBeNull();
+    expect(formatErrorDetail(422)).toBe("422");
+    expect(formatErrorDetail(null)).toBeNull();
   });
 });
 

@@ -3,6 +3,7 @@ import { API_BASE } from "@/api/config";
 import { VALUE_ROW_CAP } from "../config/apiLimits";
 import type { ValuePresetName } from "./valuePresets.generated";
 import { apiErrorFromResponse } from "./apiError";
+import { setNumberParam } from "./queryParams";
 
 export { VALUE_PRESETS, PRESET_IDS, type ValuePresetName } from "./valuePresets.generated";
 
@@ -116,11 +117,6 @@ export const VALUE_MARKETS: { value: ValueMarket; label: string }[] = [
   { value: "india", label: "INDIA" },
   { value: "usa", label: "USA" },
 ];
-
-function setNumberParam(params: URLSearchParams, key: string, value: number | undefined): void {
-  if (value === undefined || value === null || Number.isNaN(value)) return;
-  params.set(key, String(value));
-}
 
 export function buildValueScanUrl(filters: ValueFilters = {}): string {
   const params = new URLSearchParams();

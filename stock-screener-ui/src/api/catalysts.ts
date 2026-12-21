@@ -9,6 +9,7 @@
 import { fetchWithAuth } from "../state/auth";
 import { apiErrorFromResponse } from "./apiError";
 import { API_BASE } from "./config";
+import { lenientNumber, plainObject } from "./wireParse";
 
 export type CatalystScore = "high" | "medium" | "low";
 export type CatalystState = "scheduled" | "breaking" | "confirmed" | "fading";
@@ -136,18 +137,7 @@ const KINDS = [
 
 type Raw = Record<string, unknown>;
 
-function asObject(value: unknown): Raw | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Raw)
-    : null;
-}
 
-/** Non-finite / absent number → `null` so the UI renders a dash, not a 0. */
-function num(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
-  const n = typeof value === "string" ? Number(value) : value;
-  return typeof n === "number" && Number.isFinite(n) ? n : null;
-}
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
@@ -193,11 +183,11 @@ function normalizeProvenance(raw: Raw): CatalystProvenance {
 }
 
 function normalizeQuote(raw: unknown): CatalystIndexQuote | null {
-  const quote = asObject(raw);
+  const quote = plainObject(raw);
   if (!quote) return null;
   return {
-    last: num(quote.last),
-    change_pct: num(quote.change_pct ?? quote.changePct),
+    last: lenientNumber(quote.last),
+    change_pct: lenientNumber(quote.change_pct ?? quote.changePct),
     ...normalizeProvenance(quote),
   };
 }
@@ -205,7 +195,7 @@ function normalizeQuote(raw: unknown): CatalystIndexQuote | null {
 function normalizeIndices(raw: unknown): CatalystNamedIndexQuote[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
-    const quote = asObject(entry);
+    const quote = plainObject(entry);
     if (!quote) return [];
     const id = text(quote.id);
     const label = text(quote.label);
@@ -214,8 +204,8 @@ function normalizeIndices(raw: unknown): CatalystNamedIndexQuote[] {
       {
         id,
         label,
-        last: num(quote.last),
-        change_pct: num(quote.change_pct ?? quote.changePct),
+        last: lenientNumber(quote.last),
+        change_pct: lenientNumber(quote.change_pct ?? quote.changePct),
         ...normalizeProvenance(quote),
       },
     ];
@@ -223,12 +213,12 @@ function normalizeIndices(raw: unknown): CatalystNamedIndexQuote[] {
 }
 
 function normalizeMarket(raw: unknown): CatalystMarket | null {
-  const market = asObject(raw);
+  const market = plainObject(raw);
   if (!market) return null;
   return {
     nifty: normalizeQuote(market.nifty),
     sensex: normalizeQuote(market.sensex),
-    vix: num(market.vix),
+    vix: lenientNumber(market.vix),
     indices: normalizeIndices(market.indices),
     ...normalizeProvenance(market),
   };
@@ -239,21 +229,21 @@ function normalizeMarketId(value: unknown): CatalystApiMarket | null {
 }
 
 function normalizeSector(raw: unknown): CatalystSector | null {
-  const sector = asObject(raw);
+  const sector = plainObject(raw);
   if (!sector) return null;
-  const breadth = asObject(sector.breadth);
+  const breadth = plainObject(sector.breadth);
   return {
     id: text(sector.id),
     label: text(sector.label),
-    change_pct: num(sector.change_pct ?? sector.changePct),
-    relative_strength_pct: num(
+    change_pct: lenientNumber(sector.change_pct ?? sector.changePct),
+    relative_strength_pct: lenientNumber(
       sector.relative_strength_pct ?? sector.relativeStrengthPct,
     ),
     breadth: breadth
       ? {
-          advancing: num(breadth.advancing),
-          declining: num(breadth.declining),
-          total: num(breadth.total),
+          advancing: lenientNumber(breadth.advancing),
+          declining: lenientNumber(breadth.declining),
+          total: lenientNumber(breadth.total),
         }
       : null,
   };
@@ -262,21 +252,21 @@ function normalizeSector(raw: unknown): CatalystSector | null {
 function normalizeSectorOptions(raw: unknown): CatalystSectorOption[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
-    const option = asObject(entry);
+    const option = plainObject(entry);
     const id = text(option?.id);
     const label = text(option?.label);
-    return id && label ? [{ id, label, count: num(option?.count) }] : [];
+    return id && label ? [{ id, label, count: lenientNumber(option?.count) }] : [];
   });
 }
 
 function normalizeCounts(raw: unknown): CatalystCounts | null {
-  const counts = asObject(raw);
+  const counts = plainObject(raw);
   if (!counts) return null;
   return {
-    high: num(counts.high),
-    medium: num(counts.medium),
-    low: num(counts.low),
-    total: num(counts.total),
+    high: lenientNumber(counts.high),
+    medium: lenientNumber(counts.medium),
+    low: lenientNumber(counts.low),
+    total: lenientNumber(counts.total),
   };
 }
 
@@ -286,7 +276,7 @@ function normalizeCounts(raw: unknown): CatalystCounts | null {
  * instead of silently shrinking the radar.
  */
 function normalizeRow(raw: unknown, index: number): CatalystRow {
-  const row = asObject(raw);
+  const row = plainObject(raw);
   const path = `rows[${index}]`;
   if (!row) throw new Error(`Catalysts payload is malformed: ${path} must be an object`);
   const kind = oneOf(row.kind, KINDS, `${path}.kind`);
@@ -306,16 +296,16 @@ function normalizeRow(raw: unknown, index: number): CatalystRow {
     event_at: text(row.event_at ?? row.eventAt),
     state: oneOf(row.state, STATES, `${path}.state`),
     score: oneOf(row.score, SCORES, `${path}.score`),
-    confidence: num(row.confidence),
-    move_pct: num(row.move_pct ?? row.movePct),
-    rel_volume: num(row.rel_volume ?? row.relVolume),
+    confidence: lenientNumber(row.confidence),
+    move_pct: lenientNumber(row.move_pct ?? row.movePct),
+    rel_volume: lenientNumber(row.rel_volume ?? row.relVolume),
     reasons: textList(row.reasons),
     invalidates: textList(row.invalidates),
   };
 }
 
 export function normalizeCatalystToday(raw: unknown): CatalystToday {
-  const payload = asObject(raw);
+  const payload = plainObject(raw);
   if (!payload) {
     throw new Error("Catalysts payload is malformed: expected an object");
   }

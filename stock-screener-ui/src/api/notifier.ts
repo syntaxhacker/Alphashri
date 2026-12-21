@@ -10,6 +10,8 @@
 import { fetchWithAuth } from "../state/auth";
 import { ApiError, apiErrorFromResponse } from "./apiError";
 import { API_BASE } from "./config";
+import { readJsonBody } from "./utils/request";
+import { lenientNumber, plainObject } from "./wireParse";
 
 export type NotifierSeverity = "info" | "warning" | "high" | "critical";
 
@@ -110,20 +112,8 @@ const BASE = `${API_BASE}/api/notifications`;
 
 type Raw = Record<string, unknown>;
 
-function asObject(value: unknown): Raw | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Raw)
-    : null;
-}
-
-function num(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
-  const n = typeof value === "string" ? Number(value) : value;
-  return typeof n === "number" && Number.isFinite(n) ? n : null;
-}
-
 function boundedCount(value: unknown): number | null {
-  const n = num(value);
+  const n = lenientNumber(value);
   return n === null ? null : Math.max(0, Math.trunc(n));
 }
 
@@ -161,19 +151,6 @@ const etagCache = new Map<string, { etag: string; body: unknown }>();
 /** Test/transport hygiene: forget cached validators (also runs after mutations). */
 export function resetNotifierApiCache(): void {
   etagCache.clear();
-}
-
-async function readJsonBody(response: Response, label: string): Promise<unknown> {
-  if (typeof response.text === "function") {
-    const raw = await response.text();
-    if (raw.trim() === "") return {};
-    try {
-      return JSON.parse(raw) as unknown;
-    } catch {
-      throw new Error(`${label} response was not valid JSON`);
-    }
-  }
-  return response.json() as Promise<unknown>;
 }
 
 async function fetchNotifierGetJson(url: string, label: string, signal?: AbortSignal): Promise<unknown> {
@@ -229,13 +206,13 @@ function parsePayload(raw: unknown): { payload: Record<string, unknown>; payload
   if (typeof raw === "string") {
     if (raw.trim() === "") return { payload: {}, payloadJson: raw };
     try {
-      const parsed = asObject(JSON.parse(raw) as unknown);
+      const parsed = plainObject(JSON.parse(raw) as unknown);
       return { payload: parsed ?? {}, payloadJson: raw };
     } catch {
       return { payload: {}, payloadJson: raw };
     }
   }
-  const object = asObject(raw);
+  const object = plainObject(raw);
   if (object !== null) {
     return { payload: object, payloadJson: JSON.stringify(object) };
   }
@@ -249,7 +226,7 @@ function parsePayload(raw: unknown): { payload: Record<string, unknown>; payload
  * `info` so a new backend severity never blanks the whole feed.
  */
 export function normalizeNotifierEvent(raw: unknown, index: number): NotifierEvent {
-  const row = asObject(raw);
+  const row = plainObject(raw);
   const path = `events[${index}]`;
   if (!row) throw new Error(`Notifier payload is malformed: ${path} must be an object`);
   const id = boundedCount(row.id);
@@ -289,7 +266,7 @@ export function normalizeNotifierEvent(raw: unknown, index: number): NotifierEve
 }
 
 export function parseNotifierEventsResponse(raw: unknown): NotifierEventsResponse {
-  const payload = asObject(raw);
+  const payload = plainObject(raw);
   if (!payload) {
     throw new Error("Notifier payload is malformed: expected an object");
   }
@@ -308,7 +285,7 @@ export function parseNotifierEventsResponse(raw: unknown): NotifierEventsRespons
 }
 
 export function parseNotifierUnreadCount(raw: unknown): NotifierUnreadCountResponse {
-  const payload = asObject(raw);
+  const payload = plainObject(raw);
   if (!payload) {
     throw new Error("Notifier payload is malformed: expected an object");
   }
@@ -319,7 +296,7 @@ export function parseNotifierUnreadCount(raw: unknown): NotifierUnreadCountRespo
 }
 
 function parseNotifierAck(raw: unknown, fallbackId: number): NotifierAckResponse {
-  const payload = asObject(raw) ?? {};
+  const payload = plainObject(raw) ?? {};
   return {
     id: boundedCount(payload.id) ?? fallbackId,
     read: boolOr(payload.read, true),
@@ -328,19 +305,19 @@ function parseNotifierAck(raw: unknown, fallbackId: number): NotifierAckResponse
 }
 
 function parseNotifierReadAll(raw: unknown): NotifierReadAllResponse {
-  const payload = asObject(raw) ?? {};
+  const payload = plainObject(raw) ?? {};
   return { acked: boundedCount(payload.acked) ?? 0 };
 }
 
 const TYPE_PREF_KEYS = ["enabled", "min_severity", "minSeverity", "toast", "telegram"] as const;
 
 function looksLikeTypePref(value: unknown): boolean {
-  const object = asObject(value);
+  const object = plainObject(value);
   return object !== null && TYPE_PREF_KEYS.some((key) => key in object);
 }
 
 function unwrapPrefsRoot(raw: unknown, depth: number): Raw | null {
-  const object = asObject(raw);
+  const object = plainObject(raw);
   if (object === null || depth > 4) return object === null ? null : object;
   if (
     "types" in object ||
@@ -365,7 +342,7 @@ function unwrapPrefsRoot(raw: unknown, depth: number): Raw | null {
 }
 
 function normalizeTypePref(raw: unknown): NotifierTypePref {
-  const pref = asObject(raw) ?? {};
+  const pref = plainObject(raw) ?? {};
   return {
     enabled: boolOr(pref.enabled, true),
     min_severity: severityOr(pref.min_severity ?? pref.minSeverity, "info"),
@@ -388,7 +365,7 @@ export function parseNotifierPrefs(raw: unknown): NotifierPrefs {
   }
   let typeSource: Raw = {};
   for (const key of ["types", "by_type", "per_type", "event_types"] as const) {
-    const candidate = asObject(root[key]);
+    const candidate = plainObject(root[key]);
     if (candidate !== null) {
       typeSource = candidate;
       break;
@@ -403,7 +380,7 @@ export function parseNotifierPrefs(raw: unknown): NotifierPrefs {
   for (const [eventType, pref] of Object.entries(typeSource)) {
     types[eventType] = normalizeTypePref(pref);
   }
-  const cooldown = num(root.cooldown_scale ?? root.cooldownScale);
+  const cooldown = lenientNumber(root.cooldown_scale ?? root.cooldownScale);
   return {
     types,
     cooldown_scale: cooldown !== null && cooldown > 0 ? cooldown : 1,
@@ -414,7 +391,7 @@ export function parseNotifierPrefs(raw: unknown): NotifierPrefs {
 }
 
 function normalizeCatalogType(raw: unknown, index: number): NotifierCatalogType {
-  const row = asObject(raw);
+  const row = plainObject(raw);
   const path = `types[${index}]`;
   if (!row) throw new Error(`Notifier payload is malformed: ${path} must be an object`);
   const eventType = requiredText(
@@ -428,12 +405,12 @@ function normalizeCatalogType(raw: unknown, index: number): NotifierCatalogType 
     severity: severityOr(row.severity ?? row.default_severity ?? row.defaultSeverity, "info"),
     default_enabled: boolOr(row.default_enabled ?? row.defaultOn ?? row.default_on ?? row.enabled, true),
     description: text(row.description),
-    thresholds: asObject(row.thresholds ?? row.threshold_descriptors ?? row.thresholdDescriptors),
+    thresholds: plainObject(row.thresholds ?? row.threshold_descriptors ?? row.thresholdDescriptors),
   };
 }
 
 export function parseNotifierCatalog(raw: unknown): NotifierCatalogResponse {
-  const rows = Array.isArray(raw) ? raw : (asObject(raw)?.types ?? asObject(raw)?.catalog);
+  const rows = Array.isArray(raw) ? raw : (plainObject(raw)?.types ?? plainObject(raw)?.catalog);
   if (!Array.isArray(rows)) {
     throw new Error("Notifier payload is malformed: types must be an array");
   }

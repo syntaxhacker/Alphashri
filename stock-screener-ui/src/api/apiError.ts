@@ -7,6 +7,8 @@
  * callers use `isAbortError` to treat it as a silent no-op.
  */
 
+import { plainObject } from "./wireParse";
+
 export type ApiErrorKind =
   | "unauthorized"
   /** Legacy alias still emitted by OptionDockError for 401. */
@@ -70,12 +72,6 @@ export function retryAfterMsOf(response: Response): number | null {
 const DICT_SHAPED = /^\s*[[{]/;
 /** How many times a nested `{detail: …}` / stringified object may be unwrapped. */
 const MAX_UNWRAP_DEPTH = 3;
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
 
 function stringField(row: Record<string, unknown> | null, ...keys: string[]): string {
   if (!row) return "";
@@ -143,11 +139,11 @@ function fromParsedValue(value: unknown, depth = 0): { code: string | null; deta
     return { code, detail: parts.join("; ") };
   }
 
-  const row = asRecord(value);
+  const row = plainObject(value);
   if (!row) return { code: null, detail: "" };
 
   const code =
-    codeField(row) ?? codeField(asRecord(row.detail)) ?? codeField(asRecord(row.error));
+    codeField(row) ?? codeField(plainObject(row.detail)) ?? codeField(plainObject(row.error));
 
   const direct = stringField(row, "detail", "message", "msg", "hint", "error");
   if (direct) {
@@ -239,6 +235,44 @@ function kindForApiCode(code: string | null): ApiErrorKind | null {
 }
 
 /**
+ * Render a FastAPI error `detail` as prose: strings/numbers pass through,
+ * validation arrays become "<field>: <msg>; …", and nested
+ * `{detail: {detail: …}}` wrappers are unwrapped up to `maxDepth` levels
+ * (prod 500/503 bodies nest one level deeper than the 422 shape).
+ */
+export function formatErrorDetail(detail: unknown, maxDepth = 2, depth = 0): string | null {
+  if (typeof detail === "string") return detail || null;
+  if (typeof detail === "number") return String(detail);
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (typeof item === "string") return item || null;
+        if (typeof item === "number") return String(item);
+        if (item && typeof item === "object") {
+          const rec = item as { loc?: unknown; msg?: unknown; message?: unknown };
+          const loc = Array.isArray(rec.loc) ? rec.loc : [];
+          const field = loc.length ? String(loc[loc.length - 1]) : "";
+          const text =
+            typeof rec.msg === "string" ? rec.msg : typeof rec.message === "string" ? rec.message : "";
+          if (field && text) return `${field}: ${text}`;
+          return text || field || null;
+        }
+        return null;
+      })
+      .filter((part): part is string => Boolean(part));
+    return parts.length ? parts.join("; ") : null;
+  }
+  if (detail && typeof detail === "object") {
+    const rec = detail as { msg?: unknown; message?: unknown; detail?: unknown };
+    if (typeof rec.msg === "string" && rec.msg) return rec.msg;
+    if (typeof rec.message === "string" && rec.message) return rec.message;
+    if (depth < maxDepth) return formatErrorDetail(rec.detail, maxDepth, depth + 1);
+    return null;
+  }
+  return null;
+}
+
+/**
  * Read `{code, detail|message|hint}` from an error body, unwrapping FastAPI's
  * nested `detail` and stringified objects. The message is always a string:
  * an object is never returned (or stringified) as the user-facing detail.
@@ -264,7 +298,7 @@ export function parseErrorBody(body: unknown): { code: string | null; detail: st
       return;
     }
 
-    const row = asRecord(value);
+    const row = plainObject(value);
     if (!row) return;
 
     code ??= codeField(row);

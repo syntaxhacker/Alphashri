@@ -581,6 +581,35 @@ function dispatchSse<TMeta, TItem>(
 }
 
 /**
+ * Open an authenticated SSE response. Aborts are silent; any other failure is
+ * reported through `onError` and yields `null` so the caller stops cleanly.
+ */
+async function openSse(
+  url: string,
+  signal: AbortSignal | undefined,
+  fallbackDetail: string,
+  onError?: (error: Error) => void,
+): Promise<Response | null> {
+  let response: Response;
+  try {
+    response = await fetchWithAuth(url, {
+      headers: { Accept: "text/event-stream" },
+      signal,
+    });
+  } catch (err) {
+    if ((err as Error)?.name === "AbortError" || signal?.aborted) return null;
+    onError?.(err instanceof Error ? err : new Error("Stream request failed"));
+    return null;
+  }
+  if (signal?.aborted) return null;
+  if (!response.ok) {
+    onError?.(await apiErrorFromResponse(response, fallbackDetail));
+    return null;
+  }
+  return response;
+}
+
+/**
  * Shared SSE transport for the pattern/watch streams: open `url` with the
  * auth header, then drain frames into `dispatchSse`. Never throws — aborts
  * and failures are reported via `handlers.onError`.
@@ -591,22 +620,8 @@ async function streamSse<TMeta, TItem>(
   fallbackDetail: string,
 ): Promise<void> {
   const { signal, onError, ...rest } = handlers;
-  let response: Response;
-  try {
-    response = await fetchWithAuth(url, {
-      headers: { Accept: "text/event-stream" },
-      signal,
-    });
-  } catch (err) {
-    if ((err as Error)?.name === "AbortError" || signal?.aborted) return;
-    onError?.(err instanceof Error ? err : new Error("Stream request failed"));
-    return;
-  }
-  if (signal?.aborted) return;
-  if (!response.ok) {
-    onError?.(await apiErrorFromResponse(response, fallbackDetail));
-    return;
-  }
+  const response = await openSse(url, signal, fallbackDetail, onError);
+  if (!response) return;
   let finished = false;
   const wrapped: StreamHandlers<TMeta, TItem> = {
     ...rest,
@@ -718,22 +733,8 @@ export async function streamJobStatus(
 ): Promise<void> {
   const { signal, onError, onConnected, onStatus, onResync } = handlers;
   const url = `${CHART_PATTERNS_BASE}/jobs/stream?job_id=${encodeURIComponent(jobId)}`;
-  let response: Response;
-  try {
-    response = await fetchWithAuth(url, {
-      headers: { Accept: "text/event-stream" },
-      signal,
-    });
-  } catch (err) {
-    if ((err as Error)?.name === "AbortError" || signal?.aborted) return;
-    onError?.(err instanceof Error ? err : new Error("Stream request failed"));
-    return;
-  }
-  if (signal?.aborted) return;
-  if (!response.ok) {
-    onError?.(await apiErrorFromResponse(response, "Failed to stream scan job"));
-    return;
-  }
+  const response = await openSse(url, signal, "Failed to stream scan job", onError);
+  if (!response) return;
   if (!response.body) {
     onError?.(new Error("Empty stream response"));
     return;

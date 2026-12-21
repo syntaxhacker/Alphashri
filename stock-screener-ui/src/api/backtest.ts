@@ -27,6 +27,7 @@ import {
 import { buildChartData } from "./chartBuilder";
 import { fetchWithAuth } from "../state/auth";
 import { API_BASE } from "@/api/config";
+import { formatErrorDetail } from "./apiError";
 
 /**
  * Absent totals, not zero totals. Totals are canonical backend stats and are
@@ -126,47 +127,6 @@ export async function fetchVariations(): Promise<StrategyVariation[]> {
     console.error("Failed to fetch variations:", error);
     return [];
   }
-}
-
-/**
- * FastAPI 422 bodies carry `detail` as an array of {loc, msg, ...} objects;
- * stringifying that directly yields "[object Object]". Render each item as
- * "<last loc segment>: <msg>" (mirrors walkforward.ts) and never fall
- * through to object stringification. Prod 500/503 bodies instead nest the
- * message as `detail: {code, detail}` — recurse into the inner `detail`
- * (depth-guarded) so the actionable text renders instead of the generic
- * status fallback.
- */
-function formatErrorDetail(detail: unknown, depth = 0): string | null {
-  if (typeof detail === "string") return detail || null;
-  if (typeof detail === "number") return String(detail);
-  if (Array.isArray(detail)) {
-    const parts = detail
-      .map((item) => {
-        if (typeof item === "string") return item || null;
-        if (typeof item === "number") return String(item);
-        if (item && typeof item === "object") {
-          const rec = item as { loc?: unknown; msg?: unknown; message?: unknown };
-          const loc = Array.isArray(rec.loc) ? rec.loc : [];
-          const field = loc.length ? String(loc[loc.length - 1]) : "";
-          const text =
-            typeof rec.msg === "string" ? rec.msg : typeof rec.message === "string" ? rec.message : "";
-          if (field && text) return `${field}: ${text}`;
-          return text || field || null;
-        }
-        return null;
-      })
-      .filter((part): part is string => Boolean(part));
-    return parts.length ? parts.join("; ") : null;
-  }
-  if (detail && typeof detail === "object") {
-    const rec = detail as { msg?: unknown; message?: unknown; detail?: unknown };
-    if (typeof rec.msg === "string" && rec.msg) return rec.msg;
-    if (typeof rec.message === "string" && rec.message) return rec.message;
-    if (depth < 2) return formatErrorDetail(rec.detail, depth + 1);
-    return null;
-  }
-  return null;
 }
 
 /** A source is present only when it has entries: an empty array is "none", not "some". */

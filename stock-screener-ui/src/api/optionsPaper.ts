@@ -287,14 +287,7 @@ function normalizePerDay(raw: unknown): Record<string, number> | undefined {
     }
     return Object.keys(out).length > 0 ? out : undefined;
   }
-  if (raw === null || raw === undefined || typeof raw !== "object") return undefined;
-  const row = asRecord(raw);
-  const out: Record<string, number> = {};
-  for (const key of Object.keys(row)) {
-    const value = nullableNum(row[key]);
-    if (value !== null) out[key] = value;
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
+  return normalizeCostBreakdown(raw);
 }
 
 function normalizeNumByLeg(raw: unknown): Record<string, number | null> | undefined {
