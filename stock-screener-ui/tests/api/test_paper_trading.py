@@ -809,8 +809,10 @@ class TestOrderManagement:
         assert "net_pnl" in data
         assert data["exit_reason"] == "MANUAL"
 
-    def test_close_nonexistent_position(self, client, mock_paper_trader):
+    def test_close_nonexistent_position(self, client, mock_paper_trader, test_engine):
         """Test POST /api/paper/close for non-existent position."""
+        from sqlalchemy.orm import sessionmaker
+
         mock_paper_trader.positions.clear()
 
         close_data = {
@@ -819,7 +821,10 @@ class TestOrderManagement:
             "reason": "MANUAL",
         }
 
-        response = client.post("/api/paper/close", json=close_data)
+        # The DB fallback opens its own session; give it an empty in-memory
+        # schema instead of the ambient file DB (empty on CI).
+        with patch("db.database.SessionLocal", sessionmaker(bind=test_engine)):
+            response = client.post("/api/paper/close", json=close_data)
 
         assert response.status_code == 404
         # The actual error message is "No position found for NONEXISTENT"
@@ -1198,8 +1203,9 @@ class TestOrderManagement:
         assert "RELIANCE" not in mock_paper_trader.positions
         assert len(mock_paper_trader.trades) == 1
 
-    def test_close_double_idempotency(self, client, mock_paper_trader):
+    def test_close_double_idempotency(self, client, mock_paper_trader, test_engine):
         """Test double close is idempotent: second POST /close same symbol -> 404."""
+        from sqlalchemy.orm import sessionmaker
         from trading.paper_trader import PaperPosition, OrderSide
 
         mock_paper_trader.positions.clear()
@@ -1215,10 +1221,13 @@ class TestOrderManagement:
             current_price=2520.0,
         )
 
-        resp1 = client.post("/api/paper/close", json={"symbol": "RELIANCE", "exit_price": 2550.0, "reason": "MANUAL"})
-        assert resp1.status_code == 200
+        # The second close falls back to the DB; an empty in-memory schema
+        # answers 404 instead of depending on the ambient file DB.
+        with patch("db.database.SessionLocal", sessionmaker(bind=test_engine)):
+            resp1 = client.post("/api/paper/close", json={"symbol": "RELIANCE", "exit_price": 2550.0, "reason": "MANUAL"})
+            assert resp1.status_code == 200
 
-        resp2 = client.post("/api/paper/close", json={"symbol": "RELIANCE", "exit_price": 2550.0, "reason": "MANUAL"})
+            resp2 = client.post("/api/paper/close", json={"symbol": "RELIANCE", "exit_price": 2550.0, "reason": "MANUAL"})
         assert resp2.status_code == 404
         assert "position" in resp2.json()["detail"].lower()
 

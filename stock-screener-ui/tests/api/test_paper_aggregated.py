@@ -108,19 +108,21 @@ class TestDashboardAnalytics:
 
     def test_dashboard_envelope_empty(self, auth_client):
         mock_db = MagicMock()
+        mock_db.__enter__.return_value = mock_db
+        mock_db.__exit__.return_value = False
         mock_db.query.return_value.filter.return_value.filter.return_value.filter.return_value.filter.return_value.order_by.return_value.all.return_value = []
         mock_db.query.return_value.filter.return_value.all.return_value = []
-        with patch("db.database.SessionLocal", return_value=mock_db):
+        # dashboard_analytics binds SessionLocal at import time, so patch the
+        # module's own name (patching db.database leaves it on the file DB).
+        with patch("api.paper.dashboard_analytics.SessionLocal", return_value=mock_db):
             with patch("api.paper.dashboard_analytics.resolve_bot_id", return_value=None):
                 r = auth_client.get("/api/paper/dashboard/analytics?preset=7D")
-                # may be 200 with empty summary even if trades empty
-                assert r.status_code in (200, 500)
-                if r.status_code == 200:
-                    data = r.json()
-                    assert "period" in data
-                    assert "summary" in data
-                    assert "bot_rankings" in data
-                    assert "equity_curve" in data
+                assert r.status_code == 200
+                data = r.json()
+                assert "period" in data
+                assert "summary" in data
+                assert "bot_rankings" in data
+                assert "equity_curve" in data
 
 
 class TestAnalytics:

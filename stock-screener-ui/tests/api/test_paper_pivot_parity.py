@@ -43,7 +43,9 @@ def test_classic_pivot_delegation_is_bit_exact(h, l, c):
 
 
 @pytest.mark.unit
-def test_chart_pivot_payload_unchanged(client, auth_headers):
+def test_chart_pivot_payload_unchanged(client, auth_headers, test_engine):
+    from sqlalchemy.orm import sessionmaker
+
     index_1m = pd.date_range("2026-03-30 09:15:00", periods=75, freq="1min", tz="Asia/Kolkata")
     intraday = pd.DataFrame({
         "open": [282.0 + i * 0.1 for i in range(75)],
@@ -73,6 +75,7 @@ def test_chart_pivot_payload_unchanged(client, auth_headers):
          patch("api.paper.endpoints.get_cached_candles", return_value=(None, False)), \
          patch("api.paper.endpoints.save_cached_candles"), \
          patch("api.paper.endpoints.get_paper_trader", return_value=trader), \
+         patch("db.database.SessionLocal", sessionmaker(bind=test_engine)), \
          patch("api.paper_trading.get_journal", return_value=journal, create=True):
         response = client.get("/api/paper/chart/ONGC?timeframe=5min", headers=auth_headers)
 

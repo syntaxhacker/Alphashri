@@ -83,6 +83,9 @@ def test_miss_then_cache_no_refetch(api_env, monkeypatch):
 
     monkeypatch.setattr("api.logo_store.fetch_remote_logo", fake)
     monkeypatch.setattr("api.logo_routes.fetch_remote_logo", fake)
+    # _persist_logo opens its own write session; keep it on the in-memory
+    # schema instead of the ambient file DB (empty on CI).
+    monkeypatch.setattr("api.logo_store.SessionLocal", api_env["factory"])
 
     r1 = client.get("/api/logos/abc-corp.svg")
     assert r1.status_code == 200

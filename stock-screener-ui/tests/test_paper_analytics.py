@@ -53,6 +53,21 @@ def analytics_module():
 
 
 @pytest.fixture
+def analytics_db(test_engine):
+    """Real in-memory DB for the direct ``get_analytics`` calls.
+
+    ``get_analytics`` imports ``SessionLocal`` inside the function, so patching
+    the ``db.database`` seam covers it. Without this the test read whatever
+    schema happened to be left in the developer's file-backed ``test.db`` and
+    failed in CI, where that file starts empty.
+    """
+    from sqlalchemy.orm import sessionmaker
+
+    with patch("db.database.SessionLocal", sessionmaker(bind=test_engine)):
+        yield
+
+
+@pytest.fixture
 def activity_module():
     from api.paper import activity
     return activity
@@ -93,7 +108,7 @@ class MockQuery:
 
 class TestAnalyticsEndpoint:
 
-    def test_analytics_empty(self, analytics_module):
+    def test_analytics_empty(self, analytics_module, analytics_db):
         result = analytics_module.get_analytics(days_back=30, user=MockUser())
         assert result["summary"]["total_trades"] >= 0
         assert isinstance(result["daily_pnl"], list)
@@ -109,7 +124,7 @@ class TestAnalyticsEndpoint:
         assert exc_info.value.detail["code"] == "analytics_unavailable"
         assert "Retry shortly" in exc_info.value.detail["message"]
 
-    def test_analytics_summary_structure(self, analytics_module):
+    def test_analytics_summary_structure(self, analytics_module, analytics_db):
         result = analytics_module.get_analytics(days_back=30, user=MockUser())
         required_keys = {"total_trades", "winners", "losers", "win_rate",
                          "total_gross_pnl", "total_net_pnl", "total_costs",

@@ -741,8 +741,9 @@ function setUniverses(shorts: string[]) {
   ];
   batch(() => {
     for (const label of toggles) {
-      const checkbox = optionFor(label).querySelector<HTMLInputElement>('input[type="checkbox"]');
-      fireEvent.click(checkbox!);
+      // The option row is the widget (its inner checkbox was removed for
+      // nested-interactive a11y), so click the option itself.
+      fireEvent.click(optionFor(label));
     }
   });
   fireEvent.keyDown(universeInput(), { key: "Escape" });
@@ -882,9 +883,9 @@ describe("MarketScreenerPanel — universe multi-select", () => {
   test("unchecking the last universe restores the All NSE default", () => {
     r(() => <MarketScreenerPanel />);
     fireEvent.focus(universeInput());
-    fireEvent.click(
-      optionFor("India · All NSE").querySelector<HTMLInputElement>('input[type="checkbox"]')!,
-    );
+    // The option row is the widget (the inner checkbox was removed for
+    // nested-interactive a11y).
+    fireEvent.click(optionFor("India · All NSE"));
 
     expect(universeTagLabels()).toEqual(["India · All NSE"]);
     expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("all_equity");
@@ -2748,16 +2749,18 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     );
     expect(mcapHeader()).toContain("MCAP $B");
     expect(screen.getByTestId("market-filter-chip-capTier:large")).toBeInTheDocument();
-    // MCap/RSI/sector chips sit behind the inline overflow (§8.3).
+    // RSI/sector chips sit behind the inline overflow (§8.3). The saved ₹ Cr
+    // cap bound is deliberately not chipped for USD: the snapshot drops it.
     expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
+    expect(screen.queryByTestId("market-filter-chip-mcap")).toBeNull();
     expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("us");
-    // The reset effect must not fire on a later tick either: all four
-    // restored filters still count after settling.
+    // The reset effect must not fire on a later tick either: all three
+    // restorable filters still count after settling.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.getByTestId("market-filter-count")).toHaveTextContent("4");
+    expect(screen.getByTestId("market-filter-count")).toHaveTextContent("3");
   });
 
-  test("USA chips use $B and US tier thresholds; India chips stay byte-identical", async () => {
+  test("USA keeps $B tier chips and never claims the India-only cap range; India chips stay byte-identical", async () => {
     mockUseMarketSnapshot.mockReturnValue(hookResult({ rows: US_ROWS, total: US_ROWS.length }));
     r(() => <MarketScreenerPanel />);
     await selectUniverse("USA");
@@ -2765,16 +2768,18 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     // open the rail explicitly before driving its controls.
     fireEvent.click(screen.getByTestId("market-rail-toggle"));
 
-    setNumber("market-filter-mcap-min", "10");
+    // The cap range is a ₹ Cr bound and mcap_min/max are dropped for USD, so
+    // the rail disables it with a reason and no MCap chip may claim it.
+    expect(screen.getByTestId("market-filter-mcap-min-input")).toBeDisabled();
+    expect(screen.getByTestId("market-filter-mcap-unavailable")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("market-cap-large"));
 
-    // Cap chip is first inline; MCap sits behind the overflow (§8.3) — its
-    // $B unit is proven by the cap chip + count, the MCap gate by filtering.
+    // Cap chip is first inline; the $B unit is proven by the tier threshold.
     expect(screen.getByTestId("market-filter-chip-capTier:large")).toHaveTextContent(
       /^Cap: Large 10–200B$/,
     );
-    expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
-    expect(screen.getByTestId("market-filter-count")).toHaveTextContent("2");
+    expect(screen.queryByTestId("market-filter-chip-mcap")).toBeNull();
+    expect(screen.getByTestId("market-filter-count")).toHaveTextContent("1");
 
     await selectUniverse("All NSE");
     setNumber("market-filter-mcap-min", "10");
