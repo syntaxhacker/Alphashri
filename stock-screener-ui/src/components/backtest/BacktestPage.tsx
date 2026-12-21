@@ -40,6 +40,7 @@ const BacktestEquityCurve = lazy(() =>
   import("./BacktestEquityCurve").then((m) => ({ default: m.BacktestEquityCurve })),
 );
 import { DEFAULT_TRADE_FILTERS, filterTrades, type TradeFilters } from "./tradeFilters";
+import { classifyRunError } from "./runErrorClass";
 import { useBacktestLayout } from "./useBacktestLayout";
 import type { BacktestRobustnessTab } from "./useBacktestLayout";
 import { mapTrades, zoomToTrade } from "./BacktestChart";
@@ -339,27 +340,26 @@ export function describeBacktestError(message: string): {
   hint?: string;
   fix?: "settings";
 } {
-  if (/failed to fetch|network\s*error|load failed|network request failed|fetch failed/i.test(message)) {
-    return {
-      text: "Could not reach the backtest API. Check your connection and try again.",
-      retryable: true,
-    };
+  switch (classifyRunError(message)) {
+    case "network":
+      return {
+        text: "Could not reach the backtest API. Check your connection and try again.",
+        retryable: true,
+      };
+    case "server":
+      return { text: message, retryable: true };
+    case "validation":
+      return {
+        text: message,
+        retryable: false,
+        hint: "Adjust the settings and run again.",
+        fix: "settings",
+      };
+    case "candles":
+      return { text: message, retryable: false, hint: "Pick another timeframe or symbol." };
+    default:
+      return { text: message, retryable: false };
   }
-  if (/\b5\d{2}\b|internal server error|bad gateway|service unavailable|gateway time-?out|server error/i.test(message)) {
-    return { text: message, retryable: true };
-  }
-  if (/invalid parameters|must be|required|validation/i.test(message)) {
-    return {
-      text: message,
-      retryable: false,
-      hint: "Adjust the settings and run again.",
-      fix: "settings",
-    };
-  }
-  if (/could not load .*candles/i.test(message)) {
-    return { text: message, retryable: false, hint: "Pick another timeframe or symbol." };
-  }
-  return { text: message, retryable: false };
 }
 
 function sortResults(results: any[] | null, column: string, direction: "asc" | "desc") {

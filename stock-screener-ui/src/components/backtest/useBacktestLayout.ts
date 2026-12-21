@@ -47,8 +47,17 @@ const STAGE_MODES: readonly BacktestStageMode[] = [
   "robustness",
 ];
 
+/**
+ * One rail-width clamp shared by the persisted layout state and the rail's own
+ * drag/keyboard resize: the rendered width and the committed width can never
+ * disagree about the bounds.
+ */
+export function clampRailWidth(width: number, maxWidth: number = RAIL_MAX_WIDTH): number {
+  return Math.min(maxWidth, Math.max(RAIL_MIN_WIDTH, width));
+}
+
 function clampWidth(w: number): number {
-  return Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, Math.round(w) || RAIL_DEFAULT_WIDTH));
+  return clampRailWidth(Math.round(w) || RAIL_DEFAULT_WIDTH);
 }
 
 function defaultState(): BacktestLayoutState {

@@ -7,7 +7,8 @@ import type { SymbolChartData } from "../../types/backtest";
 import type { MarketHoliday } from "../../types/holidays";
 import { chartTimeframeLabel, chartTfOptions } from "../../config/backtestTimeframes";
 import { tradeSideWord } from "@/utils/chart/tradeAnnotations";
-import { latestPatternOverlay, patternOverlayForTrade } from "./patternOverlays";
+import { resolvePatternOverlay } from "./patternOverlays";
+import { canonicalExitLabel } from "./edgeAnalytics";
 import { PATTERN_SERIES_COLORS } from "@/config/patterns";
 
 export interface TradeLegendItem {
@@ -30,9 +31,12 @@ export function buildTradeLegend(
   for (const trade of trades) {
     sides.add(tradeSideWord(trade.side ?? undefined));
     const raw = (trade.exit_reason || "").trim().toUpperCase();
-    if (raw.startsWith("TP")) {
+    // The TP/SL family split is the shared canonical classifier's rule, not a
+    // second prefix test here; everything else keeps its raw label.
+    const family = canonicalExitLabel(raw);
+    if (family === "TP") {
       if (!exitReasons.has("TP")) exitReasons.set("TP", palette.TV_EXIT_TP);
-    } else if (raw.startsWith("SL")) {
+    } else if (family === "SL") {
       if (!exitReasons.has("SL")) exitReasons.set("SL", palette.TV_EXIT_SL);
     } else {
       const reason = raw || "EXIT";
@@ -139,10 +143,9 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
     }
     return buildTradeLegend(rows);
   });
-  const activePatternOverlay = createMemo(() => {
-    const overlays = currentChartData()?.pattern_overlays;
-    return patternOverlayForTrade(overlays, props.patternTradeId) ?? latestPatternOverlay(overlays);
-  });
+  const activePatternOverlay = createMemo(() =>
+    resolvePatternOverlay(currentChartData()?.pattern_overlays, props.patternTradeId),
+  );
   const activePatternLabel = createMemo(() => {
     const overlay = activePatternOverlay();
     if (!overlay) return "";

@@ -21,6 +21,7 @@ import {
   WFO_WINDOWS_TABLE_MIN_WIDTH,
   type WalkForwardWindowRow,
 } from "./WalkForwardPanel.columns";
+import { classifyRunError } from "./runErrorClass";
 
 // Option B (backtest/walkforward_api.py WEEK42_STRATEGY_IDS): week42 ids
 // ignore `days` and run over the full cached daily history, mirroring their
@@ -102,43 +103,43 @@ interface WalkForwardErrorInfo {
 
 /**
  * Same shape as describeBacktestError in BacktestPage, kept local so this
- * panel does not import the page that lazily imports it. Network failures get
- * a readable sentence instead of the raw "Failed to fetch".
+ * panel does not import the page that lazily imports it; both read the shared
+ * runErrorClass taxonomy. Network failures get a readable sentence instead of
+ * the raw "Failed to fetch".
  */
 function describeWalkForwardError(message: string): WalkForwardErrorInfo {
-  if (/failed to fetch|network\s*error|load failed|network request failed|fetch failed/i.test(message)) {
-    return {
-      title: "Could not reach the backtest API",
-      text: "Check your connection and try again.",
-      hint: "The walk-forward request never reached the server.",
-      retryable: true,
-    };
+  switch (classifyRunError(message)) {
+    case "network":
+      return {
+        title: "Could not reach the backtest API",
+        text: "Check your connection and try again.",
+        hint: "The walk-forward request never reached the server.",
+        retryable: true,
+      };
+    case "server":
+      return {
+        title: "Walk-forward failed",
+        text: message,
+        hint: "The server hit an error; retrying usually works.",
+        retryable: true,
+      };
+    case "validation":
+      return {
+        title: "Invalid walk-forward settings",
+        text: message,
+        hint: "Adjust the settings and run again.",
+        retryable: false,
+      };
+    case "candles":
+      return {
+        title: "Walk-forward failed",
+        text: message,
+        hint: "Pick another timeframe or symbol.",
+        retryable: false,
+      };
+    default:
+      return { title: "Walk-forward failed", text: message, retryable: false };
   }
-  if (/\b5\d{2}\b|internal server error|bad gateway|service unavailable|gateway time-?out|server error/i.test(message)) {
-    return {
-      title: "Walk-forward failed",
-      text: message,
-      hint: "The server hit an error; retrying usually works.",
-      retryable: true,
-    };
-  }
-  if (/invalid parameters|must be|required|validation/i.test(message)) {
-    return {
-      title: "Invalid walk-forward settings",
-      text: message,
-      hint: "Adjust the settings and run again.",
-      retryable: false,
-    };
-  }
-  if (/could not load .*candles/i.test(message)) {
-    return {
-      title: "Walk-forward failed",
-      text: message,
-      hint: "Pick another timeframe or symbol.",
-      retryable: false,
-    };
-  }
-  return { title: "Walk-forward failed", text: message, retryable: false };
 }
 
 /**

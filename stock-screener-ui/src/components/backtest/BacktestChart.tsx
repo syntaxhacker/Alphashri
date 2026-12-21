@@ -18,7 +18,7 @@ const TradingViewChart = lazy(() =>
 );
 import type { ReplayTrade } from "../../types/replay";
 import { canonicalSide } from "./tradeFilters";
-import { buildPatternChartLines, latestPatternOverlay, patternOverlayForTrade } from "./patternOverlays";
+import { buildPatternChartLines, resolvePatternOverlay } from "./patternOverlays";
 import {
   PIVOT_OR_HIGH,
   PIVOT_OR_LOW,
@@ -448,7 +448,8 @@ interface BacktestChartProps {
 // - 52w_chaser: adapter precomputes RSI and vetoes entries (week52_chaser.py:77-85,129-140).
 // - rsi_thrust: signal is RSI(14) crossing above 60 (new_patterns_week42.py:847-878).
 // - 52w_target: adapter reads no RSI (zero hits) — deliberately excluded.
-const RSI_STRATEGIES = new Set(["52w_chaser", "rsi_thrust"]);
+// Exported: BacktestTradeCharts gates its per-trade RSI pane on the same set.
+export const RSI_STRATEGIES = new Set(["52w_chaser", "rsi_thrust"]);
 
 /** Compact level-family toggles drawn over the chart's top-left corner. */
 const LEVEL_TOGGLES: Array<{ key: keyof LevelSourceSelection; label: string }> = [
@@ -538,13 +539,9 @@ export function BacktestChart(props: BacktestChartProps) {
     const cd = props.chartData;
     return cd ? buildDayScopedLevelSeries(cd, levelSources()) : [];
   });
-  const patternOverlay = createMemo(() => {
-    const overlays = props.chartData?.pattern_overlays;
-    return (
-      patternOverlayForTrade(overlays, props.patternTradeId) ??
-      latestPatternOverlay(overlays)
-    );
-  });
+  const patternOverlay = createMemo(() =>
+    resolvePatternOverlay(props.chartData?.pattern_overlays, props.patternTradeId),
+  );
   const patternLines = createMemo(() =>
     buildPatternChartLines(patternOverlay()?.patterns ?? [], candles()),
   );
