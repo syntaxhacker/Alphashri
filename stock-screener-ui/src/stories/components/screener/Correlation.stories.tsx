@@ -135,7 +135,7 @@ const meta: Meta = {
           "coefficient, e.g. a constant series) render as transparent cells labelled N/A and the " +
           "tooltip shows the coefficient, never a percent. CorrelationTab is excluded: it reads " +
           "the global correlation store, useSearchParams and fetches on Calculate/deep-link (it " +
-          "is the surface that alerts dropped_symbols/warning) — see CoverageNotes. Charts are " +
+          "is the surface that alerts dropped_symbols/warning) Charts are " +
           "fed by the frozen fixtures above; loading/empty stories never initialise ECharts.",
       },
     },

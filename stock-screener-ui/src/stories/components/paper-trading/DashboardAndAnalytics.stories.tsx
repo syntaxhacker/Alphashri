@@ -9,7 +9,7 @@ import { Frame } from "./fixtures";
 
 // Full-page stories for the two fetch-owning paper-trading analytics surfaces
 // (AggregatedDashboard.tsx, PerformanceAnalytics.tsx), previously recorded only
-// as excluded in the containers/paper-containers CoverageNotes: both are
+// as excluded from the story lane: both are
 // zero-prop, read the global paper-trading store, and fire their fetch from an
 // effect on mount (fetchDashboardAnalytics / fetchAnalytics). Their unit tests
 // vi.mock ../../api/paperTrading and the ECharts host, which Storybook cannot
@@ -293,7 +293,7 @@ const meta: Meta = {
           "The two fetch-owning paper-trading analytics pages composed whole: AggregatedDashboard (summary strip, equity curve, " +
           "bot ranking/comparison, daily P&L, drawdown, exit mix, strategy table, biggest winners/losers, symbol performance) and " +
           "PerformanceAnalytics (summary cards, equity curve, daily P&L, drawdown, monthly P&L). Both were previously recorded only " +
-          "as excluded in the containers/paper-containers CoverageNotes — zero-prop store readers whose mount effects call " +
+          "as excluded from the story lane — zero-prop store readers whose mount effects call " +
           "fetchDashboardAnalytics / fetchAnalytics. Here each mounts over the real global store after resetPaperTradingState() " +
           "(plus the unit test's setAvailableBots seed for the bot filter), and every api-module call is answered at the " +
           "window.fetch boundary that apiFetch -> fetchWithAuth funnels into (src/state/auth.ts), with frozen payloads copied from " +

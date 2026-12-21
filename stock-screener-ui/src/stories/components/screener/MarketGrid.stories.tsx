@@ -139,7 +139,7 @@ const meta: Meta = {
           "empty read between 'No market data' and 'No rows match the current filters' (+ Reset " +
           "filters) via hasActiveFilters, with membersLoading / membersErrorMessage (+ Retry) " +
           "for the index/theme member-load states. The panel that feeds it is excluded: it owns the " +
-          "snapshot fetch, router navigation and saved filter config — see CoverageNotes. " +
+          "snapshot fetch, router navigation and saved filter config " +
           "Columns come from the real buildMarketColumns builder; row clicks are no-ops.",
       },
     },
