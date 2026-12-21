@@ -1,7 +1,7 @@
 {
   "feature": "theme-board-drones",
   "route": "/screener?view=vis",
-  "head": "813ace26c0a65bfe299bc04329b5f88d76448192",
+  "head": "897a29d98c5f9d378a72e69f0b09ceb02d341c3a",
   "captured": "2026-12-12T19:25:00+05:30",
   "viewports": [1600],
   "note": "Drones & Space detail after enriched-members fix: all 6 members render as tiles with logo, signed change and rel-vol in both Nifty 50 and Nifty 500 universes. Honest grade B+ (fixer self-grade, read back by assembly): tiles show the symbol, not the spelled-out company name (name is in the tile title/aria-label), and price is present in the detail payload but not rendered on the tile (pre-existing tile design). No-quote members now render as dash tiles and are never dropped; the empty state shows only at 0 members.",
