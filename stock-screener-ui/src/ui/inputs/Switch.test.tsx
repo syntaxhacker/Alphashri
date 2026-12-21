@@ -20,6 +20,23 @@ describe("Switch — track + knob toggle", () => {
     expect(input).toHaveAttribute("role", "switch");
   });
 
+  it("forwards aria/data attributes and split handlers to the switch input", () => {
+    const onClick = vi.fn();
+    render(() => (
+      <Switch
+        data-testid="sw"
+        aria-label="Live updates"
+        aria-describedby="hint"
+        onClick={onClick}
+      />
+    ));
+    // Named for a screen reader even without a visible label.
+    const input = screen.getByRole("switch", { name: "Live updates" });
+    expect(input).toHaveAttribute("aria-describedby", "hint");
+    fireEvent.click(input);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
   it("is a pill track, never a square", () => {
     render(() => <Switch size="xs" data-testid="sw" />);
     const style = trackOf("sw").getAttribute("style") ?? "";
