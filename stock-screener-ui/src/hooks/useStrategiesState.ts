@@ -1,7 +1,7 @@
 import { createMemo } from "solid-js";
 import * as strategiesState from "../state/strategies";
 import * as botsState from "../state/bots";
-import { useStoreSubscription } from "./useStoreSubscription";
+import { useStoreFields } from "./useStoreSubscription";
 import { updateStrategy as apiUpdateStrategy } from "../api/strategies";
 import { syncVariations } from "../state/strategies";
 import type { StrategyConfig } from "../types/strategies";
@@ -87,36 +87,24 @@ function useStrategyActions() {
 export function useStrategiesState() {
   // Field-scoped versions: a loading/error/modal transition no longer wakes
   // components that only read another slice of either store.
-  const strategiesVersion = useStoreSubscription((cb) =>
-    strategiesState.subscribeToFields(["strategies"], cb),
-  );
-  const templatesVersion = useStoreSubscription((cb) =>
-    strategiesState.subscribeToFields(["templates"], cb),
-  );
-  const performanceVersion = useStoreSubscription((cb) =>
-    strategiesState.subscribeToFields(["allPerformance"], cb),
-  );
-  const botsFieldVersion = useStoreSubscription((cb) =>
-    strategiesState.subscribeToFields(["bots"], cb),
-  );
-  const loadingVersion = useStoreSubscription((cb) =>
-    strategiesState.subscribeToFields(["isLoading"], cb),
-  );
-  const errorVersion = useStoreSubscription((cb) =>
-    strategiesState.subscribeToFields(["error"], cb),
-  );
-  const activeViewVersion = useStoreSubscription((cb) =>
-    strategiesState.subscribeToFields(["currentView"], cb),
-  );
-  const createModalVersion = useStoreSubscription((cb) =>
-    strategiesState.subscribeToFields(["showCreateModal", "parentTemplate"], cb),
-  );
-  const editModalVersion = useStoreSubscription((cb) =>
-    strategiesState.subscribeToFields(["showEditModal", "editingStrategy"], cb),
-  );
-  const botsVersion = useStoreSubscription((cb) =>
-    botsState.subscribeToFields(["bots"], cb),
-  );
+  const strategiesVersion = useStoreFields(strategiesState.subscribeToFields, ["strategies"]);
+  const templatesVersion = useStoreFields(strategiesState.subscribeToFields, ["templates"]);
+  const performanceVersion = useStoreFields(strategiesState.subscribeToFields, [
+    "allPerformance",
+  ]);
+  const botsFieldVersion = useStoreFields(strategiesState.subscribeToFields, ["bots"]);
+  const loadingVersion = useStoreFields(strategiesState.subscribeToFields, ["isLoading"]);
+  const errorVersion = useStoreFields(strategiesState.subscribeToFields, ["error"]);
+  const activeViewVersion = useStoreFields(strategiesState.subscribeToFields, ["currentView"]);
+  const createModalVersion = useStoreFields(strategiesState.subscribeToFields, [
+    "showCreateModal",
+    "parentTemplate",
+  ]);
+  const editModalVersion = useStoreFields(strategiesState.subscribeToFields, [
+    "showEditModal",
+    "editingStrategy",
+  ]);
+  const botsVersion = useStoreFields(botsState.subscribeToFields, ["bots"]);
 
   const isAnyBotRunning = createMemo(() => {
     botsVersion();

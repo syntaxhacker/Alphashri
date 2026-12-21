@@ -1,3 +1,5 @@
+import { BIG_INDEX_IDS } from "./indexGroups";
+
 export type IndiaTreeKind = "group" | "index" | "sector" | "theme";
 
 export interface IndiaTreeNode {
@@ -10,19 +12,6 @@ export interface IndiaTreeNode {
 
 // Canonical ids from `INDEX_TV_SYMBOLS` in tvSymbols.ts (isIndianIndex);
 // big-group ids first in indexGroups.ts order, the rest alphabetical.
-const BIG_INDEX_IDS = [
-  "NIFTY",
-  "BANKNIFTY",
-  "FINNIFTY",
-  "MIDCPNIFTY",
-  "NIFTYNXT50",
-  "NIFTY100",
-  "NIFTY200",
-  "NIFTY500",
-  "SENSEX",
-  "BANKEX",
-] as const;
-
 const OTHER_INDEX_IDS = [
   "INDIAVIX",
   "NIFTYAUTO",

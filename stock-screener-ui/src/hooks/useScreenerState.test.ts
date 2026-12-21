@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useScreenerState } from "./useScreenerState";
 import * as state from "../state";
 import { fetchData, loadScreeners, setupAutoRefresh } from "../api";
-import { useStoreSubscription } from "./useStoreSubscription";
+import { useStoreFields, useStoreSubscription } from "./useStoreSubscription";
 import { useNavigate } from "@solidjs/router";
 import { renderSolidHook } from "../test-utils/solidRenderHook";
 
@@ -39,6 +39,7 @@ vi.mock("../state", () => ({
   setActiveScreener: vi.fn(),
   setAutoRefreshSeconds: vi.fn(),
   subscribe: vi.fn(),
+  subscribeToFields: vi.fn(() => () => {}),
 }));
 
 vi.mock("../api", () => ({
@@ -49,6 +50,7 @@ vi.mock("../api", () => ({
 
 vi.mock("./useStoreSubscription", () => ({
   useStoreSubscription: vi.fn(),
+  useStoreFields: vi.fn(),
 }));
 
 vi.mock("@solidjs/router", () => ({
@@ -72,6 +74,7 @@ describe("useScreenerState", () => {
     // The hook reads the subscription version to make store reads reactive, so
     // the stub must return an accessor, not undefined.
     (useStoreSubscription as any).mockImplementation((_subscribe: any) => () => 0);
+    (useStoreFields as any).mockImplementation((_subscribe: any, _fields: any) => () => 0);
   });
 
   afterEach(() => {

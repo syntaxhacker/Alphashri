@@ -5,12 +5,14 @@
  */
 
 import type { AgriChartMode, AgriGroupKey, AgriRangeKey } from "@/types/agri";
+import { CURRENCIES } from "./currency";
 
 export const AGRI_COMMODITY_UNIT = "INR/quintal" as const;
-export const AGRI_CURRENCY_SYMBOL = "₹";
+/** Mandi prices are always quoted in rupees: reuse the INR descriptor. */
+export const AGRI_CURRENCY_SYMBOL = CURRENCIES.INR.symbol;
 export const AGRICULTURE_UNIT = `${AGRI_CURRENCY_SYMBOL}/quintal`;
 export const AGRI_ARRIVALS_UNIT = "qtl";
-export const AGRI_LOCALE = "en-IN";
+export const AGRI_LOCALE = CURRENCIES.INR.grouping;
 
 /** The local cache is always available and is the zero-param default. */
 export const AGRI_SOURCE_LOCAL = "local";

@@ -31,6 +31,14 @@ export const DEFAULT_PATTERN_RR_TARGET = 2;
 export const MIN_PATTERN_RR_TARGET = 0.5;
 export const MAX_PATTERN_RR_TARGET = 5;
 
+/** Trade-plan bounds shared by normalization (clamp) and validation (messages). */
+const PLAN_LIMITS = {
+  holdingBars: { min: 1, max: 60 },
+  stopLossPct: { min: 0, max: 50 },
+  takeProfitPct: { min: 0, max: 100 },
+  tradeSize: { min: 1, max: 5000 },
+} as const;
+
 export const PATTERN_TIMEFRAME_OPTIONS: Array<{ value: PatternTimeframe; label: string }> = [
   { value: "1D", label: "1D (daily)" },
   { value: "60m", label: "60m" },
@@ -397,17 +405,32 @@ export function patternStrategyErrors(strategy: SavedPatternStrategy): string[] 
   if (patternSideAutoAmbiguous(strategy)) {
     errors.push("These patterns don't share one direction. Choose Long or Short.");
   }
-  if (!Number.isInteger(strategy.trade_plan.holding_bars) || strategy.trade_plan.holding_bars < 1 || strategy.trade_plan.holding_bars > 60) {
-    errors.push("Hold sessions must be 1–60.");
+  const { holdingBars, stopLossPct, takeProfitPct, tradeSize } = PLAN_LIMITS;
+  if (
+    !Number.isInteger(strategy.trade_plan.holding_bars) ||
+    strategy.trade_plan.holding_bars < holdingBars.min ||
+    strategy.trade_plan.holding_bars > holdingBars.max
+  ) {
+    errors.push(`Hold sessions must be ${holdingBars.min}–${holdingBars.max}.`);
   }
-  if (strategy.trade_plan.stop_loss_pct < 0 || strategy.trade_plan.stop_loss_pct > 50) {
-    errors.push("Stop loss % must be 0–50.");
+  if (
+    strategy.trade_plan.stop_loss_pct < stopLossPct.min ||
+    strategy.trade_plan.stop_loss_pct > stopLossPct.max
+  ) {
+    errors.push(`Stop loss % must be ${stopLossPct.min}–${stopLossPct.max}.`);
   }
-  if (strategy.trade_plan.take_profit_pct < 0 || strategy.trade_plan.take_profit_pct > 100) {
-    errors.push("Take profit % must be 0–100.");
+  if (
+    strategy.trade_plan.take_profit_pct < takeProfitPct.min ||
+    strategy.trade_plan.take_profit_pct > takeProfitPct.max
+  ) {
+    errors.push(`Take profit % must be ${takeProfitPct.min}–${takeProfitPct.max}.`);
   }
-  if (!Number.isInteger(strategy.trade_plan.trade_size) || strategy.trade_plan.trade_size < 1 || strategy.trade_plan.trade_size > 5000) {
-    errors.push("Trade size must be 1–5000.");
+  if (
+    !Number.isInteger(strategy.trade_plan.trade_size) ||
+    strategy.trade_plan.trade_size < tradeSize.min ||
+    strategy.trade_plan.trade_size > tradeSize.max
+  ) {
+    errors.push(`Trade size must be ${tradeSize.min}–${tradeSize.max}.`);
   }
   return errors;
 }
@@ -419,6 +442,10 @@ function _toNumber(value: unknown, fallback: number): number {
 
 function _toInt(value: unknown, fallback: number): number {
   return Math.trunc(_toNumber(value, fallback));
+}
+
+function _clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
 }
 
 function _normalizeStatus(value: unknown): PatternRuleStatus {
@@ -466,6 +493,45 @@ export function normalizePatternRrTarget(value: unknown): number {
   return Math.min(MAX_PATTERN_RR_TARGET, Math.max(MIN_PATTERN_RR_TARGET, num));
 }
 
+/** One trade-plan normalizer shared by saved-config parsing and param conversion. */
+function _normalizeTradePlan(source: Record<string, unknown>): PatternTradePlan {
+  const { holdingBars, stopLossPct, takeProfitPct, tradeSize } = PLAN_LIMITS;
+  return {
+    side: _normalizeSide(source.side),
+    holding_bars: _clamp(_toInt(source.holding_bars, 1), holdingBars.min, holdingBars.max),
+    stop_loss_pct: _clamp(_toNumber(source.stop_loss_pct, 0), stopLossPct.min, stopLossPct.max),
+    take_profit_pct: _clamp(
+      _toNumber(source.take_profit_pct, 0),
+      takeProfitPct.min,
+      takeProfitPct.max,
+    ),
+    trade_size: _clamp(_toInt(source.trade_size, 100), tradeSize.min, tradeSize.max),
+    timeframe: normalizePatternTimeframe(source.timeframe),
+    exit_mode: normalizePatternExitMode(source.exit_mode),
+    rr_target: normalizePatternRrTarget(source.rr_target),
+  };
+}
+
+/** Deduped, known-only pattern rules from a raw saved/param list. */
+function _patternRulesFromItems(items: readonly unknown[], max = Infinity): PatternRule[] {
+  const seen = new Set<string>();
+  const rules: PatternRule[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const patternId = typeof rec.pattern_id === "string" ? rec.pattern_id.trim() : "";
+    if (!patternId || !PATTERN_META[patternId] || seen.has(patternId)) continue;
+    seen.add(patternId);
+    rules.push({
+      pattern_id: patternId,
+      status: _normalizeStatus(rec.status),
+      min_confidence: Math.min(100, Math.max(0, _toNumber(rec.min_confidence, 0))),
+    });
+    if (rules.length >= max) break;
+  }
+  return rules;
+}
+
 export function patternTimeframeOf(plan: Pick<PatternTradePlan, "timeframe">): PatternTimeframe {
   return normalizePatternTimeframe(plan.timeframe);
 }
@@ -491,35 +557,12 @@ export function normalizePatternStrategy(raw: unknown): SavedPatternStrategy | n
   const id = typeof record.id === "string" ? record.id.trim() : "";
   if (!id) return null;
   const patternsRaw = Array.isArray(record.patterns) ? record.patterns : [];
-  const seen = new Set<string>();
-  const patterns: PatternRule[] = [];
-  for (const item of patternsRaw) {
-    if (!item || typeof item !== "object") continue;
-    const rec = item as Record<string, unknown>;
-    const patternId = typeof rec.pattern_id === "string" ? rec.pattern_id.trim() : "";
-    if (!patternId || !PATTERN_META[patternId] || seen.has(patternId)) continue;
-    seen.add(patternId);
-    patterns.push({
-      pattern_id: patternId,
-      status: _normalizeStatus(rec.status),
-      min_confidence: Math.min(100, Math.max(0, _toNumber(rec.min_confidence, 0))),
-    });
-    if (patterns.length >= MAX_PATTERN_RULES) break;
-  }
+  const patterns = _patternRulesFromItems(patternsRaw, MAX_PATTERN_RULES);
   if (patterns.length === 0) return null;
   const planRaw = record.trade_plan && typeof record.trade_plan === "object"
     ? (record.trade_plan as Record<string, unknown>)
     : {};
-  const trade_plan: PatternTradePlan = {
-    side: _normalizeSide(planRaw.side),
-    holding_bars: Math.min(60, Math.max(1, _toInt(planRaw.holding_bars, 1))),
-    stop_loss_pct: Math.min(50, Math.max(0, _toNumber(planRaw.stop_loss_pct, 0))),
-    take_profit_pct: Math.min(100, Math.max(0, _toNumber(planRaw.take_profit_pct, 0))),
-    trade_size: Math.min(5000, Math.max(1, _toInt(planRaw.trade_size, 100))),
-    timeframe: normalizePatternTimeframe(planRaw.timeframe),
-    exit_mode: normalizePatternExitMode(planRaw.exit_mode),
-    rr_target: normalizePatternRrTarget(planRaw.rr_target),
-  };
+  const trade_plan = _normalizeTradePlan(planRaw);
   return {
     id,
     name: typeof record.name === "string" ? record.name.trim().slice(0, 80) : "Untitled strategy",
@@ -554,21 +597,7 @@ export function paramsToPatternStrategy(
   if (typeof rawRules === "string" && rawRules.trim() !== "") {
     try {
       const parsed = JSON.parse(rawRules);
-      if (Array.isArray(parsed)) {
-        const seen = new Set<string>();
-        for (const item of parsed) {
-          if (!item || typeof item !== "object") continue;
-          const rec = item as Record<string, unknown>;
-          const patternId = typeof rec.pattern_id === "string" ? rec.pattern_id.trim() : "";
-          if (!patternId || !PATTERN_META[patternId] || seen.has(patternId)) continue;
-          seen.add(patternId);
-          patterns.push({
-            pattern_id: patternId,
-            status: _normalizeStatus(rec.status),
-            min_confidence: Math.min(100, Math.max(0, _toNumber(rec.min_confidence, 0))),
-          });
-        }
-      }
+      patterns = Array.isArray(parsed) ? _patternRulesFromItems(parsed) : [];
     } catch {
       patterns = [];
     }
@@ -580,16 +609,7 @@ export function paramsToPatternStrategy(
     const unique = [...new Set(ids)].slice(0, MAX_PATTERN_RULES);
     patterns = unique.map((id) => ({ pattern_id: id, status, min_confidence: 0 }));
   }
-  const trade_plan: PatternTradePlan = {
-    side: _normalizeSide(params.side),
-    holding_bars: Math.min(60, Math.max(1, _toInt(params.holding_bars, 1))),
-    stop_loss_pct: Math.min(50, Math.max(0, _toNumber(params.stop_loss_pct, 0))),
-    take_profit_pct: Math.min(100, Math.max(0, _toNumber(params.take_profit_pct, 0))),
-    trade_size: Math.min(5000, Math.max(1, _toInt(params.trade_size, 100))),
-    timeframe: normalizePatternTimeframe(params.timeframe),
-    exit_mode: normalizePatternExitMode(params.exit_mode),
-    rr_target: normalizePatternRrTarget(params.rr_target),
-  };
+  const trade_plan = _normalizeTradePlan(params);
   const id = typeof params.pattern_strategy_id === "string" && params.pattern_strategy_id.trim()
     ? params.pattern_strategy_id.trim()
     : CURRENT_PATTERN_COMBO_ID;

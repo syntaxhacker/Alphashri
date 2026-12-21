@@ -1,9 +1,13 @@
 /** Saved user pattern-combo strategies (Backtest → Pattern Strategy Builder). */
 
+import type { PatternDirection } from "./chartPatterns";
+
+/** Re-exported from the chart-pattern DTOs: one owner for the direction union. */
+export type { PatternDirection };
+
 export type PatternRuleStatus = "confirmed" | "forming" | "any";
 export type PatternComboMode = "any" | "all";
 export type PatternTradeSide = "auto" | "long" | "short";
-export type PatternDirection = "bullish" | "bearish" | "neutral";
 /** Candle timeframe the pattern rules are evaluated on. */
 export type PatternTimeframe = "1D" | "60m" | "30m" | "15m" | "5m";
 /** `hold` exits at session close; `bracket` also arms the reward:risk target. */
