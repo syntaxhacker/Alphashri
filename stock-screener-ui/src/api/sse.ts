@@ -8,9 +8,10 @@ export interface SseFrame {
 /**
  * Parse one SSE frame (the text between two blank lines) into `{event, data}`.
  *
- * - lines are split on `\n`
+ * - lines are split on CRLF or LF (a CRLF-emitting proxy must not stall frames)
  * * `event:` sets the event name (default `"message"`)
  * * `data:` appends its value; multiple `data:` lines are joined with `\n`
+ * * a field line without a colon is a field with an empty value (`data` alone)
  * * `id:` sets the frame id, surfaced as `SseFrame.id` only when present
  * * `:` comment lines and unknown fields are ignored
  * * a frame with no `data:` and the default event yields `null`
@@ -21,29 +22,25 @@ function parseSseFrame(part: string): SseFrame | null {
   const dataLines: string[] = [];
   let hasData = false;
 
-  for (const line of part.split("\n")) {
-    if (line.startsWith(":")) {
-      continue; // comment line
+  for (const rawLine of part.split(/\r?\n/)) {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (!line || line.startsWith(":")) {
+      continue; // blank or comment line
     }
-    if (line.startsWith("event:")) {
-      event = line.slice(6);
-      if (event.startsWith(" ")) {
-        event = event.slice(1);
-      }
-    } else if (line.startsWith("id:")) {
-      let value = line.slice(3);
-      if (value.startsWith(" ")) {
-        value = value.slice(1);
-      }
+    const colon = line.indexOf(":");
+    const field = colon === -1 ? line : line.slice(0, colon);
+    let value = colon === -1 ? "" : line.slice(colon + 1);
+    if (value.startsWith(" ")) {
+      value = value.slice(1);
+    }
+    if (field === "event") {
+      event = value;
+    } else if (field === "id") {
       // SSE forbids NUL in ids; other values (incl. empty) pass through.
       if (!value.includes("\0")) {
         id = value;
       }
-    } else if (line.startsWith("data:")) {
-      let value = line.slice(5);
-      if (value.startsWith(" ")) {
-        value = value.slice(1);
-      }
+    } else if (field === "data") {
       dataLines.push(value);
       hasData = true;
     }
@@ -104,7 +101,8 @@ export async function* iterateSse(
         break;
       }
       buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split("\n\n");
+      // Frame separator: blank line, LF or CRLF (a CRLF proxy must not stall).
+      const parts = buffer.split(/\r?\n\r?\n/);
       buffer = parts.pop() ?? "";
       for (const part of parts) {
         const frame = parseSseFrame(part);
