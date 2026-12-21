@@ -75,15 +75,21 @@ export class PollTimer {
     } catch {
       return;
     }
-    if (this.#skipIfRunning && result instanceof Promise) {
-      this.#running = true;
-      result
-        .finally(() => {
-          this.#running = false;
-        })
-        .catch(() => {
-          // Swallow rejections so a failed tick never blocks subsequent polls.
-        });
+    if (result instanceof Promise) {
+      if (this.#skipIfRunning) {
+        this.#running = true;
+        result
+          .finally(() => {
+            this.#running = false;
+          })
+          .catch(() => {
+            // Swallow rejections so a failed tick never blocks subsequent polls.
+          });
+      } else {
+        // No running latch to release, but the rejection must still be
+        // handled: it would otherwise surface as an unhandled page error.
+        void result.catch(() => {});
+      }
     }
   };
 

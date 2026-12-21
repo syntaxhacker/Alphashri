@@ -39,8 +39,7 @@ describe("PollTimer", () => {
     timer.stop();
   });
 
-  it("never runs a tick while the enabled accessor is false", async () => {
-    vi.useFakeTimers();
+  it("never runs a tick while the enabled accessor is false", async () => {    vi.useFakeTimers();
     const fn = vi.fn();
     let enabled = false;
     const timer = new PollTimer(fn, { isEnabled: () => enabled });
@@ -56,5 +55,25 @@ describe("PollTimer", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(fn).toHaveBeenCalledTimes(1);
     timer.stop();
+  });
+
+  it("swallows async rejections when skipIfRunning is false", async () => {
+    vi.useFakeTimers();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const timer = new PollTimer(() => Promise.reject(new Error("boom")), {
+        skipIfRunning: false,
+      });
+      timer.start(1000);
+      await vi.advanceTimersByTimeAsync(1000);
+      // Let the rejection settle through the microtask queue.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).not.toHaveBeenCalled();
+      timer.stop();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
   });
 });
