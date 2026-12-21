@@ -23,6 +23,7 @@ import { TanStackTable } from "../common/TanStackTable";
 import { PayoffChartCore, type PayoffSnapshot } from "@/components/options-dock/PayoffChartCore";
 import type { DockLeg } from "@/state/optionsDock";
 import { buildFnoColumns } from "./fnoColumns";
+import { money2OrDash } from "./fnoFormat";
 import {
   fetchFnoScreener,
   fnoIssueCode,
@@ -447,11 +448,6 @@ export function FnoScreenerTab() {
   );
 }
 
-function money2(value: number): string {
-  if (!Number.isFinite(value)) return "—";
-  return `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
 function rupees0(value: number): string {
   return Number.isFinite(value) ? `₹${Math.round(value).toLocaleString("en-IN")}` : "—";
 }
@@ -659,16 +655,16 @@ export function FnoRowDetail(props: {
         >
           {/* Primary metrics */}
           <Box className="flex flex-col gap-2">
-            <DetailMetric label="Spot" value={money2(row().spot)} testId="fno-detail-spot" />
-            <DetailMetric label="Strike" value={money2(row().strike)} testId="fno-detail-strike" />
-            <DetailMetric label="Premium" value={money2(row().premium)} testId="fno-detail-premium" />
+            <DetailMetric label="Spot" value={money2OrDash(row().spot)} testId="fno-detail-spot" />
+            <DetailMetric label="Strike" value={money2OrDash(row().strike)} testId="fno-detail-strike" />
+            <DetailMetric label="Premium" value={money2OrDash(row().premium)} testId="fno-detail-premium" />
             <Box
               className="border-t border-fin-border pt-2"
               style={{ "border-color": palette.alpha(palette.BORDER, 0.5) }}
             >
               <DetailMetric label="Cost / lot" value={rupees0(row().cost_lot)} testId="fno-detail-cost" />
             </Box>
-            <DetailMetric label="Breakeven" value={money2(row().breakeven)} testId="fno-detail-breakeven" />
+            <DetailMetric label="Breakeven" value={money2OrDash(row().breakeven)} testId="fno-detail-breakeven" />
             <DetailMetric
               label="Max loss"
               value={rupees0(maxLoss())}

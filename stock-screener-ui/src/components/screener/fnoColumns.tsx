@@ -5,6 +5,7 @@ import { BadgeCell, NumCell, TextCell } from "../common/tableCells";
 import { SymbolLink } from "../common/SymbolLink";
 import type { FnoScreenerRow, FnoScreenerSide } from "../../api/fnoScreener";
 import { formatNumber, formatPercentage } from "@/utils/ui-helpers";
+import { money2 } from "./fnoFormat";
 
 function setupTone(
   setup: FnoScreenerRow["setup"],
@@ -41,10 +42,6 @@ const DASH = "–";
 /** Zero is the neutral reading for a momentum column, not a gain. */
 function pctTone(value: number): "dimmed" | undefined {
   return value === 0 ? "dimmed" : undefined;
-}
-
-function money2(value: number): string {
-  return `₹${value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 export function buildFnoColumns(

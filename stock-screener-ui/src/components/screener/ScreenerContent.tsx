@@ -13,15 +13,12 @@ import {
   clearSelectedSymbols,
 } from "../../state";
 import { hasScreenerResults } from "../../hooks/useScreenerState";
+import { normalizeScreenerId } from "../../api/screenerQuery";
 import { useStoreSnapshot } from "../../hooks/useStoreSubscription";
 import { useWatchlistStore } from "../../state/watchlistStore";
 import type { Stock } from "../../types";
 
 const WEEK52_PROFILE_IDS = new Set(["52w_high", "near_52w_breakout", "touched_52w_high"]);
-
-function normalizeScreenerId(id: string): string {
-  return id.startsWith("builtin:") ? id.slice("builtin:".length) : id;
-}
 
 function CopySymbolsAction(props: { stocks: Stock[]; testId: string }) {
   const value = () => props.stocks.map((s) => s.symbol).join(",");
@@ -136,8 +133,10 @@ export function ScreenerContent(props: Props) {
     const result: SectionConfig[] = [];
 
     if (props.approachingStocks.length > 0) {
-      // Backend approach_rank orders the section (fresh, unknown, retest);
-      // a missing rank keeps the backend's own order (stable sort, all equal).
+      // The section orders by the backend-stamped approach_rank
+      // (fresh, unknown, retest); a missing rank keeps the backend's own order
+      // (stable sort, all equal). The backend sorts approaching by
+      // has_live_data/to_52w_high, not by rank, so this ordering lives here.
       const ordered = [...props.approachingStocks].sort(
         (a, b) => (a.approach_rank ?? 1) - (b.approach_rank ?? 1),
       );

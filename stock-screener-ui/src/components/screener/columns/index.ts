@@ -13,6 +13,7 @@ import { getUndervaluedColumns } from "./undervalued";
 import { getIntraday5mColumns, getIntraday10mColumns, getIntraday15mColumns } from "./intraday";
 
 import type { JSX } from "solid-js";
+import { normalizeScreenerId } from "../../../api/screenerQuery";
 
 export interface FormattedCell {
   value: string;
@@ -33,7 +34,7 @@ export function getColumnsForScreener(
   screenerId: string,
   section?: "approaching" | "touched",
 ): ColumnDef[] {
-  const id = screenerId.startsWith("builtin:") ? screenerId.slice(8) : screenerId;
+  const id = normalizeScreenerId(screenerId);
   switch (id) {
     case "trending":
       return getTrendingColumns();
