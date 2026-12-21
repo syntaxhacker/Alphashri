@@ -459,10 +459,17 @@ def test_frontend_universe_ids_match_backend_allowlist():
         f"frontend ids rejected by backend: {frontend_ids - set(ALLOWED_UNIVERSES)}"
     )
     assert new_ids <= set(ALLOWED_UNIVERSES)
-    assert frontend_ids == set(ALLOWED_UNIVERSES), (
+    # US index slices are backend-first: the UI has no descriptor for them
+    # yet, so they are the only allowlisted ids allowed to be absent from the
+    # frontend registry. Any other drift still fails.
+    backend_only = {
+        uid for uid in ALLOWED_UNIVERSES if UNIVERSES[uid].us_index_id is not None
+    }
+    assert backend_only
+    assert frontend_ids == set(ALLOWED_UNIVERSES) - backend_only, (
         "frontend descriptors and backend allowlist drifted: "
         f"only frontend={frontend_ids - set(ALLOWED_UNIVERSES)}, "
-        f"only backend={set(ALLOWED_UNIVERSES) - frontend_ids}"
+        f"only backend={set(ALLOWED_UNIVERSES) - frontend_ids - backend_only}"
     )
 
 

@@ -43,6 +43,7 @@ from api.tv import (
 from api.tv.auth import get_tv_cookies, refresh_tv_cookies
 from api.tv.cache import cookies_changed, is_auth_failure
 from api.tv.status import tv_feed_status
+from api.us_index_members import member_keys_for_us_index, member_symbol_key
 from chart_patterns.tags import etf_symbols, fno_symbols
 from chart_patterns.universes import get_universe
 from config import IST
@@ -296,9 +297,10 @@ def _text(value: Any) -> str | None:
 
 
 def _has_local_hygiene(spec: UniverseSpec) -> bool:
-    """Whether the spec drops rows locally after the TV scan (US only)."""
+    """Whether the spec drops rows locally after the TV scan (US and slices)."""
     return (
-        spec.allowed_exchanges is not None
+        spec.us_index_id is not None
+        or spec.allowed_exchanges is not None
         or spec.require_stock_type
         or spec.exclude_symbol_pattern is not None
         or spec.exclude_name_pattern is not None
@@ -326,11 +328,39 @@ def _scan_window(universe: str, limit: int) -> int:
     )
 
 
-def _apply_frame_filters(df: pd.DataFrame, spec: UniverseSpec) -> pd.DataFrame:
+def _resolve_index_members(
+    universe: str, spec: UniverseSpec
+) -> frozenset[str] | None:
+    """Membership keys for a US index slice, or None for a plain universe.
+
+    A missing index id or unreadable membership data raises ``ValueError`` --
+    the same error class as an unknown universe, which the router turns into a
+    400. The snapshot must never claim a universe whose membership it cannot
+    resolve, and it must never turn that into a 500.
+    """
+    if not spec.us_index_id:
+        return None
+    members = member_keys_for_us_index(spec.us_index_id)
+    if members is None:
+        raise ValueError(
+            f"universe '{universe}' is unavailable: US index membership "
+            f"'{spec.us_index_id}' could not be resolved"
+        )
+    return members
+
+
+def _apply_frame_filters(
+    df: pd.DataFrame,
+    spec: UniverseSpec,
+    members: frozenset[str] | None = None,
+) -> pd.DataFrame:
     """Apply the spec's local hygiene (US: listed stocks only).
 
     The server-side filters are mirrored here so the guarantee holds even when
-    the scanner returns extra rows (and for mocked frames).
+    the scanner returns extra rows (and for mocked frames). ``members`` is the
+    resolved US index membership: the same row-predicate stage as hygiene, so
+    every later step (shaping, facets, aggregates, tiers, pagination) sees only
+    the member rows.
     """
     if df.empty or not _has_local_hygiene(spec):
         return df
@@ -347,6 +377,17 @@ def _apply_frame_filters(df: pd.DataFrame, spec: UniverseSpec) -> pd.DataFrame:
         keep &= ~df["description"].astype(str).str.contains(
             spec.exclude_name_pattern, case=False, regex=True, na=False
         )
+    if members is not None:
+        # A frame without the ticker column cannot be proven to be the index,
+        # so it contributes no rows rather than silently returning all of US.
+        if "name" in df.columns:
+            # Strip the exchange prefix with the same normaliser shaping uses,
+            # then compare on the separator-free membership key.
+            keep &= (
+                df["name"].map(tv_name_to_symbol).map(member_symbol_key).isin(members)
+            )
+        else:
+            keep &= False
     return df.loc[keep].reset_index(drop=True)
 
 
@@ -361,6 +402,9 @@ def _fetch_frame(universe: str, limit: int) -> pd.DataFrame:
             tickers=tickers,
             limit=limit,
         )
+    # Resolve membership before the scan: an unavailable index must not burn a
+    # TradingView call.
+    members = _resolve_index_members(universe, spec)
     df = scan_frame(
         spec.tv_market,
         columns=list(spec.columns),
@@ -369,7 +413,7 @@ def _fetch_frame(universe: str, limit: int) -> pd.DataFrame:
         order="desc",
         limit=limit,
     )
-    return _apply_frame_filters(df, spec)
+    return _apply_frame_filters(df, spec, members)
 
 
 def _frame_update_mode(df: pd.DataFrame) -> str | None:
