@@ -1721,7 +1721,16 @@ export function MarketMapView(props: MarketMapViewProps) {
   // Rows fed to the grouped builder: sector mode groups by the row's own
   // sector; theme mode re-labels each row with every theme it belongs to, so
   // each theme is complete (a stock in two themes appears under both). Stocks
-  // outside every curated theme stay visible under "Unclassified".
+  // outside every curated theme are left out of the theme map - they would be
+  // ~92% of the area and bury the themes - and the counter discloses them.
+  const unthemedCount = createMemo(() => {
+    if (groupBy() !== "theme") return 0;
+    const membership = themeMembership();
+    return stocks().filter((row) => {
+      const key = String(row.symbol ?? "").split(":").pop()?.trim().toUpperCase() ?? "";
+      return !membership.get(key)?.length;
+    }).length;
+  });
   const groupedRows = createMemo(() => {
     const rows = stocks();
     if (groupBy() !== "theme") return rows;
@@ -1730,10 +1739,7 @@ export function MarketMapView(props: MarketMapViewProps) {
     for (const row of rows) {
       const key = String(row.symbol ?? "").split(":").pop()?.trim().toUpperCase() ?? "";
       const themes = membership.get(key);
-      if (!themes || themes.length === 0) {
-        out.push({ ...row, sector: "Unclassified" });
-        continue;
-      }
+      if (!themes || themes.length === 0) continue;
       for (const theme of themes) out.push({ ...row, sector: theme });
     }
     return out;
@@ -1832,7 +1838,12 @@ export function MarketMapView(props: MarketMapViewProps) {
   };
   const groupedCountText = () =>
     groupBy() === "theme"
-      ? `${stocks().length} stocks · ${groupedBuilt().sectorCount} themes`
+      ? [
+          `${stocks().length - unthemedCount()} themed stocks · ${groupedBuilt().sectorCount} themes`,
+          unthemedCount() > 0 ? `${unthemedCount()} without theme` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")
       : `${groupedBuilt().stockCount} stocks · ${groupedBuilt().sectorCount} sectors`;
 
   const chooseMetric = (value: string | null) => {

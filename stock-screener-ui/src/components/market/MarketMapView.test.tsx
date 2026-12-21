@@ -1222,8 +1222,24 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     // A stock in two themes appears under each, so every theme is complete.
     expect(groupedData().find((p) => p.name === "Defence")!.children).toHaveLength(2);
     expect(groupedData().find((p) => p.name === "PSU Banks")!.children).toHaveLength(1);
-    // The counter reports unique stocks, not the duplicated tile sum.
-    expect(screen.getByTestId("market-map-count")).toHaveTextContent("2 stocks · 2 themes");
+    // The counter reports themed stocks (each theme complete), not the tile sum.
+    expect(screen.getByTestId("market-map-count")).toHaveTextContent("2 themed stocks · 2 themes");
+  });
+
+  test("theme grouping leaves unthemed stocks out of the map and discloses them", async () => {
+    themeMembershipMock.mockResolvedValue(new Map([["A", ["Defence"]]]));
+    await renderMap(() => (
+      <MarketMapView rows={[row("A", 100, 55), row("C", 50, 45)]} />
+    ));
+    fireEvent.click(screen.getByTestId("market-map-group-theme"));
+    await vi.waitFor(() =>
+      expect(groupedData().some((p) => p.sectorParent === true)).toBe(true),
+    );
+    expect(groupedData().map((p) => p.name)).toEqual(["Defence"]);
+    // C has no curated theme: excluded from the theme map, but disclosed.
+    expect(screen.getByTestId("market-map-count")).toHaveTextContent(
+      "1 themed stocks · 1 themes · 1 without theme",
+    );
   });
 
   test("sector and theme grouping are mutually exclusive", async () => {
