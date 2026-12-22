@@ -59,6 +59,7 @@ class TestChartDateParamValidation:
         trader.positions = {}
         with patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", return_value=MagicMock()), \
              patch("api.paper.endpoints.get_paper_trader", return_value=trader), \
+             patch("api.paper.endpoints._get_symbol_trades_from_db", return_value=[]), \
              patch("api.paper.endpoints.get_cached_candles", return_value=(sample_1min_df, True)) as get_cache:
             response = auth_client.get(
                 "/api/paper/chart/RELIANCE", params={"date": "2026-04-15"},

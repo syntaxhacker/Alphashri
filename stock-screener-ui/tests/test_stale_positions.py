@@ -15,6 +15,9 @@ from db.models import BotConfig, Position, StrategyConfig, User, bot_strategies
 from tests.helpers.db import import_all_models
 
 
+# PR tier: these run in the fast shards, not only nightly.
+pytestmark = pytest.mark.unit
+
 @pytest.fixture(scope="function")
 def eng():
     e = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)

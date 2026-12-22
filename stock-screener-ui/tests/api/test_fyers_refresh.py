@@ -16,6 +16,9 @@ from db.models import save_broker_token, get_shared_broker_token, delete_broker_
 from tests.helpers.shared_session import SharedSession as _SharedSession
 
 
+# PR tier: these run in the fast shards, not only nightly.
+pytestmark = pytest.mark.unit
+
 @pytest.fixture(autouse=True)
 def _fyers_refresh_uses_test_db(db, monkeypatch):
     from db import database as db_module

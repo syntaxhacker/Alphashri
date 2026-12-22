@@ -23,6 +23,9 @@ from trading.strategy_runner import StrategyRunner
 from trading.shared_portfolio import OrderSide
 
 
+# PR tier: these run in the fast shards, not only nightly.
+pytestmark = pytest.mark.unit
+
 def _make_position(symbol, side, strategy_id, strategy_name, entry=100, sl=98, tp=102):
     from trading.portfolio.portfolio_models import SharedPosition
     return SharedPosition(
