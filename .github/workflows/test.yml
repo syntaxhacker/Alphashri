@@ -213,6 +213,8 @@ jobs:
         run: |
           cd stock-screener-ui
           uv run --python 3.12 alembic upgrade head
+        env:
+          CI_MODE: "1"
       - name: Validate migration status
         if: matrix.shard == 1
         run: |
@@ -222,6 +224,7 @@ jobs:
             uv run --python 3.12 alembic check
           fi
         env:
+          CI_MODE: "1"
           DATABASE_URL: ${{ secrets.DATABASE_URL || 'sqlite:///./test.db' }}
       - name: Summarize pytest timings
         if: always()
