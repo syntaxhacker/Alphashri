@@ -33,10 +33,13 @@ class SmcCandleAdapter:
         trades: list[dict] = []
         bar_number = 0
         current_date = None
+        # opens/highs/lows/closes are parallel per-session histories; the
+        # former day_candles list of per-bar dicts duplicated all four (one
+        # dict allocation per bar) purely to serve the helpers below.
+        opens: List[float] = []
         highs: List[float] = []
         lows: List[float] = []
         closes: List[float] = []
-        day_candles: List[dict] = []
         entry_price = None
         position_side = None
         current_entry_time = None
@@ -55,24 +58,28 @@ class SmcCandleAdapter:
             return len(closes) >= 5 and closes[-1] < closes[0]
 
         def _is_bull_engulf():
-            if len(day_candles) < 2:
+            if len(closes) < 2:
                 return False
-            p, c = day_candles[-2], day_candles[-1]
-            return c["close"] > c["open"] and c["close"] > p["open"] and c["open"] < p["close"]
+            # Same fields and argument order as the old per-bar dicts.
+            return (
+                closes[-1] > opens[-1]
+                and closes[-1] > opens[-2]
+                and opens[-1] < closes[-2]
+            )
 
         def _is_inside():
-            if len(day_candles) < 2:
+            if len(closes) < 2:
                 return False
-            p, c = day_candles[-2], day_candles[-1]
-            return c["high"] < p["high"] and c["low"] > p["low"]
+            return highs[-1] < highs[-2] and lows[-1] > lows[-2]
 
         def _is_db():
             if len(lows) < 6:
                 return False
-            recent = lows[-6:]
-            min1 = min(recent[:3])
-            min2 = min(recent[3:])
-            mid = max(recent[2:4])
+            # Direct indices, same min/max argument order as the old slices
+            # (ordering matters for NaN).
+            min1 = min(lows[-6], lows[-5], lows[-4])
+            min2 = min(lows[-3], lows[-2], lows[-1])
+            mid = max(lows[-4], lows[-3])
             tol = min1 * 0.0035
             return abs(min1 - min2) <= tol and mid > min1 + tol
 
@@ -153,8 +160,8 @@ class SmcCandleAdapter:
                     return
             # sweep long
             if (
-                len(day_candles) >= 3
-                and min(c["low"] for c in day_candles[-3:]) < swing_low * 0.9985
+                len(lows) >= 3
+                and min(lows[-3], lows[-2], lows[-1]) < swing_low * 0.9985
                 and closes[-1] > swing_low
                 and _is_bull_engulf()
             ):
@@ -172,7 +179,7 @@ class SmcCandleAdapter:
                 if abs(tp - entry) / abs(entry - sl) >= min_rr:
                     _enter(entry, "LONG", sl, tp, i, f"DB long {swing_low:.0f}")
                     return
-            if len(day_candles) >= 4 and min(lows[-5:]) == lows[-1] and _is_bull_engulf():
+            if len(lows) >= 4 and min(lows[-5:]) == lows[-1] and _is_bull_engulf():
                 entry = close_f
                 sl = min(lows[-5:]) - 6
                 tp = entry + abs(entry - sl) * 3.0
@@ -218,10 +225,10 @@ class SmcCandleAdapter:
                 continue
             bar_number += 1
             if current_date != date:
+                opens.clear()
                 highs.clear()
                 lows.clear()
                 closes.clear()
-                day_candles.clear()
                 current_date = date
                 # Bar-based cooldown is intraday: do not let an exit near the
                 # previous close block entries at the next session's open.
@@ -230,12 +237,10 @@ class SmcCandleAdapter:
             close_f = bar_close[i]
             high_f = bar_high[i]
             low_f = bar_low[i]
+            opens.append(bar_open[i])
             highs.append(high_f)
             lows.append(low_f)
             closes.append(close_f)
-            day_candles.append(
-                {"open": bar_open[i], "high": high_f, "low": low_f, "close": close_f}
-            )
             # Manage an open position before the history gate: a position
             # carried overnight must still be checked against its SL/TP on the
             # first bars of the new session, before swing history is rebuilt.
