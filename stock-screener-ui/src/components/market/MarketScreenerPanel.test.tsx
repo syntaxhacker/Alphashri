@@ -10,7 +10,7 @@ import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid
 import { getUserConfig, putUserConfig, deleteUserConfig } from "../../api/userConfigs";
 import { defaultMarketConfig, serializeMarketConfig, parseMarketConfig } from "./useMarketConfig";
 import { buildSnapshotFilterParams, defaultMarketFilters } from "./marketFilters";
-import { marketCapOf } from "../../config/marketUniverses";
+import { marketCapOf, marketUniverseOptions } from "../../config/marketUniverses";
 import type { MarketRow } from "../../types/marketScreener";
 import {
   DEFAULT_MARKET_SIZE_METRIC,
@@ -835,20 +835,11 @@ describe("MarketScreenerPanel — universe multi-select", () => {
     expect(universeTagLabels()).toEqual(["India · All NSE"]);
 
     fireEvent.focus(universeInput());
-    expect(universeOptionLabels()).toEqual([
-      "India · All NSE",
-      "India · Nifty 500",
-      "India · Nifty 50",
-      "India · NIFTY 100",
-      "India · NIFTY 200",
-      "India · Bank Nifty",
-      "India · Sensex",
-      "India · F&O",
-      "USA",
-      "USA · S&P 500",
-      "USA · Nasdaq-100",
-      "USA · Dow 30",
-    ]);
+    // Derived from the descriptors (not hardcoded) so a new universe appears
+    // automatically instead of drifting from MARKET_UNIVERSE_DESCRIPTORS.
+    expect(universeOptionLabels()).toEqual(
+      marketUniverseOptions().map((option) => option.label),
+    );
     // The menu is not a filtered echo of the current pick: USA stays visible.
     expect(universeOptionLabels()).toContain("USA");
   });

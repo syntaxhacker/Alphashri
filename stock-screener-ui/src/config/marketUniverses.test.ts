@@ -12,6 +12,7 @@ import {
   marketCapUnitLabel,
   marketUniverseDescriptor,
   marketUniverseOptions,
+  marketUniverseTree,
 } from "./marketUniverses";
 
 const india = marketUniverseDescriptor("nifty50");
@@ -291,5 +292,33 @@ describe("formatPrice", () => {
     expect(formatPrice(1234567.891, india)).toBe("12,34,567.89");
     expect(formatPrice(1234.5, usa)).toBe("1,234.50");
     expect(formatPrice(0, usa)).toBe("0.00");
+  });
+});
+
+describe("marketUniverseTree", () => {
+  test("groups every descriptor under its market, in descriptor order", () => {
+    const tree = marketUniverseTree();
+    expect(tree.map((group) => group.label)).toEqual(["India", "USA"]);
+    // Never a second hardcoded list: the leaves are exactly the descriptors.
+    expect(tree.flatMap((group) => group.children.map((leaf) => leaf.value))).toEqual(
+      MARKET_UNIVERSE_DESCRIPTORS.map((descriptor) => descriptor.value),
+    );
+    for (const group of tree) {
+      for (const leaf of group.children) {
+        const descriptor = marketUniverseDescriptor(leaf.value);
+        expect(leaf.label).toBe(descriptor.label);
+        const expectedMarket =
+          descriptor.currency === CURRENCIES.USD.code ? "USA" : "India";
+        expect(group.label).toBe(expectedMarket);
+      }
+    }
+  });
+
+  test("branch ids are namespaced and can never collide with a universe id", () => {
+    const universeIds = new Set<string>(MARKET_UNIVERSE_DESCRIPTORS.map((d) => d.value));
+    for (const group of marketUniverseTree()) {
+      expect(group.value.startsWith("group:")).toBe(true);
+      expect(universeIds.has(group.value)).toBe(false);
+    }
   });
 });

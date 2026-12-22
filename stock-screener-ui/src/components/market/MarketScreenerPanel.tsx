@@ -20,7 +20,6 @@ import {
   Button,
   Badge,
   Checkbox,
-  MultiSelect,
   Paper,
   SegmentedControl,
   Select,
@@ -29,6 +28,7 @@ import {
   TextInput,
   ToolbarRow,
   Tooltip,
+  TreeSelect,
   ActionIcon,
   Loader,
   Indicator,
@@ -44,7 +44,7 @@ import type { MarketRow, MarketUniverse } from "../../types/marketScreener";
 import {
   formatMarketUniverseList,
   marketUniverseDescriptor,
-  marketUniverseOptions,
+  marketUniverseTree,
   normalizeMarketUniverseList,
 } from "../../config/marketUniverses";
 import {
@@ -587,9 +587,9 @@ const NARROW_LOCKED_COLUMNS: string[] = [...MARKET_PRIMARY_IDS];
 
 const STALE_AFTER_MS = 15 * 60 * 1000;
 const STALE_CLOCK_MS = 30 * 1000;
-// One flat, market-prefixed option list: the design system's MultiSelect has no
-// group headers, so `India · …` / `USA · …` is what groups the two markets.
-const UNIVERSE_OPTIONS = marketUniverseOptions();
+// India / USA branches derived from the descriptors: a universe added to
+// MARKET_UNIVERSE_DESCRIPTORS appears in the picker without touching this file.
+const UNIVERSE_TREE = marketUniverseTree();
 
 // The in-app chart has two data paths: the NSE dock for Indian listings and the
 // US provider (selected by `?market=usa`) for NASDAQ/NYSE/AMEX. The symbol is
@@ -2674,14 +2674,17 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
           </Box>
         </Show>
         <Box className="flex-shrink-0">
-          <MultiSelect
+          <TreeSelect
             value={universes()}
             onChange={applyUniverses}
-            data={UNIVERSE_OPTIONS}
+            data={UNIVERSE_TREE}
             size="xs"
             h={28}
             w={240}
             clearable
+            // Flat option mirror kept for DOM-driven consumers that still read
+            // the MultiSelect contract from the picker.
+            mirrorOptions
             placeholder="Add universe"
             aria-label="Market universe"
             data-testid="market-universe-select"

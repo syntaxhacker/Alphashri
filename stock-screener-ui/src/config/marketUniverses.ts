@@ -185,6 +185,34 @@ export function marketUniverseOptions(): { value: MarketUniverse; label: string 
   });
 }
 
+/** One market's branch of the universe picker tree. */
+export interface MarketUniverseTreeGroup {
+  /** Branch id, namespaced so it can never collide with a universe id. */
+  value: string;
+  label: "India" | "USA";
+  children: { value: MarketUniverse; label: string }[];
+}
+
+/**
+ * Hierarchical universe options for TreeSelect: one branch per market, leaves
+ * in descriptor order. Derived from MARKET_UNIVERSE_DESCRIPTORS (never a second
+ * hardcoded list) so a new universe appears under its market automatically.
+ */
+export function marketUniverseTree(): MarketUniverseTreeGroup[] {
+  const groups = new Map<string, MarketUniverseTreeGroup>();
+  for (const descriptor of MARKET_UNIVERSE_DESCRIPTORS) {
+    const market = marketUniverseMarket(descriptor.value);
+    const id = `group:${market.toLowerCase()}`;
+    let group = groups.get(id);
+    if (!group) {
+      group = { value: id, label: market, children: [] };
+      groups.set(id, group);
+    }
+    group.children.push({ value: descriptor.value, label: descriptor.label });
+  }
+  return [...groups.values()];
+}
+
 /**
  * Comma-separated universe ids (`?universe=`), order preserved: the first id is
  * the panel's primary universe (the one the filter rail describes). Unknown ids
