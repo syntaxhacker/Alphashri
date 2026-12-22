@@ -1,0 +1,48 @@
+{
+  "feature": "perf-hotpaths",
+  "route": "/patterns",
+  "routes": [
+    "/screener/market",
+    "/patterns"
+  ],
+  "head": "62a0806252b7ce94d5512585cf167f6e44ad8801",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "market-loaded.png": "2e961137dc91380d35010c82159f5cc1e640be9734e08da3d411b9d5899e2896",
+    "patterns-all-matrix.png": "be5f65f5df90ea10e409b0b073aa28c3cc6e148c73c86acee72d03ea0dd62ef2",
+    "patterns-loaded.png": "8e8abe2eea285419d6ade2514bde2bdf2ba61db8cb05bddd211ef9e8dc13572d",
+    "patterns-tf-menu-open.png": "89a787eb0041ca43a7c4df50f2e8c7ad4014be1600672a06e58e5b67ce474828"
+  },
+  "states": [
+    {
+      "id": "market-loaded",
+      "covers": "Market page at /screener/market in its loaded state: the All NSE table with 3,631 rows as of 22:32, sorted by market cap, dark theme at 1600×1000.",
+      "files": {
+        "1600": "market-loaded.png"
+      }
+    },
+    {
+      "id": "patterns-loaded",
+      "covers": "Patterns page at /patterns in its loaded default List view: 50 symbols scanned, 7 confirmed, 49 result rows with symbol, LTP, change, score, Pos % and pattern chips.",
+      "files": {
+        "1600": "patterns-loaded.png"
+      }
+    },
+    {
+      "id": "patterns-all-matrix",
+      "covers": "Patterns All-timeframes matrix: per-symbol rows with 1D and 5m TF columns filled with hit chips and freshness dots, the matrix legend and the 'Show empty TFs (9)' control.",
+      "files": {
+        "1600": "patterns-all-matrix.png"
+      }
+    },
+    {
+      "id": "patterns-tf-menu-open",
+      "covers": "Patterns page with the Timeframe menu open over the All matrix: the portalled dropdown paints above the sticky matrix header instead of being occluded or intercepting its rows.",
+      "files": {
+        "1600": "patterns-tf-menu-open.png"
+      }
+    }
+  ]
+}
