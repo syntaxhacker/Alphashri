@@ -7,7 +7,11 @@ from datetime import datetime
 import pytest
 from sqlalchemy.orm import sessionmaker
 
-from api.levels_api.service import PATTERN_TIMEFRAMES, load_pattern_matrix
+from api.levels_api.service import (
+    PATTERN_TIMEFRAMES,
+    _canonical_pattern_jobs,
+    load_pattern_matrix,
+)
 from db.models.chart_patterns import PatternComputeJob, PatternHit
 
 pytestmark = pytest.mark.unit
@@ -240,3 +244,61 @@ def test_pattern_matrix_merges_distinct_patterns_across_universes(session_factor
     assert bucket["job_id"] is None
     assert bucket["universe"] is None
     assert bucket["scanned_at"] == finished_b.isoformat()
+
+
+def test_canonical_pattern_jobs_is_bounded_by_partitions_not_history(session_factory):
+    """20 superseded jobs per partition must still yield one candidate row each.
+
+    Job rows are never pruned, so an unbounded candidate read would grow with
+    every scan. The windowed query returns only the rank-1 job per
+    (timeframe, universe) -- here 6 timeframes x 2 universes, newest first.
+    """
+    session = session_factory()
+    try:
+        jobs = []
+        hits = []
+        for timeframe in PATTERN_TIMEFRAMES:
+            for universe in ("nifty50", "all_equity"):
+                for day in range(1, 21):
+                    job_id = f"{timeframe}-{universe}-{day}"
+                    jobs.append(_job(job_id, timeframe, datetime(2026, 11, day), universe=universe))
+                    hits.append(_hit(job_id, timeframe, f"pattern_{day}", 0.5))
+        session.add_all(jobs)
+        session.add_all(hits)
+        session.commit()
+
+        rows = _canonical_pattern_jobs(session, "RELIANCE")
+    finally:
+        session.close()
+
+    assert len(rows) == len(PATTERN_TIMEFRAMES) * 2
+    picked = {(row.hit_timeframe, row.universe): row.job_id for row in rows}
+    for timeframe in PATTERN_TIMEFRAMES:
+        for universe in ("nifty50", "all_equity"):
+            assert picked[(timeframe, universe)] == f"{timeframe}-{universe}-20"
+
+
+def test_canonical_pattern_jobs_ranks_a_null_finished_at_last(session_factory):
+    """An undated completed job keeps the old rank (finished_at or min)."""
+    session = session_factory()
+    try:
+        session.add_all(
+            [
+                _job("dated", "1D", datetime(2026, 11, 1)),
+                _job("undated", "1D", None),
+            ]
+        )
+        session.add_all(
+            [
+                _hit("dated", "1D", "cup_handle", 0.4),
+                # Higher hit id, but no finished_at: must not win the rank.
+                _hit("undated", "1D", "bull_flag", 0.9),
+            ]
+        )
+        session.commit()
+
+        rows = _canonical_pattern_jobs(session, "RELIANCE")
+    finally:
+        session.close()
+
+    assert [(row.hit_timeframe, row.job_id) for row in rows] == [("1D", "dated")]

@@ -551,6 +551,10 @@ def load_week52_bulk() -> dict[str, Any]:
         if cached is not None:
             return deepcopy(cached)
         try:
+            # Deliberately unbounded: (symbol, timeframe) is the primary key,
+            # so this is at most one 1D row per symbol -- a finite reference
+            # snapshot, not history -- and the bulk endpoint's contract is
+            # every populated row; a limit would silently drop symbols.
             rows = (
                 db.query(StockLevelBook)
                 .filter(
@@ -614,6 +618,64 @@ def _serialize_pattern_hit(hit: Any) -> dict[str, Any]:
     }
 
 
+def _canonical_pattern_jobs(session: Any, symbol: str) -> list[Any]:
+    """One canonical job row per (timeframe, universe) for ``symbol``.
+
+    Job history is unbounded (``PatternComputeJob`` rows are never pruned), so
+    the ranking runs in SQL: ``row_number`` keeps the best job per partition
+    and this read returns at most one row per (timeframe, universe) instead of
+    every completed job that ever produced a hit for the symbol. The order is
+    the old Python tuple rank -- ``(finished_at or datetime.min, max_hit_id,
+    job_id)`` descending -- so the selected job is unchanged.
+    """
+    from db.models.chart_patterns import PatternComputeJob, PatternHit
+
+    max_hit_id = func.max(PatternHit.id)
+    ranked = (
+        session.query(
+            PatternHit.timeframe.label("hit_timeframe"),
+            PatternComputeJob.id.label("job_id"),
+            PatternComputeJob.universe.label("universe"),
+            PatternComputeJob.finished_at.label("finished_at"),
+            max_hit_id.label("max_hit_id"),
+            func.row_number()
+            .over(
+                partition_by=(PatternHit.timeframe, PatternComputeJob.universe),
+                order_by=(
+                    func.coalesce(PatternComputeJob.finished_at, datetime.min).desc(),
+                    max_hit_id.desc(),
+                    PatternComputeJob.id.desc(),
+                ),
+            )
+            .label("rank"),
+        )
+        .join(PatternComputeJob, PatternHit.job_id == PatternComputeJob.id)
+        .filter(
+            PatternHit.symbol == symbol.upper(),
+            PatternHit.timeframe.in_(PATTERN_TIMEFRAMES),
+            PatternComputeJob.status == "completed",
+        )
+        .group_by(
+            PatternHit.timeframe,
+            PatternComputeJob.id,
+            PatternComputeJob.universe,
+            PatternComputeJob.finished_at,
+        )
+        .subquery()
+    )
+    return (
+        session.query(
+            ranked.c.hit_timeframe,
+            ranked.c.job_id,
+            ranked.c.universe,
+            ranked.c.finished_at,
+            ranked.c.max_hit_id,
+        )
+        .filter(ranked.c.rank == 1)
+        .all()
+    )
+
+
 def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
     """Latest stored pattern hits per timeframe, keyed by the six matrix TFs.
 
@@ -642,7 +704,7 @@ def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
     }
     try:
         from db.database import SessionLocal
-        from db.models.chart_patterns import PatternComputeJob, PatternHit
+        from db.models.chart_patterns import PatternHit
 
         session = SessionLocal()
         try:
@@ -650,40 +712,20 @@ def load_pattern_matrix(symbol: str) -> dict[str, dict[str, Any]]:
             # **that produced a hit for this symbol** (a no-hit scan must not
             # erase the last known pattern), tie-broken by the newest hit id
             # in the job so an exact finished_at tie picks exactly one job.
-            candidates = (
-                session.query(
-                    PatternHit.timeframe.label("hit_timeframe"),
-                    PatternComputeJob.id.label("job_id"),
-                    PatternComputeJob.universe.label("universe"),
-                    PatternComputeJob.finished_at.label("finished_at"),
-                    func.max(PatternHit.id).label("max_hit_id"),
-                )
-                .join(PatternComputeJob, PatternHit.job_id == PatternComputeJob.id)
-                .filter(
-                    PatternHit.symbol == symbol.upper(),
-                    PatternHit.timeframe.in_(PATTERN_TIMEFRAMES),
-                    PatternComputeJob.status == "completed",
-                )
-                .group_by(
-                    PatternHit.timeframe,
-                    PatternComputeJob.id,
-                    PatternComputeJob.universe,
-                    PatternComputeJob.finished_at,
-                )
-                .all()
-            )
+            # The ranking is bounded in SQL by _canonical_pattern_jobs.
+            candidates = _canonical_pattern_jobs(session, symbol)
             if not candidates:
                 return empty
-            canonical: dict[tuple[str, Any], tuple[tuple[Any, Any, str], Any]] = {}
+            canonical: dict[tuple[str, Any], Any] = {}
             jobs_by_id: dict[str, tuple[Any, Any]] = {}
-            for hit_tf, job_id, universe, finished_at, max_hit_id in candidates:
-                rank = (finished_at or datetime.min, max_hit_id or 0, str(job_id))
-                key = (hit_tf, universe)
-                if key not in canonical or rank > canonical[key][0]:
-                    canonical[key] = (rank, job_id)
+            for hit_tf, job_id, universe, finished_at, _max_hit_id in candidates:
+                canonical[(hit_tf, universe)] = job_id
                 jobs_by_id[job_id] = (universe, finished_at)
-            job_ids = {job_id for _, job_id in canonical.values()}
+            job_ids = set(canonical.values())
 
+            # Bounded by the canonical jobs above (at most one per timeframe
+            # and universe) and one symbol, so this read does not grow with
+            # job history.
             rows = (
                 session.query(PatternHit)
                 # The matrix never reads payload_json (the ~19KB geometry
