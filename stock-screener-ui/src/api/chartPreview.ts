@@ -40,6 +40,20 @@ export interface ChartPreviewData {
 // Cache for preview data (symbol+tf+days -> data)
 const previewCache = new Map<string, { data: ChartPreviewData; timestamp: number }>();
 const CACHE_TTL = 60 * 1000; // 1 minute cache
+// Stale entries are only noticed when their own key is read again, so hover
+// across many symbols would keep every key forever. Cap the map; evicting an
+// entry just costs one refetch for a key outside the working set.
+const PREVIEW_CACHE_MAX = 100;
+
+function rememberPreview(cacheKey: string, data: ChartPreviewData): void {
+  previewCache.delete(cacheKey);
+  previewCache.set(cacheKey, { data, timestamp: Date.now() });
+  while (previewCache.size > PREVIEW_CACHE_MAX) {
+    const oldest = previewCache.keys().next().value;
+    if (oldest === undefined) break;
+    previewCache.delete(oldest);
+  }
+}
 
 const MAX_PREVIEW_DAYS = 30;
 
@@ -102,7 +116,7 @@ export async function fetchChartPreview(
       return data;
     }
 
-    previewCache.set(cacheKey, { data, timestamp: Date.now() });
+    rememberPreview(cacheKey, data);
 
     return data;
   } catch (error) {

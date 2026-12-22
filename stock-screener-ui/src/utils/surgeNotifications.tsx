@@ -9,6 +9,18 @@ const SURGE_COOLDOWN_MS = 5 * 60 * 1000;
 /** Last accepted/duplicate toast per `symbol:direction` — mirrors the backend 5m dedupe key. */
 const notifiedSurges = new Map<string, number>();
 
+/** An entry older than the cooldown can never suppress a toast again. */
+function pruneNotifiedSurges(now: number): void {
+  for (const [key, at] of notifiedSurges) {
+    if (now - at >= SURGE_COOLDOWN_MS) notifiedSurges.delete(key);
+  }
+}
+
+/** Test-only introspection (optionsDock `__frames` precedent). */
+export function __notifiedSurgeCount(): number {
+  return notifiedSurges.size;
+}
+
 /** Temporarily silenced screener feeds. Remove an id to re-enable its toasts. */
 const MUTED_SCREENERS = new Set<string>(["52w_high"]);
 
@@ -76,6 +88,7 @@ export async function checkPriceSurges(
   // source; the POST below remains the backend authority on any race.
   if (!isMarketOpenNow()) return;
   if (MUTED_SCREENERS.has(screenerId)) return;
+  pruneNotifiedSurges(Date.now());
   const config = SURGE_CONFIG[screenerId] ?? DEFAULT_CONFIG;
   const { field, label: moveLabel, threshold } = config;
 

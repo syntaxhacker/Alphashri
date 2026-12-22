@@ -165,6 +165,23 @@ describe("chartPreview cache", () => {
     expect(mockedFetch).toHaveBeenCalledTimes(2);
   });
 
+  it("caps the cache: the oldest key is evicted while recent keys still hit", async () => {
+    mockFetchOk(mockedFetch, mockData);
+
+    for (let i = 0; i <= 100; i++) {
+      await fetchChartPreview(`SYM${i}`);
+    }
+    expect(mockedFetch).toHaveBeenCalledTimes(101);
+
+    // Oldest key fell out of the capped map -> refetch instead of a cache hit.
+    await fetchChartPreview("SYM0");
+    expect(mockedFetch).toHaveBeenCalledTimes(102);
+
+    // Newest key is still cached.
+    await fetchChartPreview("SYM100");
+    expect(mockedFetch).toHaveBeenCalledTimes(102);
+  });
+
   it("does not cache null results", async () => {
     mockFetchError(mockedFetch, 500, {});
 

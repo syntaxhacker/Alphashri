@@ -184,14 +184,26 @@ function toastForNewEvent(event: NotifierEvent): void {
   }
 }
 
+/**
+ * Rebuild the id mirror and drop toast-dedupe ids for events that fell out of
+ * the retained window. Without the prune `toastedEventIds` grows for the whole
+ * session even though `eventIds`/`events` are capped at `MAX_RETAINED_EVENTS`.
+ */
+function rebuildEventIds(nextEvents: NotifierEvent[]): void {
+  eventIds.clear();
+  for (const event of nextEvents) eventIds.add(event.id);
+  for (const id of toastedEventIds) {
+    if (!eventIds.has(id)) toastedEventIds.delete(id);
+  }
+}
+
 function mergePollPage(page: NotifierEvent[]): void {
   const newEvents = page.filter((event) => !eventIds.has(event.id));
   const pageIds = new Set(page.map((event) => event.id));
   const retained = notifierStore.events.filter((event) => !pageIds.has(event.id));
   const nextEvents = [...page, ...retained].slice(0, MAX_RETAINED_EVENTS);
   setNotifierStore("events", nextEvents);
-  eventIds.clear();
-  for (const event of nextEvents) eventIds.add(event.id);
+  rebuildEventIds(nextEvents);
   if (hasSeededEvents) {
     // Page order is newest-first; toast oldest arrival first.
     for (const event of [...newEvents].reverse()) {
@@ -391,8 +403,7 @@ export function loadMoreNotifierEvents(): Promise<boolean> {
       const older = page.events.filter((event) => !eventIds.has(event.id));
       const nextEvents = [...notifierStore.events, ...older].slice(0, MAX_RETAINED_EVENTS);
       setNotifierStore("events", nextEvents);
-      eventIds.clear();
-      for (const event of nextEvents) eventIds.add(event.id);
+      rebuildEventIds(nextEvents);
       setNotifierStore("cursor", page.next_cursor);
       setNotifierStore("unreadCount", boundedUnread(page.unread_count));
       setNotifierStore("error", null);

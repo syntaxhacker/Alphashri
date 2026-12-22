@@ -384,6 +384,27 @@ describe("toast bridging", () => {
     expect(mockShowNotification).toHaveBeenCalledTimes(2);
   });
 
+  it("forgets toasted ids once their event leaves the retained window", async () => {
+    const server = installServer();
+    server.events = [serverEvent({ id: 1, severity: "high" })];
+    await pollNotifierOnce(); // seeding poll: no toast
+
+    server.events = [serverEvent({ id: 2, severity: "high", title: "Fresh high" }), ...server.events];
+    await pollNotifierOnce();
+    expect(mockShowNotification).toHaveBeenCalledTimes(1);
+
+    // A full retained page of newer low-severity events pushes id 2 out.
+    server.events = Array.from({ length: 500 }, (_, i) =>
+      serverEvent({ id: 1000 + i, severity: "info" }),
+    );
+    await pollNotifierOnce();
+
+    // Outside the retained window the dedupe entry is gone, so it can toast anew.
+    server.events = [serverEvent({ id: 2, severity: "high", title: "Fresh high" })];
+    await pollNotifierOnce();
+    expect(mockShowNotification).toHaveBeenCalledTimes(2);
+  });
+
   it("suppresses a toast when the event type pref disables toasts", async () => {
     const server = installServer();
     server.events = [serverEvent({ id: 1 })];
