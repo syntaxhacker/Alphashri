@@ -38,6 +38,11 @@ except Exception:  # pragma: no cover - integration env always has it
     universes_mod = None
 
 try:
+    from chart_patterns import us_candles as us_candles_mod
+except Exception:  # pragma: no cover - US stack always importable in app env
+    us_candles_mod = None
+
+try:
     from trading import calendar as _calendar_mod
     from trading import utils as _market_mod
     from trading.timezone import IST as _IST
@@ -125,7 +130,7 @@ def _frame_interior_digest(df) -> Optional[str]:
         return None
 
 
-def _frame_signature(df, last_date: Optional[str] = None) -> Optional[str]:
+def _frame_signature(df, last_date: Optional[str] = None, market: str = "india") -> Optional[str]:
     """Compact hash of the frame tail + interior that determines detection output.
 
     ``(frame_last_date, last_bar_timestamp, last_close, len(df), interior_digest)``.
@@ -137,12 +142,13 @@ def _frame_signature(df, last_date: Optional[str] = None) -> Optional[str]:
     ``last_date`` lets the caller reuse the session date it already computed
     for ``data_through``; a lookback slice never changes the last bar, so the
     two values are identical and the extra timezone conversion is avoided.
+    ``market`` selects that date's session clock (IST default, ET for US).
     """
     if df is None or getattr(df, "empty", True):
         return None
     try:
         if last_date is None:
-            last_date = candles.frame_last_date(df)
+            last_date = candles.frame_last_date(df, market=market)
         ts = pd.Timestamp(df.index[-1])
         if ts.tz is None:
             ts = ts.tz_localize("UTC")
@@ -165,6 +171,7 @@ def _frame_signature(df, last_date: Optional[str] = None) -> Optional[str]:
 def _source_sig(
     df, timeframe: str, lookback_bars: Optional[int] = None,
     detector_sig: Optional[str] = None, last_date: Optional[str] = None,
+    market: str = "india",
 ) -> Optional[str]:
     """Per-symbol source signature: frame + detector build + detection params.
 
@@ -175,14 +182,20 @@ def _source_sig(
     enforced by the store query scope, not the hash.
 
     ``detector_sig`` / ``last_date`` are optional precomputed values from the
-    caller; direct callers keep the original three-argument contract.
+    caller; direct callers keep the original three-argument contract. A
+    non-India ``market`` is appended to the payload so a US hit can never be
+    reused for an India frame with identical bars (and vice versa); India's
+    signature string is unchanged.
     """
-    frame_sig = _frame_signature(df, last_date=last_date)
+    frame_sig = _frame_signature(df, last_date=last_date, market=market)
     if not frame_sig:
         return None
     if detector_sig is None:
         detector_sig = _detector_signature()
     payload = f"{frame_sig}|{detector_sig}|{lookback_bars}|{timeframe}"
+    market_key = str(market or "india").strip().lower()
+    if market_key not in ("", "india"):
+        payload += f"|market:{market_key}"
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
 
 
@@ -300,10 +313,13 @@ def _hit_to_dict(hit) -> dict:
     raise TypeError(f"cannot serialize pattern hit: {type(hit)!r}")
 
 
-def _detect(df, timeframe: str, symbol: str):
+def _detect(df, timeframe: str, symbol: str, market: str = "india"):
     if engine_mod is None:
         raise RuntimeError("chart_patterns.engine unavailable")
-    return engine_mod.detect_patterns(df, timeframe, symbol)
+    detector = engine_mod.detect_patterns
+    if _accepts_kwarg(detector, "market"):
+        return detector(df, timeframe, symbol, market=market)
+    return detector(df, timeframe, symbol)
 
 
 def _period_last_session(day, timeframe: str):
@@ -383,12 +399,35 @@ def _job_params(job: dict) -> dict:
     return {}
 
 
-def _is_fresh(finished_at, ttl_seconds: int = SCAN_FRESH_SECONDS) -> bool:
+def _is_fresh_us(finished, ttl_seconds: int) -> bool:
+    """US freshness on the ET session clock (open TTL / closed-session pin)."""
+    try:
+        from market_data.providers import sessions as us_sessions
+
+        if us_sessions.is_us_open():
+            if not isinstance(finished, datetime):
+                return False
+            age = (datetime.now(timezone.utc) - finished).total_seconds()
+            return 0 <= age < max(0, int(ttl_seconds))
+        if not isinstance(finished, datetime):
+            return False
+        return us_sessions.session_date(finished) == us_sessions.session_date()
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
+def _is_fresh(
+    finished_at, ttl_seconds: int = SCAN_FRESH_SECONDS, market: str = "india"
+) -> bool:
     """Session-aware freshness for a completed combo scan.
 
     - Market OPEN now: fresh when ``finished_at`` is younger than ``ttl_seconds``.
     - Market CLOSED: fresh when the last completed session hasn't changed since
       the scan finished (weekends/holidays never churn re-scans).
+
+    ``market`` selects the session clock: NSE/IST for India (unchanged) and
+    NYSE/ET for the US, so a US scan is not re-run because an Indian holiday
+    or the IST day boundary moved.
     """
     if not finished_at:
         return False
@@ -401,6 +440,9 @@ def _is_fresh(finished_at, ttl_seconds: int = SCAN_FRESH_SECONDS) -> bool:
             finished = finished.replace(tzinfo=timezone.utc)
     except (ValueError, TypeError, OverflowError):
         return False
+
+    if str(market or "india").strip().lower() in ("usa", "us"):
+        return _is_fresh_us(finished, ttl_seconds)
 
     try:
         market_open = bool(_market_mod.is_market_open()) if _market_mod is not None else True
@@ -452,12 +494,20 @@ def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
                    prev_hit: Optional[dict] = None,
                    partial_bar: Optional[pd.DataFrame] = None,
                    signature: Optional[str] = None,
-                   allow_partial_fallback: bool = True) -> dict:
+                   allow_partial_fallback: bool = True,
+                   market: str = "india") -> dict:
     """Fetch + detect one symbol. Never raises; returns a status dict.
 
     ``signature`` is the job's precomputed detector signature. It is
     job-invariant, so passing it lets a worker skip rebuilding the string for
     the source key. Direct callers that omit it keep the per-call lookup.
+
+    ``market`` selects the candle stack and session clock: ``"india"`` (the
+    default) keeps the NSE/Upstox/IST path byte-identical, while ``"usa"``
+    fetches through :mod:`chart_patterns.us_candles` (US provider + US cache),
+    dates ``data_through`` in ET and runs the detectors with ET display dates.
+    US scans are scan-only v1: as-of/from replay is rejected and there is no
+    partial-today append (the US provider frame already carries the live bar).
 
     With ``as_of_date`` set the fetch window ends on that date (its time
     portion truncates the frame via :func:`candles.truncate_frame_to` so
@@ -491,6 +541,14 @@ def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
     """
     if _is_cancelled(job_id):
         return {"status": "skipped", "data_through": None, "from_cache": None}
+    is_us = str(market or "india").strip().lower() in ("usa", "us")
+    if is_us and (as_of_date is not None or from_date is not None):
+        # US v1 has no replay: the as-of window is parsed in IST and the US
+        # provider has no historical-window contract.
+        return {
+            "status": "failed", "data_through": None, "from_cache": None,
+            "error": "as-of replay is not supported for US scans",
+        }
     to_dt = None
     from_part = None
     fetch_kwargs: dict = {"lookback_bars": lookback_bars}
@@ -504,7 +562,7 @@ def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
                 fetch_kwargs["from_date"] = from_part
         except ValueError:
             return {"status": "failed", "data_through": None, "from_cache": None}
-    if timeframe == "1D" and to_dt is None:
+    if timeframe == "1D" and to_dt is None and not is_us:
         # A live scan publishes data_through and its hits as the current read;
         # an as-of replay is pinned to its window and keeps the tolerance.
         strict_kwargs = {"max_lag_sessions": 0}
@@ -514,21 +572,37 @@ def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
         want_partial = (timeframe == "1D")
     else:
         want_partial = bool(include_partial_today)
-    if want_partial and to_dt is None and (partial_bar is not None or allow_partial_fallback):
+    if want_partial and to_dt is None and not is_us and (
+        partial_bar is not None or allow_partial_fallback
+    ):
         fetch_kwargs["include_partial_today"] = True
     prov: dict = {}
     try:
-        try:
-            df = candles.fetch_for_timeframe(
-                symbol, timeframe,
-                **{**fetch_kwargs, **strict_kwargs, "provenance": prov, "partial_bar": partial_bar},
+        if is_us:
+            if us_candles_mod is None:
+                raise RuntimeError("chart_patterns.us_candles unavailable")
+            df = us_candles_mod.fetch_for_timeframe(
+                symbol, timeframe, lookback_bars=lookback_bars, provenance=prov,
             )
-        except TypeError:
-            # Backward compatible: patched/custom fetchers without the
-            # ``provenance`` / ``partial_bar`` / ``max_lag_sessions`` options.
-            df = candles.fetch_for_timeframe(symbol, timeframe, **fetch_kwargs)
-    except Exception:
-        return {"status": "failed", "data_through": None, "from_cache": False}
+        else:
+            try:
+                df = candles.fetch_for_timeframe(
+                    symbol, timeframe,
+                    **{**fetch_kwargs, **strict_kwargs, "provenance": prov, "partial_bar": partial_bar},
+                )
+            except TypeError:
+                # Backward compatible: patched/custom fetchers without the
+                # ``provenance`` / ``partial_bar`` / ``max_lag_sessions`` options.
+                df = candles.fetch_for_timeframe(symbol, timeframe, **fetch_kwargs)
+    except Exception as exc:
+        unsupported = (
+            us_candles_mod is not None
+            and isinstance(exc, us_candles_mod.UnsupportedTimeframeError)
+        )
+        result = {"status": "failed", "data_through": None, "from_cache": False}
+        if unsupported:
+            result["error"] = str(exc)
+        return result
     from_cache = bool(prov.get("from_cache", False))
 
     if df is None or getattr(df, "empty", True):
@@ -546,7 +620,7 @@ def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
         if df is None or getattr(df, "empty", True):
             return {"status": "skipped", "data_through": None, "from_cache": from_cache}
 
-    data_through = candles.frame_last_date(df)
+    data_through = candles.frame_last_date(df, market=market)
     if len(df) < _resolve_min_bars(timeframe):
         return {"status": "skipped", "data_through": data_through, "from_cache": from_cache}
 
@@ -570,7 +644,7 @@ def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
     detector_sig = signature if signature is not None else _detector_signature()
     source_sig = _source_sig(
         df, timeframe, lookback_bars,
-        detector_sig=detector_sig, last_date=data_through,
+        detector_sig=detector_sig, last_date=data_through, market=market,
     )
     if prev_hit and source_sig:
         prev_sig = prev_hit.get("source_sig") if isinstance(prev_hit, dict) else None
@@ -587,7 +661,7 @@ def _process_symbol(symbol: str, timeframe: str, job_id: str, name=None,
             }
 
     try:
-        hits = _detect(df, timeframe, symbol) or []
+        hits = _detect(df, timeframe, symbol, market) or []
     except Exception:
         return {"status": "failed", "data_through": data_through, "from_cache": from_cache}
 
@@ -683,6 +757,18 @@ def run_job(job_id: str) -> None:
     universe = job.get("universe")
     timeframe = job.get("timeframe")
     params = _job_params(job)
+    # Market provenance: /scan records it in the job params (derived from the
+    # universe, never a client field). The universe is authoritative for the
+    # US index slices; the params hint only decides the shared ``custom``
+    # namespace. Older jobs and direct store inserts fall back to India.
+    market = "india"
+    try:
+        market = universes_mod.market_for(universe) if universes_mod else "india"
+    except Exception:
+        market = "india"
+    if market != "usa":
+        hint = str(params.get("market") or "").strip().lower()
+        market = hint if hint in ("india", "usa") else "india"
     raw_symbols = params.get("symbols")
     lookback_bars = params.get("lookback_bars")
     min_rel_volume = params.get("min_rel_volume")
@@ -697,6 +783,11 @@ def run_job(job_id: str) -> None:
     # it with every worker and with the terminal job state instead of
     # rebuilding it in each symbol and in each state update.
     _det_sig = _detector_signature()
+    if market != "india":
+        # US results are never interchangeable with India ones even when the
+        # detector build matches: the suffix keeps the whole-scan reuse gate and
+        # the stored scan_signature market-specific. India's string is untouched.
+        _det_sig = f"{_det_sig}|market:{market}"
 
     try:
         if raw_symbols:
@@ -770,16 +861,23 @@ def run_job(job_id: str) -> None:
         except Exception:
             prev = None
         _prev_params = _job_params(prev) if prev else {}
-        _reuse_params_match = prev is not None and all(
-            params.get(key) == _prev_params.get(key)
-            for key in (
-                "lookback_bars", "min_rel_volume", "min_volume_m",
-                "min_avg_volume_10d", "include_partial_today",
+        def _market_key(p: dict) -> str:
+            return str(p.get("market") or "india").strip().lower()
+
+        _reuse_params_match = (
+            prev is not None
+            and _market_key(params) == _market_key(_prev_params)
+            and all(
+                params.get(key) == _prev_params.get(key)
+                for key in (
+                    "lookback_bars", "min_rel_volume", "min_volume_m",
+                    "min_avg_volume_10d", "include_partial_today",
+                )
             )
         )
         if (prev and prev.get("job_id") != job_id
                 and _reuse_params_match
-                and _is_fresh(prev.get("finished_at"))
+                and _is_fresh(prev.get("finished_at"), market=market)
                 and _signature_matches(prev, current=_det_sig)):
             if _is_cancelled(job_id):
                 jobs_mod.update_state(
@@ -961,7 +1059,8 @@ def run_job(job_id: str) -> None:
     )
     partial_batch_attempted = False
     if (
-        not is_replay
+        market == "india"
+        and not is_replay
         and want_partial
         and timeframe == "1D"
         and candles._today_is_session()
@@ -1025,11 +1124,14 @@ def run_job(job_id: str) -> None:
     _supports_fallback_kwarg = _accepts_kwarg(
         _process_symbol, "allow_partial_fallback"
     )
+    _supports_market_kwarg = _accepts_kwarg(_process_symbol, "market")
 
     def _submit(symbol: str):
         call_kwargs: dict = {"signature": _det_sig}
         if _supports_fallback_kwarg:
             call_kwargs["allow_partial_fallback"] = allow_partial_fallback
+        if _supports_market_kwarg:
+            call_kwargs["market"] = market
         return functools.partial(
             _process_symbol, symbol, timeframe, job_id, names.get(symbol), lookback_bars,
             as_of_date, from_date, include_partial_today,

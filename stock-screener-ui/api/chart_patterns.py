@@ -221,6 +221,9 @@ _FALLBACK_UNIVERSES = [
     {"id": "nifty500", "label": "NIFTY 500"},
     {"id": "banknifty", "label": "Bank Nifty"},
     {"id": "sensex", "label": "Sensex"},
+    {"id": "us_sp500", "label": "S&P 500"},
+    {"id": "us_nasdaq", "label": "Nasdaq-100"},
+    {"id": "us_dow", "label": "Dow Jones Industrial Average"},
 ]
 
 # Legacy alias: older clients request universe "all"; the registry id is
@@ -400,15 +403,17 @@ def _frame_identity(df) -> Optional[str]:
     return f"{stamp}|{len(df)}|{close:.10g}|{interior or ''}"
 
 
-def _close_bar_date(df) -> Optional[str]:
-    """IST calendar date of the frame's last bar, or ``None`` when unavailable.
+def _close_bar_date(df, market: str = "india") -> Optional[str]:
+    """Session date of the frame's last bar, or ``None`` when unavailable.
 
     Read from the same frame that produced the returned candles/close — never
     from a pattern's start/end date or scan/request time. ``frame_last_date``
-    converts a timestamp-like last index into the IST session date, so a daily
-    bar stamped 18:30 UTC belongs to the *next* calendar day. No ``DatetimeIndex``
-    type gate: a copied/merged frame can carry a parseable timestamp index, and
-    a frame with a usable last bar must never silently lose its date.
+    converts a timestamp-like last index into the market's session date (IST
+    for India, ET for the US), so a daily bar stamped 18:30 UTC belongs to
+    the *next* IST calendar day while a 20:00 UTC US bar stays on its ET date.
+    No ``DatetimeIndex`` type gate: a copied/merged frame can carry a
+    parseable timestamp index, and a frame with a usable last bar must never
+    silently lose its date.
     """
     if df is None or getattr(df, "empty", True):
         return None
@@ -420,19 +425,19 @@ def _close_bar_date(df) -> Optional[str]:
         # invent a 1970 date. A usable timestamp string/datetime is accepted.
         return None
     try:
-        bar_date = candles.frame_last_date(df)
+        bar_date = candles.frame_last_date(df, market=market)
     except Exception as exc:  # noqa: BLE001 - a label must never fail a chart
         _chart_logger.warning("close_bar_date: frame_last_date failed: %s", exc)
         return None
     if bar_date is None:
         _chart_logger.warning(
-            "close_bar_date: no IST session date for frame index=%s len=%d",
-            type(getattr(df, "index", None)).__name__, len(df),
+            "close_bar_date: no %s session date for frame index=%s len=%d",
+            market, type(getattr(df, "index", None)).__name__, len(df),
         )
     return bar_date
 
 
-def _remember_frame(key, df, last_close, day_change) -> None:
+def _remember_frame(key, df, last_close, day_change, market: str = "india") -> None:
     """Publish the completed-session frame/close/bar-date for this symbol.
 
     The matrix pairs this close with completed-session detection, so a frame
@@ -465,7 +470,7 @@ def _remember_frame(key, df, last_close, day_change) -> None:
     with _enrichment_lock:
         if scope not in _known_frame and len(_known_frame) >= _KNOWN_FRAME_MAX:
             _known_frame.pop(next(iter(_known_frame)))
-        _known_frame[scope] = (frame_id, last_close, day_change, _close_bar_date(frame))
+        _known_frame[scope] = (frame_id, last_close, day_change, _close_bar_date(frame, market=market))
 
 
 def _known_frame_close(symbol, timeframe) -> tuple:
@@ -2309,14 +2314,15 @@ def _cache_setdefault(cache, key, value, lock=None) -> None:
         cache.setdefault(key, value)
 
 
-def _finalize_item(item, df, *, key, lookback_bars, max_bars=None):
+def _finalize_item(item, df, *, key, lookback_bars, max_bars=None, market: str = "india"):
     """Attach a candle window + last close/day change to one item.
 
     Phase-2 of :func:`_enrich_with_candles`, factored so the SSE stream
     (``GET /results/stream``) reuses the exact per-item logic — a streamed
     item is byte-identical to its batched twin. ``key`` is the
     ``(symbol, timeframe)`` fetch key (``None`` when the item carries no
-    symbol/timeframe).
+    symbol/timeframe). ``market`` only selects the session clock used to label
+    the frame's last bar (IST default, ET for US items).
 
     ``max_bars`` caps the returned candle window (``None`` = the full
     ``CHART_MAX_BARS``). Cards pass :data:`chart_patterns.config.CARD_MAX_BARS`:
@@ -2353,7 +2359,7 @@ def _finalize_item(item, df, *, key, lookback_bars, max_bars=None):
         cached = (
             _clamped_candle_series(df, lookback_bars, candle_limit),
             *_last_close_change(df),
-            _close_bar_date(df),
+            _close_bar_date(df, market=market),
         )
         _enrichment_cache_put(enrich_key, cached)
     series, last_close, day_change, close_bar_date = cached
@@ -2364,7 +2370,7 @@ def _finalize_item(item, df, *, key, lookback_bars, max_bars=None):
     item["last_close"] = last_close
     item["day_change_pct"] = day_change
     item["close_bar_date"] = close_bar_date
-    _remember_frame(key, df, item["last_close"], item["day_change_pct"])
+    _remember_frame(key, df, item["last_close"], item["day_change_pct"], market=market)
     # Refresh the read-time derived fields now that this frame's close is on
     # the item (the store pass ran before enrichment, with no last_close).
     store.attach_derived_fields(item)
@@ -2400,8 +2406,72 @@ def _distinct_fetch_keys(items, default_timeframe: Optional[str] = None) -> list
     return ordered
 
 
-def _fetch_candles_retry(symbol, timeframe, lookback_bars, *, log_failure: bool = False):
-    """``fetch_for_timeframe`` with one retry; ``None`` after both attempts fail.
+def _market_for_universe(universe) -> str:
+    """``"usa"`` for the US index universes, else ``"india"`` (never raises)."""
+    try:
+        from chart_patterns import universes as _universes
+
+        return _universes.market_for(universe)
+    except Exception:
+        return "india"
+
+
+def _market_for_job(job_id, cache: Optional[dict] = None) -> str:
+    """Market of a stored job, from its params mirror then its universe.
+
+    ``cache`` is a per-request dict: the job a page of hits belongs to is
+    stable, so one DB read serves every item of that job in the request.
+    Defaults to India for a missing/unknown job.
+    """
+    if not job_id:
+        return "india"
+    if cache is not None and job_id in cache:
+        return cache[job_id]
+    market = "india"
+    try:
+        job = store.get_job(job_id) or {}
+        params = job.get("params") if isinstance(job, dict) else None
+        hint = params.get("market") if isinstance(params, dict) else None
+        hint = str(hint or "").strip().lower()
+        market = hint if hint in ("india", "usa") else _market_for_universe(
+            job.get("universe") if isinstance(job, dict) else None
+        )
+    except Exception:
+        market = "india"
+    if cache is not None:
+        cache[job_id] = market
+    return market
+
+
+def _market_for_item(item, cache: Optional[dict] = None) -> str:
+    """Market a result/hit item belongs to (default India)."""
+    if not isinstance(item, dict):
+        return "india"
+    hint = str(item.get("market") or "").strip().lower()
+    if hint in ("india", "usa"):
+        return hint
+    return _market_for_job(item.get("job_id"), cache)
+
+
+def _key_markets(items, default_timeframe: Optional[str] = None) -> dict:
+    """First-seen market for every distinct ``(symbol, timeframe)`` fetch key."""
+    job_markets: dict = {}
+    markets: dict = {}
+    for item in items:
+        key = _item_fetch_key(item, default_timeframe)
+        if key is not None and key not in markets:
+            markets[key] = _market_for_item(item, job_markets)
+    return markets
+
+
+def _fetch_candles_retry(symbol, timeframe, lookback_bars, *, market: str = "india",
+                         log_failure: bool = False):
+    """Fetch one card's candles with one retry; ``None`` after both attempts fail.
+
+    India (the default) goes through :mod:`chart_patterns.candles` exactly as
+    before. ``market="usa"`` goes through the US adapter (US provider + US
+    cache) so a US-scoped hit never triggers an NSE/Upstox fetch; unsupported
+    US timeframes simply fail soft to ``None`` here.
 
     Candle fetches routinely hit transient Upstox 429s (especially with bots
     consuming the shared budget), so a single retry turns most of those into
@@ -2409,15 +2479,30 @@ def _fetch_candles_retry(symbol, timeframe, lookback_bars, *, log_failure: bool 
     failure; the SSE worker stays quiet (the stream already surfaces errors).
     """
     last_exc = None
-    fetch_kwargs = {"lookback_bars": lookback_bars}
-    if timeframe == "1D":
-        # Cards and the detail panel draw this frame and publish its
-        # close_bar_date/day change as current; a completed session behind is
-        # never acceptable there.
-        fetch_kwargs["max_lag_sessions"] = 0
+    if str(market or "india").strip().lower() in ("usa", "us"):
+        def _fetch_us():
+            from chart_patterns import us_candles
+
+            return us_candles.fetch_for_timeframe(
+                symbol, timeframe, lookback_bars=lookback_bars
+            )
+
+        fetch = _fetch_us
+    else:
+        fetch_kwargs = {"lookback_bars": lookback_bars}
+        if timeframe == "1D":
+            # Cards and the detail panel draw this frame and publish its
+            # close_bar_date/day change as current; a completed session behind
+            # is never acceptable there.
+            fetch_kwargs["max_lag_sessions"] = 0
+
+        def _fetch_india():
+            return candles.fetch_for_timeframe(symbol, timeframe, **fetch_kwargs)
+
+        fetch = _fetch_india
     for attempt in (0, 1):
         try:
-            return candles.fetch_for_timeframe(symbol, timeframe, **fetch_kwargs)
+            return fetch()
         except Exception as exc:  # noqa: BLE001 - fail-soft per card
             last_exc = exc
             if attempt == 0:
@@ -2494,9 +2579,23 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
         max_bars = config.CARD_MAX_BARS if for_cards else config.CHART_MAX_BARS
     fetch_lb = lookback_bars or config.READ_LOOKBACK_BARS
     items = list(items or [])
+    # Market per distinct fetch key (from each item's job, first-seen wins), so
+    # a US-scoped hit is served by the US adapter and an India one by the NSE
+    # path in the same request. India-only pages resolve to "india" unchanged.
+    markets = _key_markets(items, default_timeframe)
 
-    def _fetch_one(key) -> object:
-        return _fetch_candles_retry(key[0], key[1], fetch_lb, log_failure=True)
+    def _full_key(key):
+        """(market, symbol, timeframe): the fetch/cache identity.
+
+        Market is part of the key so the same ticker scanned in both markets
+        (e.g. INFY on NSE and NYSE) never shares one candle frame in a request.
+        """
+        return (markets.get(key, "india"), key[0], key[1])
+
+    def _fetch_one(full) -> object:
+        return _fetch_candles_retry(
+            full[1], full[2], fetch_lb, market=full[0], log_failure=True,
+        )
 
     # Phase 1: collect the distinct fetch keys in first-seen order, then fan
     # the disk-cached ``fetch_for_timeframe`` calls out over a bounded thread
@@ -2516,17 +2615,22 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
     # fetch entirely — the symbol-detail read otherwise fetched the identical
     # frame twice in one request (once for its summary fields, once here).
     if prefetched_frames:
-        prefetched = {
-            (str(k[0]).upper(), str(k[1])): v for k, v in prefetched_frames.items()
-        }
+        prefetched: dict = {}
+        for k, v in prefetched_frames.items():
+            if len(k) >= 3:
+                prefetched[(str(k[0]).lower(), str(k[1]).upper(), str(k[2]))] = v
+            else:
+                sym, tf = str(k[0]).upper(), str(k[1])
+                prefetched[(markets.get((sym, tf), "india"), sym, tf)] = v
         for key in ordered_keys:
-            pkey = (str(key[0]).upper(), str(key[1]))
-            if pkey in prefetched:
-                cache[key] = prefetched[pkey]
+            full = _full_key(key)
+            if full in prefetched:
+                cache[full] = prefetched[full]
     fetch_keys = [
-        k
-        for k in ordered_keys
-        if k not in cache and not _results_enrich_recently_timed_out(k)
+        full
+        for full in (_full_key(k) for k in ordered_keys)
+        if full not in cache
+        and not _results_enrich_recently_timed_out((full[1], full[2]))
     ]
     if fetch_keys:
         budget = _RESULTS_ENRICH_TIMEOUT_SEC
@@ -2563,18 +2667,20 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
                         _chart_logger.warning(
                             "results enrich: candle fetch for %s %s raised %s; "
                             "serving frame-less item",
-                            key[0], key[1], exc,
+                            key[1], key[2], exc,
                         )
                 timed_out_keys = [future_to_key[future] for future in pending]
                 for future in pending:
                     future.cancel()
                 if timed_out_keys:
-                    _mark_results_enrich_timed_out(timed_out_keys)
+                    _mark_results_enrich_timed_out(
+                        [(k[1], k[2]) for k in timed_out_keys]
+                    )
                     _chart_logger.warning(
                         "results enrich: %d of %d candle fetch(es) exceeded "
                         "%.1fs budget; serving frame-less items: %s",
                         len(timed_out_keys), len(fetch_keys), budget,
-                        ", ".join(f"{k[0]} {k[1]}" for k in timed_out_keys),
+                        ", ".join(f"{k[1]} {k[2]}" for k in timed_out_keys),
                     )
             except Exception as exc:
                 # Pool failure (never expected): with no deadline, fall back
@@ -2595,14 +2701,14 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
                     "budget active; serial fallback skipped, serving frame-less "
                     "items: %s",
                     pool_error, budget,
-                    ", ".join(f"{k[0]} {k[1]}" for k in failed_keys),
+                    ", ".join(f"{k[1]} {k[2]}" for k in failed_keys),
                 )
             else:
                 _chart_logger.warning(
                     "results enrich: executor setup failed (%s); falling back "
                     "to serial fetches: %s",
                     pool_error,
-                    ", ".join(f"{k[0]} {k[1]}" for k in failed_keys),
+                    ", ".join(f"{k[1]} {k[2]}" for k in failed_keys),
                 )
         if failed_keys and deadline is None:
             # Retrying serially under an active budget could re-enter a hung
@@ -2618,15 +2724,17 @@ def _enrich_with_candles(items, default_timeframe: Optional[str] = None, max_bar
                         _chart_logger.warning(
                             "results enrich: serial candle fetch for %s %s "
                             "raised %s; serving frame-less item",
-                            key[0], key[1], exc,
+                            key[1], key[2], exc,
                         )
     # Phase 2: per-item enrichment in the original order (clamp, series,
     # last close/day change) — unchanged.
     for item in items:
         key = _item_fetch_key(item, default_timeframe)
+        full = _full_key(key) if key is not None else None
         _finalize_item(
-            item, cache.get(key) if key is not None else None, key=key,
+            item, cache.get(full) if full is not None else None, key=key,
             lookback_bars=lookback_bars, max_bars=max_bars,
+            market=full[0] if full is not None else "india",
         )
     return items
 
@@ -2663,7 +2771,11 @@ class ScanRequest(BaseModel):
     # Optional explicit symbol scope. When present, only these symbols are
     # scanned (the job is stored under the reserved ``custom`` universe), so a
     # caller can run detection on a hand-picked list without computing a whole
-    # universe.
+    # universe. A US list is requested by also passing a US universe id
+    # (``us_sp500``/``us_nasdaq``/``us_dow``): the server derives the market
+    # from it and records it in the job params. Custom US and India scans share
+    # ``custom`` for now, so the same ticker (e.g. INFY, listed in both markets)
+    # can collide in that namespace; index-universe scans are fully isolated.
     symbols: Optional[list[str]] = None
     # Optional trailing window in bars. None = Auto (fetch max_lookback_days,
     # no slicing). When set, history covers N bars and detection sees only
@@ -2881,18 +2993,55 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
                     f"(requested {len(unique_requested)})"
                 ),
             )
+    requested_universe = _normalize_universe(request.universe)
+    # Market is derived server-side from the universe id (the client never
+    # sends it). For an explicit symbol scope the universe is only a market
+    # hint: ``us_*`` selects the US stack, anything else keeps India.
+    market = "india"
+    try:
+        from chart_patterns import universes as _universes_registry
+
+        market = _universes_registry.market_for(requested_universe)
+    except Exception:
+        market = "india"
+    if market == "usa":
+        # US v1 is scan-only over the US provider: its timeframe set is
+        # narrower than the shared registry and as-of replay is IST-windowed
+        # (the US chart path rejects it too).
+        try:
+            from chart_patterns import us_candles as _us_candles
+
+            us_supported = _us_candles.supported_timeframes()
+        except Exception:
+            us_supported = None
+        if us_supported is not None and request.timeframe not in us_supported:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"unsupported US timeframe {request.timeframe!r}; "
+                    f"expected one of {sorted(us_supported)}"
+                ),
+            )
+        if request.as_of_date is not None or request.from_date is not None:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "as_of_date/from_date replay is not supported for US "
+                    "universes (v1 has no US replay)"
+                ),
+            )
     if symbols:
         # Explicit symbol scope: scan only these, under the reserved universe.
         universe = "custom"
-        params = {"force": request.force, "symbols": symbols}
+        params = {"force": request.force, "symbols": symbols, "market": market}
     else:
-        universe = _normalize_universe(request.universe)
+        universe = requested_universe
         if universe not in _valid_universe_ids():
             raise HTTPException(
                 status_code=422,
                 detail=f"unknown universe {request.universe!r}. Known: {sorted(_valid_universe_ids())}",
             )
-        params = {"force": request.force}
+        params = {"force": request.force, "market": market}
     if request.include_partial_today is not None:
         params["include_partial_today"] = request.include_partial_today
     if request.lookback_bars is not None:
@@ -2955,7 +3104,19 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
                 ),
             )
     if request.refresh:
-        if symbols:
+        if market == "usa":
+            try:
+                from chart_patterns import us_cache
+
+                us_cache.clear_us_cache(
+                    symbols=symbols or None, timeframe=request.timeframe,
+                )
+            except Exception:
+                pass
+            for symbol in symbols:
+                _clear_symbol_enrichment(symbol, request.timeframe)
+                _clear_symbol_pattern_hits(symbol, request.timeframe)
+        elif symbols:
             candles.clear_cache(symbols=symbols, timeframe=request.timeframe)
             for symbol in symbols:
                 _clear_symbol_enrichment(symbol, request.timeframe)
@@ -3421,26 +3582,33 @@ def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
     df_cache: dict = {}
     lock = threading.Lock()
     aborted = threading.Event()
+    # Resolve each fetch key's market once, before the pool starts: items from
+    # the same job share it, and India-only streams resolve to "india".
+    key_markets = _key_markets(items, default_timeframe)
 
-    def _cached_fetch(key):
+    def _full_key(key):
+        return (key_markets.get(key, "india"), key[0], key[1])
+
+    def _cached_fetch(full):
         with lock:
-            if key in df_cache:
-                return df_cache[key]
-        df = _fetch_candles_retry(key[0], key[1], fetch_lb)
+            if full in df_cache:
+                return df_cache[full]
+        df = _fetch_candles_retry(full[1], full[2], fetch_lb, market=full[0])
         with lock:
-            df_cache.setdefault(key, df)
-        return df_cache.get(key)
+            df_cache.setdefault(full, df)
+        return df_cache.get(full)
 
     def _task(item):
         if stop.is_set() or aborted.is_set():
             return None
         key = _item_fetch_key(item, default_timeframe)
+        full = _full_key(key) if key is not None else None
         if key is not None and _results_enrich_recently_timed_out(key):
             # Same short-circuit as the batch path: a key that just blew the
             # budget must not make a repeat stream wait the full budget again.
             df = None
         else:
-            df = _cached_fetch(key) if key is not None else None
+            df = _cached_fetch(full) if full is not None else None
         # Late workers past the deadline must not mutate the caller's item or
         # shared enrichment caches; finalize a copy only while still live.
         if stop.is_set() or aborted.is_set():
@@ -3448,6 +3616,7 @@ def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
         target = dict(item) if isinstance(item, dict) else item
         return _finalize_item(
             target, df, key=key, lookback_bars=lookback_bars, max_bars=max_bars,
+            market=full[0] if full is not None else "india",
         )
 
     try:
@@ -3667,6 +3836,7 @@ def _enrich_hit_within_budget(payload) -> None:
     risk fields (stop/target/rr) are untouched either way.
     """
     key = _item_fetch_key(payload, payload.get("timeframe"))
+    market = _market_for_item(payload)
     budget = _CHART_FETCH_TIMEOUT_SEC
     frame = None
     timed_out = False
@@ -3676,7 +3846,8 @@ def _enrich_hit_within_budget(payload) -> None:
         def _fetch() -> None:
             try:
                 sink.append(_fetch_candles_retry(
-                    key[0], key[1], config.READ_LOOKBACK_BARS, log_failure=True,
+                    key[0], key[1], config.READ_LOOKBACK_BARS,
+                    market=market, log_failure=True,
                 ))
             except Exception:  # noqa: BLE001 - retry helper is fail-soft; never propagate
                 sink.append(None)
@@ -3695,10 +3866,12 @@ def _enrich_hit_within_budget(payload) -> None:
             frame = sink[0]
     elif key is not None:
         frame = _fetch_candles_retry(
-            key[0], key[1], config.READ_LOOKBACK_BARS, log_failure=True,
+            key[0], key[1], config.READ_LOOKBACK_BARS,
+            market=market, log_failure=True,
         )
     _finalize_item(
         payload, frame, key=key, lookback_bars=None, max_bars=config.CARD_MAX_BARS,
+        market=market,
     )
     if timed_out:
         payload["error"] = "fetch_timeout"
@@ -3800,37 +3973,49 @@ async def get_summary(filters: dict = Depends(_summary_filters)):
     return JSONResponse(content=payload)
 
 
-def _candle_fields_and_frame(symbol: str, timeframe: str):
+def _candle_fields_and_frame(symbol: str, timeframe: str, market: str = "india"):
     """``(fields, frame)`` for :func:`_candle_fields`, keeping the frame.
 
     The symbol-detail handler enriches its patterns from this same frame
     (identical symbol/timeframe/lookback), so returning it lets the request
-    fetch candles once instead of twice.
+    fetch candles once instead of twice. ``market`` picks the candle stack:
+    India (default, unchanged) or the US adapter for US-scoped detail reads.
     """
-    fetch_kwargs = {"lookback_bars": config.READ_LOOKBACK_BARS}
-    if timeframe == "1D":
-        # last_close/day_change/close_bar_date are served as the current read.
-        fetch_kwargs["max_lag_sessions"] = 0
-    try:
-        df = candles.fetch_for_timeframe(symbol, timeframe, **fetch_kwargs)
-    except Exception:
-        df = None
+    df = None
+    if str(market or "india").strip().lower() in ("usa", "us"):
+        try:
+            from chart_patterns import us_candles
+
+            df = us_candles.fetch_for_timeframe(
+                symbol, timeframe, lookback_bars=config.READ_LOOKBACK_BARS,
+            )
+        except Exception:
+            df = None
+    else:
+        fetch_kwargs = {"lookback_bars": config.READ_LOOKBACK_BARS}
+        if timeframe == "1D":
+            # last_close/day_change/close_bar_date are served as the current read.
+            fetch_kwargs["max_lag_sessions"] = 0
+        try:
+            df = candles.fetch_for_timeframe(symbol, timeframe, **fetch_kwargs)
+        except Exception:
+            df = None
     if df is None or getattr(df, "empty", True):
         return {"last_close": None, "day_change_pct": None, "history_bars": 0}, None
     last_close, day_change = _last_close_change(df)
     # Same completed-session frame as the results enrichment (this fetch never
     # appends today's tape bar), so publishing it keeps the matrix readable for
     # a symbol charted but not currently carrying stored hits.
-    _remember_frame((symbol, timeframe), df, last_close, day_change)
+    _remember_frame((symbol, timeframe), df, last_close, day_change, market=market)
     fields = {"last_close": last_close, "day_change_pct": day_change, "history_bars": int(len(df))}
-    bar_date = _close_bar_date(df)
+    bar_date = _close_bar_date(df, market=market)
     if bar_date is not None:
         fields["close_bar_date"] = bar_date
     return fields, df
 
 
-def _candle_fields(symbol: str, timeframe: str) -> dict:
-    fields, _df = _candle_fields_and_frame(symbol, timeframe)
+def _candle_fields(symbol: str, timeframe: str, market: str = "india") -> dict:
+    fields, _df = _candle_fields_and_frame(symbol, timeframe, market)
     return fields
 
 
@@ -3857,14 +4042,31 @@ async def get_symbol(
         raise HTTPException(
             status_code=503, detail="Failed to load symbol detail"
         ) from exc
+    # Which candle stack enriches this read: the universe scope when given,
+    # else the stored patterns' own jobs. A US hit must never pull NSE candles
+    # (and vice versa); mixed/unscoped reads keep the India default.
+    patterns = detail.get("patterns") or []
+    job_markets: dict = {}
+    pattern_markets = {
+        _market_for_item(pattern, job_markets)
+        for pattern in patterns
+        if isinstance(pattern, dict)
+    }
+    if universe:
+        market = _market_for_universe(universe)
+        if market == "india" and pattern_markets == {"usa"}:
+            # ``custom`` is shared by both markets; the jobs are the authority.
+            market = "usa"
+    else:
+        market = "usa" if pattern_markets == {"usa"} else "india"
     candle_fields, frame = await run_in_threadpool(
-        _candle_fields_and_frame, symbol, timeframe
+        _candle_fields_and_frame, symbol, timeframe, market
     )
     detail.update(candle_fields)
     # The enrichment below fetches the identical frame (same symbol,
     # timeframe and READ_LOOKBACK_BARS window); hand it the frame just
     # fetched so one symbol-detail request fetches candles once, not twice.
-    prefetched = {(symbol, timeframe): frame} if frame is not None else None
+    prefetched = {(market, symbol, timeframe): frame} if frame is not None else None
     await run_in_threadpool(
         _enrich_with_candles, detail.get("patterns", []), timeframe,
         prefetched_frames=prefetched,
@@ -3927,12 +4129,26 @@ def _live_overlay(hit: dict) -> Optional[dict]:
         return None
 
 
-def _live_detect_block(df, symbol_u: str, timeframe: str) -> dict:
+def _accepts_market_kwarg(fn) -> bool:
+    """True when ``fn`` accepts a ``market`` keyword (explicitly or via **kwargs)."""
+    try:
+        import inspect
+
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    if "market" in params:
+        return True
+    return any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+
+def _live_detect_block(df, symbol_u: str, timeframe: str, market: str = "india") -> dict:
     """Pure live detection on a provider frame — no store, no NSE calendar.
 
     The engine is price geometry over a normalised UTC OHLCV frame; it does not
     read the IST session, the NSE holiday calendar or Upstox. That makes the
     same helpers the India live-chart path uses reusable for a US frame.
+    ``market`` only selects the detectors' display-date clock (ET for US).
     ``hits`` are tagged ``source="live"`` by :func:`_live_hit_to_dict`. Never
     raises: a broken frame yields empty lists.
     """
@@ -3945,7 +4161,12 @@ def _live_detect_block(df, symbol_u: str, timeframe: str) -> dict:
         )
     if df is not None and not getattr(df, "empty", True) and engine_mod is not None:
         try:
-            live = engine_mod.detect_patterns(df, timeframe, symbol_u) or []
+            if _accepts_market_kwarg(engine_mod.detect_patterns):
+                live = engine_mod.detect_patterns(
+                    df, timeframe, symbol_u, market=market
+                ) or []
+            else:
+                live = engine_mod.detect_patterns(df, timeframe, symbol_u) or []
         except Exception:
             # An engine failure used to become a silent empty hit list, which
             # made a broken detector indistinguishable from "no patterns".
@@ -4902,7 +5123,7 @@ async def _us_symbol_chart(
     hits: list = []
     overlays: list = []
     if detect_patterns:
-        block = _live_detect_block(df, symbol_u, timeframe)
+        block = _live_detect_block(df, symbol_u, timeframe, market="usa")
         hits = block["hits"]
         overlays = block["live_overlays"]
 
@@ -6329,9 +6550,10 @@ _LOOKUP_HIT_KEYS = (
     "bars_ago", "start_date", "end_date",
 )
 
-#: Market-table universes with no pattern-scan registry entry. Scans stay
-#: India-only, so a lookup scoped here reads empty today; rejecting it would
-#: 422 the PATTERNS column on every USA scroll. Unknown ids still reject.
+#: Market-table universes with no pattern-scan registry entry. The US index
+#: slices (``us_sp500``/``us_nasdaq``/``us_dow``) are registered, but the plain
+#: whole-US market universe ``us`` is not a pattern scope (v1 scans index
+#: slices only), so a lookup scoped here reads empty. Unknown ids still reject.
 _LOOKUP_UNSCANNED_UNIVERSES = frozenset({"us"})
 
 

@@ -61,6 +61,9 @@ def test_fallback_universes_exactly_match_registry_order_and_labels(
         "nifty500",
         "banknifty",
         "sensex",
+        "us_sp500",
+        "us_nasdaq",
+        "us_dow",
     ]
     # Exact parity: same order, byte-identical labels (list_universes
     # labels come from universes._LABELS), and {id, label} shape only —

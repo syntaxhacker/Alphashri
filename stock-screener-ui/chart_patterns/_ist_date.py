@@ -1,10 +1,13 @@
-"""Shared IST session-date helpers for the chart-patterns package.
+"""Shared session-date helpers for the chart-patterns package.
 
-Single source of truth for converting UTC candle indexes to IST session
-dates (``YYYY-MM-DD``). A bar stamped 18:30+ UTC belongs to the next IST
-session date, so formatting the raw UTC index mislabels it. ``config.IST``
-is the canonical IST timezone (repo-wide single source of truth); these
-helpers must never construct their own zone. Never raises unless noted.
+Single source of truth for converting UTC candle indexes to a market's
+session dates (``YYYY-MM-DD``): IST for India, America/New_York (ET) for the
+US. A bar stamped 18:30+ UTC belongs to the next IST session date, so
+formatting the raw UTC index mislabels it; a US bar stamped 20:00 UTC is
+still the same ET session date (never the next IST day). ``config.IST`` is
+the canonical IST timezone (repo-wide single source of truth) and
+``market_data.providers.sessions.ET`` the canonical US one; these helpers
+must never construct their own zone. Never raises unless noted.
 """
 
 from __future__ import annotations
@@ -42,6 +45,47 @@ def ist_date(ts) -> Optional[date]:
         return converted.date()
     except Exception:
         return None
+
+
+def market_tz(market: str = "india"):
+    """Session-clock timezone for ``market``: IST (India), ET (US)."""
+    if _is_us_market(market):
+        from market_data.providers.sessions import ET
+
+        return ET
+    return _ist_tz()
+
+
+def _is_us_market(market) -> bool:
+    return str(market or "india").strip().lower() in ("usa", "us")
+
+
+def session_date(ts, market: str = "india") -> Optional[date]:
+    """Session calendar date of a UTC timestamp in ``market``'s clock.
+
+    ``"india"`` (the default) is exactly :func:`ist_date`, so every existing
+    caller stays byte-identical. ``"usa"`` converts to the NYSE clock (ET):
+    an intraday bar at ``2026-12-15T20:00Z`` is ``2026-12-15`` ET, while the
+    IST conversion would wrongly name the 16th.
+    """
+    if not _is_us_market(market):
+        return ist_date(ts)
+    try:
+        stamp = pd.Timestamp(ts)
+        if stamp.tzinfo is None:
+            stamp = stamp.tz_localize("UTC")
+        converted = stamp.tz_convert(market_tz("usa"))
+        if pd.isna(converted):
+            return None
+        return converted.date()
+    except Exception:
+        return None
+
+
+def session_date_iso(ts, market: str = "india") -> Optional[str]:
+    """Session date (``YYYY-MM-DD``) of ``ts`` for ``market``; ``None`` on failure."""
+    session = session_date(ts, market)
+    return session.isoformat() if session is not None else None
 
 
 def ist_session_date(ts) -> Optional[str]:

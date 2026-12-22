@@ -185,16 +185,20 @@ def test_error_code_and_retryable_survive_db_reload(cp_store):
 
 
 def test_scope_signature_defaults():
-    default = ((), None, None, None, None, None, None, False, False, None)
+    default = ((), None, None, None, None, None, None, False, False, None, "india")
     assert jobs._scope_signature(None) == default
     assert jobs._scope_signature("not-a-dict") == default
     assert jobs._scope_signature({}) == default
-    assert jobs._scope_signature({"symbols": ["B", "A"]}) == (("A", "B"), None, None, None, None, None, None, False, False, None)
+    assert jobs._scope_signature({"symbols": ["B", "A"]}) == (("A", "B"), None, None, None, None, None, None, False, False, None, "india")
     # No dedupe at this layer (the API normalizes before submit); sorting only.
-    assert jobs._scope_signature({"symbols": ["B", "A", "B"]}) == (("A", "B", "B"), None, None, None, None, None, None, False, False, None)
-    assert jobs._scope_signature({"lookback_bars": 250}) == ((), 250, None, None, None, None, None, False, False, None)
+    assert jobs._scope_signature({"symbols": ["B", "A", "B"]}) == (("A", "B", "B"), None, None, None, None, None, None, False, False, None, "india")
+    assert jobs._scope_signature({"lookback_bars": 250}) == ((), 250, None, None, None, None, None, False, False, None, "india")
     # The TV 10d-avg-volume floor is part of the scope (index 4).
     assert jobs._scope_signature({"min_avg_volume_10d": 150})[4] == 150
+    # Market is part of the scope: a US and an India job sharing ``custom``
+    # must never coalesce into one another.
+    assert jobs._scope_signature({"market": "usa"})[-1] == "usa"
+    assert jobs._scope_signature({"market": "usa"}) != jobs._scope_signature({})
 
 
 def test_same_scope_coalesces_no_new_slot(cp_store):
