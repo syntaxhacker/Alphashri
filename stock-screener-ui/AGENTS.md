@@ -147,7 +147,7 @@ Storybook is live and checked in via its config (`.storybook/main.ts`, `.storybo
 - **Package manager**: `uv` (faster than pip) — install deps with `uv pip install -r <requirements.txt>`
 - **Dependencies**: `../requirements.txt` (root) + `api/requirements.txt` (API-specific)
 - **`preciz` is skippable if unavailable** (verified 2026-12-05): `api/requirements.txt` pins `preciz @ git+https://github.com/syntaxhacker/preciz-agent.git@cli-sdk`, but the upstream `cli-sdk` ref no longer exists, so a full install fails at the fetch step (`couldn't find remote ref refs/tags/cli-sdk`). Nothing imports it — `grep -rn 'import preciz\|from preciz' api/ *.py` returns 0 hits. Skip it for local envs by installing from a filtered copy (`grep -v '^preciz' api/requirements.txt`); leave the line in `api/requirements.txt` untouched. Revisit only if something starts importing `preciz`.
-- **Note**: `nautilus-trader` is **no longer a dependency** (removed 2026-11-22). Backtests default to the candle engine (`backtest/candle_engine.py` + `backtest/adapters/`; see Backtest Engine § below) — `BACKTEST_ENGINE=sim` rollback is explicit and needs a restart, and `BACKTEST_ENGINE=nautilus` is opt-in A/B requiring a reinstall of the package.
+- **Note**: `nautilus-trader` is **no longer a dependency** (removed 2026-11-22) and the external `nautilus` engine option was dropped on 2026-12-22. Backtests default to the candle engine (`backtest/candle_engine.py` + `backtest/adapters/`; see Backtest Engine § below); `BACKTEST_ENGINE=sim` is the explicit legacy rollback and needs a restart.
 - **`start.sh`**: auto-activates `.venv` before starting uvicorn; always use `./start.sh` to run both services. Logs saved to `logs/alphashri.log`.
 - **Test login**: email `qa@test.com` / password `qa123`
 - **Get token for curl**:
@@ -321,21 +321,18 @@ src/
   (see parity guarantee below), and apart from the two deliberate logging
   changes noted below only the execution path/speed changes. `BACKTEST_ENGINE=sim` forces the legacy
   path and is the rollback (restart the server after changing the env —
-  there is no reload). `nautilus` remains opt-in A/B only and requires
-  reinstalling the package — a `nautilus` request without it raises a
-  named `RuntimeError` at import instead of silently leaving strategies
-  unavailable. `nautilus-trader` remains **no longer a dependency**;
-  `backtest/candle_engine.py` imports neither the shim nor any external
-  trading package (NumPy/pandas/`backtest/costs.py` only).
+  there is no reload). Only `candle` and `sim` are accepted; the external
+  `nautilus` engine option was dropped (the package is not installed
+  anywhere). `backtest/candle_engine.py` imports neither the shim nor any
+  external trading package (NumPy/pandas/`backtest/costs.py` only).
 - **Pool stays off in production**: the `/run` path runs sequentially
   (`PROCESS_POOL_ENABLED=False` for the run) and the pooled runner remains an
   env-gated draft, default-off pending a Redis-up soak — pooling stays off
   while the Redis-down limiter fail-opens.
 - **Env selection has two readers**: `backtest/strategies/__init__.py` reads
-  `BACKTEST_ENGINE` **once at import** (validates `sim|candle|nautilus`,
+  `BACKTEST_ENGINE` **once at import** (validates `sim|candle`,
   default `candle` (post-flip), and installs the `backtest/sim/` shim
-  **only for explicit `sim`** (post-flip); the real package is used only
-  for `nautilus`), while `backtest/adapters/__init__.py:get_engine_name()`
+  **only for explicit `sim`** (post-flip)), while `backtest/adapters/__init__.py:get_engine_name()`
   **re-reads the env on every call** (default `candle` (post-flip),
   `ValueError` on a bogus value) and each strategy's dispatch checks it
   per run — so tests toggle the path in-process with
@@ -439,16 +436,16 @@ src/
   (`backtest/strategies/{orb,sr_breakout,ema_cross,smc,week52_chaser,week52_target}.py:run_single_stock_*`):
   `get_engine_name() == "candle"` →
   `get_adapter(id).run_on_candles(CandleData.from_frame(df_copy), resolved_params, symbol)`;
-  otherwise `_legacy_trades_on_frame(...)` — the legacy sim/nautilus engine
+  otherwise `_legacy_trades_on_frame(...)` — the legacy sim engine
   block extracted verbatim from each `run_single_stock_*`; the smc
   nautilus-availability guard gates only this legacy branch, and the chaser
   fallback candle classes are gone (direct `backtest.candle_engine` imports).
   Week42 (`new_patterns_week42.py:_DailyBreakoutBase.run`): candle →
   `get_adapter(self.strategy_id).run_symbol_result(CandleData.from_frame(df), params, sym)`;
   otherwise the same `_run_symbol` directly on the fetched frame.
-  `nautilus` also falls through to the legacy blocks (the import-time
-  choice in `backtest/strategies/__init__.py` decides which
-  `nautilus_trader` they bind).
+  `sim` also falls through to the legacy blocks (the import-time
+  choice in `backtest/strategies/__init__.py` installs the
+  `nautilus_trader` shim they bind).
 - **Parity guarantee**: on the same frame + params, candle `trade_list` ==
   legacy `trade_list` field-for-field (exact floats, times, costs, hold
   duration, and strategy extras such as `pp`/`or_high`/`ema_*`/`52w_high`/`note`)
@@ -459,9 +456,9 @@ src/
   (post-flip the six core files assert embedded legacy goldens on the
   candle leg; week42 still toggles sim↔candle in-process because its
   legacy path is pure-pandas and needs no shim binding), retained
-  `tests/test_backtest_shim_parity.py` (explicit-`sim` vs real nautilus in
-  separate subprocesses; real leg skips when the package is absent), and
-  `tests/test_backtest_engine_switch.py` (subprocess env selection).
+  `tests/test_backtest_shim_parity.py` (explicit-`sim` shim invariants in a
+  subprocess), and `tests/test_backtest_engine_switch.py` (subprocess env
+  selection).
 - **Logging note**: the candle path accepts two deliberate logging changes
   vs legacy. `week52_target`'s legacy inner class `print`s (started /
   per-bar DEBUG / every-50 Bar / ENTER, ~1 line/bar/symbol into the server

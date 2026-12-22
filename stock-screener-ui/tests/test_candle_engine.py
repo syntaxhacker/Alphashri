@@ -501,8 +501,6 @@ def test_get_engine_name_reads_env_dynamically(monkeypatch):
     assert get_engine_name() == "sim"
     monkeypatch.setenv("BACKTEST_ENGINE", "candle")
     assert get_engine_name() == "candle"
-    monkeypatch.setenv("BACKTEST_ENGINE", "nautilus")
-    assert get_engine_name() == "nautilus"
     monkeypatch.delenv("BACKTEST_ENGINE")
     # CHANGED-1 (flip): default is candle now (was "sim" pre-flip).
     assert get_engine_name() == "candle"
@@ -513,7 +511,7 @@ def test_get_engine_name_invalid_raises(monkeypatch):
     with pytest.raises(ValueError) as excinfo:
         get_engine_name()
     message = str(excinfo.value)
-    for allowed in ("candle", "sim", "nautilus"):
+    for allowed in ("candle", "sim"):
         assert allowed in message
 
 

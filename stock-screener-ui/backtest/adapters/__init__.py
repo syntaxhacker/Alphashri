@@ -49,7 +49,7 @@ class StrategyPort(Protocol):
 
 _REGISTRY: dict[str, StrategyPort] = {}
 
-_ALLOWED_ENGINES = ("candle", "sim", "nautilus")
+_ALLOWED_ENGINES = ("candle", "sim")
 
 
 def register_adapter(strategy_id: str, adapter) -> None:
@@ -86,7 +86,7 @@ def get_engine_name() -> str:
     engine = os.environ.get("BACKTEST_ENGINE", "candle")
     if engine not in _ALLOWED_ENGINES:
         raise ValueError(
-            "BACKTEST_ENGINE must be 'nautilus' or 'sim' or 'candle', "
+            "BACKTEST_ENGINE must be 'sim' or 'candle', "
             f"got {engine!r}"
         )
     return engine

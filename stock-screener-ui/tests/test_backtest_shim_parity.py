@@ -1,16 +1,14 @@
-"""Trade-for-trade parity harness: real nautilus_trader vs the pure-Python shim.
+"""Shim invariants: run the pure-Python nautilus shim standalone and pin its output.
 
-Both legs run in fresh subprocesses so module state (especially the ``nautilus_trader``
-modules swapped by ``backtest.sim.install``) cannot leak between them. The only input is
-one frozen in-memory 1-minute frame; the Upstox client factory is patched in both legs,
-so there is no network, no DB, and no market-data dependency.
+The leg runs in a fresh subprocess so module state (especially the ``nautilus_trader``
+modules swapped by ``backtest.sim.install``) is clean. The only input is one frozen
+in-memory 1-minute frame; the Upstox client factory is patched, so there is no
+network, no DB, and no market-data dependency.
 
 Run:
     .venv/bin/python -m pytest tests/test_backtest_shim_parity.py -q
 """
 
-import importlib.machinery
-import importlib.util
 import json
 import math
 import os
@@ -25,21 +23,7 @@ import pytest
 _UI_DIR = Path(__file__).resolve().parents[1]
 _NUMERIC_TOL = 1e-9
 
-
-def _nautilus_installed() -> bool:
-    """Detect the real package even if backtest.sim registered a specless shim first.
-
-    Shim modules have ``__spec__ = None``, which makes ``find_spec`` raise
-    ValueError. PathFinder searches sys.path directly and bypasses sys.modules.
-    """
-    if getattr(sys.modules.get("nautilus_trader"), "__spec__", "missing") is None:
-        return importlib.machinery.PathFinder.find_spec("nautilus_trader") is not None
-    try:
-        return importlib.util.find_spec("nautilus_trader") is not None
-    except ValueError:
-        return importlib.machinery.PathFinder.find_spec("nautilus_trader") is not None
-
-# Child program shared by both legs. Backtest engine logging is intentionally left on
+# Child program for the shim leg. Backtest engine logging is intentionally left on
 # stdout; the payload is written to a file so log noise cannot corrupt the comparison.
 _CHILD_SCRIPT = r'''
 import json
@@ -75,15 +59,13 @@ payload = {
 }
 
 try:
-    # Shim must be installed before any backtest.strategies.* import. This is the
-    # first substantive statement of the child on the shim leg, on purpose.
-    if os.environ.get("BACKTEST_ENGINE") == "sim":
-        from backtest.sim import install, is_installed
+    # Shim must be installed before any backtest.strategies.* import.
+    from backtest.sim import install, is_installed
 
-        installed = install(force=True)
-        if installed is not None:
-            assert installed, "install(force=True) returned a falsy value"
-        assert is_installed(), "is_installed() is False after install(force=True)"
+    installed = install(force=True)
+    if installed is not None:
+        assert installed, "install(force=True) returned a falsy value"
+    assert is_installed(), "is_installed() is False after install(force=True)"
 
     import pandas as pd
     from unittest.mock import patch
@@ -198,30 +180,6 @@ def _values_equal(left, right) -> bool:
     return left == right
 
 
-def _diff(left, right, path, diffs):
-    if isinstance(left, dict) and isinstance(right, dict):
-        for key in sorted(set(left) | set(right)):
-            if key not in left:
-                diffs.append(f"{path}.{key}: missing in nautilus leg")
-            elif key not in right:
-                diffs.append(f"{path}.{key}: missing in shim leg")
-            else:
-                _diff(left[key], right[key], f"{path}.{key}", diffs)
-        return
-    if isinstance(left, list) and isinstance(right, list):
-        if len(left) != len(right):
-            diffs.append(f"{path}: length nautilus={len(left)} shim={len(right)}")
-            return
-        for i, (a, b) in enumerate(zip(left, right)):
-            _diff(a, b, f"{path}[{i}]", diffs)
-        return
-    if not _values_equal(left, right):
-        extra = ""
-        if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (left, right)):
-            extra = f" (abs diff={abs(float(left) - float(right)):.3g}, tol={_NUMERIC_TOL:.0e})"
-        diffs.append(f"{path}: nautilus={left!r} shim={right!r}{extra}")
-
-
 def _diagnostics(info) -> str:
     proc = info["proc"]
     payload = info["payload"]
@@ -244,39 +202,36 @@ def frame_path(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def legs(frame_path, tmp_path_factory):
-    """Run each leg in its own interpreter; return parsed payloads + process info."""
+def shim_leg(frame_path, tmp_path_factory):
+    """Run the shim leg in its own interpreter; return parsed payload + process info."""
     workdir = tmp_path_factory.mktemp("shim_parity_legs")
-    results = {}
-    for leg in ("nautilus", "shim"):
-        payload_path = workdir / f"{leg}.json"
-        env = os.environ.copy()
-        env["PARITY_FRAME_PATH"] = frame_path
-        env["PARITY_PAYLOAD_PATH"] = str(payload_path)
-        env["PARITY_LEG"] = leg
-        env["BACKTEST_ENGINE"] = "sim" if leg == "shim" else "nautilus"
-        proc = subprocess.run(
-            [sys.executable, "-c", _CHILD_SCRIPT],
-            env=env,
-            cwd=str(_UI_DIR),
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
-        if payload_path.exists():
-            payload = json.loads(payload_path.read_text(encoding="utf-8"))
-        else:
-            payload = {
-                "ok": False,
-                "nautilus_available": False,
-                "trades": [],
-                "totals": {},
-                "error": f"child wrote no payload (returncode={proc.returncode})",
-                "traceback": None,
-                "leg": leg,
-            }
-        results[leg] = {"payload": payload, "proc": proc}
-    return results
+    payload_path = workdir / "shim.json"
+    env = os.environ.copy()
+    env["PARITY_FRAME_PATH"] = frame_path
+    env["PARITY_PAYLOAD_PATH"] = str(payload_path)
+    env["PARITY_LEG"] = "shim"
+    env["BACKTEST_ENGINE"] = "sim"
+    proc = subprocess.run(
+        [sys.executable, "-c", _CHILD_SCRIPT],
+        env=env,
+        cwd=str(_UI_DIR),
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    if payload_path.exists():
+        payload = json.loads(payload_path.read_text(encoding="utf-8"))
+    else:
+        payload = {
+            "ok": False,
+            "nautilus_available": False,
+            "trades": [],
+            "totals": {},
+            "error": f"child wrote no payload (returncode={proc.returncode})",
+            "traceback": None,
+            "leg": "shim",
+        }
+    return {"payload": payload, "proc": proc}
 
 
 def test_frozen_frame_is_byte_identical():
@@ -288,9 +243,9 @@ def test_frozen_frame_is_byte_identical():
     assert first.index[-1] == pd.Timestamp("2026-01-05T05:14:00Z")
 
 
-def test_shim_leg_invariants(legs):
+def test_shim_leg_invariants(shim_leg):
     """Shim must run standalone, report real nautilus compatibility, and trade."""
-    info = legs["shim"]
+    info = shim_leg
     payload = info["payload"]
     assert payload["ok"], f"shim leg failed:\n{_diagnostics(info)}"
     assert payload["nautilus_available"] is True, (
@@ -322,45 +277,3 @@ def test_shim_leg_invariants(legs):
     )
     assert exit_ > entry, trade
     assert payload["totals"].get("trades") == 1, payload["totals"]
-
-
-def _real_nautilus_unavailable(info) -> bool:
-    payload = info["payload"]
-    if payload.get("nautilus_available"):
-        return False
-    text = f"{payload.get('error') or ''}\n{payload.get('traceback') or ''}".lower()
-    return "nautilus" in text and (
-        "not available" in text
-        or "not installed" in text
-        or "no module named" in text
-        or "importerror" in text
-    )
-
-
-def test_parity_against_real_nautilus(legs):
-    """Same bars, same params: shim trades must equal nautilus trades field-by-field."""
-    if not _nautilus_installed():
-        pytest.skip("real nautilus not installed; parity baseline unavailable")
-    real_info = legs["nautilus"]
-    real = real_info["payload"]
-    if _real_nautilus_unavailable(real_info):
-        pytest.skip("real nautilus not installed; parity baseline unavailable")
-
-    assert real["ok"], f"nautilus baseline leg failed:\n{_diagnostics(real_info)}"
-    assert real["nautilus_available"] is True, (
-        f"nautilus baseline did not report nautilus_available=True:\n{_diagnostics(real_info)}"
-    )
-    assert len(real["trades"]) >= 1, (
-        f"nautilus baseline produced no trades - cannot prove parity:\n{_diagnostics(real_info)}"
-    )
-
-    shim_info = legs["shim"]
-    shim = shim_info["payload"]
-    assert shim["ok"], f"shim leg failed:\n{_diagnostics(shim_info)}"
-    assert shim["nautilus_available"] is True, f"shim leg nautilus_available=False:\n{_diagnostics(shim_info)}"
-    assert len(shim["trades"]) >= 1, f"shim leg produced no trades:\n{_diagnostics(shim_info)}"
-
-    diffs = []
-    _diff(real["trades"], shim["trades"], "trades", diffs)
-    _diff(real["totals"], shim["totals"], "totals", diffs)
-    assert not diffs, "shim != nautilus (field-by-field diff):\n" + "\n".join(diffs)
