@@ -416,40 +416,36 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                 )
                 if result and result.get('filled_price'):
                     exit_price = result['filled_price']
+            exit_time = self._ist_now()
+            trade_data = self._exit_trade_payload(
+                pos, exit_price, costs, side,
+                exit_reason="MANUAL_CLOSE",
+                reason="Closed via Close All",
+                exit_time=exit_time,
+            )
+            # Atomic trade insert + position delete before mutating memory, so
+            # a failed write leaves memory and DB both still holding the position.
+            try:
+                self._persist_exit_to_db(
+                    trade_data,
+                    {'strategy_id': pos.strategy_id, 'symbol': pos.symbol},
+                )
+            except Exception as e:
+                self._log_exit_persist_failure(pos, e, "position kept in memory and DB")
+                continue
             trade = self.portfolio.close_position(
                 strategy_id=pos.strategy_id,
                 symbol=pos.symbol,
                 exit_price=exit_price,
                 exit_reason="MANUAL_CLOSE",
                 costs=costs,
-                exit_time=self._ist_now(),
+                exit_time=exit_time,
             )
-            if trade:
-                self._persist_trade_to_db({
-                    'strategy_id': pos.strategy_id,
-                    'strategy_name': '',
-                    'symbol': pos.symbol,
-                    'side': side,
-                    'quantity': pos.quantity,
-                    'entry_price': pos.entry_price,
-                    'exit_price': exit_price,
-                    'entry_time': pos.entry_time,
-                    'exit_time': trade.exit_time,
-                    'pnl': trade.pnl,
-                    'pnl_pct': trade.pnl_pct,
-                    'costs': trade.costs,
-                    'net_pnl': trade.net_pnl,
-                    'exit_reason': "MANUAL_CLOSE",
-                    'reason': "Closed via Close All",
-                    'stop_loss': pos.stop_loss,
-                    'take_profit': pos.take_profit,
-                    'peak_price': trade.peak_price,
-                    'low_price': trade.low_price,
-                })
-                self._persist_position_to_db({
-                    'strategy_id': pos.strategy_id,
-                    'symbol': pos.symbol,
-                }, action="delete")
+            if trade is None:
+                console.print(
+                    f"[bold red]Close-all for {pos.symbol} committed to DB but "
+                    f"in-memory position was already gone[/bold red]"
+                )
 
     def _execute_close_position(self, symbol: str, exit_price: float, strategy_id: int = None):
         for key, pos in list(self.portfolio.positions.items()):
@@ -560,144 +556,236 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
 
     @contextmanager
     def _db_session(self):
+        """Yield a DB session and commit on success.
+
+        Any failure -- including a failed commit -- is rolled back and
+        re-raised. Callers must never assume a write happened just because no
+        exception reached them; callers that can tolerate a failed write have
+        to catch it explicitly and log it.
+        """
         db = None
         try:
             db = self._get_db_session()
             yield db
             db.commit()
         except Exception as e:
-            if db:
-                db.rollback()
-            console.print(f"[yellow]DB error: {e}[/yellow]")
+            if db is not None:
+                try:
+                    db.rollback()
+                except Exception as rollback_error:
+                    console.print(f"[red]DB rollback failed: {rollback_error}[/red]")
+            console.print(f"[red]DB transaction failed: {e}[/red]")
+            raise
         finally:
-            if db:
+            if db is not None:
                 db.close()
 
-    def _persist_trade_to_db(self, trade_data: dict):
-        try:
-            with self._db_session() as db:
-                from db.models import Trade
-                entry_time = trade_data['entry_time']
-                if isinstance(entry_time, str):
-                    entry_time = datetime.fromisoformat(entry_time)
-                existing = db.query(Trade).filter(
-                    Trade.bot_id == (self.bot_config.id if self.bot_config else 0),
-                    Trade.strategy_id == trade_data.get('strategy_id', 0),
-                    Trade.symbol == trade_data['symbol'],
-                    Trade.entry_time == entry_time,
-                ).first()
-                if existing:
-                    existing.exit_price = trade_data.get('exit_price')
-                    existing.exit_time = trade_data.get('exit_time')
-                    existing.pnl = trade_data.get('pnl', 0.0)
-                    existing.pnl_pct = trade_data.get('pnl_pct', 0.0)
-                    existing.costs = trade_data.get('costs', 0.0)
-                    existing.net_pnl = trade_data.get('net_pnl', 0.0)
-                    existing.exit_reason = trade_data.get('exit_reason', '')
-                    existing.reason = trade_data.get('reason', '')
-                    existing.peak_price = trade_data.get('peak_price', 0.0)
-                    existing.low_price = trade_data.get('low_price', 0.0)
-                else:
-                    trade = Trade(
-                        user_id=self.user_id,
-                        bot_id=self.bot_config.id if self.bot_config else 0,
-                        strategy_id=trade_data.get('strategy_id', 0),
-                        strategy_name=trade_data.get('strategy_name', ''),
-                        symbol=trade_data['symbol'],
-                        side=trade_data['side'],
-                        quantity=trade_data['quantity'],
-                        entry_price=trade_data['entry_price'],
-                        exit_price=trade_data.get('exit_price'),
-                        entry_time=entry_time,
-                        exit_time=trade_data.get('exit_time'),
-                        stop_loss=trade_data.get('stop_loss', 0.0),
-                        take_profit=trade_data.get('take_profit', 0.0),
-                        pnl=trade_data.get('pnl', 0.0),
-                        pnl_pct=trade_data.get('pnl_pct', 0.0),
-                        costs=trade_data.get('costs', 0.0),
-                        net_pnl=trade_data.get('net_pnl', 0.0),
-                        exit_reason=trade_data.get('exit_reason', ''),
-                        reason=trade_data.get('reason', ''),
-                        peak_price=trade_data.get('peak_price', 0.0),
-                        low_price=trade_data.get('low_price', 0.0),
-                        is_test=self.test_mode,
-                        source='live' if not self.test_mode else 'test',
-                    )
-                    db.add(trade)
-        except Exception as e:
-            console.print(f"[red]_persist_trade_to_db failed for {trade_data.get('symbol','?')}: {e}[/red]")
-            import traceback as _tb
-            console.print(_tb.format_exc())
+    def _write_trade_row(self, db, trade_data: dict):
+        """Insert/update one Trade row in ``db`` (no commit, no swallow)."""
+        from db.models import Trade
+        entry_time = trade_data['entry_time']
+        if isinstance(entry_time, str):
+            entry_time = datetime.fromisoformat(entry_time)
+        existing = db.query(Trade).filter(
+            Trade.bot_id == (self.bot_config.id if self.bot_config else 0),
+            Trade.strategy_id == trade_data.get('strategy_id', 0),
+            Trade.symbol == trade_data['symbol'],
+            Trade.entry_time == entry_time,
+        ).first()
+        if existing:
+            existing.exit_price = trade_data.get('exit_price')
+            existing.exit_time = trade_data.get('exit_time')
+            existing.pnl = trade_data.get('pnl', 0.0)
+            existing.pnl_pct = trade_data.get('pnl_pct', 0.0)
+            existing.costs = trade_data.get('costs', 0.0)
+            existing.net_pnl = trade_data.get('net_pnl', 0.0)
+            existing.exit_reason = trade_data.get('exit_reason', '')
+            existing.reason = trade_data.get('reason', '')
+            existing.peak_price = trade_data.get('peak_price', 0.0)
+            existing.low_price = trade_data.get('low_price', 0.0)
+        else:
+            trade = Trade(
+                user_id=self.user_id,
+                bot_id=self.bot_config.id if self.bot_config else 0,
+                strategy_id=trade_data.get('strategy_id', 0),
+                strategy_name=trade_data.get('strategy_name', ''),
+                symbol=trade_data['symbol'],
+                side=trade_data['side'],
+                quantity=trade_data['quantity'],
+                entry_price=trade_data['entry_price'],
+                exit_price=trade_data.get('exit_price'),
+                entry_time=entry_time,
+                exit_time=trade_data.get('exit_time'),
+                stop_loss=trade_data.get('stop_loss', 0.0),
+                take_profit=trade_data.get('take_profit', 0.0),
+                pnl=trade_data.get('pnl', 0.0),
+                pnl_pct=trade_data.get('pnl_pct', 0.0),
+                costs=trade_data.get('costs', 0.0),
+                net_pnl=trade_data.get('net_pnl', 0.0),
+                exit_reason=trade_data.get('exit_reason', ''),
+                reason=trade_data.get('reason', ''),
+                peak_price=trade_data.get('peak_price', 0.0),
+                low_price=trade_data.get('low_price', 0.0),
+                is_test=self.test_mode,
+                source='live' if not self.test_mode else 'test',
+            )
+            db.add(trade)
 
-    def _persist_position_to_db(self, pos_data: dict, action: str = "upsert"):
-        try:
-            with self._db_session() as db:
-                from db.models import Position
-                from sqlalchemy import text
-                if action == "delete":
-                    db.execute(
-                        text("DELETE FROM positions WHERE bot_id = :bot_id AND strategy_id = :strategy_id AND symbol = :symbol"),
-                        {"bot_id": self.bot_config.id if self.bot_config else 0, "strategy_id": pos_data.get('strategy_id', 0), "symbol": pos_data['symbol']}
-                    )
+    def _persist_trade_to_db(self, trade_data: dict, db=None):
+        """Persist one Trade row.
+
+        Raises on failure -- a trade is never silently dropped. When ``db`` is
+        supplied the write joins that session/transaction and the caller owns
+        the commit; otherwise a session is opened and committed here.
+        """
+        if db is not None:
+            self._write_trade_row(db, trade_data)
+            return
+        with self._db_session() as session:
+            self._write_trade_row(session, trade_data)
+
+    def _write_position_row(self, db, pos_data: dict, action: str = "upsert"):
+        """Upsert/delete one Position row in ``db`` (no commit, no swallow)."""
+        from db.models import Position
+        from sqlalchemy import text
+        if action == "delete":
+            db.execute(
+                text("DELETE FROM positions WHERE bot_id = :bot_id AND strategy_id = :strategy_id AND symbol = :symbol"),
+                {"bot_id": self.bot_config.id if self.bot_config else 0, "strategy_id": pos_data.get('strategy_id', 0), "symbol": pos_data['symbol']}
+            )
+        else:
+            existing = db.query(Position).filter(
+                Position.bot_id == (self.bot_config.id if self.bot_config else 0),
+                Position.strategy_id == pos_data.get('strategy_id', 0),
+                Position.symbol == pos_data['symbol'],
+            ).first()
+            if existing:
+                existing.quantity = pos_data['quantity']
+                existing.current_price = pos_data.get('current_price', 0.0)
+                existing.stop_loss = pos_data.get('stop_loss', 0.0)
+                existing.take_profit = pos_data.get('take_profit', 0.0)
+                existing.unrealized_pnl = pos_data.get('unrealized_pnl', 0.0)
+                existing.unrealized_pnl_pct = pos_data.get('unrealized_pnl_pct', 0.0)
+                if hasattr(existing, 'peak_price'):
+                    existing.peak_price = pos_data.get('peak_price', 0.0)
+                if hasattr(existing, 'low_price'):
+                    existing.low_price = pos_data.get('low_price', 0.0)
+                if hasattr(existing, 'strategy_type'):
+                    existing.strategy_type = pos_data.get('strategy_type', '')
+                if hasattr(existing, 'metadata_json'):
+                    existing.metadata_json = _json.dumps(pos_data.get('metadata', {})) if pos_data.get('metadata') else ''
+            else:
+                # Handle entry_time being datetime, ISO string, or None
+                et_raw = pos_data.get('entry_time')
+                if isinstance(et_raw, datetime):
+                    et_val = et_raw
+                elif isinstance(et_raw, str) and et_raw:
+                    try:
+                        et_val = datetime.fromisoformat(et_raw)
+                    except Exception:
+                        et_val = datetime.now(IST)
+                elif et_raw is None:
+                    et_val = datetime.now(IST)
                 else:
-                    existing = db.query(Position).filter(
-                        Position.bot_id == (self.bot_config.id if self.bot_config else 0),
-                        Position.strategy_id == pos_data.get('strategy_id', 0),
-                        Position.symbol == pos_data['symbol'],
-                    ).first()
-                    if existing:
-                        existing.quantity = pos_data['quantity']
-                        existing.current_price = pos_data.get('current_price', 0.0)
-                        existing.stop_loss = pos_data.get('stop_loss', 0.0)
-                        existing.take_profit = pos_data.get('take_profit', 0.0)
-                        existing.unrealized_pnl = pos_data.get('unrealized_pnl', 0.0)
-                        existing.unrealized_pnl_pct = pos_data.get('unrealized_pnl_pct', 0.0)
-                        if hasattr(existing, 'peak_price'):
-                            existing.peak_price = pos_data.get('peak_price', 0.0)
-                        if hasattr(existing, 'low_price'):
-                            existing.low_price = pos_data.get('low_price', 0.0)
-                        if hasattr(existing, 'strategy_type'):
-                            existing.strategy_type = pos_data.get('strategy_type', '')
-                        if hasattr(existing, 'metadata_json'):
-                            existing.metadata_json = _json.dumps(pos_data.get('metadata', {})) if pos_data.get('metadata') else ''
-                    else:
-                        # Handle entry_time being datetime, ISO string, or None
-                        et_raw = pos_data.get('entry_time')
-                        if isinstance(et_raw, datetime):
-                            et_val = et_raw
-                        elif isinstance(et_raw, str) and et_raw:
-                            try:
-                                et_val = datetime.fromisoformat(et_raw)
-                            except Exception:
-                                et_val = datetime.now(IST)
-                        elif et_raw is None:
-                            et_val = datetime.now(IST)
-                        else:
-                            et_val = datetime.now(IST)
-                        position = Position(
-                            user_id=self.user_id,
-                            bot_id=self.bot_config.id if self.bot_config else None,
-                            strategy_id=pos_data.get('strategy_id', 0),
-                            strategy_name=pos_data.get('strategy_name', ''),
-                            symbol=pos_data['symbol'],
-                            side=pos_data['side'],
-                            quantity=pos_data['quantity'],
-                            entry_price=pos_data['entry_price'],
-                            stop_loss=pos_data.get('stop_loss', 0.0),
-                            take_profit=pos_data.get('take_profit', 0.0),
-                            entry_time=et_val,
-                            current_price=pos_data.get('current_price', 0.0),
-                            is_test=self.test_mode,
-                            strategy_type=pos_data.get('strategy_type', ''),
-                            peak_price=pos_data.get('peak_price', 0.0),
-                            low_price=pos_data.get('low_price', 0.0),
-                            metadata_json=_json.dumps(pos_data.get('metadata', {})) if pos_data.get('metadata') else '',
-                        )
-                        db.add(position)
-        except Exception as e:
-            console.print(f"[red]_persist_position_to_db failed for {pos_data.get('symbol','?')}: {e}[/red]")
-            import traceback as _tb
-            console.print(_tb.format_exc())
+                    et_val = datetime.now(IST)
+                position = Position(
+                    user_id=self.user_id,
+                    bot_id=self.bot_config.id if self.bot_config else None,
+                    strategy_id=pos_data.get('strategy_id', 0),
+                    strategy_name=pos_data.get('strategy_name', ''),
+                    symbol=pos_data['symbol'],
+                    side=pos_data['side'],
+                    quantity=pos_data['quantity'],
+                    entry_price=pos_data['entry_price'],
+                    stop_loss=pos_data.get('stop_loss', 0.0),
+                    take_profit=pos_data.get('take_profit', 0.0),
+                    entry_time=et_val,
+                    current_price=pos_data.get('current_price', 0.0),
+                    is_test=self.test_mode,
+                    strategy_type=pos_data.get('strategy_type', ''),
+                    peak_price=pos_data.get('peak_price', 0.0),
+                    low_price=pos_data.get('low_price', 0.0),
+                    metadata_json=_json.dumps(pos_data.get('metadata', {})) if pos_data.get('metadata') else '',
+                )
+                db.add(position)
+
+    def _persist_position_to_db(self, pos_data: dict, action: str = "upsert", db=None):
+        """Persist one Position row.
+
+        Raises on failure -- a position write is never silently dropped. When
+        ``db`` is supplied the write joins that session/transaction and the
+        caller owns the commit; otherwise a session is opened and committed
+        here.
+        """
+        if db is not None:
+            self._write_position_row(db, pos_data, action=action)
+            return
+        with self._db_session() as session:
+            self._write_position_row(session, pos_data, action=action)
+
+    def _persist_exit_to_db(self, trade_data: dict, pos_data: dict):
+        """Write the exit trade and delete the position row in ONE transaction.
+
+        Either both writes commit or neither does: a failure writing the trade
+        never reaches the position delete, and a failure deleting the position
+        rolls the trade back. The exception propagates so the caller can keep
+        its in-memory state consistent with the database.
+        """
+        with self._db_session() as db:
+            self._persist_trade_to_db(trade_data, db=db)
+            self._persist_position_to_db(pos_data, action="delete", db=db)
+
+    def _exit_trade_payload(self, pos, exit_price: float, costs: float, side: str,
+                            exit_reason: str, reason: str, exit_time) -> dict:
+        """Build the Trade row payload for closing ``pos`` at ``exit_price``.
+
+        Mirrors the in-memory ``portfolio.close_position`` math so the DB row
+        and the in-memory trade agree; used to persist before mutating memory.
+        """
+        entry_price = pos.entry_price or 0.0
+        if pos.side == OrderSide.BUY:
+            pnl = (exit_price - entry_price) * pos.quantity
+            pnl_pct = ((exit_price - entry_price) / entry_price * 100) if entry_price else 0.0
+        else:
+            pnl = (entry_price - exit_price) * pos.quantity
+            pnl_pct = ((entry_price - exit_price) / entry_price * 100) if entry_price else 0.0
+        low_price = getattr(pos, 'low_price', 0.0)
+        if low_price == float('inf'):
+            low_price = 0.0
+        return {
+            'strategy_id': pos.strategy_id,
+            'strategy_name': pos.strategy_name or '',
+            'symbol': pos.symbol,
+            'side': side,
+            'quantity': pos.quantity,
+            'entry_price': entry_price,
+            'exit_price': exit_price,
+            'entry_time': pos.entry_time,
+            'exit_time': exit_time,
+            'pnl': round(pnl, 2),
+            'pnl_pct': round(pnl_pct, 2),
+            'costs': round(costs, 2),
+            'net_pnl': round(pnl - costs, 2),
+            'exit_reason': exit_reason,
+            'reason': reason,
+            'stop_loss': pos.stop_loss,
+            'take_profit': pos.take_profit,
+            'peak_price': getattr(pos, 'peak_price', 0.0),
+            'low_price': low_price,
+        }
+
+    def _log_exit_persist_failure(self, pos, exc: Exception, kept: str):
+        """Loudly report an exit write failure plus what memory/DB now hold."""
+        msg = (
+            f"EXIT PERSIST FAILED for {pos.symbol} (strategy {pos.strategy_id}): {exc} -- "
+            f"{kept}; in-memory and DB state kept in sync"
+        )
+        console.print(f"[bold red]{msg}[/bold red]")
+        try:
+            import logging
+            logging.getLogger("trading.runner").error(msg, exc_info=exc)
+        except Exception:
+            pass
 
     def _get_all_watchlist_symbols(self) -> list:
         """Get deduplicated union of all watchlist symbols."""
@@ -823,7 +911,13 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                                     self.portfolio.update_prices(close_prices)
                                     console.print(f"[green]Updated prices for {len(close_prices)} symbols[/green]")
                                     for key, pos in self.portfolio.positions.items():
-                                        self._persist_position_to_db(pos, action="upsert")
+                                        try:
+                                            self._persist_position_to_db(pos, action="upsert")
+                                        except Exception as e:
+                                            console.print(
+                                                f"[red]Failed to persist refreshed price for "
+                                                f"{getattr(pos, 'symbol', '?')}: {e}[/red]"
+                                            )
 
                         def _is_swing_position(pos) -> bool:
                             """Return True if position belongs to a swing strategy (multi-day hold)."""
@@ -879,40 +973,34 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                                     continue
                                 side = self._side_str(pos.side, "LONG_SHORT")
                                 costs = self._calc_costs(pos.entry_price, exit_price, pos.quantity, side)
+                                exit_time = self._ist_now()
+                                trade_data = self._exit_trade_payload(
+                                    pos, exit_price, costs, side,
+                                    exit_reason="FORCE_CLOSE",
+                                    reason="Stale position from previous day",
+                                    exit_time=exit_time,
+                                )
+                                # Persist trade + position delete atomically BEFORE
+                                # touching memory: on failure the DB still owns the
+                                # position and memory must keep it too, so a restart
+                                # cannot lose the realized P&L or double-exit it.
+                                try:
+                                    self._persist_exit_to_db(
+                                        trade_data,
+                                        {'strategy_id': pos.strategy_id, 'symbol': pos.symbol},
+                                    )
+                                except Exception as e:
+                                    self._log_exit_persist_failure(pos, e, "position kept in memory and DB")
+                                    continue
                                 trade = self.portfolio.close_position(
                                     strategy_id=pos.strategy_id,
                                     symbol=pos.symbol,
                                     exit_price=exit_price,
                                     exit_reason="FORCE_CLOSE",
                                     costs=costs,
-                                    exit_time=self._ist_now(),
+                                    exit_time=exit_time,
                                 )
                                 if trade:
-                                    self._persist_trade_to_db({
-                                        'strategy_id': pos.strategy_id,
-                                        'strategy_name': pos.strategy_name or '',
-                                        'symbol': pos.symbol,
-                                        'side': side,
-                                        'quantity': pos.quantity,
-                                        'entry_price': pos.entry_price,
-                                        'exit_price': exit_price,
-                                        'entry_time': pos.entry_time,
-                                        'exit_time': trade.exit_time,
-                                        'pnl': trade.pnl,
-                                        'pnl_pct': trade.pnl_pct,
-                                        'costs': trade.costs,
-                                        'net_pnl': trade.net_pnl,
-                                        'exit_reason': "FORCE_CLOSE",
-                                        'reason': "Stale position from previous day",
-                                        'stop_loss': pos.stop_loss,
-                                        'take_profit': pos.take_profit,
-                                        'peak_price': trade.peak_price,
-                                        'low_price': trade.low_price,
-                                    })
-                                    self._persist_position_to_db({
-                                        'strategy_id': pos.strategy_id,
-                                        'symbol': pos.symbol,
-                                    }, action="delete")
                                     closed += 1
                                     # Structured log wherever needed — console + logger hook
                                     try:
@@ -923,6 +1011,13 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                                         )
                                     except Exception:
                                         pass
+                                else:
+                                    # DB row is gone but memory still had it: the
+                                    # position vanished between persist and close.
+                                    console.print(
+                                        f"[bold red]Stale close for {pos.symbol} committed to DB but "
+                                        f"in-memory position was already gone[/bold red]"
+                                    )
                             console.print(f"[yellow]Closed {closed}/{len(to_close)} stale intraday positions from previous days (swings kept)[/yellow]")
                         else:
                             console.print(f"[dim]No stale intraday positions to close — all {len(self.portfolio.positions)} positions current[/dim]")
