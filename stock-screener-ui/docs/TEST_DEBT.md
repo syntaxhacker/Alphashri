@@ -5,17 +5,16 @@ tracker, not a test spec — see [TEST_RULES.md](../TEST_RULES.md) for how to fi
 an individual test and [TESTING_SPEED.md](./TESTING_SPEED.md) for the fast
 changed-test runner and timing pipeline.
 
-## Status (as of 2026-11-22)
+## Status (denominators re-measured 2026-12-22)
 
-- **The full 8,987-test exclusion sweep is NOT green.** It is the push / nightly
+- **The full exclusion sweep is NOT green.** It is the push / nightly
   **debt alarm**, not a PR gate. `AGENTS.md` records a historical **~230-failure
   debt** for the full suite; treat that number as a dated reference, not a live
   count — re-measure before quoting it (see [How to get a fresh list](#how-to-get-a-fresh-list)).
-- **The PR fast tier (662 tests, `-m "unit and not slow"`, 6 shards) is a
-  separate job and is green.** Do not conflate the two: ~9,237 node ids collect
-  unfiltered → **8,987** after the full exclusion marker → **662** in the PR
-  fast tier. Most tests are unmarked, so the 662 tier is an *include* filter that
-  sees only marked tests.
+- **The PR fast tier (`-m "unit and not slow"`, 6 shards) is a separate job.**
+  Do not conflate the two: 16,058 node ids collect
+  unfiltered → **15,685** after the full exclusion marker → **11,975** in the PR
+  fast tier (measured 2026-12-22).
 - The known remaining failures are fixture/expectation drift, not evidence of
   product regressions — see [Policy](#policy).
 

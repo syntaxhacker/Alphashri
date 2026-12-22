@@ -6,7 +6,7 @@ the gate.
 
 ## Why local-only
 
-- The full Python suite is ~9,200 cases and takes >15 minutes locally. Running
+- The full Python suite collects 16,058 node ids and takes >15 minutes locally. Running
   it while the API/tape writer is live starves them and is too slow to give
   useful feedback (see `AGENTS.md` → *Running Targeted Tests (Fast)*).
 - This script never starts a server, installs packages, reads API keys, or
@@ -87,7 +87,8 @@ not (slow or slow_testcontainers or integration or contract or e2e or testcontai
 ```
 
 CI's PR gate also defines `unit and not slow`, but that is an *include* filter
-that only sees marked tests (~660 of ~9,200). Most mapped tests are unmarked,
+that only sees marked tests (only the marked subset of the 16,058 collected
+node ids). Most mapped tests are unmarked,
 so using it here would silently drop nearly everything. Pass
 `--marker "unit and not slow"` if you explicitly want that narrower view.
 
@@ -118,7 +119,7 @@ no pytest subprocess, no network:
 ## Collection-time notes (`pytest.ini`)
 
 - Measured with `.venv/bin/python -m pytest --collect-only -q` from
-  `stock-screener-ui/`. Collection is ~13–23 s for ~9,230 node ids; wall time is
+  `stock-screener-ui/`. Collection is ~13–23 s for 16,058 node ids; wall time is
   ~20–40 s and noisy while other lanes are editing tests.
 - `testpaths = tests` already restricts a bare `pytest` to `tests/`. Verified:
   every collected node id is under `tests/`; `node_modules`, `.git`, `.venv`,
@@ -133,8 +134,8 @@ no pytest subprocess, no network:
   root-level `*_integration.py` modules are still excluded from CI by
   `tests/conftest.py`, which tags them `pytest.mark.integration` for the `-m`
   exclusion; no conftest change was needed.
-- `--import-mode=importlib` was tested via CLI override: identical 9,237 node
-  ids, no new warnings, no speedup (~46.6 s vs ~45.0 s wall). It was **not**
+- `--import-mode=importlib` was tested via CLI override: identical node-id
+  set, no new warnings, no speedup (~46.6 s vs ~45.0 s wall). It was **not**
   added; CI clears `addopts` anyway, so it would not affect the gate.
 
 ## Frontend unit tests (vitest) — pool-speed investigation (2026-11-22)
