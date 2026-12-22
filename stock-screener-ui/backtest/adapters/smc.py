@@ -195,10 +195,21 @@ class SmcCandleAdapter:
                         _enter(entry, "LONG", sl, tp, i, f"HL long {swing_low:.0f}")
                         return
 
-        for i in range(len(candles)):
-            hour = int(candles.ist_hour[i])
-            minute = int(candles.ist_minute[i])
-            date = candles.ist_date[i]
+        # Plain-Python lists once: per-bar ndarray indexing allocates a numpy
+        # scalar each time and is a large share of the loop on big frames.
+        n_bars = len(candles)
+        bar_open = candles.open.tolist()
+        bar_high = candles.high.tolist()
+        bar_low = candles.low.tolist()
+        bar_close = candles.close.tolist()
+        bar_hour = candles.ist_hour.tolist()
+        bar_minute = candles.ist_minute.tolist()
+        bar_date = candles.ist_date.astype(object).tolist()
+
+        for i in range(n_bars):
+            hour = bar_hour[i]
+            minute = bar_minute[i]
+            date = bar_date[i]
             if hour == 17:
                 continue
             if hour == 15 and minute >= 30:
@@ -216,14 +227,14 @@ class SmcCandleAdapter:
                 # previous close block entries at the next session's open.
                 bar_number = 0
                 last_exit_bar = None
-            close_f = float(candles.close[i])
-            high_f = float(candles.high[i])
-            low_f = float(candles.low[i])
+            close_f = bar_close[i]
+            high_f = bar_high[i]
+            low_f = bar_low[i]
             highs.append(high_f)
             lows.append(low_f)
             closes.append(close_f)
             day_candles.append(
-                {"open": float(candles.open[i]), "high": high_f, "low": low_f, "close": close_f}
+                {"open": bar_open[i], "high": high_f, "low": low_f, "close": close_f}
             )
             # Manage an open position before the history gate: a position
             # carried overnight must still be checked against its SL/TP on the

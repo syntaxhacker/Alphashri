@@ -99,6 +99,17 @@ class OrbCandleAdapter:
 
         trades: list[dict] = []
 
+        # Plain-Python lists once: per-bar ndarray indexing allocates a numpy
+        # scalar each time and dominates the loop on large frames.
+        n = len(candles)
+        opens = candles.open.tolist()
+        highs = candles.high.tolist()
+        lows = candles.low.tolist()
+        closes = candles.close.tolist()
+        hours = candles.ist_hour.tolist()
+        minutes = candles.ist_minute.tolist()
+        dates = candles.ist_date.astype(object).tolist()
+
         current_date = None
         or_levels = None
         or_candles: list[dict] = []
@@ -183,13 +194,11 @@ class OrbCandleAdapter:
             position_low = None
             last_exit_bar = bar_number
 
-        for i in range(len(candles)):
+        for i in range(n):
             bar_number += 1
-            hour = int(candles.ist_hour[i])
-            minute = int(candles.ist_minute[i])
-            date = candles.ist_date[i]
-            cur_min = hour * 60 + minute
-            close_f = float(candles.close[i])
+            date = dates[i]
+            cur_min = hours[i] * 60 + minutes[i]
+            close_f = closes[i]
 
             if current_date != date:
                 current_date = date
@@ -207,9 +216,9 @@ class OrbCandleAdapter:
                 or_candles.append(
                     {
                         "time": candles.ist_datetime(i).isoformat(),
-                        "open": float(candles.open[i]),
-                        "high": float(candles.high[i]),
-                        "low": float(candles.low[i]),
+                        "open": opens[i],
+                        "high": highs[i],
+                        "low": lows[i],
                         "close": close_f,
                     }
                 )
@@ -231,8 +240,8 @@ class OrbCandleAdapter:
                 continue
 
             if position_side is not None:
-                high_f = float(candles.high[i])
-                low_f = float(candles.low[i])
+                high_f = highs[i]
+                low_f = lows[i]
                 if position_peak is not None and high_f > position_peak:
                     position_peak = high_f
                 if position_low is not None and low_f < position_low:
@@ -251,7 +260,7 @@ class OrbCandleAdapter:
 
             # _check_entry
             if window is not None:
-                session = candles.ist_date[i].astype("datetime64[D]").astype(object)
+                session = dates[i]
                 if not (window[0] <= session <= window[1]):
                     continue
             if (

@@ -302,12 +302,24 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                 bot_strategies.select().where(bot_strategies.c.bot_id == self.bot_config.id)
             ).fetchall()
 
+            # One IN query for every strategy of this bot instead of a
+            # per-association-row lookup (N+1 round-trips at bot startup).
+            strategy_ids = [row.strategy_id for row in result]
+            strategies_by_id = {}
+            if strategy_ids:
+                strategies_by_id = {
+                    strategy.id: strategy
+                    for strategy in db.query(StrategyConfig).filter(
+                        StrategyConfig.id.in_(strategy_ids)
+                    ).all()
+                }
+
             for row in result:
                 strategy_id = row.strategy_id
                 max_positions = row.max_positions
                 capital_allocation_pct = row.capital_allocation_pct
 
-                strategy = db.query(StrategyConfig).filter(StrategyConfig.id == strategy_id).first()
+                strategy = strategies_by_id.get(strategy_id)
                 if not strategy:
                     console.print(f"[yellow]Strategy {strategy_id} not found, skipping[/yellow]")
                     continue
@@ -1787,6 +1799,48 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                 candle_buffer = {}
                 CANDLE_FLUSH_INTERVAL = 100
 
+                # Per-symbol timestamp -> first-row position plus column
+                # arrays. The simulated clock advances one minute at a time, so
+                # one dict lookup replaces the old per-symbol-per-minute
+                # `index == current` mask over the whole frame (and the
+                # DataFrame slice it built on a match). Values are converted
+                # exactly as before: same float() calls at access time, same
+                # first row on duplicate timestamps. Symbols whose frame is
+                # unsuitable keep the original scan path below.
+                replay_rows = {}
+                for sym in symbols:
+                    df_sym = provider._1m_data.get(sym)
+                    if df_sym is None or df_sym.empty:
+                        continue
+                    if not {"open", "high", "low", "close"} <= set(df_sym.columns):
+                        continue
+                    try:
+                        pos_by_time = {}
+                        for pos, ts in enumerate(df_sym.index):
+                            pos_by_time.setdefault(ts, pos)
+                        replay_rows[sym] = (
+                            pos_by_time,
+                            df_sym["open"].to_numpy(),
+                            df_sym["high"].to_numpy(),
+                            df_sym["low"].to_numpy(),
+                            df_sym["close"].to_numpy(),
+                            df_sym["volume"].to_numpy() if "volume" in df_sym.columns else None,
+                        )
+                    except Exception:
+                        continue
+
+                def _buffer_candle(sym, open_, high, low, close, volume):
+                    if sym not in candle_buffer:
+                        candle_buffer[sym] = []
+                    candle_buffer[sym].append({
+                        "time": current.strftime("%H:%M"),
+                        "open": open_,
+                        "high": high,
+                        "low": low,
+                        "close": close,
+                        "volume": volume,
+                    })
+
                 while current <= market_close:
                     self._replay_time = current
                     candle_count += 1
@@ -1796,23 +1850,36 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                                     "time": current.strftime("%H:%M"), "symbol": ""})
 
                     for sym in symbols:
-                        if sym not in provider._1m_data or provider._1m_data[sym].empty:
+                        df_sym = provider._1m_data.get(sym)
+                        if df_sym is None or df_sym.empty:
                             continue
-                        df_sym = provider._1m_data[sym]
+                        prepared = replay_rows.get(sym)
+                        if prepared is not None:
+                            pos_by_time, opens, highs, lows, closes, volumes = prepared
+                            pos = pos_by_time.get(current)
+                            if pos is None:
+                                continue
+                            _buffer_candle(
+                                sym,
+                                float(opens[pos]),
+                                float(highs[pos]),
+                                float(lows[pos]),
+                                float(closes[pos]),
+                                float(volumes[pos]) if volumes is not None else 0.0,
+                            )
+                            continue
                         mask = df_sym.index == current
                         if not mask.any():
                             continue
                         row = df_sym[mask].iloc[0]
-                        if sym not in candle_buffer:
-                            candle_buffer[sym] = []
-                        candle_buffer[sym].append({
-                            "time": current.strftime("%H:%M"),
-                            "open": float(row["open"]),
-                            "high": float(row["high"]),
-                            "low": float(row["low"]),
-                            "close": float(row["close"]),
-                            "volume": float(row.get("volume", 0)),
-                        })
+                        _buffer_candle(
+                            sym,
+                            float(row["open"]),
+                            float(row["high"]),
+                            float(row["low"]),
+                            float(row["close"]),
+                            float(row.get("volume", 0)),
+                        )
 
                     if candle_count % CANDLE_FLUSH_INTERVAL == 0 and on_event:
                         for buf_sym, buf_candles in candle_buffer.items():
