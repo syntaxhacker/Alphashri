@@ -187,6 +187,36 @@ function mondayOf(dateKey: string): string {
   return new Date(stamp - ((weekday + 6) % 7) * 86_400_000).toISOString().slice(0, 10);
 }
 
+/**
+ * Epoch milliseconds for one candle stamp.
+ *
+ * `toEpochMs` covers ISO strings and numeric epochs, but a *stringified*
+ * epoch (some feed serializers stringify seconds, others milliseconds) is not
+ * a date and parses to NaN. Left unparsed it would freeze the roll forever:
+ * the bar would be patched in place and never append again. Numeric strings
+ * are therefore read as epochs - seconds below 1e12, milliseconds above.
+ */
+function candleEpochMs(timestamp: string, timeZone: string): number {
+  const ms = toEpochMs(timestamp, timeZone);
+  if (Number.isFinite(ms)) return ms;
+  const text = typeof timestamp === "string" ? timestamp.trim() : "";
+  if (!/^-?\d+(?:\.\d+)?$/.test(text)) return NaN;
+  const value = Number(text);
+  if (!Number.isFinite(value) || value <= 0) return NaN;
+  return value < 1e12 ? value * 1000 : value;
+}
+
+/**
+ * Start of the bar holding `nowMs` on the series' own intraday grid. The last
+ * candle anchors the grid (a 09:15-stamped 1h series rolls at 10:15, not at the
+ * epoch hour); an unparseable stamp falls back to the epoch grid. Shared by
+ * the roll decision and the append timestamp so they can never disagree.
+ */
+function intradayBucketStart(lastMs: number, nowMs: number, duration: number): number {
+  const anchor = Number.isFinite(lastMs) ? lastMs : nowMs - (nowMs % duration);
+  return anchor + Math.floor((nowMs - anchor) / duration) * duration;
+}
+
 /** Whether the last candle's bucket has rolled over by `nowMs`. */
 export function candleBucketRolled(
   lastTimestamp: string,
@@ -194,15 +224,19 @@ export function candleBucketRolled(
   timeZone: string,
   nowMs: number = Date.now(),
 ): boolean {
-  const lastMs = toEpochMs(lastTimestamp, timeZone);
-  if (!Number.isFinite(lastMs)) return false; // unknown stamp: patch in place, never append blindly
+  const lastMs = candleEpochMs(lastTimestamp, timeZone);
   const minutes = lookbackMinutesForTimeframe(timeframe);
-  if (minutes == null) return nowMs - lastMs >= 60_000;
-  if (minutes < 1_440) {
-    // Intraday: the series' own bar grid is the anchor, so a 09:15-stamped
-    // 1h series rolls at 10:15 rather than at the epoch hour.
-    return nowMs >= lastMs + minutes * 60_000;
+  if (minutes != null && minutes < 1_440) {
+    if (!Number.isFinite(lastMs)) return false; // unknown stamp: patch in place, never append blindly
+    // Intraday: compare against the bucket holding the wall clock. Anchoring
+    // on min(last, now) keeps a candle stamped ahead of the clock (server /
+    // browser skew) from pinning the decision to its future timestamp.
+    const duration = minutes * 60_000;
+    const start = intradayBucketStart(Math.min(lastMs, nowMs), nowMs, duration);
+    return start > lastMs;
   }
+  if (!Number.isFinite(lastMs)) return false; // unknown stamp: patch in place, never append blindly
+  if (minutes == null) return nowMs - lastMs >= 60_000;
   const last = bucketKey(lastMs, minutes, timeZone);
   const now = bucketKey(nowMs, minutes, timeZone);
   return last != null && now != null && last !== now;
@@ -228,9 +262,8 @@ export function liveBucketTimestamp(
     return key;
   }
   const duration = (minutes ?? 1) * 60_000;
-  const lastMs = toEpochMs(lastTimestamp, timeZone);
-  const anchor = Number.isFinite(lastMs) ? lastMs : nowMs - (nowMs % duration);
-  const start = anchor + Math.floor((nowMs - anchor) / duration) * duration;
+  const lastMs = candleEpochMs(lastTimestamp, timeZone);
+  const start = intradayBucketStart(lastMs, nowMs, duration);
   return new Date(start).toISOString();
 }
 
@@ -255,6 +288,9 @@ export function applyLiveCandle(
   if (candleBucketRolled(last.t, timeframe, timeZone, nowMs)) {
     const t = liveBucketTimestamp(last.t, timeframe, timeZone, nowMs);
     if (t === last.t) return list; // same stamp: patching is safer than a duplicate bar
+    // Same instant written with another offset/format is still a duplicate.
+    const lastMs = candleEpochMs(last.t, timeZone);
+    if (Number.isFinite(lastMs) && candleEpochMs(t, timeZone) === lastMs) return list;
     return [...list, { t, o: ltp, h: ltp, l: ltp, c: ltp, v: 0 }];
   }
 

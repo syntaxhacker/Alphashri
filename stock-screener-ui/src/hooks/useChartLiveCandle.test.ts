@@ -214,3 +214,103 @@ describe("applyLiveCandle", () => {
     expect(applyLiveCandle(odd, 2, "5m", IST)).toHaveLength(1);
   });
 });
+
+describe("1m live candle", () => {
+  const at = (value: string) => Date.parse(value);
+  const bar = (t: string, c = 100): ChartCandle => ({
+    t,
+    o: c,
+    h: c + 1,
+    l: c - 1,
+    c,
+    v: 42,
+    is_partial: true,
+  });
+
+  it("patches the forming 1m candle in place while the minute matches", () => {
+    const last = bar("2026-12-22T11:10:00+05:30", 100.5);
+    const now = at("2026-12-22T11:10:42+05:30");
+    expect(candleBucketRolled(last.t, "1m", IST, now)).toBe(false);
+
+    const out = applyLiveCandle([last], 101.25, "1m", IST, now);
+    expect(out).toHaveLength(1);
+    // Inside the bar's range only the close moves.
+    expect(out[0]).toEqual({ ...last, c: 101.25 });
+
+    // Prints outside the range extend the running high/low.
+    expect(applyLiveCandle([last], 102.5, "1m", IST, now)[0]).toEqual({
+      ...last,
+      c: 102.5,
+      h: 102.5,
+    });
+    expect(applyLiveCandle([last], 98.75, "1m", IST, now)[0]).toEqual({
+      ...last,
+      c: 98.75,
+      l: 98.75,
+    });
+  });
+
+  it("appends the next 1m candle, opened at the LTP, when the minute rolls", () => {
+    const last = bar("2026-12-22T11:10:00+05:30", 100);
+    const boundary = at("2026-12-22T11:11:00+05:30");
+    // One millisecond before the boundary is still the same bucket.
+    expect(candleBucketRolled(last.t, "1m", IST, boundary - 1)).toBe(false);
+    expect(applyLiveCandle([last], 101, "1m", IST, boundary - 1)).toHaveLength(1);
+
+    expect(candleBucketRolled(last.t, "1m", IST, boundary)).toBe(true);
+    const out = applyLiveCandle([last], 101, "1m", IST, boundary);
+    expect(out).toHaveLength(2);
+    const appended = out[1]!;
+    expect(toEpochMs(appended.t, IST)).toBe(boundary);
+    expect(appended).toMatchObject({ o: 101, h: 101, l: 101, c: 101, v: 0 });
+  });
+
+  it("keys the 1m bucket on the IST minute grid across midnight", () => {
+    const last = "2026-12-22T23:59:00+05:30";
+    expect(candleBucketRolled(last, "1m", IST, at("2026-12-22T23:59:59+05:30"))).toBe(false);
+    const now = at("2026-12-23T00:00:20+05:30");
+    expect(candleBucketRolled(last, "1m", IST, now)).toBe(true);
+    expect(toEpochMs(liveBucketTimestamp(last, "1m", IST, now), IST)).toBe(
+      at("2026-12-23T00:00:00+05:30"),
+    );
+  });
+
+  it("rolls the daily candle at the IST midnight boundary, not UTC's", () => {
+    const last = "2026-12-22";
+    expect(candleBucketRolled(last, "1D", IST, at("2026-12-22T23:59:59+05:30"))).toBe(false);
+    const now = at("2026-12-23T00:00:01+05:30");
+    // Still 22 Dec in UTC - the roll follows the IST session date.
+    expect(new Date(now).toISOString().slice(0, 10)).toBe("2026-12-22");
+    expect(candleBucketRolled(last, "1D", IST, now)).toBe(true);
+    expect(liveBucketTimestamp(last, "1D", IST, now)).toBe("2026-12-23");
+  });
+
+  // Regression: a stringified epoch stamp used to parse to NaN, so the roll
+  // never happened again and the 1m bar stayed frozen on its last timestamp.
+  it("reads stringified epoch stamps (seconds or milliseconds) instead of freezing", () => {
+    const now = at("2026-12-22T11:11:00+05:30");
+    for (const stamp of [String((now - 60_000) / 1000), String(now - 60_000)]) {
+      expect(candleBucketRolled(stamp, "1m", IST, now)).toBe(true);
+      const out = applyLiveCandle(
+        [{ t: stamp, o: 1, h: 1, l: 1, c: 1, v: 0 }],
+        111,
+        "1m",
+        IST,
+        now,
+      );
+      expect(out).toHaveLength(2);
+      expect(toEpochMs(out[1]!.t, IST)).toBe(at("2026-12-22T11:11:00+05:30"));
+    }
+  });
+
+  it("never appends before a candle stamped ahead of the clock", () => {
+    const last = bar("2026-12-22T11:12:00+05:30", 100);
+    const now = at("2026-12-22T11:10:30+05:30");
+    expect(candleBucketRolled(last.t, "1m", IST, now)).toBe(false);
+    const out = applyLiveCandle([last], 101, "1m", IST, now);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.t).toBe(last.t);
+    // Once the wall clock passes the anchor the series rolls again.
+    expect(candleBucketRolled(last.t, "1m", IST, at("2026-12-22T11:13:00+05:30"))).toBe(true);
+  });
+});

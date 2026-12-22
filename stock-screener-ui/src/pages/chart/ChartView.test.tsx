@@ -1809,3 +1809,58 @@ describe("levelBookFreshness", () => {
     expect(levelBookFreshness("not-a-date", "2026-12-03")).toBeNull();
   });
 });
+
+describe("ChartView live bar clock", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // 11:10:30 IST - the forming bar is 11:10.
+    vi.setSystemTime(new Date("2026-12-22T05:40:30Z"));
+    vi.resetAllMocks();
+    vi.mocked(fetchTimeframes).mockResolvedValue([
+      ...TIMEFRAMES,
+      { id: "1m", label: "1m" } as TFSpec,
+    ]);
+    vi.mocked(fetchSymbolChart).mockResolvedValue(
+      chartPayload({
+        market_open: true,
+        hits: [],
+        overlays: [],
+        candles: [
+          { t: "2026-12-22T05:40:00+00:00", o: 100, h: 101, l: 99, c: 100, v: 10 },
+        ],
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Regression: the rollover used to wait for the next snapshot frame. With a
+  // quiet quote stream the 1m bar stayed on the previous minute indefinitely
+  // (1D looked fine because its bucket lasts the whole session).
+  it("advances the 1m bar at the minute boundary without a new quote", async () => {
+    renderPage("/chart/TEST?tf=1m");
+    await vi.advanceTimersByTimeAsync(1);
+
+    liveBox.setQuote?.({
+      symbol: "TEST",
+      ltp: 100.5,
+      changePct: 0.5,
+      asOf: "2026-12-22T11:10:30+05:30",
+      delayLabel: "TV delayed",
+    });
+    await vi.advanceTimersByTimeAsync(1);
+
+    const body = screen.getByTestId("patterns-fullscreen-body");
+    const view = screen.getByTestId("chart-view");
+    expect(body).toHaveAttribute("data-last-close", "100.5");
+    expect(view).toHaveAttribute("data-last-bar", "2026-12-22T05:40:00+00:00");
+
+    // Cross into 11:11 with the same quote: the wall clock alone must roll it.
+    await vi.advanceTimersByTimeAsync(30_100);
+    expect(view).toHaveAttribute("data-last-bar", "2026-12-22T05:41:00.000Z");
+    expect(body).toHaveAttribute("data-last-close", "100.5");
+    expect(body).toHaveAttribute("data-candle-count", "2");
+  });
+});

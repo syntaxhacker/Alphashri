@@ -879,9 +879,15 @@ const ChartView = () => {
     marketOpen: () => chart.state().marketOpen,
   });
   const chartTimeZone = () => MARKET_TIME_ZONE[market()];
+  // The forming 1m bar must roll with the wall clock, not only when a snapshot
+  // frame happens to arrive: a quiet symbol or a slow stream would otherwise
+  // keep patching the previous minute's bar and the chart would look frozen.
+  // A boundary timer (armed below) bumps this, re-running displayCandles.
+  const [barClock, setBarClock] = createSignal(0);
   // Same paint path as a refresh (props -> chart data memo -> setData): only
   // the forming candle moves, so pattern detection never re-runs on a tick.
   const displayCandles = createMemo(() => {
+    barClock();
     const quote = live.quote();
     // A route change can render one frame of the previous symbol's candles;
     // never patch those with the new symbol's quote.
@@ -910,6 +916,23 @@ const ChartView = () => {
       chart.revalidate();
     }, LIVE_REVALIDATE_MS);
     onCleanup(() => clearInterval(timer));
+  });
+
+  // Arm one timer at the next minute boundary (re-armed every minute) while the
+  // session is live, so the 1m bar advances exactly when its bucket rolls even
+  // with no quote in between. The tick itself is a no-op for in-bucket paints.
+  createEffect(() => {
+    if (!liveSession() || asOf() != null || fromDate() != null) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      const now = Date.now();
+      timer = setTimeout(() => {
+        setBarClock((n) => n + 1);
+        arm();
+      }, 60_000 - (now % 60_000) + 50);
+    };
+    arm();
+    onCleanup(() => clearTimeout(timer));
   });
 
   const livePrice = createMemo(() => {
