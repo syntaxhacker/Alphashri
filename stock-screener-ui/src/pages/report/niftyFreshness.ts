@@ -35,6 +35,11 @@ export interface NiftyFreshnessInput {
    * label and staleness; the tape is the freshness authority there.
    */
   authoritative?: DataFreshness | null;
+  /**
+   * Pre-computed `data_stale` check. The component memoises it so the 1 Hz
+   * clock does not re-walk the burst list; omit it to scan `bursts`.
+   */
+  hasStaleBurst?: boolean;
 }
 
 export interface NiftyFreshnessOutput {
@@ -48,7 +53,7 @@ export interface NiftyFreshnessOutput {
 /**
  * Check if any burst signals stale data.
  */
-function hasDataStaleBurst(bursts?: FreshnessBurst[] | null): boolean {
+export function hasDataStaleBurst(bursts?: FreshnessBurst[] | null): boolean {
   if (!bursts || bursts.length === 0) return false;
   return bursts.some((b) => b?.type === "data_stale");
 }
@@ -74,7 +79,7 @@ export function computeNiftyFreshness(input: NiftyFreshnessInput): NiftyFreshnes
     };
   }
 
-  if (hasDataStaleBurst(bursts)) {
+  if (input.hasStaleBurst ?? hasDataStaleBurst(bursts)) {
     return {
       label: "STALE",
       isStale: true,

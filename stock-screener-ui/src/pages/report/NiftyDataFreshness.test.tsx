@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { render, screen } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
 import { NiftyDataFreshness } from "./NiftyDataFreshness";
 import type { NiftyBurst } from "@/types/niftyReport";
@@ -120,6 +121,51 @@ describe("NiftyDataFreshness", () => {
     expect(badge).toHaveAttribute("data-state", "fresh");
     expect(badge.textContent).toMatch(/^DATA (2[5-9]|3[0-5])s$/);
     expect(badge.textContent).not.toContain("STALE");
+  });
+
+  test("a 1 Hz clock tick does not re-walk the tape rows", () => {
+    vi.useFakeTimers();
+    try {
+      // Each row counts one walk when its timestamp is read.
+      const walks = { t: 0 };
+      const countingRows = (count: number) =>
+        Array.from({ length: count }, (_, i) => {
+          const row: { t?: string | null } = {};
+          Object.defineProperty(row, "t", {
+            enumerable: true,
+            get: () => {
+              walks.t += 1;
+              return `09:${String(i).padStart(2, "0")}`;
+            },
+          });
+          return row;
+        });
+
+      const [rows, setRows] = createSignal(countingRows(12));
+      render(() => (
+        <UIProvider>
+          <NiftyDataFreshness
+            report={null}
+            tape={{ date: "2026-11-03", rows: rows() }}
+            bursts={null}
+            marketOpen={true}
+            sessionDate="2026-11-03"
+          />
+        </UIProvider>
+      ));
+      const afterMount = walks.t;
+      expect(afterMount).toBeGreaterThan(0);
+
+      // The clock is the only thing that moved: derived timestamps are memoised.
+      vi.advanceTimersByTime(1_000);
+      expect(walks.t, "clock-only tick must not touch tape rows").toBe(afterMount);
+
+      // A real tape change must still be walked.
+      setRows(countingRows(12));
+      expect(walks.t, "new tape data must be walked").toBeGreaterThan(afterMount);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("a report with no as_of is judged by tape age", () => {

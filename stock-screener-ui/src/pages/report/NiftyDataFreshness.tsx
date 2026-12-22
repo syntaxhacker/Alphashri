@@ -1,9 +1,15 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { Text } from "@/ui";
 import * as palette from "@/ui/palette";
-import { dataFreshness, type DataFreshnessInput } from "./niftyDataFreshness";
+import {
+  dataFreshness,
+  latestBurstTimestamp,
+  latestTapeTimestamp,
+  type DataFreshnessInput,
+} from "./niftyDataFreshness";
 import {
   computeNiftyFreshness,
+  hasDataStaleBurst,
   type FreshnessBurst,
   type NiftyFreshnessInput,
 } from "./niftyFreshness";
@@ -41,16 +47,30 @@ export function NiftyDataFreshness(props: NiftyDataFreshnessProps) {
     onCleanup(() => clearInterval(id));
   });
 
+  // Same date precedence as dataFreshness, hoisted so the timestamp memos
+  // below share it.
+  const sessionDate = createMemo(
+    () => props.sessionDate ?? props.report?.market?.session_date ?? props.tape?.date ?? null,
+  );
+  // Data-derived timestamps are separated from the 1 Hz clock: a clock tick
+  // re-runs the memos that read nowMs, but these only re-walk their rows when
+  // the payload actually changes.
+  const tapeTs = createMemo(() => latestTapeTimestamp(props.tape, sessionDate()));
+  const burstTs = createMemo(() => latestBurstTimestamp(props.bursts, sessionDate()));
+  const staleBurst = createMemo(() => hasDataStaleBurst(props.bursts));
+
   // The tape is the freshness authority: a freshly fetched report must not
   // hide a feed that stopped hours ago.
   const authoritative = createMemo(() =>
     dataFreshness({
       nowMs: nowMs(),
       marketOpen: props.marketOpen,
-      sessionDate: props.sessionDate,
+      sessionDate: sessionDate(),
       report: props.report,
       tape: props.tape,
       bursts: props.bursts,
+      tapeTs: tapeTs(),
+      burstTs: burstTs(),
     } satisfies DataFreshnessInput),
   );
 
@@ -59,6 +79,7 @@ export function NiftyDataFreshness(props: NiftyDataFreshnessProps) {
       nowMs: nowMs(),
       marketOpen: props.marketOpen,
       bursts: props.bursts,
+      hasStaleBurst: staleBurst(),
       authoritative: authoritative(),
     } satisfies NiftyFreshnessInput),
   );

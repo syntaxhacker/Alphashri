@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   CATALYST_COLUMN_ALIGN,
   CATALYST_FILTERS,
@@ -161,6 +161,26 @@ describe("sortCatalystRows", () => {
     sortCatalystRows(rows);
 
     expect(rows.map((r) => r.symbol)).toEqual(before);
+  });
+
+  test("parses each first_seen once per sort, not once per comparison", () => {
+    // Equal scores force the comparator down to the timestamp tiebreak on
+    // every comparison, which is where a comparator-local Date.parse repeats.
+    const rows = Array.from({ length: 64 }, (_, i) =>
+      row({
+        symbol: `S${String(i).padStart(2, "0")}`,
+        score: "high",
+        first_seen: new Date(Date.UTC(2026, 10, 19, 5, i)).toISOString(),
+      }),
+    );
+    const parse = vi.spyOn(Date, "parse");
+    try {
+      const sorted = sortCatalystRows(rows);
+      expect(sorted).toHaveLength(rows.length);
+      expect(parse.mock.calls.length).toBeLessThanOrEqual(rows.length);
+    } finally {
+      parse.mockRestore();
+    }
   });
 
   test("scoreRank treats unknown scores as lowest", () => {

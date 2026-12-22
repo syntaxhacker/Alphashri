@@ -40,6 +40,13 @@ export interface DataFreshnessInput {
   report?: DataFreshnessReportLike | null;
   tape?: DataFreshnessTapeLike | null;
   bursts?: Array<{ t?: string | null }> | null;
+  /**
+   * Pre-parsed newest tape timestamp. The component keeps this in a memo so a
+   * 1 Hz clock tick does not re-walk every tape row; omit it to walk `tape`.
+   */
+  tapeTs?: number | null;
+  /** Pre-parsed newest burst timestamp; omit it to walk `bursts`. */
+  burstTs?: number | null;
 }
 
 export interface DataFreshness {
@@ -114,6 +121,32 @@ function newest(values: Array<number | null>): number | null {
   return out;
 }
 
+/** Newest readable tape stamp. Pure over the rows, so callers can memoise it. */
+export function latestTapeTimestamp(
+  tape: DataFreshnessTapeLike | null | undefined,
+  sessionDate?: string | null,
+): number | null {
+  let tapeTs: number | null = null;
+  for (const row of tape?.rows ?? []) {
+    const ts = parseIstTimestampMs(row?.t, sessionDate);
+    if (ts !== null && (tapeTs === null || ts > tapeTs)) tapeTs = ts;
+  }
+  return tapeTs;
+}
+
+/** Newest readable burst stamp. Pure over the list, so callers can memoise it. */
+export function latestBurstTimestamp(
+  bursts: Array<{ t?: string | null }> | null | undefined,
+  sessionDate?: string | null,
+): number | null {
+  let burstTs: number | null = null;
+  for (const b of bursts ?? []) {
+    const ts = parseIstTimestampMs(b?.t, sessionDate);
+    if (ts !== null && (burstTs === null || ts > burstTs)) burstTs = ts;
+  }
+  return burstTs;
+}
+
 /** Reduce a report + tape + bursts to one header freshness read. */
 export function dataFreshness(input: DataFreshnessInput): DataFreshness {
   const sessionDate =
@@ -126,17 +159,11 @@ export function dataFreshness(input: DataFreshnessInput): DataFreshness {
     parseIstTimestampMs(input.report?.market?.as_of, sessionDate) ??
     parseIstTimestampMs(input.report?.fetchedAt, sessionDate);
 
-  let tapeTs: number | null = null;
-  for (const row of input.tape?.rows ?? []) {
-    const ts = parseIstTimestampMs(row?.t, sessionDate);
-    if (ts !== null && (tapeTs === null || ts > tapeTs)) tapeTs = ts;
-  }
-
-  let burstTs: number | null = null;
-  for (const b of input.bursts ?? []) {
-    const ts = parseIstTimestampMs(b?.t, sessionDate);
-    if (ts !== null && (burstTs === null || ts > burstTs)) burstTs = ts;
-  }
+  // Callers on a hot clock pass memoised stamps; the walk stays the fallback.
+  const tapeTs =
+    input.tapeTs !== undefined ? input.tapeTs : latestTapeTimestamp(input.tape, sessionDate);
+  const burstTs =
+    input.burstTs !== undefined ? input.burstTs : latestBurstTimestamp(input.bursts, sessionDate);
 
   const last = newest([reportTs, tapeTs, burstTs]);
   const ageMs = last === null ? null : Math.max(0, input.nowMs - last);
