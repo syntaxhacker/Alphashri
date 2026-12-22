@@ -114,6 +114,13 @@ export function scanCacheDetails(job: JobDTO, cache: ScanCacheState): string[] {
 export interface ScanCacheChipProps {
   job: JobDTO | null;
   onForceRefresh?: () => void;
+  /**
+   * A scan is already being scheduled or running. The chip disables its
+   * Force refresh action so a rapid second click cannot queue another scan;
+   * the handler re-checks it because a programmatic click can bypass the
+   * disabled attribute.
+   */
+  scanInFlight?: boolean;
 }
 
 /**
@@ -160,7 +167,11 @@ export function ScanCacheChip(props: ScanCacheChipProps) {
             <Button
               size="xs"
               variant="outline"
-              onClick={props.onForceRefresh}
+              disabled={props.scanInFlight}
+              onClick={() => {
+                if (props.scanInFlight) return;
+                props.onForceRefresh?.();
+              }}
               data-testid="patterns-scan-reused-force"
             >
               Force refresh

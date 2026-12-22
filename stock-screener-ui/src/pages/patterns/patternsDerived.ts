@@ -291,11 +291,11 @@ export function summarizeMatrixAllDisplay(
   }
   const unionSymbols = hitsBySymbol.size;
   return {
-    scanned: base?.scanned ?? 0,
+    scanned: base?.scanned ?? null,
     patterns: unionSymbols,
     in_view: unionSymbols,
     confirmed,
-    forming: base?.forming ?? 0,
+    forming: base?.forming ?? null,
     bullish,
     bearish,
     data_through: base?.data_through ?? fallbackDataThrough ?? null,

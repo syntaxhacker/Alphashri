@@ -740,9 +740,12 @@ export function WatchView(props: WatchViewProps) {
     else {
       setLoading(true);
       setItems([]);
+      // A background refresh keeps painting the previous snapshot, so its
+      // timestamp must stay too: clearing it here lost the label even when the
+      // refresh failed and the snapshot was restored.
+      setUpdatedAt(null);
     }
     setError(null);
-    setUpdatedAt(null);
     setStreaming(false);
     setStreamMeta(null);
     const query = {
@@ -810,6 +813,10 @@ export function WatchView(props: WatchViewProps) {
       }
     }
 
+    // The stream did not complete, so its `total` no longer describes what
+    // will be painted: the REST snapshot below is authoritative and carries
+    // no total. Without this the count kept reading "N / old-stream-total".
+    setStreamMeta(null);
     try {
       const payload = await fetchWatch(query, controller.signal);
       if (requestRef !== token) return;
@@ -1259,7 +1266,10 @@ export function WatchView(props: WatchViewProps) {
           className="shrink-0 whitespace-nowrap"
           data-testid="watch-hide-etfs"
         />
-        <Show when={streaming() && items().length > 0}>
+        {/* One loader at a time: a background refresh already says
+            "Refreshing…" and buffers its rows, so "loading more…" (which
+            implies appends) must not also paint. */}
+        <Show when={streaming() && !refreshing() && items().length > 0}>
           <Text size="xs" c="dimmed" className="shrink-0" data-testid="watch-streaming">
             {`loading more… ${formatNumberIN(items().length)} ${items().length === 1 ? "row" : "rows"}`}
           </Text>
@@ -1300,15 +1310,17 @@ export function WatchView(props: WatchViewProps) {
         </Text>
       </Show>
 
-      <Show when={setupsError()}>
-        <Alert color="error" data-testid="watch-setups-error">
-          {setupsError()}
-        </Alert>
-      </Show>
-
-      <Show when={error()}>
+      <Show when={setupsError() || error()}>
+        {/* One alert: two Alerts (setups + watch load) both carry role=alert
+            and interrupt each other when they fail together. The inner spans
+            keep the historical test ids. */}
         <Alert color="error" data-testid="watch-error">
-          {error()}
+          <Show when={setupsError()}>
+            <span data-testid="watch-setups-error">{setupsError()}</span>
+          </Show>
+          <Show when={error()}>
+            <span data-testid="watch-error-message">{error()}</span>
+          </Show>
         </Alert>
       </Show>
 
@@ -1392,7 +1404,12 @@ export function WatchView(props: WatchViewProps) {
           </Show>
         }
       >
-        <Box data-testid="watch-loading" className="flex flex-col items-center gap-2 py-12">
+        <Box
+          data-testid="watch-loading"
+          role="status"
+          aria-live="polite"
+          className="flex flex-col items-center gap-2 py-12"
+        >
           <Loader size="lg" />
           <Text size="sm" c="dimmed">
             Loading watch list…

@@ -479,7 +479,14 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
 
   async function applyOption(next: Record<string, unknown>) {
     const token = ++applyToken;
-    const lib = await loadEchartsMini();
+    let lib: any;
+    try {
+      lib = await loadEchartsMini();
+    } catch {
+      // Lazy chunk failed: keep the reserved card space and the sr-only
+      // summary, and never surface an unhandled rejection from a card.
+      return;
+    }
     if (disposed || !chartEl || !lib || !visible() || token !== applyToken) return;
     if (!chart) {
       chart = lib.init(chartEl, null) as ECharts.ECharts;

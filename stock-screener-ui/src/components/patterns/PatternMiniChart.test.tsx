@@ -221,6 +221,16 @@ describe("PatternMiniChart", () => {
     expect(screen.getByTestId("patterns-mini-chart-IRCON-falling_wedge")).toBeInTheDocument();
   });
 
+  test("a failed lazy ECharts load keeps the reserved space and never rejects", async () => {
+    loadEchartsSpy.mockRejectedValueOnce(new Error("chunk failed"));
+    render(() => <PatternMiniChart hit={makeHit()} />);
+    // Let the rejected load settle: an unguarded await would surface as an
+    // unhandled rejection and fail this file.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByTestId("patterns-mini-chart-IRCON-falling_wedge")).toBeInTheDocument();
+    expect(setChartOption).not.toHaveBeenCalled();
+  });
+
   test("names the chart canvas and exposes a text alternative", () => {
     render(() => <PatternMiniChart hit={makeHit()} />);
 

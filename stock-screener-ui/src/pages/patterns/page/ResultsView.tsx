@@ -100,6 +100,12 @@ export function ResultsView(props: { model: ResultsViewModel }) {
       ? m.filteredMatrixRows().length
       : m.filteredLatest().length;
   const staleResults = () => m.showRefresh() && paintedCount() > 0;
+  // A reload is pending and nothing has painted yet: the result count is
+  // unknown, not 0, and the surfaces should load instead of claiming empty.
+  const pendingFirstPaint = () => m.showRefresh() && paintedCount() === 0;
+  // While a load/scan/refresh is pending the refresh chip is the polite region
+  // that announces it; the count stays plain text so the two never stack.
+  const countIsLive = () => !m.showRefresh();
   const liveScope = () => isLiveUniverse(m.universe?.());
   const chipActive = (values: string[]): boolean => {
     const current = m.filters().status ?? [];
@@ -116,6 +122,9 @@ export function ResultsView(props: { model: ResultsViewModel }) {
   // keeps the string different on view/TF changes even when the count
   // stays the same, so the atomic region actually mutates.
   const resultCountLabel = () => {
+    // Honest during loading: with nothing painted the count is unknown, and
+    // announcing "0" would read as "no patterns" before any result arrived.
+    if (pendingFirstPaint()) return "Loading patterns…";
     if (m.matrixAllActive?.()) {
       const n = buildTfColumnsUnion(m.matrixAllSections?.() ?? []).length;
       return `${n} ${n === 1 ? "symbol" : "symbols"} with patterns across all timeframes`;
@@ -206,9 +215,9 @@ export function ResultsView(props: { model: ResultsViewModel }) {
       <Box className="relative flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden">
         <Box
           data-testid="patterns-result-count-live"
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
+          role={countIsLive() ? "status" : undefined}
+          aria-live={countIsLive() ? "polite" : undefined}
+          aria-atomic={countIsLive() ? "true" : undefined}
           className="sr-only"
         >
           {resultCountLabel()}
@@ -278,10 +287,12 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             onRowsChange={m.setMatrixOrder}
             onSymbolOpen={m.openSymbolPinned}
             onChartPrefetch={m.prefetchSymbolChart}
+            loading={pendingFirstPaint()}
           />
         ) : m.view() === "list" ? (
           <PatternListView
             hits={m.filteredLatest()}
+            loading={pendingFirstPaint()}
             onSelect={m.openChartHit}
             onShowMembers={m.changeMembers}
             sort={m.filters().sort}
@@ -303,7 +314,10 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             className="min-h-0 min-w-0 flex-1 overflow-y-auto pr-1 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
           >
             <Show when={showGridSurface()}>
-              <Suspense fallback={<PatternGridSkeleton />}>
+              {/* The persistent count region is this surface's polite status,
+                  so the chunk skeleton stays visual instead of announcing a
+                  second "Loading patterns" region. */}
+              <Suspense fallback={<PatternGridSkeleton announce={false} />}>
                 <PatternGrid
                   hits={m.filteredLatest()}
                   onSelect={m.openChartHit}
@@ -322,7 +336,11 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             )
           }
         >
-          <PatternNarrowResults hits={narrowHits()} onSelect={m.openChartHit} />
+          <PatternNarrowResults
+            hits={narrowHits()}
+            loading={pendingFirstPaint()}
+            onSelect={m.openChartHit}
+          />
         </Show>
         <Show when={m.showRefresh()}>
           <Box

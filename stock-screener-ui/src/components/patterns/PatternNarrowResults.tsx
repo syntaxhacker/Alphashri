@@ -1,5 +1,6 @@
 import { For, Show } from "solid-js";
 import { Badge, Box, Text } from "@/ui";
+import { InlineLoader } from "@/components/common/states";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import type { PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
@@ -14,6 +15,11 @@ import { StatusBadge } from "./StatusBadge";
 
 export interface PatternNarrowResultsProps {
   hits: Array<PatternHitDTO | PatternMatrixHitDTO>;
+  /**
+   * A reload is pending with no row painted yet: render one honest loading
+   * state instead of an empty list. Painted rows are never replaced.
+   */
+  loading?: boolean;
   onSelect: (hit: PatternHitDTO | PatternMatrixHitDTO) => void;
 }
 
@@ -28,9 +34,13 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
       data-testid="patterns-narrow-results"
       role="region"
       aria-label="Pattern results"
+      aria-busy={props.loading ? "true" : undefined}
       tabIndex={0}
       class="min-h-0 min-w-0 flex-1 overflow-y-auto pr-0.5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
     >
+      <Show when={props.hits.length === 0 && props.loading}>
+        <InlineLoader data-testid="patterns-narrow-loading" message="Loading patterns…" />
+      </Show>
       <For each={props.hits}>
         {(hit) => {
           const suffix = () => `${hit.symbol}-${hit.pattern_id}${hit.id != null ? `-${hit.id}` : ""}`;

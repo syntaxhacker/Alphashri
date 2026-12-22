@@ -1298,6 +1298,14 @@ export function PatternChartBody(props: PatternChartBodyProps) {
     const applied = labelFor(appliedAsOf());
     return applied ? `Viewing as of ${applied}` : null;
   };
+  /** Same gate as the chart error banner below: painted candles + an error. */
+  const chartErrorShown = () => props.candles.length > 0 && Boolean(props.chartError);
+  /**
+   * One polite status for the chart surface: while the error banner is up the
+   * as-of text stays visible but must not announce a second time. The explicit
+   * "off" is required because Alert carries an implicit assertive role.
+   */
+  const asOfLive = () => (chartErrorShown() ? "off" : asOfPending() ? "polite" : undefined);
   const historyHits = createMemo(() => {
     const hit = newestHit(props.hits ?? EMPTY_HITS);
     return hit ? [hit] : EMPTY_HITS;
@@ -1378,7 +1386,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
           <Alert
             color="info"
             data-testid="patterns-fullscreen-asof-banner"
-            aria-live={asOfPending() ? "polite" : undefined}
+            aria-live={asOfLive()}
           >
             {bannerLabel()}
           </Alert>

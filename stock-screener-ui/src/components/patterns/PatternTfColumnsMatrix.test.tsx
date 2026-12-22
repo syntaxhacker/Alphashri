@@ -242,8 +242,11 @@ describe("PatternTfColumnsMatrix", () => {
     render(() => (
       <PatternTfColumnsMatrix sections={[section("5m", [], { loading: true })]} onSelect={vi.fn()} />
     ));
-    expect(screen.getByTestId("patterns-matrix-all-loading")).toBeInTheDocument();
-    expect(within(screen.getByTestId("patterns-matrix-all-loading")).getByTestId("patterns-chart-loading")).toBeInTheDocument();
+    const loading = screen.getByTestId("patterns-matrix-all-loading");
+    expect(loading).toBeInTheDocument();
+    expect(within(loading).getByTestId("patterns-matrix-loading-skeleton")).toBeInTheDocument();
+    // The single-chart skeleton is not the matrix's loading shape.
+    expect(screen.queryByTestId("patterns-chart-loading")).not.toBeInTheDocument();
   });
 
   test("restrictive empty renders subcopy and a working Clear-all inside the empty surface", () => {
@@ -723,7 +726,9 @@ describe("PatternTfColumnsMatrix", () => {
     const loadingCell = screen.getByTestId("patterns-tfcell-AAA-15m");
     expect(loadingCell).toHaveTextContent("…");
     expect(loadingCell.textContent).not.toContain("no pattern on this timeframe");
-    expect(loadingCell.textContent?.toLowerCase()).toContain("loading");
+    // Loading is announced once by the column header; the cell is visual only.
+    expect(loadingCell.querySelector('[aria-hidden="true"]')).toHaveTextContent("…");
+    expect(header).toHaveTextContent("15m loading");
     // Settled empty cells keep the dot + no-pattern sr text.
     const emptyCell = screen.getByTestId("patterns-tfcell-BBB-5m");
     expect(emptyCell).toHaveTextContent("·");

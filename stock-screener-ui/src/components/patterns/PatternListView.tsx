@@ -29,6 +29,12 @@ import { PatternFreshnessDot } from "./PatternFreshnessDot";
 
 export interface PatternListViewProps {
   hits: PatternHitDTO[];
+  /**
+   * A reload is pending with no row painted yet: the table renders its one
+   * surface-level loading row instead of an empty "No data" state. Rows that
+   * are already painted are never replaced (the table only loads when empty).
+   */
+  loading?: boolean;
   onSelect: (hit: PatternHitDTO) => void;
   onShowMembers?: (symbol: string) => void;
   sort?: string;
@@ -644,6 +650,7 @@ export function PatternListView(props: PatternListViewProps) {
           columns={columns()}
           dataTestId="patterns-list"
           ariaLabel="Pattern results, list"
+          loading={props.loading}
           dense
           fillContainer
           stickyHeader

@@ -14,7 +14,6 @@ import { formatNumberIN } from "@/utils/ui-helpers";
 import { PatternsErrorCopy } from "./PatternsErrorCopy";
 import { PATTERNS_EMPTY_COPY, patternFreshnessBucket } from "./patternFormat";
 import { PatternFreshnessDot } from "./PatternFreshnessDot";
-import { PatternChartSkeleton } from "./PatternSkeleton";
 
 /** One timeframe's matrix payload (the derived section shape from usePatternsPage). */
 export interface PatternTfColumnsSection {
@@ -137,6 +136,39 @@ function HitChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternMatri
       />
       <span className="truncate">{hit().pattern_name}</span>
     </button>
+  );
+}
+
+/**
+ * Matrix-shaped loading placeholder. The chart skeleton (one plot area, axes)
+ * describes a single chart, not a symbol × timeframe grid, so the first load
+ * paints header and row bars in the matrix's own column shape instead.
+ */
+function MatrixLoadingSkeleton(props: { timeframes: string[] }) {
+  const columnCount = () => Math.max(1, props.timeframes.length);
+  return (
+    <div
+      className="flex flex-col gap-1"
+      data-testid="patterns-matrix-loading-skeleton"
+      aria-hidden="true"
+    >
+      <div className="flex gap-1">
+        <div className="h-4 w-28 shrink-0 animate-pulse rounded-fin bg-fin-surface-alt" />
+        <For each={Array.from({ length: columnCount() })}>
+          {() => <div className="h-4 min-w-16 flex-1 animate-pulse rounded-fin bg-fin-surface-alt" />}
+        </For>
+      </div>
+      <For each={[0, 1, 2, 3, 4]}>
+        {() => (
+          <div className="flex gap-1">
+            <div className="h-3 w-28 shrink-0 animate-pulse rounded-fin bg-fin-surface-alt" />
+            <For each={Array.from({ length: columnCount() })}>
+              {() => <div className="h-3 min-w-16 flex-1 animate-pulse rounded-fin bg-fin-surface-alt" />}
+            </For>
+          </div>
+        )}
+      </For>
+    </div>
   );
 }
 
@@ -368,9 +400,12 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
         return (
           <Box
             data-testid="patterns-matrix-all-loading"
+            role="status"
+            aria-busy="true"
+            aria-label="Loading pattern matrix"
             className="flex min-h-60 flex-col gap-2 rounded-fin border border-fin-border bg-fin-surface px-2 py-3"
           >
-            <PatternChartSkeleton />
+            <MatrixLoadingSkeleton timeframes={displaySections().map((section) => section.timeframe)} />
           </Box>
         );
       }
@@ -453,11 +488,18 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                         title={headerTitle()}
                         className={`sticky top-0 z-10 min-w-24 border-b ${isDivider() ? "border-l-2" : "border-l"} border-fin-border bg-fin-surface px-1 py-1 text-center font-semibold text-fin-text`}
                       >
-                        {section.error
-                          ? label
-                          : section.loading
-                            ? `${label} · …`
-                            : `${label} · ${formatNumberIN(hitCounts().get(section.timeframe) ?? 0)}`}
+                        {section.error ? (
+                          label
+                        ) : section.loading ? (
+                          // One loading statement per column, announced once
+                          // here, instead of repeating it in every empty cell.
+                          <>
+                            <span aria-hidden="true">{`${label} · …`}</span>
+                            <span class="sr-only">{`${label} loading`}</span>
+                          </>
+                        ) : (
+                          `${label} · ${formatNumberIN(hitCounts().get(section.timeframe) ?? 0)}`
+                        )}
                       </th>
                     );
                   }}
@@ -521,14 +563,28 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                               <Show
                                 when={hits().length > 0}
                                 fallback={
-                                  <span>
-                                    <span aria-hidden="true" className="text-ui-micro text-fin-text-muted">
-                                      {section.loading ? "…" : "·"}
+                                  section.loading ? (
+                                    // Purely visual placeholder: the column
+                                    // header owns the loading announcement, so
+                                    // a loading column does not repeat it per
+                                    // row.
+                                    <span
+                                      aria-hidden="true"
+                                      className="text-ui-micro text-fin-text-muted"
+                                    >
+                                      …
                                     </span>
-                                    <span class="sr-only">
-                                      {section.loading ? "loading patterns on this timeframe" : "no pattern on this timeframe"}
+                                  ) : (
+                                    <span>
+                                      <span
+                                        aria-hidden="true"
+                                        className="text-ui-micro text-fin-text-muted"
+                                      >
+                                        ·
+                                      </span>
+                                      <span class="sr-only">no pattern on this timeframe</span>
                                     </span>
-                                  </span>
+                                  )
                                 }
                               >
                                 <span className="flex w-full max-w-40 flex-col items-center gap-1">
