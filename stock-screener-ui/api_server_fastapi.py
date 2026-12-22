@@ -3468,11 +3468,6 @@ try:
     from api.strategies import router as strategies_router
     app.include_router(strategies_router)
     _startup_banner("✅ Strategies API loaded at /api/strategies")
-except ImportError as e:
-    if "nautilus" in str(e).lower():
-        _server_logger.exception("⚠️ Strategies API skipped (Nautilus Trader not installed)")
-    else:
-        _server_logger.exception("⚠️ Could not load strategies API")
 except Exception as e:
     _server_logger.exception("⚠️ Could not load strategies API")
 
