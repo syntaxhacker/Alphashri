@@ -540,11 +540,20 @@ function patch(partial: Partial<ChartPatternsState>): void {
   // Any patch that clears `error` also clears the typed detail, so a stale 401
   // can never survive a later successful load. Failure patches carry both.
   const next = "error" in partial ? { apiError: null, ...partial } : partial;
+  // Drop fields already holding the given value: all consumers are field-scoped
+  // (subscribeToFields / useStoreSnapshot), so an unchanged field cannot change
+  // a rendered value, and repeated writes (a loader's `loading: true`, an
+  // action's `error: null`) must not wake the whole panel tree.
+  const fields: ChartPatternsField[] = [];
+  for (const field of Object.keys(next) as ChartPatternsField[]) {
+    if (!Object.is(state[field], next[field])) fields.push(field);
+  }
+  if (fields.length === 0) return;
   state = { ...state, ...next };
   // Notify only the fields in this patch: the 50ms stream flush only touches
   // `results`, so unrelated panel fields (timeframes/universe/scanning/error)
   // stay quiet until they actually change.
-  notify(Object.keys(next) as ChartPatternsField[]);
+  notify(fields);
 }
 
 function toMessage(error: unknown, fallback: string): string {

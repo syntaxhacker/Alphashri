@@ -101,7 +101,15 @@ let batchDepth = 0;
 const pendingFields = new Set<PaperTradingField>();
 
 function patch(next: Partial<PaperTradingState>): void {
-  const fields = Object.keys(next) as PaperTradingField[];
+  // Drop fields the setter re-wrote with the value they already hold: the
+  // paper-trading tree subscribes here during live ticks, and a poll's
+  // repeated `setLoading(false)` / `setChartLoading(false)` must not wake
+  // every subscriber (nor replace the state object consumers compare).
+  const fields: PaperTradingField[] = [];
+  for (const field of Object.keys(next) as PaperTradingField[]) {
+    if (!Object.is(state[field], next[field])) fields.push(field);
+  }
+  if (fields.length === 0) return;
   state = { ...state, ...next };
   if (batchDepth > 0) {
     for (const field of fields) pendingFields.add(field);

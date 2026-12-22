@@ -52,6 +52,8 @@ let lockRequestSeq = 0;
 let lockHeld = false;
 let lockBusy = false;
 let releaseHeldLock: (() => void) | null = null;
+/** Last localStorage lease write (fallback election); throttled see `writeLease`. */
+let lastLeaseWriteAt = Number.NEGATIVE_INFINITY;
 
 function setState(partial: Partial<SseLeaderState>): void {
   const next = { ...state, ...partial };
@@ -92,11 +94,23 @@ function readLease(): Lease | null {
   }
 }
 
-function writeLease(): void {
+function writeLease(force = false): void {
   if (!hasDom()) return;
-  const lease: Lease = { id: TAB_ID, expiresAt: Date.now() + LEASE_TTL_MS };
+  const now = Date.now();
+  // Refresh a still-valid lease at most twice per TTL. With the 2 s election
+  // tick that means one write every 4 s against a 6 s TTL, so the lease is
+  // always at least 2 s from expiry when the next write lands. A missing or
+  // expired lease is written immediately (`force`): that is a claim, not a
+  // refresh, and delaying it would leave a window with no lease at all.
+  if (!force && now - lastLeaseWriteAt < LEASE_TTL_MS / 2) return;
+  const lease: Lease = { id: TAB_ID, expiresAt: now + LEASE_TTL_MS };
   try {
     window.localStorage.setItem(LEASE_KEY, JSON.stringify(lease));
+    // Only a successful write counts as a refresh. A throwing setItem
+    // (quota/security) wrote no lease, so suppressing the next attempt for
+    // TTL/2 would just delay retrying a write that never landed - retry
+    // suppression on failure is deliberately NOT intended.
+    lastLeaseWriteAt = now;
   } catch {
     // Storage can be unavailable (private mode/quota); the tab still leads
     // on its own and other tabs cannot coordinate via storage.
@@ -123,7 +137,10 @@ function evaluateLease(): void {
     setState({ isLeader: false, visible: true });
     return;
   }
-  writeLease();
+  // Only a still-valid own lease may wait for the next refresh window; with no
+  // lease (or an expired one) the claim must be written now.
+  const ownLeaseValid = lease !== null && lease.id === TAB_ID && lease.expiresAt > now;
+  writeLease(!ownLeaseValid);
   setState({ isLeader: true, visible: true });
 }
 
@@ -248,6 +265,7 @@ function tick(): void {
 
 function cleanupElection(): void {
   running = false;
+  lastLeaseWriteAt = Number.NEGATIVE_INFINITY;
   if (intervalId !== null) {
     clearInterval(intervalId);
     intervalId = null;
