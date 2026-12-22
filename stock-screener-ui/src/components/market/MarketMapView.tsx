@@ -469,13 +469,17 @@ function MarketTreemapCanvas(props: {
   // Poll ticks deliver a fresh rows array with identical content; re-arming
   // the idle flip on identity alone forced a second full option rebuild per
   // poll. Guard by a cheap symbol+logoid signature so unchanged data keeps
-  // logos ready and triggers no rebuild at all.
+  // logos ready and triggers no rebuild at all. Once badges are painted the
+  // flip never runs again: ready false->true rebuilt the whole option (a full
+  // treemap relayout that restarted the update animation from a half-morphed
+  // state) just to re-add the same badges.
   let logoSignature = "";
   const scheduleLogos = () => {
     cancelIdle();
     const signature = props.stocks.map((s) => `${s.symbol}:${s.logoid ?? ""}`).join("|");
     if (signature === logoSignature && logosReady()) return;
     logoSignature = signature;
+    if (logosReady()) return;
     setLogosReady(false);
     const run = () => {
       idleHandle = undefined;
@@ -732,11 +736,18 @@ function MarketTreemapCanvas(props: {
       // duration matters: with animationDurationUpdate:0 the treemap update
       // animation divides by a zero maxTime (NaN keyframe percents) and
       // poisons shapes to NaN, leaving logo-only blank frames after a metric
-      // switch. The duration stays short so the per-frame relayout cannot
-      // grow into 50-150ms longtasks.
+      // switch.
+      //
+      // The treemap's update animation reads `animationEasing` (TreemapView:
+      // `seriesModel.get('animationEasing')`), NOT `animationEasingUpdate` —
+      // that one is dead config for this chart. Duration is 500ms because one
+      // animated frame of a full market map costs tens of ms to paint: at
+      // 240ms the tween expired after ~2 painted frames, which read as a
+      // snap. 500ms gives the same paint budget ~8-12 incremental frames.
       animation: true,
-      animationDurationUpdate: 240,
-      animationEasingUpdate: "cubicOut",
+      animationDurationUpdate: 500,
+      animationEasing: "quadInOut",
+      animationEasingUpdate: "quadInOut",
       levels: mainLevels,
       data: mainData,
     };
@@ -1053,7 +1064,8 @@ function SectorTreemapCanvas(props: {
   };
   // Poll ticks deliver fresh row identities with identical content; guard by a
   // symbol+logoid signature so unchanged data keeps logos ready (flat-map
-  // rationale in MarketTreemapCanvas's scheduleLogos).
+  // rationale in MarketTreemapCanvas's scheduleLogos, including why an
+  // already-ready overlay is never flipped off again).
   let logoSignature = "";
   const scheduleLogos = () => {
     cancelIdle();
@@ -1062,6 +1074,7 @@ function SectorTreemapCanvas(props: {
       .join("|");
     if (signature === logoSignature && logosReady()) return;
     logoSignature = signature;
+    if (logosReady()) return;
     setLogosReady(false);
     const run = () => {
       idleHandle = undefined;
@@ -1421,7 +1434,10 @@ function SectorTreemapCanvas(props: {
   // identity that survives a re-chunk; the "(n)" count is not.
   const otherChunkKey = (name: unknown): string | null => {
     if (typeof name !== "string") return null;
-    const match = /^(Other(?:\s\d+)?)\s*\(/.exec(name);
+    // Names are ordinal-only now ("Other", "Other 2"); the legacy
+    // count-bearing form ("Other 2 (5)") is still accepted for a node read
+    // back from an option pinned before the rename.
+    const match = /^(Other(?:\s\d+)?)(?:\s*\(|$)/.exec(name);
     return match ? match[1]! : null;
   };
   const isOtherName = (name: unknown): boolean => otherChunkKey(name) !== null;
@@ -1528,8 +1544,11 @@ function SectorTreemapCanvas(props: {
       restoreRoot(0, drilled);
     } else {
       // Merge at the root so ECharts tweens the tiles between polls instead
-      // of replaying the entrance animation on every update.
-      chart?.setOption(next);
+      // of replaying the entrance animation on every update. lazyUpdate
+      // coalesces every setOption queued in this task into one layout/render
+      // (the flat canvas does the same): a poll that rebuilds twice would
+      // otherwise pay two full treemap layouts and restart the tween.
+      chart?.setOption(next, { lazyUpdate: true });
     }
     syncOverlayRoot();
   });

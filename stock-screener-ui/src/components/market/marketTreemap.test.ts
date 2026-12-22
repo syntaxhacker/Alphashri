@@ -665,7 +665,10 @@ describe("nested sector → stocks treemap", () => {
         .map((r) => r.symbol),
     );
     const other = children[children.length - 1]!;
-    expect(other.name).toBe(otherLabel(extra));
+    // The node name is the stable ordinal key; the member count lives on
+    // nameFull so a re-chunked tail morphs instead of delete+enter.
+    expect(other.name).toBe("Other");
+    expect((other as any).nameFull).toBe(otherLabel(extra));
     expect(other.isOther).toBe(true);
     expect(other.otherTotalCount).toBe(extra);
     expect(other.value).toBe(1 + 2 + 3); // the dropped tail's sizes
@@ -714,7 +717,8 @@ describe("nested sector → stocks treemap", () => {
     const others = sector.children!.filter((c: any) => c.isOther);
     expect(shown).toHaveLength(20);
     expect(Math.max(...shown.map((c) => c.value))).toBe(100);
-    expect(others.map((c: any) => c.name)).toEqual(["Other 1 (10)", "Other 2 (10)", "Other 3 (10)"]);
+    expect(others.map((c: any) => c.name)).toEqual(["Other 1", "Other 2", "Other 3"]);
+    expect(others.map((c: any) => c.nameFull)).toEqual(["Other 1 (10)", "Other 2 (10)", "Other 3 (10)"]);
     expect(others.every((c: any) => c.value <= 100)).toBe(true);
     expect(others.reduce((sum: number, c: any) => sum + c.value, 0)).toBe(300); // tail sum
     expect(others.every((c: any) => c.isOther && (c.itemStyle as any)?.borderType === "dashed")).toBe(true);
@@ -752,7 +756,8 @@ describe("nested sector → stocks treemap", () => {
     const { option, otherBlockCount } = build(rows);
     const sector = option.series[0].data[0]!;
     const others = sector.children!.filter((c: any) => c.isOther);
-    expect(others.map((c: any) => c.name)).toEqual([
+    expect(others.map((c: any) => c.name)).toEqual(["Other 1", "Other 2", "Other 3", "Other 4"]);
+    expect(others.map((c: any) => c.nameFull)).toEqual([
       "Other 1 (12)",
       "Other 2 (12)",
       "Other 3 (12)",
@@ -793,8 +798,8 @@ describe("nested sector → stocks treemap", () => {
     const sector = option.series[0].data[0]!;
     const others = sector.children!.filter((c: any) => c.isOther);
     expect(others).toHaveLength(1);
-    expect(others[0]!.name).toBe("Other (1)");
-    expect(others[0]!.name).toBe(otherLabel(1));
+    expect(others[0]!.name).toBe("Other");
+    expect((others[0] as any).nameFull).toBe(otherLabel(1));
     expect(others[0]!.value).toBe(5);
     expect(others[0]!.otherTotalCount).toBe(1);
     expect(otherBlockCount).toBe(1);
@@ -815,7 +820,11 @@ describe("nested sector → stocks treemap", () => {
     // A real non-zero update duration: zero would NaN-poison the treemap
     // update animation (see MarketMapView's setOption branch).
     expect(series.animation).toBe(true);
-    expect(series.animationDurationUpdate).toBe(240);
+    expect(series.animationDurationUpdate).toBe(500);
+    // TreemapView tweens updates with animationEasing, not
+    // animationEasingUpdate; both are set so neither reader is dead config.
+    expect(series.animationEasing).toBe("quadInOut");
+    expect(series.animationEasingUpdate).toBe("quadInOut");
     expect(series.leafDepth).toBe(2);
     expect(series.breadcrumb?.show).toBe(true);
     // Depth-3 tail stocks get the same stock level style as depth-2 leaves.
@@ -877,7 +886,8 @@ describe("nested sector → stocks treemap", () => {
       itemStyle: Record<string, unknown>;
     };
     // The full name stays on the datum so the tooltip can still explain the rollup.
-    expect(other.name).toBe(otherLabel(extra));
+    expect(other.name).toBe("Other");
+    expect((other as any).nameFull).toBe(otherLabel(extra));
     // ECharts ellipsises according to pixel width, which a formatter cannot read.
     // The only truncation-safe label is a short aggregate marker; assert the
     // marker text (not pixels) for both a generous and a deliberately tiny tile.

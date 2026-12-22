@@ -1013,10 +1013,15 @@ export function buildSectorTreemapOption(
         // Finance map ("+479" on five tiles). Chunk badges sum to
         // otherTotalCount; a single chunk's badge is unchanged (+tail count).
         const badge = otherCompactLabel(chunkStocks.length);
+        const chunkName = otherChunkName(index, chunks.length);
         children.push({
           // Full identity stays on the datum for the tooltip; the painted
           // label is the short badge below, which survives a 4px tile.
-          name: chunks.length === 1 ? otherLabel(chunkStocks.length) : `Other ${index + 1} (${chunkStocks.length})`,
+          // `name` is the STABLE ordinal-only key ECharts identifies the node
+          // by: the member count lives in `nameFull`, so a re-chunked tail
+          // morphs instead of being deleted and re-entered every poll.
+          name: chunkName,
+          nameFull: chunks.length === 1 ? otherLabel(chunkStocks.length) : `Other ${index + 1} (${chunkStocks.length})`,
           value: chunkSum,
           isOther: true,
           otherTotalCount: tail.length,
@@ -1077,9 +1082,16 @@ export function buildSectorTreemapOption(
       // animation divides by a zero maxTime and poisons shapes to NaN. The
       // drill-root restore path re-sets with notMerge and snaps, so a drilled
       // view never morphs to the root and zooms back.
+      //
+      // TreemapView reads `animationEasing` for updates (not
+      // `animationEasingUpdate`), so both are set. 500ms, not 240ms: a full
+      // market map paints one animated frame in tens of ms, so a 240ms tween
+      // was over after ~2 frames and read as a snap; 500ms keeps the same
+      // paint budget but spreads it over ~8-12 visible steps.
       animation: true,
-      animationDurationUpdate: 240,
-      animationEasingUpdate: "cubicOut",
+      animationDurationUpdate: 500,
+      animationEasing: "quadInOut",
+      animationEasingUpdate: "quadInOut",
       leafDepth: 2,
       breadcrumb: {
         show: true,
@@ -1117,6 +1129,17 @@ export function buildSectorTreemapOption(
 /** Named label used by the nested map's "Other (n)" rollup. */
 export function otherLabel(count: number): string {
   return `Other (${count})`;
+}
+
+/**
+ * Stable ECharts node name for an Other chunk: ordinal only, never the member
+ * count. Treemap nodes are identified by name, so the old count-bearing name
+ * ("Other 1 (3)" → "Other 1 (4)") was a remove + add between polls: the tile
+ * vanished and a new one animated in from the centre instead of morphing. The
+ * count stays on the datum's `nameFull` (tooltip) and the painted +n badge.
+ */
+export function otherChunkName(index: number, chunkCount: number): string {
+  return chunkCount === 1 ? "Other" : `Other ${index + 1}`;
 }
 
 /**

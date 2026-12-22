@@ -1033,7 +1033,7 @@ describe("MarketMapView — canvas host fills the available pane", () => {
     expect(host).toHaveStyle({ "min-height": "320px" });
     expect(captured.option.series[0].top).toBe(44);
     expect(captured.option.series[0].squareRatio).toBe(1);
-    expect(captured.option.series[0].animationDurationUpdate).toBe(240);
+    expect(captured.option.series[0].animationDurationUpdate).toBe(500);
   });
 });
 
@@ -1060,7 +1060,7 @@ describe("shared-code guard — NSE heatmap and sector treemap stay byte-identic
   // The sector series now tweens between polls (merge setOption at the root,
   // non-zero update duration); while drilled, the root-restore path snaps.
   const FLAT_BEFORE = `{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":false,"squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":false},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(20,149,89)"},"logoUrl":"/api/logos/symbol/A1.svg?v=2"},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(28,163,102)"},"logoUrl":"/api/logos/symbol/A2.svg?v=2"},{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC"},"itemStyle":{"color":"rgb(14,138,79)"},"logoUrl":"/api/logos/symbol/B1.svg?v=2"}]}]}`;
-  const SECTOR_BEFORE = `{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":"link","squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":true,"height":18,"bottom":2,"itemStyle":{"color":"#1F242D","textStyle":{"color":"#E8E8E8"}},"emphasis":{"itemStyle":{"color":"#1F242D"}}},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColor":"#2C313B","borderWidth":1,"gapWidth":1},"upperLabel":{"show":true,"height":18,"color":"#E8E8E8","fontWeight":"bold","formatter":"{b}"}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"Energy","value":6,"sectorParent":true,"stockCount":2,"children":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(20,149,89)"},"logoUrl":"/api/logos/symbol/A1.svg?v=2"},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(28,163,102)"},"logoUrl":"/api/logos/symbol/A2.svg?v=2"}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}},{"name":"IT","value":6,"sectorParent":true,"stockCount":1,"children":[{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(14,138,79)"},"logoUrl":"/api/logos/symbol/B1.svg?v=2"}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}}],"animation":true,"animationDurationUpdate":240,"animationEasingUpdate":"cubicOut","leafDepth":2}]}`;
+  const SECTOR_BEFORE = `{"tooltip":{"trigger":"item","confine":true,"backgroundColor":"#1F242D","borderColor":"#2C313B","textStyle":{"color":"#E8E8E8"},"formatter":"[fn]"},"series":[{"type":"treemap","sort":false,"top":0,"left":0,"right":0,"bottom":0,"roam":false,"nodeClick":"link","squareRatio":1,"label":{"show":true,"position":"inside","formatter":"[fn]","fontSize":12,"fontWeight":600,"lineHeight":1},"breadcrumb":{"show":true,"height":18,"bottom":2,"itemStyle":{"color":"#1F242D","textStyle":{"color":"#E8E8E8"}},"emphasis":{"itemStyle":{"color":"#1F242D"}}},"itemStyle":{"borderColor":"#000","borderWidth":1,"gapWidth":0},"levels":[{"itemStyle":{"borderColor":"#000","borderWidth":0,"gapWidth":0}},{"itemStyle":{"borderColor":"#2C313B","borderWidth":1,"gapWidth":1},"upperLabel":{"show":true,"height":18,"color":"#E8E8E8","fontWeight":"bold","formatter":"{b}"}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}},{"itemStyle":{"borderColorSaturation":0.6,"gapWidth":0,"borderWidth":1}}],"data":[{"name":"Energy","value":6,"sectorParent":true,"stockCount":2,"children":[{"name":"A1","value":4,"path":"A1","nameFull":"A1","sector":"Energy","price":100,"change":4,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+4.0%","metricNumeric":4,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(20,149,89)"},"logoUrl":"/api/logos/symbol/A1.svg?v=2"},{"name":"A2","value":2,"path":"A2","nameFull":"A2","sector":"Energy","price":100,"change":2,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+2.0%","metricNumeric":2,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(28,163,102)"},"logoUrl":"/api/logos/symbol/A2.svg?v=2"}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}},{"name":"IT","value":6,"sectorParent":true,"stockCount":1,"children":[{"name":"B1","value":6,"path":"B1","nameFull":"B1","sector":"IT","price":100,"change":6,"mcap":1000000000,"pe":null,"metricLabel":"Day Change","metricValue":"+6.0%","metricNumeric":6,"label":{"color":"#F0F6FC","show":true},"itemStyle":{"color":"rgb(14,138,79)"},"logoUrl":"/api/logos/symbol/B1.svg?v=2"}],"label":{"show":false,"color":"#E8E8E8"},"itemStyle":{"color":"#1F242D"}}],"animation":true,"animationDurationUpdate":500,"animationEasing":"quadInOut","animationEasingUpdate":"quadInOut","leafDepth":2}]}`;
 
   test("(d) the NSE flat builder and the sector wrapper emit byte-identical options", () => {
     const flat = buildStockTreemapOption(stocks, "change_pct", MARKET_SIZE_METRICS, true, guardStyle, "metric");
@@ -1325,7 +1325,8 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     const children = data[0]!.children as Tile[];
     expect(children).toHaveLength(21); // 20 shown + one Other rollup
     const other = children.find((c) => c.isOther);
-    expect(other.name).toBe("Other (3)");
+    expect(other.name).toBe("Other");
+    expect((other as unknown as { nameFull: string }).nameFull).toBe("Other (3)");
     expect(other.children.map((c: Tile) => c.name)).toEqual(["S2", "S1", "S0"]);
     // Drill flags from the grouped builder reach the chart.
     const series = captured.option.series[0];
@@ -1397,14 +1398,14 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
       captured.chart.getModel().getSeriesByIndex(seriesIndex).getData().tree.root;
     const findOtherNode = (node: any): any => {
       if (!node) return null;
-      if (typeof node.name === "string" && node.name.startsWith("Other (")) return node;
+      if (typeof node.name === "string" && (node.name === "Other" || node.name.startsWith("Other "))) return node;
       for (const child of node.children ?? []) {
         const found = findOtherNode(child);
         if (found) return found;
       }
       return null;
     };
-    await vi.waitFor(() => expect(findOtherNode(treeRootFor(0))?.name).toBe("Other (3)"));
+    await vi.waitFor(() => expect(findOtherNode(treeRootFor(0))?.name).toBe("Other"));
 
     captured.chart.__setViewRoot(0, findOtherNode(treeRootFor(0)));
     captured.chart.__setViewRoot(1, findOtherNode(treeRootFor(1)));
@@ -1425,12 +1426,12 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     const mainRestore = captured.dispatchActions.find(
       (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
     );
-    expect(mainRestore.targetNode.name).toBe("Other (2)");
+    expect(mainRestore.targetNode.name).toBe("Other");
     expect(mainRestore.targetNode).toBe(findOtherNode(treeRootFor(0)));
     const overlayRestore = captured.dispatchActions.find(
       (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 1,
     );
-    expect(overlayRestore.targetNode.name).toBe("Other (2)");
+    expect(overlayRestore.targetNode.name).toBe("Other");
     expect(overlayRestore.targetNode).toBe(findOtherNode(treeRootFor(1)));
   });
 
@@ -1454,12 +1455,14 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
       return out;
     };
     const chunk = (ordinal: string) =>
-      otherChunks(treeRootFor(0)).find((n) => n.name.startsWith(`${ordinal} `));
+      otherChunks(treeRootFor(0)).find(
+        (n) => n.name === ordinal || n.name.startsWith(`${ordinal} `),
+      );
 
     await vi.waitFor(() =>
       expect(otherChunks(treeRootFor(0)).map((n) => n.name)).toEqual([
-        "Other 1 (1)",
-        "Other 2 (1)",
+        "Other 1",
+        "Other 2",
       ]),
     );
 
@@ -1480,7 +1483,7 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
     const restore = captured.dispatchActions.find(
       (a: any) => a.type === "treemapRootToNode" && a.seriesIndex === 0,
     );
-    expect(restore.targetNode.name).toBe("Other 2 (2)");
+    expect(restore.targetNode.name).toBe("Other 2");
     expect(restore.targetNode).toBe(chunk("Other 2"));
     expect(restore.targetNode).not.toBe(chunk("Other 1"));
   });
@@ -1617,7 +1620,8 @@ describe("MarketMapView — Group by sector and Logos toggle", () => {
         expect((otherOverlay()?.children ?? []).some((c: any) => c.label?.show === true)).toBe(true),
       );
       const other = otherOverlay()!;
-      expect(other.name).toBe("Other (2)");
+      expect(other.name).toBe("Other");
+      expect((other as unknown as { nameFull?: string }).nameFull).toBe("Other (2)");
       expect(other.label.show).toBe(false);
       expect(other.label.rich).toBeUndefined();
       const tailLogo = (other.children as Tile[]).find((c) => c.label?.show === true);
