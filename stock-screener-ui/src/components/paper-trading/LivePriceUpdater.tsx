@@ -74,47 +74,72 @@ export function LivePriceUpdater() {
 
     const sameNumber = (a: number, b: number) => a === b || (Number.isNaN(a) && Number.isNaN(b));
 
-    const applyPrice = (symbol: string, price: LivePriceEvent) => {
-      if (!Number.isFinite(price?.ltp) || price.ltp <= 0) return;
+    // Coalesce SSE frames into one write per animation frame: a burst of ticks
+    // (several symbols, or one symbol moving fast) must fan out to subscribers
+    // once, not once per frame. The last tick per symbol+strategy wins; every
+    // tick is still folded in order against the positions in state at flush.
+    const pendingTicks = new Map<string, { symbol: string; price: LivePriceEvent }>();
+    let frameHandle: ReturnType<typeof setTimeout> | number | null = null;
+    const hasRaf = typeof requestAnimationFrame === "function";
+    const scheduleFrame = (flush: () => void) =>
+      hasRaf ? requestAnimationFrame(flush) : setTimeout(flush, 0);
+    const cancelFrame = (handle: ReturnType<typeof setTimeout> | number) => {
+      if (hasRaf) cancelAnimationFrame(handle as number);
+      else clearTimeout(handle as ReturnType<typeof setTimeout>);
+    };
 
-      const state = getPaperTradingState();
-      // Strategy-aware: if the price event carries strategy_id, only update matching strategies.
-      const priceStrategyId = price.strategy_id;
+    const flushPendingPrices = () => {
+      frameHandle = null;
+      if (pendingTicks.size === 0) return;
+      const ticks = Array.from(pendingTicks.values());
+      pendingTicks.clear();
+
       let changed = false;
-      const updated = state.positions.map((pos: PaperPosition) => {
-        if (pos.symbol !== symbol) return pos;
-        if (priceStrategyId != null && pos.strategy_id !== priceStrategyId) return pos;
-        const { pnl, pnl_pct: pnlPct, pnl_gross, pnl_net_unrealized } = computeLivePositionPnl({
-          side: pos.side,
-          entry_price: pos.entry_price,
-          quantity: pos.quantity,
-          current_price: price.ltp,
-          costs_est_entry: pos.costs_est_entry,
+      let positions: PaperPosition[] = getPaperTradingState().positions;
+      for (const { symbol, price } of ticks) {
+        // Strategy-aware: if the price event carries strategy_id, only update matching strategies.
+        const priceStrategyId = price.strategy_id;
+        positions = positions.map((pos: PaperPosition) => {
+          if (pos.symbol !== symbol) return pos;
+          if (priceStrategyId != null && pos.strategy_id !== priceStrategyId) return pos;
+          const { pnl, pnl_pct: pnlPct, pnl_gross, pnl_net_unrealized } = computeLivePositionPnl({
+            side: pos.side,
+            entry_price: pos.entry_price,
+            quantity: pos.quantity,
+            current_price: price.ltp,
+            costs_est_entry: pos.costs_est_entry,
+          });
+          if (
+            sameNumber(pos.current_price, price.ltp) &&
+            sameNumber(pos.pnl, pnl) &&
+            sameNumber(pos.pnl_pct, pnlPct)
+          ) {
+            return pos;
+          }
+          changed = true;
+          return {
+            ...pos,
+            current_price: price.ltp,
+            pnl,
+            pnl_pct: pnlPct,
+            pnl_gross,
+            pnl_net_unrealized,
+          };
         });
-        if (
-          sameNumber(pos.current_price, price.ltp) &&
-          sameNumber(pos.pnl, pnl) &&
-          sameNumber(pos.pnl_pct, pnlPct)
-        ) {
-          return pos;
-        }
-        changed = true;
-        return {
-          ...pos,
-          current_price: price.ltp,
-          pnl,
-          pnl_pct: pnlPct,
-          pnl_gross,
-          pnl_net_unrealized,
-        };
-      });
+      }
       // Dedupe against the positions actually in state, never a symbol-keyed
       // cache: two strategies can hold the same symbol, and a position added by
       // the REST poll still needs the current price when the ltp is unchanged.
       // An unheld-symbol tick must not re-emit the snapshot — every notify
       // rebuilds table rows and the chart even when no value moved.
       if (!changed) return;
-      setPositions(updated);
+      setPositions(positions);
+    };
+
+    const applyPrice = (symbol: string, price: LivePriceEvent) => {
+      if (!Number.isFinite(price?.ltp) || price.ltp <= 0) return;
+      pendingTicks.set(`${symbol}|${price.strategy_id ?? ""}`, { symbol, price });
+      if (frameHandle == null) frameHandle = scheduleFrame(flushPendingPrices);
     };
 
     const signal = controller.signal;
@@ -176,7 +201,16 @@ export function LivePriceUpdater() {
       }
     })();
 
-    onCleanup(() => controller.abort());
+    onCleanup(() => {
+      controller.abort();
+      // A frame scheduled after the last tick must not write into the store
+      // once the updater is gone.
+      if (frameHandle != null) {
+        cancelFrame(frameHandle);
+        frameHandle = null;
+      }
+      pendingTicks.clear();
+    });
   });
 
   return <div data-testid="live-price-updater" style={{ display: "none" }} />;
