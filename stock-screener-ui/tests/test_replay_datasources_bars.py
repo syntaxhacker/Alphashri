@@ -259,3 +259,32 @@ def test_daily_bars_today_pinned_to_completed_session_when_closed(session_clock)
     load_daily_bars("RELIANCE", "2026-05-07", fetch=fetch)
     assert len(calls) == 2
 
+
+def test_nse_1m_memo_is_bounded(monkeypatch):
+    monkeypatch.setattr(ds, "_NSE_1M_CACHE_MAX", 3)
+    df = _frame(2)
+    calls: dict[str, int] = {}
+
+    def fetch(symbol, *_args, **_kwargs):
+        calls[symbol] = calls.get(symbol, 0) + 1
+        return df
+
+    for symbol in ("AAA", "BBB", "CCC"):
+        load_nse_1m(symbol, "2026-05-07", fetch=fetch)
+    assert len(_NSE_1M_CACHE) == 3
+
+    # A hit refreshes recency: AAA becomes newest, BBB is now the coldest.
+    load_nse_1m("AAA", "2026-05-07", fetch=fetch)
+    load_nse_1m("DDD", "2026-05-07", fetch=fetch)
+    assert len(_NSE_1M_CACHE) == 3
+
+    # Recent keys still hit...
+    load_nse_1m("AAA", "2026-05-07", fetch=fetch)
+    load_nse_1m("CCC", "2026-05-07", fetch=fetch)
+    assert (calls["AAA"], calls["CCC"]) == (1, 1)
+
+    # ...while the evicted oldest key refetches.
+    load_nse_1m("BBB", "2026-05-07", fetch=fetch)
+    assert calls["BBB"] == 2
+
+

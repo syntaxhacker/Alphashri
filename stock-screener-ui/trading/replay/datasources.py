@@ -20,8 +20,11 @@ from datetime import datetime, timedelta
 from config import IST
 from market_data.market_data import fetch_candles
 
-# Process-level memo for NSE 1m sessions, keyed ``(SYMBOL, date)``.
+# Process-level memo for NSE 1m sessions, keyed ``(SYMBOL, date)``. Bounded
+# LRU: a long replay over many symbol/date pairs must not grow the process
+# forever, and a hit refreshes recency so the active working set stays resident.
 _NSE_1M_CACHE: dict[tuple[str, str], list[dict]] = {}
+_NSE_1M_CACHE_MAX = 128
 
 # Process-level memo for daily bars, keyed by the request identity:
 # (symbol as requested, session date, lookback, resolved fetch function).
@@ -166,17 +169,31 @@ def load_daily_bars(symbol: str, date: str, lookback_days: int = 400, fetch=None
     return bars
 
 
+def _nse_1m_cached(key: tuple[str, str]) -> list[dict] | None:
+    """Memo hit for ``key``, marking it most-recently used (LRU)."""
+    cached = _NSE_1M_CACHE.get(key)
+    if cached is not None:
+        _NSE_1M_CACHE[key] = _NSE_1M_CACHE.pop(key)
+    return cached
+
+
+def _store_nse_1m(key: tuple[str, str], bars: list[dict]) -> None:
+    _NSE_1M_CACHE[key] = bars
+    while len(_NSE_1M_CACHE) > _NSE_1M_CACHE_MAX:
+        _NSE_1M_CACHE.pop(next(iter(_NSE_1M_CACHE)))
+
+
 def load_nse_1m(symbol: str, date: str, fetch=None) -> list[dict]:
     """Fetch one NSE session's 1m bars as canonical bar dicts.
 
     ``fetch`` defaults to :func:`market_data.market_data.fetch_candles` but can
     be injected (or the module-level symbol patched) so replay tests stay
-    offline. Results are memoized per ``(SYMBOL, date)`` for the process.
-    Returns ``[]`` on None / empty / exception.
+    offline. Results are memoized per ``(SYMBOL, date)`` for the process in a
+    bounded LRU. Returns ``[]`` on None / empty / exception.
     """
     fetch = fetch or fetch_candles
     key = (symbol.upper(), date)
-    cached = _NSE_1M_CACHE.get(key)
+    cached = _nse_1m_cached(key)
     if cached is not None:
         return cached
 
@@ -187,7 +204,7 @@ def load_nse_1m(symbol: str, date: str, fetch=None) -> list[dict]:
 
     bars = _frame_to_bars(df)
 
-    _NSE_1M_CACHE[key] = bars
+    _store_nse_1m(key, bars)
     return bars
 
 
