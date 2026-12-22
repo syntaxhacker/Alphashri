@@ -36,6 +36,10 @@ class Trade(PaperTradingMixin, Base):
         Index("ix_trades_bot_test_exit_time", "bot_id", "is_test", "exit_time"),
         # Symbol history lookup: user + symbol + test, optional exit_time range.
         Index("ix_trades_user_symbol_test_exit_time", "user_id", "symbol", "is_test", "exit_time"),
+        # Kept single-column: `paper_portfolio._init_trade_counter` reads
+        # `WHERE user_id = ? ORDER BY id DESC LIMIT 1`, which only stays a
+        # no-sort index walk while user_id is the sole leading key.
+        Index("ix_trades_user_id", "user_id"),
     )
 
     def to_dict(self):
@@ -74,7 +78,7 @@ class Position(PaperTradingMixin, PythonUpdatedAtMixin, Base):
     # bot_id redeclared below for nullable=False (stricter).
     # updated_at from PythonUpdatedAtMixin (DRY).
 
-    bot_id = Column(Integer, ForeignKey("bot_configs.id"), nullable=False, index=True)  # stricter than mixin's True
+    bot_id = Column(Integer, ForeignKey("bot_configs.id"), nullable=False)  # stricter than mixin's True; ix_positions_bot_test covers lookups
 
     current_price = Column(Float, nullable=True, default=0.0)
     unrealized_pnl = Column(Float, nullable=True, default=0.0)

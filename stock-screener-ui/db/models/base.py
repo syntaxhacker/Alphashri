@@ -80,8 +80,10 @@ class PaperTradingMixin(IdMixin, UUIDMixin, PythonCreatedAtMixin):
     Trade gets only created_at (no updated); Position inherits extra PythonUpdatedAtMixin.
     """
     # Common paper trading fields (exact dups extracted)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
-    bot_id = Column(Integer, ForeignKey("bot_configs.id"), nullable=True, index=True)
+    # user_id/bot_id carry no single-column index: every query prefixes a wider
+    # composite (ix_trades_user_test_exit_time, ix_positions_user_symbol, …).
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    bot_id = Column(Integer, ForeignKey("bot_configs.id"), nullable=True)
     strategy_id = Column(Integer, nullable=True, index=True)
     strategy_name = Column(String(100), nullable=False, default="")
     symbol = Column(String(50), nullable=False, index=True)
