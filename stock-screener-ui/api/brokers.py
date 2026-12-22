@@ -2,12 +2,18 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import secrets
+import threading
+import time
 from datetime import datetime, timedelta
-import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import RedirectResponse
+from typing import Optional
 
-from api.auth import get_current_user
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import RedirectResponse
+from fastapi.security import HTTPAuthorizationCredentials
+
+from api.auth import decode_token, get_current_user, security
 from api.upstox_token import UPSTOX_ANALYTICS_TOKEN_ENV, get_upstox_token
 import config
 
@@ -46,6 +52,87 @@ async def get_broker_status(broker: str = Query("upstox")):
 # ---------------------------------------------------------------------------
 # Fyers (API v3)
 # ---------------------------------------------------------------------------
+
+# One-time OAuth states. The callback is a browser redirect from Fyers, so it
+# carries no bearer token: the state is what proves this browser started the
+# flow. It is random, server-side, short-lived, single-use, and mirrored into
+# an HttpOnly cookie so a state minted for one browser cannot be replayed in
+# another (login CSRF: an attacker's Fyers account replacing the shared one).
+FYERS_OAUTH_STATE_TTL_SECONDS = 600
+FYERS_OAUTH_STATE_MAX = 1024
+FYERS_OAUTH_STATE_COOKIE = "fyers_oauth_state"
+FYERS_OAUTH_COOKIE_PATH = "/api/brokers/fyers"
+
+# state -> (user_id or None, monotonic expiry).
+_oauth_states: dict[str, tuple[Optional[int], float]] = {}
+_oauth_states_lock = threading.Lock()
+
+
+def _prune_oauth_states_locked(now: float) -> None:
+    for key, (_, expires_at) in list(_oauth_states.items()):
+        if expires_at <= now:
+            _oauth_states.pop(key, None)
+    while len(_oauth_states) > FYERS_OAUTH_STATE_MAX:
+        oldest = min(_oauth_states, key=lambda key: _oauth_states[key][1])
+        _oauth_states.pop(oldest, None)
+
+
+def _issue_oauth_state(user_id: Optional[int] = None) -> str:
+    state = secrets.token_urlsafe(32)
+    now = time.monotonic()
+    with _oauth_states_lock:
+        _oauth_states[state] = (user_id, now + FYERS_OAUTH_STATE_TTL_SECONDS)
+        _prune_oauth_states_locked(now)
+    return state
+
+
+def _consume_oauth_state(state: Optional[str]) -> Optional[tuple[Optional[int], float]]:
+    """Redeem a state exactly once; None for absent, unknown, expired or reused."""
+    if not state or len(state) > 256:
+        return None
+    with _oauth_states_lock:
+        record = _oauth_states.pop(state, None)
+        if record is None or record[1] <= time.monotonic():
+            return None
+        return record
+
+
+def clear_oauth_states() -> None:
+    with _oauth_states_lock:
+        _oauth_states.clear()
+
+
+def _invalid_state_error() -> HTTPException:
+    return HTTPException(
+        status_code=403,
+        detail={
+            "code": "fyers_invalid_state",
+            "message": (
+                "Invalid or expired Fyers connect state. "
+                "Reconnect Fyers from Settings."
+            ),
+        },
+    )
+
+
+def _optional_user_id(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+) -> Optional[int]:
+    """Bind the state to a user when the caller is authenticated.
+
+    The popup flow cannot send a bearer token, so this is optional: the cookie
+    binding still protects unauthenticated browser initiations.
+    """
+    if credentials is None:
+        return None
+    payload = decode_token(credentials.credentials)
+    if not payload or payload.get("type") != "access":
+        return None
+    try:
+        return int(payload.get("sub"))
+    except (TypeError, ValueError):
+        return None
+
 
 def _get_fyers_credentials():
     """Fyers app credentials from centralized config."""
@@ -137,7 +224,10 @@ def _get_fyers_status() -> dict:
 
 
 @router.get("/fyers/auth")
-async def fyers_auth():
+async def fyers_auth(
+    request: Request,
+    user_id: Optional[int] = Depends(_optional_user_id),
+):
     """Redirect to the Fyers v3 OAuth authorization URL."""
     app_id, secret = _get_fyers_credentials()
     if not app_id or not secret:
@@ -149,21 +239,41 @@ async def fyers_auth():
             detail="Fyers is not configured. Contact your administrator.",
         )
 
+    state = _issue_oauth_state(user_id)
     redirect_uri = f"{config.API_BASE_URL}/api/brokers/fyers/callback"
     auth_url = (
         f"{FYERS_BASE}/generate-authcode?client_id={app_id}"
-        f"&redirect_uri={redirect_uri}&response_type=code&state=alphashri"
+        f"&redirect_uri={redirect_uri}&response_type=code&state={state}"
     )
-    return RedirectResponse(url=auth_url)
+    response = RedirectResponse(url=auth_url)
+    # SameSite=Lax: the cookie must survive Fyers' top-level redirect back.
+    response.set_cookie(
+        FYERS_OAUTH_STATE_COOKIE,
+        state,
+        max_age=FYERS_OAUTH_STATE_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=request.url.scheme == "https",
+        path=FYERS_OAUTH_COOKIE_PATH,
+    )
+    return response
 
 
 @router.get("/fyers/callback")
 async def fyers_callback(
+    request: Request,
     auth_code: str = Query(None),
     code: str = Query(None),
     state: str = Query(None),
 ):
     """Exchange the Fyers auth_code for an access token and store it."""
+    if request.cookies.get(FYERS_OAUTH_STATE_COOKIE) != state:
+        raise _invalid_state_error()
+    state_record = _consume_oauth_state(state)
+    if state_record is None:
+        raise _invalid_state_error()
+    initiating_user_id = state_record[0]
+
     token_code = auth_code or code
     if not token_code:
         raise HTTPException(status_code=400, detail="Missing auth_code")
@@ -226,8 +336,14 @@ async def fyers_callback(
 
     from db.models import save_broker_token
 
+    # The Fyers connection is shared (read back with user_id NULL); the state
+    # only authorises who may replace it.
     save_broker_token("fyers", access_token, user_id=None, refresh_token=data.get("refresh_token"))
-    return RedirectResponse(url=f"{config.FRONTEND_URL}/settings?fyers=connected")
+    if initiating_user_id is not None:
+        logger.info("fyers OAuth completed for user_id=%s", initiating_user_id)
+    response = RedirectResponse(url=f"{config.FRONTEND_URL}/settings?fyers=connected")
+    response.delete_cookie(FYERS_OAUTH_STATE_COOKIE, path=FYERS_OAUTH_COOKIE_PATH)
+    return response
 
 
 @router.post("/fyers/refresh")

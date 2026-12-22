@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch, MagicMock
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -68,8 +69,13 @@ class TestCallbackStoresRefreshToken:
         mock_client.__aenter__ = AsyncMock(return_value=mock_client)
         mock_client.__aexit__ = AsyncMock(return_value=None)
         mock_client.post = AsyncMock(side_effect=fake_post)
+        auth = client.get("/api/brokers/fyers/auth", follow_redirects=False)
+        state = parse_qs(urlparse(auth.headers["location"]).query)["state"][0]
         with patch("api.brokers.httpx.AsyncClient", return_value=mock_client):
-            resp = client.get("/api/brokers/fyers/callback?code=abc", follow_redirects=False)
+            resp = client.get(
+                f"/api/brokers/fyers/callback?code=abc&state={state}",
+                follow_redirects=False,
+            )
 
         assert resp.status_code in (200, 302, 307)
         data = get_shared_broker_token("fyers")

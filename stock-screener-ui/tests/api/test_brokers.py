@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from datetime import datetime
 from unittest.mock import patch, AsyncMock
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi.testclient import TestClient
@@ -215,6 +216,14 @@ class TestRemovedUpstoxOAuthRoutes:
         assert auth_client.get("/api/brokers/status").json()["connected"] is True
 
 
+def _start_fyers_flow(client: TestClient, monkeypatch, creds=("cid", "sec")) -> str:
+    """Mint a state through the real auth redirect and return it."""
+    monkeypatch.setattr("api.brokers._get_fyers_credentials", lambda: creds)
+    auth = client.get("/api/brokers/fyers/auth", follow_redirects=False)
+    assert auth.status_code in (302, 307)
+    return parse_qs(urlparse(auth.headers["location"]).query)["state"][0]
+
+
 class TestFyersErrorDetails:
     """Client-facing broker errors: no env names, stable codes, ``message`` key."""
 
@@ -230,9 +239,13 @@ class TestFyersErrorDetails:
     def test_callback_without_credentials_does_not_expose_env_names(
         self, client: TestClient, monkeypatch
     ):
+        state = _start_fyers_flow(client, monkeypatch)
         monkeypatch.setattr("api.brokers._get_fyers_credentials", lambda: ("", ""))
 
-        response = client.get("/api/brokers/fyers/callback", params={"auth_code": "abc"})
+        response = client.get(
+            "/api/brokers/fyers/callback",
+            params={"auth_code": "abc", "state": state},
+        )
 
         assert response.status_code == 500
         assert "FYERS_CLIENT_ID" not in response.text
@@ -241,7 +254,7 @@ class TestFyersErrorDetails:
     def test_token_exchange_failure_keeps_code_and_uses_message(
         self, client: TestClient, monkeypatch
     ):
-        monkeypatch.setattr("api.brokers._get_fyers_credentials", lambda: ("cid", "sec"))
+        state = _start_fyers_flow(client, monkeypatch)
 
         class FakeResponse:
             status_code = 500
@@ -262,7 +275,10 @@ class TestFyersErrorDetails:
 
         monkeypatch.setattr("api.brokers.httpx.AsyncClient", FakeClient)
 
-        response = client.get("/api/brokers/fyers/callback", params={"auth_code": "abc"})
+        response = client.get(
+            "/api/brokers/fyers/callback",
+            params={"auth_code": "abc", "state": state},
+        )
 
         assert response.status_code == 502
         detail = response.json()["detail"]

@@ -26,9 +26,17 @@ _logo_cache: dict[str, Tuple[str, bytes]] = {}
 _cache_lock = threading.RLock()
 _cache_order: list[str] = []
 
-# Single-flight guards per logoid.
+# Single-flight guards per logoid, bounded: a flood of distinct logoids must
+# not grow this map forever. Evicting a held lock only loses single-flight for
+# that logoid (a duplicate fetch), never correctness.
+FETCH_LOCKS_MAX = 512
 _fetch_locks: dict[str, threading.Lock] = {}
+_fetch_locks_order: list[str] = []
 _fetch_locks_guard = threading.Lock()
+
+# Request-path failed/placeholder rows are cheap but unbounded: one row per
+# distinct logoid a caller asks for. Keep the newest and evict the rest.
+PLACEHOLDER_MAX_ROWS = 1000
 
 # Bounded symbol -> logoid LRU (negative mappings cached as None).
 SYMBOL_LOGO_CACHE_MAX = 2048
@@ -144,6 +152,13 @@ def _get_fetch_lock(logoid: str) -> threading.Lock:
         if lock is None:
             lock = threading.Lock()
             _fetch_locks[logoid] = lock
+        try:
+            _fetch_locks_order.remove(logoid)
+        except ValueError:
+            pass
+        _fetch_locks_order.append(logoid)
+        while len(_fetch_locks) > FETCH_LOCKS_MAX and _fetch_locks_order:
+            _fetch_locks.pop(_fetch_locks_order.pop(0), None)
         return lock
 
 
@@ -240,6 +255,29 @@ fetch_remote = fetch_remote_logo
 fetch_from_tradingview = fetch_remote_logo
 
 
+def _prune_placeholder_rows(db: Session) -> None:
+    """Evict the oldest failed/placeholder rows beyond PLACEHOLDER_MAX_ROWS."""
+    try:
+        total = db.query(StockLogo).filter(StockLogo.status == "failed").count()
+        excess = total - PLACEHOLDER_MAX_ROWS
+        if excess <= 0:
+            return
+        stale = (
+            db.query(StockLogo.logoid)
+            .filter(StockLogo.status == "failed")
+            .order_by(StockLogo.updated_at.asc(), StockLogo.logoid.asc())
+            .limit(excess)
+            .all()
+        )
+        for (logoid,) in stale:
+            db.query(StockLogo).filter(StockLogo.logoid == logoid).delete(
+                synchronize_session=False
+            )
+    except Exception:
+        # Pruning is best-effort: never lose the logo write because of it.
+        logger.debug("placeholder row prune skipped", exc_info=True)
+
+
 def _persist_logo(
     logoid: str,
     *,
@@ -260,6 +298,8 @@ def _persist_logo(
             source_url=TRADINGVIEW_LOGO_URL.format(logoid=logoid),
             status=status,
         )
+        if status == "failed":
+            _prune_placeholder_rows(write_db)
         write_db.commit()
         return True
     except Exception:

@@ -26,9 +26,37 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from api.rate_limit import TokenBucketLimiter
 from db.database import get_db
 
 router = APIRouter(prefix="/api/logos", tags=["logos"])
+
+# Public endpoint (an <img> cannot send a bearer token): bound request floods
+# per client IP. Generous for a logo-heavy page, tight enough that distinct
+# logoids cannot be hammered into an unbounded number of outbound fetches.
+LOGO_RATE_CAPACITY = 300
+LOGO_RATE_WINDOW_SEC = 60.0
+logo_limiter = TokenBucketLimiter(LOGO_RATE_CAPACITY, LOGO_RATE_WINDOW_SEC)
+
+_RATE_LIMITED = {
+    "code": "rate_limited",
+    "message": "Too many logo requests. Retry shortly.",
+}
+
+
+def _client_key(request: Request) -> str:
+    client = request.client
+    return client.host if client is not None and client.host else "unknown"
+
+
+def _enforce_logo_rate_limit(request: Request) -> None:
+    allowed, retry_after = logo_limiter.check(_client_key(request))
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail=_RATE_LIMITED,
+            headers={"Retry-After": str(retry_after)},
+        )
 
 _SYMBOL_RE = re.compile(r"^[A-Za-z0-9.&\-]+$")
 CacheMode = Literal["immutable", "short"]
@@ -70,7 +98,12 @@ def _serve(data: bytes, content_type: str | None, request: Request, *,
 
 
 @router.get("/{logoid}.svg")
-def get_logo(logoid: str, request: Request, db: Session = Depends(get_db)):
+def get_logo(
+    logoid: str,
+    request: Request,
+    _rate: None = Depends(_enforce_logo_rate_limit),
+    db: Session = Depends(get_db),
+):
     if not is_valid_logoid(logoid):
         raise HTTPException(status_code=404, detail="logo not found")
 
@@ -84,7 +117,12 @@ def get_logo(logoid: str, request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/symbol/{symbol}.svg")
-def get_symbol_logo(symbol: str, request: Request, db: Session = Depends(get_db)):
+def get_symbol_logo(
+    symbol: str,
+    request: Request,
+    _rate: None = Depends(_enforce_logo_rate_limit),
+    db: Session = Depends(get_db),
+):
     sym = _normalize_symbol(symbol)
     if not sym or not _SYMBOL_RE.fullmatch(sym):
         raise HTTPException(status_code=404, detail="logo not found")
