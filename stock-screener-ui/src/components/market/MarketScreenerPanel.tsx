@@ -1551,6 +1551,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     wireFormat,
     // Reactive getter (mirrors `MarketSnapshotParams.filters`): the hook
     // tracks it like the universe, so any filter/search change refetches.
+    // Search itself is already debounced 250ms above; the snapshot request is
+    // singleflight-cached server-side, so a further debounce would only delay
+    // a tested contract.
     filters: snapshotFilterParams,
     // While the hub SSE for this universe is healthy the push drives
     // freshness, so the poll is only a 60s safety net; absent/dead stream
@@ -2680,7 +2683,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
             data={UNIVERSE_TREE}
             size="xs"
             h={28}
-            w={240}
+            // Wide enough for two universe chips ("India · All NSE" +
+            // "USA · S&P 500") before the tail folds into +N.
+            w={320}
             clearable
             // Flat option mirror kept for DOM-driven consumers that still read
             // the MultiSelect contract from the picker.

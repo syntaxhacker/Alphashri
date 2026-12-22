@@ -244,7 +244,7 @@ test.describe("Agri prices redesign", () => {
     await expect.poll(() => handle.pricesCalls.at(-1)?.params.range).toBe("6m");
   });
 
-  test("switches between all EDA chart modes", async ({ page }) => {
+  test("switches between all EDA chart modes @smoke", async ({ page }) => {
     await openAgri(page);
 
     for (const mode of MODES) {
