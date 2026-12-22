@@ -430,13 +430,60 @@ def test_other_universes_route_to_tickers(client, mock_tv, universe):
     assert kw.get("filters") is None
 
 
-def test_invalid_universe_400(client, mock_tv):
-    resp = client.get("/api/market/snapshot?universe=forex")
+@pytest.mark.parametrize("universe", ["forex", "nifty_midcap_999"])
+def test_invalid_universe_400(client, mock_tv, universe):
+    resp = client.get(f"/api/market/snapshot?universe={universe}")
     assert resp.status_code == 400
     detail = resp.json()["detail"]
     assert detail["code"] == "invalid_universe"
     assert "unknown universe" in detail["message"]
     assert "detail" not in detail  # one normalized envelope, no nested legacy field
+
+
+@pytest.mark.parametrize(
+    ("universe", "index_id"),
+    [
+        ("nifty_midcap_150", "NIFTYMIDCAP150"),
+        ("nifty_midcap_100", "NIFTYMIDCAP100"),
+        ("nifty_smallcap_250", "NIFTYSMLCAP250"),
+        ("nifty_smallcap_100", "NIFTYSMLCAP100"),
+    ],
+)
+def test_midcap_smallcap_universes_scan_only_index_members(
+    client, mock_tv, monkeypatch, universe, index_id
+):
+    """The friendly screener id resolves the NSE index and scans its members."""
+    from api.tv import to_tv_ticker
+
+    requested: list[str] = []
+    members = ["AAA", "BBB"]
+
+    def _members(key):
+        requested.append(key)
+        return list(members)
+
+    monkeypatch.setattr("chart_patterns.index_members.members_for_index", _members)
+    # TV only quotes what it knows: every row belongs to a member, and one
+    # member (BBB) is absent from the frame -- the snapshot must not invent it.
+    mock_tv.return_value = _frame([dict(RELIANCE_ROW, name="NSE:AAA")])
+
+    resp = client.get(f"/api/market/snapshot?universe={universe}")
+
+    assert resp.status_code == 200, resp.text
+    assert requested == [index_id]
+    assert mock_tv.call_args.kwargs["tickers"] == [to_tv_ticker(s) for s in members]
+    assert [row["symbol"] for row in resp.json()["rows"]] == ["AAA"]
+
+
+def test_midcap_universe_unavailable_membership_is_400(client, mock_tv, monkeypatch):
+    """No NSE/TV constituents -> refuse the universe, never claim an empty one."""
+    monkeypatch.setattr(
+        "chart_patterns.index_members.members_for_index", lambda key: None
+    )
+    resp = client.get("/api/market/snapshot?universe=nifty_midcap_150")
+    assert resp.status_code == 400
+    assert resp.json()["detail"]["code"] == "invalid_universe"
+    assert mock_tv.call_count == 0  # no TradingView call for an unresolvable index
 
 
 def _frontend_descriptor_ids() -> set[str]:
@@ -453,7 +500,11 @@ def _frontend_descriptor_ids() -> set[str]:
 
 def test_frontend_universe_ids_match_backend_allowlist():
     frontend_ids = _frontend_descriptor_ids()
-    new_ids = {"nifty100", "nifty200", "banknifty", "sensex"}
+    new_ids = {
+        "nifty100", "nifty200", "banknifty", "sensex",
+        "nifty_midcap_150", "nifty_midcap_100",
+        "nifty_smallcap_250", "nifty_smallcap_100",
+    }
     assert new_ids <= frontend_ids, f"frontend registry missing {new_ids - frontend_ids}"
     assert frontend_ids <= set(ALLOWED_UNIVERSES), (
         f"frontend ids rejected by backend: {frontend_ids - set(ALLOWED_UNIVERSES)}"

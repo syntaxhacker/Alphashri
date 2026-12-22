@@ -225,6 +225,7 @@ _TICKER_SPEC = UniverseSpec(
 )
 _TICKER_UNIVERSES = (
     "nifty50", "nifty100", "nifty200", "nifty500", "banknifty", "sensex", "nse_fo",
+    "nifty_midcap_150", "nifty_midcap_100", "nifty_smallcap_250", "nifty_smallcap_100",
 )
 
 UNIVERSES: dict[str, UniverseSpec] = {

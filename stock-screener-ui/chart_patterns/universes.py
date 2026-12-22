@@ -11,6 +11,8 @@ static NIFTY constituent list (:mod:`chart_patterns.constituents`).
   ``SG``/``N0`` are excluded.
 * ``nse_fo``      — ``NSE_FO`` equity underlyings (``underlying_type == "EQUITY"``)
 * ``nifty50/100/200/500``, ``banknifty``, ``sensex`` — static constituent lists.
+* ``nifty_midcap_150/100``, ``nifty_smallcap_250/100`` — live NSE index
+  membership (:mod:`chart_patterns.index_members`).
 
 The parsed instruments file is cached in-process.
 """
@@ -32,6 +34,15 @@ _CANONICAL = (
 )
 
 _INDEX_IDS = ["nifty50", "nifty100", "nifty200", "nifty500", "banknifty", "sensex"]
+
+#: Universe ids resolved from live NSE index membership
+#: (:mod:`chart_patterns.index_members`) instead of a bundled static list.
+_INDEX_MEMBERSHIP_UNIVERSES = {
+    "nifty_midcap_150": "NIFTYMIDCAP150",
+    "nifty_midcap_100": "NIFTYMIDCAP100",
+    "nifty_smallcap_250": "NIFTYSMLCAP250",
+    "nifty_smallcap_100": "NIFTYSMLCAP100",
+}
 
 # Equity-like NSE_EQ series beyond plain "EQ" that are still tradeable equity.
 # Debt series (e.g. "SG", "N0", ...) are deliberately NOT listed here.
@@ -134,7 +145,8 @@ def get_universe(universe_id: str) -> list[str]:
     """Return constituent symbols for ``universe_id``.
 
     Raises:
-        ValueError: for an unknown universe id.
+        ValueError: for an unknown universe id, or when a live index
+            membership cannot be resolved.
     """
     uid = (universe_id or "").strip().lower()
     if uid == "all_equity":
@@ -145,6 +157,17 @@ def get_universe(universe_id: str) -> list[str]:
         return list(_load()["nse_fo"])
     if uid == "indices":
         return [row["id"] for row in INDIAN_INDICES]
+    index_id = _INDEX_MEMBERSHIP_UNIVERSES.get(uid)
+    if index_id is not None:
+        # Lazy: index_members pulls api.tv, which must not load at module import.
+        from .index_members import members_for_index
+
+        members = members_for_index(index_id)
+        if members is None:
+            raise ValueError(
+                f"Universe {universe_id!r} is unavailable: no constituents for {index_id}"
+            )
+        return list(members)
     if uid in CONSTITUENTS:
         return list(CONSTITUENTS[uid])
     raise ValueError(f"Unknown universe {universe_id!r}")
