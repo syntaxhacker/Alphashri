@@ -2164,3 +2164,81 @@ class TestCanonicalPnlContract:
         bare = _build_price_event("k", "RELIANCE", {"ltp": 110.0, "ltq": 5})
         assert "prev_close" not in bare
         assert "day_change_pct" not in bare
+
+
+class TestOrderRiskAtomicity:
+    """The risk gate and the order placement must be one critical section.
+
+    ``RiskManager.validate_trade`` reads the same snapshot (position count,
+    exposure, cash) that ``PaperTrader.place_order`` mutates. Checking outside
+    the trader lock let every concurrent request pass a max_positions=1 gate
+    before any of them opened a position (8 open positions, 5/5 runs).
+    """
+
+    def test_concurrent_orders_cannot_all_pass_a_max_positions_one_gate(self, monkeypatch):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+
+        from fastapi import HTTPException
+
+        import api.paper.orders as orders_api
+        from api.paper.requests import OrderRequest
+        from trading.paper_trader import PaperTrader
+        from trading.risk_manager import RiskConfig, RiskManager
+
+        trader = PaperTrader(
+            initial_capital=100_000,
+            brokerage_pct=0, min_brokerage=0, stt_pct=0, exchange_pct=0,
+            sebi_pct=0, stamp_pct=0, gst_pct=0,
+        )
+        risk = RiskManager(config=RiskConfig(
+            max_positions=1,
+            max_capital_per_trade=1.0,
+            max_total_exposure=1.0,
+            risk_per_trade=1.0,
+            min_trade_value=0,
+            max_trade_value=1_000_000,
+        ))
+
+        workers = 8
+        # Every request must reach the risk gate before any order places.
+        # Inside the trader lock only one can be there, so its wait times out
+        # and the rest then observe max_positions.
+        gate = threading.Barrier(workers, timeout=1.0)
+        real_validate = risk.validate_trade
+
+        def validate(*args, **kwargs):
+            try:
+                gate.wait()
+            except threading.BrokenBarrierError:
+                pass
+            return real_validate(*args, **kwargs)
+
+        monkeypatch.setattr(risk, "validate_trade", validate)
+        monkeypatch.setattr(orders_api, "get_paper_trader", lambda user_id=None: trader)
+        monkeypatch.setattr(orders_api, "get_risk_manager", lambda: risk)
+        # Isolate the trader-level section: the per-user pinning lock (race 3)
+        # would otherwise serialize these requests on its own.
+        monkeypatch.setattr(orders_api, "paper_trader_lock", lambda user_id=None: nullcontext())
+
+        user = SimpleNamespace(id=1)
+        outcomes = []
+
+        def send(i):
+            request = OrderRequest(
+                symbol=f"SYM{i}", side="BUY", quantity=10, price=100.0,
+                stop_loss=95.0, take_profit=110.0,
+            )
+            try:
+                outcomes.append(orders_api.place_order(request, user))
+            except HTTPException as exc:
+                outcomes.append(exc.status_code)
+
+        threads = [threading.Thread(target=send, args=(i,)) for i in range(workers)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        assert len(trader.positions) == 1
+        assert sum(1 for o in outcomes if o == 400) == workers - 1

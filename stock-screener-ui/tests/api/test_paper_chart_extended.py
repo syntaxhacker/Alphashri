@@ -9,6 +9,7 @@ _find_last_trading_day, _filter_to_date_or_recent.
 import pytest
 import sys
 import json
+import threading
 from pathlib import Path
 from datetime import datetime, timedelta
 from unittest.mock import patch, MagicMock
@@ -876,3 +877,67 @@ class TestResponseShape:
         assert "low" in candle
         assert "close" in candle
         assert "volume" in candle
+
+
+@pytest.mark.unit
+@pytest.mark.slow
+class TestCurrentPositionRace:
+    """The chart's in-memory position read must be atomic with a close.
+
+    Old code did ``if symbol in trader.positions: pos = trader.positions[symbol]``
+    outside the trader lock: a close landing between the two lines raised
+    KeyError (500). The events below force exactly that interleaving.
+    """
+
+    def test_position_read_cannot_race_a_close(
+        self, client, auth_headers, sample_1min_df, mock_trading_deps,
+    ):
+        from trading.paper_trader import ExitReason, OrderSide, PaperTrader
+
+        _, mock_journal = mock_trading_deps
+        trader = PaperTrader(
+            initial_capital=100_000,
+            brokerage_pct=0, min_brokerage=0, stt_pct=0, exchange_pct=0,
+            sebi_pct=0, stamp_pct=0, gst_pct=0,
+        )
+        trader.place_order("RELIANCE", OrderSide.BUY, 10, 100.0, 90.0, 110.0)
+
+        close_ready = threading.Event()
+        close_done = threading.Event()
+
+        class RacingPositions(dict):
+            def __getitem__(self, key):
+                # Only the first (unlocked) read pauses; the closer's own
+                # lookup inside close_position must pass straight through.
+                if not close_ready.is_set():
+                    close_ready.set()
+                    assert close_done.wait(timeout=5)
+                return super().__getitem__(key)
+
+        trader.positions = RacingPositions(trader.positions)
+
+        def closer():
+            close_ready.wait()
+            trader.close_position("RELIANCE", 100.0, ExitReason.MANUAL)
+            close_done.set()
+
+        thread = threading.Thread(target=closer)
+        thread.start()
+        try:
+            mock_api = MagicMock()
+            mock_api.fetch_intraday_data_v3.return_value = sample_1min_df
+            with patch("upstox_trader.config_and_utils.upstox_api.UpstoxAPI", return_value=mock_api), \
+                 patch("api.paper.endpoints.get_cached_candles", return_value=(None, False)), \
+                 patch("api.paper.endpoints.save_cached_candles"), \
+                 patch("api.paper.endpoints._get_symbol_trades_from_db", return_value=[]), \
+                 patch("api.paper.endpoints.get_paper_trader", return_value=trader), \
+                 patch("api.paper_trading.get_journal", return_value=mock_journal, create=True):
+                response = client.get("/api/paper/chart/RELIANCE?timeframe=5min", headers=auth_headers)
+            assert response.status_code == 200
+            assert response.json()["current_position"]["symbol"] == "RELIANCE"
+        finally:
+            # In the fixed path the racing read never happens: release the
+            # closer so the test always joins its thread.
+            close_ready.set()
+            close_done.set()
+            thread.join()

@@ -3,6 +3,7 @@ Order endpoints for Paper Trading API.
 """
 
 import logging
+from contextlib import nullcontext
 from datetime import datetime
 from fastapi import HTTPException, Depends
 from pydantic import BaseModel, Field
@@ -13,7 +14,7 @@ class PositionNotesUpdate(BaseModel):
     notes: str | None = Field(None, max_length=500)
     reason: str | None = Field(None, max_length=500)
 
-from trading.paper_trader import get_paper_trader, OrderSide, ExitReason
+from trading.paper_trader import get_paper_trader, paper_trader_lock, OrderSide, ExitReason
 from trading.risk_manager import get_risk_manager
 from api.auth import get_current_user
 from db.models import User
@@ -22,6 +23,19 @@ from .paper_api import router, _get_user_id
 from .requests import OrderRequest, ClosePositionRequest, UpdatePricesRequest
 from .helpers import build_trade_log_entry
 from api.utils import _BUY_SIDES, _get_market_price
+
+
+def _trader_lock(trader):
+    """Hold the trader's own lock when it has one (real engine), else no-op.
+
+    ``order_lock`` returns the portfolio RLock, which every public method
+    re-enters. MagicMock/fake traders used by older tests simply return a
+    no-op context manager.
+    """
+    factory = getattr(trader, "order_lock", None)
+    if callable(factory):
+        return factory()
+    return nullcontext()
 
 
 def _calc_costs(entry_price: float, exit_price: float, quantity: int, side: str) -> float:
@@ -95,42 +109,51 @@ def _cancelled_order_reason(trader, order, request, cash_before: float, duplicat
 def place_order(request: OrderRequest, user: "User" = Depends(get_current_user)):
     """Place a paper trading order."""
     user_id = _get_user_id(user)
-    trader = get_paper_trader(user_id)
-    risk_manager = get_risk_manager()
 
     try:
         side = OrderSide[request.side.upper()]
     except KeyError:
         raise HTTPException(status_code=400, detail=f"Invalid side: {request.side}. Use BUY or SELL.")
 
-    portfolio = trader.get_portfolio_status()
-    validation = risk_manager.validate_trade(
-        capital=portfolio['total_value'],
-        cash=portfolio['cash'],
-        current_positions=len(trader.positions),
-        current_exposure=portfolio['margin_used'],
-        entry_price=request.price,
-        stop_loss=request.stop_loss,
-        take_profit=request.take_profit,
-        side=request.side.upper(),
-    )
+    # Pin the trader instance for the whole order: a concurrent reset takes the
+    # same per-user lock and waits instead of swapping it out mid-order. Inside
+    # that, hold the portfolio lock across the risk gate AND placement - the
+    # gate reads the very snapshot (positions, exposure, cash) placement
+    # mutates, so checking outside the lock let N requests all pass a
+    # max_positions=1 gate before any of them opened a position.
+    with paper_trader_lock(user_id):
+        trader = get_paper_trader(user_id)
+        risk_manager = get_risk_manager()
 
-    if not validation['valid']:
-        raise HTTPException(status_code=400, detail=_validation_detail(validation['reason']))
+        with _trader_lock(trader):
+            portfolio = trader.get_portfolio_status()
+            validation = risk_manager.validate_trade(
+                capital=portfolio['total_value'],
+                cash=portfolio['cash'],
+                current_positions=len(trader.positions),
+                current_exposure=portfolio['margin_used'],
+                entry_price=request.price,
+                stop_loss=request.stop_loss,
+                take_profit=request.take_profit,
+                side=request.side.upper(),
+            )
 
-    symbol = request.symbol.upper()
-    # Mirrors the engine's duplicate check so a CANCELLED order can say why.
-    duplicate = symbol in getattr(trader, "positions", {})
-    cash_before = getattr(trader, "cash", 0.0)
+            if not validation['valid']:
+                raise HTTPException(status_code=400, detail=_validation_detail(validation['reason']))
 
-    order = trader.place_order(
-        symbol=symbol,
-        side=side,
-        quantity=request.quantity,
-        price=request.price,
-        stop_loss=request.stop_loss,
-        take_profit=request.take_profit,
-    )
+            symbol = request.symbol.upper()
+            # Mirrors the engine's duplicate check so a CANCELLED order can say why.
+            duplicate = symbol in getattr(trader, "positions", {})
+            cash_before = getattr(trader, "cash", 0.0)
+
+            order = trader.place_order(
+                symbol=symbol,
+                side=side,
+                quantity=request.quantity,
+                price=request.price,
+                stop_loss=request.stop_loss,
+                take_profit=request.take_profit,
+            )
 
     payload = {
         "order_id": order.order_id,
@@ -163,18 +186,20 @@ def close_position(request: ClosePositionRequest, user: "User" = Depends(get_cur
     symbol = request.symbol.upper()
     exit_price = request.exit_price
 
-    trader = get_paper_trader(user_id)
-
     try:
         exit_reason = ExitReason(request.reason.upper())
     except ValueError:
         exit_reason = ExitReason.MANUAL
 
-    trade = trader.close_position(
-        symbol=symbol,
-        exit_price=exit_price,
-        exit_reason=exit_reason,
-    )
+    # Pin the instance across the close: a concurrent reset waits for the
+    # per-user lock instead of swapping the trader out mid-close.
+    with paper_trader_lock(user_id):
+        trader = get_paper_trader(user_id)
+        trade = trader.close_position(
+            symbol=symbol,
+            exit_price=exit_price,
+            exit_reason=exit_reason,
+        )
 
     if trade is not None:
         return {
@@ -285,17 +310,20 @@ def close_position(request: ClosePositionRequest, user: "User" = Depends(get_cur
 def close_all_positions(request: UpdatePricesRequest, user: "User" = Depends(get_current_user)):
     """Close all open positions."""
     user_id = _get_user_id(user)
-    trader = get_paper_trader(user_id)
 
-    trades_before = len(trader.trades)
-    trader.close_all_positions(request.prices, ExitReason.MANUAL)
-    trades_closed = len(trader.trades) - trades_before
+    # The count comes back from the locked close itself: diffing
+    # len(trader.trades) around the call let a concurrent close skew it.
+    with paper_trader_lock(user_id):
+        trader = get_paper_trader(user_id)
+        closed = trader.close_all_positions(request.prices, ExitReason.MANUAL)
+        trades_closed = closed if isinstance(closed, int) else 0
+        portfolio = trader.get_portfolio_status()
 
     return {
         "status": "success",
         "message": f"Closed {trades_closed} positions",
         "trades_closed": trades_closed,
-        "portfolio": trader.get_portfolio_status()
+        "portfolio": portfolio
     }
 
 

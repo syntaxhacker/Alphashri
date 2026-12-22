@@ -766,6 +766,15 @@ class TestCloseAllPositions:
         for trade in trader.trades:
             assert trade.exit_reason == ExitReason.END_OF_DAY
 
+    def test_close_all_returns_count_of_recorded_trades(self, trader):
+        """The count is produced by the locked close, not a len() diff."""
+        prices = {"RELIANCE": 2550.0}
+        before = len(trader.trades)
+        closed = trader.close_all_positions(prices)
+        assert closed == 1
+        assert len(trader.trades) == before + 1
+        assert "TCS" in trader.positions
+
     def test_close_all_missing_prices(self, trader):
         """Test close_all_positions with missing prices."""
         prices = {"RELIANCE": 2550.0}
@@ -1369,3 +1378,44 @@ class TestConcurrency:
 
         assert len(built) == 1
         assert instances[0] is instances[1]
+
+    def test_reset_waits_for_an_in_flight_order(self):
+        """A reset must not swap the trader while an order pins it.
+
+        The in-flight operation holds the per-user lock across get + use; the
+        reset takes the same lock, so it cannot complete until that operation
+        finishes. Without the lock the reset finished immediately and the
+        order landed on the orphaned instance.
+        """
+        import trading.paper_trader as paper_trader_module
+
+        user_id = 987654321
+        paper_trader_module._paper_traders.pop(user_id, None)
+        pinned = paper_trader_module.get_paper_trader(user_id=user_id, initial_capital=1000)
+
+        reset_started = threading.Event()
+        reset_done = threading.Event()
+        result = {}
+
+        def resetter():
+            reset_started.set()
+            result["reset"] = paper_trader_module.reset_paper_trader(user_id=user_id, capital=5000)
+            reset_done.set()
+
+        try:
+            # This block stands in for an order: it holds the instance.
+            with paper_trader_module.paper_trader_lock(user_id):
+                thread = threading.Thread(target=resetter)
+                thread.start()
+                assert reset_started.wait(timeout=5)
+                # The reset is inside reset_paper_trader but blocked on the
+                # lock this operation holds - it must not have completed.
+                assert not reset_done.is_set()
+                assert paper_trader_module.get_paper_trader(user_id=user_id) is pinned
+
+            thread.join()
+            assert reset_done.is_set()
+            assert result["reset"] is not pinned
+            assert paper_trader_module.get_paper_trader(user_id=user_id) is result["reset"]
+        finally:
+            paper_trader_module._paper_traders.pop(user_id, None)

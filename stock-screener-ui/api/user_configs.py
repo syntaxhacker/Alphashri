@@ -43,7 +43,7 @@ from typing import Annotated, Any, Callable, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
-from sqlalchemy import String, cast, or_, update
+from sqlalchemy import String, cast, delete, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1188,6 +1188,27 @@ def _etag_matches(if_match: str, row) -> bool:
     return sent is not None and sent == stored
 
 
+def _revision_clause(expected: datetime):
+    """WHERE fragment matching one exact stored revision.
+
+    Rows written by the pre-fix DB clock are second-resolution text
+    ("YYYY-MM-DD HH:MM:SS"); the ORM binds the same instant as
+    "...:00.000000". Accept either spelling of that exact second, but never a
+    row that carries a fractional part inside it.
+    """
+    from db.models import UserSavedConfig
+
+    expected_utc = _as_utc(expected) or expected
+    same_revision = UserSavedConfig.updated_at == expected_utc
+    if expected_utc.microsecond == 0:
+        same_revision = or_(
+            same_revision,
+            cast(UserSavedConfig.updated_at, String)
+            == expected_utc.strftime("%Y-%m-%d %H:%M:%S"),
+        )
+    return same_revision
+
+
 def _cas_write(
     db: Session,
     *,
@@ -1212,29 +1233,47 @@ def _cas_write(
 
     expected_utc = _as_utc(expected) or expected
     revision = _next_revision(expected_utc)
-    same_revision = UserSavedConfig.updated_at == expected_utc
-    if expected_utc.microsecond == 0:
-        # Rows written by the pre-fix DB clock are second-resolution text
-        # ("YYYY-MM-DD HH:MM:SS"); the ORM binds the same instant as
-        # "...:00.000000". Accept either spelling of that exact second, but
-        # never a row that carries a fractional part inside it.
-        same_revision = or_(
-            same_revision,
-            cast(UserSavedConfig.updated_at, String)
-            == expected_utc.strftime("%Y-%m-%d %H:%M:%S"),
-        )
     result = db.execute(
         update(UserSavedConfig)
         .where(
             UserSavedConfig.user_id == user_id,
             UserSavedConfig.scope == scope,
             UserSavedConfig.name == name,
-            same_revision,
+            _revision_clause(expected_utc),
         )
         .values(config=config, version=version, updated_at=revision)
         .execution_options(synchronize_session=False)
     )
     return revision if result.rowcount == 1 else None
+
+
+def _cas_delete(
+    db: Session,
+    *,
+    user_id: int,
+    scope: str,
+    name: str,
+    expected: datetime,
+) -> bool:
+    """Conditional DELETE: remove the row only while it carries ``expected``.
+
+    Returns False when another tab wrote (or removed) the row in between, so a
+    stale tab's delete can never discard a newer save. The caller owns the
+    response and the commit.
+    """
+    from db.models import UserSavedConfig
+
+    result = db.execute(
+        delete(UserSavedConfig)
+        .where(
+            UserSavedConfig.user_id == user_id,
+            UserSavedConfig.scope == scope,
+            UserSavedConfig.name == name,
+            _revision_clause(expected),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount == 1
 
 
 # --------------------------------------------------------------------------- #
@@ -1384,15 +1423,53 @@ def put_user_config(
 @router.delete("/{scope}", response_model=DeleteResponse, summary="Delete saved config for a scope")
 def delete_user_config(
     scope: str,
+    if_match: Optional[str] = Header(default=None, alias="If-Match"),
     user=Depends(get_current_user),
     spec: ScopeSpec = Depends(_resolve_scope),
     db: Session = Depends(get_db),
 ) -> Any:
-    """Remove the saved payload for a scope. Idempotent: the goal is "no row"."""
+    """Remove the saved payload for a scope. Idempotent: the goal is "no row".
+
+    ``If-Match`` is advisory, exactly like PUT: when a revision is sent the
+    delete is a compare-and-swap, so a stale tab cannot delete a newer save.
+    """
     row = _get_row(db, user.id, spec.scope)
     if row is None:
         return {"scope": spec.scope, "deleted": False}
 
-    db.delete(row)
+    guard = if_match if if_match is not None and if_match.strip() not in ("", "*") else None
+    if guard is None:
+        db.delete(row)
+        db.commit()
+        return {"scope": spec.scope, "deleted": True}
+
+    if not _etag_matches(guard, row):
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "conflict",
+                "current": _current_envelope(db, spec, user.id),
+            },
+        )
+
+    # CAS, not check-then-act: the DELETE carries the revision we compared, so
+    # a write from another tab between our read and our delete makes rowcount
+    # 0 (409) instead of silently removing the newer save.
+    if not _cas_delete(
+        db,
+        user_id=user.id,
+        scope=spec.scope,
+        name=DEFAULT_SLOT,
+        expected=row.updated_at,
+    ):
+        db.rollback()
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "conflict",
+                "current": _current_envelope(db, spec, user.id),
+            },
+        )
+
     db.commit()
     return {"scope": spec.scope, "deleted": True}

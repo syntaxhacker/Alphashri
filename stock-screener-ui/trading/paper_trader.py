@@ -7,6 +7,7 @@ before risking real capital.
 
 import sys
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -34,6 +35,35 @@ _default_paper_trader: Optional[PaperTrader] = None
 # API calls it from the threadpool, so two requests for the same user must not
 # build two traders (the loser's orders would silently vanish).
 _paper_traders_lock = threading.Lock()
+
+# One lock per user (None keyed separately for the legacy default trader).
+# An order holds its user's lock across get_paper_trader + the trader call, so
+# reset/clear serialize with in-flight work instead of swapping the instance
+# out from under it. Always taken before _paper_traders_lock.
+_user_locks: Dict[Optional[int], threading.RLock] = {}
+_user_locks_guard = threading.Lock()
+
+
+def get_paper_trader_lock(user_id: Optional[int] = None) -> threading.RLock:
+    """Return (creating once) the per-user operation lock."""
+    with _user_locks_guard:
+        lock = _user_locks.get(user_id)
+        if lock is None:
+            lock = threading.RLock()
+            _user_locks[user_id] = lock
+        return lock
+
+
+@contextmanager
+def paper_trader_lock(user_id: Optional[int] = None):
+    """Pin one user's trader instance for a whole multi-step operation.
+
+    Hold this across ``get_paper_trader`` and the subsequent trader calls:
+    ``reset_paper_trader`` / ``clear_paper_trader`` take the same lock, so they
+    wait for in-flight orders instead of replacing the instance mid-order.
+    """
+    with get_paper_trader_lock(user_id):
+        yield
 
 
 def get_paper_trader(
@@ -101,19 +131,23 @@ def reset_paper_trader(user_id: Optional[int] = None, capital: float = 1_000_000
     """
     global _default_paper_trader
 
-    with _paper_traders_lock:
-        if user_id is None:
-            _default_paper_trader = PaperTrader(initial_capital=capital)
-            return _default_paper_trader
+    # Serialize with in-flight orders for this user: they hold the same lock
+    # across get + use, so a reset can never orphan an order mid-flight.
+    with paper_trader_lock(user_id):
+        with _paper_traders_lock:
+            if user_id is None:
+                _default_paper_trader = PaperTrader(initial_capital=capital)
+                return _default_paper_trader
 
-        _paper_traders[user_id] = PaperTrader(initial_capital=capital, user_id=user_id)
-        return _paper_traders[user_id]
+            _paper_traders[user_id] = PaperTrader(initial_capital=capital, user_id=user_id)
+            return _paper_traders[user_id]
 
 
 def clear_paper_trader(user_id: int):
     """Clear a user's paper trader instance (e.g., on logout)."""
-    with _paper_traders_lock:
-        _paper_traders.pop(user_id, None)
+    with paper_trader_lock(user_id):
+        with _paper_traders_lock:
+            _paper_traders.pop(user_id, None)
 
 
 if __name__ == '__main__':

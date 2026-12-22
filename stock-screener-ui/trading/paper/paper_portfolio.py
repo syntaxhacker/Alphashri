@@ -158,6 +158,21 @@ class PaperTrader:
 
         self._init_trade_counter()
 
+    def order_lock(self):
+        """The portfolio lock, for callers that must span several methods.
+
+        The API's order path is a check-then-act (risk gate, then place), so it
+        holds this lock around both steps. The lock is an RLock and every
+        public method re-enters it, so wrapping them is safe. Returns the lock
+        itself (a context manager) rather than yielding.
+        """
+        lock = getattr(self, "_lock", None)
+        if lock is None:
+            # Tolerate instances built via object.__new__ (tests, restores).
+            lock = threading.RLock()
+            self._lock = lock
+        return lock
+
     def _generate_order_id(self) -> str:
         self._order_counter += 1
         return f"PAPER-{self._order_counter:06d}"
@@ -425,10 +440,19 @@ class PaperTrader:
         return trade
 
     @_synchronized
-    def close_all_positions(self, prices: Dict[str, float], exit_reason: ExitReason = ExitReason.END_OF_DAY):
+    def close_all_positions(self, prices: Dict[str, float], exit_reason: ExitReason = ExitReason.END_OF_DAY) -> int:
+        """Close every priced position; return how many trades were recorded.
+
+        The count is produced inside the same critical section as the closes,
+        so callers no longer diff ``len(self.trades)`` around the call (which a
+        concurrent close could skew).
+        """
+        closed = 0
         for symbol in list(self.positions.keys()):
             if symbol in prices:
-                self.close_position(symbol, prices[symbol], exit_reason)
+                if self.close_position(symbol, prices[symbol], exit_reason) is not None:
+                    closed += 1
+        return closed
 
     def _entry_costs_est(self, entry_price: float, quantity: int, side) -> float:
         """Entry-leg cost estimate via the existing calculate_costs (amounts unchanged)."""
@@ -614,6 +638,15 @@ class PaperTrader:
             'daily_pnl_pct': round(daily_pnl / day_start_total_value * 100, 2) if day_start_total_value else 0.0,
             'daily_trades': self.daily_trades,
         }
+
+    @_synchronized
+    def get_position(self, symbol: str) -> Optional[PaperPosition]:
+        """One open position, read under the portfolio lock.
+
+        Returns None when the position is not open (or was just closed), so a
+        caller never has to index after a separate membership check.
+        """
+        return self.positions.get(symbol)
 
     @_synchronized
     def get_positions(self) -> List[dict]:

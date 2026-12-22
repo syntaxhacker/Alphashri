@@ -3247,3 +3247,65 @@ class TestPatternStrategyTradePlan:
                 f"{const} and the backend Literal drifted"
             )
 
+
+
+class TestDeleteRevisionGuard:
+    """DELETE honours ``If-Match`` with the same CAS semantics as PUT.
+
+    Before the guard, a stale tab could delete a newer save: it only knew the
+    scope, so its DELETE removed whatever revision was current.
+    """
+
+    def test_delete_with_matching_if_match(self, user_client, db):
+        revision = user_client.put(URL, json={"config": SAMPLE}).json()["updated_at"]
+
+        response = user_client.delete(URL, headers={"If-Match": revision})
+
+        assert response.status_code == 200
+        assert response.json() == {"scope": SCOPE, "deleted": True}
+        assert db.query(UserSavedConfig).count() == 0
+
+    def test_stale_tab_cannot_delete_a_newer_save(self, user_client):
+        stale = user_client.put(URL, json={"config": SAMPLE}).json()["updated_at"]
+        newer = user_client.put(
+            URL, json={"config": _with(sort="rsi_desc")}, headers={"If-Match": stale}
+        )
+        assert newer.status_code == 200
+
+        response = user_client.delete(URL, headers={"If-Match": stale})
+
+        assert response.status_code == 409
+        body = response.json()
+        assert body["detail"] == "conflict"
+        assert body["current"]["config"]["sort"] == "rsi_desc"
+        assert user_client.get(URL).json()["saved"] is True
+
+    def test_delete_without_row_and_guard_is_idempotent(self, user_client):
+        response = user_client.delete(
+            URL, headers={"If-Match": "2000-01-01T00:00:00+00:00"}
+        )
+        assert response.status_code == 200
+        assert response.json() == {"scope": SCOPE, "deleted": False}
+
+    def test_absent_if_match_deletes_unconditionally(self, user_client, db):
+        user_client.put(URL, json={"config": SAMPLE})
+        assert user_client.delete(URL).json()["deleted"] is True
+        assert db.query(UserSavedConfig).count() == 0
+
+    def test_cas_delete_refuses_a_revision_that_moved(self, user_client, db):
+        import api.user_configs as uc
+
+        stale = user_client.put(URL, json={"config": SAMPLE}).json()["updated_at"]
+        user_client.put(
+            URL, json={"config": _with(sort="rsi_desc")}, headers={"If-Match": stale}
+        )
+
+        assert uc._cas_delete(
+            db,
+            user_id=1,
+            scope=SCOPE,
+            name=uc.DEFAULT_SLOT,
+            expected=uc._parse_dt(stale),
+        ) is False
+        db.rollback()
+        assert db.query(UserSavedConfig).filter(UserSavedConfig.scope == SCOPE).count() == 1

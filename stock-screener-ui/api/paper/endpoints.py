@@ -65,6 +65,29 @@ def _position_pnl_dict(gross, pct, costs_est_entry, lot_size, qty_units) -> dict
         "qty_units": qty_units,
     }
 
+
+def _read_open_position(trader, symbol):
+    """Read one open position through a locked accessor (None if closed).
+
+    ``PaperTrader.get_position`` takes the portfolio lock, so a close landing
+    concurrently either happens before (we see None) or after (we see the
+    position). Test doubles that predate it fall back to the mapping read
+    under the trader's lock when it has one - never a membership check
+    followed by an index, which a close can turn into a KeyError.
+    """
+    accessor = getattr(type(trader), "get_position", None)
+    if accessor is not None:
+        return accessor(trader, symbol)
+    positions = getattr(trader, "positions", {})
+    if not hasattr(positions, "get"):
+        return None
+    lock = getattr(trader, "_lock", None)
+    if lock is None:
+        return positions.get(symbol)
+    with lock:
+        return positions.get(symbol)
+
+
 from .orb_utils import compute_orb_score
 from trading.pivot_utils import calculate_pivot_points as _classic_pivot_points
 from .chart_utils import format_candles_for_chart, calc_hold_duration
@@ -909,8 +932,8 @@ def get_paper_chart(
 
         if not current_position:
             trader = get_paper_trader()
-            if symbol.upper() in trader.positions:
-                pos = trader.positions[symbol.upper()]
+            pos = _read_open_position(trader, symbol.upper())
+            if pos is not None:
                 _gross = getattr(pos, 'unrealized_pnl', None)
                 _pct = getattr(pos, 'unrealized_pnl_pct', None)
                 try:
