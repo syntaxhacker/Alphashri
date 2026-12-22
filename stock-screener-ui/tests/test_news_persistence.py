@@ -9,6 +9,7 @@ import tempfile
 import os
 
 from services.news_persistence import (
+    MAX_PAGE_SIZE,
     NewsPersistenceService,
     get_persistence_service,
 )
@@ -280,6 +281,48 @@ class TestNewsPersistenceService:
 
             assert result == 5
             mock_db.commit.assert_called()
+
+
+class TestPageLimitBounds:
+    """A caller-supplied page size is clamped, so a paged read over the
+    history-growing news tables can never become a full-table load."""
+
+    @staticmethod
+    def _mock_db():
+        db = MagicMock()
+        db.query.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = []
+        db.query.return_value.filter.return_value.order_by.return_value.offset.return_value.limit.return_value.all.return_value = []
+        return db
+
+    def test_recent_articles_none_limit_uses_default(self, persistence_service):
+        mock_db = self._mock_db()
+        with patch('services.news_persistence.SessionLocal', return_value=mock_db):
+            persistence_service.get_recent_articles(limit=None)
+        mock_db.query.return_value.filter.return_value.order_by.return_value.limit.assert_called_with(50)
+
+    def test_recent_articles_oversized_limit_is_capped(self, persistence_service):
+        mock_db = self._mock_db()
+        with patch('services.news_persistence.SessionLocal', return_value=mock_db):
+            persistence_service.get_recent_articles(limit=10**6)
+        mock_db.query.return_value.filter.return_value.order_by.return_value.limit.assert_called_with(MAX_PAGE_SIZE)
+
+    def test_symbol_articles_none_limit_uses_default(self, persistence_service):
+        mock_db = self._mock_db()
+        with patch('services.news_persistence.SessionLocal', return_value=mock_db):
+            persistence_service.get_articles_for_symbol('RELIANCE', limit=None)
+        mock_db.query.return_value.filter.return_value.order_by.return_value.offset.return_value.limit.assert_called_with(10)
+
+    def test_instrument_articles_oversized_limit_is_capped(self, persistence_service):
+        mock_db = self._mock_db()
+        with patch('services.news_persistence.SessionLocal', return_value=mock_db):
+            persistence_service.get_articles_for_instrument('NSE_EQ|INE002A01018', limit=10**6)
+        mock_db.query.return_value.filter.return_value.order_by.return_value.offset.return_value.limit.assert_called_with(MAX_PAGE_SIZE)
+
+    def test_search_articles_none_limit_uses_default(self, persistence_service):
+        mock_db = self._mock_db()
+        with patch('services.news_persistence.SessionLocal', return_value=mock_db):
+            persistence_service.search_articles(query='Reliance', limit=None)
+        mock_db.query.return_value.filter.return_value.order_by.return_value.limit.assert_called_with(20)
 
 
 class TestGlobalFunctions:
