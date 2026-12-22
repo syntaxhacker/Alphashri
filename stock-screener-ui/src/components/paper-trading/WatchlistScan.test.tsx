@@ -363,7 +363,13 @@ describe("WatchlistScan2", () => {
       const strategyInput = screen.getByPlaceholderText("Filter strategy");
       fireEvent.focus(strategyInput);
       const srOption = await screen.findByRole("option", { name: "SR Breakout" });
-      await fireEvent.click(within(srOption).getByRole("checkbox"));
+      // The option row is the widget (no nested checkbox control): select it
+      // directly and read its own aria-selected state.
+      await fireEvent.click(srOption);
+      expect(screen.getByRole("option", { name: "SR Breakout" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
       expect(row("TCS")).toBeInTheDocument();
       expect(row("WIPRO")).toBeInTheDocument();
       expect(queryRow("RELIANCE")).not.toBeInTheDocument();
@@ -376,7 +382,13 @@ describe("WatchlistScan2", () => {
       const strategyInput = screen.getByPlaceholderText("Filter strategy");
       fireEvent.focus(strategyInput);
       const orbOption = await screen.findByRole("option", { name: "ORB Strategy" });
-      await fireEvent.click(within(orbOption).getByRole("checkbox"));
+      // The option row is the widget (no nested checkbox control): select it
+      // directly and read its own aria-selected state.
+      await fireEvent.click(orbOption);
+      expect(screen.getByRole("option", { name: "ORB Strategy" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
       expect(row("RELIANCE")).toBeInTheDocument();
       expect(row("INFY")).toBeInTheDocument();
       expect(queryRow("TCS")).not.toBeInTheDocument();
