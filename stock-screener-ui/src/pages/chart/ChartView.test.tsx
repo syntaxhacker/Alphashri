@@ -36,18 +36,21 @@ vi.mock("@/components/patterns/PatternTradingViewChart", () => ({
 // src/hooks/useChartLiveCandle.test.ts; here only the page wiring matters.
 const liveBox = vi.hoisted(() => ({
   setQuote: null as null | ((quote: unknown) => void),
+  setNoLiveFeed: null as null | ((value: boolean) => void),
   options: null as null | Record<string, unknown>,
 }));
 vi.mock("@/hooks/useChartLiveCandle", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/useChartLiveCandle")>();
   const { createSignal } = await import("solid-js");
   const [quote, setQuote] = createSignal<unknown>(null);
+  const [noLiveFeed, setNoLiveFeed] = createSignal(false);
   liveBox.setQuote = setQuote as (quote: unknown) => void;
+  liveBox.setNoLiveFeed = setNoLiveFeed;
   return {
     ...actual,
     useChartLiveCandle: (options: Record<string, unknown>) => {
       liveBox.options = options;
-      return { quote, active: () => true };
+      return { quote, active: () => true, noLiveFeed };
     },
   };
 });
@@ -297,6 +300,7 @@ const LIVE_OPTIONS = { detectPatterns: true };
 // The mocked live quote is a module-level signal: every test starts with none.
 beforeEach(() => {
   liveBox.setQuote?.(null);
+  liveBox.setNoLiveFeed?.(false);
 });
 
 describe("ChartView (pattern workspace)", () => {
@@ -452,6 +456,31 @@ describe("ChartView (pattern workspace)", () => {
     const badge = screen.getByTestId("chart-live-quote");
     expect(badge).toHaveTextContent("LTP · TV 15m delayed");
     expect(badge.textContent ?? "").not.toMatch(/real-time|· live/i);
+  });
+
+  it("tags a BSE index as BSE and says it has no live feed", async () => {
+    vi.mocked(fetchSymbolChart).mockResolvedValue(
+      chartPayload({ symbol: "SENSEX", hits: [], overlays: [] }),
+    );
+    renderPage("/chart/SENSEX");
+    await waitFor(() =>
+      expect((liveBox.options?.exchange as () => string | null)?.()).toBe("BSE"),
+    );
+    expect(screen.queryByTestId("chart-no-live-feed")).toBeNull();
+
+    liveBox.setNoLiveFeed?.(true);
+
+    const badge = await screen.findByTestId("chart-no-live-feed");
+    expect(badge).toHaveTextContent("BSE · no live feed");
+    expect(badge.getAttribute("title")).toMatch(/NSE scan only/);
+    expect(screen.queryByTestId("chart-live-quote")).toBeNull();
+  });
+
+  it("leaves a bare ticker on the NSE default (never guesses BSE)", async () => {
+    renderPage();
+    await waitFor(() => expect(liveBox.options).not.toBeNull());
+    expect((liveBox.options?.exchange as () => string | null)?.()).toBeNull();
+    expect(screen.queryByTestId("chart-no-live-feed")).toBeNull();
   });
 
   // F1: a chart page reached from a universe-scoped list must read that
@@ -1392,6 +1421,30 @@ describe("ChartView stale polling", () => {
       "120",
     );
     expect(screen.getByTestId("patterns-fullscreen-panel")).toBeInTheDocument();
+  });
+
+  it("keeps the 60s revalidation for a BSE chart, which has no tick feed", async () => {
+    liveBox.setNoLiveFeed?.(true);
+    vi.mocked(fetchSymbolChart).mockResolvedValue(
+      chartPayload({
+        symbol: "SENSEX",
+        stale: false,
+        market_open: true,
+        data_source: "cache+tail",
+      }),
+    );
+    renderPage("/chart/SENSEX");
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("chart-no-live-feed")).toBeInTheDocument();
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+    expect(fetchSymbolChart).toHaveBeenLastCalledWith("SENSEX", "1D", {
+      detectPatterns: false,
+      refresh: true,
+    });
   });
 });
 

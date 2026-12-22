@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   displaySymbol,
+  indianExchange,
   isIndianIndex,
   normalizeSymbol,
   stripExchange,
@@ -88,6 +89,47 @@ describe("tradingViewSymbol", () => {
     expect(tradingViewSymbol("BSE:SENSEX")).toBe("BSE:SENSEX");
     expect(tradingViewSymbol("FINNIFTY")).toBe("NSE:CNXFINANCE");
     expect(tradingViewSymbol("NSE:FINNIFTY")).toBe("NSE:CNXFINANCE");
+  });
+
+  test("keeps a BSE tag and writes the TV spelling of the ticker", () => {
+    expect(tradingViewSymbol("BSE:M_M")).toBe("BSE:M_M");
+    expect(tradingViewSymbol("M_M.BO")).toBe("BSE:M_M");
+    // TV writes `&` and `-` as `_` on Indian exchanges.
+    expect(tradingViewSymbol("BSE:M&M")).toBe("BSE:M_M");
+    expect(tradingViewSymbol("NSE:M&M")).toBe("NSE:M_M");
+    expect(tradingViewSymbol("BAJAJ-AUTO")).toBe("NSE:BAJAJ_AUTO");
+    // NSE stays the default for an undecorated ticker.
+    expect(tradingViewSymbol("M_M")).toBe("NSE:M_M");
+  });
+});
+
+describe("indianExchange", () => {
+  test("reads an explicit BSE tag or Yahoo suffix as BSE", () => {
+    expect(indianExchange("BSE:M_M")).toBe("BSE");
+    expect(indianExchange("m_m.bo")).toBe("BSE");
+    expect(indianExchange("BSE:TATA")).toBe("BSE");
+  });
+
+  test("reads an explicit NSE tag or suffix as NSE", () => {
+    expect(indianExchange("NSE:M_M")).toBe("NSE");
+    expect(indianExchange("RELIANCE.NS")).toBe("NSE");
+    expect(indianExchange("NSE:RELIANCE")).toBe("NSE");
+  });
+
+  test("the index table owns the venue for index ids", () => {
+    expect(indianExchange("SENSEX")).toBe("BSE");
+    expect(indianExchange("BANKEX")).toBe("BSE");
+    expect(indianExchange("NIFTY")).toBe("NSE");
+    expect(indianExchange("BSE:SENSEX")).toBe("BSE");
+  });
+
+  test("a bare equity ticker carries no exchange and is never guessed as BSE", () => {
+    expect(indianExchange("M_M")).toBeNull();
+    expect(indianExchange("RELIANCE")).toBeNull();
+    expect(indianExchange("")).toBeNull();
+    // Non-Indian venues are not Indian exchanges.
+    expect(indianExchange("NASDAQ:AAPL")).toBeNull();
+    expect(indianExchange("AAPL")).toBeNull();
   });
 });
 

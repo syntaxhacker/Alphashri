@@ -52,8 +52,14 @@ vi.mock("@/components/window/panels/marketSnapshotHub", async () => {
   };
 });
 
-function renderLiveHook(overrides: { market?: "india" | "usa" } = {}) {
-  const [symbol] = createSignal("RELIANCE");
+function renderLiveHook(
+  overrides: {
+    market?: "india" | "usa";
+    exchange?: "NSE" | "BSE" | null;
+    symbol?: string;
+  } = {},
+) {
+  const [symbol] = createSignal(overrides.symbol ?? "RELIANCE");
   const [replay, setReplay] = createSignal(false);
   const [marketOpen, setMarketOpen] = createSignal(true);
   const view = renderSolidHook(() =>
@@ -62,6 +68,7 @@ function renderLiveHook(overrides: { market?: "india" | "usa" } = {}) {
       market: () => overrides.market ?? "india",
       replay,
       marketOpen,
+      exchange: () => overrides.exchange ?? null,
     }),
   );
   return { ...view, setReplay, setMarketOpen };
@@ -159,6 +166,25 @@ describe("useChartLiveCandle", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     expect(hub.acquire).toHaveBeenCalledTimes(2);
     view.unmount();
+  });
+
+  it("reports no live feed for a BSE symbol and holds no snapshot stream", () => {
+    const view = renderLiveHook({ exchange: "BSE", symbol: "SENSEX" });
+    expect(view.result.current.noLiveFeed()).toBe(true);
+    expect(view.result.current.active()).toBe(false);
+    expect(hub.acquire).not.toHaveBeenCalled();
+    expect(view.result.current.quote()).toBeNull();
+    view.unmount();
+  });
+
+  it("keeps the NSE stream for an NSE or untagged symbol", () => {
+    for (const exchange of ["NSE", null] as const) {
+      const view = renderLiveHook({ exchange });
+      expect(view.result.current.noLiveFeed()).toBe(false);
+      expect(view.result.current.active()).toBe(true);
+      expect(hub.acquire).toHaveBeenCalled();
+      view.unmount();
+    }
   });
 
   it("never labels the quote live, and parses a vendor delay honestly", () => {

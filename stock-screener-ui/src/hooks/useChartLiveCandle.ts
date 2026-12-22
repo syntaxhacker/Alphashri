@@ -6,7 +6,7 @@ import {
 } from "@/components/window/panels/marketSnapshotHub";
 import type { ChartCandle } from "@/types/chartPatterns";
 import type { MarketUniverse } from "@/types/marketScreener";
-import { normalizeSymbol } from "@/config/tvSymbols";
+import { normalizeSymbol, type IndianExchange } from "@/config/tvSymbols";
 import { lookbackMinutesForTimeframe } from "@/config/patterns";
 import { sessionDateKey, toEpochMs, type ChartMarket } from "@/utils/chart/time";
 import { isMarketOpenNow } from "@/state/holidays";
@@ -43,6 +43,12 @@ export interface UseChartLiveCandleOptions {
   marketOpen?: Accessor<boolean>;
   /** Snapshot universe; defaults to all_equity (India) / us (USA). */
   universe?: Accessor<MarketUniverse>;
+  /**
+   * Indian exchange of the charted symbol. Defaults to NSE (the app's data
+   * base). The market snapshot is the NSE scan, so a BSE symbol has no rows
+   * to stream - see {@link UseChartLiveCandleResult.noLiveFeed}.
+   */
+  exchange?: Accessor<IndianExchange | null>;
 }
 
 export interface UseChartLiveCandleResult {
@@ -50,6 +56,12 @@ export interface UseChartLiveCandleResult {
   quote: Accessor<ChartLiveQuote | null>;
   /** True while the hook holds a snapshot subscription (open, visible, live). */
   active: Accessor<boolean>;
+  /**
+   * True when the symbol trades on BSE: the snapshot scan is NSE-only, so
+   * there is no tick feed to join. Callers show this state instead of letting
+   * the chart look frozen; candle revalidation is a separate, working path.
+   */
+  noLiveFeed: Accessor<boolean>;
 }
 
 /** The session gate re-reads the exchange clock at this cadence. */
@@ -129,9 +141,20 @@ export function useChartLiveCandle(
   };
   const replay = () => options.replay?.() ?? false;
 
+  // The snapshot universe is the NSE scan (and the USA scan), so a BSE-listed
+  // symbol can never appear in its rows. That is a feed-coverage fact, not a
+  // session one: it stays true after the close and must be said, not hidden
+  // behind an empty quote that looks like a frozen chart.
+  const noLiveFeed = () =>
+    market() === "india" && (options.exchange?.() ?? null) === "BSE";
+
   const active = createMemo(
     () =>
-      Boolean(normalizeSymbol(options.symbol())) && !replay() && marketOpen() && visible(),
+      !noLiveFeed() &&
+      Boolean(normalizeSymbol(options.symbol())) &&
+      !replay() &&
+      marketOpen() &&
+      visible(),
   );
 
   // One hub ref while active; `onCleanup` releases it on every gate flip and on
@@ -166,7 +189,7 @@ export function useChartLiveCandle(
     };
   });
 
-  return { quote, active };
+  return { quote, active, noLiveFeed };
 }
 
 /** Exchange bucket a candle instant belongs to, as a comparable string. */

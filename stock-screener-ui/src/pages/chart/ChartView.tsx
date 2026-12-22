@@ -30,7 +30,7 @@ import { PatternChartBody } from "@/components/patterns/PatternChartBody";
 import { PatternChartToolbar } from "@/components/patterns/PatternChartToolbar";
 import { FALLBACK_TIMEFRAMES } from "@/components/patterns/TimeframeSelect";
 import { SymbolTvLink } from "@/components/patterns/SymbolTvLink";
-import { stripExchange } from "@/config/tvSymbols";
+import { indianExchange, stripExchange } from "@/config/tvSymbols";
 import {
   MARKET_TIME_ZONE,
   sessionDateKey,
@@ -910,6 +910,9 @@ const ChartView = () => {
     market,
     replay: () => asOf() != null || fromDate() != null,
     marketOpen: exchangeOpen,
+    // Only an explicit BSE tag or a BSE index reads as BSE; a bare ticker is
+    // NSE (the app's data base) and must not be guessed onto another venue.
+    exchange: () => indianExchange(symbol()),
   });
   const chartTimeZone = () => MARKET_TIME_ZONE[market()];
   // The forming 1m bar must roll with the wall clock, not only when a snapshot
@@ -1290,6 +1293,23 @@ const ChartView = () => {
                   {`LTP · ${quote().delayLabel}`}
                 </Badge>
               )}
+            </Show>
+            {/* A BSE chart has no tick stream to join: the market snapshot is
+                the NSE scan. Say so instead of leaving the chart looking
+                frozen; the 60s candle revalidation below still runs. */}
+            <Show
+              when={
+                !isUS() && asOf() == null && fromDate() == null && live.noLiveFeed()
+              }
+            >
+              <Badge
+                size="xs"
+                color="dimmed"
+                data-testid="chart-no-live-feed"
+                title="BSE has no live tick feed here: the market snapshot streams the NSE scan only. Candles still revalidate every 60s while the session is open."
+              >
+                BSE · no live feed
+              </Badge>
             </Show>
             <Show when={isUS()}>
               <Show when={usFeedLabel()}>

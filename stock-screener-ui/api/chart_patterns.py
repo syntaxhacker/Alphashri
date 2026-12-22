@@ -90,6 +90,36 @@ def _strip_risk_fields(items) -> None:
                 item.pop(key, None)
 
 
+#: Exchange decoration a Yahoo/broker feed appends to an Indian symbol. TV
+#: prefixes (``NSE:``/``BSE:``/``NSE_EQ:``) are stripped by the shared
+#: ``api.tv.strip_tv_prefix``; these suffixes are the other half of the tag.
+_INDIA_EXCHANGE_SUFFIXES = (".NS", ".BO", "-NS", "-BO")
+
+
+def _strip_india_exchange(symbol: str) -> str:
+    """Drop NSE/BSE decoration from an Indian chart symbol.
+
+    ``BSE:SENSEX`` / ``SENSEX.BO`` -> ``SENSEX``: the candle feed resolves
+    instruments by bare trading symbol (the BSE index key itself lives in
+    ``chart_patterns.indices.INDEX_KEYS``), so leaving a venue tag on the id
+    makes a serviceable BSE index look like an unknown symbol. Only *known*
+    decoration is removed - a genuine dotted ticker and Upstox keys
+    (``NSE_EQ|INE...``, which use ``|`` not ``:``) pass through untouched.
+
+    A BSE *equity* still has no instrument row in this NSE-based deployment
+    (the instruments table is seeded from Upstox's NSE list only), so it
+    falls through to the same honest ``no_data`` answer as before.
+    """
+    from api.tv import strip_tv_prefix
+
+    text = strip_tv_prefix(str(symbol or "").strip())
+    upper = text.upper()
+    for suffix in _INDIA_EXCHANGE_SUFFIXES:
+        if upper.endswith(suffix):
+            return text[: -len(suffix)].strip()
+    return text
+
+
 def _json_response(payload) -> JSONResponse:
     """Sanitize once, then serialize directly instead of letting FastAPI re-encode.
 
@@ -5140,6 +5170,11 @@ async def get_symbol_chart(
             status_code=400,
             detail=f"unknown market {market!r}; expected 'india' or 'usa'",
         )
+    # Venue decoration names the same instrument the bare symbol does, and the
+    # candle feed looks instruments up by bare trading symbol: resolve it once
+    # here so BSE:SENSEX reaches the BSE index key and BSE:M_M is answered as
+    # M_M instead of an unknown "BSE:M_M".
+    symbol = _strip_india_exchange(symbol)
     if timeframe not in _valid_timeframe_ids():
         raise HTTPException(
             status_code=422,

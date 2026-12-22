@@ -631,6 +631,49 @@ def test_symbol_detail_and_chart(cp_client, monkeypatch):
     assert c["overlays"] and c["overlays"][0]["pattern_id"] == "falling_wedge"
 
 
+@pytest.mark.parametrize(
+    ("requested", "resolved"),
+    [
+        ("BSE:SENSEX", "SENSEX"),
+        ("SENSEX.BO", "SENSEX"),
+        ("NSE:IRCON", "IRCON"),
+        ("IRCON.NS", "IRCON"),
+        ("IRCON", "IRCON"),
+        # A genuine dotted ticker is not exchange decoration.
+        ("BRK.B", "BRK.B"),
+    ],
+)
+def test_symbol_chart_resolves_india_exchange_decoration(
+    cp_client, monkeypatch, requested, resolved
+):
+    """NSE/BSE tags name the same instrument: the feed gets the bare symbol.
+
+    The BSE index is the one BSE instrument this deployment can actually
+    serve (its key is static in chart_patterns.indices); a BSE equity still
+    resolves to no instrument and answers no_data, which this test does not
+    pretend otherwise.
+    """
+    from urllib.parse import quote
+
+    seen: list = []
+
+    def _fetch(*args, **kwargs):
+        seen.append(args[:2])
+        return _make_df(80)
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _fetch)
+    resp = cp_client.get(
+        f"/api/chart-patterns/symbol/{quote(requested, safe='')}/chart",
+        params={"timeframe": "1D", "limit": 50},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["symbol"] == resolved
+    assert len(body["candles"]) == 50
+    assert seen and seen[0] == (resolved, "1D")
+    assert {symbol for symbol, _tf in seen} == {resolved}
+
+
 def test_symbol_detail_fetches_candles_once(cp_client, monkeypatch):
     """Summary fields and pattern enrichment share one candle fetch."""
     store.save_job({
