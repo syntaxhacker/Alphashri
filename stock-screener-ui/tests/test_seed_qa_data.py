@@ -6,6 +6,7 @@ db/alphashri.db.
 """
 
 import ast
+import os
 from pathlib import Path
 
 import pytest
@@ -71,3 +72,85 @@ def test_every_strategy_variation_points_at_a_seeded_template():
     template_names = {template["name"] for template in _module_list("TEMPLATES")}
     for strategy in _module_list("STRATEGIES"):
         assert strategy["template_name"] in template_names, strategy["name"]
+
+
+def _module_tree():
+    return ast.parse(SEED_SCRIPT.read_text(encoding="utf-8"), filename=str(SEED_SCRIPT))
+
+
+def _module_assignment(name: str):
+    for node in _module_tree().body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(target, ast.Name) and target.id == name
+            for target in node.targets
+        ):
+            return node.value
+    raise AssertionError(f"{name} not found in {SEED_SCRIPT}")
+
+
+def _load_function(name: str):
+    """Compile one top-level function with the script's literal globals."""
+    tree = _module_tree()
+    function = next(
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == name
+    )
+    dev_environments = ast.literal_eval(_module_assignment("_DEV_ENVIRONMENTS"))
+
+    module = ast.Module(body=[function], type_ignores=[])
+    ast.fix_missing_locations(module)
+    namespace = {"os": os, "_DEV_ENVIRONMENTS": dev_environments}
+    exec(compile(module, str(SEED_SCRIPT), "exec"), namespace)
+    return namespace[name]
+
+
+def test_qa_password_comes_from_the_environment_with_the_dev_default():
+    value = _module_assignment("QA_USER_PASSWORD")
+
+    assert isinstance(value, ast.Call), "QA_USER_PASSWORD must not be a literal"
+    assert ast.unparse(value.func) == "os.getenv"
+    assert ast.literal_eval(value.args[0]) == "QA_USER_PASSWORD"
+    assert ast.literal_eval(value.args[1]) == "qa123"
+
+
+def test_admin_seeding_requires_an_explicit_dev_or_test_flag(monkeypatch):
+    enabled = _load_function("qa_admin_seeding_enabled")
+
+    for var in ("QA_SEED_ADMIN", "CI_MODE", "ENVIRONMENT"):
+        monkeypatch.delenv(var, raising=False)
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    assert enabled() is False
+
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("QA_SEED_ADMIN", "1")
+    assert enabled() is True
+
+    monkeypatch.delenv("QA_SEED_ADMIN")
+    monkeypatch.setenv("CI_MODE", "1")
+    assert enabled() is True
+
+    monkeypatch.delenv("CI_MODE")
+    monkeypatch.setenv("ENVIRONMENT", "local")
+    assert enabled() is True
+
+
+def test_qa_user_creation_does_not_hardcode_admin():
+    create_qa_user = next(
+        node for node in _module_tree().body
+        if isinstance(node, ast.FunctionDef) and node.name == "create_qa_user"
+    )
+    user_calls = [
+        node for node in ast.walk(create_qa_user)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "User"
+    ]
+    assert user_calls
+    for call in user_calls:
+        for keyword in call.keywords:
+            if keyword.arg == "is_admin":
+                assert not (
+                    isinstance(keyword.value, ast.Constant)
+                    and keyword.value.value is True
+                ), "is_admin must be gated, not hardcoded True"

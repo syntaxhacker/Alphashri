@@ -101,3 +101,34 @@ def test_database_default_is_the_real_db_for_both_processes():
         _reload_config_without_dotenv()
         assert config.DATABASE_URL == f"sqlite:///{real_db}"
     importlib.reload(config)
+
+
+@pytest.mark.unit
+def test_missing_jwt_secret_fails_outside_dev_and_test():
+    """The public dev secret must never be an implicit production default."""
+    with patch.dict(os.environ, {"ENVIRONMENT": "production"}, clear=True):
+        with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
+            _reload_config_without_dotenv()
+    importlib.reload(config)
+
+
+@pytest.mark.unit
+def test_ci_mode_still_gets_the_dev_jwt_secret():
+    with patch.dict(os.environ, {"CI_MODE": "1"}, clear=True):
+        _reload_config_without_dotenv()
+        assert config.JWT_SECRET_KEY == (
+            "alphashri-dev-secret-key-do-not-use-in-production"
+        )
+    importlib.reload(config)
+
+
+@pytest.mark.unit
+def test_explicit_jwt_secret_is_used_in_production():
+    with patch.dict(
+        os.environ,
+        {"ENVIRONMENT": "production", "JWT_SECRET_KEY": "an-explicit-prod-secret"},
+        clear=True,
+    ):
+        _reload_config_without_dotenv()
+        assert config.JWT_SECRET_KEY == "an-explicit-prod-secret"
+    importlib.reload(config)

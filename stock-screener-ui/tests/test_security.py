@@ -422,17 +422,107 @@ class TestSessionManagement:
         assert len(sessions) >= 2
 
 
+class TestAuthHardening:
+    """Regression tests for the independent auth audit findings."""
+
+    def _login(self, client, test_user, test_password):
+        response = client.post("/api/auth/login", json={
+            "email": test_user.email,
+            "password": test_password,
+        })
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def test_logout_from_body_kills_the_access_token(
+        self, client, test_user, test_password
+    ):
+        tokens = self._login(client, test_user, test_password)
+
+        assert client.post(
+            "/api/auth/logout",
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+            json={"refresh_token": tokens["refresh_token"]},
+        ).status_code == 200
+
+        assert client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        ).status_code == 401
+
+    def test_refresh_replay_revokes_every_session(
+        self, client, test_user, test_password, db
+    ):
+        first = self._login(client, test_user, test_password)
+        second = self._login(client, test_user, test_password)
+
+        assert client.post(
+            "/api/auth/refresh", json={"refresh_token": first["refresh_token"]}
+        ).status_code == 200
+        assert client.post(
+            "/api/auth/refresh", json={"refresh_token": first["refresh_token"]}
+        ).status_code == 401
+
+        active = db.query(UserSession).filter(
+            UserSession.user_id == test_user.id, UserSession.revoked == False
+        ).all()
+        assert active == []
+        assert client.post(
+            "/api/auth/refresh", json={"refresh_token": second["refresh_token"]}
+        ).status_code == 401
+
+    def test_registration_enforces_password_policy(self, client):
+        for password in ("short", "A" * 73):
+            response = client.post("/api/auth/register", json={
+                "email": f"policy-{len(password)}@example.com",
+                "password": password,
+            })
+            assert response.status_code == 422, (password[:10], response.text)
+
+    def test_unknown_account_still_spends_bcrypt_time(self, client, monkeypatch):
+        from api import auth
+
+        seen = []
+        real = auth.verify_password
+        monkeypatch.setattr(
+            auth,
+            "verify_password",
+            lambda password, hashed: seen.append(hashed) or real(password, hashed),
+        )
+
+        assert client.post("/api/auth/login", json={
+            "email": "does-not-exist@example.com",
+            "password": "SomePassword123!",
+        }).status_code == 401
+        assert seen == [auth._DUMMY_PASSWORD_HASH]
+
+
 @pytest.mark.unit
 class TestBruteForceProtection:
     """Tests for brute force attack protection."""
 
-    def test_multiple_failed_logins_allowed(self, client, test_user):
-        for i in range(10):
+    def test_repeated_failed_logins_are_throttled(self, client, test_user):
+        from api.auth import LOGIN_MAX_ATTEMPTS
+
+        for i in range(LOGIN_MAX_ATTEMPTS):
             response = client.post("/api/auth/login", json={
                 "email": test_user.email,
                 "password": f"WrongPassword{i}"
             })
             assert response.status_code == 401
+
+        locked = client.post("/api/auth/login", json={
+            "email": test_user.email,
+            "password": "WrongPasswordAgain"
+        })
+        assert locked.status_code == 429
+        assert "retry-after" in {k.lower() for k in locked.headers}
+
+        # The lockout also covers the correct password until the window ends.
+        still_locked = client.post("/api/auth/login", json={
+            "email": test_user.email,
+            "password": "SecureTestPassword123!"
+        })
+        assert still_locked.status_code == 429
 
     def test_login_error_message_does_not_reveal_user_existence(self, client):
         response = client.post("/api/auth/login", json={

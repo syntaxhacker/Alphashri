@@ -455,6 +455,26 @@ def validate_uuid():
 
 
 @pytest.fixture(autouse=True, scope="function")
+def reset_auth_security_state():
+    """Login throttling and the access-token deny list are process-global.
+
+    Without a per-test reset, a lockout or a logged-out jti from one test would
+    leak into the next one that shares the same client IP or email address.
+    """
+    from api import auth as auth_module
+
+    def _reset() -> None:
+        for name in ("reset_login_throttle", "reset_revoked_tokens"):
+            reset = getattr(auth_module, name, None)
+            if reset is not None:
+                reset()
+
+    _reset()
+    yield
+    _reset()
+
+
+@pytest.fixture(autouse=True, scope="function")
 def reset_trading_module_state():
     """Reset trading module state before and after each test."""
     def _reset():
