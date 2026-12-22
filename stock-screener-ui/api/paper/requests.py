@@ -2,8 +2,14 @@
 Pydantic request/response models for Paper Trading API.
 """
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional
+
+
+#: Upper bound on symbols in one price update. The paper portfolio is capped
+#: at a handful of positions per strategy; 1,000 leaves headroom while keeping
+#: the request body and the per-symbol lock-held loop bounded.
+MAX_UPDATE_PRICE_SYMBOLS = 1000
 
 
 class OrderRequest(BaseModel):
@@ -22,11 +28,20 @@ class ClosePositionRequest(BaseModel):
 
 
 class ResetRequest(BaseModel):
-    capital: float = 1000000
+    capital: float = Field(1000000, gt=0, le=1_000_000_000_000)
 
 
 class UpdatePricesRequest(BaseModel):
-    prices: dict
+    prices: dict[str, float]
+
+    @field_validator("prices")
+    @classmethod
+    def _cap_symbols(cls, prices: dict) -> dict:
+        if len(prices) > MAX_UPDATE_PRICE_SYMBOLS:
+            raise ValueError(
+                f"prices supports at most {MAX_UPDATE_PRICE_SYMBOLS} symbols"
+            )
+        return prices
 
 
 class StrategyConfigUpdate(BaseModel):

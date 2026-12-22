@@ -3107,7 +3107,7 @@ def _seed_user_screeners(session, user_id: int):
 
 
 @app.get("/api/screeners", tags=["screeners"], summary="List saved screeners")
-async def get_screeners(user: User = Depends(_lazy("get_current_user"))):
+def get_screeners(user: User = Depends(_lazy("get_current_user"))):
     session = _lazy("SessionLocal")()
     try:
         _seed_user_screeners(session, user.id)
@@ -3165,7 +3165,7 @@ async def get_screeners(user: User = Depends(_lazy("get_current_user"))):
 
 
 @app.post("/api/screeners", tags=["screeners"], summary="Create a saved screener")
-async def create_screener(
+def create_screener(
     screener: ScreenerCreate,
     user: User = Depends(_lazy("get_current_user"))
 ):
@@ -3193,7 +3193,7 @@ async def create_screener(
 
 
 @app.put("/api/screeners/{screener_id}", tags=["screeners"], summary="Update a saved screener")
-async def update_screener(
+def update_screener(
     screener_id: int,
     screener: ScreenerUpdate,
     user: User = Depends(_lazy("get_current_user"))
@@ -3230,7 +3230,7 @@ async def update_screener(
 
 
 @app.delete("/api/screeners/{screener_id}", tags=["screeners"], summary="Delete a saved screener")
-async def delete_screener(
+def delete_screener(
     screener_id: int,
     user: User = Depends(_lazy("get_current_user"))
 ):

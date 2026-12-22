@@ -679,7 +679,9 @@ def _news_queue_stats() -> dict:
 async def get_news_queue_status(current_user=Depends(get_current_user)):
     _require_admin(current_user)
     try:
-        return _news_queue_stats()
+        # Polled every few seconds by the admin panel; the stats helper runs
+        # several SQL queries, so keep the event loop free.
+        return await asyncio.to_thread(_news_queue_stats)
     except Exception as e:
         return {
             "queue": {"pending": 0, "processing": 0, "done": 0, "failed": 0, "total": 0},

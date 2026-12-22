@@ -7,7 +7,7 @@ from typing import Optional
 
 import pandas as pd
 
-from fastapi import HTTPException, Depends
+from fastapi import HTTPException, Depends, Query
 from pydantic import BaseModel, Field
 
 from api.auth import get_current_user
@@ -57,7 +57,9 @@ def _resolve_trade_bot_ids(trades: list, db=None) -> list:
 # FastAPI runs them on the anyio worker pool instead of the event loop.
 @router.get("/trades")
 def get_trades(
-    limit: int = 50,
+    # Bounded: a negative LIMIT means "no limit" in SQLite, so an uncapped
+    # limit could return the whole trade history. Reject instead of truncating.
+    limit: int = Query(50, ge=1, le=500),
     date: Optional[str] = None,
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,

@@ -227,7 +227,10 @@ def _stop_runner_locked(user_id: int) -> dict:
 @router.get("/bot/status")
 async def get_paper_bot_status(user: "User" = Depends(get_current_user)):
     """Get background paper trading runner status for the current user."""
-    return _public_bot_status(_get_bot_status(_get_user_id(user)))
+    # _get_bot_status stats/reads the pid file, reads /proc/<pid> and may take
+    # a flock - keep that off the event loop like start/stop already are.
+    status = await asyncio.to_thread(_get_bot_status, _get_user_id(user))
+    return _public_bot_status(status)
 
 
 @router.post("/bot/start")

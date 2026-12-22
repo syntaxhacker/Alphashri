@@ -33,6 +33,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Query
 
+from api.reports_api._dates import validate_date
 from api.reports_api._time import now_ist as _now_ist, today_str as _today_ist
 from api.reports_api.report_io import read_jsonl
 
@@ -536,7 +537,9 @@ def get_chain10s(
     """Slim 10-second chain snapshots for a session (newest ``limit``)."""
     # Direct (non-HTTP) callers pass the FastAPI Query sentinel for omitted
     # params; normalise before comparing.
-    date_str = date if isinstance(date, str) and date else _today_ist()
+    # Validate before the value becomes a file name: the day file path is
+    # built from it, so an unchecked date could walk out of the chain directory.
+    date_str = validate_date(date if isinstance(date, str) and date else _today_ist())
     start = start if isinstance(start, str) else None
     end = end if isinstance(end, str) else None
     limit = limit if isinstance(limit, int) else 240

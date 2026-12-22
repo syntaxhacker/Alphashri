@@ -22,6 +22,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Query
 
 from config import IST
+from api.reports_api._dates import validate_date
 from api.reports_api._time import now_iso as _now_iso, today_str as _today_ist
 from api.reports_api.report_io import read_jsonl
 
@@ -113,7 +114,10 @@ def get_spot_blasts(
     Pure read of the tick tape (no provider calls). Deduped into 30 s buckets,
     keeping the largest displacement, so a single run is one alert.
     """
-    date_str = date if isinstance(date, str) and date else _today_ist()
+    # Validate before the value becomes a file name: this endpoint is
+    # unauthenticated and the day file path is built from it, so an unchecked
+    # date could walk out of the tape directory.
+    date_str = validate_date(date if isinstance(date, str) and date else _today_ist())
     window = window if isinstance(window, int) else 10
     min_pts = float(min_pts) if isinstance(min_pts, (int, float)) else 8.0
     lookback_min = lookback_min if isinstance(lookback_min, int) else 6
@@ -256,7 +260,10 @@ def get_nifty_blasts(
     All three read tapes we already write (1 s ticks + 10 s chain); no provider
     calls. Each kind is deduped into 30 s buckets so one run is one alert.
     """
-    date_str = date if isinstance(date, str) and date else _today_ist()
+    # Validate before the value becomes a file name: this endpoint is
+    # unauthenticated and the day file path is built from it, so an unchecked
+    # date could walk out of the tape directory.
+    date_str = validate_date(date if isinstance(date, str) and date else _today_ist())
     lookback_min = lookback_min if isinstance(lookback_min, int) else 5
     limit = limit if isinstance(limit, int) else 40
 
@@ -337,7 +344,10 @@ def get_nifty_ticks(
     """1-second spot ticks (newest ``limit``), optionally windowed by HH:MM."""
     # Direct (non-HTTP) callers pass the FastAPI Query sentinel for omitted
     # params; normalise before comparing.
-    date_str = date if isinstance(date, str) and date else _today_ist()
+    # Validate before the value becomes a file name: this endpoint is
+    # unauthenticated and the day file path is built from it, so an unchecked
+    # date could walk out of the tape directory.
+    date_str = validate_date(date if isinstance(date, str) and date else _today_ist())
     start = start if isinstance(start, str) else None
     end = end if isinstance(end, str) else None
     limit = limit if isinstance(limit, int) else 2000
