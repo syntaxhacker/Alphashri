@@ -39,7 +39,7 @@ class StockLevelBook(Base):
     high_last_touch_52w = Column(String(10), nullable=True)
     low_last_touch_52w = Column(String(10), nullable=True)
     computed_at = Column(DateTime, nullable=True)
-    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now(), nullable=False)
 
     def to_dict(self) -> dict:
         return {

@@ -601,36 +601,8 @@ async def invalidate_screener_cache_endpoint(
 
 # ── News Analysis Queue ────────────────────────────────────────────────
 
-_QUEUE_TABLE_CREATED = False
-
-
-def _ensure_queue_table():
-    global _QUEUE_TABLE_CREATED
-    if _QUEUE_TABLE_CREATED:
-        return
-    from sqlalchemy import text
-    from db.database import engine as _eng
-    with _eng.connect() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS news_analysis_queue (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                article_id INTEGER NOT NULL,
-                status VARCHAR(20) DEFAULT 'pending',
-                attempt INTEGER DEFAULT 0,
-                error TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (article_id) REFERENCES news_articles(id)
-            )
-        """))
-        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_news_analysis_queue_status ON news_analysis_queue(status)"))
-        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_news_analysis_queue_article_id ON news_analysis_queue(article_id)"))
-        conn.commit()
-    _QUEUE_TABLE_CREATED = True
-
 
 def _news_queue_stats() -> dict:
-    _ensure_queue_table()
     empty = {
         "queue": {"pending": 0, "processing": 0, "done": 0, "failed": 0, "total": 0},
         "needs_analysis": {"broken_summary": 0, "null_analysis": 0},
@@ -772,10 +744,9 @@ async def enqueue_news_analysis(body: NewsQueueEnqueueRequest, current_user=Depe
     )
 
     def _enqueue() -> int:
-        # Sync DB work (table ensure + write transaction) runs in a worker
-        # thread: it must not stall the event loop while the SQLite writer is
-        # busy with a background recorder.
-        _ensure_queue_table()
+        # Sync DB work (write transaction) runs in a worker thread: it must not
+        # stall the event loop while the SQLite writer is busy with a
+        # background recorder.
         with _eng.connect() as conn:
             conn.execute(text("DELETE FROM news_analysis_queue WHERE status = 'pending'"))
             conn.execute(insert_sql, {"limit": effective_limit})
@@ -796,7 +767,6 @@ class NewsQueueProcessRequest(BaseModel):
 @router.post("/api/admin/news-queue/process")
 async def process_news_queue(body: NewsQueueProcessRequest, current_user=Depends(get_current_user)):
     _require_admin(current_user)
-    _ensure_queue_table()
 
     from sqlalchemy import text
     from db.database import engine as _eng

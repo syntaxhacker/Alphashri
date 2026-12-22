@@ -33,7 +33,15 @@ class ChatMessage(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     uuid = Column(String(36), unique=True, nullable=False, index=True)
-    conversation_id = Column(Integer, ForeignKey("chat_conversations.id"), nullable=False, index=True)
+    # ondelete matches the FK created by migration k0e1f2g3h4b5 (CASCADE):
+    # deleting a conversation deletes its messages. The relationship's
+    # delete-orphan cascade only covers ORM deletes, so keep the DB-level one.
+    conversation_id = Column(
+        Integer,
+        ForeignKey("chat_conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
     role = Column(String(20), nullable=False)
     content = Column(Text, nullable=False)
     ticker = Column(String(20), nullable=True)
