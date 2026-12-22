@@ -189,14 +189,215 @@ def _get_instrument_keys(user_id: int) -> tuple[list[str], dict[str, str]]:
     return instrument_keys, sym_to_key
 
 
+# --- Shared upstream fan-out -------------------------------------------------
+# One Upstox WebSocket per distinct instrument-key set, fanned out to every SSE
+# subscriber that needs it. Each subscriber gets its own small bounded mailbox;
+# a slow client loses its OLDEST queued tick instead of growing without bound.
+
+
+def _make_streamer(token: str):
+    """Build the Upstox V3 streamer (lazy import; tests replace this factory)."""
+    import upstox_client
+    from upstox_client import MarketDataStreamerV3
+
+    cfg = upstox_client.Configuration()
+    cfg.access_token = token
+    client = upstox_client.ApiClient(cfg)
+    return MarketDataStreamerV3(client, [], mode="ltpc")
+
+
+class _Subscriber:
+    """One SSE client's bounded mailbox, fed from the upstream thread."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop, maxsize: int):
+        self.loop = loop
+        self.queue: asyncio.Queue = asyncio.Queue(maxsize=maxsize)
+        self.dropped = 0
+        self.closed = False
+
+    def _deliver(self, event: dict) -> None:
+        if self.closed:
+            return
+        if self.queue.full():
+            try:
+                self.queue.get_nowait()  # drop-oldest: a slow client gets fresh data
+            except asyncio.QueueEmpty:
+                pass
+            self.dropped += 1
+        try:
+            self.queue.put_nowait(event)
+        except asyncio.QueueFull:
+            pass
+
+    def offer(self, event: dict) -> None:
+        """Hand an event from the Upstox thread to this subscriber's loop."""
+        if self.closed:
+            return
+        try:
+            self.loop.call_soon_threadsafe(self._deliver, event)
+        except RuntimeError:  # loop already closed
+            self.closed = True
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _Feed:
+    """One upstream streamer thread shared by subscribers with the same keys."""
+
+    def __init__(self, keys: tuple[str, ...], token: str, key_to_sym: dict[str, str]):
+        self.keys = keys
+        self.token = token
+        self.key_to_sym = key_to_sym
+        self.subscribers: dict[int, _Subscriber] = {}
+        self.closed = threading.Event()
+        self.thread = threading.Thread(
+            target=self._run, name="paper-live-feed", daemon=True
+        )
+
+    def start(self) -> None:
+        self.thread.start()
+
+    def stop(self) -> None:
+        self.closed.set()
+
+    def broadcast(self, event: dict) -> None:
+        for subscriber in list(self.subscribers.values()):
+            subscriber.offer(event)
+
+    def _run(self) -> None:
+        streamer_instance = None
+        try:
+            streamer = _make_streamer(self.token)
+            streamer_instance = streamer
+
+            def on_message(data):
+                if self.closed.is_set():
+                    return
+                feeds = data.get("feeds", {}) if isinstance(data, dict) else {}
+                current_ts = data.get("currentTs", "")
+                for instrument_key, feed in feeds.items():
+                    if not isinstance(feed, dict):
+                        continue
+                    ltpc = feed.get("ltpc", {})
+                    if ltpc.get("ltp") is not None:
+                        sym = self.key_to_sym.get(instrument_key) or (
+                            instrument_key.split("|")[-1]
+                            if "|" in instrument_key
+                            else instrument_key
+                        )
+                        _ltpc_src = ltpc
+                        if (
+                            _ltpc_src.get("cp") is None
+                            and _ltpc_src.get("prev_close") is None
+                            and _ltpc_src.get("previous_close") is None
+                        ):
+                            for _k in ("cp", "prev_close", "previous_close"):
+                                if isinstance(feed, dict) and feed.get(_k) is not None:
+                                    _ltpc_src = {**ltpc, _k: feed.get(_k)}
+                                    break
+                        event = _build_price_event(
+                            instrument_key, sym, _ltpc_src, current_ts,
+                        )
+                        if event is not None:
+                            self.broadcast(event)
+
+            def on_error(err):
+                if self.closed.is_set():
+                    return
+                # Raw upstream exception text stays in the server log.
+                logger.warning("Upstox live price feed error: %r", err)
+                self.broadcast(_error_event(
+                    "upstox_stream_error",
+                    "Live price feed error. Retry shortly.",
+                ))
+
+            def on_open():
+                streamer.subscribe(list(self.keys), "ltpc")
+
+            streamer.on("message", on_message)
+            streamer.on("error", on_error)
+            streamer.on("open", on_open)
+            streamer.connect()
+
+            while not self.closed.is_set():
+                self.closed.wait(timeout=1)
+        except Exception:
+            # Full traceback (raw exception) goes to the server log only.
+            logger.exception("live price streamer failed")
+            if not self.closed.is_set():
+                self.broadcast(_error_event(
+                    "live_stream_failed",
+                    "Live price stream unavailable. Retry shortly.",
+                ))
+        finally:
+            if streamer_instance:
+                try:
+                    streamer_instance.disconnect()
+                except Exception:
+                    pass
+
+
+class _Subscription:
+    """Handle returned by the hub; pass it back to unsubscribe."""
+
+    def __init__(self, feed: _Feed, subscriber: _Subscriber):
+        self.feed = feed
+        self.subscriber = subscriber
+
+
+class _LiveFeedHub:
+    """Reference-counted registry of shared upstream feeds."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._feeds: dict[tuple[str, ...], _Feed] = {}
+
+    def subscribe(
+        self,
+        instrument_keys: list[str],
+        sym_to_key: dict[str, str],
+        token: str,
+        loop: asyncio.AbstractEventLoop,
+        maxsize: int = 256,
+    ) -> _Subscription:
+        keys = tuple(sorted(set(instrument_keys)))
+        key_to_sym = {v: k for k, v in sym_to_key.items()}
+        with self._lock:
+            feed = self._feeds.get(keys)
+            if feed is None:
+                feed = _Feed(keys, token, key_to_sym)
+                self._feeds[keys] = feed
+                feed.start()
+            subscriber = _Subscriber(loop, maxsize)
+            feed.subscribers[id(subscriber)] = subscriber
+        return _Subscription(feed, subscriber)
+
+    def unsubscribe(self, subscription: _Subscription) -> None:
+        subscription.subscriber.close()
+        feed = subscription.feed
+        with self._lock:
+            feed.subscribers.pop(id(subscription.subscriber), None)
+            if not feed.subscribers and self._feeds.get(feed.keys) is feed:
+                del self._feeds[feed.keys]
+                feed.stop()
+
+    def subscriber_count(self, instrument_keys: list[str]) -> int:
+        keys = tuple(sorted(set(instrument_keys)))
+        with self._lock:
+            feed = self._feeds.get(keys)
+            return len(feed.subscribers) if feed else 0
+
+
+_hub = _LiveFeedHub()
+
+
 @router.get("/stream")
 async def live_price_stream(user: User = Depends(get_current_user)):
     """
     SSE endpoint that streams live LTP updates for all open positions.
     Uses Upstox MarketDataStreamerV3 (WebSocket V3, mode=ltpc).
     """
-    import queue as thr_queue
-
     async def event_generator():
         loop = asyncio.get_running_loop()
 
@@ -246,112 +447,16 @@ async def live_price_stream(user: User = Depends(get_current_user)):
         if len(instrument_keys) > 5000:
             instrument_keys = instrument_keys[:5000]
 
-        key_to_sym = {v: k for k, v in sym_to_key.items()}
-        # maxsize 10000 to bound memory; overflow is dropped gracefully via Full exception
-        q: thr_queue.Queue = thr_queue.Queue(maxsize=10000)
-        closed = threading.Event()
-
-        def _run_streamer():
-            streamer_instance = None
-            try:
-                import upstox_client
-                from upstox_client import MarketDataStreamerV3
-
-                cfg = upstox_client.Configuration()
-                cfg.access_token = token
-                client = upstox_client.ApiClient(cfg)
-
-                streamer = MarketDataStreamerV3(client, [], mode="ltpc")
-                streamer_instance = streamer
-
-                def on_message(data):
-                    if closed.is_set():
-                        return
-                    feeds = data.get("feeds", {}) if isinstance(data, dict) else {}
-                    current_ts = data.get("currentTs", "")
-                    for instrument_key, feed in feeds.items():
-                        if not isinstance(feed, dict):
-                            continue
-                        ltpc = feed.get("ltpc", {})
-                        if ltpc.get("ltp") is not None:
-                            sym = key_to_sym.get(instrument_key) or (
-                                instrument_key.split("|")[-1]
-                                if "|" in instrument_key
-                                else instrument_key
-                            )
-                            _ltpc_src = ltpc
-                            if (
-                                _ltpc_src.get("cp") is None
-                                and _ltpc_src.get("prev_close") is None
-                                and _ltpc_src.get("previous_close") is None
-                            ):
-                                for _k in ("cp", "prev_close", "previous_close"):
-                                    if isinstance(feed, dict) and feed.get(_k) is not None:
-                                        _ltpc_src = {**ltpc, _k: feed.get(_k)}
-                                        break
-                            event = _build_price_event(
-                                instrument_key, sym, _ltpc_src, current_ts,
-                            )
-                            if event is None:
-                                continue
-                            try:
-                                q.put_nowait(event)
-                            except thr_queue.Full:
-                                pass
-
-                def on_error(err):
-                    if closed.is_set():
-                        return
-                    # Raw upstream exception text stays in the server log.
-                    logger.warning("Upstox live price feed error: %r", err)
-                    try:
-                        q.put_nowait(_error_event(
-                            "upstox_stream_error",
-                            "Live price feed error. Retry shortly.",
-                        ))
-                    except thr_queue.Full:
-                        pass
-
-                def on_open():
-                    streamer.subscribe(instrument_keys, "ltpc")
-
-                streamer.on("message", on_message)
-                streamer.on("error", on_error)
-                streamer.on("open", on_open)
-                streamer.connect()
-
-                while not closed.is_set():
-                    closed.wait(timeout=1)
-
-            except Exception:
-                # Full traceback (raw exception) goes to the server log only.
-                logger.exception("live price streamer failed")
-                if not closed.is_set():
-                    try:
-                        q.put_nowait(_error_event(
-                            "live_stream_failed",
-                            "Live price stream unavailable. Retry shortly.",
-                        ))
-                    except thr_queue.Full:
-                        pass
-            finally:
-                if streamer_instance:
-                    try:
-                        streamer_instance.disconnect()
-                    except Exception:
-                        pass
-
-        thread = threading.Thread(target=_run_streamer, daemon=True)
-        thread.start()
+        subscription = _hub.subscribe(instrument_keys, sym_to_key, token, loop)
 
         try:
             yield "event: connected\ndata: {}\n\n"
             while True:
                 try:
-                    event = await loop.run_in_executor(
-                        None, lambda: q.get(timeout=30)
+                    event = await asyncio.wait_for(
+                        subscription.subscriber.queue.get(), timeout=30
                     )
-                except thr_queue.Empty:
+                except asyncio.TimeoutError:
                     yield "event: heartbeat\ndata: {}\n\n"
                     continue
 
@@ -362,7 +467,7 @@ async def live_price_stream(user: User = Depends(get_current_user)):
                 if event.get("type") == "price":
                     yield f"event: price\ndata: {json.dumps(event)}\n\n"
         finally:
-            closed.set()
+            _hub.unsubscribe(subscription)
 
     return StreamingResponse(
         event_generator(),
