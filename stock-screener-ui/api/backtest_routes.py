@@ -338,6 +338,50 @@ def _clip_frame_to_window(df, start, end):
         return df
 
 
+def _fetch_tf_frame(symbol: str, tf_minutes: int, date_range_start, date_range_end):
+    """Provider frame for ``tf``; None on any failure so the route falls back.
+
+    Blocking (Upstox HTTP + pandas index work) - the async route calls this
+    through a thread, never directly on the event loop.
+    """
+    from datetime import datetime, timedelta
+
+    import config as app_config
+
+    try:
+        from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
+        upstox_api = UpstoxAPI(
+            api_key=app_config.UPSTOX_API_KEY or "",
+            api_secret=app_config.UPSTOX_API_SECRET or "",
+            quiet=True,
+        )
+        try:
+            upstox_api.auth_handler.access_token = get_upstox_token()
+        except Exception:
+            upstox_api.auth_handler.access_token = None
+        from_date = (date_range_start - timedelta(days=2)).strftime('%Y-%m-%d')
+        to_date = (date_range_end + timedelta(days=2)).strftime('%Y-%m-%d')
+        use_intraday = (
+            tf_minutes <= 60
+            and date_range_end.date() == datetime.now(app_config.IST).date()
+        )
+        tf_map = {1: ('minutes', 1), 5: ('minutes', 5), 15: ('minutes', 15), 30: ('minutes', 30), 60: ('hours', 1), 240: ('hours', 4), 10080: ('weeks', 1), 43200: ('months', 1)}
+        unit, interval = tf_map.get(tf_minutes, ('minutes', 1))
+        sym = symbol.upper()
+        if use_intraday:
+            df_tf = upstox_api.fetch_intraday_data_v3(sym, interval=str(interval))
+        else:
+            df_tf = upstox_api.fetch_historical_data_v3(
+                sym, unit=unit, interval=interval,
+                to_date=to_date, from_date=from_date,
+            )
+        if df_tf is not None and not df_tf.empty and df_tf.index.tz is not None:
+            df_tf.index = df_tf.index.tz_convert(app_config.IST).tz_localize(None)
+        return df_tf
+    except Exception:
+        return None
+
+
 def _daily_candles_from_native(candles):
     """Aggregate native intraday candles to one bar per session date.
 
@@ -704,8 +748,6 @@ async def get_chart_data(
     current_user=Depends(get_current_user),
 ):
     import pandas as pd
-    from datetime import datetime, timedelta
-    import config as app_config
     from backtest.chart_data import build_chart_data_for_symbol
 
     cache = _backtest_handler.backtest_cache.get(current_user.id, {})
@@ -777,7 +819,7 @@ async def get_chart_data(
             )
             cached_chart = _chart_tf_cache.get(chart_cache_key)
             if cached_chart is not None:
-                return _sanitize_for_json(cached_chart)
+                return await asyncio.to_thread(_sanitize_for_json, cached_chart)
 
             # 1D may be coarser than the native frame (ORB runs on 5m):
             # aggregate to one bar per session instead of relabelling 5m bars
@@ -797,37 +839,10 @@ async def get_chart_data(
                 # Upstox client); any failure falls through to the shared
                 # chart-pattern provider + cached-frame fallback below.
                 if date_range_start is not None and isinstance(native_candles_df, dict) is False:
-                    try:
-                        from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
-                        upstox_api = UpstoxAPI(
-                            api_key=app_config.UPSTOX_API_KEY or "",
-                            api_secret=app_config.UPSTOX_API_SECRET or "",
-                            quiet=True,
-                        )
-                        try:
-                            upstox_api.auth_handler.access_token = get_upstox_token()
-                        except Exception:
-                            upstox_api.auth_handler.access_token = None
-                        from_date = (date_range_start - timedelta(days=2)).strftime('%Y-%m-%d')
-                        to_date = (date_range_end + timedelta(days=2)).strftime('%Y-%m-%d')
-                        use_intraday = (
-                            tf_minutes <= 60
-                            and date_range_end.date() == datetime.now(app_config.IST).date()
-                        )
-                        tf_map = {1: ('minutes', 1), 5: ('minutes', 5), 15: ('minutes', 15), 30: ('minutes', 30), 60: ('hours', 1), 240: ('hours', 4), 10080: ('weeks', 1), 43200: ('months', 1)}
-                        unit, interval = tf_map.get(tf_minutes, ('minutes', 1))
-                        sym = symbol.upper()
-                        if use_intraday:
-                            df_tf = upstox_api.fetch_intraday_data_v3(sym, interval=str(interval))
-                        else:
-                            df_tf = upstox_api.fetch_historical_data_v3(
-                                sym, unit=unit, interval=interval,
-                                to_date=to_date, from_date=from_date,
-                            )
-                        if df_tf is not None and not df_tf.empty and df_tf.index.tz is not None:
-                            df_tf.index = df_tf.index.tz_convert(app_config.IST).tz_localize(None)
-                    except Exception:
-                        df_tf = None
+                    df_tf = await asyncio.to_thread(
+                        _fetch_tf_frame,
+                        symbol, tf_minutes, date_range_start, date_range_end,
+                    )
 
                 if df_tf is None or df_tf.empty:
                     df_tf = await asyncio.to_thread(
@@ -856,7 +871,8 @@ async def get_chart_data(
         else:
             candles_df = native_candles_df
 
-        chart_data = build_chart_data_for_symbol(
+        chart_data = await asyncio.to_thread(
+            build_chart_data_for_symbol,
             symbol, candles_df, trades, or_minutes,
             include_52w_line=include_52w_line,
             visuals=cached_visuals,
@@ -864,7 +880,7 @@ async def get_chart_data(
         )
         if chart_cache_key is not None:
             _chart_tf_cache.put(chart_cache_key, chart_data)
-        return _sanitize_for_json(chart_data)
+        return await asyncio.to_thread(_sanitize_for_json, chart_data)
     except HTTPException:
         raise
     except Exception:

@@ -166,6 +166,85 @@ class TestRunOffloadResponsiveness:
         assert order == ["probe", "run"]
 
 
+class TestChartDataOffloadResponsiveness:
+    """GET /api/backtest/chart/{symbol}: provider fetch, chart build and
+    response sanitising are all blocking and must run off the loop."""
+
+    def _seed_cache(self):
+        candles = pd.DataFrame(
+            {"close": [1.0, 2.0]},
+            index=pd.to_datetime(["2026-01-01", "2026-01-02"]),
+        )
+        routes._backtest_handler.backtest_cache[7] = {
+            "candles": {"SYNTH": candles},
+            "chart_data": {"SYNTH": {"trades": [], "visuals": None}},
+            "config": {"params": {}},
+            "strategy": "orb",
+        }
+
+    def _drop_cache(self):
+        routes._backtest_handler.backtest_cache.pop(7, None)
+
+    def test_blocking_chart_build_does_not_starve_loop(self, monkeypatch):
+        def blocking_build(*args, **kwargs):
+            time.sleep(0.8)
+            return {"SYNTH": {"trades": []}}
+
+        monkeypatch.setattr(
+            "backtest.chart_data.build_chart_data_for_symbol", blocking_build)
+        self._seed_cache()
+        try:
+            async def go():
+                return await routes.get_chart_data(
+                    "SYNTH", None, SimpleNamespace(id=7))
+
+            order, _probe_ms, result = asyncio.run(_probe_first(go))
+        finally:
+            self._drop_cache()
+        assert order == ["probe", "run"]
+        assert result == {"SYNTH": {"trades": []}}
+
+    def test_blocking_provider_fetch_does_not_starve_loop(self, monkeypatch):
+        from upstox_trader.config_and_utils import upstox_api as upstox_mod
+
+        class SlowClient:
+            def __init__(self, *args, **kwargs):
+                self.auth_handler = SimpleNamespace(access_token=None)
+
+            def fetch_historical_data_v3(self, *args, **kwargs):
+                time.sleep(0.8)
+                return None
+
+            def fetch_intraday_data_v3(self, *args, **kwargs):
+                time.sleep(0.8)
+                return None
+
+        monkeypatch.setattr(upstox_mod, "UpstoxAPI", SlowClient)
+        monkeypatch.setattr(routes, "get_upstox_token", lambda: "test-token")
+        monkeypatch.setattr(
+            routes, "_fallback_tf_candles",
+            lambda *a, **k: pd.DataFrame(
+                {"close": [1.0]},
+                index=pd.to_datetime(["2026-01-02"]),
+            ),
+        )
+        monkeypatch.setattr(
+            "backtest.chart_data.build_chart_data_for_symbol",
+            lambda *a, **k: {"SYNTH": {"trades": []}},
+        )
+        self._seed_cache()
+        try:
+            async def go():
+                return await routes.get_chart_data(
+                    "SYNTH", "5", SimpleNamespace(id=7))
+
+            order, _probe_ms, result = asyncio.run(_probe_first(go))
+        finally:
+            self._drop_cache()
+        assert order == ["probe", "run"]
+        assert result == {"SYNTH": {"trades": []}}
+
+
 class TestWalkForwardOffloadResponsiveness:
     def test_blocking_handler_does_not_starve_loop(self, monkeypatch):
         _patch_cache_off(monkeypatch)
