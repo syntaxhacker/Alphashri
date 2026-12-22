@@ -543,3 +543,279 @@ export async function fetchNotifierCatalog(
   const body = await fetchNotifierGetJson(`${BASE}/catalog`, "Failed to load notification types", signal);
   return parseNotifierCatalog(body);
 }
+
+// --------------------------------------------------------------------------- //
+// Index alerts (`GET/PUT /notifications/index-alerts`, scope
+// `notifier.index_alerts`): per-user rules on NIFTY/BANKNIFTY. A level rule
+// fires when the index crosses a price; a constituent_move rule fires when any
+// index member moves `threshold_pct` within `window_min` (5 is the only
+// supported window). The backend stores the whole list per PUT, so every
+// enable/delete is a full-list save guarded by the revision it read.
+// --------------------------------------------------------------------------- //
+
+export type IndexAlertKind = "level" | "constituent_move";
+
+/** Canonical index ids; the backend only ticks these two (service ticker map). */
+export const INDEX_ALERT_INDEXES = ["NIFTY", "BANKNIFTY"] as const;
+export type IndexAlertIndex = (typeof INDEX_ALERT_INDEXES)[number];
+
+export const INDEX_ALERT_DEFAULT_THRESHOLD_PCT = 0.02;
+export const INDEX_ALERT_MAX_THRESHOLD_PCT = 50;
+export const INDEX_ALERT_WINDOW_MIN = 5;
+export const MAX_INDEX_ALERTS = 20;
+
+/** One stored index alert; kind-specific fields are null on the other kind. */
+export interface IndexAlert {
+  id: string;
+  index: string;
+  kind: IndexAlertKind;
+  level: number | null;
+  direction: string;
+  enabled: boolean;
+  cooldown_sec: number | null;
+  threshold_pct: number | null;
+  window_min: number | null;
+}
+
+export interface IndexAlertsResponse {
+  items: IndexAlert[];
+  revision: string | null;
+  base_revision: string | null;
+}
+
+const INDEX_NAME_ALIASES: Record<string, string> = {
+  NSEI: "NIFTY",
+  NIFTY50: "NIFTY",
+  "NIFTY 50": "NIFTY",
+  NIFTY_50: "NIFTY",
+  NSEBANK: "BANKNIFTY",
+  "BANK NIFTY": "BANKNIFTY",
+  BANK_NIFTY: "BANKNIFTY",
+};
+
+/** Canonical index spelling (upper, `^` stripped, ticker alias folded). */
+export function canonicalIndexName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const raw = value.trim().toUpperCase().replace(/^\^/, "").replace(/\s+/g, " ");
+  if (raw === "") return null;
+  return INDEX_NAME_ALIASES[raw] ?? raw;
+}
+
+function normalizeIndexAlertKind(value: unknown): IndexAlertKind | null {
+  if (value == null || value === "") return "level";
+  if (typeof value !== "string") return null;
+  const key = value.trim().toLowerCase().replaceAll("-", "_");
+  if (key === "constituent" || key === "move" || key === "constituent_move") {
+    return "constituent_move";
+  }
+  if (key === "level" || key === "price") return "level";
+  return null;
+}
+
+const LEVEL_DIRECTION_ALIASES: Record<string, string> = {
+  up: "above",
+  down: "below",
+  both: "any",
+  crosses: "any",
+};
+const MOVE_DIRECTION_ALIASES: Record<string, string> = {
+  above: "up",
+  below: "down",
+  both: "any",
+  crosses: "any",
+};
+
+/** Read-side direction: aliases fold to the kind's vocabulary, junk → any. */
+function normalizeIndexAlertDirection(kind: IndexAlertKind, value: unknown): string {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  const allowed = kind === "level" ? ["any", "above", "below"] : ["any", "up", "down"];
+  const aliases = kind === "level" ? LEVEL_DIRECTION_ALIASES : MOVE_DIRECTION_ALIASES;
+  const direction = aliases[raw] ?? raw;
+  return allowed.includes(direction) ? direction : "any";
+}
+
+function indexAlertIdentity(item: IndexAlert): string {
+  return item.kind === "constituent_move"
+    ? [item.index, item.kind, item.direction, item.threshold_pct, item.window_min].join("|")
+    : [item.index, item.kind, item.level, item.direction].join("|");
+}
+
+/**
+ * Tolerant per-row read (index-alerts GET normaliser precedent): a row without
+ * an id/index or with a nonsensical kind-specific value is dropped instead of
+ * failing the whole list; unknown extra keys are ignored.
+ */
+export function normalizeIndexAlert(raw: unknown): IndexAlert | null {
+  const row = plainObject(raw);
+  if (row === null) return null;
+  const id = text(row.id ?? row.alert_id ?? row.alertId)?.trim();
+  if (id === undefined || id === "" || id.length > 36) return null;
+  const index = canonicalIndexName(row.index ?? row.index_name ?? row.indexName);
+  // Mirrors the router's tolerant read: only indexes the backend can tick.
+  if (index === null || !(INDEX_ALERT_INDEXES as readonly string[]).includes(index)) {
+    return null;
+  }
+  const kind = normalizeIndexAlertKind(row.kind ?? row.type);
+  if (kind === null) return null;
+  const cooldownRaw = lenientNumber(row.cooldown_sec ?? row.cooldownSec ?? row.cooldown);
+  // Same bounds as the backend model; a corrupt value must not round-trip
+  // into a 422 on the next save.
+  const cooldown =
+    cooldownRaw !== null &&
+    Number.isInteger(cooldownRaw) &&
+    cooldownRaw >= 60 &&
+    cooldownRaw <= 86400
+      ? cooldownRaw
+      : null;
+  const enabled = boolOr(row.enabled, true);
+  const direction = normalizeIndexAlertDirection(kind, row.direction);
+  if (kind === "level") {
+    const level = lenientNumber(row.level ?? row.price);
+    if (level === null || !(level > 0)) return null;
+    return {
+      id,
+      index,
+      kind,
+      level,
+      direction,
+      enabled,
+      cooldown_sec: cooldown,
+      threshold_pct: null,
+      window_min: null,
+    };
+  }
+  const threshold = lenientNumber(row.threshold_pct ?? row.thresholdPct ?? row.threshold);
+  return {
+    id,
+    index,
+    kind,
+    level: null,
+    direction,
+    enabled,
+    cooldown_sec: cooldown,
+    threshold_pct:
+      threshold !== null && threshold > 0 && threshold <= INDEX_ALERT_MAX_THRESHOLD_PCT
+        ? threshold
+        : INDEX_ALERT_DEFAULT_THRESHOLD_PCT,
+    // 5 minutes is the only window the backend evaluates today.
+    window_min: INDEX_ALERT_WINDOW_MIN,
+  };
+}
+
+function unwrapIndexAlertsRoot(raw: Raw): Raw {
+  if (
+    "items" in raw ||
+    "revision" in raw ||
+    "base_revision" in raw ||
+    "baseRevision" in raw
+  ) {
+    return raw;
+  }
+  // user_configs envelopes wrap the stored value ({value}/{data}/{config});
+  // the dedicated router returns the bare payload.
+  for (const key of ["value", "data", "config", "index_alerts", "indexAlerts", "alerts"] as const) {
+    const nested = plainObject(raw[key]);
+    if (nested !== null) return unwrapIndexAlertsRoot(nested);
+  }
+  return raw;
+}
+
+export function parseIndexAlertsResponse(raw: unknown): IndexAlertsResponse {
+  let payload: Raw | null;
+  if (Array.isArray(raw)) {
+    payload = { items: raw };
+  } else {
+    const object = plainObject(raw);
+    payload = object === null ? null : unwrapIndexAlertsRoot(object);
+  }
+  if (payload === null) {
+    throw new Error("Index alerts payload is malformed: expected an object");
+  }
+  const rows = payload.items;
+  if (rows !== undefined && !Array.isArray(rows)) {
+    throw new Error("Index alerts payload is malformed: items must be an array");
+  }
+  const items: IndexAlert[] = [];
+  const seenIds = new Set<string>();
+  const seenKeys = new Set<string>();
+  for (const row of rows ?? []) {
+    const item = normalizeIndexAlert(row);
+    if (item === null || seenIds.has(item.id)) continue;
+    const key = indexAlertIdentity(item);
+    if (seenKeys.has(key)) continue;
+    seenIds.add(item.id);
+    seenKeys.add(key);
+    items.push(item);
+    if (items.length >= MAX_INDEX_ALERTS) break;
+  }
+  return {
+    items,
+    revision: text(payload.revision),
+    base_revision: text(payload.base_revision ?? payload.baseRevision),
+  };
+}
+
+/**
+ * Canonical PUT row: kind-only fields are omitted on the other kind, because
+ * the backend rejects `threshold_pct`/`window_min` on a level alert (and
+ * ignores `kind` there, keeping stored level payloads byte-identical).
+ */
+export function indexAlertRequestItem(alert: IndexAlert): Raw {
+  const common: Raw = {
+    id: alert.id.trim(),
+    index: alert.index,
+    direction: alert.direction,
+    enabled: alert.enabled,
+    cooldown_sec: alert.cooldown_sec ?? null,
+  };
+  if (alert.kind === "constituent_move") {
+    return {
+      ...common,
+      kind: "constituent_move",
+      threshold_pct: alert.threshold_pct ?? INDEX_ALERT_DEFAULT_THRESHOLD_PCT,
+      window_min: alert.window_min ?? INDEX_ALERT_WINDOW_MIN,
+    };
+  }
+  return { ...common, level: alert.level };
+}
+
+/** Client-side id (backend caps ids at 36 chars; a UUID is exactly 36). */
+export function newIndexAlertId(): string {
+  const cryptoApi = globalThis.crypto;
+  if (cryptoApi && typeof cryptoApi.randomUUID === "function") return cryptoApi.randomUUID();
+  return `ia-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** The caller's stored index alerts plus the revision the read was based on. */
+export async function fetchIndexAlerts(signal?: AbortSignal): Promise<IndexAlertsResponse> {
+  const body = await fetchNotifierGetJson(
+    `${BASE}/index-alerts`,
+    "Failed to load index alerts",
+    signal,
+  );
+  return parseIndexAlertsResponse(body);
+}
+
+/**
+ * Full-list save (the endpoint replaces the stored items). `baseRevision`
+ * turns the write into a compare-and-swap: a concurrent change answers 409
+ * `index_alerts_conflict` instead of silently overwriting it.
+ */
+export async function saveIndexAlerts(
+  items: readonly IndexAlert[],
+  options: { baseRevision?: string | null } = {},
+  signal?: AbortSignal,
+): Promise<IndexAlertsResponse> {
+  const payload: Raw = { items: items.map(indexAlertRequestItem) };
+  if (options.baseRevision != null && options.baseRevision !== "") {
+    payload.base_revision = options.baseRevision;
+  }
+  const body = await fetchNotifierMutationJson(
+    `${BASE}/index-alerts`,
+    "PUT",
+    payload,
+    "Failed to save index alerts",
+    signal,
+  );
+  return parseIndexAlertsResponse(body);
+}
