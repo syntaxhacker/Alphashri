@@ -705,7 +705,10 @@ test.describe("Patterns page (hermetic page-level flows)", () => {
     await page.getByTestId("patterns-results-search").fill("zzzznope");
 
     await expect(page.getByTestId("patterns-empty")).toBeVisible();
-    await expect(page.getByTestId("patterns-empty")).toContainText("No patterns match the current filters.");
+    // Search-aware headline: the cause and the active-filter count, not the
+    // old generic copy (patternFormat.ts owns it; its unit test pins the
+    // singular/plural forms).
+    await expect(page.getByTestId("patterns-empty")).toContainText("No matches for 1 filter");
     // Search-caused empty: the query, not a missing scan, is the cause — a
     // re-scan cannot widen a search, so Clear search is the primary action
     // and no Scan CTA is offered (the no-filter empty keeps the Scan CTA;
