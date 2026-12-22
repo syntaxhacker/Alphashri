@@ -1,7 +1,9 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { Text } from "@/ui";
 import * as palette from "@/ui/palette";
+import { PollTimer } from "@/utils/timer";
 import {
+  DATA_STALE_AFTER_MS,
   dataFreshness,
   latestBurstTimestamp,
   latestTapeTimestamp,
@@ -34,27 +36,53 @@ interface NiftyDataFreshnessProps {
 }
 
 /**
+ * ms until the badge text can next change, or null when it cannot change on
+ * its own (closed market, already stale, no readable timestamp).
+ *
+ * Under a minute the label shows seconds, so the next second boundary matters.
+ * Above it the label is minute-granular: wake at the next minute boundary, but
+ * never past the 2-minute stale threshold so STALE still appears on time.
+ */
+export function nextFreshnessTickMs(input: {
+  marketOpen: boolean;
+  stale: boolean;
+  tapeAgeMs: number | null;
+  ageMs: number | null;
+}): number | null {
+  if (!input.marketOpen || input.stale) return null;
+  const age = input.tapeAgeMs ?? input.ageMs;
+  if (age === null || !Number.isFinite(age)) return null;
+  if (age < 60_000) return Math.max(50, 1_000 - (age % 1_000));
+  const untilStale =
+    input.tapeAgeMs === null ? Number.POSITIVE_INFINITY : DATA_STALE_AFTER_MS - input.tapeAgeMs;
+  return Math.max(50, Math.min(60_000 - (age % 60_000), untilStale));
+}
+
+/**
  * Small header status: `DATA 42s` while current, `STALE` in warning colour when
  * the tape is more than two minutes behind during market hours, or `CLOSED`
- * outside market hours. Owns its own 1s clock so the rest of the header never
- * re-renders to tick a badge.
+ * outside market hours. Owns its own clock so the rest of the header never
+ * re-renders to tick a badge - and the clock is derived from the badge text:
+ * one tick per second only while seconds are shown, one per minute afterwards,
+ * none at all when the badge cannot change, and none while the tab is hidden.
  */
 export function NiftyDataFreshness(props: NiftyDataFreshnessProps) {
   const [nowMs, setNowMs] = createSignal(Date.now());
-
-  createEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 1_000);
-    onCleanup(() => clearInterval(id));
-  });
+  const clock = new PollTimer(
+    () => {
+      setNowMs(Date.now());
+    },
+    { pauseWhenHidden: typeof document !== "undefined" },
+  );
 
   // Same date precedence as dataFreshness, hoisted so the timestamp memos
   // below share it.
   const sessionDate = createMemo(
     () => props.sessionDate ?? props.report?.market?.session_date ?? props.tape?.date ?? null,
   );
-  // Data-derived timestamps are separated from the 1 Hz clock: a clock tick
-  // re-runs the memos that read nowMs, but these only re-walk their rows when
-  // the payload actually changes.
+  // Data-derived timestamps are separated from the clock: a tick re-runs the
+  // memos that read nowMs, but these only re-walk their rows when the payload
+  // actually changes.
   const tapeTs = createMemo(() => latestTapeTimestamp(props.tape, sessionDate()));
   const burstTs = createMemo(() => latestBurstTimestamp(props.bursts, sessionDate()));
   const staleBurst = createMemo(() => hasDataStaleBurst(props.bursts));
@@ -83,6 +111,33 @@ export function NiftyDataFreshness(props: NiftyDataFreshnessProps) {
       authoritative: authoritative(),
     } satisfies NiftyFreshnessInput),
   );
+
+  // Derived clock: re-arm for the next boundary where the badge text could
+  // change, instead of a fixed 1 Hz interval. Reading freshness() tracks both
+  // the data payload and nowMs, so every tick reschedules from the new state.
+  createEffect(() => {
+    const now = nowMs();
+    const read = freshness();
+    // A payload change since the last tick leaves nowMs behind; catch up
+    // first so the next delay is computed from the real age.
+    if (Math.abs(Date.now() - now) > 1_000) {
+      clock.start(50);
+      return;
+    }
+    const data = authoritative();
+    const delay = nextFreshnessTickMs({
+      marketOpen: props.marketOpen,
+      stale: read.isStale,
+      tapeAgeMs: data.tapeAgeMs,
+      ageMs: data.ageMs,
+    });
+    if (delay === null) {
+      clock.stop();
+      return;
+    }
+    clock.start(delay);
+  });
+  onCleanup(() => clock.stop());
 
   return (
     <span
