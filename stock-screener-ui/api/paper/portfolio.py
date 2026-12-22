@@ -74,32 +74,34 @@ def get_portfolio(user: "User" = Depends(get_current_user)):
     try:
         from db.database import SessionLocal
         from db.models import Trade as TradeModel, BotConfig
-        from sqlalchemy import func
+        from sqlalchemy import func, case
 
         today_start = datetime.now(config.IST).replace(hour=0, minute=0, second=0, microsecond=0)
         today_end = today_start.replace(hour=23, minute=59, second=59)
         with SessionLocal() as db:
             try:
-                today_row = db.query(
-                    func.count(TradeModel.id),
-                    func.coalesce(func.sum(TradeModel.net_pnl), 0.0),
+                # One indexed range scan for both rollups: today's trade count
+                # and net P&L (exit in [today_start, today_end]) plus the net
+                # P&L realized before today. Two separate aggregates used to
+                # scan the same table twice; the CASE sums keep each bucket's
+                # definition identical (NULL/future exits contribute 0).
+                in_today = TradeModel.exit_time.between(today_start, today_end)
+                today_count, today_net, before_net = db.query(
+                    func.coalesce(func.sum(case((in_today, 1), else_=0)), 0),
+                    func.coalesce(func.sum(case((in_today, TradeModel.net_pnl), else_=0.0)), 0.0),
+                    func.coalesce(
+                        func.sum(case((TradeModel.exit_time < today_start, TradeModel.net_pnl), else_=0.0)),
+                        0.0,
+                    ),
                 ).filter(
                     TradeModel.user_id == user_id,
                     TradeModel.is_test == False,
-                    TradeModel.exit_time >= today_start,
+                    TradeModel.exit_time.isnot(None),
                     TradeModel.exit_time <= today_end,
                 ).one()
-                daily_trades_db = int(today_row[0] or 0)
-                realized_pnl_today = float(today_row[1] or 0)
-
-                before_val = db.query(
-                    func.coalesce(func.sum(TradeModel.net_pnl), 0.0)
-                ).filter(
-                    TradeModel.user_id == user_id,
-                    TradeModel.is_test == False,
-                    TradeModel.exit_time < today_start,
-                ).scalar()
-                realized_before_today = float(before_val or 0)
+                daily_trades_db = int(today_count or 0)
+                realized_pnl_today = float(today_net or 0)
+                realized_before_today = float(before_net or 0)
             except Exception:
                 db.rollback()
                 realized_pnl_today = None

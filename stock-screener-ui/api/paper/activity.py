@@ -57,7 +57,24 @@ def get_activity_feed(
     try:
         db = SessionLocal()
         try:
-            query = db.query(TradeModel).filter(
+            # Project only the fields the event payload reads: a full Trade
+            # row pulls every column (notes, metadata, order ids, ...) for no
+            # benefit. Filters/order/limit are unchanged.
+            query = db.query(
+                TradeModel.id,
+                TradeModel.symbol,
+                TradeModel.side,
+                TradeModel.quantity,
+                TradeModel.entry_price,
+                TradeModel.exit_price,
+                TradeModel.entry_time,
+                TradeModel.exit_time,
+                TradeModel.pnl,
+                TradeModel.pnl_pct,
+                TradeModel.net_pnl,
+                TradeModel.exit_reason,
+                TradeModel.strategy_name,
+            ).filter(
                 TradeModel.user_id == user_id,
                 TradeModel.is_test == False,
                 TradeModel.exit_time.isnot(None),
