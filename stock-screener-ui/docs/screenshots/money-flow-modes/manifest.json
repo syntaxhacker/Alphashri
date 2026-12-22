@@ -1,7 +1,7 @@
 {
   "feature": "money-flow-modes",
   "route": "/screener/market?view=vis&vis=flow",
-  "head": "897a29d98c5f9d378a72e69f0b09ceb02d341c3a",
+  "head": "ce9af55ef99536361cce21ca6bb483109fd6de76",
   "viewports": [
     1600
   ],
