@@ -7,9 +7,12 @@ import {
   MAX_CONCURRENT_VALUE_FLASHES,
   VALUE_FLASH_DURATION_MS,
   VALUE_FLASH_MOTION_MS,
+  flashTint,
   resetValueFlash,
   useValueFlash,
 } from "./useValueFlash";
+import { NEGATIVE, POSITIVE, SURFACE, TEXT } from "@/ui/palette";
+import { contrastRatio } from "@/utils/contrast";
 
 interface MockHandle {
   cancel: ReturnType<typeof vi.fn>;
@@ -52,11 +55,13 @@ function FlashCell(props: {
   columnId: string;
   value: number;
   text?: string;
+  ink?: () => string;
 }): HTMLElement {
   const flash = useValueFlash({
     cellKey: `${props.symbol}|${props.columnId}`,
     columnId: props.columnId,
     value: () => props.value,
+    ...(props.ink ? { ink: props.ink } : {}),
   });
   return (
     <span ref={flash.ref} data-flash-direction={flash.direction()}>
@@ -241,5 +246,45 @@ describe("useValueFlash", () => {
     setRound(1);
     await flush();
     expect(animeMocks.animate).toHaveBeenCalledTimes(MAX_CONCURRENT_VALUE_FLASHES);
+  });
+
+  test("a direction-coloured cell starts its tween from a contrasting wash", async () => {
+    const [value, setValue] = createSignal(100);
+    render(() => (
+      <FlashCell symbol="AAA" columnId="day_change" value={value()} ink={() => POSITIVE} />
+    ));
+
+    setValue(101);
+    await flush();
+
+    const colorTween = animeMocks.calls[0].params.color(undefined, 0) as Record<string, unknown>;
+    expect(colorTween.to).toBe(POSITIVE);
+    expect(colorTween.from).not.toBe(POSITIVE);
+    expect(contrastRatio(String(colorTween.from), POSITIVE)).toBeGreaterThan(2);
+  });
+});
+
+describe("flashTint", () => {
+  test("keeps the direction tint when the cell's ink is neutral", () => {
+    expect(flashTint("up", TEXT, SURFACE)).toBe(POSITIVE);
+    expect(flashTint("down", TEXT, SURFACE)).toBe(NEGATIVE);
+  });
+
+  test("never animates a direction colour to itself", () => {
+    for (const [direction, ink] of [
+      ["up", POSITIVE],
+      ["down", NEGATIVE],
+    ] as const) {
+      const tint = flashTint(direction, ink, SURFACE);
+      expect(tint).not.toBe(ink);
+      // Visible against both the ink it leaves and the surface behind it.
+      expect(contrastRatio(tint, ink)).toBeGreaterThan(2);
+      expect(contrastRatio(tint, SURFACE)).toBeGreaterThan(2);
+    }
+  });
+
+  test("picks a dark wash on a light surface instead of a light-on-light one", () => {
+    const tint = flashTint("up", POSITIVE, "#F0F6FC");
+    expect(contrastRatio(tint, "#F0F6FC")).toBeGreaterThan(4);
   });
 });

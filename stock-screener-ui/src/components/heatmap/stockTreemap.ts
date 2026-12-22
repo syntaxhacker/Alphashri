@@ -2,9 +2,10 @@ import { typeSize } from "@/ui";
 import type { HeatmapStock } from "../../api/heatmap";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { TOOLTIP_BG, TOOLTIP_BORDER, TOOLTIP_TEXT } from "../../config/colors";
+import { currencyFor, type CurrencyCode } from "@/config/currency";
+import { descriptorForCurrency, formatPrice, marketCapLabel } from "@/config/marketUniverses";
 import {
   METRICS,
-  formatMarketCap,
   getHeatmapMetricColor,
   getHeatmapMetricTextColor,
   getMetricValue,
@@ -151,6 +152,37 @@ export function capTileWeights(values: number[], share: number): number[] {
   return values.map(() => mean);
 }
 
+/**
+ * Quote currency of one tooltip datum.
+ *
+ * A row that carries its own `currency` is authoritative. The shared builder
+ * has no currency argument, though, and most rows (the market map's included)
+ * only carry numbers. The metric list is the one currency-aware input every
+ * caller already passes: its market-cap formatter was built with the active
+ * quote currency, so a probe value reveals which symbol that unit wears. That
+ * keeps a USD row from ever printing ₹ without asking the NSE/sector callers
+ * to grow a prop they do not have.
+ */
+function tooltipCurrency(datum: Record<string, unknown>, metrics: MetricConfig[]): CurrencyCode {
+  const rowCurrency = datum.currency;
+  if (typeof rowCurrency === "string" && rowCurrency.trim()) {
+    return currencyFor(rowCurrency).code;
+  }
+  const capMetric = metrics.find((metric) => metric.value === "market_cap");
+  if (capMetric) {
+    try {
+      const probe = capMetric.fmt(1e9);
+      if (typeof probe === "string") {
+        if (probe.includes("$")) return "USD";
+        if (probe.includes("₹")) return "INR";
+      }
+    } catch {
+      // Custom metric lists must not be able to break the tooltip.
+    }
+  }
+  return "INR";
+}
+
 export function buildStockTreemapOption(
   stocks: HeatmapStock[],
   metric: string,
@@ -193,6 +225,8 @@ export function buildStockTreemapOption(
     const color = getHeatmapMetricColor(metricKey, mv, metricMin, metricMax);
     const textColor = getHeatmapMetricTextColor(metricKey, mv, metricMin, metricMax);
     const extra = stock as HeatmapStock & Record<string, unknown>;
+    const rowCurrency =
+      typeof extra.currency === "string" && extra.currency.trim() ? extra.currency : undefined;
     return [{
       name: stock.symbol,
       value: weight,
@@ -205,6 +239,9 @@ export function buildStockTreemapOption(
       pe: stock.pe_ratio,
       score: extra.score,
       gap52: extra.to_52w_high,
+      // Only stamped when the row already has one, so the NSE/sector option
+      // shapes (and their pinned snapshots) stay byte-identical.
+      ...(rowCurrency ? { currency: rowCurrency } : {}),
       metricLabel: activeMetric.label,
       metricValue: safeFmt(activeMetric, getRawMetricValue(stock, metricKey)),
       // The canvas override recolours with this exact value, never by array
@@ -309,6 +346,11 @@ export function buildStockTreemapOption(
         }
         lines.push(`<div style="font-size:${typeSize("micro")}px;opacity:0.8">${typeof d.nameFull === "string" && d.nameFull.trim() ? d.nameFull : d.name}</div>`);
         lines.push(`<div style="margin-top:8px">`);
+        // One currency for every money row in this tooltip: the datum's own
+        // when it has one, else the quote currency the metric list encodes.
+        const currencyCode = tooltipCurrency(d, metrics);
+        const descriptor = descriptorForCurrency(currencyCode);
+        const currency = currencyFor(currencyCode);
         lines.push(`  <div>${d.metricLabel}: <b>${d.metricValue}</b></div>`);
         if (sizeByMetric) {
           lines.push(
@@ -317,11 +359,18 @@ export function buildStockTreemapOption(
               : `  <div>Tile size: <b>|${activeMetric.label}|</b></div>`,
           );
         }
-        if (d.pe != null && Number(d.pe) > 0) {
-          lines.push(`  <div>P/E: <b>${d.pe}</b></div>`);
+        const pe = Number(d.pe);
+        if (d.pe != null && Number.isFinite(pe) && pe > 0) {
+          // Raw PE ratios are floats with a dozen digits; 1 decimal matches the
+          // P/E metric formatter and stays readable in the tooltip.
+          lines.push(`  <div>P/E: <b>${pe.toFixed(1)}</b></div>`);
         }
-        if (d.mcap != null && Number(d.mcap) > 0) {
-          lines.push(`  <div>MCap: <b>${formatMarketCap(Number(d.mcap))}</b></div>`);
+        // The active metric line above already names the cap when it is the
+        // market-cap metric; printing it again in another unit is the bug.
+        if (d.mcap != null && Number(d.mcap) > 0 && metricKey !== "market_cap") {
+          lines.push(
+            `  <div>MCap: <b>${marketCapLabel(Number(d.mcap) / currency.mcapScale, descriptor)}</b></div>`,
+          );
         }
         if (d.gap52 != null && d.gap52 !== "") {
           lines.push(`  <div>52W Gap: <b>${Number(d.gap52).toFixed(2)}%</b></div>`);
@@ -330,7 +379,9 @@ export function buildStockTreemapOption(
           lines.push(`  <div>Score: <b>${d.score}</b></div>`);
         }
         if (d.price != null && Number.isFinite(Number(d.price)) && Number(d.price) > 0) {
-          lines.push(`  <div>Price: <b>₹${Number(d.price).toFixed(2)}</b></div>`);
+          lines.push(
+            `  <div>Price: <b>${descriptor.currencySymbol}${formatPrice(Number(d.price), descriptor)}</b></div>`,
+          );
         }
         if (d.change != null && d.change !== "" && Number.isFinite(Number(d.change))) {
           const ch = Number(d.change);

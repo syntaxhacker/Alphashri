@@ -1,6 +1,7 @@
 import { animate, stagger } from "animejs";
 import { createEffect, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
-import { NEGATIVE, POSITIVE, TEXT } from "@/ui/palette";
+import { BG, NEGATIVE, POSITIVE, SURFACE, SURFACE_ALT, TEXT } from "@/ui/palette";
+import { contrastRatio, parseColor } from "@/utils/contrast";
 
 /**
  * Text-only flash for cells that update on a market snapshot tick.
@@ -94,6 +95,63 @@ function isFiniteNumber(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+/** The tint a direction implies on a neutral cell: green up, red down. */
+function directionTint(direction: ValueFlashDirection): string {
+  return direction === "up" ? POSITIVE : direction === "down" ? NEGATIVE : TEXT;
+}
+
+/** Hue in degrees, or null for an achromatic colour (greys carry no direction). */
+function hueOf(color: string): number | null {
+  const { r, g, b } = parseColor(color);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max - min < 20) return null;
+  const span = max - min;
+  let hue: number;
+  if (max === r) hue = ((g - b) / span) % 6;
+  else if (max === g) hue = (b - r) / span + 2;
+  else hue = (r - g) / span + 4;
+  return (hue * 60 + 360) % 360;
+}
+
+/** True when both colours are the same hue family (green ink vs green tint). */
+function sameHue(a: string, b: string): boolean {
+  const ha = hueOf(a);
+  const hb = hueOf(b);
+  if (ha === null || hb === null) return false;
+  const diff = Math.abs(ha - hb);
+  return Math.min(diff, 360 - diff) < 30;
+}
+
+/**
+ * Tint the colour tween starts from.
+ *
+ * On a neutral cell the direction tint is the whole signal, so keep it. On a
+ * direction-coloured cell (a DAY % cell already painted green/red) the tint is
+ * the ink: animating green to green only leaves the 400 ms opacity/translate
+ * and the change is effectively invisible. There, flash a wash chosen to
+ * contrast with BOTH the ink and the cell background, so it reads on the dark
+ * terminal and the light theme alike.
+ */
+export function flashTint(
+  direction: ValueFlashDirection,
+  ink: string,
+  background: string = SURFACE,
+): string {
+  const tint = directionTint(direction);
+  if (direction === "flat" || !sameHue(tint, ink)) return tint;
+  let best = tint;
+  let bestScore = -1;
+  for (const candidate of [TEXT, BG, SURFACE_ALT]) {
+    const score = Math.min(contrastRatio(candidate, ink), contrastRatio(candidate, background));
+    if (score > bestScore) {
+      best = candidate;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 function ensureRecord(key: string, columnId: string): CellRecord {
   const existing = registry.get(key);
   if (existing) {
@@ -131,6 +189,30 @@ function semanticInk(element: HTMLElement, fallback: string): string {
   // forces a reflow. The animation itself writes transform/opacity/colour.
   const computed = window.getComputedStyle(element).color;
   return computed && computed !== "rgba(0, 0, 0, 0)" ? computed : fallback;
+}
+
+/**
+ * First painted background behind a cell, capped to a few ancestors: a bare
+ * text span is transparent, and the wash has to be legible against whatever
+ * surface actually shows through it.
+ */
+function semanticBackground(element: HTMLElement, fallback: string): string {
+  if (typeof window === "undefined" || typeof window.getComputedStyle !== "function") {
+    return fallback;
+  }
+  let node: HTMLElement | null = element;
+  for (let depth = 0; node && depth < 4; depth += 1) {
+    const background = window.getComputedStyle(node).backgroundColor;
+    if (
+      background &&
+      background !== "transparent" &&
+      !/^rgba\([^)]*,\s*0(?:\.0+)?\s*\)$/.test(background)
+    ) {
+      return background;
+    }
+    node = node.parentElement;
+  }
+  return fallback;
 }
 
 function finishRun(run: FlashRun): void {
@@ -199,11 +281,12 @@ function startGroup(
   }
 
   const elements = live.map((entry) => entry.record.element);
-  const tints = live.map((entry) =>
-    entry.direction === "up" ? POSITIVE : entry.direction === "down" ? NEGATIVE : TEXT,
+  const inks = live.map(
+    (entry, index) =>
+      entry.record.ink ?? semanticInk(elements[index], directionTint(entry.direction)),
   );
-  const inks = live.map((entry, index) =>
-    entry.record.ink ?? semanticInk(elements[index], tints[index]),
+  const tints = live.map((entry, index) =>
+    flashTint(entry.direction, inks[index], semanticBackground(elements[index], SURFACE)),
   );
 
   let run: FlashRun | undefined;
