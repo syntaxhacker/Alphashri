@@ -1,7 +1,7 @@
 {
   "feature": "ui-select-placeholder",
   "route": "/patterns?view=list",
-  "head": "e6f1c2d345bf632ee2cbf6e65e3c30de7768701a",
+  "head": "0a9083f0ac42c33c7c3c3313dc607fd5f1ae3040",
   "viewports": [1600],
   "capture": "Live app at http://127.0.0.1:5173 (main tree carrying the Select placeholder fix uncommitted; the two touched files are byte-identical between main tree and this worktree after transplant, verified with diff). Playwright headless Chromium, night theme (colorScheme dark + localStorage color-scheme=dark), qa@test.com login via the UI form, Patterns page (/patterns?view=list) with the Filters modal open. Source capture viewport was 1750x1000 (qa-select-placeholder.png, probe verdict PASS 2026-12-12T19:32:54Z: preset select host visible, value='', selectedIndex 0, selectedText 'Apply preset…', first option disabled 'Apply preset…', no console/page errors); this committed PNG is that captured frame resized to 1600x1000 (Lanczos) to meet the evidence viewport gate. No route mocking; real backend data (patterns list behind the modal).",
   "sha256": {

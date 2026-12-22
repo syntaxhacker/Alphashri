@@ -235,9 +235,13 @@ export function UniverseBar(props: UniverseBarProps) {
   // ("LAST SCAN …", "LAST CANDLE …"); the inline status is only worth its
   // ~200px while a scan is queued/running or has failed. It stays mounted
   // (display:none) so the `patterns-job-status` contract is preserved.
+  // An error line is an assertive alert: while it is shown it owns the
+  // announcement, so the job status yields instead of stacking a second
+  // live region in the same toolbar.
   const liveStatuses = new Set(["queued", "running", "failed", "cancelled"]);
   const showStatus = () =>
-    props.scanning || (props.job != null && liveStatuses.has(props.job.status));
+    !props.error &&
+    (props.scanning || (props.job != null && liveStatuses.has(props.job.status)));
   const customActive = () => props.universe === customUniverse();
   const liveUniverse = () => props.liveUniverse ?? LIVE_UNIVERSE;
   const liveActive = () => props.universe === liveUniverse();

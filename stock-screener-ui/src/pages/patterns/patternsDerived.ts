@@ -122,7 +122,15 @@ export function buildMatrixRows(
     });
   }
   return rows
-    .filter((row) => bySymbol.has(row.symbol))
+    .filter(
+      (row) =>
+        bySymbol.has(row.symbol) ||
+        // A payload row with a cell for an allowed TF is real even when its
+        // hit is absent from `hits` (the slim list is capped/filtered): keep
+        // it so the TF map can still render instead of the row vanishing.
+        (allowedTimeframes != null &&
+          allowedTimeframes.some((tf) => row.timeframes?.[tf] != null)),
+    )
     .map((row) => {
       const quote = quotes.get(row.symbol);
       const slimBest = row.best;
@@ -151,6 +159,25 @@ export function buildMatrixRows(
         if (seen.some((kept) => sameMatrixHit(hit, kept))) continue;
         seen.push(hit);
         secondaryHits.push(hit);
+      }
+      // Cell-map coverage: every allowed TF the payload reports a cell for
+      // keeps a hit even when the slim hit list dropped it. Resolve by the
+      // cell's best_id first, then by the TF itself.
+      if (allowed) {
+        const candidates = [...(row.hits ?? []), ...(slimBest ? [slimBest] : [])];
+        for (const tf of allowed) {
+          const cell = row.timeframes?.[tf];
+          if (!cell) continue;
+          if (seen.some((hit) => hit.timeframe === tf)) continue;
+          const resolved =
+            (cell.best_id != null
+              ? candidates.find((hit) => hit.id === cell.best_id) ??
+                (slimBest?.id === cell.best_id ? slimBest : undefined)
+              : undefined) ?? candidates.find((hit) => hit.timeframe === tf);
+          if (!resolved || seen.some((kept) => sameMatrixHit(resolved, kept))) continue;
+          seen.push(resolved);
+          secondaryHits.push(resolved);
+        }
       }
       return {
         ...row,
@@ -291,11 +318,11 @@ export function summarizeMatrixAllDisplay(
   }
   const unionSymbols = hitsBySymbol.size;
   return {
-    scanned: base?.scanned ?? 0,
+    scanned: base?.scanned ?? null,
     patterns: unionSymbols,
     in_view: unionSymbols,
     confirmed,
-    forming: base?.forming ?? 0,
+    forming: base?.forming ?? null,
     bullish,
     bearish,
     data_through: base?.data_through ?? fallbackDataThrough ?? null,

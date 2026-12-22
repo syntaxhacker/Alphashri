@@ -391,26 +391,29 @@ describe("shared matrix cache (fetch-count guards)", () => {
     }
   });
 
-  test("null-stamped entry is reused once the summary stamp lands (and vice versa)", async () => {
+  test("null-stamped entry does not join a later stamp (the reverse still joins)", async () => {
     mockPerTf();
     const cache = createPatternMatrixCache();
     await fetchMatrixForTimeframe(cache, "nifty500", "1D", null);
+    // Pre-scan data: a stamp landing later means a scan may have rewritten
+    // the stored hits, so the null-stamped entry must be replaced.
     await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk1");
-    expect(fetchPatternMatrix).toHaveBeenCalledTimes(1);
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
 
+    // Reverse direction: a stamped entry still answers the pre-summary race.
     const stampedFirst = createPatternMatrixCache();
     await fetchMatrixForTimeframe(stampedFirst, "nifty500", "5m", "rk1");
     await fetchMatrixForTimeframe(stampedFirst, "nifty500", "5m", null);
-    expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(3);
 
     // Two distinct non-null stamps still invalidate (completed scan).
     const scanCache = createPatternMatrixCache();
     await fetchMatrixForTimeframe(scanCache, "nifty500", "1D", "rk1");
     await fetchMatrixForTimeframe(scanCache, "nifty500", "1D", "rk2");
-    expect(fetchPatternMatrix).toHaveBeenCalledTimes(4);
+    expect(fetchPatternMatrix).toHaveBeenCalledTimes(5);
   });
 
-  test("null-stamped entry joins a stamped request long after creation, within TTL (RC2)", async () => {
+  test("null-stamped pre-scan entry is refetched once a stamp lands, within TTL", async () => {
     mockPerTf();
     const cache = createPatternMatrixCache();
     let now = Date.now();
@@ -419,25 +422,23 @@ describe("shared matrix cache (fetch-count guards)", () => {
       await fetchMatrixForTimeframe(cache, "nifty500", "1D", null);
       expect(fetchPatternMatrix).toHaveBeenCalledTimes(1);
 
-      // Past the old 5s unstamped grace, still inside the 60s TTL: the
-      // stamp landing late (slow summary / view return) must join, not
-      // refetch the same TF payload.
+      // Still inside the 60s TTL, but a stamp landed late (slow summary /
+      // view return): the pre-scan payload cannot answer the stamped scope.
       now += 30_000;
       await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk1");
-      expect(fetchPatternMatrix).toHaveBeenCalledTimes(1);
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
 
-      // A null-stamped entry joins any stamp; explicit eviction (fresh
-      // scan completion) is what forces the next fetch...
+      // The entry now carries rk1: explicit eviction (fresh scan) forces the
+      // next fetch...
       evictPatternMatrixCache(cache, "nifty500", "1D");
       await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk2");
-      expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
-
-      // ...after which the entry carries rk2, so a distinct stamp replaces
-      // it while the same stamp joins.
-      await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk2");
-      expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
-      await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk3");
       expect(fetchPatternMatrix).toHaveBeenCalledTimes(3);
+
+      // ...after which the same stamp joins and a distinct one replaces.
+      await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk2");
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(3);
+      await fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk3");
+      expect(fetchPatternMatrix).toHaveBeenCalledTimes(4);
     } finally {
       nowSpy.mockRestore();
     }

@@ -42,7 +42,11 @@ export function ScanToolbar(props: ScanToolbarProps) {
       scanActions={
         props.showCacheChip() ? (
           <Box className="flex min-w-0 items-center gap-1">
-            <ScanCacheChip job={props.job()} onForceRefresh={props.forceRefresh} />
+            <ScanCacheChip
+              job={props.job()}
+              onForceRefresh={props.forceRefresh}
+              scanInFlight={props.scanning()}
+            />
             {/* The scan-session date is already shown by JobStatus
                 ("Last scan complete · through …"); the stat strip owns the
                 last-candle timestamp. No third duplicate stamp here. */}

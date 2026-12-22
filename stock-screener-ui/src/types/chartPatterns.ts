@@ -349,11 +349,17 @@ export interface IgnoredFilters {
 
 /** Aggregate counts (`GET /summary`). */
 export interface PatternSummary {
-  scanned: number;
+  /**
+   * Symbols scanned in this universe, or null when the scan-level facts are
+   * unknown (e.g. a client-derived summary built before `/summary` answers).
+   * Null renders as `—`; it must never be replaced with a real-looking 0.
+   */
+  scanned: number | null;
   patterns: number;
   in_view: number;
   confirmed: number;
-  forming: number;
+  /** Patterns still forming; null means unknown, exactly like `scanned`. */
+  forming: number | null;
   bullish: number;
   bearish: number;
   data_through: string | null;

@@ -42,9 +42,17 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
   // the label `displayUniverse` produces for the universe id; `isLiveUniverse`
   // covers every form it can take.
   const liveScope = () => isLiveUniverse(m.universe());
-  // The banner needs both a scan and painted hits; reserving its slot in any
-  // other state leaves a 34px dead band above the placeholder.
-  const bannerCanRender = () => m.scanActive() && m.filteredLatest().length > 0;
+  // The placeholder that owns the results area while nothing is painted.
+  const loadingPlaceholder = () =>
+    (m.view() === "matrix" ? m.matrixLoading() : m.loading()) &&
+    !m.hasRows() &&
+    !m.matrixAllActive?.();
+  // The banner needs both a scan and painted hits, and it must not stack on
+  // the loading placeholder: that placeholder already renders the same scan
+  // progress as a block, so a banner above it would announce the job twice.
+  // Reserving its slot in any other state leaves a 34px dead band.
+  const bannerCanRender = () =>
+    m.scanActive() && m.filteredLatest().length > 0 && !loadingPlaceholder();
   return (
     <Box data-testid="patterns-results-surface" className="flex flex-1 min-h-0 h-0 min-w-0 flex-col gap-2 overflow-hidden bg-fin-bg">
       {!m.usaUnavailable?.() && m.activeChips().length > 0 ? (
@@ -162,7 +170,7 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
             Retry
           </Button>
         </Box>
-      ) : (m.view() === "matrix" ? m.matrixLoading() : m.loading()) && !m.hasRows() && !m.matrixAllActive?.() ? (
+      ) : loadingPlaceholder() ? (
         <ResultsPlaceholder model={m as ResultsPlaceholderModel} loading />
       ) : !m.hasRows() && !m.matrixAllActive?.() ? (
         <ResultsPlaceholder model={m as ResultsPlaceholderModel} loading={false} />

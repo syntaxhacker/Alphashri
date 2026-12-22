@@ -5,6 +5,7 @@ import { createSignal } from "solid-js";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import type { JobDTO } from "@/types/chartPatterns";
 import { JobStatus } from "./JobStatus";
+import { ScanProgress } from "./ScanProgress";
 
 const JOB: JobDTO = {
   job_id: "cpj_abc",
@@ -287,5 +288,30 @@ describe("JobStatus", () => {
     setScanning(false);
     expect(live).toHaveTextContent("Last scan complete");
     expect(live).toHaveTextContent("through 30 Sep 2026");
+  });
+
+  test("while scanning, the progress surface is the only polite status", () => {
+    render(() => (
+      <>
+        <JobStatus job={JOB} queuePosition={null} scanning />
+        <ScanProgress job={JOB} scanning universe="nifty500" timeframe="1D" variant="banner" />
+      </>
+    ));
+    const statuses = screen.getAllByRole("status");
+    expect(statuses).toHaveLength(1);
+    expect(statuses[0]).toHaveAttribute("data-testid", "patterns-scan-progress-live");
+  });
+
+  test("a failed scan leaves the announcement to the error alert, not a second polite status", () => {
+    render(() => (
+      <JobStatus
+        job={{ ...JOB, status: "failed", error: "Scan broke." }}
+        queuePosition={null}
+        scanning={false}
+      />
+    ));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    // The visible text is kept.
+    expect(screen.getByTestId("patterns-job-status")).toHaveTextContent("Scan broke.");
   });
 });

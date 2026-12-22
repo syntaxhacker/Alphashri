@@ -84,9 +84,25 @@ export function JobStatus(props: JobStatusProps) {
     return { message, hint, showBar, pct };
   });
 
+  const announce = () => {
+    // Another surface already speaks in these states, so a second polite
+    // status would repeat it:
+    // - scanning/queued: ScanProgress owns its own live region;
+    // - failed: the error alert (role=alert) owns the announcement.
+    // The visible text stays in every case; only the live role is dropped.
+    if (props.scanning) return false;
+    const status = props.job?.status;
+    return status !== "queued" && status !== "running" && status !== "failed";
+  };
+
   return (
     <Box data-testid="patterns-job-status" className="flex min-w-[200px] max-w-[320px] flex-col gap-1">
-      <Box role="status" aria-live="polite" aria-atomic="true" className="flex flex-col gap-0.5">
+      <Box
+        role={announce() ? "status" : undefined}
+        aria-live={announce() ? "polite" : undefined}
+        aria-atomic={announce() ? "true" : undefined}
+        className="flex flex-col gap-0.5"
+      >
         <Text size="xs" c="dimmed" truncate>
           {view().message}
         </Text>

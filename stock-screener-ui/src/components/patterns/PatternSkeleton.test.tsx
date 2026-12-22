@@ -71,4 +71,30 @@ describe("PatternSkeleton", () => {
     expect(screen.getAllByTestId(/^patterns-skeleton-card-/)).toHaveLength(8);
     expect(screen.queryByTestId("patterns-skeleton")).not.toBeInTheDocument();
   });
+
+  test("the grid-only variant announces exactly once, like its siblings", () => {
+    render(() => <PatternGridSkeleton />);
+    const statuses = screen.getAllByRole("status");
+    expect(statuses).toHaveLength(1);
+    const grid = screen.getByTestId("patterns-skeleton-grid");
+    expect(grid).toBe(statuses[0]);
+    expect(grid).toHaveAttribute("aria-busy", "true");
+    expect(grid).toHaveAttribute("aria-label", "Loading patterns");
+  });
+
+  test("the full-page skeleton keeps one announcement when the grid is nested", () => {
+    render(() => <PatternSkeleton />);
+    // The page-level status region owns the announcement; the nested grid
+    // must not open a second live region.
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getByTestId("patterns-skeleton-grid")).not.toHaveAttribute("role");
+  });
+
+  test("the chart variant is its own single status surface", () => {
+    render(() => <PatternChartSkeleton />);
+    const statuses = screen.getAllByRole("status");
+    expect(statuses).toHaveLength(1);
+    expect(statuses[0]).toHaveAttribute("aria-label", "Loading chart");
+    expect(statuses[0]).toHaveAttribute("aria-busy", "true");
+  });
 });

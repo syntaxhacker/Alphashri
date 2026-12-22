@@ -3,7 +3,12 @@ import { alpha } from "@/ui/alpha";
 import { badgeTone, componentTokenVar } from "@/ui/componentTokens";
 import { Box, Button, Text } from "@/ui";
 import * as palette from "@/ui/palette";
-import type { PatternMatrixHitDTO, PatternMatrixRow } from "@/types/chartPatterns";
+import type {
+  PatternDirection,
+  PatternMatrixHitDTO,
+  PatternMatrixRow,
+  PatternStatus,
+} from "@/types/chartPatterns";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { formatTfLabel } from "./symbolMatrix";
@@ -14,7 +19,6 @@ import { formatNumberIN } from "@/utils/ui-helpers";
 import { PatternsErrorCopy } from "./PatternsErrorCopy";
 import { PATTERNS_EMPTY_COPY, patternFreshnessBucket } from "./patternFormat";
 import { PatternFreshnessDot } from "./PatternFreshnessDot";
-import { PatternChartSkeleton } from "./PatternSkeleton";
 
 /** One timeframe's matrix payload (the derived section shape from usePatternsPage). */
 export interface PatternTfColumnsSection {
@@ -72,9 +76,74 @@ export function buildTfColumnsUnion(sections: PatternTfColumnsSection[]): UnionR
   return order.map((symbol) => bySymbol.get(symbol)!);
 }
 
+function asDirection(value: unknown, fallback: PatternDirection): PatternDirection {
+  return value === "bullish" || value === "bearish" || value === "neutral" ? value : fallback;
+}
+
+function asStatus(value: unknown, fallback: PatternStatus): PatternStatus {
+  return value === "forming" || value === "confirmed" || value === "failed" || value === "marginal"
+    ? value
+    : fallback;
+}
+
+/**
+ * One TF cell's hits. `row.hits` is the slim latest-per-TF list, but the
+ * backend's `row.timeframes` map is the authoritative cell (it survives the
+ * slim cap and hit-level filtering). When no hit matches the column, fall
+ * back to the cell: resolve its `best_id` against the row's hits/best, else
+ * synthesize a display hit from direction/status/count so the cell is never
+ * silently blank.
+ */
 function cellHits(row: PatternMatrixRow | undefined, tf: string): PatternMatrixHitDTO[] {
   if (!row) return [];
-  return (row.hits ?? []).filter((hit) => hit.timeframe === tf || !hit.timeframe);
+  const hits = row.hits ?? [];
+  const matched = hits.filter((hit) => hit.timeframe === tf || !hit.timeframe);
+  if (matched.length > 0) return matched;
+  const cell = row.timeframes?.[tf];
+  if (!cell) return [];
+  const resolvedById =
+    cell.best_id != null
+      ? hits.find((hit) => hit.id === cell.best_id) ??
+        (row.best?.id === cell.best_id ? row.best : undefined)
+      : undefined;
+  if (resolvedById) return [resolvedById];
+  const base: PatternMatrixHitDTO =
+    row.best ??
+    hits[0] ?? {
+      id: cell.best_id ?? -1,
+      symbol: row.symbol,
+      name: row.name,
+      timeframe: tf,
+      pattern_id: "",
+      pattern_name: "",
+      family: "",
+      direction: "neutral",
+      status: "forming",
+      quality: null,
+      confidence: null,
+      start_date: null,
+      end_date: null,
+      start_price: null,
+      end_price: null,
+      bars_ago: null,
+      volume_confirmed: false,
+      range_pos: null,
+      to_52w_high: null,
+      trigger_upper: null,
+      trigger_lower: null,
+      pct_to_trigger: null,
+      display_status: null,
+    };
+  return [
+    {
+      ...base,
+      timeframe: tf,
+      pattern_name: cell.patterns?.[0] ?? base.pattern_name,
+      direction: asDirection(cell.direction, base.direction),
+      status: asStatus(cell.status, base.status),
+      confidence: cell.confidence ?? base.confidence,
+    },
+  ];
 }
 
 /** Daily-and-above timeframes; every other rung is intraday. */
@@ -119,7 +188,8 @@ function HitChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternMatri
       aria-label={`${hit().symbol} ${formatTfLabel(hit().timeframe || props.hit.timeframe)} ${hit().pattern_name}`}
       onClick={(event) => {
         event.stopPropagation();
-        props.onSelect(hit());
+        // A synthesized cell hit (no id to open) is display-only.
+        if ((hit().id ?? -1) >= 0) props.onSelect(hit());
       }}
       title={`${hit().pattern_name} — ${displayStatusForHit(hit()).label}`}
       className="inline-flex h-4 max-w-full cursor-pointer select-none items-center gap-1 overflow-hidden whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none"
@@ -137,6 +207,39 @@ function HitChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternMatri
       />
       <span className="truncate">{hit().pattern_name}</span>
     </button>
+  );
+}
+
+/**
+ * Matrix-shaped loading placeholder. The chart skeleton (one plot area, axes)
+ * describes a single chart, not a symbol × timeframe grid, so the first load
+ * paints header and row bars in the matrix's own column shape instead.
+ */
+function MatrixLoadingSkeleton(props: { timeframes: string[] }) {
+  const columnCount = () => Math.max(1, props.timeframes.length);
+  return (
+    <div
+      className="flex flex-col gap-1"
+      data-testid="patterns-matrix-loading-skeleton"
+      aria-hidden="true"
+    >
+      <div className="flex gap-1">
+        <div className="h-4 w-28 shrink-0 animate-pulse rounded-fin bg-fin-surface-alt" />
+        <For each={Array.from({ length: columnCount() })}>
+          {() => <div className="h-4 min-w-16 flex-1 animate-pulse rounded-fin bg-fin-surface-alt" />}
+        </For>
+      </div>
+      <For each={[0, 1, 2, 3, 4]}>
+        {() => (
+          <div className="flex gap-1">
+            <div className="h-3 w-28 shrink-0 animate-pulse rounded-fin bg-fin-surface-alt" />
+            <For each={Array.from({ length: columnCount() })}>
+              {() => <div className="h-3 min-w-16 flex-1 animate-pulse rounded-fin bg-fin-surface-alt" />}
+            </For>
+          </div>
+        )}
+      </For>
+    </div>
   );
 }
 
@@ -368,9 +471,12 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
         return (
           <Box
             data-testid="patterns-matrix-all-loading"
+            role="status"
+            aria-busy="true"
+            aria-label="Loading pattern matrix"
             className="flex min-h-60 flex-col gap-2 rounded-fin border border-fin-border bg-fin-surface px-2 py-3"
           >
-            <PatternChartSkeleton />
+            <MatrixLoadingSkeleton timeframes={displaySections().map((section) => section.timeframe)} />
           </Box>
         );
       }
@@ -453,11 +559,18 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                         title={headerTitle()}
                         className={`sticky top-0 z-10 min-w-24 border-b ${isDivider() ? "border-l-2" : "border-l"} border-fin-border bg-fin-surface px-1 py-1 text-center font-semibold text-fin-text`}
                       >
-                        {section.error
-                          ? label
-                          : section.loading
-                            ? `${label} · …`
-                            : `${label} · ${formatNumberIN(hitCounts().get(section.timeframe) ?? 0)}`}
+                        {section.error ? (
+                          label
+                        ) : section.loading ? (
+                          // One loading statement per column, announced once
+                          // here, instead of repeating it in every empty cell.
+                          <>
+                            <span aria-hidden="true">{`${label} · …`}</span>
+                            <span class="sr-only">{`${label} loading`}</span>
+                          </>
+                        ) : (
+                          `${label} · ${formatNumberIN(hitCounts().get(section.timeframe) ?? 0)}`
+                        )}
                       </th>
                     );
                   }}
@@ -521,14 +634,28 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                               <Show
                                 when={hits().length > 0}
                                 fallback={
-                                  <span>
-                                    <span aria-hidden="true" className="text-ui-micro text-fin-text-muted">
-                                      {section.loading ? "…" : "·"}
+                                  section.loading ? (
+                                    // Purely visual placeholder: the column
+                                    // header owns the loading announcement, so
+                                    // a loading column does not repeat it per
+                                    // row.
+                                    <span
+                                      aria-hidden="true"
+                                      className="text-ui-micro text-fin-text-muted"
+                                    >
+                                      …
                                     </span>
-                                    <span class="sr-only">
-                                      {section.loading ? "loading patterns on this timeframe" : "no pattern on this timeframe"}
+                                  ) : (
+                                    <span>
+                                      <span
+                                        aria-hidden="true"
+                                        className="text-ui-micro text-fin-text-muted"
+                                      >
+                                        ·
+                                      </span>
+                                      <span class="sr-only">no pattern on this timeframe</span>
                                     </span>
-                                  </span>
+                                  )
                                 }
                               >
                                 <span className="flex w-full max-w-40 flex-col items-center gap-1">

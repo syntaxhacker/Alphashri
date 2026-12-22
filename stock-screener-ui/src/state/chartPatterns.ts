@@ -331,6 +331,18 @@ let inflight = 0;
  */
 let resultsGeneration = 0;
 let summaryGeneration = 0;
+/**
+ * Symbol drill-down generation. The current selection alone cannot order two
+ * requests for the same symbol (X -> Y -> X), so a generation is what lets a
+ * late older response (or failure) be dropped instead of landing over newer data.
+ */
+let symbolDetailGeneration = 0;
+/**
+ * Scan-submit generation. Two scans for different scopes can be in flight at
+ * once (universe switched between clicks); the older POST response - success
+ * or failure - must not overwrite the newer scan's job/scanning state.
+ */
+let scanGeneration = 0;
 /** AbortController for the in-flight `/results/stream` connection (if any). */
 let resultsStreamController: AbortController | null = null;
 /**
@@ -1269,8 +1281,12 @@ async function loadSummaryImpl(query: PatternsQuery): Promise<void> {
  * as a fallback reference and must not flip `scanning` for this view.
  */
 export async function loadActiveJobs(): Promise<void> {
+  // A scan started while this request is in flight owns job/scanning now; this
+  // bootstrap adoption must not replace it (or stop its poll).
+  const generationAtStart = scanGeneration;
   try {
     const jobs = await fetchActiveJobs();
+    if (generationAtStart !== scanGeneration) return;
     const active = jobs.filter((job) => job.status === "queued" || job.status === "running");
     const matching = active.find(
       (job) => job.universe === state.universe && job.timeframe === state.timeframe,
@@ -1612,6 +1628,7 @@ async function triggerScanImpl(
     return;
   }
   patch({ error: null });
+  const generation = ++scanGeneration;
   try {
     const response = await startScan({
       universe,
@@ -1634,6 +1651,8 @@ async function triggerScanImpl(
       ...(asOfValue != null ? { as_of_date: asOfValue } : {}),
       ...(fromValue != null ? { from_date: fromValue } : {}),
     });
+    // A newer scan owns job/scanning now: this response is stale.
+    if (generation !== scanGeneration) return;
     if (overrides.autoKey) autoScanRequested.add(overrides.autoKey);
     patch({
       job: jobFromScan(
@@ -1652,6 +1671,8 @@ async function triggerScanImpl(
     void pollJob(response.job_id);
   } catch (error) {
     if (isAbortError(error)) return;
+    // A stale failure must not clear the newer scan's `scanning` or post its error.
+    if (generation !== scanGeneration) return;
     if (error instanceof QueueFullError) {
       patch({
         scanning: false,
@@ -2035,6 +2056,7 @@ export function selectSymbols(symbols: string[]): void {
 
 /** Load the symbol drill-down (detail + chart) for the active timeframe. */
 export async function loadSymbolDetail(symbol: string, timeframe?: string): Promise<void> {
+  const generation = ++symbolDetailGeneration;
   const tf = timeframe ?? state.timeframe;
   patch({ selectedSymbol: symbol, detail: null, detailChart: null, error: null });
   startLoading();
@@ -2051,10 +2073,16 @@ export async function loadSymbolDetail(symbol: string, timeframe?: string): Prom
       fetchSymbolDetail(symbol, tf, detailUniverse ? { universe: detailUniverse } : undefined),
       fetchSymbolChart(symbol, tf, chartOpts),
     ]);
+    // The selection check alone cannot order two requests for the same symbol
+    // (X -> Y -> X): the generation drops the older one.
+    if (generation !== symbolDetailGeneration) return;
     if (state.selectedSymbol !== symbol) return;
     patch({ detail, detailChart: chart, error: null });
   } catch (error) {
+    // A superseded request's failure must not erase the newer load's success.
+    if (generation !== symbolDetailGeneration) return;
     if (isAbortError(error)) return;
+    if (state.selectedSymbol !== symbol) return;
     patch(failurePatch(error, `Failed to load ${symbol}`));
   } finally {
     finishLoading();

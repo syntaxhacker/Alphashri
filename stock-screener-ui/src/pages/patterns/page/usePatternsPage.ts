@@ -500,8 +500,25 @@ export function usePatternsPage(props: PatternsPageProps) {
           : feed.length === 0 && restrictive
             ? []
             : visiblePayloadHits;
+      // buildMatrixRows keeps rows whose TF cell exists even without a slim
+      // hit, so only rows surviving the section's own filters are eligible:
+      // the feed scope for the primary column, the q/sequence-narrowed
+      // payload otherwise, and nothing while the restrictive gate is closed
+      // (the unfiltered cell map must not resurrect filtered-out symbols).
+      const gated = feed.length === 0 && restrictive;
+      const feedDriven = tf === timeframe() && feedHits.length > 0;
+      const payloadNarrowed = q !== "" || sequencedSymbols !== null;
+      const eligibleRows = gated
+        ? []
+        : feedDriven
+          ? payloadRows.filter((row) => feedHits.some((hit) => hit.symbol === row.symbol))
+          : payloadNarrowed
+            ? payloadRows.filter((row) =>
+                visiblePayloadHits.some((hit) => hit.symbol === row.symbol),
+              )
+            : payloadRows;
       const rows = filterByIndexGroup(
-        buildMatrixRows(payloadRows, sectionHits, historyN(), [tf]),
+        buildMatrixRows(eligibleRows, sectionHits, historyN(), [tf]),
         activeIndexGroup(),
       );
       return {

@@ -269,11 +269,18 @@ export function PatternCard(props: PatternCardProps) {
           </Show>
         </Box>
 
-        {/* Chart-first body: full width and at least 72% of the card height. */}
+        {/* Chart-first body: full width and at least 72% of the card height.
+            Bounded at the floor: a flex-1 chart with only a min-height absorbs
+            the space the Details panel frees when it collapses; ECharts then
+            resizes to the inflated box and its fixed px child height keeps the
+            card tall, so every toggle ratcheted the card +112px. */}
         <Box
           data-aged={aged() ? "true" : undefined}
           className={`relative flex min-w-0 flex-1 overflow-hidden bg-fin-bg ${aged() ? "opacity-60" : ""}`}
-          style={{ "min-height": `${CHART_MIN_HEIGHT_PX}px` }}
+          style={{
+            "min-height": `${CHART_MIN_HEIGHT_PX}px`,
+            "max-height": `${CHART_MIN_HEIGHT_PX}px`,
+          }}
         >
           <PatternMiniChart hit={hit()} animate={selected()} />
           <Show when={props.onClick}>

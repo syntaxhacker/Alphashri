@@ -25,9 +25,22 @@ function Bar(props: { width: string; height: string; pill?: boolean }) {
   );
 }
 
-export function PatternGridSkeleton() {
+/**
+ * Card-grid placeholder. Announces like its siblings when it is the whole
+ * loading surface; a host that already owns a status region (the full-page
+ * `PatternSkeleton`, the ResultsPlaceholder loading label) opts the grid out
+ * so assistive tech hears loading exactly once.
+ */
+export function PatternGridSkeleton(props: { announce?: boolean } = {}) {
+  const announce = () => props.announce ?? true;
   return (
-    <div data-testid="patterns-skeleton-grid" className={CARD_GRID_CLASS}>
+    <div
+      data-testid="patterns-skeleton-grid"
+      role={announce() ? "status" : undefined}
+      aria-busy={announce() ? "true" : undefined}
+      aria-label={announce() ? "Loading patterns" : undefined}
+      className={CARD_GRID_CLASS}
+    >
       <For each={CARD_SLOTS}>
         {(index) => (
           <div
@@ -124,7 +137,7 @@ export function PatternSkeleton() {
         Loading patterns…
       </Text>
 
-      <PatternGridSkeleton />
+      <PatternGridSkeleton announce={false} />
     </div>
   );
 }

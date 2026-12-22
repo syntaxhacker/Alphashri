@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { For, Match, Switch } from "solid-js";
 import { Box, Button, Chip, Text } from "@/ui";
 import { isLiveUniverse } from "@/state/chartPatterns";
 import { ScanProgress } from "@/components/patterns/ScanProgress";
@@ -108,12 +108,20 @@ function PatternMatrixSkeleton() {
 }
 
 function ResultsSkeleton(props: { view?: PatternsPageModel["view"] }) {
-  return props.view?.() === "matrix" ? (
-    <PatternMatrixSkeleton />
-  ) : props.view?.() === "list" ? (
-    <PatternListSkeleton />
-  ) : (
-    <PatternGridSkeleton />
+  // A view switch can land while the load is still in flight: the skeleton
+  // must promise the surface that will actually render, so branch reactively
+  // instead of freezing the mount-time view.
+  const matrix = () => props.view?.() === "matrix";
+  const list = () => props.view?.() === "list";
+  return (
+    <Switch fallback={<PatternGridSkeleton announce={false} />}>
+      <Match when={matrix()}>
+        <PatternMatrixSkeleton />
+      </Match>
+      <Match when={list()}>
+        <PatternListSkeleton />
+      </Match>
+    </Switch>
   );
 }
 
@@ -146,6 +154,14 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
       {props.loading ? (
         <Box
           data-testid="patterns-loading"
+          aria-busy="true"
+          // One live region per loading state: a running scan announces
+          // through ScanProgress's own polite summary, so this wrapper stays
+          // silent there instead of double-announcing. Role lives on the Box
+          // (a DOM element), not on Text (which has no `role` prop).
+          role={props.model.scanActive() ? undefined : "status"}
+          aria-live={props.model.scanActive() ? undefined : "polite"}
+          aria-atomic={props.model.scanActive() ? undefined : "true"}
           className="flex flex-1 min-h-0 flex-col gap-2 overflow-hidden"
         >
           <Text

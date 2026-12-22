@@ -472,6 +472,48 @@ describe("PatternChartBody", () => {
     expect(screen.queryByTestId("patterns-fullscreen-asof-banner")).toBeNull();
   });
 
+  /** role-bearing regions that still announce (explicit "off" opts one out). */
+  const liveRegions = () =>
+    [...document.querySelectorAll<HTMLElement>('[role="status"], [role="alert"]')].filter(
+      (el) => el.getAttribute("aria-live") !== "off",
+    );
+
+  test("chart error owns the announcement: pending as-of stays visible but non-live", () => {
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        chartError="request_failed"
+        asOf="2026-09-26T10:00"
+        appliedAsOf="2026-09-01T09:15"
+        loading
+      />
+    ));
+    const asOfBanner = screen.getByTestId("patterns-fullscreen-asof-banner");
+    // Text is kept for the reader...
+    expect(asOfBanner).toHaveTextContent("Loading as-of 26 Sep, 10:00");
+    // ...but the error banner is the surface's one announcement.
+    expect(asOfBanner).toHaveAttribute("aria-live", "off");
+    const regions = liveRegions();
+    expect(regions).toHaveLength(1);
+    expect(regions[0]).toBe(screen.getByTestId("chart-error-banner"));
+  });
+
+  test("pending as-of without a chart error announces exactly once", () => {
+    render(() => (
+      <PatternChartBody
+        hit={null}
+        candles={[]}
+        asOf="2026-09-26T10:00"
+        appliedAsOf="2026-09-01T09:15"
+        loading
+      />
+    ));
+    const banner = screen.getByTestId("patterns-fullscreen-asof-banner");
+    expect(banner).toHaveAttribute("aria-live", "polite");
+    expect(liveRegions()).toHaveLength(1);
+  });
+
   test("hit present: meta panel with status, quality, last close and day change", () => {
     render(() => <PatternChartBody hit={HIT} candles={CANDLES} />);
     const panel = screen.getByTestId("patterns-fullscreen-panel");

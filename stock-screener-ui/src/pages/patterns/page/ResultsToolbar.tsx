@@ -355,14 +355,19 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
             </Text>
           </Show>
           <Show when={props.loadMore && hasMore()}>
+            {/* `streaming` is the in-flight signal for the appended page (the
+                store sets it on request and clears it on both completion and
+                error), so it owns both the pending label and the re-trigger
+                guard; a failed load returns the button to "Load more". */}
             <Button
               size="xs"
               variant="subtle"
               onClick={() => props.loadMore?.()}
               disabled={props.streaming()}
+              aria-busy={props.streaming() ? "true" : undefined}
               data-testid="patterns-load-more"
             >
-              Load more
+              {props.streaming() ? "Loading…" : "Load more"}
             </Button>
           </Show>
         </Box>

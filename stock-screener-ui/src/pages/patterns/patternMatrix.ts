@@ -98,14 +98,15 @@ export function fetchMatrixForTimeframe(
   const now = Date.now();
   const hit = cache.get(key);
   if (hit && hit.expiresAt > now) {
-    // Stamp-aware join: an unexpired entry answers when either side is
-    // unstamped (the pre-summary initial-load race — expiry-bounded, not
-    // grace-bounded, so a slow summary landing never refetches) or when
-    // both stamps agree. Two distinct non-null stamps mean a scan landed
-    // in between, so the entry is stale and replaced below. The shared
-    // cache is additionally evicted on fresh scan completion (see the
-    // store's finishTerminalJob), which covers the unstamped-join case.
-    if (refreshKey == null || hit.stampAtCreation == null || hit.stampAtCreation === refreshKey) {
+    // Stamp-aware join: an unexpired entry answers when the caller has no
+    // stamp yet (the pre-summary initial-load race) or when both stamps
+    // agree. A null-stamped entry was cached BEFORE any summary/stamp was
+    // known, so it is pre-scan data: it must not answer a later stamped
+    // request (a scan completed elsewhere and rewrote the stored hits).
+    // Two distinct non-null stamps mean a scan landed in between, so the
+    // entry is stale and replaced below. The shared cache is additionally
+    // evicted on fresh scan completion (see the store's finishTerminalJob).
+    if (refreshKey == null || hit.stampAtCreation === refreshKey) {
       return hit.promise;
     }
   }

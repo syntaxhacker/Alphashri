@@ -669,9 +669,13 @@ describe("PatternCard single-border shell", () => {
     const slot = screen.getByTestId("mini-stub").parentElement!;
     expect(slot.className).toContain("flex-1");
     const chartMin = Number.parseFloat(slot.style.minHeight);
+    const chartMax = Number.parseFloat(slot.style.maxHeight);
     const card = screen.getByTestId("patterns-card-IRCON-falling_wedge");
     const cardMin = Number.parseFloat(card.style.minHeight);
     expect(chartMin).toBeGreaterThanOrEqual(96);
+    // Bounded at the floor: an unbounded flex-1 slot absorbs the space the
+    // Details panel frees on close and ratchets the card taller each toggle.
+    expect(chartMax).toBe(chartMin);
     expect(cardMin).toBeGreaterThan(0);
     expect(chartMin / cardMin).toBeGreaterThanOrEqual(0.7);
     expect(screen.getByTestId("patterns-card").className).toContain("flex-1");

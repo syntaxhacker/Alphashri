@@ -618,6 +618,8 @@ async function streamSse<TMeta, TItem>(
   url: string,
   handlers: StreamHandlers<TMeta, TItem>,
   fallbackDetail: string,
+  /** Called for every frame (heartbeat included), before dispatch. */
+  onFrame?: () => void,
 ): Promise<void> {
   const { signal, onError, ...rest } = handlers;
   const response = await openSse(url, signal, fallbackDetail, onError);
@@ -637,7 +639,10 @@ async function streamSse<TMeta, TItem>(
   try {
     await readSseStream(
       response,
-      (frame) => dispatchSse(frame.event, frame.data, wrapped),
+      (frame) => {
+        onFrame?.();
+        dispatchSse(frame.event, frame.data, wrapped);
+      },
       { signal },
     );
   } catch (err) {
@@ -664,19 +669,104 @@ export async function streamResults(
 }
 
 /**
+ * One idle watchdog for an SSE read: `arm()` (re)starts the window on every
+ * frame, `stop()` disarms it, and `expired` resolves with `"idle"` once the
+ * window elapses, after running `onExpire` (abort). `fired()` lets frame
+ * callbacks ignore anything arriving from an abandoned read.
+ */
+function createIdleWatchdog(timeoutMs: number, onExpire: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let fired = false;
+  let fire: (() => void) | null = null;
+  const expired = new Promise<"idle">((resolve) => {
+    fire = () => resolve("idle");
+  });
+  const arm = (): void => {
+    if (fired) return;
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(() => {
+      fired = true;
+      onExpire();
+      fire?.();
+    }, timeoutMs);
+  };
+  const stop = (): void => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  return { arm, stop, expired, fired: () => fired };
+}
+
+/**
+ * Idle bound for the watch stream, mirroring the results stream's
+ * `RESULTS_STREAM_IDLE_TIMEOUT_MS`: the backend emits `heartbeat` events while
+ * live rows compute, so a connection silent for this long is dead. Without the
+ * bound a stalled watch stream left WatchView `streaming`/`loading` forever.
+ */
+export const WATCH_STREAM_IDLE_TIMEOUT_MS = 15_000;
+
+/**
  * Stream breakout-watch rows (`GET /watch/stream`): `meta` carries the setup
  * echo + gate up front, then one `item` per row, then `done`. Same transport
- * contract as `streamResults` (auth header via `fetchWithAuth`, never throws).
+ * contract as `streamResults` (auth header via `fetchWithAuth`, never throws),
+ * plus an idle watchdog: any frame resets it, and on expiry the stream is
+ * aborted and reported as a terminal error so the consumer can fall back to the
+ * REST snapshot instead of showing a permanent loader.
  */
 export async function streamWatch(
   query: WatchQuery,
   handlers: StreamHandlers<WatchStreamMeta, WatchRow> = {},
 ): Promise<void> {
-  return streamSse(
-    `${CHART_PATTERNS_BASE}/watch/stream${buildWatchQuery(query)}`,
-    handlers,
-    "Failed to stream breakout watch",
+  const { signal, onError } = handlers;
+  // Internal controller: an idle timeout must abort the request without
+  // touching the caller's signal (an aborted caller signal means "cancelled,
+  // stay quiet"; an idle timeout means "failed, fall back").
+  const controller = new AbortController();
+  const forwardAbort = (): void => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", forwardAbort, { once: true });
+  }
+  const watchdog = createIdleWatchdog(WATCH_STREAM_IDLE_TIMEOUT_MS, () =>
+    controller.abort(),
   );
+  watchdog.arm();
+  // Frames from an abandoned read must not reach the consumer.
+  const guarded: StreamHandlers<WatchStreamMeta, WatchRow> = {
+    onMeta: (meta) => {
+      if (!watchdog.fired()) handlers.onMeta?.(meta);
+    },
+    onItem: (row) => {
+      if (!watchdog.fired()) handlers.onItem?.(row);
+    },
+    onDone: () => {
+      if (!watchdog.fired()) handlers.onDone?.();
+    },
+    onError: (error) => {
+      if (!watchdog.fired()) handlers.onError?.(error);
+    },
+    signal: controller.signal,
+  };
+  try {
+    const outcome = await Promise.race([
+      streamSse(
+        `${CHART_PATTERNS_BASE}/watch/stream${buildWatchQuery(query)}`,
+        guarded,
+        "Failed to stream breakout watch",
+        watchdog.arm,
+      ).then(() => "stream" as const),
+      watchdog.expired,
+    ]);
+    if (outcome === "idle") {
+      // Aborting alone cannot settle a transport that ignores the signal; the
+      // race already frees the consumer, and this terminal error lets it fall
+      // back to REST instead of leaving `streaming` on forever.
+      onError?.(new Error("Breakout watch stream went idle; falling back to the snapshot."));
+    }
+  } finally {
+    watchdog.stop();
+    signal?.removeEventListener("abort", forwardAbort);
+  }
 }
 
 /** Serialize a `WatchQuery` into a query string for `GET /watch`. */
@@ -722,10 +812,19 @@ export interface JobStreamHandlers {
 }
 
 /**
+ * Idle bound for the scan-job status stream. The job SSE can stall silently
+ * (proxy, half-open connection); without this the store awaited the stream
+ * forever, never reached its poll fallback, and `scanning` stuck on.
+ */
+export const JOB_STREAM_IDLE_TIMEOUT_MS = 15_000;
+
+/**
  * Stream one scan job's status (`GET /jobs/stream?job_id=`). Never throws —
  * failures (including 404 when the gate is off / job unknown) go to `onError`
  * so the store can fall back to polling. A terminal `status` frame is
- * forwarded, then the server closes the stream.
+ * forwarded, then the server closes the stream. Any frame resets an idle
+ * watchdog: when it expires the read is aborted and `onError` reports a
+ * terminal idle error, so the caller's poll fallback always runs.
  */
 export async function streamJobStatus(
   jobId: string,
@@ -733,42 +832,73 @@ export async function streamJobStatus(
 ): Promise<void> {
   const { signal, onError, onConnected, onStatus, onResync } = handlers;
   const url = `${CHART_PATTERNS_BASE}/jobs/stream?job_id=${encodeURIComponent(jobId)}`;
-  const response = await openSse(url, signal, "Failed to stream scan job", onError);
-  if (!response) return;
-  if (!response.body) {
-    onError?.(new Error("Empty stream response"));
-    return;
+  // Internal controller: same contract as streamWatch - an idle timeout
+  // aborts the read and surfaces a terminal error, a caller abort stays quiet.
+  const controller = new AbortController();
+  const forwardAbort = (): void => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", forwardAbort, { once: true });
   }
+  const idleError = () => new Error("Scan job stream went idle; falling back to polling.");
+  const watchdog = createIdleWatchdog(JOB_STREAM_IDLE_TIMEOUT_MS, () =>
+    controller.abort(),
+  );
+  watchdog.arm();
   let failed = false;
   const fail = (err: unknown): void => {
-    if (failed || signal?.aborted) return;
+    if (failed || watchdog.fired() || controller.signal.aborted) return;
     failed = true;
     onError?.(err instanceof Error ? err : new Error("Stream read failed"));
   };
   try {
-    await readSseStream(
-      response,
-      (frame) => {
-        if (signal?.aborted || failed) return;
-        try {
-          if (frame.event === "connected") {
-            onConnected?.((frame.data ? JSON.parse(frame.data) : {}) as JobStreamConnected);
-          } else if (frame.event === "status") {
-            onStatus?.((frame.data ? JSON.parse(frame.data) : {}) as JobStatusFrame);
-          } else if (frame.event === "resync") {
-            onResync?.();
-          } else if (frame.event === "error") {
-            fail(new Error(streamErrorMessage(frame.data, "Stream failed")));
+    const response = await openSse(url, controller.signal, "Failed to stream scan job", onError);
+    if (!response) {
+      // Idle during the open: the abort made openSse return null, but the
+      // consumer still needs the terminal signal to start its poll fallback.
+      if (watchdog.fired() && !failed) onError?.(idleError());
+      return;
+    }
+    if (!response.body) {
+      onError?.(new Error("Empty stream response"));
+      return;
+    }
+    const outcome = await Promise.race([
+      readSseStream(
+        response,
+        (frame) => {
+          watchdog.arm();
+          if (watchdog.fired() || failed) return;
+          try {
+            if (frame.event === "connected") {
+              onConnected?.((frame.data ? JSON.parse(frame.data) : {}) as JobStreamConnected);
+            } else if (frame.event === "status") {
+              onStatus?.((frame.data ? JSON.parse(frame.data) : {}) as JobStatusFrame);
+            } else if (frame.event === "resync") {
+              onResync?.();
+            } else if (frame.event === "error") {
+              fail(new Error(streamErrorMessage(frame.data, "Stream failed")));
+            }
+          } catch (err) {
+            fail(err);
           }
-        } catch (err) {
-          fail(err);
-        }
-      },
-      { signal },
-    );
+        },
+        { signal: controller.signal },
+      ).then(() => "stream" as const),
+      watchdog.expired,
+    ]);
+    if (outcome === "idle" && !failed) onError?.(idleError());
   } catch (err) {
-    if ((err as Error)?.name === "AbortError" || signal?.aborted) return;
+    // A read that rejects on our own idle abort must still end terminally.
+    if (watchdog.fired()) {
+      if (!failed) onError?.(idleError());
+      return;
+    }
+    if ((err as Error)?.name === "AbortError" || controller.signal.aborted) return;
     fail(err);
+  } finally {
+    watchdog.stop();
+    signal?.removeEventListener("abort", forwardAbort);
   }
 }
 
@@ -808,9 +938,12 @@ export async function fetchPatternMatrix(
     ["limit", options.limit],
     ["timeframes", options.timeframes],
   ]);
-  return getJson<PatternMatrixResponse>(
+  // Same transport bound as results/summary: the matrix hooks own a `loading`
+  // flag with no other timeout, so a hung request must not pin it forever.
+  return getJsonWithTimeout<PatternMatrixResponse>(
     `${CHART_PATTERNS_BASE}/matrix?${params.toString()}`,
     "Failed to fetch pattern matrix",
+    "Pattern matrix timed out",
   );
 }
 
