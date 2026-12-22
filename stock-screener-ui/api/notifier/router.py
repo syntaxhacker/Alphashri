@@ -28,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Literal, Optional
 
 import config
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, case, func, or_
@@ -845,15 +845,24 @@ def read_event(
 
 @router.get("/prefs", response_model=PrefsOut, summary="Read notifier preferences")
 def get_prefs(
+    response: Response,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    revision = _watch_revision(_get_prefs_row(db, user.id))
+    if revision is not None:
+        response.headers["ETag"] = revision
     return _prefs_out(_effective_prefs(db, user.id))
 
 
 @router.put("/prefs", response_model=PrefsOut, summary="Save notifier preferences")
 def put_prefs(
     body: PrefsIn,
+    response: Response,
+    # Same guard as the other slots, carried as If-Match instead of a body
+    # field so the checked-in OpenAPI schema (and the frontend PrefsIn) is
+    # unchanged. include_in_schema keeps the header out of the generated spec.
+    if_match: Optional[str] = Header(default=None, alias="If-Match", include_in_schema=False),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -884,13 +893,14 @@ def put_prefs(
         if not body.telegram_chat_ref.startswith(_MASK_PREFIX):
             effective["telegram_chat_ref"] = body.telegram_chat_ref or None
     row = _get_prefs_row(db, user.id)
+    candidate = if_match.strip() if isinstance(if_match, str) else None
+    if candidate in ("", "*"):
+        candidate = None
+    if candidate is not None and not _watch_revision_matches(candidate, row):
+        return _slot_conflict("prefs_conflict", _watch_revision(row))
     # Python-side microsecond revision, mirroring api/user_configs.py: the
     # column onupdate is a 1-second-resolution DB clock on SQLite.
-    previous = row.updated_at if row is not None else None
-    if previous is not None and previous.tzinfo is None:
-        previous = previous.replace(tzinfo=timezone.utc)
-    now_utc = datetime.now(timezone.utc)
-    revision = previous + timedelta(microseconds=1) if previous is not None and now_utc <= previous else now_utc
+    revision = _next_watch_revision(row.updated_at if row is not None else None)
     if row is None:
         row = UserSavedConfig(
             user_id=user.id,
@@ -911,12 +921,30 @@ def put_prefs(
                 raise
             row.config = effective
             row.version = PREFS_VERSION
+            revision = _next_watch_revision(row.updated_at)
             row.updated_at = revision
+    elif candidate is not None:
+        # CAS over the merge base: two tabs merging from the same revision
+        # cannot both commit, so neither silently drops the other's change.
+        revision = _cas_slot(
+            db,
+            user_id=user.id,
+            scope=PREFS_SCOPE,
+            expected=row.updated_at,
+            config=effective,
+            version=PREFS_VERSION,
+        )
+        if revision is None:
+            db.rollback()
+            return _slot_conflict("prefs_conflict", _watch_revision(_get_prefs_row(db, user.id)))
     else:
         row.config = effective
         row.version = PREFS_VERSION
         row.updated_at = revision
     db.commit()
+    aware = _watch_as_utc(revision)
+    if aware is not None:
+        response.headers["ETag"] = aware.isoformat()
     return _prefs_out(effective)
 
 
@@ -1036,6 +1064,42 @@ def _watch_revision_matches(candidate: str, row: Optional[UserSavedConfig]) -> b
         except ValueError:
             return False
     return sent is not None and sent == stored
+
+
+def _cas_slot(
+    db: Session,
+    *,
+    user_id: int,
+    scope: str,
+    expected: datetime,
+    config: dict[str, Any],
+    version: int,
+) -> Optional[datetime]:
+    """One conditional UPDATE on a notifier slot; ``None`` = another tab won.
+
+    Shares ``api.user_configs._cas_write`` so the revision mechanics (and the
+    compare-and-swap) have one implementation, per BACKEND §3.1.
+    """
+    from api.user_configs import _cas_write
+
+    return _cas_write(
+        db,
+        user_id=user_id,
+        scope=scope,
+        name="",
+        expected=expected,
+        config=config,
+        version=version,
+    )
+
+
+def _slot_conflict(detail: str, revision: Optional[str]) -> JSONResponse:
+    """The standard 409 envelope: current revision first, so the client can
+    refetch and retry once (same shape as the pre-CAS conflicts)."""
+    return JSONResponse(
+        status_code=409,
+        content={"detail": detail, "revision": revision, "base_revision": revision},
+    )
 
 
 # Identity keys are stable for the real loaders but distinct per test fake,
@@ -1516,11 +1580,7 @@ def put_watchlist(
         candidate = None
     row = _get_watchlist_row(db, user.id)
     if candidate is not None and not _watch_revision_matches(candidate, row):
-        current = _watch_revision(row)
-        return JSONResponse(
-            status_code=409,
-            content={"detail": "watchlist_conflict", "revision": current, "base_revision": current},
-        )
+        return _slot_conflict("watchlist_conflict", _watch_revision(row))
 
     revision_dt = _next_watch_revision(row.updated_at if row is not None else None)
     if row is None:
@@ -1544,14 +1604,27 @@ def put_watchlist(
             if row is None:
                 raise
             if candidate is not None and not _watch_revision_matches(candidate, row):
-                current = _watch_revision(row)
-                return JSONResponse(
-                    status_code=409,
-                    content={"detail": "watchlist_conflict", "revision": current, "base_revision": current},
-                )
+                return _slot_conflict("watchlist_conflict", _watch_revision(row))
             row.config = payload
             row.version = WATCHLIST_VERSION
             row.updated_at = _next_watch_revision(row.updated_at)
+    elif candidate is not None:
+        # CAS: the revision guard is the UPDATE's WHERE, so a commit from the
+        # other tab between our read and our write yields rowcount 0, not a
+        # silent overwrite.
+        revision_dt = _cas_slot(
+            db,
+            user_id=user.id,
+            scope=WATCHLIST_SCOPE,
+            expected=row.updated_at,
+            config=payload,
+            version=WATCHLIST_VERSION,
+        )
+        if revision_dt is None:
+            db.rollback()
+            return _slot_conflict(
+                "watchlist_conflict", _watch_revision(_get_watchlist_row(db, user.id))
+            )
     else:
         row.config = payload
         row.version = WATCHLIST_VERSION
@@ -1940,11 +2013,7 @@ def put_index_alerts(
         candidate = None
     row = _get_index_alerts_row(db, user.id)
     if candidate is not None and not _watch_revision_matches(candidate, row):
-        current = _watch_revision(row)
-        return JSONResponse(
-            status_code=409,
-            content={"detail": "index_alerts_conflict", "revision": current, "base_revision": current},
-        )
+        return _slot_conflict("index_alerts_conflict", _watch_revision(row))
 
     revision_dt = _next_watch_revision(row.updated_at if row is not None else None)
     if row is None:
@@ -1966,14 +2035,26 @@ def put_index_alerts(
             if row is None:
                 raise
             if candidate is not None and not _watch_revision_matches(candidate, row):
-                current = _watch_revision(row)
-                return JSONResponse(
-                    status_code=409,
-                    content={"detail": "index_alerts_conflict", "revision": current, "base_revision": current},
-                )
+                return _slot_conflict("index_alerts_conflict", _watch_revision(row))
             row.config = payload
             row.version = INDEX_ALERTS_VERSION
             row.updated_at = _next_watch_revision(row.updated_at)
+    elif candidate is not None:
+        # CAS, same as the watchlist: the revision is the UPDATE's WHERE.
+        revision_dt = _cas_slot(
+            db,
+            user_id=user.id,
+            scope=INDEX_ALERTS_SCOPE,
+            expected=row.updated_at,
+            config=payload,
+            version=INDEX_ALERTS_VERSION,
+        )
+        if revision_dt is None:
+            db.rollback()
+            return _slot_conflict(
+                "index_alerts_conflict",
+                _watch_revision(_get_index_alerts_row(db, user.id)),
+            )
     else:
         row.config = payload
         row.version = INDEX_ALERTS_VERSION

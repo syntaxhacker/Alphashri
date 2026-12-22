@@ -43,6 +43,7 @@ from typing import Annotated, Any, Callable, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, field_validator, model_validator
+from sqlalchemy import String, cast, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1103,7 +1104,7 @@ def _envelope(
         "scope": spec.scope,
         "version": spec.version,
         "saved": saved,
-        "updated_at": _iso(updated_at),
+        "updated_at": _iso(_as_utc(updated_at)),
         "config": config,
     }
     if warning:
@@ -1187,6 +1188,55 @@ def _etag_matches(if_match: str, row) -> bool:
     return sent is not None and sent == stored
 
 
+def _cas_write(
+    db: Session,
+    *,
+    user_id: int,
+    scope: str,
+    name: str,
+    expected: datetime,
+    config: dict[str, Any],
+    version: int,
+) -> Optional[datetime]:
+    """One conditional UPDATE: compare the revision and swap the payload.
+
+    Returns the new revision, or ``None`` when the row no longer carries
+    ``expected`` (another tab saved in between). The caller owns the response
+    and the commit; this helper never commits.
+
+    This is the compare-and-swap the old read-check-write was not: the check
+    and the write are the same statement, so two sessions that both read
+    revision X cannot both commit.
+    """
+    from db.models import UserSavedConfig
+
+    expected_utc = _as_utc(expected) or expected
+    revision = _next_revision(expected_utc)
+    same_revision = UserSavedConfig.updated_at == expected_utc
+    if expected_utc.microsecond == 0:
+        # Rows written by the pre-fix DB clock are second-resolution text
+        # ("YYYY-MM-DD HH:MM:SS"); the ORM binds the same instant as
+        # "...:00.000000". Accept either spelling of that exact second, but
+        # never a row that carries a fractional part inside it.
+        same_revision = or_(
+            same_revision,
+            cast(UserSavedConfig.updated_at, String)
+            == expected_utc.strftime("%Y-%m-%d %H:%M:%S"),
+        )
+    result = db.execute(
+        update(UserSavedConfig)
+        .where(
+            UserSavedConfig.user_id == user_id,
+            UserSavedConfig.scope == scope,
+            UserSavedConfig.name == name,
+            same_revision,
+        )
+        .values(config=config, version=version, updated_at=revision)
+        .execution_options(synchronize_session=False)
+    )
+    return revision if result.rowcount == 1 else None
+
+
 # --------------------------------------------------------------------------- #
 # Routes
 # --------------------------------------------------------------------------- #
@@ -1256,30 +1306,26 @@ def put_user_config(
 
     row = _get_row(db, user.id, spec.scope)
 
-    if if_match is not None and if_match.strip() not in ("", "*"):
-        if not _etag_matches(if_match, row):
-            return JSONResponse(
-                status_code=409,
-                content={
-                    "detail": "conflict",
-                    "current": _current_envelope(db, spec, user.id),
-                },
-            )
-
-    # Explicit, microsecond-precision revision. The column's ``onupdate`` is a
-    # database clock with one-second resolution on SQLite, which made two saves
-    # in the same second indistinguishable to ``If-Match``. Assigning here wins
-    # over ``onupdate``, so the ETag is decided by this write, not by the DB clock.
-    revision = _next_revision(row.updated_at if row is not None else None)
+    guard = if_match if if_match is not None and if_match.strip() not in ("", "*") else None
+    if guard is not None and not _etag_matches(guard, row):
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "conflict",
+                "current": _current_envelope(db, spec, user.id),
+            },
+        )
 
     if row is None:
+        # Guarded writes never insert: a revision was sent, so the row was
+        # expected to exist (the guard above already answered 409 otherwise).
         row = UserSavedConfig(
             user_id=user.id,
             scope=spec.scope,
             name=DEFAULT_SLOT,
             config=normalized,
             version=spec.version,
-            updated_at=revision,
+            updated_at=_next_revision(None),
         )
         # An explicit SAVEPOINT, not a bare flush: two tabs can both read "no
         # row" and both insert, and the loser must unwind only its own INSERT
@@ -1298,11 +1344,38 @@ def put_user_config(
             # The row we lost the race to may already carry a later revision;
             # recompute instead of reusing the value derived from "no row".
             row.updated_at = _next_revision(row.updated_at)
-    else:
-        row.config = normalized
-        row.version = spec.version
-        row.updated_at = revision
+        db.commit()
+        db.refresh(row)
+        return _envelope(spec, normalized, saved=True, updated_at=row.updated_at)
 
+    if guard is not None:
+        # CAS, not check-then-act: the WHERE carries the revision this request
+        # read, so a commit from another tab between our read and our write
+        # makes rowcount 0 (409) instead of silently overwriting it.
+        revision = _cas_write(
+            db,
+            user_id=user.id,
+            scope=spec.scope,
+            name=DEFAULT_SLOT,
+            expected=row.updated_at,
+            config=normalized,
+            version=spec.version,
+        )
+        if revision is None:
+            db.rollback()
+            return JSONResponse(
+                status_code=409,
+                content={
+                    "detail": "conflict",
+                    "current": _current_envelope(db, spec, user.id),
+                },
+            )
+        db.commit()
+        return _envelope(spec, normalized, saved=True, updated_at=revision)
+
+    row.config = normalized
+    row.version = spec.version
+    row.updated_at = _next_revision(row.updated_at)
     db.commit()
     db.refresh(row)
     return _envelope(spec, normalized, saved=True, updated_at=row.updated_at)

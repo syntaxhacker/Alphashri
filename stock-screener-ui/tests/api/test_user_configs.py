@@ -10,6 +10,7 @@ The behavioural rules under test, in the order they bite:
 * ``If-Match`` is advisory — enforced only when the client sends it.
 """
 
+import json
 import re
 import sys
 from datetime import timedelta
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import pytest
 from fastapi import Header
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1452,6 +1454,91 @@ class TestConcurrentFirstSave:
         rows = db.query(UserSavedConfig).all()
         assert len(rows) == 1
         assert rows[0].config["sort"] == "day_asc"
+
+
+@pytest.fixture
+def two_tab_sessions(_schema_template, tmp_path):
+    """Two independent sessions on one scratch SQLite file: two browser tabs.
+
+    Each session keeps its own identity map, so the row tab B read stays at
+    revision X even after tab A commits - the exact window check-then-act let
+    both writers through.
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'scratch.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    with _schema_template.raw_connection() as src:
+        with engine.raw_connection() as dst:
+            src.driver_connection.backup(dst.driver_connection)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    tab_a, tab_b = SessionLocal(), SessionLocal()
+    try:
+        yield tab_a, tab_b
+    finally:
+        tab_a.close()
+        tab_b.close()
+        engine.dispose()
+
+
+class TestTwoTabsSameRevision:
+    """Both tabs read revision X, both save: one must win and the other 409.
+
+    Before CAS this was check-then-act: both sessions passed the guard against
+    their own read and both committed, silently losing one tab's payload.
+    """
+
+    def test_second_save_is_409_and_the_first_survives(self, two_tab_sessions):
+        from types import SimpleNamespace
+
+        import api.user_configs as uc
+        from db.models import UserSavedConfig
+
+        tab_a, tab_b = two_tab_sessions
+        user = SimpleNamespace(id=1)
+        spec = uc._resolve_scope(SCOPE)
+
+        seeded = uc.put_user_config(
+            SCOPE, uc.PutConfigRequest(config=SAMPLE), None, user, spec, tab_a
+        )
+        assert isinstance(seeded, dict)
+        revision = seeded["updated_at"]
+
+        # Tab B loads the row before tab A writes: its identity map holds X.
+        stale = tab_b.query(UserSavedConfig).filter_by(user_id=1, scope=SCOPE, name="").one()
+        assert uc._as_utc(stale.updated_at) == uc._parse_dt(revision)
+
+        first = uc.put_user_config(
+            SCOPE,
+            uc.PutConfigRequest(config=_with(sort="rsi_desc")),
+            revision,
+            user,
+            spec,
+            tab_a,
+        )
+        assert isinstance(first, dict)
+
+        # Tab B still sends X, but the row moved on: CAS must refuse the write.
+        second = uc.put_user_config(
+            SCOPE,
+            uc.PutConfigRequest(config=_with(sort="day_desc")),
+            revision,
+            user,
+            spec,
+            tab_b,
+        )
+        assert isinstance(second, JSONResponse)
+        assert second.status_code == 409
+        body = json.loads(second.body)
+        assert body["detail"] == "conflict"
+        assert body["current"]["updated_at"] == first["updated_at"]
+
+        tab_b.expire_all()
+        row = tab_b.query(UserSavedConfig).filter_by(user_id=1, scope=SCOPE, name="").one()
+        assert row.config["sort"] == "rsi_desc"
 
 
 class TestUserIsolation:
