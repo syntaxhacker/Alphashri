@@ -46,6 +46,13 @@ export const PATTERNS_USA_GUIDANCE =
 export const PATTERNS_WATCH_INDIA_ONLY_GUIDANCE =
   "Breakout watch covers Indian listings only — switch the home market to India or pick an Indian universe to use Watch.";
 
+/**
+ * Hover/focus chart prefetch quiet window. Sweeping the pointer across result
+ * rows would otherwise fire the two-phase chart warm-up for every row
+ * crossed; only the row the user rests on is worth warming.
+ */
+export const PREFETCH_HOVER_DEBOUNCE_MS = 150;
+
 /** True for the USA spellings of the home market (`us`/`usa`/`america`, any case). */
 export function isUsaPatternUniverse(value: unknown): boolean {
   return normalizeHomeMarket(value) === "usa";
@@ -817,6 +824,28 @@ export function usePatternsPage(props: PatternsPageProps) {
       }
     };
 
+  // Hover/focus prefetch fires per row as the pointer sweeps the list (two
+  // chart requests per row). Keep only the row the user rests on: one trailing
+  // warm-up after a short quiet window, cancelled on unmount.
+  let prefetchTimer: number | null = null;
+  let pendingPrefetch: Parameters<typeof prefetchForHost> | null = null;
+  const schedulePrefetch = (...args: Parameters<typeof prefetchForHost>): void => {
+    if (usaUnavailable()) return;
+    pendingPrefetch = args;
+    if (prefetchTimer !== null) window.clearTimeout(prefetchTimer);
+    prefetchTimer = window.setTimeout(() => {
+      prefetchTimer = null;
+      const pending = pendingPrefetch;
+      pendingPrefetch = null;
+      if (pending && !usaUnavailable()) prefetchForHost(...pending);
+    }, PREFETCH_HOVER_DEBOUNCE_MS);
+  };
+  onCleanup(() => {
+    if (prefetchTimer !== null) window.clearTimeout(prefetchTimer);
+    prefetchTimer = null;
+    pendingPrefetch = null;
+  });
+
   // Land focus in the dock shell once an explicit open has rendered it.
   // Keeping the pending flag while the shell is unmounted lets the next
   // dock-state change retry; a maximized/non-scan/mobile chart is the
@@ -879,10 +908,23 @@ export function usePatternsPage(props: PatternsPageProps) {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   });
 
+  // Keep the active dock row in view. The active index shifts on every
+  // streamed results flush while a scan streams in, and each scrollIntoView
+  // forces layout, so coalesce to one scroll per animation frame (the frame
+  // reads the DOM fresh, so it always scrolls the latest row).
+  let scrollFrame: number | null = null;
   createEffect(() => {
     if (activeIndex() < 0) return;
-    const row = document.querySelector('[data-active="true"]');
-    row?.scrollIntoView?.({ block: "nearest" });
+    if (scrollFrame !== null) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = null;
+      const row = document.querySelector('[data-active="true"]');
+      row?.scrollIntoView?.({ block: "nearest" });
+    });
+  });
+  onCleanup(() => {
+    if (scrollFrame !== null) cancelAnimationFrame(scrollFrame);
+    scrollFrame = null;
   });
 
   const prevTabRef = { current: (activeTab()) };
@@ -1014,9 +1056,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     openFromSymbol: (...args: Parameters<typeof openFromSymbol>) => {
       if (!usaUnavailable()) openFromSymbol(...args);
     },
-    prefetchSymbolChart: (...args: Parameters<typeof prefetchForHost>) => {
-      if (!usaUnavailable()) prefetchForHost(...args);
-    },
+    prefetchSymbolChart: schedulePrefetch,
     pinFullscreen: (...args: Parameters<typeof pinFullscreen>) => {
       if (!usaUnavailable()) pinFullscreen(...args);
     },

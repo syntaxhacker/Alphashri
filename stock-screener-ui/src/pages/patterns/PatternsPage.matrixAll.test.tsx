@@ -115,6 +115,10 @@ describe("PatternsPage matrix All timeframes", () => {
   beforeEach(resetHarness);
   afterEach(() => cleanup());
 
+  // Heavy case: mounts the whole page and waits for one matrix fetch per
+  // registry timeframe plus the TF-columns/chips to settle, so under a fully
+  // loaded suite it can exceed the harness's 20 s cap (~21.5 s observed). This
+  // case alone gets 60 s; the assertions stay exact.
   test("selecting All fetches each registry timeframe and renders one TF-columns matrix", async () => {
     mockPerTf();
     r(() => (
@@ -171,7 +175,7 @@ describe("PatternsPage matrix All timeframes", () => {
     const cell15m = screen.getByTestId("patterns-tfcell-IRCON-15m");
     expect(cell15m).toHaveTextContent("·");
     expect(within(cell15m).queryByRole("button")).not.toBeInTheDocument();
-  });
+  }, 60_000);
 
   test("a symbol with hits only on a secondary timeframe appears in the All union", async () => {
     mockPerTf({

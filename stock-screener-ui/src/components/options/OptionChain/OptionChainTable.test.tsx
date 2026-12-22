@@ -109,6 +109,45 @@ describe("OptionChainTable", () => {
     onRowClick: vi.fn(),
   };
 
+  it("does not rebuild rows when a spot tick stays inside the same ATM window", () => {
+    const reads = { ce: 0, pe: 0 };
+    // The window wrapper spreads each row: an own getter counts one read per
+    // rebuild. A stable window must not touch the rows at all.
+    const matrix = Array.from({ length: 25 }, (_, i) => {
+      const strike = 24000 + i * 100;
+      const ce = makeContract({ strike });
+      const pe = makeContract({ strike, type: "PE" });
+      const row: any = { strike };
+      Object.defineProperty(row, "ce", {
+        enumerable: true,
+        get: () => {
+          reads.ce += 1;
+          return ce;
+        },
+      });
+      Object.defineProperty(row, "pe", {
+        enumerable: true,
+        get: () => {
+          reads.pe += 1;
+          return pe;
+        },
+      });
+      return row;
+    });
+    const [spot, setSpot] = createSignal(25200);
+    render(() => <OptionChainTable {...defaultProps} spotPrice={spot()} strikeMatrix={matrix} />);
+    const afterMount = { ...reads };
+    expect(afterMount.ce).toBeGreaterThan(0);
+
+    // Same closest strike: the ±window is unchanged, so no row is rebuilt.
+    setSpot(25201);
+    expect(reads).toEqual(afterMount);
+
+    // The ATM strike moves: the visible window really changed, so it rebuilds.
+    setSpot(26000);
+    expect(reads.ce).toBeGreaterThan(afterMount.ce);
+  });
+
   it("renders chain table container", () => {
     render(() => <OptionChainTable {...defaultProps} strikeMatrix={[]} />,
     );

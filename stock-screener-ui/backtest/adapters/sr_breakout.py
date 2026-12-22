@@ -11,6 +11,8 @@ precedence over manage; bar-count cooldown reset on session change.
 Exits fill at the exit bar's close, exactly as legacy _exit.
 """
 
+import bisect
+
 from trading.pivot_utils import calculate_pivot_points
 
 from backtest.candle_engine import CandleData, build_trade_record
@@ -31,28 +33,38 @@ class SrBreakoutCandleAdapter:
 
         n = len(candles)
 
+        # Plain-Python lists once: per-bar numpy scalar indexing dominates the
+        # loop otherwise (each [i] on an ndarray allocates a numpy scalar).
+        closes = candles.close.tolist()
+        hours = candles.ist_hour.tolist()
+        minutes = candles.ist_minute.tolist()
+        ist_dates = candles.ist_date.astype(object).tolist()
+
         # Legacy pools prior HLC by UTC date (< IST session date), not IST groups:
         # parity by construction, though normal session frames have UTC == IST dates.
         session_hlc: dict = {}
-        utc_dates = candles.index.date
-        for i in range(n):
-            d = utc_dates[i]
-            h = float(candles.high[i])
-            l = float(candles.low[i])
-            c = float(candles.close[i])
-            if d in session_hlc:
-                ph, pl, _pc = session_hlc[d]
+        for d, h, l, c in zip(
+            candles.index.date.tolist(),
+            candles.high.tolist(),
+            candles.low.tolist(),
+            closes,
+        ):
+            prev = session_hlc.get(d)
+            if prev is not None:
+                ph, pl, _pc = prev
                 session_hlc[d] = (max(ph, h), min(pl, l), c)
             else:
                 session_hlc[d] = (h, l, c)
-        sorted_dates = sorted(session_hlc.keys())
+        sorted_dates = sorted(session_hlc)
         pivot_by_date: dict = {}
-        for d in sorted(set(candles.ist_date)):
-            before = [x for x in sorted_dates if x < d.astype(object)]
-            if not before:
+        for d in sorted(set(ist_dates)):
+            # Last UTC session strictly before this IST date (was an O(sessions)
+            # list scan per date; bisect is O(log sessions) with the same pick).
+            pos = bisect.bisect_left(sorted_dates, d)
+            if pos == 0:
                 pivot_by_date[d] = None
             else:
-                ph, pl, pc = session_hlc[before[-1]]
+                ph, pl, pc = session_hlc[sorted_dates[pos - 1]]
                 pivot_by_date[d] = calculate_pivot_points(ph, pl, pc, pivot_type)
 
         trades: list[dict] = []
@@ -119,9 +131,9 @@ class SrBreakoutCandleAdapter:
 
         for i in range(n):
             bar_number += 1
-            date_i = candles.ist_date[i]
-            cur_min = int(candles.ist_hour[i]) * 60 + int(candles.ist_minute[i])
-            close_f = float(candles.close[i])
+            date_i = ist_dates[i]
+            cur_min = hours[i] * 60 + minutes[i]
+            close_f = closes[i]
             # No per-bar ist_datetime: it is pure in ts_ns[i], so convert lazily
             # at entry/exit read sites only (session/timing use ist_* arrays).
 

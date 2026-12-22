@@ -22,6 +22,7 @@ interface OverlayCanvasProps {
 
 export default function OverlayCanvas(props: OverlayCanvasProps) {
   let canvasRef: HTMLCanvasElement | undefined;
+  let redrawFrame = 0;
 
   const redraw = () => {
     const api = props.chartApi?.current;
@@ -58,15 +59,26 @@ export default function OverlayCanvas(props: OverlayCanvasProps) {
     const api = props.chartApi?.current;
     const chart = api?.getChart();
     if (!chart) return;
-    const onVis = () => requestAnimationFrame(redraw);
-    chart.timeScale().subscribeVisibleLogicalRangeChange(onVis);
+    // Pan/zoom range changes and container resizes both fire in bursts, and a
+    // redraw reallocates the canvas plus a forced layout read. One pending
+    // frame at a time: a burst paints once with the latest geometry.
+    const scheduleRedraw = () => {
+      if (redrawFrame) return;
+      redrawFrame = requestAnimationFrame(() => {
+        redrawFrame = 0;
+        redraw();
+      });
+    };
+    chart.timeScale().subscribeVisibleLogicalRangeChange(scheduleRedraw);
     const parent = canvasRef?.parentElement;
-    const ro = new ResizeObserver(onVis);
+    const ro = new ResizeObserver(scheduleRedraw);
     if (parent) ro.observe(parent);
-    requestAnimationFrame(redraw);
+    scheduleRedraw();
     onCleanup(() => {
       ro.disconnect();
-      chart.timeScale().unsubscribeVisibleLogicalRangeChange(onVis);
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(scheduleRedraw);
+      if (redrawFrame) cancelAnimationFrame(redrawFrame);
+      redrawFrame = 0;
     });
   });
 

@@ -56,7 +56,12 @@ import * as palette from "@/ui/palette";
 import { fetchChartPreview, previewDaysForDate } from "@/api/chartPreview";
 import { IconChartBar } from "@/ui/icons";
 import { IconPlayerPause, IconPlayerPlay } from "@/components/common/Icons";
-import { pathChartOption, spotFallbackCandles as toFallbackCandles, toSpotChartCandles } from "./replayCharts";
+import {
+  pathChartBase,
+  pathChartOptionAt,
+  spotFallbackCandles as toFallbackCandles,
+  toSpotChartCandles,
+} from "./replayCharts";
 import { prefersReducedMotion, reducedMotionClass, transitionClass } from "./replayMotion";
 import { FOCUS_RING_INSET } from "@/ui/selection";
 
@@ -1406,15 +1411,17 @@ export function ReplayPanel(props: ReplayPanelProps) {
     onCleanup(() => window.clearInterval(timer));
   });
 
-  createEffect(() => {
-    // The chart plots the same bound-filtered frames the panel displays, so
-    // its playhead marker can never land on a frame outside the bound.
+  // The chart plots the same bound-filtered frames the panel displays, so its
+  // playhead marker can never land on a frame outside the bound. Everything
+  // frame-wide is derived once here: a playhead step only re-assembles the few
+  // series that move with it, instead of re-mapping every frame.
+  const pathBase = createMemo(() => {
     const current = result();
-    const option = pathChartOption(
-      current ? { ...current, frames: frames() } : null,
-      asOf(),
-      isCompact(),
-    );
+    return pathChartBase(current ? { ...current, frames: frames() } : null, isCompact());
+  });
+
+  createEffect(() => {
+    const option = pathChartOptionAt(pathBase(), asOf());
     // The chart div is mounted by a <Show>; wait for that ref before init.
     queueMicrotask(() => {
       void pathChart.setChartOption(option).then(

@@ -1,0 +1,80 @@
+{
+  "feature": "perf-hotpaths",
+  "route": "/patterns",
+  "routes": [
+    "/screener/market",
+    "/patterns"
+  ],
+  "head": "bd4812bb2b677401946e86e238653cebd9a3f01c",
+  "viewports": [
+    1600
+  ],
+  "sha256": {
+    "market-empty.png": "75280670ef4e3caabb9e6e3c3f8f77e916a5f61d9c345f724471ae48bb392c69",
+    "market-loaded.png": "2e961137dc91380d35010c82159f5cc1e640be9734e08da3d411b9d5899e2896",
+    "market-loading.png": "eefacdd192273a1f12933e175de1ea14067077940c01d3a248d183e02c422158",
+    "patterns-all-matrix.png": "be5f65f5df90ea10e409b0b073aa28c3cc6e148c73c86acee72d03ea0dd62ef2",
+    "patterns-empty.png": "dd111ba90a914bfbfcd6feba31b0f5d6f5551bceb05107cc82f9f4ea749149a1",
+    "patterns-grid.png": "269d1eaee1ec81bceed4026d90f9838e910335781b4e490a0bf4252b5d7e250b",
+    "patterns-loaded.png": "8e8abe2eea285419d6ade2514bde2bdf2ba61db8cb05bddd211ef9e8dc13572d",
+    "patterns-tf-menu-open.png": "89a787eb0041ca43a7c4df50f2e8c7ad4014be1600672a06e58e5b67ce474828"
+  },
+  "states": [
+    {
+      "id": "market-loaded",
+      "covers": "Market page at /screener/market in its loaded state: the All NSE table with 3,631 rows as of 22:32, sorted by market cap, dark theme at 1600×1000.",
+      "files": {
+        "1600": "market-loaded.png"
+      }
+    },
+    {
+      "id": "patterns-loaded",
+      "covers": "Patterns page at /patterns in its loaded default List view: 50 symbols scanned, 7 confirmed, 49 result rows with symbol, LTP, change, score, Pos % and pattern chips.",
+      "files": {
+        "1600": "patterns-loaded.png"
+      }
+    },
+    {
+      "id": "patterns-all-matrix",
+      "covers": "Patterns All-timeframes matrix: per-symbol rows with 1D and 5m TF columns filled with hit chips and freshness dots, the matrix legend and the 'Show empty TFs (9)' control.",
+      "files": {
+        "1600": "patterns-all-matrix.png"
+      }
+    },
+    {
+      "id": "patterns-tf-menu-open",
+      "covers": "Patterns page with the Timeframe menu open over the All matrix: the portalled dropdown paints above the sticky matrix header instead of being occluded or intercepting its rows.",
+      "files": {
+        "1600": "patterns-tf-menu-open.png"
+      }
+    },
+    {
+      "id": "market-empty",
+      "covers": "Market page in Table view with the search set to 'zzzznosuchsymbol': the table's empty state ('No rows match the current filters', Reset filters) and a 0-row status bar.",
+      "files": {
+        "1600": "market-empty.png"
+      }
+    },
+    {
+      "id": "market-loading",
+      "covers": "Market page in Table view while the /api/market/snapshot request is held by a Playwright route: the 12-row skeleton, an UNKNOWN market badge and a 'Loading breadth…' header, with no data rows yet.",
+      "files": {
+        "1600": "market-loading.png"
+      }
+    },
+    {
+      "id": "patterns-empty",
+      "covers": "Patterns page with the results search set to 'zzzznope': the search chip plus the empty state ('No matches for 1 filter', 'No patterns match \"zzzznope\" in the current results.', Clear search / Refresh).",
+      "files": {
+        "1600": "patterns-empty.png"
+      }
+    },
+    {
+      "id": "patterns-grid",
+      "covers": "Patterns page in Grid view: four columns of pattern cards, each with its mini chart, status pill, score, LTP/change and pattern name.",
+      "files": {
+        "1600": "patterns-grid.png"
+      }
+    }
+  ]
+}

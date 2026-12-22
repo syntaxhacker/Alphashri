@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { buildSpotlightIndex } from "./spotlightIndex";
 import { querySpotlightIndex, scoreSpotlightItem } from "./spotlightRanking";
 import { SPOTLIGHT_INDICES } from "@/config/spotlightIndices";
@@ -368,6 +368,50 @@ describe("querySpotlightIndex non-empty query", () => {
     ];
     const groups = querySpotlightIndex(makeIndex(items), "alpha");
     expect(groupIds(groups[0])).toEqual(["exact", "word"]);
+  });
+
+  test("a repeated query does not re-lowercase titles inside the sort comparator", () => {
+    const items = Array.from({ length: 200 }, (_, i) =>
+      makeItem({
+        id: `s${String(i).padStart(3, "0")}`,
+        title: `Bank ${String.fromCharCode(65 + (i % 26))}${i}`,
+        symbol: `ZZZ${i}`,
+      }),
+    );
+    const index = makeIndex(items);
+    // Uncapped so the whole title order is visible, not just the first 8.
+    const perGroup = items.length;
+    const groupedIds = (groups: SpotlightGroup[]) =>
+      groups.map((group) => ({ kind: group.kind, ids: group.items.map((item) => item.id) }));
+
+    // First pass builds the identity-keyed views cache (titleLower included).
+    const first = querySpotlightIndex(index, "bank", { perGroup });
+    expect(flatIds(first).length).toBe(200);
+
+    const lower = vi.spyOn(String.prototype, "toLowerCase");
+    try {
+      const second = querySpotlightIndex(index, "bank", { perGroup });
+      // Only the query text itself may be lowercased: every title compare must
+      // read the cached view instead of calling toLowerCase again.
+      expect(lower.mock.calls.length).toBeLessThanOrEqual(1);
+
+      // The counter alone would also pass if the title comparator were
+      // dropped, so pin the actual result: same groups, same ids, same order
+      // on the repeat.
+      expect(groupedIds(second)).toEqual(groupedIds(first));
+
+      // ...and pin that order against an independent oracle (every item scores
+      // the same tier here, so the title ascending tiebreak decides). A
+      // score-only sort would keep insertion order and fail this.
+      const expectedIds = [...items]
+        .sort((a, b) =>
+          a.title < b.title ? -1 : a.title > b.title ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+        )
+        .map((item) => item.id);
+      expect(second.flatMap((group) => group.items.map((item) => item.id))).toEqual(expectedIds);
+    } finally {
+      lower.mockRestore();
+    }
   });
 
   test("caps each group at perGroup (default 8)", () => {

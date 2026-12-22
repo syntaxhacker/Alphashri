@@ -290,7 +290,8 @@ def fetch_v2_fallback_data(api: UpstoxAPI, symbol: str, timeframe: str, days_to_
             all_data.append(df)
         
         current_from_date += timedelta(days=chunk_days)
-        time.sleep(1) # Be nice to the API
+        if current_from_date < to_date:
+            time.sleep(1) # Be nice to the API
 
     if not all_data:
         return None

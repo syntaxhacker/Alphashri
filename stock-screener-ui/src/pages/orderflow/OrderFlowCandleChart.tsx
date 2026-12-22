@@ -54,6 +54,21 @@ export function OrderFlowCandleChart(props: Props) {
   let lastFirstMs = 0;
   let rafId: number | null = null;
   let timeoutId: number | null = null;
+  // Resize/range/size callbacks can fire in bursts and each refresh rebuilds
+  // every absorption box (DOM nodes + coordinate lookups), so coalesce them
+  // into one refresh per frame.
+  let overlayFrame: number | null = null;
+  const scheduleOverlayRefresh = () => {
+    if (disposed || overlayFrame != null) return;
+    if (typeof requestAnimationFrame !== "function") {
+      refreshOverlays();
+      return;
+    }
+    overlayFrame = requestAnimationFrame(() => {
+      overlayFrame = null;
+      refreshOverlays();
+    });
+  };
   let cachedAbsorption: AbsorptionEvent[] = [];
 
   const toTime = (iso: string): Time =>
@@ -125,7 +140,7 @@ export function OrderFlowCandleChart(props: Props) {
     volume.priceScale().applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
     markers = createSeriesMarkers(candles, []);
 
-    const refresh = () => refreshOverlays();
+    const refresh = () => scheduleOverlayRefresh();
     const scale = chart.timeScale() as unknown as {
       subscribeVisibleLogicalRangeChange?: (cb: () => void) => void;
       subscribeSizeChange?: (cb: () => void) => void;
@@ -139,8 +154,10 @@ export function OrderFlowCandleChart(props: Props) {
       disposed = true;
       if (rafId != null) cancelAnimationFrame(rafId);
       if (timeoutId != null) window.clearTimeout(timeoutId);
+      if (overlayFrame != null) cancelAnimationFrame(overlayFrame);
       rafId = null;
       timeoutId = null;
+      overlayFrame = null;
       observer.disconnect();
       try {
         chart?.remove();

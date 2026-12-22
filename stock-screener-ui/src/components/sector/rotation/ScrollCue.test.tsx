@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import type { RotationRow } from "../../../types/rotation";
 import { MultiPeriodHeatmap } from "./MultiPeriodHeatmap";
 import { RankedBoard } from "./RankedBoard";
@@ -54,18 +54,24 @@ function makeScrollable(element: HTMLElement, { height = 500, viewport = 200 } =
 afterEach(() => cleanup());
 
 describe("rotation roster scroll cues", () => {
-  test("multi-period shows a bottom cue until the reader reaches the end", () => {
+  test("multi-period shows a bottom cue until the reader reaches the end", async () => {
     render(() => (
       <MultiPeriodHeatmap rows={ROWS} selectedId={null} onSelect={() => {}} />
     ));
     const scroller = screen.getByTestId("rotation-matrix-rows");
     makeScrollable(scroller);
     fireEvent.scroll(scroller);
-    expect(screen.getByTestId("rotation-matrix-scroll-cue")).toHaveTextContent("Scroll ↓");
+    // The cue measures on the next animation frame, so wait for it instead of
+    // asserting synchronously (the assertions stay exact).
+    await waitFor(() =>
+      expect(screen.getByTestId("rotation-matrix-scroll-cue")).toHaveTextContent("Scroll ↓"),
+    );
 
     scroller.scrollTop = 300;
     fireEvent.scroll(scroller);
-    expect(screen.queryByTestId("rotation-matrix-scroll-cue")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByTestId("rotation-matrix-scroll-cue")).not.toBeInTheDocument(),
+    );
   });
 
   // Direction A deleted the board's gradient scroll cue (styled scrollbar

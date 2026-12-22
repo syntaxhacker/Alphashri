@@ -43,6 +43,9 @@ import * as palette from "@/ui/palette";
 
 const DEFAULT_LIMIT = 50;
 
+/** Follow-up filter changes wait this long so one thumb drag is one request. */
+export const FNO_FILTER_DEBOUNCE_MS = 250;
+
 /** Cost per lot in ₹ — the old select capped at 15k, so 20k gives headroom. */
 const COST_DOMAIN: [number, number] = [0, 20000];
 const COST_STEP = 500;
@@ -166,8 +169,13 @@ export function FnoScreenerTab() {
   };
 
   // Fetch on mount and whenever symbol / side / preset / expiry or any of the
-  // four cost/POP range bounds change — every thumb is a backend param, so
-  // every change refetches. Stale in-flight requests are aborted above.
+  // four cost/POP range bounds change. A thumb drag emits a value per pixel and
+  // each request would abort the previous one, so follow-up changes are
+  // trailing-debounced into one request; the first (mount) read stays
+  // immediate and Refresh bypasses the timer. Every thumb remains a backend
+  // param: the request always carries the final bounds.
+  let fetchTimer: ReturnType<typeof setTimeout> | undefined;
+  let firstFetch = true;
   createEffect(() => {
     const s = side();
     const p = preset();
@@ -177,10 +185,23 @@ export function FnoScreenerTab() {
     const pMin = popMin();
     const pMax = popMax();
     const sym = symbol();
-    void fetchData(screenerParams(s, p, e, cMin, cMax, pMin, pMax, sym));
+    const params = screenerParams(s, p, e, cMin, cMax, pMin, pMax, sym);
+    if (firstFetch) {
+      firstFetch = false;
+      void fetchData(params);
+      return;
+    }
+    if (fetchTimer !== undefined) clearTimeout(fetchTimer);
+    fetchTimer = setTimeout(() => {
+      fetchTimer = undefined;
+      void fetchData(params);
+    }, FNO_FILTER_DEBOUNCE_MS);
   });
 
-  onCleanup(() => abortController?.abort());
+  onCleanup(() => {
+    if (fetchTimer !== undefined) clearTimeout(fetchTimer);
+    abortController?.abort();
+  });
 
   const handleRefresh = () => {
     void fetchData(

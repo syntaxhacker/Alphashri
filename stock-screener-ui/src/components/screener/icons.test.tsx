@@ -57,6 +57,7 @@ const duplicates = [
   "IconAlertCircle",
   "IconBellRinging",
   "IconChartBar",
+  "IconCheck",
   "IconChevronDown",
   "IconChevronLeft",
   "IconChevronRight",

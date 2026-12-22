@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { buildSpotlightIndex, updateSpotlightIndex } from "./spotlightIndex";
+import { querySpotlightIndex } from "./spotlightRanking";
 import type {
   SpotlightIndex,
   SpotlightIndexDef,
@@ -439,5 +440,57 @@ describe("updateSpotlightIndex", () => {
   test("tolerates a null previous index and behaves like build", () => {
     const next = updateSpotlightIndex(asPrev(null), baseRows(), baseOpts(2000));
     expect(next).toEqual(buildSpotlightIndex(baseRows(), baseOpts(2000)));
+  });
+});
+
+describe("updateSpotlightIndex work counters (6000-row poll frame)", () => {
+  const bigRows = (): SpotlightRowInput[] =>
+    Array.from({ length: 6000 }, (_, i) => ({
+      symbol: `SYM${i}`,
+      name: `Company ${i}`,
+      sector: `Sector${i % 10}`,
+      exchange: "NSE",
+      etf: i % 10 === 0,
+      logoid: `logo-${i}`,
+    }));
+
+  test("an unchanged poll frame does not re-derive per-row keywords or acronyms", () => {
+    const opts = { universe: "india" };
+    const prev = buildSpotlightIndex(bigRows(), opts);
+    // Fresh row objects with identical fields: exactly what a snapshot poll
+    // hands the update path.
+    const fresh = bigRows();
+
+    const lower = vi.spyOn(String.prototype, "toLowerCase");
+    const split = vi.spyOn(String.prototype, "split");
+    let lowerCalls: number;
+    let splitCalls: number;
+    try {
+      updateSpotlightIndex(prev, fresh, { ...opts, now: 2 });
+      lowerCalls = lower.mock.calls.length;
+      splitCalls = split.mock.calls.length;
+    } finally {
+      lower.mockRestore();
+      split.mockRestore();
+    }
+
+    // Legacy: 6000 joinKeywords lowercases + 10 sector-name lowercases.
+    expect.soft(lowerCalls).toBeLessThanOrEqual(10);
+    // Legacy: 6000 acronym() splits.
+    expect.soft(splitCalls).toBe(0);
+
+    // Parity: same ids/order/content as a cold build, and every item is the
+    // previous object (the pinned identity contract).
+    const next = updateSpotlightIndex(prev, fresh, { ...opts, now: 2 });
+    const rebuilt = buildSpotlightIndex(fresh, { ...opts, now: 2 });
+    expect(next).toEqual(rebuilt);
+    expect(next.items.map((item) => item.id)).toEqual(prev.items.map((item) => item.id));
+    for (const item of prev.items) expect(byId(next, item.id)).toBe(item);
+    // Search results are identical too (ids and order per group).
+    const flatten = (groups: { items: { id: string }[] }[]) =>
+      groups.flatMap((group) => group.items.map((item) => item.id));
+    expect(flatten(querySpotlightIndex(next, "company"))).toEqual(
+      flatten(querySpotlightIndex(rebuilt, "company")),
+    );
   });
 });

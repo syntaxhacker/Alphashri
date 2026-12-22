@@ -727,6 +727,85 @@ describe("ScreenerTable controlled sorting with the real useTablePrefs", () => {
   });
 });
 
+describe("ScreenerTable resize coalescing", () => {
+  type Frame = { id: number; cb: FrameRequestCallback };
+  let frames: Frame[];
+  let nextFrameId: number;
+  let resizeCallbacks: ResizeObserverCallback[];
+
+  const flushFrame = () => {
+    const pending = frames;
+    frames = [];
+    for (const frame of pending) frame.cb(0);
+  };
+
+  const fireResize = (times: number) => {
+    // The table's own observer is created before its children's, so the first
+    // callback is the one that sizes the columns.
+    for (let i = 0; i < times; i += 1) resizeCallbacks[0]([], {} as ResizeObserver);
+  };
+
+  beforeEach(() => {
+    frames = [];
+    nextFrameId = 1;
+    resizeCallbacks = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      const id = nextFrameId++;
+      frames.push({ id, cb });
+      return id;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: ResizeObserverCallback) {
+          resizeCallbacks.push(cb);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("coalesces a resize burst into one measurement per frame", () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerTable {...defaultProps} />
+      </UIProvider>
+    ));
+    const scrollport = document.querySelector<HTMLElement>(".paper-tanstack-scroll")!;
+    // Settle mount-time frames (the table's own scroll measurement) before
+    // counting, so only reads caused by resize events are attributed.
+    flushFrame();
+    let reads = 0;
+    Object.defineProperty(scrollport, "clientWidth", {
+      configurable: true,
+      get() {
+        reads += 1;
+        return 800;
+      },
+    });
+    expect(resizeCallbacks.length).toBeGreaterThan(0);
+
+    fireResize(5);
+    // A resize event storm must not re-allocate the columns per event; the
+    // measurement waits for the frame.
+    expect(reads).toBe(0);
+    flushFrame();
+    expect(reads).toBe(1);
+
+    fireResize(5);
+    flushFrame();
+    expect(reads).toBe(2);
+  });
+});
+
 describe("ScreenerTable per-symbol copy", () => {
   const dockOpen = vi.fn();
   const dockValue = {

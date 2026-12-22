@@ -224,29 +224,59 @@ class TestStrategyPerformanceCanonicalWins:
 class TestBotOperationsCanonicalWins:
     """bot_operations strategy-performance: breakeven is neither win nor loss."""
 
-    def test_breakeven_excluded_from_winners_and_losers(self):
-        from contextlib import nullcontext
+    def test_breakeven_excluded_from_winners_and_losers(self, test_engine):
+        from sqlalchemy.orm import sessionmaker
 
         from api.bots_api import bot_operations as bot_ops
+        from db.models import Trade, bot_strategies
 
-        rows = [
-            MockTrade(strategy_id=10, strategy_name="ORB", net_pnl=100.0, pnl=110.0, costs=10.0),
-            MockTrade(strategy_id=10, strategy_name="ORB", net_pnl=0.0, pnl=10.0, costs=10.0),
-            MockTrade(strategy_id=10, strategy_name="ORB", net_pnl=-40.0, pnl=-30.0, costs=10.0),
-        ]
-        mock_db = MagicMock()
-        mock_db.execute.return_value.fetchall.return_value = [MockTrade(strategy_id=10)]
-        mock_db.query.return_value.filter.return_value.all.return_value = rows
+        # Real rows in a real schema: the endpoint classifies wins/losses with
+        # SQL case() expressions now, which a mock result set cannot exercise
+        # (a MagicMock query chain would just yield no aggregate rows). Same
+        # rationale as TestStrategyPerformanceCanonicalWins above.
+        now = datetime.now(config.IST)
+        session_factory = sessionmaker(bind=test_engine)
+        with session_factory() as session:
+            session.execute(
+                bot_strategies.insert(),
+                [{"bot_id": 5, "strategy_id": 10,
+                  "max_positions": 3, "capital_allocation_pct": 0.2}],
+            )
+            session.add_all([
+                Trade(
+                    user_id=1, strategy_id=10, strategy_name="ORB",
+                    symbol="RELIANCE", side="BUY", quantity=10, entry_price=100.0,
+                    entry_time=now - timedelta(hours=2), exit_time=now,
+                    pnl=110.0, costs=10.0, net_pnl=100.0,
+                    is_test=False, source="live",
+                ),
+                Trade(
+                    user_id=1, strategy_id=10, strategy_name="ORB",
+                    symbol="TCS", side="BUY", quantity=10, entry_price=100.0,
+                    entry_time=now - timedelta(hours=2), exit_time=now,
+                    pnl=10.0, costs=10.0, net_pnl=0.0,
+                    is_test=False, source="live",
+                ),
+                Trade(
+                    user_id=1, strategy_id=10, strategy_name="ORB",
+                    symbol="INFY", side="BUY", quantity=10, entry_price=100.0,
+                    entry_time=now - timedelta(hours=2), exit_time=now,
+                    pnl=-30.0, costs=10.0, net_pnl=-40.0,
+                    is_test=False, source="live",
+                ),
+            ])
+            session.commit()
+
         bot = MockTrade(id=5, uuid="bot-uuid")
         with (
             patch.object(bot_ops, "require_db", lambda available: None),
-            patch.object(bot_ops, "session_scope", lambda db=None: nullcontext(mock_db)),
             patch.object(bot_ops, "get_bot_by_uuid", return_value=bot),
         ):
-            result = bot_ops.get_strategy_performance(
-                "bot-uuid", days=30, include_test=True, user_id_query=1,
-                user=MockUser(), db=MagicMock(),
-            )
+            with session_factory() as session:
+                result = bot_ops.get_strategy_performance(
+                    "bot-uuid", days=30, include_test=True, user_id_query=1,
+                    user=MockUser(), db=session,
+                )
 
         perf = result["by_strategy"]["10"]
         assert perf["trades"] == 3
@@ -256,6 +286,7 @@ class TestBotOperationsCanonicalWins:
         # and total_winners / total_trades (combined).
         assert perf["win_rate"] == 33.33
         assert perf["avg_win"] == 100.0
+        assert perf["avg_loss"] == -40.0
         combined = result["combined"]
         assert combined["total_trades"] == 3
         assert combined["total_winners"] == 1

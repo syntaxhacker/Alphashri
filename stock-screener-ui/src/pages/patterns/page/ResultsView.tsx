@@ -249,7 +249,12 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             role="region"
             aria-label="All timeframes pattern matrix"
             tabIndex={0}
-            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
+            // `isolate`: the TF-columns' own sticky header/row-header z-indexes
+            // (z-10/z-20 in PatternTfColumnsMatrix) must stay capped inside the
+            // matrix. Without it they win over the scan toolbar's sticky z-[5]
+            // context and paint over its open menus (a timeframe option under
+            // the header became unclickable).
+            className="isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
           >
             <PatternTfColumnsMatrix
               sections={m.matrixAllSections?.() ?? []}

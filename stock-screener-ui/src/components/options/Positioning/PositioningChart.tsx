@@ -49,9 +49,16 @@ export function PositioningChart(props: PositioningChartProps) {
     };
   });
 
+  // A poll re-delivers the strike rows as new objects; the bars only move when
+  // a strike or its net credit actually changes.
+  const optionKey = createMemo(() =>
+    props.rows.map((row) => `${row.strike}:${row.net_cr ?? 0}`).join("|"),
+  );
+
   return (
     <EChartsHost
       option={option}
+      optionKey={optionKey()}
       data-testid={props["data-testid"] ?? "positioning-chart"}
       style={{ height: `${props.height ?? 320}px`, width: "100%" }}
     />

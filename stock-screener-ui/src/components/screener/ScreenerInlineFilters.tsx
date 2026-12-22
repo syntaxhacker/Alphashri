@@ -1,7 +1,7 @@
 import { Show, For } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Badge, Button, Paper, Text } from "@/ui";
-import { subscribe, profileMetaById } from "../../state";
+import { subscribeToFields, profileMetaById } from "../../state";
 import { useStoreSnapshot } from "../../hooks/useStoreSubscription";
 import { fetchData } from "../../api";
 import { DEFAULT_SCREENER_MODE, DEFAULT_SCREENER_PROVIDER } from "@/config/constants";
@@ -35,7 +35,12 @@ const ROW_CLASS =
   `flex items-center gap-2 px-2 ${SCREENER_INLINE_FILTERS_HEIGHT_CLASS} min-h-[24px] flex-nowrap overflow-hidden whitespace-nowrap flex-shrink-0 bg-fin-surface`;
 
 export function ScreenerInlineFilters(props: ScreenerInlineFiltersProps) {
-  const store = useStoreSnapshot(subscribe, () => profileMetaById);
+  // Field-scoped: the filter band only reads the profile meta, so a data or
+  // loading write must not wake it.
+  const store = useStoreSnapshot(
+    (callback) => subscribeToFields(["profileMetaById"], callback),
+    () => profileMetaById,
+  );
   const profileMeta = () => store()?.[props.activeScreener];
   const filters = (): ProfileFilter[] => profileMeta()?.filters || [];
   const notes = () => props.notes ?? [];

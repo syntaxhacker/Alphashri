@@ -1,8 +1,8 @@
 // ReplayShell — strategy-agnostic replay host. Owns date/param state, fetch + abort,
 // playback clock, and delegates rendering to the existing core/tick components. All
 // strategy vocabulary (labels, endpoints, envelopes, captions) lives in the plugin.
-import { createSignal, createMemo, createEffect, For, Show, onCleanup, type JSX } from "solid-js";
-import { Badge, Button, Text, Select, TextInput, Checkbox, Box, Card, Stack } from "@/ui";
+import { createSignal, createMemo, createEffect, For, Show, onCleanup, untrack, type JSX } from "solid-js";
+import { Badge, Button, Text, Select, TextInput, Checkbox, Box, Card, Stack, useDebouncedValue } from "@/ui";
 import * as palette from "@/ui/palette";
 import { TZ_IST, TZ_IST_LABEL } from "@/config/constants";
 import {
@@ -167,22 +167,20 @@ export default function ReplayShell(props: { plugin: ReplayStrategyPlugin; heade
   });
 
   // Manual plugins only fetch on an explicit Run (runNonce); auto plugins refetch on
-  // date/param change. Stringifying params keeps the key value-stable across renders.
-  const fetchKey = () =>
-    manual()
-      ? `manual:${runNonce()}`
-      : `auto:${plugin().id}:${date()}:${JSON.stringify(params())}`;
+  // date/param change. Param edits settle first: typing in a number field must not
+  // fire (and abort) one request per keystroke. Manual runs read the live params at
+  // click time instead, so Run always uses what the fields show.
+  const [settledParams] = useDebouncedValue(params, 250);
 
   createEffect(() => {
-    const key = fetchKey();
-    void key;
     if (manual() && runNonce() === 0) return;
+    const requestParams = manual() ? untrack(params) : settledParams();
     const ac = new AbortController();
     setLoading(true);
     const query = new URLSearchParams({ date: date() });
-    for (const spec of plugin().params) query.set(spec.name, String(params()[spec.name] ?? spec.default));
+    for (const spec of plugin().params) query.set(spec.name, String(requestParams[spec.name] ?? spec.default));
     const request: Promise<any> = plugin().load
-      ? plugin().load!({ date: date(), params: params(), signal: ac.signal })
+      ? plugin().load!({ date: date(), params: requestParams, signal: ac.signal })
       : fetch(`${plugin().endpoint}?${query.toString()}`, { signal: ac.signal })
           .then(r => {
             if (r.ok === false) throw new Error(`HTTP ${r.status}`);

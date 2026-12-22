@@ -1,7 +1,9 @@
 import argparse
+from datetime import date, datetime
 from tradingview_screener import Query, Column
 from rich.console import Console
 from rich.table import Table
+import numpy as np
 import pandas as pd
 import time
 import sys
@@ -450,6 +452,28 @@ def _safe_float(row, key, default=0.0):
         return float(default)
 
 
+def _numeric_col(df, key, default):
+    """Vectorised ``_safe_float``: numeric column with a per-element fallback.
+
+    Mirrors ``_safe_float`` exactly: missing columns, NaN and values ``float()``
+    rejects (e.g. strings, ``None``, Timestamps) all fall back to ``default``.
+    Datetime-like values are masked out because ``pd.to_numeric`` would
+    otherwise turn them into epoch numbers, which ``float()`` never does.
+    """
+    if key not in df.columns:
+        return pd.Series(float(default), index=df.index, dtype='float64')
+
+    col = df[key]
+    if pd.api.types.is_datetime64_any_dtype(col):
+        values = pd.Series(np.nan, index=df.index, dtype='float64')
+    else:
+        values = pd.to_numeric(col, errors='coerce')
+        if col.dtype == object:
+            datetime_like = col.map(lambda v: isinstance(v, (pd.Timestamp, datetime, date)))
+            values = values.mask(datetime_like)
+    return values.fillna(float(default)).astype(float)
+
+
 def _build_query(query_config, limit):
     fetch_limit = query_config.get('limit', max(limit * 4, 120))
     q = Query().select(*query_config['select'])
@@ -472,115 +496,85 @@ def _query_by_profile(profile, limit):
 def _score_trending(df):
     df['dist_52w'] = ((df['price_52_week_high'] - df['close']) / df['price_52_week_high']) * 100
 
-    def calculate_score(row):
-        score = 0
-        rsi = _safe_float(row, 'RSI', 50)
-        adx = _safe_float(row, 'ADX', 20)
-        rvol = _safe_float(row, 'relative_volume_10d_calc', 0.5)
-        dist = _safe_float(row, 'dist_52w', 10)
+    rsi = _numeric_col(df, 'RSI', 50)
+    adx = _numeric_col(df, 'ADX', 20)
+    rvol = _numeric_col(df, 'relative_volume_10d_calc', 0.5)
+    dist = _numeric_col(df, 'dist_52w', 10)
 
-        if 50 <= rsi <= 70:
-            score += 30
-        elif 70 < rsi <= 80:
-            score += 25
-        else:
-            score += 10
+    score = pd.Series(0, index=df.index, dtype='int64')
+    score += np.select(
+        [(rsi >= 50) & (rsi <= 70), (rsi > 70) & (rsi <= 80)],
+        [30, 25],
+        default=10,
+    )
+    score += np.select(
+        [adx > 30, adx > 25, adx > 20],
+        [20, 15, 10],
+        default=0,
+    )
+    score += np.select(
+        [rvol > 2.0, rvol > 1.5],
+        [20, 15],
+        default=10,
+    )
+    score += np.select(
+        [dist < 2, dist < 5, dist < 10],
+        [30, 25, 15],
+        default=5,
+    )
+    score += 10 * (_numeric_col(df, 'MACD.macd', 0) > _numeric_col(df, 'MACD.signal', 0)).astype(int)
+    score += 10 * (_numeric_col(df, 'Perf.1M', 0) > 5).astype(int)
 
-        if adx > 30:
-            score += 20
-        elif adx > 25:
-            score += 15
-        elif adx > 20:
-            score += 10
+    days_to_earnings = (_numeric_col(df, 'earnings_release_next_date', 0) - time.time()) / 86400
+    score -= 50 * ((days_to_earnings >= 0) & (days_to_earnings < 3)).astype(int)
 
-        if rvol > 2.0:
-            score += 20
-        elif rvol > 1.5:
-            score += 15
-        else:
-            score += 10
-
-        if dist < 2:
-            score += 30
-        elif dist < 5:
-            score += 25
-        elif dist < 10:
-            score += 15
-        else:
-            score += 5
-
-        if _safe_float(row, 'MACD.macd', 0) > _safe_float(row, 'MACD.signal', 0):
-            score += 10
-        if _safe_float(row, 'Perf.1M', 0) > 5:
-            score += 10
-
-        if pd.notnull(row.get('earnings_release_next_date')):
-            days_to_earnings = (_safe_float(row, 'earnings_release_next_date', 0) - time.time()) / 86400
-            if 0 <= days_to_earnings < 3:
-                score -= 50
-        return score
-
-    df['swing_score'] = df.apply(calculate_score, axis=1)
+    df['swing_score'] = score
     return df.sort_values('swing_score', ascending=False)
 
 
 def _score_high_momentum(df):
-    def calculate_momentum(row):
-        score = 0
-        rsi = _safe_float(row, 'RSI', 50)
-        rsi_prev = _safe_float(row, 'RSI[1]', rsi)
-        macd = _safe_float(row, 'MACD.macd', 0)
-        signal = _safe_float(row, 'MACD.signal', 0)
-        change = _safe_float(row, 'change', 0)
-        vol_m = _safe_float(row, 'volume', 0) / 1_000_000
+    rsi = _numeric_col(df, 'RSI', 50)
+    rsi_prev = _numeric_col(df, 'RSI[1]', np.nan).fillna(rsi)
+    macd = _numeric_col(df, 'MACD.macd', 0)
+    signal = _numeric_col(df, 'MACD.signal', 0)
+    change = _numeric_col(df, 'change', 0)
+    vol_m = _numeric_col(df, 'volume', 0) / 1_000_000
 
-        if rsi > 70:
-            score += 20
-        elif rsi > 60:
-            score += 15
-        elif rsi > 50:
-            score += 10
-        elif rsi > 40:
-            score += 5
+    score = pd.Series(0, index=df.index, dtype='int64')
+    score += np.select(
+        [rsi > 70, rsi > 60, rsi > 50, rsi > 40],
+        [20, 15, 10, 5],
+        default=0,
+    )
+    score += np.select(
+        [(macd > signal) & (macd > 0), macd > signal],
+        [15, 10],
+        default=0,
+    )
+    score += np.select(
+        [(rsi > rsi_prev) & (rsi > 50), rsi > 50],
+        [10, 5],
+        default=0,
+    )
+    score += np.select(
+        [vol_m > 10, vol_m > 5, vol_m > 2, vol_m > 1],
+        [15, 12, 8, 4],
+        default=0,
+    )
+    score += 5 * (change > 0).astype(int)
+    score += np.select(
+        [(rsi >= 55) & (rsi <= 70), (rsi >= 50) & (rsi <= 75), rsi > 75],
+        [10, 5, -5],
+        default=0,
+    )
+    abs_change = change.abs()
+    score += np.select(
+        [abs_change < 3, abs_change > 8],
+        [5, -5],
+        default=0,
+    )
 
-        if macd > signal and macd > 0:
-            score += 15
-        elif macd > signal:
-            score += 10
-
-        if rsi > rsi_prev and rsi > 50:
-            score += 10
-        elif rsi > 50:
-            score += 5
-
-        if vol_m > 10:
-            score += 15
-        elif vol_m > 5:
-            score += 12
-        elif vol_m > 2:
-            score += 8
-        elif vol_m > 1:
-            score += 4
-
-        if change > 0:
-            score += 5
-        if 55 <= rsi <= 70:
-            score += 10
-        elif 50 <= rsi <= 75:
-            score += 5
-        elif rsi > 75:
-            score -= 5
-
-        abs_change = abs(change)
-        if abs_change < 3:
-            score += 5
-        elif abs_change > 8:
-            score -= 5
-
-        score += 10
-        return min(score, 100)
-
-    df['swing_score'] = df.apply(calculate_momentum, axis=1)
+    df['swing_score'] = (score + 10).clip(upper=100)
     return df.sort_values(['swing_score', 'RSI'], ascending=[False, False])
 
 
@@ -758,20 +752,18 @@ def _score_intraday_momentum(df):
 
 def _score_undervalued(df):
     """Score stocks by value metrics — low P/E, P/B, strong ROE, low debt."""
-    def calc_score(row):
-        pe = _safe_float(row, 'price_earnings_ttm', 25)
-        pb = _safe_float(row, 'price_book_ratio', 3)
-        roe = _safe_float(row, 'return_on_equity', 0)
-        de = _safe_float(row, 'debt_to_equity', 1)
-        dy = _safe_float(row, 'dividend_yield_recent', 0)
-        return (
-            max(0, (25 - min(pe, 25))) * 0.30 +
-            max(0, (4 - min(pb, 4))) * 0.20 +
-            min(max(roe, 0), 40) * 0.25 +
-            max(0, (2 - min(de, 2))) * 0.15 +
-            min(max(dy, 0), 10) * 0.10
-        )
-    df['value_score'] = df.apply(calc_score, axis=1)
+    pe = _numeric_col(df, 'price_earnings_ttm', 25)
+    pb = _numeric_col(df, 'price_book_ratio', 3)
+    roe = _numeric_col(df, 'return_on_equity', 0)
+    de = _numeric_col(df, 'debt_to_equity', 1)
+    dy = _numeric_col(df, 'dividend_yield_recent', 0)
+    df['value_score'] = (
+        (25 - pe.clip(upper=25)).clip(lower=0) * 0.30 +
+        (4 - pb.clip(upper=4)).clip(lower=0) * 0.20 +
+        roe.clip(lower=0).clip(upper=40) * 0.25 +
+        (2 - de.clip(upper=2)).clip(lower=0) * 0.15 +
+        dy.clip(lower=0).clip(upper=10) * 0.10
+    )
     return df.sort_values('value_score', ascending=False)
 
 def _score_price_surge(df):

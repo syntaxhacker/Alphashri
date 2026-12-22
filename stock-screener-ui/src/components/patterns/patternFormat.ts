@@ -60,9 +60,28 @@ export function formatFixed2(value: number | null | undefined): string {
   return isFiniteNumber(value) ? value.toFixed(2) : "—";
 }
 
+/**
+ * Bounded memo for the Intl-backed grouped formatter (same rationale as
+ * `chartFormat`'s price cache): matrix/list cells re-render with repeating
+ * values, and `formatGrouped` builds a formatter on every call.
+ */
+const GROUPED_CACHE_MAX = 4096;
+const groupedFormats = new Map<string, string>();
+
+function groupedFixedCached(value: number, precision: number): string {
+  // `String(-0)` is "0" but the formatter renders -0 as "-0.00", so keep it.
+  const key = `${precision}|${Object.is(value, -0) ? "-0" : value}`;
+  const hit = groupedFormats.get(key);
+  if (hit !== undefined) return hit;
+  const formatted = currencyFor("INR").formatGrouped(value, precision);
+  if (groupedFormats.size >= GROUPED_CACHE_MAX) groupedFormats.clear();
+  groupedFormats.set(key, formatted);
+  return formatted;
+}
+
 /** Two-decimal number with Indian grouping (large plain readings, e.g. OBV slope). */
 export function formatGroupedFixed2(value: number | null | undefined): string {
-  return isFiniteNumber(value) ? currencyFor("INR").formatGrouped(value, 2) : "—";
+  return isFiniteNumber(value) ? groupedFixedCached(value, 2) : "—";
 }
 
 export function formatSignedPct1(value: number | null | undefined): string {
@@ -128,7 +147,7 @@ export function formatMatrixPrice(v: number | null | undefined): string {
   // Indian grouping (the INR descriptor's locale), two decimals — the matrix
   // keeps grouped prices even though card prices use the legacy ungrouped
   // `formatChartPrice` path (see `currency.ts` formatFixed note).
-  return `₹${currencyFor("INR").formatGrouped(v, 2)}`;
+  return `₹${groupedFixedCached(v, 2)}`;
 }
 
 export function formatMatrixPct(v: number | null | undefined): string {

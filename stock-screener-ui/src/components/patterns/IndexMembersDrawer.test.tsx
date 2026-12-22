@@ -8,7 +8,7 @@ vi.mock("@/ui", async () => {
 });
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { IndexMembersDrawer } from "./IndexMembersDrawer";
 
 const fetchIndexMembers = vi.fn();
@@ -48,8 +48,10 @@ describe("IndexMembersDrawer", () => {
     render(() => <IndexMembersDrawer open indexId="NIFTY" onClose={vi.fn()} />);
     await screen.findByTestId("index-member-row-RELIANCE");
     fireEvent.input(screen.getByTestId("index-members-search"), { target: { value: "TCS" } });
+    await waitFor(() =>
+      expect(screen.queryByTestId("index-member-row-RELIANCE")).not.toBeInTheDocument(),
+    );
     expect(screen.getByTestId("index-member-row-TCS")).toBeInTheDocument();
-    expect(screen.queryByTestId("index-member-row-RELIANCE")).not.toBeInTheDocument();
   });
 
   test("filters lowercase symbols with an uppercase-normalised term", async () => {
@@ -61,8 +63,10 @@ describe("IndexMembersDrawer", () => {
     await screen.findByTestId("index-member-row-reliance");
 
     fireEvent.input(screen.getByTestId("index-members-search"), { target: { value: "tcs" } });
+    await waitFor(() =>
+      expect(screen.queryByTestId("index-member-row-reliance")).not.toBeInTheDocument(),
+    );
     expect(screen.getByTestId("index-member-row-tcs")).toBeInTheDocument();
-    expect(screen.queryByTestId("index-member-row-reliance")).not.toBeInTheDocument();
   });
 
   test("Escape closes through onClose", async () => {

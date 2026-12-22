@@ -57,6 +57,8 @@ const TEXT_KNOWN = [
 const sp = (v: number | string | undefined) =>
   v == null ? undefined : typeof v === "number" ? `${v * 8}px` : v;
 
+// Module-level intrinsic registry: Text is the most-instantiated primitive in
+// the app, so rebuilding this map per instance was allocation churn.
 // Solid cannot render a dynamic intrinsic tag via `<Tag>` when Tag is a string
 // (createComponent calls it as a function). Resolve through a small intrinsic
 // registry so any `keyof JSX.IntrinsicElements` works.

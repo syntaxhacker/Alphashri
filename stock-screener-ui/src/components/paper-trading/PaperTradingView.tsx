@@ -1,5 +1,6 @@
 import { createSignal, createMemo, createEffect, onCleanup, onMount, Show, Match, Switch } from "solid-js";
 import { useStoreSnapshot } from "./storeSnapshot";
+import { createNarrowMemo } from "./stableSelectors";
 import { Alert, Box, ScrollArea, Stack, ToolbarRow, Card, useMediaQuery } from "@/ui";
 import {
   getPaperTradingState,
@@ -148,9 +149,15 @@ function usePaperTradingViewModel() {
     });
   });
 
+  // Narrow the running flag out of the snapshot: reading `state()` directly
+  // made every live-price tick re-run the effect and re-arm the timer, so
+  // during an active stream the delayed summaries refresh never fired.
+  const botRunning = createNarrowMemo(
+    () => [state().botRunning] as const,
+    ([running]) => running,
+  );
   createEffect(() => {
-    const running = state().botRunning;
-    void running;
+    botRunning();
     const timer = setTimeout(() => {
       fetchBotSummaries().then(setBotSummaries);
     }, 2000);

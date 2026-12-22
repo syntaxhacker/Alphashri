@@ -60,6 +60,7 @@ export function FilterModal(props: { model: FilterModalModel }) {
   const [scrolled, setScrolled] = createSignal(false);
   let scrollEl: HTMLDivElement | undefined;
   let contentEl: HTMLDivElement | undefined;
+  let cueFrame: number | undefined;
 
   const syncCue = () => {
     if (!scrollEl) return;
@@ -67,6 +68,23 @@ export function FilterModal(props: { model: FilterModalModel }) {
     setHasOverflow(overflow > 1);
     setMoreBelow(overflow - scrollEl.scrollTop > 1);
     setScrolled(scrollEl.scrollTop > 1);
+  };
+
+  // Scroll is a high-frequency stream (a smooth section jump alone fires
+  // dozens of events), and each syncCue tick forces a synchronous layout read
+  // whose own signal writes (padding-bottom) dirty layout again. Coalesce
+  // bursts into one read per animation frame; mount/resize stay synchronous.
+  const scheduleCue = () => {
+    if (cueFrame !== undefined) return;
+    // Environments without rAF (SSR/hydration edge) keep the old behavior.
+    if (typeof requestAnimationFrame !== "function") {
+      syncCue();
+      return;
+    }
+    cueFrame = requestAnimationFrame(() => {
+      cueFrame = undefined;
+      syncCue();
+    });
   };
 
   onMount(() => {
@@ -77,17 +95,18 @@ export function FilterModal(props: { model: FilterModalModel }) {
       typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(syncCue);
     observer?.observe(scrollEl);
     if (contentEl) observer?.observe(contentEl);
-    scrollEl.addEventListener("scroll", syncCue);
+    scrollEl.addEventListener("scroll", scheduleCue, { passive: true });
     onCleanup(() => {
       observer?.disconnect();
-      scrollEl?.removeEventListener("scroll", syncCue);
+      scrollEl?.removeEventListener("scroll", scheduleCue);
+      if (cueFrame !== undefined) cancelAnimationFrame(cueFrame);
     });
   });
 
   createEffect(() => {
     m.filtersOpen();
     m.draftDirty();
-    queueMicrotask(syncCue);
+    scheduleCue();
   });
 
   // The footer always names what is applied; while editing, a debounced
@@ -159,7 +178,7 @@ export function FilterModal(props: { model: FilterModalModel }) {
           role="region"
           aria-label="Filter controls, scroll for more"
           tabIndex={0}
-          onScroll={syncCue}
+          onScroll={scheduleCue}
           onKeyDown={onScrollKeyDown}
           className="max-h-[78vh] min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain [scrollbar-width:thin] px-2 pt-2 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
           style={{ "padding-bottom": hasOverflow() ? "20px" : "8px" }}

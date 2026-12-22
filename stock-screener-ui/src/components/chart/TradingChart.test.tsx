@@ -10,12 +10,15 @@ const mockSetChartOption = vi.fn();
 const mockResize = vi.fn();
 const mockDispose = vi.fn();
 const mockOn = vi.fn();
+let mockBox = { width: 100, height: 100 };
 const mockChartInstance = {
   setOption: mockSetChartOption,
   resize: mockResize,
   dispose: mockDispose,
   on: mockOn,
   dispatchAction: vi.fn(),
+  getWidth: () => mockBox.width,
+  getHeight: () => mockBox.height,
 };
 
 const mockBuildChartOption = vi.fn((input: any) => ({ mocked: true, input }));
@@ -33,11 +36,26 @@ import type { TradingChartHandle } from "./TradingChart";
 
 beforeEach(() => {
   setupBrowserMocks();
+  mockBox = { width: 100, height: 100 };
   (window as any).echarts = {
     init: vi.fn(() => mockChartInstance),
   };
   vi.clearAllMocks();
 });
+
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+async function renderSettled() {
+  render(() => (
+    <UIProvider>
+      <TradingChart input={baseInput} />
+    </UIProvider>
+  ));
+  await Promise.resolve();
+  await Promise.resolve();
+  // Flush the resize queued by the first setOption.
+  await nextFrame();
+}
 
 afterEach(() => {
   delete (window as any).echarts;
@@ -119,6 +137,28 @@ describe("TradingChart", () => {
     await Promise.resolve();
     expect(mockBuildChartOption).toHaveBeenCalledWith(baseInput);
     expect(mockSetChartOption).toHaveBeenCalledWith({ mocked: true, input: baseInput }, true);
+  });
+
+  it("coalesces a resize burst into one frame", async () => {
+    await renderSettled();
+    mockResize.mockClear();
+    mockBox = { width: 120, height: 100 };
+
+    window.dispatchEvent(new Event("resize"));
+    window.dispatchEvent(new Event("resize"));
+    window.dispatchEvent(new Event("resize"));
+    expect(mockResize).not.toHaveBeenCalled();
+    await nextFrame();
+    expect(mockResize).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips a resize when the chart box did not change", async () => {
+    await renderSettled();
+    mockResize.mockClear();
+
+    window.dispatchEvent(new Event("resize"));
+    await nextFrame();
+    expect(mockResize).not.toHaveBeenCalled();
   });
 
   it("forwards imperative handle with chartInstance and zoom methods", async () => {

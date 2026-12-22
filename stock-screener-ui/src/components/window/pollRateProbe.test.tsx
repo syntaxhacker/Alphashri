@@ -170,6 +170,8 @@ vi.mock("@/api/catalysts", async (importOriginal) => ({
 vi.mock("@/state/chartPatterns", () => ({
   getChartPatternsState: () => ctl.patternsState,
   subscribe: () => () => {},
+  // Field-scoped subscriptions (patternResults.tsx): returns an unsubscribe.
+  subscribeToFields: vi.fn(() => vi.fn()),
   ensureCatalogLoaded: vi.fn(async () => {
     ctl.bump("catalog");
   }),

@@ -14,6 +14,7 @@ import {
   TextInput,
   ToolbarRow,
   Tooltip,
+  useDebouncedValue,
   useMediaQuery,
 } from "@/ui";
 import { TanStackTable } from "@/components/common/TanStackTable";
@@ -46,6 +47,10 @@ export const WATCH_SNAPSHOT_TICK_MS = 30000;
 /** Default "Within % of trigger" filter: open focused on actionable rows. */
 export const WATCH_DEFAULT_WITHIN_PCT = 5;
 export const WATCH_DEFAULT_MIN_REL_VOLUME = 0.7;
+/** Keystroke settle before the symbol search re-filters/rebuilds the table. */
+export const WATCH_SEARCH_DEBOUNCE_MS = 200;
+/** Keystroke settle before a vol-adj gate edit restarts the watch stream + REST fetch. */
+export const WATCH_GATE_DEBOUNCE_MS = 300;
 /**
  * Empty-stream hint delay: when the stream has delivered no `item` for this
  * long, the loading panel adds a "Computing …" hint. Informational only —
@@ -609,6 +614,21 @@ export function WatchView(props: WatchViewProps) {
   const [marketStatus, setMarketStatus] = createSignal<MarketStatus | null>(null);
   let marketStatusRef: MarketStatus | null = null;
   const [search, setSearch] = createSignal("");
+  // The input stays immediate; only the table rebuild waits for the typing to
+  // settle. Enter commits the exact current text at once.
+  const [debouncedSearch] = useDebouncedValue(search, WATCH_SEARCH_DEBOUNCE_MS);
+  const [committedSearch, setCommittedSearch] = createSignal<string | null>(null);
+  // Keep the committed text applied while the user keeps extending it, until
+  // the settle catches up. Falling back to `debouncedSearch()` on the next
+  // keystroke would regress the filter to an older settled value ("abc" →
+  // "ab") for a debounce window.
+  const appliedSearch = () => {
+    const current = search();
+    const settled = debouncedSearch();
+    const committed = committedSearch();
+    if (committed === null || !current.startsWith(committed)) return settled;
+    return committed.length > settled.length ? committed : settled;
+  };
   const [stateFilter, setStateFilter] = createSignal<WatchRow["state"] | "all">("all");
   const [withinPct, setWithinPct] = createSignal<number | string>(WATCH_DEFAULT_WITHIN_PCT);
   const [hideInvalidated, setHideInvalidated] = createSignal(true);
@@ -702,6 +722,10 @@ export function WatchView(props: WatchViewProps) {
     const n = Number(v);
     return Number.isFinite(n) && n >= 0 ? n : null;
   };
+  // Every keystroke in the gate would otherwise abort the running stream and
+  // start a fresh stream + REST fetch. Settle first; discrete scope changes
+  // (setup/universe/timeframe) are not debounced.
+  const [debouncedMinRelVolume] = useDebouncedValue(minRelVolume, WATCH_GATE_DEBOUNCE_MS);
 
   const load = async (background: boolean) => {
     const token = requestRef + 1;
@@ -726,7 +750,7 @@ export function WatchView(props: WatchViewProps) {
       universe: universe(),
       timeframe: timeframe(),
       minBaseDays: minBaseDays(),
-      minRelVolume: minRelVolume(),
+      minRelVolume: debouncedMinRelVolume(),
     };
 
     {
@@ -882,7 +906,7 @@ export function WatchView(props: WatchViewProps) {
   const activeSetup = () => setups().find((s) => s.id === setup()) ?? null;
 
   const filtered = createMemo(() => {
-    const q = search().trim().toUpperCase();
+    const q = appliedSearch().trim().toUpperCase();
     const maxAbs = typeof withinPct() === "number" ? (withinPct() as number) : null;
     const distanceOf = (row: WatchRow): number | null | undefined =>
       setup() === "near_52w" ? row.close_gap : row.pct_to_trigger;
@@ -1178,6 +1202,12 @@ export function WatchView(props: WatchViewProps) {
           aria-label="Search watch symbols"
           value={search()}
           onChange={(v) => setSearch(v ? String(v) : "")}
+          onKeyDown={(event: KeyboardEvent) => {
+            // Enter = apply now. Blur deliberately does not flush: it fires
+            // before a click on a row/action, and re-filtering there could
+            // remove the very row the user is clicking.
+            if (event.key === "Enter") setCommittedSearch(search());
+          }}
           size="sm"
           w={200}
           className="shrink-0"

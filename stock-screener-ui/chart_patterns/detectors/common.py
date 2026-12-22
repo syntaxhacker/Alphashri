@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import contextvars
 import math
+import weakref
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -862,6 +864,55 @@ def _optional_float(value) -> float | None:
     return out if math.isfinite(out) else None
 
 
+# ``atr_value_at`` asks for the ATR at many different pattern ends of the same
+# frame. Wilder smoothing is causal, so the value at bar ``pos`` of the full
+# series is exactly the last value of ``df.iloc[: pos + 1]``; caching the full
+# series per frame turns each query from a fresh ~2ms EMA into an index. The
+# store is identity-keyed (weakref to the frame, bounded LRU) like the frame
+# memo in ``features``, so entries die with their frame and a recycled ``id``
+# can never serve the wrong series.
+_ATR_SERIES_MAX = 32
+_ATR_SERIES_CACHE: "OrderedDict[int, tuple]" = OrderedDict()
+
+
+def _drop_atr_series(key: int, ref) -> None:
+    entry = _ATR_SERIES_CACHE.get(key)
+    if entry is not None and entry[0] is ref:
+        _ATR_SERIES_CACHE.pop(key, None)
+
+
+def _atr_series(df: pd.DataFrame, period: int) -> np.ndarray | None:
+    """Full ATR(period) values for ``df``, or ``None`` when uncacheable.
+
+    Shared across detector threads: each operation is a single dict call and a
+    lost race only costs a recompute, never a wrong value (weakref identity
+    still gates reuse).
+    """
+    key = id(df)
+    entry = _ATR_SERIES_CACHE.get(key)
+    if entry is not None:
+        ref, cached_period, values = entry
+        if ref() is df and cached_period == period:
+            try:
+                _ATR_SERIES_CACHE.move_to_end(key)
+            except KeyError:  # evicted by another thread between get and move
+                pass
+            return values
+    try:
+        ref = weakref.ref(df, lambda r, k=key: _drop_atr_series(k, r))
+    except TypeError:
+        return None
+    series = F.atr(df, period)
+    values = series.to_numpy(dtype=float, copy=False) if not series.empty else None
+    _ATR_SERIES_CACHE[key] = (ref, period, values)
+    while len(_ATR_SERIES_CACHE) > _ATR_SERIES_MAX:
+        try:
+            _ATR_SERIES_CACHE.popitem(last=False)
+        except KeyError:  # another thread emptied it first
+            break
+    return values
+
+
 def atr_value_at(df: pd.DataFrame, pos: int, period: int = 14) -> float:
     """ATR as of bar ``pos`` (inclusive), never as of the frame's last bar.
 
@@ -876,6 +927,11 @@ def atr_value_at(df: pd.DataFrame, pos: int, period: int = 14) -> float:
     pos = int(max(0, min(int(pos), len(df) - 1)))
     if pos == len(df) - 1:
         return F.atr_value(df, period)
+    values = _atr_series(df, period)
+    if values is not None and pos < len(values):
+        value = float(values[pos])
+        if math.isfinite(value) and value > 0:
+            return value
     return F.atr_value(df.iloc[: pos + 1], period)
 
 

@@ -175,7 +175,13 @@ def intraday_watch_mode(self, refresh_interval=30, volume_threshold=1.5, price_t
 def _get_watch_data(self, market_cap_filter=None, max_price=None, min_price=None):
     """Get current market data for watch mode based on selected mode"""
     mode = getattr(self, 'watch_mode', 'PREBREAKOUT')
-    
+
+    # A scan starts here: drop any history cached by the previous scan so a
+    # symbol's helpers can share one upstream call without crossing scans.
+    _technical_analysis = getattr(self, 'technical_analysis', None)
+    if _technical_analysis is not None and hasattr(_technical_analysis, 'begin_scan'):
+        _technical_analysis.begin_scan()
+
     try:
         if mode == 'FOMO':
             df = get_watch_data_fomo(self, market_cap_filter, max_price, min_price)

@@ -23,15 +23,30 @@ export const DERIVATIVES_CLOSE_MIN = 15 * 60 + 40;
 /** Derivatives session length in minutes: 09:15 → 15:40 = 6h25 = 385 minutes. */
 export const DERIVATIVES_SESSION_MINUTES = DERIVATIVES_CLOSE_MIN - SESSION_START_MIN;
 
+// One formatter per zone, built lazily: constructing `Intl.DateTimeFormat`
+// resolves locale data and is far more expensive than `formatToParts`, and
+// these clocks are read on every poll/tick. Options are fixed, so reuse is
+// exact.
+let istClockFormat: Intl.DateTimeFormat | null = null;
+let etClockFormat: Intl.DateTimeFormat | null = null;
+
+function clockFormatter(timeZone: string, current: Intl.DateTimeFormat | null): Intl.DateTimeFormat {
+  return (
+    current ??
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })
+  );
+}
+
 /** IST weekday + minute-of-day for `now`. */
 export function istClock(now: Date = new Date()): { weekday: string; minutes: number } {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(now);
+  istClockFormat = clockFormatter("Asia/Kolkata", istClockFormat);
+  const parts = istClockFormat.formatToParts(now);
   const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   const hour = Number(pick("hour")) % 24;
   const minute = Number(pick("minute"));
@@ -71,13 +86,8 @@ export const US_AFTERHOURS_END_MIN = 20 * 60;
 
 /** ET (America/New_York) weekday + minute-of-day for `now`, DST-aware. */
 export function etClock(now: Date = new Date()): { weekday: string; minutes: number } {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "America/New_York",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(now);
+  etClockFormat = clockFormatter("America/New_York", etClockFormat);
+  const parts = etClockFormat.formatToParts(now);
   const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   // `hour12: false` renders midnight as "24" in some ICU versions.
   const hour = Number(pick("hour")) % 24;

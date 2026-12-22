@@ -950,6 +950,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     left: number;
     width: number;
   } | null>(null);
+  // A fixed menu under the input has to follow scroll/resize, but both events
+  // arrive in bursts (scroll is capture-phase, so every inner scroller counts)
+  // and each placement costs a querySelector + forced layout read + re-render.
+  // Coalesce them into at most one measurement per frame.
+  let suggestionMenuFrame = 0;
   const placeSuggestionMenu = () => {
     const el = document.querySelector<HTMLElement>('[data-testid="market-search"]');
     if (!el) return;
@@ -960,17 +965,28 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       width: Math.max(rect.width, 240),
     });
   };
+  const scheduleSuggestionMenuPlacement = () => {
+    if (suggestionMenuFrame) return;
+    suggestionMenuFrame = requestAnimationFrame(() => {
+      suggestionMenuFrame = 0;
+      placeSuggestionMenu();
+    });
+  };
   createEffect(() => {
     if (!suggestionsOpen() || visibleSuggestions().length === 0) {
       setSuggestionMenuPos(null);
       return undefined;
     }
     queueMicrotask(placeSuggestionMenu);
-    window.addEventListener("resize", placeSuggestionMenu);
-    window.addEventListener("scroll", placeSuggestionMenu, true);
+    window.addEventListener("resize", scheduleSuggestionMenuPlacement);
+    window.addEventListener("scroll", scheduleSuggestionMenuPlacement, true);
     onCleanup(() => {
-      window.removeEventListener("resize", placeSuggestionMenu);
-      window.removeEventListener("scroll", placeSuggestionMenu, true);
+      window.removeEventListener("resize", scheduleSuggestionMenuPlacement);
+      window.removeEventListener("scroll", scheduleSuggestionMenuPlacement, true);
+      if (suggestionMenuFrame) {
+        cancelAnimationFrame(suggestionMenuFrame);
+        suggestionMenuFrame = 0;
+      }
     });
     return undefined;
   });
@@ -1512,7 +1528,10 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     buildSnapshotFilterParams(
       {
         ...filters(),
-        search: search(),
+        // The settled text, not the live signal: q is a network filter, so it
+        // must not re-issue a request per keystroke. The input, chips and
+        // suggestion menu still track the raw signal.
+        search: debouncedSearch(),
         // Same predicate as the rail toggle and the chip builder: an F&O-less
         // universe has no `fno` rows, so an inherited flag must never filter.
         fnoOnly: filters().fnoOnly && universeHasFno(universe()),
@@ -1551,9 +1570,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
     wireFormat,
     // Reactive getter (mirrors `MarketSnapshotParams.filters`): the hook
     // tracks it like the universe, so any filter/search change refetches.
-    // Search itself is already debounced 250ms above; the snapshot request is
-    // singleflight-cached server-side, so a further debounce would only delay
-    // a tested contract.
+    // Search text settles through the existing 250ms debounce before it
+    // becomes `q`, so a keystroke burst is one request; the snapshot is
+    // singleflight-cached server-side, so no second debounce is layered here.
     filters: snapshotFilterParams,
     // While the hub SSE for this universe is healthy the push drives
     // freshness, so the poll is only a 60s safety net; absent/dead stream
@@ -1771,7 +1790,11 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
       // Committed tokens own the search semantics server-side (they suppress
       // `q` in the builder), so a residual text tail must not predicate over
       // the token rows the backend already returned.
-      symbolQuery: searchTokens().length > 0 ? "" : search(),
+      // The settled text, not the live signal: this predicate walks every row
+      // (and its result re-sorts the list, feeds the grid and every Vis
+      // renderer), so a keystroke burst must cost one pass, not one per key.
+      // The input, chips and suggestion menu still track the raw signal.
+      symbolQuery: searchTokens().length > 0 ? "" : debouncedSearch(),
       breadthKind: breadthTouch(),
     };
     return sortMarketRows(

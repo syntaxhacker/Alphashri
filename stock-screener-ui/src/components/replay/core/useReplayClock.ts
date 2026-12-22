@@ -37,13 +37,37 @@ export function useReplayClock(opts: UseReplayClockOptions): ReplayClock {
   const clockRef = { current: 0 };
   const lastPaintRef = { current: 0 };
   let rafId = 0;
+  let jumpFrame = 0;
+  let pendingJump: number | null = null;
 
-  const jump = (v: number) => {
-    clockRef.current = v;
+  const applyJump = (v: number) => {
     lastPaintRef.current = 0;
     setClock(v);
     opts.onTick(v);
   };
+
+  // A click applies immediately; a scrub drag fires at pointer rate and each
+  // value repaints the chart and re-filters the trade table. Collapse the rest
+  // of the burst into one trailing frame, newest position wins.
+  const jump = (v: number) => {
+    clockRef.current = v;
+    if (jumpFrame) {
+      pendingJump = v;
+      return;
+    }
+    applyJump(v);
+    jumpFrame = requestAnimationFrame(() => {
+      jumpFrame = 0;
+      const next = pendingJump;
+      pendingJump = null;
+      if (next !== null) applyJump(next);
+    });
+  };
+  onCleanup(() => {
+    if (jumpFrame) cancelAnimationFrame(jumpFrame);
+    jumpFrame = 0;
+    pendingJump = null;
+  });
 
   // playback loop: chart paints at 10fps, UI text renders at 4fps
   createEffect(() => {

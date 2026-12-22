@@ -34,6 +34,31 @@ export const ScrollArea = Object.assign(
       setOverflow((prev) => (prev.x === next.x && prev.y === next.y ? prev : next));
     };
 
+    // Reading scrollWidth/scrollHeight forces layout, and a wheel/trackpad
+    // gesture fires many scroll events per frame. The first event of a frame
+    // measures synchronously (callers and tests read the attributes right
+    // after dispatching); the rest are coalesced into one trailing pass that
+    // sees the final box. Two reads per frame instead of one per event.
+    let scrollMeasurePending = false;
+    let scrollMeasureFrame = 0;
+    const measureOnScroll = () => {
+      if (scrollMeasurePending) return;
+      measure();
+      if (typeof requestAnimationFrame !== "function") return;
+      scrollMeasurePending = true;
+      scrollMeasureFrame = requestAnimationFrame(() => {
+        scrollMeasurePending = false;
+        scrollMeasureFrame = 0;
+        measure();
+      });
+    };
+
+    onCleanup(() => {
+      if (scrollMeasureFrame !== 0 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(scrollMeasureFrame);
+      scrollMeasureFrame = 0;
+      scrollMeasurePending = false;
+    });
+
     const setRef = (node: HTMLDivElement) => {
       el = node;
       measure();
@@ -63,7 +88,7 @@ export const ScrollArea = Object.assign(
         }}
         data-testid={known["data-testid"]}
         onScroll={(e) => {
-          measure();
+          measureOnScroll();
           if (known.onScrollPositionChange) {
             const t = e.currentTarget as HTMLElement;
             known.onScrollPositionChange({ x: t.scrollLeft, y: t.scrollTop });

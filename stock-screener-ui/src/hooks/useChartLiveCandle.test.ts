@@ -20,25 +20,42 @@ const hub = vi.hoisted(() => ({
   release: vi.fn(),
   setRows: null as null | ((rows: unknown[]) => void),
   setMode: null as null | ((mode: string | null) => void),
+  setAsOf: null as null | ((asOf: string) => void),
 }));
 
 // Fake exchange clock: the hook's session gate reads these, and a test flips
 // them to model the market opening/closing while the chart stays mounted.
 const clock = vi.hoisted(() => ({ india: true, us: true }));
 
+// Counts symbol normalisation so the row lookup can be proven linear vs O(1)
+// by call count instead of wall time. Behaviour is the real implementation.
+const tv = vi.hoisted(() => ({ normalizeCalls: 0 }));
+
 vi.mock("@/state/holidays", () => ({ isMarketOpenNow: () => clock.india }));
 vi.mock("@/utils/marketClock", () => ({ isUsMarketOpen: () => clock.us }));
+vi.mock("@/config/tvSymbols", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/tvSymbols")>();
+  return {
+    ...actual,
+    normalizeSymbol: (symbol: string) => {
+      tv.normalizeCalls += 1;
+      return actual.normalizeSymbol(symbol);
+    },
+  };
+});
 
 vi.mock("@/components/window/panels/marketSnapshotHub", async () => {
   const { createSignal } = await import("solid-js");
   const [rows, setRows] = createSignal<unknown[]>([]);
   const [mode, setMode] = createSignal<string | null>(null);
+  const [asOf, setAsOf] = createSignal("2026-12-21T13:30:00+05:30");
   hub.setRows = setRows as (rows: unknown[]) => void;
   hub.setMode = setMode;
+  hub.setAsOf = setAsOf;
   const entry = {
     hook: {
       rows,
-      asOf: () => "2026-12-21T13:30:00+05:30",
+      asOf,
       snapshot: () => null,
       updateMode: mode,
     },
@@ -80,6 +97,8 @@ beforeEach(() => {
   clock.us = true;
   hub.setRows?.([]);
   hub.setMode?.(null);
+  hub.setAsOf?.("2026-12-21T13:30:00+05:30");
+  tv.normalizeCalls = 0;
 });
 
 afterEach(() => {
@@ -195,6 +214,47 @@ describe("useChartLiveCandle", () => {
     for (const mode of ["delayed_streaming_900", "streaming", undefined]) {
       expect(quoteDelayLabel(mode)).not.toMatch(/live|real-time/i);
     }
+  });
+
+  it("finds a quote in a 4,000-row snapshot without re-scanning on unrelated invalidations", () => {
+    const rows = Array.from({ length: 4000 }, (_, i) => ({
+      symbol: `SYM${i}`,
+      close: 100 + i,
+      change: 1,
+    }));
+    const view = renderLiveHook({ symbol: "SYM3999" });
+    hub.setRows?.(rows);
+    // Worst case for a linear scan: the target is the last row.
+    expect(view.result.current.quote()?.ltp).toBe(100 + 3999);
+
+    // An asOf-only update re-runs the quote memo over the SAME rows array.
+    // The index is already built, so only the target symbol is normalised.
+    tv.normalizeCalls = 0;
+    hub.setAsOf?.("2026-12-21T13:31:00+05:30");
+    expect(view.result.current.quote()?.ltp).toBe(100 + 3999);
+    expect(view.result.current.quote()?.asOf).toBe("2026-12-21T13:31:00+05:30");
+    expect(tv.normalizeCalls).toBeLessThanOrEqual(1);
+    view.unmount();
+  });
+
+  it("shares one row index across chart instances on the same snapshot array", () => {
+    const rows = Array.from({ length: 4000 }, (_, i) => ({
+      symbol: `SYM${i}`,
+      close: 100 + i,
+      change: 1,
+    }));
+    const first = renderLiveHook({ symbol: "SYM3999" });
+    hub.setRows?.(rows);
+    expect(first.result.current.quote()?.ltp).toBe(100 + 3999);
+
+    tv.normalizeCalls = 0;
+    const second = renderLiveHook({ symbol: "SYM3999" });
+    // Same hub entry and rows array in this harness: no row re-scan, only the
+    // second hook's own target normalisation (active + quote memo).
+    expect(second.result.current.quote()?.ltp).toBe(100 + 3999);
+    expect(tv.normalizeCalls).toBeLessThanOrEqual(2);
+    first.unmount();
+    second.unmount();
   });
 });
 

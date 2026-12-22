@@ -18,8 +18,8 @@ Each agent gets a **different file**. Same file twice = both agents corrupt each
 subagent({
   workflow: "parallel",
   args: { tasks: [
-    { agent: "worker", cwd: "/abs/repo", task: "Read /tmp/brief-A.md and execute it." },
-    { agent: "worker", cwd: "/abs/repo", task: "Read /tmp/brief-B.md and execute it." },
+    { agent: "worker", cwd: "/abs/repo", task: "Read /workspaces/test-rag/.agent-artifacts/<task>/brief/A.md and execute it." },
+    { agent: "worker", cwd: "/abs/repo", task: "Read /workspaces/test-rag/.agent-artifacts/<task>/brief/B.md and execute it." },
   ]},
 })
 ```
@@ -31,13 +31,13 @@ Returns immediately — it runs in the background and wakes you when done.
 `args` dies above **16 KiB**, and a good brief is longer than that. So:
 
 ```
-write  /tmp/brief/common.md   # shared rules, theme mapping, verify commands, report format
-write  /tmp/brief/A.md        # this agent's files + its bug list
-write  /tmp/brief/B.md
-write  /tmp/brief/C.md
+write  /workspaces/test-rag/.agent-artifacts/<task>/brief/common.md   # shared rules, theme mapping, verify commands, report format
+write  /workspaces/test-rag/.agent-artifacts/<task>/brief/A.md        # this agent's files + its bug list
+write  /workspaces/test-rag/.agent-artifacts/<task>/brief/B.md
+write  /workspaces/test-rag/.agent-artifacts/<task>/brief/C.md
 ```
 
-Then each `task` is one line: `Read /tmp/brief/A.md and execute it.`
+Then each `task` is one line: `Read /workspaces/test-rag/.agent-artifacts/<task>/brief/A.md and execute it.`
 
 ## Every brief has the same 5 sections
 
@@ -121,5 +121,5 @@ Rules of thumb:
 
 ## Worked example (2026-11, `/poc/kit` audit)
 
-Found 16 UI-kit bugs → created `fix/ui-kit-poc` → 3 briefs (`/tmp/ui-kit-fix/{common,A,B,C}.md`)
+Found 16 UI-kit bugs → created `fix/ui-kit-poc` → 3 briefs (`/workspaces/test-rag/.agent-artifacts/<task>/brief/{common,A,B,C}.md`)
 → one `parallel` call → reviewed the diff, ran build + guards, committed.

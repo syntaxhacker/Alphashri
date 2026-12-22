@@ -31,15 +31,11 @@ import { PatternChartToolbar } from "@/components/patterns/PatternChartToolbar";
 import { FALLBACK_TIMEFRAMES } from "@/components/patterns/TimeframeSelect";
 import { SymbolTvLink } from "@/components/patterns/SymbolTvLink";
 import { indianExchange, stripExchange } from "@/config/tvSymbols";
-import {
-  MARKET_TIME_ZONE,
-  sessionDateKey,
-  toEpochMs,
-  type ChartMarket,
-} from "@/utils/chart/time";
+import { MARKET_TIME_ZONE, sessionDateKey, type ChartMarket } from "@/utils/chart/time";
 import { formatAgeLong } from "@/utils/ui-helpers";
 import { shortMonthName } from "@/utils/istChartTime";
 import { getChartPatternsState, patternUniverseScope } from "@/state/chartPatterns";
+import { formatBarTime } from "./barTime";
 
 /**
  * Session key from a LevelBook snapshot and whether it predates the current
@@ -436,29 +432,6 @@ function honestSourceChip(
 
 /** A note can report a degraded frame even when the backend omits `error`. */
 const FAILURE_NOTE_RE = /\b(failed?|failure|error|timeout|unavailable|could not|couldn't)\b/i;
-
-const SESSION_TIMEFRAMES: ReadonlySet<string> = new Set(["1D", "1W", "1M"]);
-
-/**
- * Humanize a bar timestamp in the chart's market zone. A daily/weekly/monthly
- * bar is a session date, so its clock time would be midnight noise.
- */
-function formatBarTime(
-  raw: string | null,
-  timeZone: string,
-  timeframe: string,
-): string | null {
-  if (!raw) return null;
-  const ms = toEpochMs(raw, timeZone);
-  if (!Number.isFinite(ms)) return null;
-  const coarse = SESSION_TIMEFRAMES.has(timeframe);
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    day: "2-digit",
-    month: "short",
-    ...(coarse ? {} : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" as const }),
-  }).format(new Date(ms));
-}
 
 /**
  * Inline Solid twin of src/hooks/useSymbolPatternChart (still React). A route

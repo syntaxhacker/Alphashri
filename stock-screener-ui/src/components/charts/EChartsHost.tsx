@@ -54,6 +54,14 @@ export interface EChartsHostProps {
   describedBy?: string;
   /** Forwarded as `setOption`'s notMerge argument; replace semantics by default. */
   notMerge?: boolean;
+  /**
+   * Content key for the option. When supplied, a new option identity with the
+   * same key is not pushed to ECharts: callers rebuild the option from fresh
+   * arrays on every poll, and a full `setOption` for unchanged content drops
+   * and re-creates the chart's internal model for nothing. Omit it to keep
+   * identity-only behaviour.
+   */
+  optionKey?: string;
   /** Init renderer. Kept configurable so migrated charts keep their renderer. */
   renderer?: "canvas" | "svg";
 }
@@ -69,7 +77,11 @@ export function EChartsHost(props: EChartsHostProps) {
   let disposed = false;
   let hasOption = false;
   let pendingOption: unknown;
+  let pendingOptionKey: string | undefined;
+  let lastAppliedOptionKey: string | undefined;
   let lastSize: { width: number; height: number } | undefined;
+  /** Last size actually pushed to this instance's canvas, to dedupe entries. */
+  let lastAppliedSize: { width: number; height: number } | undefined;
   let resizeObserver: ResizeObserver | undefined;
   let boundClick: ((params: any) => void) | undefined;
   let clickHandler: ((params: any) => void) | undefined;
@@ -84,15 +96,34 @@ export function EChartsHost(props: EChartsHostProps) {
   // dead container is resized or re-optioned, so guard every instance call.
   const isAlive = () => !disposed && !!hostEl && hostEl.isConnected !== false;
 
-  const applyOption = (option: unknown) => {
+  const applyOption = (option: unknown, optionKey?: string) => {
     if (!chart || !isAlive() || option == null) return;
+    // Same content, new object identity: keep the painted model.
+    if (optionKey !== undefined && optionKey === lastAppliedOptionKey) return;
+    lastAppliedOptionKey = optionKey;
     chart.setOption(option as never, props.notMerge ?? true);
   };
 
   const resizeChart = (useCachedSize = true) => {
     if (!chart || !isAlive()) return;
-    if (useCachedSize && hasArea(lastSize)) chart.resize({ width: lastSize.width, height: lastSize.height });
-    else chart.resize();
+    if (useCachedSize && hasArea(lastSize)) {
+      // The observer re-delivers the same box after unrelated layout passes;
+      // resizing an already-sized canvas is a full ECharts/zrender re-layout.
+      if (
+        lastAppliedSize &&
+        lastAppliedSize.width === lastSize.width &&
+        lastAppliedSize.height === lastSize.height
+      ) {
+        return;
+      }
+      lastAppliedSize = { width: lastSize.width, height: lastSize.height };
+      chart.resize({ width: lastSize.width, height: lastSize.height });
+      return;
+    }
+    // A live-measured resize owns the geometry ECharts just read; the next
+    // observer entry must be allowed to apply its own measurement.
+    lastAppliedSize = undefined;
+    chart.resize();
   };
 
   // Defer to a frame, coalescing bursts: a synchronous resize right after the
@@ -166,7 +197,7 @@ export function EChartsHost(props: EChartsHostProps) {
           chart.on("click", clickHandler);
           boundClick = clickHandler;
         }
-        applyOption(pendingOption);
+        applyOption(pendingOption, pendingOptionKey);
         scheduleResize();
       })
       .catch(() => {
@@ -176,10 +207,12 @@ export function EChartsHost(props: EChartsHostProps) {
 
   createEffect(() => {
     const next = props.option();
+    const nextKey = props.optionKey;
     if (next == null) return;
     pendingOption = next;
+    pendingOptionKey = nextKey;
     hasOption = true;
-    if (chart) applyOption(next);
+    if (chart) applyOption(next, nextKey);
     else ensureChart();
   });
 
@@ -230,6 +263,7 @@ export function EChartsHost(props: EChartsHostProps) {
     }
     resizeUseCachedSize = true;
     lastSize = undefined;
+    lastAppliedSize = undefined;
     boundClick = undefined;
     clickHandler = undefined;
     try {

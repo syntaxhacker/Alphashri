@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, on, untrack, type Accessor } from "solid-js";
 import { getValue } from "./columns";
 import type {
   BodySlot,
@@ -24,6 +24,16 @@ function shallowEqualValues(a: unknown, b: unknown): boolean {
     if ((a as Record<string, unknown>)[key] !== (b as Record<string, unknown>)[key]) return false;
   }
   return true;
+}
+
+/**
+ * The subset of `Set<string>` the slot-key disambiguation needs. A virtual
+ * window reads the replayed prefix read-only and records its own keys in a
+ * small per-window set, so the prefix is never polluted by materialization.
+ */
+interface KeySeen {
+  has: (key: string) => boolean;
+  add: (key: string) => void;
 }
 
 export interface RowWindow<T> {
@@ -171,19 +181,26 @@ export function useRowWindow<T>(
   const sameGroupFrame = (a: GroupFrame<T>, b: GroupFrame<T>) =>
     a.value === b.value && a.rows === b.rows && a.baseIndex === b.baseIndex;
 
-  const ensureRowSlot = (row: T, index: number, seen: Set<string>): RowSlot<T> => {
+  const ensureRowSlot = (row: T, index: number, seen: KeySeen): RowSlot<T> => {
     const base = rowKey(row, index);
     // A consumer that returns one test id for many rows must not collapse them
     // into a single slot (the OI table did: "nifty-strike-row" for every strike).
     const key = seen.has(base) ? `${base}#${index}` : base;
     seen.add(key);
     const existing = rowSlots.get(key);
+    // Reading a frame must not become a dependency of the item-building memo:
+    // it writes those same signals below, which made the memo invalidate
+    // itself and run a second time over the whole row set.
     if (existing && props.remountChangedRows) {
-      const prev = existing.frame();
+      const prev = untrack(existing.frame);
       if (prev.index === index && shallowEqualValues(prev.row, row)) return existing;
       // A new slot is a new `<For>` item, so only the changed row remounts.
     } else if (existing) {
-      existing.set({ row, index });
+      // The frame signal already dedupes equal values; skip the allocation and
+      // the write when neither field moved (a scroll step re-ensures every
+      // mounted row with the same row/index).
+      const prev = untrack(existing.frame);
+      if (prev.row !== row || prev.index !== index) existing.set({ row, index });
       return existing;
     }
     const [frame, set] = createSignal<RowFrame<T>>({ row, index }, { equals: sameRowFrame });
@@ -242,7 +259,18 @@ export function useRowWindow<T>(
     setExpandedRows((prev) => ({ ...prev, [k]: !isRowExpanded(row, index) }));
   };
 
+  // True windowing is opt-in and only sound for fixed-height rows: grouping
+  // headers and expanded sub-rows have no fixed height, so those tables keep
+  // the append behaviour even if a caller asks for `virtualize`.
+  const isVirtual = () =>
+    props.virtualize === true && !props.enableGrouping && !props.renderSubComponent;
+
   const bodyItems = createMemo(() => {
+    // While virtualizing, the sliced path owns the body. Returning early (before
+    // reading the rows) also drops this memo's data dependency: Solid recomputes
+    // memos eagerly even when nothing reads them, so the full walk would still
+    // run on every tick for a 5,000-row table.
+    if (isVirtual()) return [];
     const items: BodySlot<T>[] = [];
     const seen = new Set<string>();
     const grps = groups();
@@ -285,12 +313,6 @@ export function useRowWindow<T>(
       windowBase(),
     ]),
   );
-  // True windowing is opt-in and only sound for fixed-height rows: grouping
-  // headers and expanded sub-rows have no fixed height, so those tables keep
-  // the append behaviour even if a caller asks for `virtualize`.
-  const isVirtual = () =>
-    props.virtualize === true && !props.enableGrouping && !props.renderSubComponent;
-
   const [viewportScrollTop, setViewportScrollTop] = createSignal(0);
   const [viewportHeight, setViewportHeight] = createSignal(0);
   const setViewport = (scrollTop: number, clientHeight: number) => {
@@ -298,9 +320,14 @@ export function useRowWindow<T>(
     setViewportHeight(Number.isFinite(clientHeight) ? Math.max(0, clientHeight) : 0);
   };
 
+  // Length only: a data tick replaces the rows array but keeps the count, and
+  // the numeric memo then does not invalidate the window slice below.
+  const rowCount = createMemo(() => deps.sortedData().length);
   const virtualWindow = createMemo(() =>
     computeVirtualWindow({
-      total: bodyItems().length,
+      // The sliced path never needs the materialized slot list: its length is
+      // the row count. Reading bodyItems() here would rebuild every slot.
+      total: isVirtual() ? rowCount() : bodyItems().length,
       scrollTop: viewportScrollTop(),
       clientHeight: viewportHeight(),
       rowHeight: deps.rowHeight?.() ?? 0,
@@ -308,6 +335,9 @@ export function useRowWindow<T>(
       focusIndex: props.focusIndex ?? null,
     }),
   );
+  // The rows themselves, so the sliced path has one dependency for "data
+  // changed" and one for "window moved" instead of two for the same tick.
+  const windowRows = createMemo(() => (isVirtual() ? deps.sortedData() : null));
 
   createEffect(
     on(
@@ -323,12 +353,58 @@ export function useRowWindow<T>(
     ),
   );
 
-  const visibleItems = createMemo(() => {
-    const items = bodyItems();
-    if (isVirtual()) {
-      const win = virtualWindow();
-      return items.slice(win.startIndex, win.endIndex);
+  // Exact `seen` set the full walk would hold just before `start`, replayed
+  // incrementally: a scroll step only pays for the rows it crossed, and a data
+  // change rebuilds it once. Kept read-only during materialization so the
+  // window's own keys never leak into the prefix.
+  let prefixRows: T[] | null = null;
+  let prefixUpTo = 0;
+  let prefixSeen = new Set<string>();
+  const seenBefore = (rows: T[], start: number): ReadonlySet<string> => {
+    if (prefixRows !== rows || start < prefixUpTo) {
+      prefixRows = rows;
+      prefixUpTo = 0;
+      prefixSeen = new Set<string>();
     }
+    for (let i = prefixUpTo; i < start; i++) {
+      const base = rowKey(rows[i], i);
+      prefixSeen.add(prefixSeen.has(base) ? `${base}#${i}` : base);
+    }
+    prefixUpTo = start;
+    return prefixSeen;
+  };
+
+  // Sliced materialization: only the mounted range creates/updates slots. The
+  // key scheme is byte-identical to the full walk (same prefix, same `#index`
+  // disambiguation), so mounted keys and rows do not change.
+  const virtualItems = createMemo(() => {
+    const rows = windowRows();
+    if (!rows) return [];
+    const win = virtualWindow();
+    const start = Math.min(Math.max(win.startIndex, 0), rows.length);
+    const end = Math.min(Math.max(win.endIndex, start), rows.length);
+    const prefix = seenBefore(rows, start);
+    const local = new Set<string>();
+    const seen: KeySeen = {
+      has: (key) => prefix.has(key) || local.has(key),
+      add: (key) => {
+        local.add(key);
+      },
+    };
+    const items: BodySlot<T>[] = [];
+    for (let i = start; i < end; i++) items.push(ensureRowSlot(rows[i], i, seen));
+    // The registry is bounded by the row count; only drop entries under real
+    // pressure (a long-lived table with churning keys), never every tick.
+    if (rowSlots.size > rows.length * 2 + 64) {
+      const live = new Set(items.map((item) => item.key));
+      for (const key of rowSlots.keys()) if (!live.has(key)) rowSlots.delete(key);
+    }
+    return items;
+  });
+
+  const visibleItems = createMemo(() => {
+    if (isVirtual()) return virtualItems();
+    const items = bodyItems();
     return items.slice(0, Math.min(visibleCount(), items.length));
   });
 
@@ -361,6 +437,9 @@ export function useRowWindow<T>(
   };
 
   const hiddenCount = createMemo(() => {
+    // A virtualized body reaches every row by scrolling; there is no hidden
+    // page to advertise, and computing it would rebuild the full slot list.
+    if (isVirtual()) return 0;
     const total = bodyItems().length;
     const shown = visibleItems().length;
     return total > shown ? total - shown : 0;

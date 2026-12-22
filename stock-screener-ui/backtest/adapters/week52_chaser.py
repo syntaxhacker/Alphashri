@@ -105,13 +105,17 @@ class Week52ChaserCandleAdapter:
         ts_ns = np.asarray(candles.ts_ns)
 
         enable_filters = p["enable_filters"]
+        # UTC calendar date per bar, exactly as get_date_from_ns(ts_ns[i]).date():
+        # integer day arithmetic on the UTC nanoseconds (independent of the
+        # index tz, which direct CandleData construction does not normalise).
+        bar_dates = (ts_ns // 86_400_000_000_000).astype("datetime64[D]").astype(object)
         if enable_filters:
             adx_arr, rsi_arr, vol_avg_arr = _precalc_filter_arrays(highs, lows, closes, volumes)
             # Legacy lookup resolves a bar's UTC date to the LAST frame row with
             # that (normalized) date; precompute that mapping once.
             last_pos_by_date: Dict[Any, int] = {}
-            for pos in range(n):
-                last_pos_by_date[get_date_from_ns(int(ts_ns[pos])).date()] = pos
+            for pos, day in enumerate(bar_dates):
+                last_pos_by_date[day] = pos
         else:
             adx_arr = rsi_arr = vol_avg_arr = None
             last_pos_by_date = {}
@@ -127,7 +131,7 @@ class Week52ChaserCandleAdapter:
             _veto_log_seen.add(key)
             logger.debug(msg, *args)
 
-        def filters_pass(i: int, bar_time: datetime) -> bool:
+        def filters_pass(i: int, bar_date) -> bool:
             try:
                 if adx_arr is None:
                     _log_veto_once(
@@ -135,12 +139,12 @@ class Week52ChaserCandleAdapter:
                         "chaser backtest filter veto: indicators not precalculated",
                     )
                     return False
-                idx = last_pos_by_date.get(bar_time.date())
+                idx = last_pos_by_date.get(bar_date)
                 if idx is None:
                     _log_veto_once(
                         "no_bar",
                         "chaser backtest filter veto: no bar for %s",
-                        bar_time.date(),
+                        bar_date,
                     )
                     return False
                 adx_val = adx_arr[idx] if idx < len(adx_arr) else np.nan
@@ -151,7 +155,7 @@ class Week52ChaserCandleAdapter:
                     _log_veto_once(
                         "adx_nan",
                         "chaser backtest filter veto: adx NaN at %s",
-                        bar_time.date(),
+                        bar_date,
                     )
                     return False
                 if adx_val < CHASER_ADX_MIN:
@@ -160,7 +164,7 @@ class Week52ChaserCandleAdapter:
                     _log_veto_once(
                         "rsi_nan",
                         "chaser backtest filter veto: rsi NaN at %s",
-                        bar_time.date(),
+                        bar_date,
                     )
                     return False
                 if rsi_val > CHASER_RSI_HI:
@@ -169,7 +173,7 @@ class Week52ChaserCandleAdapter:
                     _log_veto_once(
                         "volume_nan",
                         "chaser backtest filter veto: volume NaN at %s",
-                        bar_time.date(),
+                        bar_date,
                     )
                     return False
                 if volume_val < vol_avg_val * CHASER_VOLUME_MULT:
@@ -201,7 +205,8 @@ class Week52ChaserCandleAdapter:
             if tracker_len < 20 or high_52w is None:
                 continue
 
-            bar_time = get_date_from_ns(int(ts_ns[i]))
+            # bar_time is pure in ts_ns[i]; build it only where it is read
+            # (entry/exit) instead of on every bar.
             close_price = float(closes[i])
             high_price = float(highs[i])
 
@@ -213,13 +218,13 @@ class Week52ChaserCandleAdapter:
             if not in_position and not in_cooldown:
                 distance_to_52w_pct = ((high_52w - close_price) / close_price) * 100
                 if distance_to_52w_pct <= p["entry_threshold_pct"]:
-                    if not enable_filters or filters_pass(i, bar_time):
+                    if not enable_filters or filters_pass(i, bar_dates[i]):
                         entry_price = close_price
                         entry_52w_high = float(high_52w)
                         highest_since_entry = close_price
                         bars_in_trade = 0
                         in_position = True
-                        entry_time = bar_time
+                        entry_time = get_date_from_ns(int(ts_ns[i]))
                         bars_since_exit = 0
                         trailing_stop_active = False
 
@@ -255,7 +260,7 @@ class Week52ChaserCandleAdapter:
                     entry_price=float(entry_price),
                     exit_price=close_price,
                     entry_time=entry_time,
-                    exit_time=bar_time,
+                    exit_time=get_date_from_ns(int(ts_ns[i])),
                     qty=p["trade_size"],
                     side="LONG",
                     exit_reason=exit_reason,

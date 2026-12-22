@@ -684,8 +684,7 @@ def get_strategy_performance(
         try:
             from db.models import Trade as TradeModel
             from db.models import bot_strategies
-            from sqlalchemy import func
-            from collections import defaultdict
+            from sqlalchemy import case, func
 
             cutoff = datetime.now(IST) - timedelta(days=days)
             result = db.execute(
@@ -693,13 +692,34 @@ def get_strategy_performance(
             ).fetchall()
             bot_strategy_ids = [row.strategy_id for row in result]
 
-            trade_rows = (
+            # One aggregate row per strategy instead of every trade row. The
+            # classification is the old Python one: win = net_pnl > 0,
+            # loss = net_pnl < 0, breakeven (== 0) and NULL are neither; the
+            # win_rate denominator stays total trades. SUM ignores NULLs,
+            # which matches the old ``x or 0`` sums, and the per-strategy
+            # rounding below happens in Python exactly as before.
+            aggregates = (
                 db.query(
                     TradeModel.strategy_id,
-                    TradeModel.strategy_name,
-                    TradeModel.net_pnl,
-                    TradeModel.pnl,
-                    TradeModel.costs,
+                    # Invariant (application-level, not schema-enforced): a
+                    # strategy_id always carries one strategy_name, so MAX()
+                    # is only a deterministic tie-break for corrupt/mixed
+                    # data. The old rollup took the first row in query order
+                    # (no ORDER BY) - arbitrary. MAX() is the pinned contract,
+                    # covered by the mixed-name parity test.
+                    func.max(TradeModel.strategy_name).label("strategy_name"),
+                    func.count().label("trades"),
+                    func.sum(case((TradeModel.net_pnl > 0, 1), else_=0)).label("winners"),
+                    func.sum(case((TradeModel.net_pnl < 0, 1), else_=0)).label("losers"),
+                    func.sum(TradeModel.pnl).label("total_pnl"),
+                    func.sum(TradeModel.net_pnl).label("net_pnl"),
+                    func.sum(TradeModel.costs).label("total_costs"),
+                    func.sum(
+                        case((TradeModel.net_pnl > 0, TradeModel.net_pnl))
+                    ).label("win_pnl"),
+                    func.sum(
+                        case((TradeModel.net_pnl < 0, TradeModel.net_pnl))
+                    ).label("loss_pnl"),
                 )
                 .filter(
                     TradeModel.user_id == user_id,
@@ -709,33 +729,39 @@ def get_strategy_performance(
                 )
             )
             if not include_test:
-                trade_rows = trade_rows.filter(TradeModel.is_test == False)
-            trade_rows = trade_rows.all()
-
-            strat_trades = defaultdict(list)
-            for t in trade_rows:
-                strat_trades[t.strategy_id].append(t)
+                aggregates = aggregates.filter(TradeModel.is_test == False)
+            aggregates = (
+                aggregates.group_by(TradeModel.strategy_id)
+                .order_by(TradeModel.strategy_id)
+                .all()
+            )
 
             bot_performance = {}
-            for sid, sts in strat_trades.items():
-                # Canonical (lane15, cf. backtest/stats.py): win = net_pnl
-                # > 0, loss = net_pnl < 0, breakeven (== 0) is neither —
-                # old >= 0 counted breakeven as a win. win_rate denominators
-                # below stay total trades (existing choice).
-                wins = [t for t in sts if (t.net_pnl or 0) > 0]
-                losses = [t for t in sts if (t.net_pnl or 0) < 0]
+            for row in aggregates:
+                sid = row.strategy_id
+                trades = int(row.trades or 0)
+                winners = int(row.winners or 0)
+                losers = int(row.losers or 0)
+                # ``or 0`` would turn a legitimate -0.0 into 0; keep the None
+                # check so the rounded value stays bit-identical to the old
+                # Python sum.
+                total_pnl = row.total_pnl if row.total_pnl is not None else 0
+                net_pnl = row.net_pnl if row.net_pnl is not None else 0
+                total_costs = row.total_costs if row.total_costs is not None else 0
+                win_pnl = row.win_pnl if row.win_pnl is not None else 0
+                loss_pnl = row.loss_pnl if row.loss_pnl is not None else 0
                 bot_performance[str(sid)] = {
                     'strategy_id': sid,
-                    'strategy_name': sts[0].strategy_name,
-                    'trades': len(sts),
-                    'winners': len(wins),
-                    'losers': len(losses),
-                    'win_rate': round(len(wins) / len(sts) * 100, 2) if sts else 0,
-                    'total_pnl': round(sum(t.pnl or 0 for t in sts), 2),
-                    'net_pnl': round(sum(t.net_pnl or 0 for t in sts), 2),
-                    'total_costs': round(sum(t.costs or 0 for t in sts), 2),
-                    'avg_win': round(sum(t.net_pnl or 0 for t in wins) / len(wins), 2) if wins else 0,
-                    'avg_loss': round(sum(t.net_pnl or 0 for t in losses) / len(losses), 2) if losses else 0,
+                    'strategy_name': row.strategy_name,
+                    'trades': trades,
+                    'winners': winners,
+                    'losers': losers,
+                    'win_rate': round(winners / trades * 100, 2) if trades else 0,
+                    'total_pnl': round(total_pnl, 2),
+                    'net_pnl': round(net_pnl, 2),
+                    'total_costs': round(total_costs, 2),
+                    'avg_win': round(win_pnl / winners, 2) if winners else 0,
+                    'avg_loss': round(loss_pnl / losers, 2) if losers else 0,
                 }
 
             combined = {

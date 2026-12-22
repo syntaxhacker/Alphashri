@@ -358,9 +358,32 @@ export const Range52View = (props: VisRenderProps & { rangeMode?: Range52Mode })
       el ?? document.querySelector<HTMLElement>('[data-testid="range52-list"]');
     if (target) setListOverflows(target.scrollHeight > target.clientHeight + 1);
   };
-  const onListResize = () => measureListOverflow();
+  // Resize and scroll are high-frequency event streams and each tick forces a
+  // synchronous layout read (scrollHeight/clientHeight on the scrollport), so
+  // they coalesce into one read per animation frame instead of one per event.
+  // The pending scrollport is kept so a scroll that lands after a resize still
+  // measures the element (and its bottom position) rather than re-querying.
+  let measureFrame = 0;
+  let pendingMeasureEl: HTMLElement | null = null;
+  const scheduleListMeasure = (el?: HTMLElement | null) => {
+    if (el) pendingMeasureEl = el;
+    if (measureFrame) return;
+    measureFrame = requestAnimationFrame(() => {
+      measureFrame = 0;
+      const target = pendingMeasureEl;
+      pendingMeasureEl = null;
+      measureListOverflow(target);
+      if (target) {
+        setListAtBottom(target.scrollTop + target.clientHeight >= target.scrollHeight - 4);
+      }
+    });
+  };
+  const onListResize = () => scheduleListMeasure();
   onMount(() => window.addEventListener("resize", onListResize));
-  onCleanup(() => window.removeEventListener("resize", onListResize));
+  onCleanup(() => {
+    window.removeEventListener("resize", onListResize);
+    if (measureFrame) cancelAnimationFrame(measureFrame);
+  });
 
   createEffect(() => {
     grouped();
@@ -897,9 +920,7 @@ export const Range52View = (props: VisRenderProps & { rangeMode?: Range52Mode })
             className="flex-1 min-w-0 min-h-0 flex flex-col gap-1 overflow-auto p-2 min-[900px]:grow-0 min-[900px]:shrink min-[900px]:basis-auto min-[900px]:max-h-[58vh]"
             data-testid="range52-list"
             onScroll={(event: Event) => {
-              const el = event.currentTarget as HTMLElement;
-              setListAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
-              measureListOverflow(el);
+              scheduleListMeasure(event.currentTarget as HTMLElement);
             }}
           >
             {/* While the bulk fetch is pending the rows below still read

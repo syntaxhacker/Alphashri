@@ -174,6 +174,10 @@ def _lines_for_kind(
             np.searchsorted(pidx, pidx + max_span_bars, side="right") - 1
         )
     lines: list[Trendline] = []
+    # Hoisted axes: every per-pair np.arange below is a slice of one of these,
+    # so no array is allocated inside the O(pairs) loop.
+    pivot_axis = np.arange(count)
+    bar_axis = np.arange(len(clear))
 
     for a in range(count):
         i1 = int(pidx[a])
@@ -181,7 +185,7 @@ def _lines_for_kind(
         bmax = int(bmax_arr[a])
         if bmax <= a:
             continue
-        b_pos = np.arange(a + 1, bmax + 1)
+        b_pos = pivot_axis[a + 1 : bmax + 1]
         b_price = pprice[b_pos]
         if descending:
             b_pos = b_pos[b_price < q1]
@@ -203,7 +207,7 @@ def _lines_for_kind(
             max_span_bars if max_span_bars is not None else len(clear) - 1 - i1,
             len(clear) - 1 - i1,
         )
-        right_ts = np.arange(1, n_win + 1)
+        right_ts = bar_axis[1 : n_win + 1]
         right_ratios = (clear[i1 + right_ts] - q1) / right_ts
         if descending:
             right_bound = np.maximum.accumulate(right_ratios)
@@ -219,12 +223,29 @@ def _lines_for_kind(
         offsets = offsets[keep]
         slopes = slopes[keep]
 
-        ks = np.arange(a, bmax + 1)
+        ks = pivot_axis[a : bmax + 1]
         u = pidx[ks] - i1
         kprice = pprice[ks]
         katr = patr[ks]
         left_bound = 0.0
         left_done = False
+        # Incremental no-margin envelope bound for the prefix check below.
+        # Clearing every candle t < end is equivalent to a slope interval:
+        # for t > p1 it bounds the slope by (clear[t]-q1)/(t-p1) (max for
+        # resistance, min for support), for t < p1 by the same ratio on the
+        # left side (already summarised by left_bound), and t == p1 needs
+        # clear[p1] on the right side of q1. Extending the running bound as
+        # the candidate end grows turns the O(prefix) np.all into an O(1)
+        # margin test; only the rounding-borderline band falls back to the
+        # exact scan, so the output is unchanged.
+        ratio_end = i1 + 1
+        right_ratio = -np.inf if descending else np.inf
+        # A NaN/inf ratio cannot be summarised: Python's max/min keep the old
+        # bound on NaN, while the exact scan rejects a NaN bar (or passes an
+        # inf one). Once any non-finite ratio appears, later candidates use
+        # only the exact per-bar scan.
+        right_ratio_tripped = False
+        p1_clears = (clear[i1] <= q1) if descending else (clear[i1] >= q1)
         for block_start in range(0, b_pos.size, _TOUCH_BLOCK):
             block = b_pos[block_start : block_start + _TOUCH_BLOCK]
             block_slopes = slopes[block_start : block_start + _TOUCH_BLOCK]
@@ -238,7 +259,7 @@ def _lines_for_kind(
                 slope = float(block_slopes[j])
                 if not left_done:
                     if i1:
-                        ratios = (q1 - clear[:i1]) / (i1 - np.arange(i1))
+                        ratios = (q1 - clear[:i1]) / (i1 - bar_axis[:i1])
                         left_bound = (
                             float(ratios.min()) if descending else float(ratios.max())
                         )
@@ -254,13 +275,48 @@ def _lines_for_kind(
                 p2_idx = int(pidx[b])
                 p2_price = float(pprice[b])
                 end = p2_idx + 1
-                bars = np.arange(end)
-                line_at_bars = q1 + slope * (bars - i1)
-                if descending:
-                    if not np.all(clear[:end] <= line_at_bars):
-                        continue
-                elif not np.all(clear[:end] >= line_at_bars):
+                if not p1_clears:
                     continue
+                if end > ratio_end and not right_ratio_tripped:
+                    ts = bar_axis[ratio_end:end]
+                    ratios = (clear[ts] - q1) / (ts - i1)
+                    if not np.isfinite(ratios).all():
+                        right_ratio_tripped = True
+                    elif descending:
+                        right_ratio = max(right_ratio, float(ratios.max()))
+                    else:
+                        right_ratio = min(right_ratio, float(ratios.min()))
+                    ratio_end = end
+                if right_ratio_tripped:
+                    bars = bar_axis[:end]
+                    line_at_bars = q1 + slope * (bars - i1)
+                    if descending:
+                        if not np.all(clear[:end] <= line_at_bars):
+                            continue
+                    elif not np.all(clear[:end] >= line_at_bars):
+                        continue
+                else:
+                    lo, hi = (
+                        (right_ratio, left_bound) if descending else (left_bound, right_ratio)
+                    )
+                    scale = max(1.0, abs(slope))
+                    if np.isfinite(lo):
+                        scale = max(scale, abs(lo))
+                    if np.isfinite(hi):
+                        scale = max(scale, abs(hi))
+                    margin = _SLOPE_MARGIN_REL * scale
+                    if not (lo + margin <= slope <= hi - margin):
+                        if slope < lo - margin or slope > hi + margin:
+                            continue
+                        # Too close to the bound to decide from rounded ratios:
+                        # fall back to the exact per-bar scan.
+                        bars = bar_axis[:end]
+                        line_at_bars = q1 + slope * (bars - i1)
+                        if descending:
+                            if not np.all(clear[:end] <= line_at_bars):
+                                continue
+                        elif not np.all(clear[:end] >= line_at_bars):
+                            continue
                 lines.append(
                     Trendline(
                         kind=kind,

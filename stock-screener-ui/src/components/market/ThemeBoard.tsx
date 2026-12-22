@@ -462,9 +462,36 @@ export function ThemeBoard(props: VisRenderProps) {
       el ?? document.querySelector<HTMLElement>('[data-testid="theme-board"]');
     if (target) setBoardOverflows(target.scrollHeight > target.clientHeight + 1);
   };
-  const onBoardResize = () => measureBoardOverflow();
+  // Resize and scroll both fire many times per frame, and each measurement
+  // reads layout (scrollHeight/clientHeight). Coalesce them into one read per
+  // animation frame instead of forcing a reflow for every event.
+  let measureFrame = 0;
+  let pendingMeasureEl: HTMLElement | null | undefined;
+  const flushBoardMeasure = () => {
+    measureFrame = 0;
+    const target = pendingMeasureEl;
+    pendingMeasureEl = undefined;
+    if (target) {
+      setBoardAtBottom(target.scrollTop + target.clientHeight >= target.scrollHeight - 4);
+    }
+    measureBoardOverflow(target);
+  };
+  const scheduleBoardMeasure = (el?: HTMLElement | null) => {
+    pendingMeasureEl = el ?? pendingMeasureEl;
+    if (measureFrame) return;
+    if (typeof requestAnimationFrame !== "function") {
+      flushBoardMeasure();
+      return;
+    }
+    measureFrame = requestAnimationFrame(flushBoardMeasure);
+  };
+  const onBoardResize = () => scheduleBoardMeasure();
   onMount(() => window.addEventListener("resize", onBoardResize));
-  onCleanup(() => window.removeEventListener("resize", onBoardResize));
+  onCleanup(() => {
+    window.removeEventListener("resize", onBoardResize);
+    if (measureFrame) cancelAnimationFrame(measureFrame);
+    measureFrame = 0;
+  });
 
   createEffect(() => {
     rowKeys();
@@ -489,8 +516,7 @@ export function ThemeBoard(props: VisRenderProps) {
       data-testid="theme-board"
       onScroll={(event: Event) => {
         const el = event.currentTarget as HTMLElement;
-        setBoardAtBottom(el.scrollTop + el.clientHeight >= el.scrollHeight - 4);
-        measureBoardOverflow(el);
+        scheduleBoardMeasure(el);
       }}
     >
       {/* Column labels on the rows' own grid, so `12 · 9/3` and the H/L codes

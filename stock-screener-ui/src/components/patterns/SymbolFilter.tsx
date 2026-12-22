@@ -1,5 +1,5 @@
 import { createEffect, createSignal, onCleanup, For, Show } from "solid-js";
-import { Badge, Box, Button, MultiSelect, Text } from "@/ui";
+import { Badge, Box, Button, MultiSelect, Text, useDebouncedValue } from "@/ui";
 import { IconX } from "@/ui/icons";
 import { searchSymbols } from "@/api/symbols";
 import type { PatternFilters } from "@/types/chartPatterns";
@@ -36,16 +36,10 @@ export function SymbolFilter(props: SymbolFilterProps) {
     props.onChange ? props.onChange(symbols) : props.setFilter("symbols", symbols);
 
   const [query, setQuery] = createSignal("");
-  const [debouncedQuery, setDebouncedQuery] = createSignal("");
+  // 250ms between keystrokes and the symbol search; the shared hook owns the
+  // timer and clears it on re-run/unmount (see hooks.debounce.test.tsx).
+  const [debouncedQuery] = useDebouncedValue(query, 250);
   const [options, setOptions] = createSignal<Array<{ value: string; label: string }>>([]);
-
-  let debounceTimer: number | undefined;
-  createEffect(() => {
-    const q = query();
-    window.clearTimeout(debounceTimer);
-    debounceTimer = window.setTimeout(() => setDebouncedQuery(q), 250);
-    onCleanup(() => window.clearTimeout(debounceTimer));
-  });
 
   createEffect(() => {
     const term = debouncedQuery().trim();

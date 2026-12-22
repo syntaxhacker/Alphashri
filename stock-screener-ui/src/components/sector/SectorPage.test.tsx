@@ -416,6 +416,35 @@ describe("SectorPage", () => {
     });
   });
 
+  it("reuses the sector filter options when a poll returns the same sector names", async () => {
+    mockFetchSectorPerformance.mockResolvedValueOnce(mockResponse).mockResolvedValueOnce({
+      ...mockResponse,
+      sectors: mockSectors.map((sector) => ({ ...sector, avg_change: 9.87 })),
+    });
+    render(() => <SectorPage />);
+    await waitFor(() => expect(screen.getByTestId("sector-heatmap-view")).toBeInTheDocument());
+
+    const sectorNames = new Set(mockSectors.map((sector) => sector.sector));
+    const mapSpy = vi.spyOn(Array.prototype, "map");
+    // The filter-option memo is the only place that maps an array made purely
+    // of sector names (stock-derived and performance-derived names, deduped).
+    const sectorNameMaps = () =>
+      mapSpy.mock.contexts.filter(
+        (ctx): boolean =>
+          Array.isArray(ctx) &&
+          ctx.length > 0 &&
+          ctx.every((entry) => typeof entry === "string" && sectorNames.has(entry)),
+      ).length;
+    const before = sectorNameMaps();
+
+    fireEvent.click(screen.getByTestId("sector-refresh-btn"));
+    // The changed avg_change proves the second payload was applied.
+    await waitFor(() => expect(screen.getAllByText("+9.87%").length).toBeGreaterThan(0));
+
+    expect(sectorNameMaps() - before).toBe(0);
+    mapSpy.mockRestore();
+  });
+
   it("fetches sector performance once on mount and not on section navigation", async () => {
     mockFetchSectorPerformance.mockResolvedValue(mockResponse);
     render(() => <SectorPage />);

@@ -269,9 +269,42 @@ class SharedPortfolioManager:
         except Exception:
             return 0.0
 
+    def _entry_costs_est_cached(self, pos) -> float:
+        """Entry-leg cost estimate, computed once per position.
+
+        Entry price, quantity and side are fixed for a position's life, so
+        the estimate is memoized on the position object instead of being
+        recalculated on every status/positions read (each monitor tick and
+        every API call). The marker is validated, so a mutated position
+        still recomputes.
+        """
+        # The cost schedule is part of the key: reconfiguring costs on a live
+        # instance must invalidate the estimate, not serve a stale one.
+        from backtest import costs as _costs
+
+        marker = (
+            pos.entry_price, pos.quantity, pos.side,
+            getattr(_costs, 'BROKERAGE_PCT', None),
+            getattr(_costs, 'MIN_BROKERAGE', None),
+            getattr(_costs, 'STT_PCT', None),
+            getattr(_costs, 'EXCHANGE_CHARGES_PCT', None),
+            getattr(_costs, 'SEBI_FEE_PCT', None),
+            getattr(_costs, 'STAMP_DUTY_PCT', None),
+            getattr(_costs, 'GST_PCT', None),
+        )
+        cached = getattr(pos, '_entry_costs_cache', None)
+        if isinstance(cached, tuple) and len(cached) == 2 and cached[0] == marker:
+            return cached[1]
+        value = self._entry_costs_est(marker[0], marker[1], marker[2])
+        try:
+            pos._entry_costs_cache = (marker, value)
+        except Exception:
+            pass
+        return value
+
     def _position_pnl_fields(self, pos) -> dict:
         gross = pos.unrealized_pnl
-        costs_est_entry = self._entry_costs_est(pos.entry_price, pos.quantity, pos.side)
+        costs_est_entry = self._entry_costs_est_cached(pos)
         metadata = getattr(pos, 'metadata', None) or {}
         lot_size = getattr(pos, 'lot_size', None)
         if lot_size is None and isinstance(metadata, dict):

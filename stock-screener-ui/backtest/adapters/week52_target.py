@@ -33,15 +33,18 @@ Semantics replicated exactly:
 from collections import deque
 from datetime import datetime, timezone
 
+import numpy as np
+import pandas as pd
+
 from backtest.candle_engine import build_trade_record
 from trading.week52.defaults import TargetDefaults
 
 
-def _rolling_52w_highs(highs):
-    """52W high per bar with tracker semantics (current bar excluded).
+def _rolling_52w_highs_deque(highs):
+    """Legacy monotonic-deque scan (NaN-faithful; kept as the NaN fallback).
 
-    Monotonic-deque rolling max over ``highs[max(0, i-251):i]``; ``None``
-    where that window is empty (bar 0).
+    A NaN high is appended to the window and can become the reported window
+    max, which pandas' rolling max (NaN-skipping) does not reproduce.
     """
     out = []
     window = deque()  # indices with decreasing highs; front is the max
@@ -56,6 +59,34 @@ def _rolling_52w_highs(highs):
             window.pop()
         window.append(i)
     return out
+
+
+def _rolling_52w_highs(highs):
+    """52W high per bar with tracker semantics (current bar excluded).
+
+    Rolling max over ``highs[max(0, i-251):i]`` (251 prior bars, the tracker's
+    252-entry list minus the current bar); ``None`` where that window is
+    empty (bar 0). Same values as the former per-bar monotonic-deque scan,
+    computed by pandas' C rolling kernel.
+
+    ``rolling().max()`` skips NaN while the legacy deque did not, so frames
+    containing NaN highs keep the exact legacy scan instead (identical for
+    real candle data; only malformed frames differ).
+    """
+    n = len(highs)
+    if n == 0:
+        return []
+    values = np.asarray(highs, dtype=np.float64)
+    if np.isnan(values).any():
+        return _rolling_52w_highs_deque(values)
+    rolled = (
+        pd.Series(values)
+        .rolling(251, min_periods=1)
+        .max()
+        .shift(1)
+        .to_numpy()
+    )
+    return [None if np.isnan(v) else float(v) for v in rolled]
 
 
 def _bar_time(candles, i):
@@ -93,7 +124,6 @@ class Week52TargetCandleAdapter:
         highest_since_entry = None
 
         for i in range(len(candles)):
-            bar_time = _bar_time(candles, i)
             close_price = float(closes[i])
             high_price = float(highs[i])
             current_52w_high = high_52w[i]
@@ -115,7 +145,9 @@ class Week52TargetCandleAdapter:
                     highest_since_entry = close_price
                     bars_in_trade = 0
                     in_position = True
-                    entry_time = bar_time
+                    # Lazy: bar_time is pure in ts_ns[i] and only read on
+                    # entry/exit, so most bars no longer build a datetime.
+                    entry_time = _bar_time(candles, i)
                     bars_since_exit = 0
 
             # Exit management — also runs on the entry bar, as legacy did.
@@ -148,7 +180,7 @@ class Week52TargetCandleAdapter:
                 entry_price=float(entry_price),
                 exit_price=close_price,
                 entry_time=entry_time,
-                exit_time=bar_time,
+                exit_time=_bar_time(candles, i),
                 qty=trade_size,
                 side="LONG",
                 exit_reason=exit_reason,

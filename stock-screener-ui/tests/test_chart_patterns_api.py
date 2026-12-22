@@ -132,6 +132,12 @@ def cp_client(test_db_engine, tmp_path, monkeypatch):
     clear_empty = getattr(cp_api.candles, "clear_empty_cache", None)
     if callable(clear_empty):
         clear_empty()
+    # The /results enrichment timeout cooldown is process-global too (30s
+    # TTL): when an earlier test's real fetch blew the batch budget, later
+    # tests would skip even an instant mocked fetch and serve frame-less
+    # items (close_bar_date None). Tests must never inherit that mark.
+    with cp_api._results_enrich_timeout_lock:
+        cp_api._results_enrich_timeout_until.clear()
     cp_api._clear_chart_caches()
 
     app = FastAPI()

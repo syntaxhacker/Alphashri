@@ -379,6 +379,20 @@ export function ScreenerPage(props: ScreenerPageProps) {
           activeTab() !== "screener",
       );
     };
+    // Scroll and resize fire many times per frame and each measurement reads
+    // layout (forced reflow). One read per frame is all the cue can show.
+    let frame = 0;
+    const scheduleMeasure = () => {
+      if (typeof requestAnimationFrame !== "function") {
+        measure();
+        return;
+      }
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
     const scrollTabs = (direction: 1 | -1) => {
       const el = scrollerEl();
       if (!el) return;
@@ -386,20 +400,22 @@ export function ScreenerPage(props: ScreenerPageProps) {
         0,
         Math.min(el.scrollLeft + direction * SEGMENTED_SCROLL_STEP_PX, el.scrollWidth),
       );
-      measure();
+      scheduleMeasure();
     };
     onMount(() => {
       measure();
       const el = scrollerEl();
-      el?.addEventListener("scroll", measure);
-      window.addEventListener("resize", measure);
+      el?.addEventListener("scroll", scheduleMeasure);
+      window.addEventListener("resize", scheduleMeasure);
       const observer =
-        typeof ResizeObserver !== "undefined" && el ? new ResizeObserver(measure) : undefined;
+        typeof ResizeObserver !== "undefined" && el ? new ResizeObserver(scheduleMeasure) : undefined;
       if (observer && el) observer.observe(el);
       onCleanup(() => {
-        el?.removeEventListener("scroll", measure);
-        window.removeEventListener("resize", measure);
+        el?.removeEventListener("scroll", scheduleMeasure);
+        window.removeEventListener("resize", scheduleMeasure);
         observer?.disconnect();
+        if (frame !== 0 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
+        frame = 0;
       });
     });
     return (

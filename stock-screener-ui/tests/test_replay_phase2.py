@@ -785,6 +785,67 @@ class TestRunReplay:
     @patch("trading.runner_core.MultiStrategyRunner.scan_for_signals")
     @patch("trading.runner_core.MultiStrategyRunner.execute_signal")
     @patch("trading.replay_data_provider.fetch_candles")
+    def test_run_replay_candle_events_match_source_rows(self, mock_fetch, mock_exec,
+                                                         mock_scan, mock_load, mock_monitor):
+        """Emitted candles are exactly the source rows (first row on duplicates)."""
+        from trading.runner_core import MultiStrategyRunner
+
+        df = _make_1m_candles("2026-04-09", 12)
+        # Duplicate one timestamp with different values: the first row must win,
+        # exactly like the old `df[mask].iloc[0]`.
+        dup_ts = df.index[2]
+        dup_row = df.iloc[2].copy()
+        dup_row["close"] = dup_row["close"] + 999
+        df = pd.concat([df, pd.DataFrame([dup_row], index=[dup_ts])]).sort_index(kind="stable")
+        no_volume = df.drop(columns=["volume"])
+
+        def fake_fetch(symbol=None, tf=None, **kwargs):
+            if tf == 1:
+                return df if symbol == "AAA" else no_volume
+            return pd.DataFrame()
+
+        mock_fetch.side_effect = fake_fetch
+
+        runner = MultiStrategyRunner.create_for_replay(bot_config=_make_bot_config())
+        mock_load.return_value = None
+
+        events = []
+        runner.run_replay(
+            date_str="2026-04-09",
+            symbols=["AAA", "BBB"],
+            strategy_filter="ALL",
+            on_event=events.append,
+        )
+
+        emitted = {}
+        for ce in (e for e in events if e["type"] == "candles"):
+            emitted.setdefault(ce["symbol"], []).extend(ce["candles"])
+
+        def expected(frame, with_volume):
+            # Same first-row-on-duplicate rule the loop applies.
+            seen = {}
+            for ts, row in frame.iterrows():
+                seen.setdefault(ts, row)
+            return [
+                {
+                    "time": ts.strftime("%H:%M"),
+                    "open": float(row["open"]),
+                    "high": float(row["high"]),
+                    "low": float(row["low"]),
+                    "close": float(row["close"]),
+                    "volume": float(row["volume"]) if with_volume else 0.0,
+                }
+                for ts, row in seen.items()
+            ]
+
+        assert emitted["AAA"] == expected(df, with_volume=True)
+        assert emitted["BBB"] == expected(no_volume, with_volume=False)
+
+    @patch("trading.runner_core.MultiStrategyRunner.monitor_positions")
+    @patch("trading.runner_core.MultiStrategyRunner._load_strategies")
+    @patch("trading.runner_core.MultiStrategyRunner.scan_for_signals")
+    @patch("trading.runner_core.MultiStrategyRunner.execute_signal")
+    @patch("trading.replay_data_provider.fetch_candles")
     def test_run_replay_emits_summary(self, mock_fetch, mock_exec, mock_scan,
                                        mock_load, mock_monitor):
         """run_replay emits summary event."""

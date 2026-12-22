@@ -50,16 +50,6 @@ class RunnerRiskMixin:
             if df is None or df.empty:
                 return or_levels
 
-            candles = []
-            for idx, row in df.iterrows():
-                candles.append({
-                    'time': idx.isoformat() if hasattr(idx, 'isoformat') else str(idx),
-                    'open': row['open'],
-                    'high': row['high'],
-                    'low': row['low'],
-                    'close': row['close'],
-                })
-
             signal_gen = (runner.signal_generator if runner and runner.signal_generator
                           else next((r.signal_generator for r in self.strategies.values()
                                      if r.strategy_type == "ORB" and r.signal_generator), None))
@@ -71,18 +61,30 @@ class RunnerRiskMixin:
             if or_levels is not None and not self._is_or_period_complete(signal_gen):
                 or_levels = None
 
-            # (Re)calculate static OR levels on cache miss
+            # (Re)calculate static OR levels on cache miss. The full candle
+            # list is only needed for that calculation; a cached OR level
+            # reuses the last row below, so don't rebuild every row per scan.
             if or_levels is None:
+                candles = []
+                for idx, row in df.iterrows():
+                    candles.append({
+                        'time': idx.isoformat() if hasattr(idx, 'isoformat') else str(idx),
+                        'open': row['open'],
+                        'high': row['high'],
+                        'low': row['low'],
+                        'close': row['close'],
+                    })
                 or_levels = signal_gen.calculate_or_levels(candles)
                 # Only cache once the OR period is complete
                 if or_levels and self._is_or_period_complete(signal_gen):
                     cache_set(cache_key, or_levels, ttl=60)
 
             # Latest price is always fresh — never cached
-            if or_levels and candles:
-                or_levels['latest_price'] = candles[-1]['close']
-                or_levels['latest_high'] = candles[-1]['high']
-                or_levels['latest_low'] = candles[-1]['low']
+            if or_levels:
+                last_row = df.iloc[-1]
+                or_levels['latest_price'] = last_row['close']
+                or_levels['latest_high'] = last_row['high']
+                or_levels['latest_low'] = last_row['low']
 
             return or_levels
 

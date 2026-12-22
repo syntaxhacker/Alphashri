@@ -25,7 +25,38 @@ EXHAUST_TREND_BARS = 30
 EXHAUST_MIN_MOVE = 0.10
 
 
-def _gap_at(df: pd.DataFrame, i: int) -> dict | None:
+def _gap_columns(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray] | None:
+    """Float64 ``(high, low)`` arrays for :func:`_gap_at`'s per-bar reads.
+
+    The detectors probe every bar of the scan window, so indexing the columns
+    once as arrays avoids rebuilding a pandas Series per probe. Returns
+    ``None`` when the frame cannot be read that way (non-numeric values,
+    duplicate labels, unfloatable objects); callers then keep the per-bar
+    pandas path, so a malformed frame behaves exactly as it did before the
+    hoist (same values, same errors) instead of gaining a new failure mode.
+    """
+    try:
+        high_series = df["high"]
+        low_series = df["low"]
+        if not (
+            pd.api.types.is_numeric_dtype(high_series)
+            and pd.api.types.is_numeric_dtype(low_series)
+        ):
+            return None
+        high = high_series.to_numpy(dtype=float, copy=False)
+        low = low_series.to_numpy(dtype=float, copy=False)
+    except (TypeError, ValueError):
+        return None
+    if high.ndim != 1 or low.ndim != 1 or len(high) != len(df) or len(low) != len(df):
+        return None
+    return high, low
+
+
+def _gap_at(
+    df: pd.DataFrame,
+    i: int,
+    columns: tuple[np.ndarray, np.ndarray] | None = None,
+) -> dict | None:
     """Strict OHLC gap between bar ``i-1`` and bar ``i``.
 
     A gap up requires ``low[i] > high[i-1]``; a gap down requires
@@ -34,13 +65,29 @@ def _gap_at(df: pd.DataFrame, i: int) -> dict | None:
     ``low[i-1]`` down) and the *far* edge is the new bar extreme facing the gap
     (``low[i]`` up, ``high[i]`` down). A gap is measured in full OHLC range
     separation, so the open necessarily gaps too.
+
+    ``columns`` is the optional ``(high, low)`` array pair from
+    :func:`_gap_columns`; passing it makes a scan O(1) per bar instead of a
+    pandas Series construction per bar. Values are identical either way, and
+    a frame the arrays cannot represent falls back to the per-bar reads.
     """
     if i <= 0 or i >= len(df):
         return None
-    high = float(df["high"].iloc[i])
-    low = float(df["low"].iloc[i])
-    prev_high = float(df["high"].iloc[i - 1])
-    prev_low = float(df["low"].iloc[i - 1])
+    pair = columns if columns is not None else _gap_columns(df)
+    if pair is not None:
+        try:
+            high_arr, low_arr = pair
+            high = float(high_arr[i])
+            low = float(low_arr[i])
+            prev_high = float(high_arr[i - 1])
+            prev_low = float(low_arr[i - 1])
+        except (TypeError, ValueError, IndexError):
+            pair = None
+    if pair is None:
+        high = float(df["high"].iloc[i])
+        low = float(df["low"].iloc[i])
+        prev_high = float(df["high"].iloc[i - 1])
+        prev_low = float(df["low"].iloc[i - 1])
     if low > prev_high:
         lower, upper, sign = prev_high, low, 1
     elif high < prev_low:
@@ -133,6 +180,7 @@ def detect_island_reversal(df: pd.DataFrame, ctx: dict | None = None) -> list:
     close = df["close"].to_numpy(dtype=float, copy=False)
     high = df["high"].to_numpy(dtype=float, copy=False)
     low = df["low"].to_numpy(dtype=float, copy=False)
+    gap_columns = (high, low)
     atr_val = F.atr_value(df)
     lower_scan = max(2, n - LOOKBACK)
 
@@ -142,14 +190,14 @@ def detect_island_reversal(df: pd.DataFrame, ctx: dict | None = None) -> list:
         e = x - 1
         if e < 1:
             continue
-        exit_gap = _gap_at(df, x)
+        exit_gap = _gap_at(df, x, gap_columns)
         if exit_gap is None or exit_gap["pct"] < ISLAND_GAP_PCT:
             continue
         top = exit_gap["sign"] < 0  # gap down exits a top island
         # Longest valid island first: s ascending within the 8-bar cap.
         s_lo = max(1, e - ISLAND_MAX_BARS + 1)
         for s in range(s_lo, e + 1):
-            entry_gap = _gap_at(df, s)
+            entry_gap = _gap_at(df, s, gap_columns)
             if entry_gap is None or entry_gap["sign"] != -exit_gap["sign"]:
                 continue
             if entry_gap["pct"] < ISLAND_GAP_PCT:
@@ -265,6 +313,7 @@ def detect_breakaway_gap(df: pd.DataFrame, ctx: dict | None = None) -> list:
     if df is None or len(df) < 30:
         return []
     n = len(df)
+    gap_columns = _gap_columns(df)
     atr_val = F.atr_value(df)
     lower_scan = max(BASE_BARS, n - LOOKBACK)
     best = None
@@ -272,7 +321,7 @@ def detect_breakaway_gap(df: pd.DataFrame, ctx: dict | None = None) -> list:
     for s in range(n - 3, lower_scan - 1, -1):
         if s < BASE_BARS:
             continue
-        gap = _gap_at(df, s)
+        gap = _gap_at(df, s, gap_columns)
         if gap is None:
             continue
         if not _gap_clears_threshold(gap, atr_val, pct=0.3, atr_mult=0.25):
@@ -358,13 +407,14 @@ def detect_exhaustion_gap(df: pd.DataFrame, ctx: dict | None = None) -> list:
         return []
     n = len(df)
     close = df["close"].to_numpy(dtype=float, copy=False)
+    gap_columns = _gap_columns(df)
     atr_val = F.atr_value(df)
     lower_scan = max(1, n - LOOKBACK)
     best = None
     for s in range(n - 2, lower_scan - 1, -1):
         if s + 1 >= n:
             continue
-        gap = _gap_at(df, s)
+        gap = _gap_at(df, s, gap_columns)
         if gap is None:
             continue
         if not _gap_clears_threshold(gap, atr_val, pct=0.3, atr_mult=0.25):

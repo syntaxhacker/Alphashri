@@ -1,5 +1,5 @@
-import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type Accessor } from "solid-js";
-import { ActionIcon, Box, Button, Select, Text, ToolbarRow } from "@/ui";
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack, type Accessor } from "solid-js";
+import { ActionIcon, Box, Button, Select, Text, ToolbarRow, useDebouncedValue } from "@/ui";
 import { IconRefresh } from "@/ui/icons";
 import { homeMarketDescriptor, normalizeHomeMarket, type HomeApiMarket } from "@/config/homeMarket";
 import { MARKET_UNIVERSE_DESCRIPTORS, marketUniverseDescriptor } from "@/config/marketUniverses";
@@ -52,6 +52,13 @@ const LEGEND_DIRECTION = MARKET_COLOR_SCALE_NOTE.split(" · ")[0] ?? MARKET_COLO
 const FLAT_EPSILON = 1e-9;
 /** A real zero gets 1% of the smallest moving tile, matching the shared builder. */
 const ZERO_TILE_AREA_RATIO = 0.01;
+/**
+ * Settle window for the filtered-slice refetch. The snapshot hub bumps its
+ * version on every stream frame; without a settle each frame aborts and
+ * restarts this request. The slice stays at parity with the shared snapshot
+ * within one window, and a frame burst costs a single request.
+ */
+export const FILTERED_SLICE_DEBOUNCE_MS = 300;
 
 interface ImmediateTile {
   symbol: string;
@@ -270,6 +277,9 @@ function MarketHeatmapPanel(props: {
   // and an unchanged frame bumps neither.
   const filterParams = createMemo(() => buildSnapshotFilterParams(filters(), universe()));
   const paramsActive = () => Object.keys(filterParams()).length > 0;
+  // Version bumps arrive on every stream frame; debounce them so a burst does
+  // not abort/restart the filtered slice request once per frame.
+  const [settledVersion] = useDebouncedValue(snapshot.snapshotVersion, FILTERED_SLICE_DEBOUNCE_MS);
   const activeFilteredSnap = (): MarketSnapshot | null => {
     const snap = filteredSnap();
     return snap && snap.universe === universe() ? snap : null;
@@ -278,10 +288,12 @@ function MarketHeatmapPanel(props: {
     const params = filterParams();
     const u = universe();
     void filteredNonce();
-    const version = snapshot.snapshotVersion();
-    void version;
+    // Reactive on the settled version only; the current version is read
+    // untracked for the pre-version fallback below.
+    void settledVersion();
     // Pre-version hooks/mocks have no version signal; fall back to row
     // identity there so the slice still tracks hub ticks until one lands.
+    const version = untrack(snapshot.snapshotVersion);
     if (version === null || version === undefined) void rows();
     if (Object.keys(params).length === 0) {
       setFilteredLoading(false);

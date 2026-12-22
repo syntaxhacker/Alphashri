@@ -238,12 +238,81 @@ describe("sseLeader", () => {
     expect(first.id).toEqual(expect.any(String));
     expect(first.expiresAt).toBe(Date.now() + LEASE_TTL_MS);
 
+    // TTL/2 throttle: one tick after the write is too early to renew.
+    vi.advanceTimersByTime(2000);
+    expect(readLease().expiresAt).toBe(first.expiresAt);
+
     vi.advanceTimersByTime(2000);
     const renewed = readLease();
     expect(renewed.id).toBe(first.id);
     expect(renewed.expiresAt).toBe(Date.now() + LEASE_TTL_MS);
     expect(renewed.expiresAt).toBeGreaterThan(first.expiresAt);
     expect(getSseLeaderState().isLeader).toBe(true);
+
+    stop();
+  });
+
+  it("retries a failed lease write on the next evaluation instead of throttling it", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T00:00:00Z"));
+    setNavigatorLocks(undefined);
+
+    const stop = startSseLeaderElection(); // t=0: lease written successfully
+    expect(getSseLeaderState().isLeader).toBe(true);
+
+    // Every later write fails (quota/security), as localStorage can in private mode.
+    const setItem = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("quota exceeded", "QuotaExceededError");
+    });
+
+    try {
+      // t=2s: throttled (2 < TTL/2). t=4s: attempted and failed.
+      vi.advanceTimersByTime(4000);
+      expect(setItem).toHaveBeenCalledTimes(1);
+
+      // t=5.5s: 5.5 >= TTL/2 since the last *successful* write at t=0, so a
+      // retry is due. The failed attempt at t=4 must not have reset the
+      // throttle clock, or this evaluation is skipped.
+      vi.advanceTimersByTime(1500);
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(setItem).toHaveBeenCalledTimes(2);
+    } finally {
+      setItem.mockRestore();
+      stop();
+    }
+  });
+
+  it("halves lease writes without letting the lease expire between them", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T00:00:00Z"));
+    setNavigatorLocks(undefined);
+
+    const stop = startSseLeaderElection();
+    const writes: Array<{ at: number; expiresAt: number }> = [];
+    const record = () => {
+      const lease = readLease();
+      const last = writes[writes.length - 1];
+      if (!last || lease.expiresAt !== last.expiresAt) {
+        writes.push({ at: Date.now(), expiresAt: lease.expiresAt });
+      }
+    };
+    record();
+    // 20 s of ticks (the election interval is 2 s).
+    for (let elapsed = 0; elapsed < 20000; elapsed += 2000) {
+      vi.advanceTimersByTime(2000);
+      record();
+    }
+    // Every 2 s before the TTL/2 throttle; at most one write per 4 s after.
+    expect(writes.length).toBeLessThanOrEqual(6);
+    // Lower bound so the expiry proof below is not vacuous: renewals happened.
+    expect(writes.length).toBeGreaterThanOrEqual(2);
+    // The lease written at each step is still valid at the next write: no
+    // window where another tab could legitimately take over.
+    for (let i = 1; i < writes.length; i++) {
+      expect(writes[i - 1].expiresAt).toBeGreaterThan(writes[i].at);
+    }
+    const maxGap = Math.max(...writes.slice(1).map((write, i) => write.at - writes[i].at));
+    expect(maxGap).toBeLessThan(LEASE_TTL_MS);
 
     stop();
   });

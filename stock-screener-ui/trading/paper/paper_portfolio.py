@@ -568,9 +568,38 @@ class PaperTrader:
             self._realized_today = realized_today
         return self._realized_before_today, self._realized_today
 
+    def _entry_costs_est_cached(self, pos) -> float:
+        """Entry-leg cost estimate, computed once per position.
+
+        Entry price, quantity and side are fixed for a position's life, so
+        the estimate is memoized on the position object instead of being
+        recalculated on every status/positions read (each price update and
+        every API call). The marker is validated, so a mutated position
+        still recomputes.
+        """
+        marker = (
+            pos.entry_price, pos.quantity, pos.side,
+            getattr(self, 'brokerage_pct', None),
+            getattr(self, 'min_brokerage', None),
+            getattr(self, 'stt_pct', None),
+            getattr(self, 'exchange_pct', None),
+            getattr(self, 'sebi_pct', None),
+            getattr(self, 'stamp_pct', None),
+            getattr(self, 'gst_pct', None),
+        )
+        cached = getattr(pos, '_entry_costs_cache', None)
+        if isinstance(cached, tuple) and len(cached) == 2 and cached[0] == marker:
+            return cached[1]
+        value = self._entry_costs_est(pos.entry_price, pos.quantity, pos.side)
+        try:
+            pos._entry_costs_cache = (marker, value)
+        except Exception:
+            pass
+        return value
+
     def _position_pnl_fields(self, pos) -> dict:
         gross = pos.unrealized_pnl
-        costs_est_entry = self._entry_costs_est(pos.entry_price, pos.quantity, pos.side)
+        costs_est_entry = self._entry_costs_est_cached(pos)
         metadata = getattr(pos, 'metadata', None) or {}
         lot_size = getattr(pos, 'lot_size', None)
         if lot_size is None and isinstance(metadata, dict):

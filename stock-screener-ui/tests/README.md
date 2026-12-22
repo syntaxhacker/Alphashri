@@ -108,14 +108,14 @@ Do not run coverage over all 9,213 cases locally — use CI shards for the full 
 
 # Python shard, CI-style: collect node ids, then round-robin 6 ways
 .venv/bin/python -m pytest -o addopts="" --collect-only -q -m "unit and not slow" \
-  | grep '::' > /tmp/all-tests.txt
-awk '((NR-1) % 6) == 0' /tmp/all-tests.txt \
+  | grep '::' > /workspaces/test-rag/.agent-artifacts/<task>/all-tests.txt
+awk '((NR-1) % 6) == 0' /workspaces/test-rag/.agent-artifacts/<task>/all-tests.txt \
   | xargs .venv/bin/python -m pytest -o addopts="" -n 4 --dist loadfile -q --tb=short
 
 # One Playwright spec / one E2E shard (collect-only listing is safe locally)
 npx playwright test --list | tail -1
-npx playwright test tests/e2e/auth.spec.ts --workers=4 --output=/tmp/pw-out
-npx playwright test --shard=1/20 --workers=4 --output=/tmp/pw-out
+npx playwright test tests/e2e/auth.spec.ts --workers=4 --output=/workspaces/test-rag/.agent-artifacts/<task>/pw-out
+npx playwright test --shard=1/20 --workers=4 --output=/workspaces/test-rag/.agent-artifacts/<task>/pw-out
 ```
 
 Never run the full Playwright suite locally without a file/shard filter; the full 20-shard run is main/nightly-only. PRs use the smoke set.

@@ -411,6 +411,33 @@ describe("GlobalSpotlightHost", () => {
     );
   });
 
+  test("a poll frame with no item changes does not re-persist the spotlight cache", async () => {
+    // Same reconciling update double as above: field-identical items reuse the
+    // previous objects, so the rebuilt market index is unchanged.
+    mocks.updateIndex.mockImplementation((prev: SpotlightIndex | null, opts: { universe?: string }) => {
+      const built = mocks.buildIndex(opts);
+      if (!prev || prev.universe !== built.universe) return built;
+      const prevById = new Map(prev.items.map((item) => [item.id, item]));
+      return {
+        ...built,
+        items: built.items.map((item: SpotlightItem) => {
+          const previous = prevById.get(item.id);
+          return previous && JSON.stringify(previous) === JSON.stringify(item) ? previous : item;
+        }),
+      };
+    });
+    renderHost();
+    await waitFor(() => expect(mocks.saveCache).toHaveBeenCalledTimes(1));
+
+    // A poll frame with fresh row objects but identical fields.
+    mocks.hubSetRows.get("all_equity")?.([{ ...indiaRowsFixture[0] }]);
+    await waitFor(() => expect(mocks.updateIndex).toHaveBeenCalledTimes(2));
+
+    // The index was reconciled but is item-identical: the multi-MB cache
+    // serialization is skipped instead of repeating on every snapshot tick.
+    expect(mocks.saveCache).toHaveBeenCalledTimes(1);
+  });
+
   test("universe switch action re-acquires the hub for usa and rebuilds", async () => {
     const el = renderHost();
     await waitFor(() => expect(mocks.buildIndex).toHaveBeenCalledWith(expect.objectContaining({ universe: "india" })));

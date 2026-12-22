@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   formatFixed2,
   formatGroupedFixed2,
@@ -284,6 +284,39 @@ describe("formatFixed2 / formatGroupedFixed2", () => {
     expect(formatGroupedFixed2(100000)).toBe("1,00,000.00");
     expect(formatGroupedFixed2(undefined)).toBe("—");
     expect(formatGroupedFixed2(Number.POSITIVE_INFINITY)).toBe("—");
+  });
+});
+
+describe("grouped formatting memo", () => {
+  test("shares cached readings across the grouped formatters without conflating -0", () => {
+    // Same value, same grouped reading: one cache entry serves both callers.
+    expect(formatGroupedFixed2(1234567.5)).toBe("12,34,567.50");
+    expect(formatMatrixPrice(1234567.5)).toBe("₹12,34,567.50");
+    expect(formatGroupedFixed2(1234567.5)).toBe("12,34,567.50");
+    // -0 renders as "-0.00" while 0 renders as "0.00": the key keeps the sign.
+    expect(formatGroupedFixed2(-0)).toBe("-0.00");
+    expect(formatGroupedFixed2(0)).toBe("0.00");
+    expect(formatGroupedFixed2(-0)).toBe("-0.00");
+  });
+
+  test("a repeated reading performs no new locale formatting", () => {
+    // `formatGrouped` goes through `Number#toLocaleString`, which builds an
+    // Intl.NumberFormat per call: the memo must skip it on a repeat.
+    const localeFormat = vi.spyOn(Number.prototype, "toLocaleString");
+    try {
+      expect(formatGroupedFixed2(7654321.25)).toBe("76,54,321.25");
+      const afterFirst = localeFormat.mock.calls.length;
+      expect(afterFirst).toBeGreaterThan(0);
+
+      expect(formatGroupedFixed2(7654321.25)).toBe("76,54,321.25");
+      expect(localeFormat.mock.calls.length).toBe(afterFirst);
+
+      // The matrix price shares the same cached reading (only ₹ is prefixed).
+      expect(formatMatrixPrice(7654321.25)).toBe("₹76,54,321.25");
+      expect(localeFormat.mock.calls.length).toBe(afterFirst);
+    } finally {
+      localeFormat.mockRestore();
+    }
   });
 });
 

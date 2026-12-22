@@ -490,10 +490,37 @@ export function BacktestTradeCharts(props: {
   // is the second gate, so even a tall viewport never mounts more than ~8 charts.
   const [scrollTop, setScrollTop] = createSignal(0);
   const [viewportHeight, setViewportHeight] = createSignal(0);
-  const onListScroll = (e: Event & { currentTarget: HTMLDivElement }) => {
-    setScrollTop(e.currentTarget.scrollTop);
-    setViewportHeight(e.currentTarget.clientHeight);
+  // Every scroll event remounts the windowed chart rows and reading clientHeight
+  // forces layout, so coalesce to one window update per frame: the handler only
+  // records scrollTop, the frame reads geometry and writes both signals.
+  let listEl: HTMLDivElement | undefined;
+  let scrollFrame = 0;
+  let pendingScrollTop = 0;
+  let scrollPending = false;
+  const flushListScroll = () => {
+    scrollFrame = 0;
+    if (!scrollPending) return;
+    scrollPending = false;
+    setScrollTop(pendingScrollTop);
+    setViewportHeight(listEl?.clientHeight ?? 0);
   };
+  const onListScroll = (e: Event & { currentTarget: HTMLDivElement }) => {
+    pendingScrollTop = e.currentTarget.scrollTop;
+    scrollPending = true;
+    if (scrollFrame !== 0) return;
+    if (typeof requestAnimationFrame !== "function") {
+      flushListScroll();
+      return;
+    }
+    scrollFrame = requestAnimationFrame(flushListScroll);
+  };
+  onCleanup(() => {
+    if (scrollFrame !== 0 && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(scrollFrame);
+    }
+    scrollFrame = 0;
+    scrollPending = false;
+  });
   const rowWindow = createMemo(() =>
     computeVirtualWindow({
       total: orderedIds().length,
@@ -616,7 +643,10 @@ export function BacktestTradeCharts(props: {
             aria-label="Per-trade charts"
             tabIndex={0}
             class={`flex-1 min-h-0 overflow-auto p-2 flex flex-col gap-2 ${FOCUS_RING_INSET}`}
-            ref={(el) => setViewportHeight(el.clientHeight)}
+            ref={(el) => {
+              listEl = el;
+              setViewportHeight(el.clientHeight);
+            }}
             onScroll={onListScroll}
           >
             <Show when={rowWindow().topSpacerHeight > 0}>

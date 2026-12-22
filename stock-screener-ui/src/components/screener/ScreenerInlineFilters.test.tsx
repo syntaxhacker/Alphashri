@@ -6,6 +6,8 @@ import { fetchData } from "../../api";
 
 let mockProfileMetaById: Record<string, any> = {};
 let notify: (() => void) | null = null;
+let globalNotify: (() => void) | null = null;
+let metaReads = 0;
 
 vi.mock("@/ui", async () => {
   const { mockSolidUi } = await import("@/test-utils/solidUiMock");
@@ -15,12 +17,19 @@ vi.mock("@/ui", async () => {
 
 vi.mock("../../state", () => ({
   get profileMetaById() {
+    metaReads += 1;
     return mockProfileMetaById;
   },
   subscribe: vi.fn((cb: () => void) => {
-    notify = cb;
+    globalNotify = cb;
     return () => {
-      notify = null;
+      globalNotify = null;
+    };
+  }),
+  subscribeToFields: vi.fn((fields: readonly string[], cb: () => void) => {
+    if (fields.includes("profileMetaById")) notify = cb;
+    return () => {
+      if (notify === cb) notify = null;
     };
   }),
 }));
@@ -38,6 +47,8 @@ afterEach(() => {
   cleanup();
   mockProfileMetaById = {};
   notify = null;
+  globalNotify = null;
+  metaReads = 0;
   vi.clearAllMocks();
 });
 
@@ -168,5 +179,20 @@ describe("ScreenerInlineFilters", () => {
     expect(screen.getByTestId("screener-inline-filters")).toBe(band);
     expect(screen.getByTestId("screener-table-stub")).toBe(table);
     expect(band).toHaveClass(SCREENER_INLINE_FILTERS_HEIGHT_CLASS);
+  });
+
+  test("does not re-read profile meta on unrelated store writes", () => {
+    mockProfileMetaById = withFilter;
+    render(() => <ScreenerInlineFilters activeScreener="trending" embedded />);
+    expect(screen.getByTestId("filter-chip-rsi")).toBeInTheDocument();
+
+    const afterMount = metaReads;
+    // A data/loading write reaches only the global channel; the filter band
+    // must not be listening there any more.
+    globalNotify?.();
+    expect(metaReads).toBe(afterMount);
+
+    notify?.();
+    expect(metaReads).toBe(afterMount + 1);
   });
 });

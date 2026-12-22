@@ -12,6 +12,7 @@ import {
   Title,
   Text,
   MultiSelect,
+  useDebouncedValue,
 } from "@/ui";
 import { IconInfoCircle, IconAlertTriangle } from "../common/Icons";
 import type { StrategyFormProps, StrategyFormData } from "./types";
@@ -52,6 +53,9 @@ const SCREENER_PROFILE_OPTIONS = [
 const INTRADAY_TYPES = ["ORB", "SR_BREAKOUT", "EMA_CROSS"];
 const SWING_TYPES = ["52W_CHASER", "52W_TARGET"];
 
+/** Typing in the custom-stocks picker is debounced before hitting the symbol API. */
+export const STRATEGY_SYMBOL_SEARCH_DEBOUNCE_MS = 300;
+
 function getNumVal(formData: FormData, key: string, fallback: number | undefined): number {
   const v = formData.get(key);
   if (v) return Number(v);
@@ -77,17 +81,11 @@ export function StrategyForm(props: StrategyFormProps) {
     initialValues().custom_watchlist || [],
   );
   const [symbolSearch, setSymbolSearch] = createSignal("");
-  const [debouncedSearch, setDebouncedSearch] = createSignal("");
+  // 300ms between keystrokes and the symbol lookup; the shared hook owns the
+  // timer and clears it on re-run/unmount.
+  const [debouncedSearch] = useDebouncedValue(symbolSearch, STRATEGY_SYMBOL_SEARCH_DEBOUNCE_MS);
   const [symbolOptions, setSymbolOptions] = createSignal<{ value: string; label: string }[]>([]);
   const [activeTab, setActiveTab] = createSignal(tabFor(initialValues().strategy_type));
-
-  // Debounce the search text locally — the shared useDebouncedValue hook is
-  // value-based, not reactive, under Solid.
-  createEffect(() => {
-    const q = symbolSearch();
-    const timer = setTimeout(() => setDebouncedSearch(q), 300);
-    onCleanup(() => clearTimeout(timer));
-  });
 
   createEffect(() => {
     const q = debouncedSearch().trim();

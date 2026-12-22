@@ -130,37 +130,31 @@ export function replayPayoffTooltipHtml(raw: unknown): string {
   ].join("");
 }
 
-/** P&L over replay time, with a vertical line and a value marker at the playhead. */
-export function pathChartOption(
+/** Everything in the path chart that does not depend on the playhead. */
+export interface PathChartBase {
+  /** Option fields shared by every playhead position; `series` is per frame. */
+  option: Record<string, unknown>;
+  points: Array<[string, number]>;
+  positive: Array<[string, number]>;
+  negative: Array<[string, number]>;
+  preFillPoints: Array<[string, number] | null>;
+  anyPreFill: boolean;
+}
+
+/**
+ * Stable half of the path chart: every frame-wide derivation and the option
+ * fields the playhead does not move. The panel memoises this, so a replay step
+ * (up to 25/s at high playback speed) only re-assembles the playhead series
+ * instead of re-mapping all frames.
+ */
+export function pathChartBase(
   result: OptionReplayResult | null,
-  asOf: string | null,
   compact = false,
-): Record<string, unknown> {
+): PathChartBase {
   const frames: ReplayFrame[] = result?.frames ?? [];
   const points: Array<[string, number]> = frames.map((frame) => [frame.t, finite(frame.netPnl) ?? 0]);
   const positive: Array<[string, number]> = points.map(([t, pnl]) => [t, Math.max(0, pnl)]);
   const negative: Array<[string, number]> = points.map(([t, pnl]) => [t, Math.min(0, pnl)]);
-  // The playhead marker clamps to the displayed frames at or before it: a
-  // playhead past the bound must never mark a frame the panel is not showing.
-  const eligible = asOf ? points.filter(([t]) => t <= asOf) : points;
-  const active = eligible.at(-1) ?? null;
-  // Future fade: frames after the playhead render pale (rest of the day) in
-  // separate series; the boundary point is shared so the pale line connects
-  // to the solid path. No future frames -> series unchanged.
-  const isFutureT = (t: string) => active !== null && t > active[0];
-  const hasFuture = points.some(([t]) => isFutureT(t));
-  const pastPoints = hasFuture ? points.map((point) => (isFutureT(point[0]) ? null : point)) : points;
-  const futurePoints = hasFuture
-    ? points.map((point) => (isFutureT(point[0]) || point[0] === active![0] ? point : null))
-    : [];
-  const pastPositive = hasFuture ? positive.map((point) => (isFutureT(point[0]) ? null : point)) : positive;
-  const pastNegative = hasFuture ? negative.map((point) => (isFutureT(point[0]) ? null : point)) : negative;
-  const futurePositive = hasFuture
-    ? positive.map((point) => (isFutureT(point[0]) || point[0] === active![0] ? point : null))
-    : [];
-  const futureNegative = hasFuture
-    ? negative.map((point) => (isFutureT(point[0]) || point[0] === active![0] ? point : null))
-    : [];
   const isPreFill = (frame: ReplayFrame): boolean => {
     const values = frame.active ? Object.values(frame.active) : [];
     return values.length > 0 && !values.some((entry) => entry === true);
@@ -174,14 +168,10 @@ export function pathChartOption(
     })?.t ??
     null;
   const frameByT = new Map(frames.map((frame) => [frame.t, frame]));
-  const preFillPoints = frames.map((frame) =>
+  const preFillPoints: Array<[string, number] | null> = frames.map((frame) =>
     isPreFill(frame) ? [frame.t, finite(frame.netPnl) ?? 0] : null,
   );
-  // The playhead usually sits on the last frame; a top label there would be
-  // clipped by the right gutter, so it flips inside the plot.
-  const activeAtRightEdge =
-    active !== null && points.length > 0 && active[0] === points[points.length - 1][0];
-  return {
+  const option: Record<string, unknown> = {
     animation: false,
     backgroundColor: "transparent",
     // A 390px cell needs wider gutters and a sparser tick set; at 1600 the
@@ -229,6 +219,43 @@ export function pathChartOption(
       axisLine: { lineStyle: { color: palette.AXIS_LINE } },
       splitLine: { lineStyle: { color: palette.AXIS_SPLIT } },
     },
+  };
+  return { option, points, positive, negative, preFillPoints, anyPreFill };
+}
+
+/** Assemble the playhead-dependent series over a memoised base. */
+export function pathChartOptionAt(
+  base: PathChartBase,
+  asOf: string | null,
+): Record<string, unknown> {
+  const { points, positive, negative, preFillPoints, anyPreFill } = base;
+  // The playhead marker clamps to the displayed frames at or before it: a
+  // playhead past the bound must never mark a frame the panel is not showing.
+  const eligible = asOf ? points.filter(([t]) => t <= asOf) : points;
+  const active = eligible.at(-1) ?? null;
+  // Future fade: frames after the playhead render pale (rest of the day) in
+  // separate series; the boundary point is shared so the pale line connects
+  // to the solid path. No future frames -> series unchanged.
+  const isFutureT = (t: string) => active !== null && t > active[0];
+  const hasFuture = points.some(([t]) => isFutureT(t));
+  const pastPoints = hasFuture ? points.map((point) => (isFutureT(point[0]) ? null : point)) : points;
+  const futurePoints = hasFuture
+    ? points.map((point) => (isFutureT(point[0]) || point[0] === active![0] ? point : null))
+    : [];
+  const pastPositive = hasFuture ? positive.map((point) => (isFutureT(point[0]) ? null : point)) : positive;
+  const pastNegative = hasFuture ? negative.map((point) => (isFutureT(point[0]) ? null : point)) : negative;
+  const futurePositive = hasFuture
+    ? positive.map((point) => (isFutureT(point[0]) || point[0] === active![0] ? point : null))
+    : [];
+  const futureNegative = hasFuture
+    ? negative.map((point) => (isFutureT(point[0]) || point[0] === active![0] ? point : null))
+    : [];
+  // The playhead usually sits on the last frame; a top label there would be
+  // clipped by the right gutter, so it flips inside the plot.
+  const activeAtRightEdge =
+    active !== null && points.length > 0 && active[0] === points[points.length - 1][0];
+  return {
+    ...base.option,
     series: [
       {
         name: "profit",
@@ -357,6 +384,15 @@ export function pathChartOption(
         : []),
     ],
   };
+}
+
+/** P&L over replay time, with a vertical line and a value marker at the playhead. */
+export function pathChartOption(
+  result: OptionReplayResult | null,
+  asOf: string | null,
+  compact = false,
+): Record<string, unknown> {
+  return pathChartOptionAt(pathChartBase(result, compact), asOf);
 }
 
 /**

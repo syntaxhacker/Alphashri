@@ -102,10 +102,17 @@ export function OIAnalysis(props: OIAnalysisProps) {
       : " Volume here is in line with the OI change.";
   });
 
-  async function applyOption(option: Record<string, unknown>) {
+  // The chain poll re-delivers the whole strike matrix even when nothing in
+  // the OI-change distribution moved. A full notMerge setOption + resize drops
+  // and re-creates the ECharts model, so gate the paint on the plotted content.
+  let lastAppliedKey: string | undefined;
+
+  async function applyOption(option: Record<string, unknown>, contentKey: string) {
     const lib = await loadEcharts();
     if (disposed || !chartEl || !lib) return;
     if (!chart) chart = lib.init(chartEl, null, { renderer: "svg" }) as ECharts.ECharts;
+    if (contentKey === lastAppliedKey) return;
+    lastAppliedKey = contentKey;
     chart.setOption(option, true);
     chart.resize();
   }
@@ -159,7 +166,10 @@ export function OIAnalysis(props: OIAnalysisProps) {
         },
       ],
     };
-    void applyOption(option);
+    const contentKey = data
+      .map((d) => `${d.strike}:${d.ceChange}:${d.peChange}`)
+      .join("|");
+    void applyOption(option, contentKey);
   });
 
   onMount(() => {

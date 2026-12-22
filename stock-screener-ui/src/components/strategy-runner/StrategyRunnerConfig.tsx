@@ -7,6 +7,7 @@ import {
   MultiSelect,
   ActionIcon,
   Badge,
+  useDebouncedValue,
 } from "@/ui";
 import { IconPlayerPlay, IconPlayerStop, IconRotate, IconX } from "../common/Icons";
 import { searchSymbols } from "../../api/symbols";
@@ -36,20 +37,20 @@ function getMaxDate(): string {
   return `${y}-${m}-${day}`;
 }
 
+/** Typing in the symbol picker is debounced before hitting the symbol API. */
+export const RUNNER_SYMBOL_SEARCH_DEBOUNCE_MS = 300;
+
 export function StrategyRunnerConfig(props: Props) {
   const maxDate = getMaxDate();
 
   const [symbolSearch, setSymbolSearch] = createSignal("");
-  const [debouncedSymbolSearch, setDebouncedSymbolSearch] = createSignal("");
+  // 300ms between keystrokes and the symbol lookup; the shared hook owns the
+  // timer and clears it on re-run/unmount.
+  const [debouncedSymbolSearch] = useDebouncedValue(
+    symbolSearch,
+    RUNNER_SYMBOL_SEARCH_DEBOUNCE_MS,
+  );
   const [symbolOptions, setSymbolOptions] = createSignal<{ value: string; label: string }[]>([]);
-
-  // Debounce locally; the shared useDebouncedValue hook captures a single
-  // value and is not reactive under Solid.
-  createEffect(() => {
-    const q = symbolSearch();
-    const timer = setTimeout(() => setDebouncedSymbolSearch(q), 300);
-    onCleanup(() => clearTimeout(timer));
-  });
 
   onMount(() => {
     void props.loadBots();

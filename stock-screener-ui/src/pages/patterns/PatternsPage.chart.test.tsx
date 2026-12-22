@@ -68,6 +68,10 @@ describe("PatternsPage chart", () => {
     }
   });
 
+  // Heavy case: 1,005 hits render through the full page (every list row plus
+  // the sequence/dock derivations) before the last row's chart opens, which
+  // exceeds the harness's 20 s cap on a loaded machine (~34 s observed), so
+  // this case alone gets 60 s. The assertion stays exact.
   test("modal positionLabel groups both counts (en-IN)", async () => {
     const hits = Array.from({ length: 1005 }, (_, i) =>
       makeHit({ id: i + 1, symbol: `S${String(i).padStart(4, "0")}` }),
@@ -78,7 +82,7 @@ describe("PatternsPage chart", () => {
     expect(await screen.findByTestId("patterns-chart-position")).toHaveTextContent(
       "1,005 / 1,005",
     );
-  });
+  }, 60_000);
 
   test("clicking a list row opens the fullscreen chart", async () => {
     r(() => <PatternsPage {...makeProps()} />);

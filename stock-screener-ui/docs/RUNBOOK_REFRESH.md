@@ -303,11 +303,11 @@ gh release download data-2026-11 \
   -p 'manifests/agri-2026-11-21.json' -O -
 
 gh release download data-2026-11 \
-  -p 'agri/2026-11-21.jsonl.gz' -D /tmp/agri-assets
+  -p 'agri/2026-11-21.jsonl.gz' -D /workspaces/test-rag/.agent-artifacts/<task>/agri-assets
 
-gzip -cd /tmp/agri-assets/2026-11-21.jsonl.gz | wc -l
-gzip -cd /tmp/agri-assets/2026-11-21.jsonl.gz | head -2 | jq -c .
-sha256sum /tmp/agri-assets/2026-11-21.jsonl.gz
+gzip -cd /workspaces/test-rag/.agent-artifacts/<task>/agri-assets/2026-11-21.jsonl.gz | wc -l
+gzip -cd /workspaces/test-rag/.agent-artifacts/<task>/agri-assets/2026-11-21.jsonl.gz | head -2 | jq -c .
+sha256sum /workspaces/test-rag/.agent-artifacts/<task>/agri-assets/2026-11-21.jsonl.gz
 ```
 
 Manifest shape:

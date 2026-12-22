@@ -191,18 +191,25 @@ function timestamp(value: string | null | undefined): number {
  * both directions (TanStackTable applies the same rule when a header is clicked).
  */
 export function sortCatalystRows(rows: readonly CatalystRowLike[]): CatalystRowLike[] {
-  return [...rows].sort((a, b) => {
-    const byScore = scoreRank(b.score) - scoreRank(a.score);
-    if (byScore !== 0) return byScore;
-    const aTime = timestamp(a.first_seen);
-    const bTime = timestamp(b.first_seen);
-    if (aTime !== bTime) {
-      if (aTime === Number.NEGATIVE_INFINITY) return 1;
-      if (bTime === Number.NEGATIVE_INFINITY) return -1;
-      return bTime - aTime;
+  // Parse each row once up front: a comparator runs O(n log n) times, so
+  // reading first_seen/score inside it re-parsed the same rows over and over
+  // (the same fix as sortSourceNamesByLatest). Array#sort is stable, so equal
+  // ranks/times keep the caller's order exactly as before.
+  const decorated = rows.map((row) => ({
+    row,
+    rank: scoreRank(row.score),
+    time: timestamp(row.first_seen),
+  }));
+  decorated.sort((a, b) => {
+    if (a.rank !== b.rank) return b.rank - a.rank;
+    if (a.time !== b.time) {
+      if (a.time === Number.NEGATIVE_INFINITY) return 1;
+      if (b.time === Number.NEGATIVE_INFINITY) return -1;
+      return b.time - a.time;
     }
-    return (a.symbol ?? "").localeCompare(b.symbol ?? "");
+    return (a.row.symbol ?? "").localeCompare(b.row.symbol ?? "");
   });
+  return decorated.map((entry) => entry.row);
 }
 
 export function confirmedCount(rows: readonly CatalystRowLike[] | null | undefined): number {

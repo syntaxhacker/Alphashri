@@ -1,6 +1,7 @@
 import {
   Show,
   Suspense,
+  batch,
   createEffect,
   createMemo,
   createSignal,
@@ -290,6 +291,15 @@ const EMPTY: MarketRow[] = [];
  * canvas rect stays full-height; only the tile drawable shrinks.
  */
 export const TREEMAP_TOP_INSET_PX = 44;
+
+/**
+ * Settle window for canvas size reports. A window drag fires the
+ * ResizeObserver on every frame, and each report keys the treemap option
+ * caches (label/logo gates) and can re-run the sector builder. ECharts itself
+ * follows the box immediately through the rAF-coalesced `resize()`; the size
+ * signals that feed the option only update once the drag settles.
+ */
+export const MARKET_CANVAS_SIZE_DEBOUNCE_MS = 150;
 
 const TREEMAP_STYLE: StockTreemapStyle = {
   borderDark: palette.SURFACE,
@@ -829,7 +839,7 @@ function MarketTreemapCanvas(props: {
           sizeDebounce = setTimeout(() => {
             sizeDebounce = undefined;
             if (!disposed && lastRect) props.onSizeChange?.(lastRect.width, lastRect.height);
-          }, 150);
+          }, MARKET_CANVAS_SIZE_DEBOUNCE_MS);
         });
         observer.observe(chartEl);
       }
@@ -1046,6 +1056,8 @@ function SectorTreemapCanvas(props: {
   let chart: any = null;
   let disposed = false;
   let resizeFrame = 0;
+  let sizeDebounce: ReturnType<typeof setTimeout> | undefined;
+  let lastRect: { width: number; height: number } | undefined;
   let observer: ResizeObserver | null = null;
 
   const [logosReady, setLogosReady] = createSignal(false);
@@ -1520,12 +1532,27 @@ function SectorTreemapCanvas(props: {
       if (typeof ResizeObserver !== "undefined") {
         observer = new ResizeObserver((entries) => {
           const rect = entries[entries.length - 1]?.contentRect;
-          if (!rect || rect.width <= 0 || rect.height <= 0 || resizeFrame) return;
-          props.onSizeChange?.(rect.width, rect.height);
-          resizeFrame = requestAnimationFrame(() => {
-            resizeFrame = 0;
-            chart?.resize();
-          });
+          if (!rect || rect.width <= 0 || rect.height <= 0) return;
+          // Identical-size notifications are the RO-loop signature: resize()
+          // re-layouts and can re-fire the observer, self-sustaining until the
+          // browser cuts it off (same guard as the flat canvas above).
+          if (lastRect && lastRect.width === rect.width && lastRect.height === rect.height) return;
+          lastRect = { width: rect.width, height: rect.height };
+          // ECharts follows the box immediately (rAF-coalesced); the size
+          // signals feeding the sector builder key and the label/logo gates
+          // update once the resize settles, so a drag rebuilds the option at
+          // most once per settle instead of on every observer tick.
+          if (!resizeFrame) {
+            resizeFrame = requestAnimationFrame(() => {
+              resizeFrame = 0;
+              chart?.resize();
+            });
+          }
+          if (sizeDebounce) clearTimeout(sizeDebounce);
+          sizeDebounce = setTimeout(() => {
+            sizeDebounce = undefined;
+            if (!disposed && lastRect) props.onSizeChange?.(lastRect.width, lastRect.height);
+          }, MARKET_CANVAS_SIZE_DEBOUNCE_MS);
         });
         observer.observe(chartEl);
       }
@@ -1556,6 +1583,7 @@ function SectorTreemapCanvas(props: {
   onCleanup(() => {
     cancelIdle();
     disposed = true;
+    if (sizeDebounce) clearTimeout(sizeDebounce);
     if (resizeFrame) cancelAnimationFrame(resizeFrame);
     observer?.disconnect();
     observer = null;
@@ -1958,8 +1986,12 @@ export function MarketMapView(props: MarketMapViewProps) {
     onLegend: props.onLegend,
     logosEnabled: logosOn(),
     onSizeChange: (width: number, height: number) => {
-      if (groupedWidth() !== width) setGroupedWidth(width);
-      if (groupedHeight() !== height) setGroupedHeight(height);
+      // One batch: the grouped builder is keyed on both dims, so two separate
+      // writes would rebuild the whole option twice per settle.
+      batch(() => {
+        if (groupedWidth() !== width) setGroupedWidth(width);
+        if (groupedHeight() !== height) setGroupedHeight(height);
+      });
     },
   });
 
@@ -2045,8 +2077,12 @@ export function MarketMapView(props: MarketMapViewProps) {
           chartHeight={chartHeight()}
           logosEnabled={logosOn()}
           onSizeChange={(width, height) => {
-            if (chartWidth() !== width) setChartWidth(width);
-            if (chartHeight() !== height) setChartHeight(height);
+            // One batch: the label/logo gates read both dims, so a settle that
+            // changes both must repaint once, not twice.
+            batch(() => {
+              if (chartWidth() !== width) setChartWidth(width);
+              if (chartHeight() !== height) setChartHeight(height);
+            });
           }}
         />
       </Show>

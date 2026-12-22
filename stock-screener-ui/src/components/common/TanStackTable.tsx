@@ -188,11 +188,14 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
       .filter((col) => col.enableSorting !== false && sort.enableSorting())
       .map((col) => String(col.id)),
   );
-  const effectiveHeaderId = (): string | undefined => {
+  // Every header reads this while rendering its tab stop, so resolving it once
+  // per header-set change keeps an N-column table at O(N) instead of scanning
+  // the id list once per header (O(N²)).
+  const effectiveHeaderId = createMemo<string | undefined>(() => {
     const ids = sortableHeaderIds();
     const active = activeHeaderId();
     return active !== null && ids.includes(active) ? active : ids[0];
-  };
+  });
   const headerTabIndex = (id: string) =>
     activeHeaderId() === null || id === effectiveHeaderId() ? 0 : -1;
 
@@ -252,18 +255,28 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
   const [overflowing, setOverflowing] = createSignal(false);
   const [atEnd, setAtEnd] = createSignal(false);
 
-  const measureScroll = () => {
-    const el = scrollEl;
-    if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    // A consumer can deliberately move horizontal scrolling to an outer region
-    // (SectorPage does this so focus and the scrolled node are the same element).
-    // In that case this scrollport is `overflow: visible`; do not claim a region.
+  // A consumer can deliberately move horizontal scrolling to an outer region
+  // (SectorPage does this so focus and the scrolled node are the same element).
+  // In that case this scrollport is `overflow: visible`; do not claim a region.
+  // Resolving the computed style is a full style recalc, so it is cached and
+  // only refreshed on mount/resize instead of on every scroll frame.
+  let overflowMode: string | undefined;
+  const refreshOverflowMode = (el: HTMLDivElement) => {
     let overflowX = el.style.overflowX || el.style.overflow || "auto";
     if (typeof getComputedStyle === "function") {
       const computed = getComputedStyle(el).overflowX;
       if (computed) overflowX = computed;
     }
+    overflowMode = overflowX;
+    return overflowX;
+  };
+  const resolveOverflowMode = (el: HTMLDivElement) => overflowMode ?? refreshOverflowMode(el);
+
+  const measureScroll = () => {
+    const el = scrollEl;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    const overflowX = resolveOverflowMode(el);
     const scrollsHorizontally = overflowX === "auto" || overflowX === "scroll" || overflowX === "overlay";
     // `scrollbar-gutter: stable` (and a real vertical scrollbar) reserves width
     // that scrollWidth counts but the user cannot scroll horizontally. Without
@@ -315,7 +328,7 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
       (idx) => {
         if (idx === undefined || !win.isVirtual()) return;
         const el = scrollEl;
-        if (!el || !Number.isFinite(idx) || idx < 0 || idx >= win.bodyItems().length) return;
+        if (!el || !Number.isFinite(idx) || idx < 0 || idx >= props.data.length) return;
         const rh = effectiveRowHeight();
         const rowTop = idx * rh;
         if (rowTop >= el.scrollTop + el.clientHeight || rowTop + rh <= el.scrollTop) {
@@ -348,12 +361,18 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
   onMount(() => {
     const el = scrollEl;
     if (!el) return;
+    const refreshAndMeasure = () => {
+      // Layout changed, so the resolved overflow could have too (e.g. a
+      // responsive class moving horizontal scrolling to an outer region).
+      overflowMode = undefined;
+      scheduleScrollMeasure();
+    };
     const resize =
-      typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleScrollMeasure) : null;
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(refreshAndMeasure) : null;
     resize?.observe(el);
     const table = el.querySelector("table");
     if (table) resize?.observe(table);
-    const onWindowResize = () => scheduleScrollMeasure();
+    const onWindowResize = () => refreshAndMeasure();
     window.addEventListener("resize", onWindowResize);
     scheduleScrollMeasure();
     onCleanup(() => {
@@ -415,6 +434,7 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
       <ScrollArea
         ref={(el: HTMLDivElement | undefined) => {
           scrollEl = el;
+          overflowMode = undefined;
         }}
         className="paper-tanstack-scroll"
         style={{ flex: 1, "min-height": "0px", overflow: "auto", display: "flex", "flex-direction": "column", "background-color": "var(--color-fin-surface)" }}

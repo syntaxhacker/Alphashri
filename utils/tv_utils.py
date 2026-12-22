@@ -37,9 +37,14 @@ def format_rsi(val):
     return f"[{color}]{val:.1f}[/{color}]"
 
 
-def get_nifty_stocks_from_nseindia() -> dict:
+def get_nifty_stocks_from_nseindia(indices=None) -> dict:
     """
     Fetch Nifty 50, Nifty 100, and Nifty 500 stock lists from NSE India website.
+
+    Args:
+        indices: optional index name (or iterable of names) to fetch. Defaults
+            to all three. Callers that need a single index avoid two extra
+            network round-trips (and their 10 s timeouts when NSE is down).
 
     Returns:
         dict: {
@@ -48,11 +53,18 @@ def get_nifty_stocks_from_nseindia() -> dict:
             'nifty_500': [list of stock symbols]
         }
     """
-    indices = {
+    all_indices = {
         'nifty_50': 'https://www.nseindia.com/api/equity-stockIndices?index=NIFTY%2050',
         'nifty_100': 'https://www.nseindia.com/api/equity-stockIndices?index=NIFTY%20100',
         'nifty_500': 'https://www.nseindia.com/api/equity-stockIndices?index=NIFTY%20500'
     }
+
+    if indices is None:
+        indices = all_indices
+    elif isinstance(indices, str):
+        indices = {indices: all_indices[indices]} if indices in all_indices else {}
+    else:
+        indices = {name: all_indices[name] for name in indices if name in all_indices}
 
     headers = {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
@@ -139,8 +151,8 @@ def fetch_nifty_stocks(upstox_api=None, index: str = 'nifty_50') -> List[str]:
     Returns:
         List of validated stock symbols ready for trading
     """
-    # Fetch from NSE
-    indices_data = get_nifty_stocks_from_nseindia()
+    # Fetch from NSE (only the requested index)
+    indices_data = get_nifty_stocks_from_nseindia([index])
 
     if index not in indices_data or not indices_data[index]:
         console.print(f"[red]❌ No data found for {index}[/red]")

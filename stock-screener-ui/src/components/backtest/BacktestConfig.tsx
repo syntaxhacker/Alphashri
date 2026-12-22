@@ -424,6 +424,22 @@ export function BacktestConfig(props: BacktestConfigProps) {
     );
     alignParamsAtRest();
   };
+  // Measuring reads every param row's rect (forced layout) and may write
+  // scrollTop. Resize/Mutation observers and the window resize listener all
+  // fire for the same layout change, so latch them into one measurement per
+  // frame instead of one per callback.
+  let paramsMeasureFrame = 0;
+  const scheduleParamsMeasure = () => {
+    if (paramsMeasureFrame !== 0) return;
+    if (typeof requestAnimationFrame !== "function") {
+      measureParams();
+      return;
+    }
+    paramsMeasureFrame = requestAnimationFrame(() => {
+      paramsMeasureFrame = 0;
+      measureParams();
+    });
+  };
   const observeParams = (el: HTMLDivElement | undefined) => {
     paramsObserver?.disconnect();
     paramsObserver = null;
@@ -431,7 +447,7 @@ export function BacktestConfig(props: BacktestConfigProps) {
     paramsMutationObserver = null;
     paramsEl = el;
     if (el && typeof ResizeObserver !== "undefined") {
-      paramsObserver = new ResizeObserver(measureParams);
+      paramsObserver = new ResizeObserver(scheduleParamsMeasure);
       paramsObserver.observe(el);
       if (el.firstElementChild) paramsObserver.observe(el.firstElementChild);
     }
@@ -439,16 +455,20 @@ export function BacktestConfig(props: BacktestConfigProps) {
     // alone would leave the fade/region state stale after the params change
     // (same reason CollapsiblePanel watches its body for mutations).
     if (el && typeof MutationObserver !== "undefined") {
-      paramsMutationObserver = new MutationObserver(measureParams);
+      paramsMutationObserver = new MutationObserver(scheduleParamsMeasure);
       paramsMutationObserver.observe(el, { childList: true, subtree: true, characterData: true });
     }
     measureParams();
   };
   onMount(() => {
-    const onResize = () => measureParams();
+    const onResize = () => scheduleParamsMeasure();
     window.addEventListener("resize", onResize);
     onCleanup(() => {
       window.removeEventListener("resize", onResize);
+      if (paramsMeasureFrame !== 0 && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(paramsMeasureFrame);
+      }
+      paramsMeasureFrame = 0;
       paramsObserver?.disconnect();
       paramsMutationObserver?.disconnect();
     });

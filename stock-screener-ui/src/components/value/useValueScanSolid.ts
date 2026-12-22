@@ -34,13 +34,26 @@ export interface UseValueScanResult {
 const DEBOUNCE_MS = 300;
 
 /**
+ * A cached payload younger than this is served without a network revalidate.
+ * It is a navigation cache, not a data cache: past the window the hook
+ * revalidates in the background exactly as before, so freshness semantics are
+ * unchanged for anything the user pauses on.
+ */
+export const VALUE_SCAN_CACHE_FRESH_MS = 30_000;
+
+interface CacheEntry {
+  response: ValueScanResponse;
+  at: number;
+}
+
+/**
  * Solid-native port of src/hooks/useValueScan (which is still on React).
  * Same wire contract: debounced fetch, per-filter response cache, abort on
  * re-request. `filters` must be an accessor — the fetch re-arms when the
  * serialized filters change.
  */
 export function useValueScanSolid(filters: () => ValueFilters): UseValueScanResult {
-  const cacheRef = new Map<string, ValueScanResponse>();
+  const cacheRef = new Map<string, CacheEntry>();
   let abortController: AbortController | null = null;
   let immediateRef = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -74,8 +87,9 @@ export function useValueScanSolid(filters: () => ValueFilters): UseValueScanResu
     }
 
     const cached = cacheRef.get(k);
+    const fresh = cached !== undefined && Date.now() - cached.at < VALUE_SCAN_CACHE_FRESH_MS;
     if (cached) {
-      setData(cached);
+      setData(cached.response);
       setLoadedKey(k);
       setIsLoading(false);
     } else {
@@ -83,13 +97,17 @@ export function useValueScanSolid(filters: () => ValueFilters): UseValueScanResu
     }
     setError(null);
 
+    // A fresh hit already answers this key: no debounce, no request, and no
+    // abort controller to leak. Anything older still revalidates silently.
+    if (fresh) return;
+
     let cancelled = false;
 
     const run = async (signal: AbortSignal): Promise<void> => {
       try {
         const res = await valueScan(filters(), { signal });
         if (cancelled || signal.aborted) return;
-        cacheRef.set(k, res);
+        cacheRef.set(k, { response: res, at: Date.now() });
         setData(res);
         setLoadedKey(k);
         setError(null);

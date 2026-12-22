@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { CHART_TOP3, VIZ_SCALE } from "@/ui/palette";
 import { sampleStops } from "../history/visuals/chartPalette";
 import {
@@ -205,7 +205,7 @@ describe("CorrelationMatrixBoard", () => {
     expect(screen.getByTestId("correlation-matrix-corner")).toHaveClass("sticky");
   });
 
-  test("shows exactly one scroll cue when the matrix overflows", () => {
+  test("shows exactly one scroll cue when the matrix overflows", async () => {
     render(() => <CorrelationMatrixBoard matrix={MATRIX} symbols={NAMES} isDark={false} />);
 
     const hints = screen.getAllByTestId("correlation-matrix-scroll-hint");
@@ -218,12 +218,14 @@ describe("CorrelationMatrixBoard", () => {
     Object.defineProperty(scroll, "clientWidth", { configurable: true, value: 200 });
     Object.defineProperty(scroll, "scrollWidth", { configurable: true, value: 500 });
     fireEvent.scroll(scroll);
-    expect(hint).toHaveClass("flex");
+    // The cue's layout read is rAF-coalesced, so its signal lands on the next
+    // frame: await it instead of asserting synchronously.
+    await waitFor(() => expect(hint).toHaveClass("flex"));
     expect(hint).toHaveTextContent("Scroll →");
 
     Object.defineProperty(scroll, "scrollLeft", { configurable: true, value: 300 });
     fireEvent.scroll(scroll);
-    expect(hint).toHaveTextContent("Scroll ←");
+    await waitFor(() => expect(hint).toHaveTextContent("Scroll ←"));
   });
 
   test("a 10-column matrix fits the 900/1100 panel without an inner scroll", () => {

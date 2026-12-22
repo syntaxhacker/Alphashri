@@ -185,7 +185,7 @@ describe("MarketBreadthStrip", () => {
     expect(asOf).not.toHaveTextContent("Invalid");
   });
 
-  test("F6: exactly one scroll cue appears when stats overflow, and none when they fit", () => {
+  test("F6: exactly one scroll cue appears when stats overflow, and none when they fit", async () => {
     renderWithProviders(() => (
       <MarketBreadthStrip breadth={BREADTH} asOf={AS_OF} isLoading={false} />
     ));
@@ -204,8 +204,9 @@ describe("MarketBreadthStrip", () => {
 
     expect(screen.queryByTestId("market-breadth-scroll")).toBeNull();
     setMetrics(720, 360);
+    // Resize measurements are rAF-coalesced: one layout read per frame.
+    await vi.waitFor(() => expect(screen.getAllByTestId("market-breadth-scroll")).toHaveLength(1));
     const cues = screen.getAllByTestId("market-breadth-scroll");
-    expect(cues).toHaveLength(1);
     expect(cues[0]).toHaveAttribute("aria-label", "Scroll breadth stats");
     expect(cues[0]).toHaveAttribute("tabindex", "-1");
     // Pointer accelerator for the focusable scroller: keep the xs 24px floor.
@@ -214,9 +215,9 @@ describe("MarketBreadthStrip", () => {
     fireEvent.click(cues[0]!);
     expect(scroller.scrollLeft).toBeGreaterThan(0);
     setMetrics(720, 360, 720 - 360);
-    expect(screen.queryByTestId("market-breadth-scroll")).toBeNull();
+    await vi.waitFor(() => expect(screen.queryByTestId("market-breadth-scroll")).toBeNull());
     setMetrics(360, 360);
-    expect(screen.queryByTestId("market-breadth-scroll")).toBeNull();
+    await vi.waitFor(() => expect(screen.queryByTestId("market-breadth-scroll")).toBeNull());
   });
 
   test("F6: re-measures when breadth loads after mount, without a resize or scroll event", async () => {
@@ -241,7 +242,7 @@ describe("MarketBreadthStrip", () => {
     expect(screen.getAllByTestId("market-breadth-scroll")).toHaveLength(1);
   });
 
-  test("S1: the cue reserve keeps the trailing stat clear of the chevron", () => {
+  test("S1: the cue reserve keeps the trailing stat clear of the chevron", async () => {
     renderWithProviders(() => (
       <MarketBreadthStrip breadth={BREADTH} asOf={AS_OF} isLoading={false} />
     ));
@@ -253,7 +254,7 @@ describe("MarketBreadthStrip", () => {
     Object.defineProperty(scroller, "scrollLeft", { configurable: true, writable: true, value: 0 });
     window.dispatchEvent(new Event("resize"));
 
-    expect(screen.getAllByTestId("market-breadth-scroll")).toHaveLength(1);
+    await vi.waitFor(() => expect(screen.getAllByTestId("market-breadth-scroll")).toHaveLength(1));
     expect(scroller).toHaveStyle({ "padding-right": "32px" });
     expect(scroller.parentElement).toHaveStyle({ "padding-right": "32px" });
     expect(scroller).toHaveClass("max-[899px]:gap-1");

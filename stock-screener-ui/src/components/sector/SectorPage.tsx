@@ -1487,6 +1487,11 @@ export function SectorPage() {
     }
   });
 
+  // Polls hand back a new payload object every 5s even when the sector names
+  // are identical; rebuilding the option array churns the filter Select for
+  // nothing. Reuse the previous array while the deduped names are unchanged.
+  let sectorNamesKey: string | null = null;
+  let sectorOptionsValue: { value: string; label: string }[] = [];
   const sectorOptions = createMemo(() => {
     // Stock-derived names keep their current order; performance sectors are
     // unioned in so the effective narrow default (and every picker sector)
@@ -1494,7 +1499,11 @@ export function SectorPage() {
     const fromStocks = heatmapStocks().map((s) => s.sector).filter(Boolean);
     const fromData = (state.data()?.sectors ?? []).map((s) => s.sector).filter(Boolean);
     const unique = [...new Set([...fromStocks, ...fromData])];
-    return unique.map((s) => ({ value: s, label: s }));
+    const key = unique.join("\u0000");
+    if (key === sectorNamesKey) return sectorOptionsValue;
+    sectorNamesKey = key;
+    sectorOptionsValue = unique.map((s) => ({ value: s, label: s }));
+    return sectorOptionsValue;
   });
 
   return (

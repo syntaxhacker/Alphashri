@@ -132,12 +132,19 @@ def resolve_take_profit_pct(params: Dict) -> float:
     return 1.2
 
 
+def _session_dates_from_ist(ist_date) -> List:
+    """IST session date per bar as ``datetime.date`` objects.
+
+    ``ist_date`` is already ``datetime64[D]``, so one vectorised
+    ``astype(object)`` is equivalent to converting each element (which cost
+    ~0.5 s on a 94k-bar frame).
+    """
+    return ist_date.astype(object).tolist()
+
+
 def _frame_session_dates(df) -> List:
     """IST session date per bar, exactly as the candle adapter sees it."""
-    return [
-        day.astype("datetime64[D]").astype(object)
-        for day in CandleData.from_frame(df).ist_date
-    ]
+    return _session_dates_from_ist(CandleData.from_frame(df).ist_date)
 
 
 def _build_candle_payload(df, session_dates, entry_window):
@@ -281,16 +288,24 @@ def run_single_stock_backtest(args):
         # One IST session-date row per bar; the entry window is computed once
         # and shared by the candle adapter, the legacy strategy and the chart
         # payload so trades and candles can never disagree.
-        session_dates = _frame_session_dates(df_copy)
+        # The candle path converts the frame once and reuses it for both the
+        # session dates and the adapter (it used to convert twice per symbol).
+        engine_is_candle = get_engine_name() == "candle"
+        candles_data = CandleData.from_frame(df_copy) if engine_is_candle else None
+        session_dates = (
+            _session_dates_from_ist(candles_data.ist_date)
+            if candles_data is not None
+            else _frame_session_dates(df_copy)
+        )
         entry_window = orb_entry_window(
             days_int,
             min(session_dates),
             max(session_dates),
         )
 
-        if get_engine_name() == "candle":
+        if engine_is_candle:
             trades = get_adapter("orb").run_on_candles(
-                CandleData.from_frame(df_copy),
+                candles_data,
                 {
                     "or_minutes": or_minutes,
                     "sl_pct": sl_pct,

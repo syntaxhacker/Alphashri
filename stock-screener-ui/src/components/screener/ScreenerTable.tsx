@@ -73,9 +73,24 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
       const scrollport = scrollWrapperEl?.querySelector<HTMLElement>(".paper-tanstack-scroll");
       setAvailableWidth(scrollport?.clientWidth ?? scrollWrapperEl?.clientWidth ?? 0);
     };
+    // A drag/resize storm fires the observer many times per frame, and each
+    // measurement re-allocates every column width. One read per frame is the
+    // most the layout can consume anyway; the final size always wins.
+    let frame = 0;
+    const scheduleMeasure = () => {
+      if (typeof requestAnimationFrame !== "function") {
+        measure();
+        return;
+      }
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(scheduleMeasure);
     if (scrollWrapperEl) observer.observe(scrollWrapperEl);
     // The measured scrollport can resize without the wrapper changing (its
     // own vertical scrollbar gutter appears once rows overflow), so watch
@@ -83,7 +98,11 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
     // pre-gutter width and the trailing column spills past the panel.
     const scrollportEl = scrollWrapperEl?.querySelector<HTMLElement>(".paper-tanstack-scroll");
     if (scrollportEl) observer.observe(scrollportEl);
-    onCleanup(() => observer.disconnect());
+    onCleanup(() => {
+      observer.disconnect();
+      if (frame !== 0 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
+      frame = 0;
+    });
   });
 
   // Narrow keeps identity + primary metrics only; wide keeps every column but

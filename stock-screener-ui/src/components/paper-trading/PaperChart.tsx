@@ -55,7 +55,24 @@ function SolidTradingChart(props: { input: ChartInput | null }) {
   let echartsLib: any = null;
   let resizeHandler: (() => void) | null = null;
   let ro: ResizeObserver | null = null;
+  let resizeRaf = 0;
   const [libReady, setLibReady] = createSignal(false);
+
+  const flushResize = () => {
+    resizeRaf = 0;
+    chart?.resize();
+  };
+  // A window resize and the container's ResizeObserver both report the same
+  // geometry change, and ECharts resize re-lays out every series. Coalesce the
+  // burst into one frame that reads the live container size.
+  const scheduleResize = () => {
+    if (resizeRaf) return;
+    if (typeof requestAnimationFrame !== "function") {
+      flushResize();
+      return;
+    }
+    resizeRaf = requestAnimationFrame(flushResize);
+  };
 
   onMount(async () => {
     const lib = await loadEcharts();
@@ -67,7 +84,13 @@ function SolidTradingChart(props: { input: ChartInput | null }) {
 
   onCleanup(() => {
     if (resizeHandler) window.removeEventListener("resize", resizeHandler);
+    resizeHandler = null;
+    if (resizeRaf) {
+      if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(resizeRaf);
+      resizeRaf = 0;
+    }
     ro?.disconnect();
+    ro = null;
     if (chart) {
       try { chart.dispose(); } catch { /* echarts dispose can throw in headless DOM */ }
       chart = null;
@@ -80,10 +103,10 @@ function SolidTradingChart(props: { input: ChartInput | null }) {
     if (!input || !chartEl) return;
     if (!chart) {
       chart = echartsLib.init(chartEl, null);
-      resizeHandler = () => chart?.resize();
+      resizeHandler = scheduleResize;
       window.addEventListener("resize", resizeHandler);
       if (typeof ResizeObserver !== "undefined") {
-        ro = new ResizeObserver(() => chart?.resize());
+        ro = new ResizeObserver(scheduleResize);
         ro.observe(chartEl);
       }
     }
@@ -392,11 +415,38 @@ export function PaperChart(props: { engine?: "echarts" | "tradingview" }) {
   const isDark = () => colorScheme() === "dark";
   const state = useStoreSnapshot(subscribe, getPaperTradingState);
 
+  // The paper store replaces its snapshot object on every live-price tick, so
+  // this memo re-runs even when nothing the chart draws changed. normalizePaper
+  // allocates fresh arrays each call, and a new reference makes SolidTradingChart
+  // rebuild the whole ECharts option (setOption + resize). Hand back the cached
+  // result while the inputs that actually shape the chart are unchanged.
+  let lastInputKey: unknown[] | null = null;
+  let lastInput: ReturnType<typeof normalizePaper> | null = null;
   const chartInput = createMemo(() => {
     const s = state();
-    if (!s.chartData) return null;
-    return normalizePaper(
-      s.chartData,
+    const data = s.chartData;
+    if (!data) return null;
+    const key = [
+      data,
+      isDark(),
+      s.selectedTradeId,
+      s.showAllTrades || !!s.selectedTradeId,
+      s.showOrbLines,
+      s.showPivotLines,
+      s.show52wLines,
+      s.showEmaLines,
+    ];
+    const previous = lastInputKey;
+    if (
+      previous &&
+      previous.length === key.length &&
+      key.every((value, index) => Object.is(value, previous[index]))
+    ) {
+      return lastInput;
+    }
+    lastInputKey = key;
+    lastInput = normalizePaper(
+      data,
       isDark(),
       s.selectedTradeId,
       s.showAllTrades || !!s.selectedTradeId,
@@ -405,6 +455,7 @@ export function PaperChart(props: { engine?: "echarts" | "tradingview" }) {
       s.show52wLines,
       s.showEmaLines,
     );
+    return lastInput;
   });
 
   const emptyState = () => getEmptyState(state());
