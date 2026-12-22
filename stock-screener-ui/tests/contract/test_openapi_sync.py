@@ -262,3 +262,50 @@ class TestLiveOpenApiEndpoint:
         response = client.get("/docs")
         assert response.status_code == 200
         assert "text/html" in response.headers.get("content-type", "")
+
+
+class TestDeferredRouterRegistration:
+    """Rare routers mount lazily, but the observable app must be unchanged.
+
+    ``api_server_fastapi`` queues cold/rare router mounts instead of importing
+    them at module import (startup cost / RSS); they run before the first ASGI
+    call, and on ``app.routes`` / ``app.openapi()`` access. The checked-in spec
+    equality above already pins the final route set; these pin the mechanism.
+    """
+
+    def test_deferred_registration_is_complete_and_idempotent(self):
+        from api_server_fastapi import _register_deferred_routers, app
+
+        routes = list(app.routes)  # materialises every deferred mount
+        assert routes
+        assert _register_deferred_routers() == 0, "second pass must be a no-op"
+        assert list(app.routes) == routes
+
+    def test_openapi_access_registers_before_building_the_schema(self):
+        from api_server_fastapi import app
+
+        paths = set(app.openapi().get("paths") or {})
+        assert "/api/agri/prices" in paths
+        assert "/api/reports/nifty" in paths
+
+    def test_rare_routers_are_not_imported_with_the_module(self):
+        import os
+        import subprocess
+        import sys
+
+        probe = (
+            "import sys, api_server_fastapi\n"
+            "eager = [m for m in ('api.agri.contract', 'api.notifier.router',"
+            " 'api.reports_api.nifty', 'api.catalyst_radar.router',"
+            " 'api.options_paper.router') if m in sys.modules]\n"
+            "assert not eager, f'rare routers imported eagerly: {eager}'\n"
+        )
+        env = {**os.environ, "CI_MODE": "1"}
+        result = subprocess.run(
+            [sys.executable, "-c", probe],
+            cwd=str(ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr

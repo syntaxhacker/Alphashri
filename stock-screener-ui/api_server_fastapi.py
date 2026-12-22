@@ -248,6 +248,64 @@ def _lazy(name: str):
     return globals()[name]
 
 
+# --- Deferred router registration -------------------------------------------
+# Importing this module must stay cheap for tests, scripts and the OpenAPI
+# export, while the running app keeps exactly the same route set as when every
+# router was mounted eagerly. Cold/rare routers are therefore queued here and
+# mounted on first use: ``_register_deferred_routers`` runs from the first ASGI
+# call (the lifespan startup included), from ``app.routes`` and from
+# ``app.openapi()``, so nothing can match a request or enumerate the schema
+# before every router is mounted. Eager registrations run at import as before;
+# deferred ones run afterwards in declaration order, and each runs once.
+_DEFERRED_REGISTRATIONS: list[tuple[str, "Callable[[], None]"]] = []
+_DEFERRED_LOCK = threading.RLock()
+_DEFERRED_DONE = 0
+
+
+def _defer_registration(label: str, register) -> None:
+    """Queue a router mount to run at startup/first use instead of import."""
+    _DEFERRED_REGISTRATIONS.append((label, register))
+
+
+def _register_deferred_routers() -> int:
+    """Run every queued mount exactly once; returns how many ran just now.
+
+    Idempotent and order-preserving. Fail-soft like the eager blocks it
+    replaces: a router that fails to import is logged and skipped.
+    """
+    global _DEFERRED_DONE
+    registered = 0
+    with _DEFERRED_LOCK:
+        while _DEFERRED_DONE < len(_DEFERRED_REGISTRATIONS):
+            label, register = _DEFERRED_REGISTRATIONS[_DEFERRED_DONE]
+            _DEFERRED_DONE += 1
+            try:
+                register()
+                registered += 1
+            except Exception:
+                _server_logger.exception("⚠️ Could not load %s API", label)
+    return registered
+
+
+class _LazyRouterFastAPI(FastAPI):
+    """FastAPI that mounts deferred routers before anything can observe them."""
+
+    @property
+    def routes(self):
+        _register_deferred_routers()
+        return super().routes
+
+    def openapi(self, *args, **kwargs):
+        if _register_deferred_routers():
+            # A schema built before the last mounts would be incomplete.
+            self.openapi_schema = None
+        return super().openapi(*args, **kwargs)
+
+    async def __call__(self, scope, receive, send):
+        _register_deferred_routers()
+        return await super().__call__(scope, receive, send)
+
+
 _news_available = False
 _llm_available = False
 fetch_news = None
@@ -2666,7 +2724,7 @@ Market data, screener, paper-trading and bot APIs for Indian (NSE) and US market
 - Endpoints marked with a padlock require a bearer token.
 """
 
-app = FastAPI(
+app = _LazyRouterFastAPI(
     title="Alphashri API",
     description=_API_DESCRIPTION,
     version=os.getenv("APP_VERSION", "0.1.0"),
@@ -2987,7 +3045,7 @@ async def _unhandled_exception_handler(request: Request, exc: Exception):
     )
 
 
-def _include_api(module_path: str, router_attr: str, label: str, msg: str | None = None) -> bool:
+def _mount_api(module_path: str, router_attr: str, label: str, msg: str | None = None) -> bool:
     """Import and mount a router; fail soft and print like the existing blocks."""
     try:
         import importlib
@@ -2996,9 +3054,29 @@ def _include_api(module_path: str, router_attr: str, label: str, msg: str | None
         app.include_router(getattr(module, router_attr))
         _startup_banner(msg or f"✅ {label} API loaded")
         return True
-    except Exception as e:
+    except Exception:
         _server_logger.exception("⚠️ Could not load %s API", label)
         return False
+
+
+def _include_api(
+    module_path: str,
+    router_attr: str,
+    label: str,
+    msg: str | None = None,
+    *,
+    defer: bool = False,
+) -> bool:
+    """Mount a router now, or queue the mount for startup/first use.
+
+    Deferred mounts keep the registered route set identical: they run before
+    the first ASGI call (lifespan included), from ``app.routes`` and from
+    ``app.openapi()`` (see ``_register_deferred_routers``).
+    """
+    if defer:
+        _defer_registration(label, lambda: _mount_api(module_path, router_attr, label, msg))
+        return True
+    return _mount_api(module_path, router_attr, label, msg)
 
 
 # The saved-config PUT sends `If-Match` (base revision). It must be listed here
@@ -3444,7 +3522,7 @@ async def get_screener_data(
     return response
 
 
-_include_api("api.strategy_performance", "router", "strategy performance", msg="✅ Strategy Performance API loaded at /api/strategy-performance")
+_include_api("api.strategy_performance", "router", "strategy performance", msg="✅ Strategy Performance API loaded at /api/strategy-performance", defer=True)
 
 # ======
 # Router includes — existing modules
@@ -3471,50 +3549,50 @@ try:
 except Exception as e:
     _server_logger.exception("⚠️ Could not load strategies API")
 
-_include_api("api.market_ticker", "router", "market ticker", msg="✅ Market Ticker API loaded at /api/market-ticker")
+_include_api("api.market_ticker", "router", "market ticker", msg="✅ Market Ticker API loaded at /api/market-ticker", defer=True)
 
 _include_api("api.bots_api", "router", "bots", msg="✅ Bots API loaded at /api/bots")
 
-_include_api("api.brokers", "router", "brokers", msg="✅ Brokers API loaded at /api/brokers")
+_include_api("api.brokers", "router", "brokers", msg="✅ Brokers API loaded at /api/brokers", defer=True)
 
-_include_api("api.orderflow.router", "router", "order flow", msg="✅ Order Flow API loaded at /api/orderflow")
+_include_api("api.orderflow.router", "router", "order flow", msg="✅ Order Flow API loaded at /api/orderflow", defer=True)
 
-_include_api("api.sector", "router", "sector", msg="✅ Sector API loaded at /api/sector")
+_include_api("api.sector", "router", "sector", msg="✅ Sector API loaded at /api/sector", defer=True)
 
-_include_api("api.sector_history", "router", "sector", msg="✅ Sector History API loaded at /api/sector/history")
+_include_api("api.sector_history", "router", "sector", msg="✅ Sector History API loaded at /api/sector/history", defer=True)
 
-_include_api("api.rotation", "router", "rotation", msg="✅ Rotation API loaded at /api/rotation")
+_include_api("api.rotation", "router", "rotation", msg="✅ Rotation API loaded at /api/rotation", defer=True)
 
 # import from the SUBMODULE, not the package: `from api.value_scan import router`
 # can resolve to the module (or a stale attribute) after other imports have
 # touched the package, which silently registers an APIRouter with no routes.
-_include_api("api.value_scan.router", "router", "value scan", msg="✅ Value scan API loaded at /api/value")
-_include_api("api.levels_api.router", "router", "levels", msg="✅ Levels API loaded at /api/levels")
+_include_api("api.value_scan.router", "router", "value scan", msg="✅ Value scan API loaded at /api/value", defer=True)
+_include_api("api.levels_api.router", "router", "levels", msg="✅ Levels API loaded at /api/levels", defer=True)
 _include_api("api.market_screen.router", "router", "market screen", msg="✅ Market Screen API loaded at /api/market")
 _include_api("api.market_screen.stream", "router", "market snapshot stream", msg="✅ Market Snapshot Stream API loaded at /api/market/snapshot/stream")
 _include_api("api.screener_api.stream", "router", "screener stream", msg="✅ Screener stream API loaded")
-_include_api("api.chart_patterns_job_stream", "router", "pattern job stream", msg="✅ Pattern job stream API loaded")
-_include_api("api.market_connections", "router", "market connections", msg="✅ Market connections API loaded at /api/market/connections")
+_include_api("api.chart_patterns_job_stream", "router", "pattern job stream", msg="✅ Pattern job stream API loaded", defer=True)
+_include_api("api.market_connections", "router", "market connections", msg="✅ Market connections API loaded at /api/market/connections", defer=True)
 
 _include_api("api.options", "router", "options", msg="✅ Options API loaded at /api/options")
 
-_include_api("api.options_paper", "router", "options paper", msg="✅ Options Paper API loaded at /api/options-paper")
+_include_api("api.options_paper", "router", "options paper", msg="✅ Options Paper API loaded at /api/options-paper", defer=True)
 
-_include_api("api.options_underlying", "router", "options underlying", msg="✅ Options underlying API loaded at /api/options/underlying")
+_include_api("api.options_underlying", "router", "options underlying", msg="✅ Options underlying API loaded at /api/options/underlying", defer=True)
 
-_include_api("api.options_analytics", "router", "options analytics", msg="✅ Options analytics API loaded at /api/options/analytics")
+_include_api("api.options_analytics", "router", "options analytics", msg="✅ Options analytics API loaded at /api/options/analytics", defer=True)
 
-_include_api("api.options_contract_chart", "router", "options contract chart", msg="✅ Options contract chart API loaded at /api/options/contract-chart")
+_include_api("api.options_contract_chart", "router", "options contract chart", msg="✅ Options contract chart API loaded at /api/options/contract-chart", defer=True)
 
-_include_api("api.options_screener", "router", "F&O screener", msg="✅ F&O screener API loaded at /api/options/screener")
+_include_api("api.options_screener", "router", "F&O screener", msg="✅ F&O screener API loaded at /api/options/screener", defer=True)
 
-_include_api("api.premium_tracker", "router", "premium tracker", msg="✅ Premium Tracker API loaded at /api/options/premium-tracker")
+_include_api("api.premium_tracker", "router", "premium tracker", msg="✅ Premium Tracker API loaded at /api/options/premium-tracker", defer=True)
 
-_include_api("api.news_charts", "router", "news charts", msg="✅ News Charts API loaded at /api/news")
+_include_api("api.news_charts", "router", "news charts", msg="✅ News Charts API loaded at /api/news", defer=True)
 
-_include_api("api.holidays", "router", "holidays", msg="✅ Holidays API loaded at /api/holidays")
+_include_api("api.holidays", "router", "holidays", msg="✅ Holidays API loaded at /api/holidays", defer=True)
 
-_include_api("api.agri.router", "router", "agri", msg="✅ Agri API loaded at /api/agri")
+_include_api("api.agri.router", "router", "agri", msg="✅ Agri API loaded at /api/agri", defer=True)
 
 # ======
 # Router includes — new modules
@@ -3526,78 +3604,80 @@ _include_api("api.chart", "router", "chart", msg="✅ Chart API loaded at /api/c
 
 _include_api("api.chart_patterns", "router", "chart patterns", msg="✅ Chart Patterns API loaded at /api/chart-patterns")
 
-_include_api("api.pattern_images", "router", "pattern images", msg="✅ Pattern Images API loaded at /api/chart-patterns/images")
+_include_api("api.pattern_images", "router", "pattern images", msg="✅ Pattern Images API loaded at /api/chart-patterns/images", defer=True)
 
-_include_api("api.heatmap", "router", "heatmap", msg="✅ Heatmap API loaded at /api/heatmap")
+_include_api("api.heatmap", "router", "heatmap", msg="✅ Heatmap API loaded at /api/heatmap", defer=True)
 
 _include_api("api.symbols", "router", "symbols", msg="✅ Symbols API loaded at /api/symbols")
 
-_include_api("api.symbol_taxonomy", "router", "symbol taxonomy", msg="✅ Symbol taxonomy API loaded at /api/symbols/{symbol}/taxonomy")
+_include_api("api.symbol_taxonomy", "router", "symbol taxonomy", msg="✅ Symbol taxonomy API loaded at /api/symbols/{symbol}/taxonomy", defer=True)
 
-_include_api("api.news_routes", "router", "news", msg="✅ News API loaded")
+_include_api("api.news_routes", "router", "news", msg="✅ News API loaded", defer=True)
 
-try:
+def _mount_admin_and_notifications() -> None:
     from api.admin_routes import router as admin_router
     app.include_router(admin_router)
 
     from api.notifications_api import router as notifications_router
     app.include_router(notifications_router)
     _startup_banner("✅ Admin API loaded at /api/admin")
-except Exception as e:
-    _server_logger.exception("⚠️ Could not load admin API")
 
-try:
+
+def _mount_notifier() -> None:
     from api.notifier.router import router as notifier_router
     app.include_router(notifier_router)
     _startup_banner("✅ Notifier API loaded at /api/notifications")
-except Exception as e:
-    _server_logger.exception("⚠️ Could not load notifier API")
 
-_include_api("api.replay_api", "router", "replay", msg="✅ Replay API loaded at /api/replay")
 
-_include_api("api.user_configs", "router", "user-configs", msg="✅ User configs API loaded at /api/user-configs")
+_defer_registration("admin", _mount_admin_and_notifications)
 
-_include_api("api.strategy_runner_api", "router", "strategy runner", msg="✅ Strategy Runner API loaded at /api/strategy-runner")
+_defer_registration("notifier", _mount_notifier)
 
-_include_api("api.reports_api.breadth", "router", "breadth", msg="✅ Breadth API loaded at /api/reports/breadth")
+_include_api("api.replay_api", "router", "replay", msg="✅ Replay API loaded at /api/replay", defer=True)
 
-_include_api("api.reports_api.movers", "router", "index movers", msg="✅ Index Movers API loaded at /api/reports/movers")
+_include_api("api.user_configs", "router", "user-configs", msg="✅ User configs API loaded at /api/user-configs", defer=True)
 
-_include_api("api.reports_api.chain10s", "router", "10s chain", msg="✅ 10s chain API loaded at /api/reports/nifty/chain10s")
+_include_api("api.strategy_runner_api", "router", "strategy runner", msg="✅ Strategy Runner API loaded at /api/strategy-runner", defer=True)
 
-_include_api("api.reports_api.ticks", "router", "tick tape", msg="✅ Tick tape API loaded at /api/reports/nifty/ticks")
+_include_api("api.reports_api.breadth", "router", "breadth", msg="✅ Breadth API loaded at /api/reports/breadth", defer=True)
 
-_include_api("api.reports_api.options_report", "router", "options report", msg="✅ Options report API loaded at /api/reports/options")
+_include_api("api.reports_api.movers", "router", "index movers", msg="✅ Index Movers API loaded at /api/reports/movers", defer=True)
 
-_include_api("api.reports_api.options_recorder", "router", "options recorder status", msg="✅ Options recorder status API loaded at /api/reports/options/recorder/status")
+_include_api("api.reports_api.chain10s", "router", "10s chain", msg="✅ 10s chain API loaded at /api/reports/nifty/chain10s", defer=True)
 
-_include_api("api.reports_api.options_history", "router", "options history", msg="✅ Options history API loaded at /api/reports/options/...")
+_include_api("api.reports_api.ticks", "router", "tick tape", msg="✅ Tick tape API loaded at /api/reports/nifty/ticks", defer=True)
 
-_include_api("api.reports_api.options_walls", "router", "options walls", msg="✅ Options walls API loaded at /api/reports/options/{symbol}/walls")
+_include_api("api.reports_api.options_report", "router", "options report", msg="✅ Options report API loaded at /api/reports/options", defer=True)
 
-_include_api("api.debug_api", "router", "debug", msg="✅ Debug API loaded at /api/debug")
+_include_api("api.reports_api.options_recorder", "router", "options recorder status", msg="✅ Options recorder status API loaded at /api/reports/options/recorder/status", defer=True)
 
-_include_api("api.correlation", "router", "correlation", msg="✅ Correlation API loaded at /api/correlation")
+_include_api("api.reports_api.options_history", "router", "options history", msg="✅ Options history API loaded at /api/reports/options/...", defer=True)
 
-_include_api("api.poc_nq", "router", "POC NQ", msg="✅ POC NQ API loaded at /api/poc/nq")
+_include_api("api.reports_api.options_walls", "router", "options walls", msg="✅ Options walls API loaded at /api/reports/options/{symbol}/walls", defer=True)
+
+_include_api("api.debug_api", "router", "debug", msg="✅ Debug API loaded at /api/debug", defer=True)
+
+_include_api("api.correlation", "router", "correlation", msg="✅ Correlation API loaded at /api/correlation", defer=True)
+
+_include_api("api.poc_nq", "router", "POC NQ", msg="✅ POC NQ API loaded at /api/poc/nq", defer=True)
 
 _include_api("api.screener_api.dashboard", "router", "screener dashboard", msg="✅ Screener Dashboard API loaded at /api/screener/dashboard")
 
-_include_api("api.logo_routes", "router", "logos", msg="✅ Logos API loaded at /api/logos")
+_include_api("api.logo_routes", "router", "logos", msg="✅ Logos API loaded at /api/logos", defer=True)
 
-_include_api("api.reports_api.profitability", "router", "reports profitability", msg="✅ Reports profitability API loaded at /api/reports/profitability")
+_include_api("api.reports_api.profitability", "router", "reports profitability", msg="✅ Reports profitability API loaded at /api/reports/profitability", defer=True)
 
-_include_api("api.reports_api.nifty", "router", "Nifty Report", msg="✅ Nifty Report API loaded at /api/reports/nifty")
+_include_api("api.reports_api.nifty", "router", "Nifty Report", msg="✅ Nifty Report API loaded at /api/reports/nifty", defer=True)
 
-_include_api("api.reports_api.nifty_ws", "router", "Nifty WS", msg="✅ Nifty WS API loaded at /ws/nifty/report + /ws/nifty/bursts")
+_include_api("api.reports_api.nifty_ws", "router", "Nifty WS", msg="✅ Nifty WS API loaded at /ws/nifty/report + /ws/nifty/bursts", defer=True)
 
-_include_api("api.reports_api.fyers_ws", "router", "Fyers ticks WS", msg="✅ Fyers ticks WS loaded at /ws/fyers/ticks")
+_include_api("api.reports_api.fyers_ws", "router", "Fyers ticks WS", msg="✅ Fyers ticks WS loaded at /ws/fyers/ticks", defer=True)
 
 # --- Home Monitor ---
-_include_api("api.catalyst_radar.router", "router", "catalyst radar", msg="✅ Catalyst radar API loaded at /api/catalysts")
+_include_api("api.catalyst_radar.router", "router", "catalyst radar", msg="✅ Catalyst radar API loaded at /api/catalysts", defer=True)
 
 # --- Signal sections ---
-_include_api("api.sections.router", "router", "sections", msg="✅ Sections API loaded at /api/sections")
+_include_api("api.sections.router", "router", "sections", msg="✅ Sections API loaded at /api/sections", defer=True)
 
 if __name__ == '__main__':
     port = config.PORT
