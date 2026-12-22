@@ -1,4 +1,13 @@
-import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
+import {
+  batch,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+  type JSX,
+} from "solid-js";
 import {
   Box,
   Checkbox,
@@ -33,6 +42,163 @@ import { VALUE_FIELDS } from "./presets/presetFields";
 
 /** One size for every band label in the rail — header included. */
 const SECTION_LABEL = "text-ui-micro uppercase tracking-[0.06em]";
+
+/**
+ * Every typed keystroke in a range field used to rebuild the snapshot query
+ * (a network round-trip plus a whole-table rebuild). The first event of a
+ * burst still lands at once; the rest of the burst settles into one trailing
+ * patch, so the request sees the finished number.
+ */
+export const RANGE_COMMIT_DEBOUNCE_MS = 200;
+
+/** The numeric range fields: the only rail controls that emit bursts. */
+type RangeFieldKey =
+  | "priceMin"
+  | "priceMax"
+  | "mcapMinCr"
+  | "mcapMaxCr"
+  | "dayChangeMin"
+  | "dayChangeMax"
+  | "rsiMin"
+  | "rsiMax"
+  | "relVolMin"
+  | "relVolMax";
+
+type RangeDraft = Partial<Record<RangeFieldKey, number | null>>;
+
+/**
+ * Leading-plus-trailing commit for the range fields. The draft is what the
+ * inputs render, so typing and dragging stay immediate. The first event per
+ * field commits immediately (a slider release stays instant); later events in
+ * the same burst are merged into one trailing patch. A filter write from
+ * another writer (preset, chip removal, reset, hydration) wins over anything
+ * still pending.
+ */
+function createDebouncedRangeCommit(
+  filters: () => MarketFilterState,
+  commit: (patch: Partial<MarketFilterState>) => void,
+) {
+  const [draft, setDraft] = createSignal<RangeDraft>({});
+  // Last value handed to the panel per field, for skipping no-op trailing work.
+  const committed = new Map<RangeFieldKey, number | null>();
+  // When each field last committed on its leading edge.
+  const leadingAt = new Map<RangeFieldKey, number>();
+  // One-shot mark for the props change our own emit causes. Value equality is
+  // not enough: a preset can write the same value back while a newer draft is
+  // pending, and that write still has to win.
+  let expected: RangeDraft | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const keysOf = (patch: RangeDraft): RangeFieldKey[] =>
+    Object.keys(patch) as RangeFieldKey[];
+
+  const clearTimer = (): void => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const emit = (patch: RangeDraft): void => {
+    for (const key of keysOf(patch)) committed.set(key, patch[key] ?? null);
+    // Merge: several emits can share one props change (a slider release moves
+    // both thumbs before the parent re-renders).
+    expected = { ...expected, ...patch };
+    commit(patch as Partial<MarketFilterState>);
+  };
+
+  /** Commit the newest draft values that the panel has not seen yet. */
+  const flushTrailing = (): void => {
+    timer = null;
+    const pending = draft();
+    const trailing: RangeDraft = {};
+    for (const key of keysOf(pending)) {
+      const latest = pending[key] ?? null;
+      if (latest !== committed.get(key)) trailing[key] = latest;
+    }
+    leadingAt.clear();
+    committed.clear();
+    expected = null;
+    if (keysOf(trailing).length > 0) emit(trailing);
+  };
+
+  const dropPending = (): void => {
+    clearTimer();
+    leadingAt.clear();
+    committed.clear();
+    expected = null;
+    setDraft({});
+  };
+
+  onCleanup(() => {
+    clearTimer();
+    // An unmount inside the window still owes the panel the last bound (the
+    // savedConfig store flushes its pending write on dispose for the same
+    // reason). Only a real pending value is written.
+    if (Object.keys(draft()).length > 0) flushTrailing();
+  });
+
+  const schedule = (patch: RangeDraft): void => {
+    setDraft((current) => ({ ...current, ...patch }));
+    const now = Date.now();
+    const leading: RangeDraft = {};
+    for (const key of keysOf(patch)) {
+      const last = leadingAt.get(key);
+      if (last !== undefined && now - last < RANGE_COMMIT_DEBOUNCE_MS) continue;
+      leading[key] = patch[key] ?? null;
+      leadingAt.set(key, now);
+    }
+    if (keysOf(leading).length > 0) emit(leading);
+
+    clearTimer();
+    timer = setTimeout(() => {
+      // One batch: dropping the draft and committing together keeps the
+      // control from flashing back to the old bound for a frame.
+      batch(() => {
+        flushTrailing();
+        setDraft({});
+      });
+    }, RANGE_COMMIT_DEBOUNCE_MS);
+  };
+
+  const value = (key: RangeFieldKey): number | null => {
+    const pending = draft();
+    return (key in pending ? pending[key] : filters()[key]) ?? null;
+  };
+
+  // The first props change after one of our emits is that emit echoing back:
+  // consume the one-shot mark and ignore it. Any later change while a draft is
+  // pending is another writer (preset, chip removal, reset, hydration) and
+  // wins over the draft - even when it rewrites a key to the value it already
+  // had, which a value-only comparison would misread as our own echo.
+  let lastFilters = filters();
+  createEffect(() => {
+    const next = filters();
+    const prev = lastFilters;
+    lastFilters = next;
+    if (next === prev) return;
+    if (expected !== null) {
+      const echoed = expected;
+      expected = null;
+      const changed = (Object.keys(next) as (keyof MarketFilterState)[]).filter(
+        (key) => next[key] !== prev[key],
+      );
+      if (
+        changed.every(
+          (key) =>
+            (key as RangeFieldKey) in echoed &&
+            (next[key] as number | null) === echoed[key as RangeFieldKey],
+        )
+      ) {
+        return;
+      }
+    }
+    if (timer === null) return;
+    dropPending();
+  });
+
+  return { value, schedule };
+}
 
 export interface MarketFilterRailProps {
   filters: MarketFilterState;
@@ -146,6 +312,9 @@ function ToggleGroup(props: { children?: JSX.Element }) {
 
 export function MarketFilterRail(props: MarketFilterRailProps) {
   const filters = () => props.filters;
+  // Typed range bounds are the one burst source in the rail: keep the control
+  // on a local draft and let the snapshot query settle behind it.
+  const range = createDebouncedRangeCommit(filters, (patch) => props.onChange(patch));
   // One modal owns every preset and every advanced bound. The rail keeps only
   // two compact entry points, so the 390px filter drawer no longer scrolls to
   // reach the presets (and the fields never push the table below the fold).
@@ -230,10 +399,10 @@ export function MarketFilterRail(props: MarketFilterRailProps) {
       <RailSection title="Price & size">
         <RangeInput
           label={railPriceLabel(props.currency)}
-          min={filters().priceMin ?? null}
-          max={filters().priceMax ?? null}
-          onMinChange={(v) => props.onChange({ priceMin: v })}
-          onMaxChange={(v) => props.onChange({ priceMax: v })}
+          min={range.value("priceMin")}
+          max={range.value("priceMax")}
+          onMinChange={(v) => range.schedule({ priceMin: v })}
+          onMaxChange={(v) => range.schedule({ priceMax: v })}
           domain={[0, 10000]}
           step={10}
           formatValue={(v) => formatRailPrice(v, props.currency)}
@@ -243,10 +412,10 @@ export function MarketFilterRail(props: MarketFilterRailProps) {
 
         <RangeInput
           label="Mkt cap"
-          min={isUsd() ? null : filters().mcapMinCr ?? null}
-          max={isUsd() ? null : filters().mcapMaxCr ?? null}
-          onMinChange={(v) => props.onChange({ mcapMinCr: v })}
-          onMaxChange={(v) => props.onChange({ mcapMaxCr: v })}
+          min={isUsd() ? null : range.value("mcapMinCr")}
+          max={isUsd() ? null : range.value("mcapMaxCr")}
+          onMinChange={(v) => range.schedule({ mcapMinCr: v })}
+          onMaxChange={(v) => range.schedule({ mcapMaxCr: v })}
           domain={railMcapDomain(props.currency)}
           step={railMcapStep(props.currency)}
           formatValue={(v) => formatRailMcap(v, props.currency)}
@@ -304,10 +473,10 @@ export function MarketFilterRail(props: MarketFilterRailProps) {
       <RailSection title="Momentum">
         <RangeInput
           label="Day change %"
-          min={filters().dayChangeMin ?? null}
-          max={filters().dayChangeMax ?? null}
-          onMinChange={(v) => props.onChange({ dayChangeMin: v })}
-          onMaxChange={(v) => props.onChange({ dayChangeMax: v })}
+          min={range.value("dayChangeMin")}
+          max={range.value("dayChangeMax")}
+          onMinChange={(v) => range.schedule({ dayChangeMin: v })}
+          onMaxChange={(v) => range.schedule({ dayChangeMax: v })}
           domain={[-20, 20]}
           step={0.5}
           formatValue={(v) => `${v > 0 ? "+" : ""}${v}%`}
@@ -322,10 +491,10 @@ export function MarketFilterRail(props: MarketFilterRailProps) {
 
         <RangeInput
           label="RSI"
-          min={filters().rsiMin ?? null}
-          max={filters().rsiMax ?? null}
-          onMinChange={(v) => props.onChange({ rsiMin: v })}
-          onMaxChange={(v) => props.onChange({ rsiMax: v })}
+          min={range.value("rsiMin")}
+          max={range.value("rsiMax")}
+          onMinChange={(v) => range.schedule({ rsiMin: v })}
+          onMaxChange={(v) => range.schedule({ rsiMax: v })}
           domain={[0, 100]}
           marks={[
             { value: 0, label: "0" },
@@ -339,10 +508,10 @@ export function MarketFilterRail(props: MarketFilterRailProps) {
 
         <RangeInput
           label="Rel vol"
-          min={filters().relVolMin ?? null}
-          max={filters().relVolMax ?? null}
-          onMinChange={(v) => props.onChange({ relVolMin: v })}
-          onMaxChange={(v) => props.onChange({ relVolMax: v })}
+          min={range.value("relVolMin")}
+          max={range.value("relVolMax")}
+          onMinChange={(v) => range.schedule({ relVolMin: v })}
+          onMaxChange={(v) => range.schedule({ relVolMax: v })}
           domain={[0, 10]}
           step={0.1}
           formatValue={(v) => `${v.toFixed(1)}x`}

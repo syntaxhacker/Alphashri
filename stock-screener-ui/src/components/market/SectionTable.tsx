@@ -239,6 +239,7 @@ export function SectionTable(props: {
   });
   const [atScrollEnd, setAtScrollEnd] = createSignal(true);
   let panelEl: HTMLDivElement | undefined;
+  let syncFrame = 0;
 
   // The wash belongs to the table's own scrollport — the single scroll owner.
   // Rebind it when a named state swaps the table for a status view.
@@ -253,9 +254,24 @@ export function SectionTable(props: {
       const max = viewport.scrollWidth - viewport.clientWidth;
       setAtScrollEnd(max <= 2 || viewport.scrollLeft >= max - 2);
     };
-    viewport.addEventListener("scroll", sync, { passive: true });
+    // Scroll is a high-frequency stream and each tick forces a synchronous
+    // layout read (scrollWidth/clientWidth/scrollLeft), so a burst collapses
+    // into one read per animation frame (TanStackTable coalesces its own
+    // measure on the same scrollport the same way).
+    const scheduleSync = () => {
+      if (syncFrame) return;
+      syncFrame = requestAnimationFrame(() => {
+        syncFrame = 0;
+        sync();
+      });
+    };
+    viewport.addEventListener("scroll", scheduleSync, { passive: true });
     sync();
-    onCleanup(() => viewport.removeEventListener("scroll", sync));
+    onCleanup(() => {
+      viewport.removeEventListener("scroll", scheduleSync);
+      if (syncFrame) cancelAnimationFrame(syncFrame);
+      syncFrame = 0;
+    });
   });
   const builtColumns = createMemo(() => {
     const fields = Array.from(new Set(props.section.render.columns ?? [])).filter(

@@ -533,6 +533,22 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
         scroller?.scrollLeft ?? 0,
       ),
     );
+  // Scroll, resize and the observers all fire repeatedly and each measurement
+  // reads layout (scrollWidth/clientWidth/scrollLeft), so coalesce event-driven
+  // measurements to one read per animation frame. Direct calls (mount, the
+  // breadth effect, the cue's own scroll action) stay synchronous.
+  let measureFrame = 0;
+  const scheduleMeasure = () => {
+    if (measureFrame) return;
+    if (typeof requestAnimationFrame !== "function") {
+      measure();
+      return;
+    }
+    measureFrame = requestAnimationFrame(() => {
+      measureFrame = 0;
+      measure();
+    });
+  };
 
   // The scroller only exists after rows load, so observation must follow the
   // element instead of being installed once at mount.
@@ -541,28 +557,30 @@ export function MarketBreadthStrip(props: MarketBreadthStripProps) {
     sizeObserver?.disconnect();
     contentObserver = undefined;
     sizeObserver = undefined;
-    if (watched && watched !== scroller) watched.removeEventListener("scroll", measure);
-    if (scroller && scroller !== watched) scroller.addEventListener("scroll", measure);
+    if (watched && watched !== scroller) watched.removeEventListener("scroll", scheduleMeasure);
+    if (scroller && scroller !== watched) scroller.addEventListener("scroll", scheduleMeasure);
     watched = scroller;
     if (!scroller) return;
     if (typeof ResizeObserver !== "undefined") {
-      sizeObserver = new ResizeObserver(measure);
+      sizeObserver = new ResizeObserver(scheduleMeasure);
       sizeObserver.observe(scroller);
     }
     if (typeof MutationObserver !== "undefined") {
-      contentObserver = new MutationObserver(measure);
+      contentObserver = new MutationObserver(scheduleMeasure);
       contentObserver.observe(scroller, { childList: true, subtree: true });
     }
   };
 
   onMount(() => {
     measure();
-    window.addEventListener("resize", measure);
+    window.addEventListener("resize", scheduleMeasure);
     onCleanup(() => {
-      window.removeEventListener("resize", measure);
-      watched?.removeEventListener("scroll", measure);
+      window.removeEventListener("resize", scheduleMeasure);
+      watched?.removeEventListener("scroll", scheduleMeasure);
       contentObserver?.disconnect();
       sizeObserver?.disconnect();
+      if (measureFrame) cancelAnimationFrame(measureFrame);
+      measureFrame = 0;
     });
   });
 

@@ -969,8 +969,37 @@ export function ConnectionsView(props: VisRenderProps) {
   const [drill, setDrill] = createSignal<DrillSelection | null>(null);
   const [drillSearch, setDrillSearch] = createSignal("");
   // Measured plot size feeds only builder geometry (nodeGap, cell-label gate);
-  // the chart itself always flexes to fill the panel.
-  const [chartSize, setChartSize] = createSignal({ width: 0, height: 0 });
+  // the chart itself always flexes to fill the panel. A resize drag delivers a
+  // ResizeObserver tick per frame and every tick rebuilds the full Sankey /
+  // matrix option (member joins, label declutter), so only the settled size
+  // feeds the builders after the first one. The first non-zero measurement is
+  // applied immediately: withholding it would paint once with fallback
+  // geometry and then rebuild, which is exactly the wasted render this
+  // debounce exists to avoid.
+  const [chartSize, setChartSizeNow] = createSignal({ width: 0, height: 0 });
+  let sizeTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastMeasured = { width: 0, height: 0 };
+  const commitChartSize = (width: number, height: number) => {
+    if (lastMeasured.width === width && lastMeasured.height === height) return;
+    lastMeasured = { width, height };
+    if (sizeTimer !== undefined) {
+      clearTimeout(sizeTimer);
+      sizeTimer = undefined;
+    }
+    const current = chartSize();
+    if (current.width <= 0 || current.height <= 0) {
+      setChartSizeNow({ width, height });
+      return;
+    }
+    sizeTimer = setTimeout(() => {
+      sizeTimer = undefined;
+      setChartSizeNow({ width, height });
+    }, 150);
+  };
+  onCleanup(() => {
+    if (sizeTimer !== undefined) clearTimeout(sizeTimer);
+    sizeTimer = undefined;
+  });
 
   let disposed = false;
   let requestSeq = 0;
@@ -985,11 +1014,7 @@ export function ConnectionsView(props: VisRenderProps) {
       const rect = entries[entries.length - 1]?.contentRect;
       const width = Math.round(rect?.width ?? el.clientWidth);
       const height = Math.round(rect?.height ?? el.clientHeight);
-      if (width > 0 && height > 0) {
-        setChartSize((prev) =>
-          prev.width === width && prev.height === height ? prev : { width, height },
-        );
-      }
+      if (width > 0 && height > 0) commitChartSize(width, height);
     });
     chartObserver.observe(el);
   };

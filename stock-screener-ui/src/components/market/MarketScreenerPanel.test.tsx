@@ -2770,9 +2770,12 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     // Unit-bound chips are gone: Day % is now first inline (cap/price
     // precede it in chip order), and exactly the three unit-neutral
     // conditions survive (day + rsi + sma20 behind the overflow).
-    expect(screen.getByTestId("market-filter-chip-day")).toBeInTheDocument();
+    // The rail commits typed range bounds on a short trailing debounce.
+    await waitFor(() => expect(screen.getByTestId("market-filter-chip-day")).toBeInTheDocument());
     expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
-    expect(screen.getByTestId("market-filter-count")).toHaveTextContent("3");
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-count")).toHaveTextContent("3"),
+    );
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(
       (screen.getByTestId("market-map-metric").querySelector("select") as HTMLSelectElement).value,
@@ -2845,8 +2848,11 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     fireEvent.click(screen.getByTestId("market-cap-large"));
 
     expect(screen.getByTestId("market-filter-chip-capTier:large")).toHaveTextContent(/^Cap: Large$/);
+    // The typed mcap bound commits on the rail's trailing debounce.
+    await waitFor(() =>
+      expect(screen.getByTestId("market-filter-count")).toHaveTextContent("2"),
+    );
     expect(screen.getByTestId("market-chips-overflow")).toBeInTheDocument();
-    expect(screen.getByTestId("market-filter-count")).toHaveTextContent("2");
   });
 
   test("USA map reads caps in $B, not zero from the India descriptor", async () => {
@@ -3924,7 +3930,7 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     expect(breadth.title).toContain("1 ETFs excluded");
   });
 
-  test("breadth is computed from the full snapshot even after a filter narrows the table", () => {
+  test("breadth is computed from the full snapshot even after a filter narrows the table", async () => {
     // Breadth comes from the pre-filter aggregates payload, so narrowing
     // the returned rows (search "UP") leaves the cluster untouched while
     // the count pill keeps the pre-filter denominator.
@@ -3932,7 +3938,10 @@ describe("MarketScreenerPanel — market breadth strip", () => {
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
 
     fireEvent.input(screen.getByTestId("market-search"), { target: { value: "UP" } });
-    expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 4");
+    // The rows predicate rides the 250ms search debounce.
+    await waitFor(() =>
+      expect(screen.getByTestId("market-result-count")).toHaveTextContent("1 / 4"),
+    );
     expect(screen.getByTestId("market-breadth-cluster-text")).toHaveTextContent("1▲ 1▼");
   });
 
@@ -5037,7 +5046,8 @@ describe("MarketScreenerPanel — search tokens & autocomplete", () => {
 
     fireEvent.input(searchInput(), { target: { value: "rel" } });
 
-    expect(latestSnapshotFilterParams()).toEqual({ q: "rel" });
+    // q travels through the 250ms search debounce, so it lands after settling.
+    await waitFor(() => expect(latestSnapshotFilterParams()).toEqual({ q: "rel" }));
     expect(screen.queryByTestId("market-search-tokens")).not.toBeInTheDocument();
   });
 
@@ -5631,7 +5641,7 @@ describe("MarketScreenerPanel — spotlight palette wiring", () => {
       "india",
     );
     expect((screen.getByTestId("market-search") as HTMLInputElement).value).toBe("RELIANCE");
-    expect(latestSnapshotFilterParams()).toEqual({ q: "RELIANCE" });
+    await waitFor(() => expect(latestSnapshotFilterParams()).toEqual({ q: "RELIANCE" }));
     expect(screen.queryByTestId("spotlight-palette-mock")).toBeNull();
 
     // The pushed recent is refreshed into the palette props on the next open.
@@ -5702,7 +5712,7 @@ describe("MarketScreenerPanel — spotlight palette wiring", () => {
     // Applying that first recent (the Enter path) reaches the panel handler.
     expect(marketOpener()?.(d1StockRecent)).toBe(true);
     expect((screen.getByTestId("market-search") as HTMLInputElement).value).toBe("RELIANCE");
-    expect(latestSnapshotFilterParams()).toEqual({ q: "RELIANCE" });
+    await waitFor(() => expect(latestSnapshotFilterParams()).toEqual({ q: "RELIANCE" }));
   });
 
   test("page/action-only stored recents leave the market palette with no recents", async () => {
