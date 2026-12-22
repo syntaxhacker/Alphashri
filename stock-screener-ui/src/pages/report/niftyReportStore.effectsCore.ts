@@ -281,6 +281,13 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
     let pollTimer: number | null = null;
     const runPoll = async () => {
       if (!alive) return;
+      // Hidden tab: keep the chain armed but issue no request. The documented
+      // 15s cadence is unchanged; the next tick after the tab is visible again
+      // refreshes the triple.
+      if (document.hidden) {
+        pollTimer = window.setTimeout(runPoll, GENERIC_POLL_MS);
+        return;
+      }
       // A slow initial load can still be in flight when the first poll tick
       // fires (both use a 15s budget). Skip this tick and re-arm instead of
       // launching a second live/tape/bursts triple against the same request.
