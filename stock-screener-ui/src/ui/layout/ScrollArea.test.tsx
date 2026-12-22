@@ -66,6 +66,30 @@ describe("ScrollArea", () => {
     expect(sa).not.toHaveAttribute("data-overflow-y");
   });
 
+  it("reads the live box once per frame, not once per scroll event", async () => {
+    render(() => <ScrollArea data-testid="sa" />);
+    const sa = screen.getByTestId("sa");
+    let widthReads = 0;
+    Object.defineProperty(sa, "scrollWidth", {
+      configurable: true,
+      get: () => {
+        widthReads++;
+        return 900;
+      },
+    });
+    Object.defineProperty(sa, "clientWidth", { configurable: true, value: 400 });
+    Object.defineProperty(sa, "scrollHeight", { configurable: true, value: 200 });
+    Object.defineProperty(sa, "clientHeight", { configurable: true, value: 200 });
+
+    for (let i = 0; i < 5; i++) fireEvent.scroll(sa);
+    // The first event measures synchronously; the rest of the frame waits for
+    // one trailing pass that sees the final box.
+    expect(widthReads).toBe(1);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(widthReads).toBe(2);
+    expect(sa).toHaveAttribute("data-overflow-x", "true");
+  });
+
   it("forwards a caller ref while keeping its own measurement hook", () => {
     let forwarded: HTMLElement | undefined;
     render(() => <ScrollArea data-testid="sa" ref={(el: HTMLElement) => (forwarded = el)} />);

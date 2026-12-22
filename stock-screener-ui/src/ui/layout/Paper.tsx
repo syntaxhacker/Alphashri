@@ -45,6 +45,20 @@ const PAPER_KNOWN = [
   "shadow", "radius", "component",
 ] as const;
 
+// Static intrinsic registry hoisted out of the component: a Paper wraps every
+// panel, so the map was rebuilt per instance for no reason.
+const PAPER_TAGS: Record<string, (p: any) => JSX.Element> = {
+  div: (p) => <div {...p} />,
+  section: (p) => <section {...p} />,
+  article: (p) => <article {...p} />,
+  aside: (p) => <aside {...p} />,
+  header: (p) => <header {...p} />,
+  footer: (p) => <footer {...p} />,
+  main: (p) => <main {...p} />,
+  form: (p) => <form {...p} />,
+  figure: (p) => <figure {...p} />,
+};
+
 export function Paper(props: UIPaperProps & Record<string, unknown>) {
   const [known, rest] = splitProps(props, PAPER_KNOWN);
 
@@ -85,23 +99,8 @@ export function Paper(props: UIPaperProps & Record<string, unknown>) {
   // Unnamed shadow values are raw CSS the caller owns (e.g. palette.DIALOG_SHADOW).
   if (known.shadow != null && shadowClass == null) styleObj["box-shadow"] = String(known.shadow);
 
-// Solid compiles `<Tag>` to `createComponent(Tag, ...)`, which calls the
-// value as a function. A string tag is not callable, so dynamic elements go
-// through an intrinsic registry instead.
-const PAPER_TAGS: Record<string, (p: any) => JSX.Element> = {
-  div: (p) => <div {...p} />,
-  section: (p) => <section {...p} />,
-  article: (p) => <article {...p} />,
-  aside: (p) => <aside {...p} />,
-  header: (p) => <header {...p} />,
-  footer: (p) => <footer {...p} />,
-  main: (p) => <main {...p} />,
-  form: (p) => <form {...p} />,
-  figure: (p) => <figure {...p} />,
-};
-
   // Dynamic element: a plain string is not callable in Solid, so resolve it
-  // through the intrinsic registry (see above).
+  // through the intrinsic registry.
   const Tag = PAPER_TAGS[(known.component as string) ?? "section"] ?? PAPER_TAGS["section"];
 
   const merged = { ...styleObj, ...(known.style as Record<string, string | number | undefined> | undefined) };

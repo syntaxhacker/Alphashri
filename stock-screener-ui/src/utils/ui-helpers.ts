@@ -21,9 +21,16 @@ export function formatCurrency(
   return `${spec.symbol}${spec.formatFixed(amount, precision)}`;
 }
 
+// `Intl` formatters are reused: construction resolves locale data and costs
+// far more than a `format()` call, and these helpers run per table row/cell.
+// Options are fixed per formatter, so output is identical to constructing
+// them inline on every call.
+const inrNumber = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+const inrInteger = new Intl.NumberFormat("en-IN");
+
 export function formatCurrencyIN(amount: number | undefined | null): string {
   if (amount === undefined || amount === null || !Number.isFinite(amount)) return "0";
-  return amount.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  return inrNumber.format(amount);
 }
 
 export function formatNumber(value: number | undefined | null): string {
@@ -99,11 +106,39 @@ export function parseUtcTimestampMs(value: string | null | undefined): number {
 }
 
 /** Grouped integer/float formatting in the app's Indian locale. */
-export const formatNumberIN = (value: number): string => value.toLocaleString("en-IN");
+export const formatNumberIN = (value: number): string => inrInteger.format(value);
 
 // ===========================================
 // Date/Time Formatting
 // ============================================
+
+// Lazily-built, reused `Intl.DateTimeFormat` instances for the hot date/time
+// helpers below (same rationale as the number formatters above).
+let istPartsFormat: Intl.DateTimeFormat | null = null;
+let istDayKeyFormat: Intl.DateTimeFormat | null = null;
+let istDayMonthYearFormat: Intl.DateTimeFormat | null = null;
+let istTimeFormat: Intl.DateTimeFormat | null = null;
+let istHourMinuteFormat: Intl.DateTimeFormat | null = null;
+
+// `formatDateHeader` reads the browser-local zone, so its formatters are keyed
+// by the resolved zone name instead of being singletons.
+const dateHeaderFormats = new Map<string, Intl.DateTimeFormat>();
+let localZone: string | null = null;
+let localZoneOffset = Number.NaN;
+
+/**
+ * Resolved local time zone. `Intl` binds the zone when a formatter is built, so
+ * a cached formatter would freeze it; the UTC offset is the cheap change signal
+ * that tells us to re-probe after a runtime TZ switch.
+ */
+function currentLocalZone(): string {
+  const offset = new Date().getTimezoneOffset();
+  if (localZone === null || offset !== localZoneOffset) {
+    localZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    localZoneOffset = offset;
+  }
+  return localZone;
+}
 
 function extractDateTimeParts(isoStr: string) {
   const parts = isoStr.split("T");
@@ -129,7 +164,7 @@ function parseIstDateTimeParts(
 ): { y: number; d: number; m: number; timePart: string } | null {
   const date = new Date(isoStr);
   if (Number.isNaN(date.getTime())) return null;
-  const parts = new Intl.DateTimeFormat("en-GB", {
+  istPartsFormat ??= new Intl.DateTimeFormat("en-GB", {
     timeZone: TZ_IST,
     year: "numeric",
     month: "2-digit",
@@ -137,7 +172,8 @@ function parseIstDateTimeParts(
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
-  }).formatToParts(date);
+  });
+  const parts = istPartsFormat.formatToParts(date);
   const part = (type: string) => Number(parts.find((item) => item.type === type)?.value);
   const y = part("year");
   const m = part("month") - 1;
@@ -195,32 +231,34 @@ export function formatChainAsOf(isoStr: string | null | undefined, now: Date = n
   if (!isoStr) return "—";
   const date = new Date(isoStr);
   if (Number.isNaN(date.getTime())) return isoStr;
-  const dayKey = (value: Date) =>
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: TZ_IST,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(value);
+  istDayKeyFormat ??= new Intl.DateTimeFormat("en-CA", {
+    timeZone: TZ_IST,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const dayKeyFormat = istDayKeyFormat;
+  const dayKey = (value: Date) => dayKeyFormat.format(value);
   const dateLabel =
     dayKey(date) === dayKey(now)
       ? "Today"
       : normalizeShortMonthLabel(
-          new Intl.DateTimeFormat("en-GB", {
+          (istDayMonthYearFormat ??= new Intl.DateTimeFormat("en-GB", {
             timeZone: TZ_IST,
             day: "2-digit",
             month: "short",
             year: "numeric",
-          }).format(date),
+          })).format(date),
         );
   // ICU may render a narrow no-break space before AM/PM; normalise it so the
   // label is one predictable string.
-  const timeLabel = new Intl.DateTimeFormat("en-US", {
+  istTimeFormat ??= new Intl.DateTimeFormat("en-US", {
     timeZone: TZ_IST,
     hour: "2-digit",
     minute: "2-digit",
     hour12: true,
-  })
+  });
+  const timeLabel = istTimeFormat
     .format(date)
     .replace(/\s/g, " ")
     .toUpperCase();
@@ -448,12 +486,13 @@ export function formatTimeOnlyIst(isoStr: string): string {
   const date = new Date(isoStr);
   if (Number.isNaN(date.getTime())) return isoStr;
   try {
-    return new Intl.DateTimeFormat("en-GB", {
+    istHourMinuteFormat ??= new Intl.DateTimeFormat("en-GB", {
       hour: "2-digit",
       minute: "2-digit",
       hour12: false,
       timeZone: TZ_IST,
-    }).format(date);
+    });
+    return istHourMinuteFormat.format(date);
   } catch {
     return isoStr;
   }
@@ -466,13 +505,22 @@ export function formatDateHeader(date: string): string {
   const dateObj = dateOnly
     ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
     : new Date(date);
-  return normalizeShortMonthLabel(
-    dateObj.toLocaleDateString("en-IN", {
+  // Reads the browser-local zone, so the formatter is cached per resolved zone.
+  // The zone is re-probed only when the current UTC offset changes: a runtime
+  // TZ switch (tests, devtools) still rebuilds, while steady-state calls cost a
+  // Map lookup. Two zones that share an offset also share formatting rules for
+  // current dates; historical differences are not observable without a probe.
+  const zone = currentLocalZone();
+  let format = dateHeaderFormats.get(zone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-IN", {
       weekday: "short",
       day: "2-digit",
       month: "short",
-    }),
-  );
+    });
+    dateHeaderFormats.set(zone, format);
+  }
+  return normalizeShortMonthLabel(format.format(dateObj));
 }
 
 // ============================================

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from "vitest";
 import { render, screen, cleanup, waitFor, fireEvent } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { AppLayout } from "./AppLayout";
@@ -131,6 +131,20 @@ vi.mock("@/state/notifierStore", () => ({
 }));
 
 describe("AppLayout", () => {
+  // AppLayout mounts the notifier drawer and the surge panel as
+  // lazy(() => import(...)) behind <Show>+<Suspense fallback={null}>. The first
+  // open in this file therefore paid the real dynamic import + module
+  // evaluation inside the 1 s default findBy* timeout, which intermittently
+  // exceeded it on a loaded host (3 tests flaked). Preloading the same chunks
+  // once takes the import out of the timed window; every assertion below is
+  // unchanged and still requires the UI to actually render.
+  beforeAll(async () => {
+    await Promise.all([
+      import("../notifier/NotificationsDrawer"),
+      import("../notifications/NotificationsPanel"),
+    ]);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     // Plain-object store fields survive vi.clearAllMocks(); reset them.

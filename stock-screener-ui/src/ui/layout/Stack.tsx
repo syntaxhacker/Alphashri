@@ -13,6 +13,28 @@ const STACK_KNOWN = [
   "component",
 ] as const;
 
+// Module-level intrinsic registry: a Stack is created per layout row/cell, so
+// rebuilding this map on every instance was allocation churn.
+// Solid compiles `<Tag>` to `createComponent(Tag, ...)`, which calls the
+// value as a function. A string tag is not callable, so dynamic elements go
+// through an intrinsic registry instead.
+const STACK_TAGS: Record<string, (p: any) => JSX.Element> = {
+  div: (p) => <div {...p} />,
+  span: (p) => <span {...p} />,
+  section: (p) => <section {...p} />,
+  article: (p) => <article {...p} />,
+  aside: (p) => <aside {...p} />,
+  header: (p) => <header {...p} />,
+  footer: (p) => <footer {...p} />,
+  main: (p) => <main {...p} />,
+  nav: (p) => <nav {...p} />,
+  ul: (p) => <ul {...p} />,
+  ol: (p) => <ol {...p} />,
+  li: (p) => <li {...p} />,
+  form: (p) => <form {...p} />,
+  p: (p) => <p {...p} />,
+};
+
 export function Stack(props: UIStackProps & Record<string, unknown>) {
   const [known, rest] = splitProps(props, STACK_KNOWN);
 
@@ -60,28 +82,8 @@ export function Stack(props: UIStackProps & Record<string, unknown>) {
   if (known.mah != null) styleObj["max-height"] = toSz(known.mah);
   if (known.flex != null) styleObj.flex = known.flex as string;
 
-// Solid compiles `<Tag>` to `createComponent(Tag, ...)`, which calls the
-// value as a function. A string tag is not callable, so dynamic elements go
-// through an intrinsic registry instead.
-const STACK_TAGS: Record<string, (p: any) => JSX.Element> = {
-  div: (p) => <div {...p} />,
-  span: (p) => <span {...p} />,
-  section: (p) => <section {...p} />,
-  article: (p) => <article {...p} />,
-  aside: (p) => <aside {...p} />,
-  header: (p) => <header {...p} />,
-  footer: (p) => <footer {...p} />,
-  main: (p) => <main {...p} />,
-  nav: (p) => <nav {...p} />,
-  ul: (p) => <ul {...p} />,
-  ol: (p) => <ol {...p} />,
-  li: (p) => <li {...p} />,
-  form: (p) => <form {...p} />,
-  p: (p) => <p {...p} />,
-};
-
   // Dynamic element: a plain string is not callable in Solid, so resolve it
-  // through the intrinsic registry (see above).
+  // through the intrinsic registry.
   const Tag = STACK_TAGS[(known.component as string) ?? "div"] ?? STACK_TAGS["div"];
 
 
