@@ -31,6 +31,7 @@ import pandas as pd
 import pytest
 
 from backtest.adapters.orb import OrbCandleAdapter
+from backtest.adapters.pattern_trade import PatternTradeCandleAdapter
 from backtest.adapters.smc import SmcCandleAdapter
 from backtest.adapters.sr_breakout import SrBreakoutCandleAdapter
 from backtest.adapters.week52_chaser import Week52ChaserCandleAdapter
@@ -208,7 +209,16 @@ def _load_oracle_adapter(adapter_id: str):
     mod = types.ModuleType(f"oracle_{adapter_id}")
     mod.__dict__["__package__"] = "backtest.adapters"
     mod.__dict__["__name__"] = mod.__name__
-    exec(compile(src, str(oracle_path), "exec"), mod.__dict__)
+    # Some adapters register themselves at import time. Exec a frozen oracle
+    # must not leave its instance in the live registry for later tests.
+    from backtest.adapters import _REGISTRY
+
+    saved_registry = dict(_REGISTRY)
+    try:
+        exec(compile(src, str(oracle_path), "exec"), mod.__dict__)
+    finally:
+        _REGISTRY.clear()
+        _REGISTRY.update(saved_registry)
     return mod
 
 
@@ -377,3 +387,57 @@ def test_comparator_detects_corrupted_trades():
         ("ok", [{"x": float("nan"), "y": 0.30000000000000004}]),
         "nan-control",
     )
+
+
+# Seeded daily walk with enough pattern turnover for >10 real trades. Kept in
+# code (not a data file) so the fixture is one deterministic expression.
+PATTERN_TRADE_FIXTURE = {
+    "pattern_id": "bullish_engulfing",
+    "side": "auto",
+    "signal_status": "any",
+    "holding_bars": 1,
+    "trade_size": 100,
+}
+
+
+def _pattern_trade_frame(n: int = 2000, seed: int = 7) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    close = 100 + np.cumsum(rng.normal(0, 1.0, n))
+    open_ = close + rng.normal(0, 0.8, n)
+    high = np.maximum(open_, close) + np.abs(rng.normal(0, 0.6, n))
+    low = np.minimum(open_, close) - np.abs(rng.normal(0, 0.6, n))
+    index = pd.date_range("2026-01-01", periods=n, freq="D", tz="UTC")
+    return pd.DataFrame(
+        {"open": open_, "high": high, "low": low, "close": close, "volume": np.full(n, 1e5)},
+        index=index,
+    )
+
+
+def test_pattern_trade_matches_frozen_oracle_on_trade_fixture():
+    """Full trade records through the real detectors stay bit-identical.
+
+    The fixture yields more than ten entries, so the per-bar history slice,
+    rule state machine and exit walk are all exercised (a 0-trade frame would
+    make the comparison vacuous).
+    """
+    oracle_path = ORACLE_DIR / "pattern_trade_oracle.py"
+    text = oracle_path.read_text(encoding="utf-8")
+    assert "FROZEN ORACLE" in text
+    assert "backtest/adapters/pattern_trade.py" in text
+
+    frame = _pattern_trade_frame()
+    oracle = _load_oracle_adapter("pattern_trade")
+    # Exec'ing the frozen copy registers itself at import; the loader must put
+    # the live adapter back so later tests keep the production registry.
+    from backtest.adapters import get_adapter
+
+    assert type(get_adapter("pattern_trade")).__module__ == "backtest.adapters.pattern_trade"
+
+    old = _run(lambda: oracle.simulate_pattern_trades(frame, dict(PATTERN_TRADE_FIXTURE), "TEST"))
+    new = _run(
+        lambda: PatternTradeCandleAdapter().run_on_candles(
+            CandleData.from_frame(frame), dict(PATTERN_TRADE_FIXTURE), "TEST"
+        )
+    )
+    _assert_same_outcome(old, new, "pattern_trade/fixture")
+    assert old[0] == "ok" and len(old[1]) > 10, old if old[0] != "ok" else len(old[1])

@@ -656,14 +656,19 @@ def _first_cross(
     One scan keeps both crossover helpers identical on index bounds and strict
     comparison, so a breakout bar cannot be off by one in only one of them.
     """
-    close = df["close"].to_numpy(dtype=float, copy=False)
-    for x in range(max(0, int(x_from)), len(close)):
-        level = level_at(x)
-        if direction == "bearish":
-            if close[x] < level:
+    # Positional block read: no Series per call. Direction is hoisted out of
+    # the loop; the level is still evaluated once per bar, in the same order.
+    close = F.column_values(df, "close")
+    start = max(0, int(x_from))
+    n = len(close)
+    if direction == "bearish":
+        for x in range(start, n):
+            if close[x] < level_at(x):
                 return x
-        elif close[x] > level:
-            return x
+    else:
+        for x in range(start, n):
+            if close[x] > level_at(x):
+                return x
     return None
 
 

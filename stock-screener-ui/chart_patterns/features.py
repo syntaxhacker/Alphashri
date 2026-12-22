@@ -586,22 +586,27 @@ def window_mean(df: pd.DataFrame, start: int, end: int) -> float:
     return value
 
 
-def _boundary_values(df: pd.DataFrame, side: str) -> np.ndarray:
-    """Current boundary column as a float64 array, without building a Series.
+def column_values(df: pd.DataFrame, column: str) -> np.ndarray:
+    """Current column values as a float64 array, without building a Series.
 
     ``df[col].to_numpy()`` allocates a Series on every call (~16us) even when
     nothing changed. The positional read returns the same block data in ~2us;
     it still reads current values, so in-place edits and column reassignment are
-    both visible to the caller's byte hash.
+    both visible to the caller. Frames the block read cannot represent
+    (non-float dtypes, duplicate labels) keep the plain pandas path.
     """
-    col = "high" if side == "upper" else "low"
     try:
-        values = df.values[:, df.columns.get_loc(col)]
+        values = df.values[:, df.columns.get_loc(column)]
         if values.ndim == 1 and values.dtype == np.float64:
             return values
     except Exception:
         pass
-    return df[col].to_numpy(dtype=float, copy=False)
+    return df[column].to_numpy(dtype=float, copy=False)
+
+
+def _boundary_values(df: pd.DataFrame, side: str) -> np.ndarray:
+    """The high/low column the envelope reads (see :func:`column_values`)."""
+    return column_values(df, "high" if side == "upper" else "low")
 
 
 def envelope_line(
