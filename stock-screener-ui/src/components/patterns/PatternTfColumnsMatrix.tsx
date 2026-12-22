@@ -3,7 +3,12 @@ import { alpha } from "@/ui/alpha";
 import { badgeTone, componentTokenVar } from "@/ui/componentTokens";
 import { Box, Button, Text } from "@/ui";
 import * as palette from "@/ui/palette";
-import type { PatternMatrixHitDTO, PatternMatrixRow } from "@/types/chartPatterns";
+import type {
+  PatternDirection,
+  PatternMatrixHitDTO,
+  PatternMatrixRow,
+  PatternStatus,
+} from "@/types/chartPatterns";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { formatTfLabel } from "./symbolMatrix";
@@ -71,9 +76,74 @@ export function buildTfColumnsUnion(sections: PatternTfColumnsSection[]): UnionR
   return order.map((symbol) => bySymbol.get(symbol)!);
 }
 
+function asDirection(value: unknown, fallback: PatternDirection): PatternDirection {
+  return value === "bullish" || value === "bearish" || value === "neutral" ? value : fallback;
+}
+
+function asStatus(value: unknown, fallback: PatternStatus): PatternStatus {
+  return value === "forming" || value === "confirmed" || value === "failed" || value === "marginal"
+    ? value
+    : fallback;
+}
+
+/**
+ * One TF cell's hits. `row.hits` is the slim latest-per-TF list, but the
+ * backend's `row.timeframes` map is the authoritative cell (it survives the
+ * slim cap and hit-level filtering). When no hit matches the column, fall
+ * back to the cell: resolve its `best_id` against the row's hits/best, else
+ * synthesize a display hit from direction/status/count so the cell is never
+ * silently blank.
+ */
 function cellHits(row: PatternMatrixRow | undefined, tf: string): PatternMatrixHitDTO[] {
   if (!row) return [];
-  return (row.hits ?? []).filter((hit) => hit.timeframe === tf || !hit.timeframe);
+  const hits = row.hits ?? [];
+  const matched = hits.filter((hit) => hit.timeframe === tf || !hit.timeframe);
+  if (matched.length > 0) return matched;
+  const cell = row.timeframes?.[tf];
+  if (!cell) return [];
+  const resolvedById =
+    cell.best_id != null
+      ? hits.find((hit) => hit.id === cell.best_id) ??
+        (row.best?.id === cell.best_id ? row.best : undefined)
+      : undefined;
+  if (resolvedById) return [resolvedById];
+  const base: PatternMatrixHitDTO =
+    row.best ??
+    hits[0] ?? {
+      id: cell.best_id ?? -1,
+      symbol: row.symbol,
+      name: row.name,
+      timeframe: tf,
+      pattern_id: "",
+      pattern_name: "",
+      family: "",
+      direction: "neutral",
+      status: "forming",
+      quality: null,
+      confidence: null,
+      start_date: null,
+      end_date: null,
+      start_price: null,
+      end_price: null,
+      bars_ago: null,
+      volume_confirmed: false,
+      range_pos: null,
+      to_52w_high: null,
+      trigger_upper: null,
+      trigger_lower: null,
+      pct_to_trigger: null,
+      display_status: null,
+    };
+  return [
+    {
+      ...base,
+      timeframe: tf,
+      pattern_name: cell.patterns?.[0] ?? base.pattern_name,
+      direction: asDirection(cell.direction, base.direction),
+      status: asStatus(cell.status, base.status),
+      confidence: cell.confidence ?? base.confidence,
+    },
+  ];
 }
 
 /** Daily-and-above timeframes; every other rung is intraday. */
@@ -118,7 +188,8 @@ function HitChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternMatri
       aria-label={`${hit().symbol} ${formatTfLabel(hit().timeframe || props.hit.timeframe)} ${hit().pattern_name}`}
       onClick={(event) => {
         event.stopPropagation();
-        props.onSelect(hit());
+        // A synthesized cell hit (no id to open) is display-only.
+        if ((hit().id ?? -1) >= 0) props.onSelect(hit());
       }}
       title={`${hit().pattern_name} — ${displayStatusForHit(hit()).label}`}
       className="inline-flex h-4 max-w-full cursor-pointer select-none items-center gap-1 overflow-hidden whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none"

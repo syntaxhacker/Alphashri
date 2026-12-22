@@ -854,4 +854,33 @@ describe("PatternTfColumnsMatrix", () => {
     expect(stack.className).toContain("w-full");
     expect(stack.className).toContain("max-w-40");
   });
+
+  test("dash marks only an errored column: a healthy row is chips/dots, exactly one dash", () => {
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[
+          section("1D", [
+            makeRow("AAA", [makeHit({ id: 71, symbol: "AAA", timeframe: "1D", pattern_name: "Cup and Handle" })]),
+          ]),
+          // 5m is populated for another symbol, so its column stays visible;
+          // AAA has no 5m hit and reads as the settled empty dot.
+          section("5m", [makeRow("BBB", [makeHit({ id: 72, symbol: "BBB", timeframe: "5m" })])]),
+          section("15m", [], { error: "15m boom" }),
+        ]}
+        onSelect={vi.fn()}
+        onRetrySection={vi.fn()}
+      />
+    ));
+
+    const row = screen.getByTestId("patterns-tfcol-row-AAA");
+    expect(within(screen.getByTestId("patterns-tfcell-AAA-1D")).getByRole("button")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-tfcell-AAA-5m")).toHaveTextContent("·");
+    expect(screen.getByTestId("patterns-tfcell-AAA-15m")).toHaveTextContent("—");
+    // Exactly the errored column's dash - no healthy cell may render one.
+    const dashCells = ["1D", "5m", "15m"].filter(
+      (tf) => screen.getByTestId(`patterns-tfcell-AAA-${tf}`).textContent?.trim() === "—",
+    );
+    expect(dashCells).toEqual(["15m"]);
+    expect(row).toBeInTheDocument();
+  });
 });
