@@ -236,15 +236,15 @@ class TestPasswordHashing:
         assert len(hashed) == 60
 
     def test_long_password_is_handled(self):
-        long_password = "A" * 1000
-        try:
-            hashed = hash_password(long_password)
-            assert verify_password(long_password, hashed) is True
-        except ValueError as e:
-            if "72 bytes" in str(e):
-                pass
-            else:
-                raise
+        # bcrypt accepts at most 72 bytes and raises beyond it (never a silent
+        # truncation): the longest round-tripping password is exactly 72 bytes,
+        # and an overlong one is rejected by hashing and fails verification.
+        max_len = "A" * 72
+        hashed = hash_password(max_len)
+        assert verify_password(max_len, hashed) is True
+        with pytest.raises(ValueError, match="72 bytes"):
+            hash_password("A" * 1000)
+        assert verify_password("A" * 1000, hashed) is False
 
     def test_unicode_password_is_handled(self):
         unicode_password = "パスワード123!密码"
@@ -830,7 +830,10 @@ class TestCORSSecurity:
             "Origin": "http://localhost:3000",
             "Access-Control-Request-Method": "POST"
         })
-        assert response.status_code in [200, 204, 400, 405]
+        assert response.status_code == 204
+        assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+        assert "POST" in response.headers["access-control-allow-methods"]
+        assert response.headers["access-control-allow-credentials"] == "true"
 
     def test_preflight_request_handled(self, client):
         response = client.options("/api/auth/login")

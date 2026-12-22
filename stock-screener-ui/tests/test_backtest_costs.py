@@ -751,6 +751,24 @@ class TestComputeStats:
         assert s["net_pnl"] == 80.0
         assert s["net_pnl_pct"] == 8.0
 
+    def test_net_only_trade_adds_costs_back_into_gross(self):
+        """No gross_pnl: gross is derived as net + costs, so the net survives.
+
+        _trade() always stores gross_pnl, so this is the only test that
+        exercises the net-only branch of _trade_gross_costs.
+        """
+        from backtest.stats import compute_stats
+
+        trade = {"net_pnl": 90.0, "trading_costs": 10.0}  # no gross_pnl
+        with_costs = compute_stats([trade], include_costs=True)
+        assert with_costs["gross_pnl"] == 100.0
+        assert with_costs["total_costs"] == 10.0
+        assert with_costs["net_pnl"] == 90.0
+        # Without costs the derived gross is the net itself.
+        without_costs = compute_stats([trade], include_costs=False)
+        assert without_costs["net_pnl"] == 100.0
+        assert without_costs["total_costs"] == 0.0
+
 
 class TestComputeStatsEdge:
     """stats.edge buckets mirror FE edgeAnalytics semantics."""
@@ -826,6 +844,16 @@ class TestComputeStatsEdge:
 
         edge = compute_stats([])["edge"]
         assert edge == {"by_side": [], "by_hour": [], "by_weekday": [], "by_hold": [], "by_exit_reason": []}
+
+    def test_date_only_entry_counts_for_weekday_but_not_hour(self):
+        """A date-only entry has a day but no clock time: by_weekday yes, by_hour no."""
+        from backtest.stats import compute_stats
+
+        edge = compute_stats(
+            [{"gross_pnl": 1, "net_pnl": 1, "entry_date": "2024-01-15"}]  # Monday
+        )["edge"]
+        assert [(b["key"], b["count"]) for b in edge["by_weekday"]] == [("Mon", 1)]
+        assert edge["by_hour"] == []
 
 
 class TestPerSymbolCanonicalisation:

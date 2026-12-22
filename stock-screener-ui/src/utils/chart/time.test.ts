@@ -44,6 +44,11 @@ describe("toEpochSeconds", () => {
     expect(result).toBe(Date.UTC(2026, 9, 11, 18, 30, 0) / 1000);
   });
 
+  it("parses date-only as midnight in the requested zone, not IST", () => {
+    // 2026-10-12 00:00 EDT (New York, still on daylight time) = 04:00 UTC.
+    expect(toEpochSeconds("2026-10-12", TZ_US)).toBe(Date.UTC(2026, 9, 12, 4, 0, 0) / 1000);
+  });
+
   it("returns NaN for empty string", () => {
     expect(toEpochSeconds("")).toBeNaN();
     expect(toEpochSeconds("   ")).toBeNaN();
@@ -265,6 +270,19 @@ describe("timezone-aware parsing", () => {
       // Every resolved instant still lands on the intended calendar date.
       expect(sessionDateKey(`${naive}-05:00`, TZ_US)).toBe(naive.slice(0, 10));
     }
+  });
+
+  it("resolves exact epochs on both sides of the DST boundaries", () => {
+    // Two convergence passes are required: a single pass is an hour off on
+    // the nonexistent (spring) and ambiguous (fall) 02:30 wall times.
+    // Spring forward 2026-03-08: 02:00 EST -> 03:00 EDT.
+    expect(toEpochSeconds("2026-03-08T01:30:00", TZ_US)).toBe(Date.UTC(2026, 2, 8, 6, 30) / 1000); // EST
+    expect(toEpochSeconds("2026-03-08T03:30:00", TZ_US)).toBe(Date.UTC(2026, 2, 8, 7, 30) / 1000); // EDT
+    // 02:30 does not exist that day; documented deterministic nearby instant.
+    expect(toEpochSeconds("2026-03-08T02:30:00", TZ_US)).toBe(Date.UTC(2026, 2, 8, 6, 30) / 1000);
+    // Fall back 2026-11-01: 02:00 EDT -> 01:00 EST.
+    expect(toEpochSeconds("2026-11-01T00:30:00", TZ_US)).toBe(Date.UTC(2026, 10, 1, 4, 30) / 1000); // EDT
+    expect(toEpochSeconds("2026-11-01T02:30:00", TZ_US)).toBe(Date.UTC(2026, 10, 1, 7, 30) / 1000); // EST
   });
 
   it("formats epoch labels in the requested zone (14:49 ET, never 01:19 IST)", () => {

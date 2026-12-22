@@ -117,6 +117,17 @@ def test_diff_identical_frames_is_empty_delta():
     assert deletes == set()
 
 
+def test_diff_duplicate_symbol_falls_back_to_full():
+    """A repeated symbol is ambiguous identity: no diff, so a full frame."""
+    diff = _diff_frames()
+    old = [_row("AAA", 1.0)]
+    new = [_row("AAA", 1.0), _row("AAA", 2.0)]
+    assert diff(old, new) is None
+    event, payload = _prepare(old, new)
+    assert event == "snapshot"
+    assert payload["rows"] == new
+
+
 def _prepare(prev_rows, new_rows, prev_as_of="v1", new_as_of="v2"):
     """(event, payload) from the landed publisher: threshold lives here."""
     from api.market_screen.snapshot import _prepare_frame_publish
@@ -168,6 +179,30 @@ def test_diff_under_half_changed_stays_delta():
     assert {r["symbol"] for r in payload["upserts"]} == {"S0", "S1"}
     assert payload["deletes"] == []
     assert payload["total"] == 10
+
+
+def test_diff_exactly_half_changed_stays_delta():
+    """The documented boundary: at most half the rows changed is a delta.
+
+    Pins both sides of the 0.5 threshold so an exclusive comparison cannot
+    pass by accident: exactly half stays a delta, one more row goes full.
+    """
+    prev = [_row(f"S{i}", 100.0) for i in range(10)]
+
+    def prepare(changed):
+        new = [dict(r) for r in prev]
+        for i in range(changed):
+            new[i] = _row(f"S{i}", 101.0 + i)
+        return _prepare(prev, new), new
+
+    (event, payload), new = prepare(5)
+    assert event == "snapshot_delta"
+    assert len(payload["upserts"]) == 5
+    assert payload["deletes"] == []
+
+    (event, payload), new = prepare(6)
+    assert event == "snapshot"
+    assert payload["rows"] == new
 
 
 def test_prepare_without_previous_frame_is_full():

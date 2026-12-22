@@ -38,6 +38,7 @@ from api.notifier.watch_rules import (  # noqa: E402
     WatchlistReadV1,
     canonical_kind,
     effective_cooldown_sec,
+    effective_index_alert_cooldown_sec,
     effective_threshold_pct,
     is_known_kind,
     normalise_index_alerts_payload,
@@ -870,6 +871,30 @@ class TestIndexAlertKinds:
             IndexAlertItemV1.model_validate(self._level(threshold_pct=1.0))
         with pytest.raises(ValidationError, match="invalid_alert_params"):
             IndexAlertItemV1.model_validate(self._level(window_min=5))
+
+    def test_level_zero_is_rejected_not_treated_as_positive(self):
+        """level=0 is invalid on its own, not merely because it is missing."""
+        for bad in (0, -5.0):
+            with pytest.raises(ValidationError, match="invalid_level"):
+                IndexAlertItemV1.model_validate(self._level(level=bad))
+
+    def test_effective_cooldown_clamps_out_of_range_and_keeps_valid(self):
+        assert effective_index_alert_cooldown_sec({"cooldown_sec": 999999}) == 900
+        assert effective_index_alert_cooldown_sec({"cooldown_sec": 60}) == 60
+        assert effective_index_alert_cooldown_sec({"cooldown_sec": 86400}) == 86400
+        assert effective_index_alert_cooldown_sec({"cooldown_sec": None}) == 900
+
+    def test_normalise_drops_duplicate_id_keeping_first(self):
+        payload = normalise_index_alerts_payload(
+            {
+                "items": [
+                    self._level(id="dup", level=25000.0),
+                    self._level(id="dup", level=26000.0),
+                ]
+            }
+        )
+        assert [item["id"] for item in payload["items"]] == ["dup"]
+        assert payload["items"][0]["level"] == 25000.0
 
     def test_payload_uniqueness_by_kind(self):
         # Same index/direction but a different move threshold is not a dup.
