@@ -40,15 +40,17 @@ OHLCV_COLUMNS = ["open", "high", "low", "close", "volume"]
 _FRAME_CACHE_MAX = 32
 _ENVELOPE_ENTRY_MAX = 512
 _MEAN_ENTRY_MAX = 512
+_ATR_SERIES_ENTRY_MAX = 8
 
 
 class _FrameEntry:
-    __slots__ = ("ref", "token", "atr", "envelope", "means")
+    __slots__ = ("ref", "token", "atr", "atr_series", "envelope", "means")
 
     def __init__(self, token: tuple) -> None:
         self.ref = None
         self.token = token
         self.atr: dict[int, float] = {}
+        self.atr_series: dict[int, pd.Series] = {}
         self.envelope: dict[tuple, dict | None] = {}
         self.means: dict[tuple[int, int], float] = {}
 
@@ -492,11 +494,28 @@ def curvature_sign(coeffs: Sequence[float]) -> int:
 
 
 def atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
+    """Wilder ATR series, memoized per frame and period.
+
+    One ``detect_patterns`` call runs many detectors over the same frame and
+    most ask for the full ATR-14 series; the ~1ms pandas EWM was recomputed
+    each time. The entry is frame-scoped (weakref-verified), so symbols never
+    share values, and callers must treat the returned Series as read-only.
+    """
     from trading.indicators import atr_first_bar
 
     if df is None or len(df) == 0:
         return pd.Series(dtype=float)
-    return atr_first_bar(df["high"], df["low"], df["close"], period, full=True)
+    entry = _frame_entry(df)
+    if entry is not None:
+        cached = entry.atr_series.get(period)
+        if cached is not None:
+            return cached
+    series = atr_first_bar(df["high"], df["low"], df["close"], period, full=True)
+    if entry is not None:
+        if len(entry.atr_series) >= _ATR_SERIES_ENTRY_MAX:
+            entry.atr_series.clear()
+        entry.atr_series[period] = series
+    return series
 
 
 def atr_value(df: pd.DataFrame, period: int = 14) -> float:

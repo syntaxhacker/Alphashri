@@ -464,6 +464,32 @@ class TestAtr:
     def test_none_returns_empty_series(self):
         assert len(F.atr(None, period=2)) == 0
 
+    def test_series_is_memoized_per_frame_and_period(self, monkeypatch):
+        import trading.indicators as ti
+
+        real = ti.atr_first_bar
+        calls = []
+
+        def counting(*args, **kwargs):
+            calls.append(args)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(ti, "atr_first_bar", counting)
+        df = atr_frame()
+        first = F.atr(df, period=14)
+        assert F.atr(df, period=14).equals(first)
+        assert len(calls) == 1
+        F.atr(df, period=2)
+        assert len(calls) == 2
+        F.atr(atr_frame(), period=14)  # distinct frame identity: no sharing
+        assert len(calls) == 3
+
+    def test_memoized_series_equals_fresh_computation(self):
+        cached = F.atr(atr_frame(), period=14)
+        fresh = F.atr(atr_frame(), period=14)  # new frame: real recompute
+        assert cached.tolist() == pytest.approx(fresh.tolist())
+        assert list(cached.index) == list(fresh.index)
+
 
 class TestAtrValue:
     def test_last_ema_value(self):
