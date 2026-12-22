@@ -353,6 +353,10 @@ let symbolDetailGeneration = 0;
  * or failure - must not overwrite the newer scan's job/scanning state.
  */
 let scanGeneration = 0;
+/** Latest-wins for the active-jobs adoption (two catalog bootstraps). */
+let activeJobsGeneration = 0;
+/** Latest-wins for catalog registry loads (direct + bootstrap callers). */
+let catalogGeneration = 0;
 /** AbortController for the in-flight `/results/stream` connection (if any). */
 let resultsStreamController: AbortController | null = null;
 /**
@@ -373,6 +377,8 @@ type HitComparator = (a: PatternHitDTO, b: PatternHitDTO) => number;
 const inFlightResults = new Map<string, Promise<void>>();
 const inFlightSummaries = new Map<string, Promise<void>>();
 const inFlightScans = new Map<string, Promise<void>>();
+const inFlightActiveJobs = new Map<string, Promise<void>>();
+const inFlightCatalogs = new Map<string, Promise<void>>();
 let inFlightPoll: { jobId: string; promise: Promise<void> } | null = null;
 
 /**
@@ -800,8 +806,16 @@ function baseQuery(): PatternsQuery {
 }
 
 /** Load timeframe registry, universes and pattern catalog, then initial data.
- * `force` bypasses the API layer's registry cache (the Retry / admin-edit path). */
-export async function loadCatalog(force = false): Promise<void> {
+ * `force` bypasses the API layer's registry cache (the Retry / admin-edit path).
+ * Concurrent loads with the same `force` share one request; only the latest
+ * load may patch state (latest-wins, so an older response cannot revert a
+ * newer catalog or its trailing loads). */
+export function loadCatalog(force = false): Promise<void> {
+  return joinInFlight(inFlightCatalogs, String(force), () => loadCatalogImpl(force));
+}
+
+async function loadCatalogImpl(force: boolean): Promise<void> {
+  const generation = ++catalogGeneration;
   const settleSeqAtStart = settleSeq;
   patch({ error: null });
   startLoading();
@@ -811,6 +825,7 @@ export async function loadCatalog(force = false): Promise<void> {
       fetchUniverses(force),
       fetchPatternCatalog(force),
     ]);
+    if (generation !== catalogGeneration) return;
     const known = new Set(timeframes.map((tf) => tf.id));
     const seed =
       state.selectedTimeframes.length > 0 ? state.selectedTimeframes : [state.timeframe];
@@ -851,11 +866,15 @@ export async function loadCatalog(force = false): Promise<void> {
       error: null,
     });
   } catch (error) {
+    if (generation !== catalogGeneration) return;
     if (isAbortError(error)) return;
     patch(failurePatch(error, "Failed to load chart-pattern catalog"));
   } finally {
     finishLoading();
   }
+
+  // A newer catalog load owns state and the trailing loads from here on.
+  if (generation !== catalogGeneration) return;
 
   // Skip a trailing loader whose identical query already settled during
   // this catalog fetch (the hydration pair): refetching it here is the
@@ -875,7 +894,7 @@ export async function loadCatalog(force = false): Promise<void> {
     resultsAlreadySettled ? Promise.resolve() : loadResults({ offset: 0 }),
     loadActiveJobs(),
   ]);
-  maybeAutoScan();
+  if (generation === catalogGeneration) maybeAutoScan();
 }
 
 /**
@@ -1289,14 +1308,21 @@ async function loadSummaryImpl(query: PatternsQuery): Promise<void> {
  * Adopt an in-flight job (if any) after a page reload. Prefers a queued/running
  * job for the current universe+timeframe; a job for another combo is only kept
  * as a fallback reference and must not flip `scanning` for this view.
+ * Concurrent callers share one request, and only the latest load may patch.
  */
-export async function loadActiveJobs(): Promise<void> {
+export function loadActiveJobs(): Promise<void> {
+  return joinInFlight(inFlightActiveJobs, "active", () => loadActiveJobsImpl());
+}
+
+async function loadActiveJobsImpl(): Promise<void> {
+  const generation = ++activeJobsGeneration;
   // A scan started while this request is in flight owns job/scanning now; this
   // bootstrap adoption must not replace it (or stop its poll).
-  const generationAtStart = scanGeneration;
+  const scanGenerationAtStart = scanGeneration;
   try {
     const jobs = await fetchActiveJobs();
-    if (generationAtStart !== scanGeneration) return;
+    if (generation !== activeJobsGeneration) return;
+    if (scanGenerationAtStart !== scanGeneration) return;
     const active = jobs.filter((job) => job.status === "queued" || job.status === "running");
     const matching = active.find(
       (job) => job.universe === state.universe && job.timeframe === state.timeframe,
@@ -1680,9 +1706,9 @@ async function triggerScanImpl(
     });
     void pollJob(response.job_id);
   } catch (error) {
-    if (isAbortError(error)) return;
     // A stale failure must not clear the newer scan's `scanning` or post its error.
     if (generation !== scanGeneration) return;
+    if (isAbortError(error)) return;
     if (error instanceof QueueFullError) {
       patch({
         scanning: false,
@@ -1800,8 +1826,12 @@ async function finishTerminalJob(job: JobDTO): Promise<void> {
 }
 
 async function runPollLoop(jobId: string, token: number): Promise<void> {
+  // One status request at a time: a slow fetchJob must not stack ticks. The
+  // timer keeps its cadence; an overlapping tick is simply skipped.
+  let tickRunning = false;
   const tick = async (): Promise<void> => {
-    if (token !== pollToken) return;
+    if (token !== pollToken || tickRunning) return;
+    tickRunning = true;
     try {
       const job = await fetchJob(jobId);
       if (token !== pollToken) return;
@@ -1836,6 +1866,8 @@ async function runPollLoop(jobId: string, token: number): Promise<void> {
         scanning: false,
         ...failurePatch(error, "Lost connection while polling scan job"),
       });
+    } finally {
+      tickRunning = false;
     }
   };
 
@@ -2119,10 +2151,16 @@ export function resetChartPatternsState(): void {
   inflight = 0;
   resultsGeneration = 0;
   summaryGeneration = 0;
+  symbolDetailGeneration = 0;
+  activeJobsGeneration = 0;
+  catalogGeneration = 0;
+  scanGeneration = 0;
   inFlightQuerySig = null;
   inFlightResults.clear();
   inFlightSummaries.clear();
   inFlightScans.clear();
+  inFlightActiveJobs.clear();
+  inFlightCatalogs.clear();
   inFlightPoll = null;
   settleSeq = 0;
   lastSettledResults = null;

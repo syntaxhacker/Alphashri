@@ -1274,6 +1274,37 @@ describe("loadActiveJobs", () => {
     expect(getChartPatternsState().scanning).toBe(false);
     expect(mocked.fetchJob).not.toHaveBeenCalled();
   });
+
+  it("concurrent calls share one active-jobs fetch", async () => {
+    let release!: () => void;
+    mocked.fetchActiveJobs.mockImplementation(
+      () => new Promise((resolve) => { release = () => resolve([]); }),
+    );
+
+    const first = loadActiveJobs();
+    const second = loadActiveJobs();
+    release();
+    await Promise.all([first, second]);
+    expect(mocked.fetchActiveJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it("a response landing after a reset cannot resurrect the job", async () => {
+    let release!: () => void;
+    mocked.fetchActiveJobs.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve([makeJob({ job_id: "cpj_old", status: "running" })]);
+        }),
+    );
+
+    const pending = loadActiveJobs();
+    resetChartPatternsState();
+    release();
+    await pending;
+
+    expect(getChartPatternsState().job).toBeNull();
+    expect(getChartPatternsState().scanning).toBe(false);
+  });
 });
 
 describe("auto-scan bookkeeping", () => {
@@ -1551,6 +1582,29 @@ describe("poll backoff", () => {
     expect(mocked.fetchJob.mock.calls.length).toBe(calls + 1);
     expect(mocked.fetchJob).toHaveBeenLastCalledWith("cpj_B");
   });
+
+  it("does not stack ticks while a status request is slow", async () => {
+    let release!: (job: JobDTO) => void;
+    mocked.fetchJob
+      .mockResolvedValueOnce(makeJob({ status: "running" }))
+      .mockImplementationOnce(
+        () => new Promise<JobDTO>((resolve) => { release = resolve; }),
+      );
+    setScanning(true);
+    void pollJob("cpj_1");
+    await flush();
+    expect(mocked.fetchJob).toHaveBeenCalledTimes(1);
+
+    // The next tick is slow: two more intervals pass without stacking a
+    // second request on top of it.
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2);
+    expect(mocked.fetchJob).toHaveBeenCalledTimes(2);
+
+    release(makeJob({ status: "running" }));
+    await flush();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(mocked.fetchJob).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe("triggerScan", () => {
@@ -1568,6 +1622,31 @@ describe("triggerScan", () => {
     release();
     await Promise.all([first, second]);
     expect(mocked.startScan).toHaveBeenCalledTimes(1);
+  });
+
+  it("only the newest of two racing scans applies its job", async () => {
+    setUniverse("nifty500");
+    const gates: Array<() => void> = [];
+    let seq = 0;
+    mocked.startScan.mockImplementation(() => {
+      seq += 1;
+      const id = seq;
+      return new Promise((resolve) => {
+        gates.push(() =>
+          resolve({ job_id: `cpj_${id}`, status: "queued", queue_position: null, queue_size: 1 }),
+        );
+      });
+    });
+
+    const first = triggerScan(false, { universe: "nifty500", timeframe: "1D" });
+    const second = triggerScan(true, { universe: "nifty500", timeframe: "1D" });
+    // The older POST settles last: it must not overwrite the newer job.
+    gates[1]();
+    await second;
+    gates[0]();
+    await first;
+
+    expect(getChartPatternsState().job?.job_id).toBe("cpj_2");
   });
 
   it("concurrent scans differing only in force do not join (two POSTs)", async () => {
@@ -2082,6 +2161,23 @@ describe("loadSymbolDetail extras", () => {
       { lookbackBars: 250 },
     );
   });
+
+  it("a stale detail failure cannot overwrite a newer selection", async () => {
+    let rejectA!: (error: Error) => void;
+    mocked.fetchSymbolDetail
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectA = reject; }))
+      .mockResolvedValueOnce({ symbol: "B" } as never);
+    mocked.fetchSymbolChart.mockResolvedValue({ symbol: "B", timeframe: "1D", candles: [], overlays: [] });
+
+    const a = loadSymbolDetail("A");
+    const b = loadSymbolDetail("B");
+    await b;
+    rejectA(new Error("A failed"));
+    await a;
+
+    expect(getChartPatternsState().selectedSymbol).toBe("B");
+    expect(getChartPatternsState().error).toBeNull();
+  });
 });
 
 describe("query coalescing and same-query reload", () => {
@@ -2397,6 +2493,25 @@ describe("hydration load coalescing", () => {
     await flush();
     expect(mocked.fetchSummary).toHaveBeenCalledTimes(2);
     expect(mocked.streamResults).toHaveBeenCalledTimes(2);
+  });
+
+  it("concurrent catalog loads share one registry fetch", async () => {
+    let releaseCatalog!: () => void;
+    mocked.fetchTimeframes.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseCatalog = () => resolve([]);
+        }),
+    );
+
+    const first = loadCatalog();
+    const second = loadCatalog();
+    releaseCatalog();
+    await Promise.all([first, second]);
+
+    expect(mocked.fetchTimeframes).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchUniverses).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchPatternCatalog).toHaveBeenCalledTimes(1);
   });
 });
 
