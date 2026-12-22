@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import json
+import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
+from scripts import import_levels_asset as levels
 from scripts import sync_refresh_assets as sync
 from trading import release_sync_watcher as watcher
 
@@ -53,11 +55,11 @@ def _applied(
 
 
 def _stub_freshness(monkeypatch, pointers: dict[str, sync.RefreshPointer], applied):
-    monkeypatch.setattr(watcher, "latest_refresh_pointers", lambda **_: pointers)
-    monkeypatch.setattr(watcher, "last_applied_pointers", lambda **_: applied)
-    monkeypatch.setattr(watcher, "sync_latest_levels", lambda **_: {"status": "none"})
+    monkeypatch.setattr(sync, "latest_refresh_pointers", lambda **_: pointers)
+    monkeypatch.setattr(sync, "last_applied_pointers", lambda **_: applied)
+    monkeypatch.setattr(levels, "sync_latest_levels", lambda **_: {"status": "none"})
     run_sync = MagicMock()
-    monkeypatch.setattr(watcher, "run_sync", run_sync)
+    monkeypatch.setattr(sync, "run_sync", run_sync)
     return run_sync
 
 
@@ -285,7 +287,7 @@ class TestSyncOnce:
         _stub_env(monkeypatch, {})
         run_sync = _stub_freshness(monkeypatch, {}, _applied())
         monkeypatch.setattr(
-            watcher,
+            levels,
             "sync_latest_levels",
             lambda **_: {"status": "applied", "as_of": "2026-12-01", "symbols": 5},
         )
@@ -380,8 +382,9 @@ class TestSyncOnce:
             ]
 
         monkeypatch.setattr(sync, "list_github_assets", fake_list)
-        monkeypatch.setattr(watcher, "last_applied_pointers", lambda **_: _applied())
-        monkeypatch.setattr(watcher, "run_sync", MagicMock())
+        monkeypatch.setattr(sync, "last_applied_pointers", lambda **_: _applied())
+        monkeypatch.setattr(sync, "run_sync", MagicMock())
+        monkeypatch.setattr(levels, "sync_latest_levels", lambda **_: {"status": "none"})
 
         assert watcher.sync_once() == "applied"
         assert len(calls) == 1
@@ -410,12 +413,14 @@ class TestSyncOnce:
             "52w": _pointer("52w", "2026-11-27", "w-fp"),
             "agri": _pointer("agri", "2026-11-27", "a-fp"),
         }
-        monkeypatch.setattr(watcher, "latest_refresh_pointers", lambda **_: pointers)
+        real_last_applied = sync.last_applied_pointers
+        monkeypatch.setattr(sync, "latest_refresh_pointers", lambda **_: pointers)
         monkeypatch.setattr(
-            watcher, "last_applied_pointers", lambda **_: sync.last_applied_pointers(state)
+            sync, "last_applied_pointers", lambda **_: real_last_applied(state)
         )
         run_sync = MagicMock()
-        monkeypatch.setattr(watcher, "run_sync", run_sync)
+        monkeypatch.setattr(sync, "run_sync", run_sync)
+        monkeypatch.setattr(levels, "sync_latest_levels", lambda **_: {"status": "none"})
 
         assert watcher.sync_once() == "applied"
         run_sync.assert_called_once_with(mode="latest", allow_empty=True, token=None)
@@ -455,10 +460,11 @@ class TestSyncOnce:
         handle = lock.open("a+")
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            real_run_sync = sync.run_sync
             run_sync = _stub_freshness(
                 monkeypatch, {"52w": _pointer("52w", "2026-12-01", "w-fp")}, _applied()
             )
-            run_sync.side_effect = lambda **kwargs: sync.run_sync(
+            run_sync.side_effect = lambda **kwargs: real_run_sync(
                 mode="latest", assets_dir=tmp_path / "missing", state_file=state
             )
 
@@ -521,3 +527,110 @@ class TestReleaseSyncTask:
         out = capsys.readouterr().out
         for name in ("RELEASE_SYNC_STARTUP_DELAY_SEC", "RELEASE_SYNC_POLL_SEC"):
             assert (f"[Release Sync] invalid {name}" in out) is (name in invalid)
+
+
+class TestLazyDependencyImports:
+    """The sync scripts are imported lazily but must be bound before use.
+
+    Regression: they used to be exposed through module ``__getattr__``, which
+    Python only consults for attribute access on the module object. The bare
+    names inside ``sync_once`` raised NameError, so the levels import was
+    skipped and ``except SyncBusy`` raised again - on every run.
+    """
+
+    @staticmethod
+    def _stub_dependency_modules(monkeypatch, calls):
+        def fake_sync_latest_levels(**kwargs):
+            calls.append(("levels", kwargs))
+            return {"status": "none"}
+
+        fake_levels = ModuleType("scripts.import_levels_asset")
+        fake_levels.sync_latest_levels = fake_sync_latest_levels
+
+        fake_sync = ModuleType("scripts.sync_refresh_assets")
+        fake_sync.SyncBusy = type("SyncBusy", (Exception,), {})
+        fake_sync.latest_refresh_pointers = lambda **kwargs: (
+            calls.append(("pointers", kwargs)) or {}
+        )
+        fake_sync.last_applied_pointers = lambda: (
+            calls.append(("applied", {})) or sync.AppliedPointers()
+        )
+        fake_sync.run_sync = MagicMock()
+
+        monkeypatch.setitem(sys.modules, "scripts.import_levels_asset", fake_levels)
+        monkeypatch.setitem(sys.modules, "scripts.sync_refresh_assets", fake_sync)
+        return fake_sync
+
+    def test_sync_once_reaches_levels_sync_without_name_error(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ):
+        calls: list[tuple[str, dict]] = []
+        fake_sync = self._stub_dependency_modules(monkeypatch, calls)
+        _stub_env(monkeypatch, {"GITHUB_TOKEN": "test-token"})
+
+        assert watcher.sync_once() == "current"
+
+        assert calls == [
+            ("levels", {"token": "test-token"}),
+            ("pointers", {"token": "test-token"}),
+            ("applied", {}),
+        ]
+        fake_sync.run_sync.assert_not_called()
+        assert "NameError" not in capsys.readouterr().out
+
+    def test_task_entry_runs_a_real_tick_without_name_error(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ):
+        calls: list[tuple[str, dict]] = []
+        self._stub_dependency_modules(monkeypatch, calls)
+        _stub_env(monkeypatch, {})
+        delays: list[float] = []
+
+        async def fake_sleep(seconds):
+            delays.append(float(seconds))
+            if len(delays) == 2:
+                raise asyncio.CancelledError()
+
+        async def fake_to_thread(func, *args, **kwargs):
+            return func(*args, **kwargs)
+
+        monkeypatch.setattr(
+            watcher,
+            "asyncio",
+            SimpleNamespace(
+                CancelledError=asyncio.CancelledError,
+                sleep=fake_sleep,
+                to_thread=fake_to_thread,
+            ),
+        )
+
+        asyncio.run(watcher.release_sync_task())
+
+        assert delays == [30.0, 900.0]
+        assert calls[0] == ("levels", {"token": None})
+        out = capsys.readouterr().out
+        assert "NameError" not in out
+        assert "task error" not in out
+
+    def test_missing_levels_dependency_still_runs_refresh_sync(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ):
+        calls: list[tuple[str, dict]] = []
+        self._stub_dependency_modules(monkeypatch, calls)
+        monkeypatch.setitem(sys.modules, "scripts.import_levels_asset", None)
+        _stub_env(monkeypatch, {})
+
+        assert watcher.sync_once() == "current"
+        assert calls == [("pointers", {"token": None}), ("applied", {})]
+        assert "levels import skipped" in capsys.readouterr().out
+
+    def test_missing_refresh_dependency_reports_error_instead_of_raising(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+    ):
+        monkeypatch.setitem(sys.modules, "scripts.sync_refresh_assets", None)
+        _stub_env(monkeypatch, {})
+
+        assert watcher.sync_once() == "error"
+        out = capsys.readouterr().out
+        assert "refresh sync unavailable" in out
+        assert "NameError" not in out
