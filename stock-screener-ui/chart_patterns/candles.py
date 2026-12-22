@@ -1617,10 +1617,36 @@ def frame_last_date(df: pd.DataFrame, market: str = "india") -> Optional[str]:
 
 
 def candles_to_series(df: pd.DataFrame, limit: int = 300) -> list[dict]:
-    """Convert a candle DataFrame into the API series shape ``{t,o,h,l,c,v}``."""
+    """Convert a candle DataFrame into the API series shape ``{t,o,h,l,c,v}``.
+
+    Reads each OHLCV column once as a float array instead of building a
+    pandas Series per row (``iterrows``); values keep :func:`to_float`
+    semantics (non-finite -> 0.0). Frames that cannot be read as one-
+    dimensional float columns (missing column, object values, duplicate
+    labels) fall back to the per-row path, so the output is unchanged.
+    """
     if df is None or df.empty:
         return []
     out_df = df.tail(int(limit)) if limit and limit > 0 else df
+    index = out_df.index
+    names = ("open", "high", "low", "close", "volume")
+    try:
+        n = len(out_df)
+        arrays = [out_df[name].to_numpy(dtype=float) for name in names]
+        if all(arr.ndim == 1 and len(arr) == n for arr in arrays):
+            cleaned = [
+                np.where(np.isfinite(arr), arr, 0.0).tolist() if arr.size else arr.tolist()
+                for arr in arrays
+            ]
+            stamps = [
+                idx.isoformat() if hasattr(idx, "isoformat") else str(idx) for idx in index
+            ]
+            return [
+                {"t": t, "o": o, "h": h, "l": l, "c": c, "v": v}
+                for t, o, h, l, c, v in zip(stamps, *cleaned)
+            ]
+    except (KeyError, TypeError, ValueError):
+        pass
     series: list[dict] = []
     for idx, row in out_df.iterrows():
         t = idx.isoformat() if hasattr(idx, "isoformat") else str(idx)
