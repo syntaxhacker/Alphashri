@@ -4,6 +4,7 @@ Database connection and session management for Alphashri
 
 import os
 import random
+import threading
 import time
 
 from sqlalchemy import create_engine, event
@@ -60,12 +61,49 @@ def _busy_timeout_ms() -> int:
 
 SQLITE_BUSY_TIMEOUT_MS = _busy_timeout_ms()
 
+
+def _positive_int_env(name: str, default: int, *, allow_zero: bool = False) -> int:
+    try:
+        value = int(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+    return value if value > 0 or (allow_zero and value == 0) else default
+
+
+# WAL maintenance. The WAL file is only recycled, never shrunk, by SQLite's
+# automatic checkpoint (wal_autocheckpoint, 1000 pages ~= 4 MiB): a long-lived
+# read snapshot pins the WAL and writes keep appending, so it can grow without
+# bound (observed multi-GB in a burst; 38 MiB next to the 60 MiB shipped DB).
+# Measured on SQLite 3.45.1: journal_size_limit does NOT truncate the WAL on
+# PASSIVE/RESTART checkpoints - only `wal_checkpoint(TRUNCATE)` (or the last
+# connection closing) reclaims the file. So the policy is:
+#   - explicit wal_autocheckpoint (steady state stays ~4 MiB),
+#   - throttled PASSIVE checkpoint on pool checkin (never blocks; reclaims
+#     frames as soon as a pinning reader finishes),
+#   - `python -m db.maintenance --checkpoint truncate` in a quiet window (or
+#     after the daily backup) to return the file to 0 bytes,
+#   - journal_size_limit caps rollback journals left by VACUUM/DDL.
+SQLITE_WAL_AUTOCHECKPOINT_PAGES = _positive_int_env("SQLITE_WAL_AUTOCHECKPOINT_PAGES", 1000)
+SQLITE_JOURNAL_SIZE_LIMIT_BYTES = (
+    _positive_int_env("SQLITE_JOURNAL_SIZE_LIMIT_MB", 64) * 1024 * 1024
+)
+SQLITE_WAL_CHECKPOINT_INTERVAL_SEC = _positive_int_env(
+    "SQLITE_WAL_CHECKPOINT_INTERVAL_SEC", 300, allow_zero=True
+)
+
 SQLITE_PRAGMAS: tuple[tuple[str, str | int], ...] = (
     ("journal_mode", "WAL"),
     ("busy_timeout", SQLITE_BUSY_TIMEOUT_MS),
     ("synchronous", "NORMAL"),
     ("cache_size", -8192),
+    ("wal_autocheckpoint", SQLITE_WAL_AUTOCHECKPOINT_PAGES),
+    ("journal_size_limit", SQLITE_JOURNAL_SIZE_LIMIT_BYTES),
 )
+
+# Throttle state for the checkin checkpoint; tests reset it (last_run=-inf
+# makes the first checkin run one immediately).
+_wal_checkpoint_state: dict = {"last_run": float("-inf"), "runs": 0, "last_result": None}
+_wal_checkpoint_lock = threading.Lock()
 
 
 def _is_sqlite_url(url: str) -> bool:
@@ -85,8 +123,40 @@ def apply_sqlite_pragmas(dbapi_connection, _connection_record=None) -> None:
         cursor.close()
 
 
+def maybe_checkpoint_wal(dbapi_connection, _connection_record=None, *, now=None):
+    """Run a throttled PASSIVE WAL checkpoint on pool checkin.
+
+    PASSIVE never waits on readers or a writer: if the WAL is pinned it simply
+    checkpoints what it can and returns. The throttle keeps it off the hot path
+    (one checkpoint per ``SQLITE_WAL_CHECKPOINT_INTERVAL_SEC``, default 5 min;
+    0 disables it). Returns the (busy, log, checkpointed) row when it ran.
+    """
+    if SQLITE_WAL_CHECKPOINT_INTERVAL_SEC <= 0:
+        return None
+    now = time.monotonic() if now is None else now
+    with _wal_checkpoint_lock:
+        if now - _wal_checkpoint_state["last_run"] < SQLITE_WAL_CHECKPOINT_INTERVAL_SEC:
+            return None
+        _wal_checkpoint_state["last_run"] = now
+    cursor = dbapi_connection.cursor()
+    result = None
+    try:
+        cursor.execute("PRAGMA wal_checkpoint(PASSIVE)")
+        row = cursor.fetchone()
+        result = tuple(row) if row else None
+    except Exception:  # never let maintenance break a request's checkin
+        result = None
+    finally:
+        cursor.close()
+        _wal_checkpoint_state["runs"] += 1
+        _wal_checkpoint_state["last_result"] = result
+    return result
+
+
 def _attach_sqlite_pragmas(target_engine) -> None:
     event.listen(target_engine, "connect", apply_sqlite_pragmas)
+    if SQLITE_WAL_CHECKPOINT_INTERVAL_SEC > 0:
+        event.listen(target_engine, "checkin", maybe_checkpoint_wal)
 
 
 def is_sqlite_locked_error(exc: BaseException) -> bool:
@@ -132,13 +202,7 @@ def retry_on_sqlite_lock(
 
 
 def _pool_int(name: str, default: int) -> int:
-    import os
-
-    try:
-        value = int(os.environ.get(name, "") or default)
-    except ValueError:
-        return default
-    return value if value > 0 else default
+    return _positive_int_env(name, default)
 
 
 def _build_engine(url: str):
