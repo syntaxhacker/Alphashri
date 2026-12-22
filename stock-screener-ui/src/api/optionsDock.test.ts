@@ -323,6 +323,40 @@ describe("fetchChain", () => {
     expect(url).toContain("expiry=2026-03-26");
   });
 
+  it("joins concurrent identical chain loads into one flight and refetches later", async () => {
+    mockedFetch.mockResolvedValue(okResponse(rawChain()));
+
+    const [first, second] = await Promise.all([
+      fetchChain("NIFTY", "2026-03-26"),
+      fetchChain("NIFTY", "2026-03-26"),
+    ]);
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(first).toBe(second);
+
+    // Dedupe is in-flight only, never a result cache.
+    await fetchChain("NIFTY", "2026-03-26");
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not cancel the shared chain request when one caller aborts", async () => {
+    let resolveFetch!: (value: Response) => void;
+    mockedFetch.mockImplementation(
+      () => new Promise<Response>((resolve) => { resolveFetch = resolve; }),
+    );
+
+    const controller = new AbortController();
+    const aborted = fetchChain("NIFTY", "2026-03-26", controller.signal);
+    const shared = fetchChain("NIFTY", "2026-03-26");
+
+    controller.abort();
+    await expect(aborted).resolves.toBeNull();
+
+    resolveFetch(okResponse(rawChain()));
+    await expect(shared).resolves.toBeTruthy();
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("carries the levels block through to the DTO", async () => {
     mockedFetch.mockResolvedValue(okResponse({ ...rawChain(), levels: rawLevels() }));
 

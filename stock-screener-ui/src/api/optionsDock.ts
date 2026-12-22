@@ -624,10 +624,19 @@ export async function fetchChain(
 ): Promise<OptionDockChain | null> {
   const refresh = options?.refresh ? "&refresh=1" : "";
   const query = `expiry=${encodeURIComponent(expiry)}${refresh}`;
-  const body = await requestJson<RawChainResponse>(
-    `${API_ENDPOINTS.OPTIONS}/chain/${encodeURIComponent(symbol)}?${query}`,
+  // Dock and workspace can request the same chain at once: join the flight,
+  // while each caller keeps its own abort (the shared request dies only when
+  // every caller has aborted).
+  return dedupeInFlight(
+    `options-chain\u0000${symbol}\u0000${expiry}\u0000${refresh}`,
+    async (flightSignal) => {
+      const body = await requestJson<RawChainResponse>(
+        `${API_ENDPOINTS.OPTIONS}/chain/${encodeURIComponent(symbol)}?${query}`,
+        flightSignal,
+        "Could not load the option chain",
+      );
+      return body ? normalizeChain(body) : null;
+    },
     signal,
-    "Could not load the option chain",
   );
-  return body ? normalizeChain(body) : null;
 }

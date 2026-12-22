@@ -19,12 +19,30 @@ import {
   fetchRecentArticles,
   searchArticles,
   mapSymbol,
+  fetchSymbolChart,
 } from "./news";
 
 const mockedFetch = vi.mocked(fetchWithAuth);
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe("fetchSymbolChart", () => {
+  it("joins concurrent identical chart loads into one fetch and refetches later", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ symbol: "TCS", candles: [] }),
+    } as Response);
+
+    const [first, second] = await Promise.all([fetchSymbolChart("TCS"), fetchSymbolChart("TCS")]);
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(first).toBe(second);
+
+    await fetchSymbolChart("TCS");
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("fetchNews", () => {
