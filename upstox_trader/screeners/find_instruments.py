@@ -3,8 +3,12 @@
 Script to find the actual instrument names in the NSE instruments file
 """
 
-import json
+import sys
 from pathlib import Path
+
+_root = Path(__file__).resolve().parents[2]
+if str(_root) not in sys.path:
+    sys.path.insert(0, str(_root))
 
 def search_instruments_for_symbol(symbol_to_find):
     """Search for a symbol in the NSE instruments file"""
@@ -19,10 +23,10 @@ def search_instruments_for_symbol(symbol_to_find):
     matches = []
     
     try:
-        # Since the file is large, we'll read it in chunks or use a streaming approach
-        with open(instrument_file, 'r') as f:
-            # Try to load as JSON array
-            instruments = json.load(f)
+        from utils import instrument_master
+
+        # Shared process-wide parse of the master (no duplicate JSON decode).
+        instruments = instrument_master.load_instruments(instrument_file)
             
         for instrument in instruments:
             if instrument.get('segment') == 'NSE_EQ':

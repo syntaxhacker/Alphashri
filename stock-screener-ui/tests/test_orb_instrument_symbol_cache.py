@@ -1,9 +1,9 @@
 """The ORB screener's NSE symbol set is parsed once per instruments-file version.
 
 ``nse_instruments.json`` is ~48 MB, so re-parsing it on every ``screen()`` call
-cost seconds and hundreds of MB of transient allocations.  ``_nse_eq_symbols``
-caches the parsed NSE_EQ/EQ set keyed on ``(path, mtime_ns, size)`` and must
-still see a rewritten file.
+cost seconds and hundreds of MB of transient allocations.  The shared
+``utils.instrument_master`` parses it once per process, keyed on
+``(path, mtime_ns, size)``, and must still see a rewritten file.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ for _p in (str(_ROOT), str(_UI_DIR), str(_ROOT / "scanners")):
 pytest.importorskip("yfinance")
 
 import scanners.orb_stock_screener as orb  # noqa: E402
+from utils import instrument_master  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -38,9 +39,9 @@ def _row(symbol: str, segment: str = "NSE_EQ", instrument_type: str = "EQ") -> d
 
 @pytest.fixture(autouse=True)
 def _clear_cache():
-    orb._instruments_symbols_cache.clear()
+    instrument_master.clear_cache()
     yield
-    orb._instruments_symbols_cache.clear()
+    instrument_master.clear_cache()
 
 
 def _counting_json_load(monkeypatch):
@@ -51,7 +52,7 @@ def _counting_json_load(monkeypatch):
         calls.append(Path(handle.name))
         return real_load(handle)
 
-    monkeypatch.setattr(orb.json, "load", counting_load)
+    monkeypatch.setattr(instrument_master.json, "load", counting_load)
     return calls
 
 
@@ -114,8 +115,8 @@ def test_missing_file_returns_empty_set_without_parsing(tmp_path, monkeypatch):
     assert loads == []
 
 
-def test_cache_keeps_only_the_latest_file(tmp_path, monkeypatch):
-    """Bounded memory: switching files re-parses, but results stay correct."""
+def test_cache_is_per_path(tmp_path, monkeypatch):
+    """Each master path keeps its own newest entry; versions are still bounded."""
     first = tmp_path / "a.json"
     second = tmp_path / "b.json"
     first.write_text(json.dumps([_row("AAA")]), encoding="utf-8")
@@ -124,6 +125,14 @@ def test_cache_keeps_only_the_latest_file(tmp_path, monkeypatch):
 
     assert orb._nse_eq_symbols(first) == {"AAA"}
     assert orb._nse_eq_symbols(second) == {"BBB"}
-    # Only the most recent file is kept, so going back re-parses once.
+    # One entry per path, so switching back does not re-parse.
     assert orb._nse_eq_symbols(first) == {"AAA"}
+    assert len(loads) == 2
+
+    # A new version of one path replaces that path's old entry.
+    second.write_text(json.dumps([_row("CCC")]), encoding="utf-8")
+    st = second.stat()
+    os.utime(second, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+    assert orb._nse_eq_symbols(second) == {"CCC"}
     assert len(loads) == 3
+    assert len(instrument_master._ENTRIES) == 2

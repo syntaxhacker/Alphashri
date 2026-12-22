@@ -23,7 +23,6 @@ The parsed instruments file is cached in-process.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from .constituents import CONSTITUENTS
@@ -126,10 +125,11 @@ def _load() -> dict[str, list[str]]:
     equity: set[str] = set()
     tradeable: set[str] = set()
     fo: set[str] = set()
+    from utils import instrument_master
+
     try:
-        raw = path.read_text(encoding="utf-8")
-        records = json.loads(raw)
-    except (OSError, ValueError):
+        records = instrument_master.load_instruments(path)
+    except Exception:
         records = []
 
     if isinstance(records, list):

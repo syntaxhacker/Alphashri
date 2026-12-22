@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Optional
 
 from ..base import BrokerSymbolMap
+from utils import instrument_master
 
 INSTRUMENT_CACHE_FILE = (
     Path(__file__).resolve().parent.parent.parent
@@ -37,8 +38,11 @@ class UpstoxSymbolMap(BrokerSymbolMap):
             return self._instruments
 
         if INSTRUMENT_CACHE_FILE.exists():
-            with open(INSTRUMENT_CACHE_FILE) as f:
-                self._instruments = json.load(f)
+            # Shared process-wide parse (strict: a corrupt file still raises,
+            # as the direct json.load did before).
+            self._instruments = instrument_master.load_instruments(
+                INSTRUMENT_CACHE_FILE, strict=True
+            )
             return self._instruments
 
         import gzip

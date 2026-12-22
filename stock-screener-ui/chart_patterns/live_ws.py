@@ -1141,7 +1141,7 @@ def _resolve_instrument_keys(symbols: list[str]) -> tuple[list[str], dict[str, s
     unresolved = [s for s in wanted if s not in sym_to_key]
     if unresolved:
         try:
-            import json
+            from utils import instrument_master
 
             roots = [
                 Path(__file__).resolve().parent.parent.parent,
@@ -1156,11 +1156,10 @@ def _resolve_instrument_keys(symbols: list[str]) -> tuple[list[str], dict[str, s
                 None,
             )
             if inst_file is not None:
-                with open(inst_file, encoding="utf-8") as fh:
-                    for item in json.load(fh):
-                        trading = _norm_symbol(item.get("trading_symbol"))
-                        if trading in unresolved and item.get("instrument_key"):
-                            sym_to_key[trading] = str(item["instrument_key"])
+                for item in instrument_master.load_instruments(inst_file):
+                    trading = _norm_symbol(item.get("trading_symbol"))
+                    if trading in unresolved and item.get("instrument_key"):
+                        sym_to_key[trading] = str(item["instrument_key"])
         except Exception:
             logger.debug("live_ws: instruments JSON lookup unavailable", exc_info=True)
     keys = [sym_to_key[s] for s in wanted if s in sym_to_key]

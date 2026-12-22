@@ -174,9 +174,17 @@ def _load_instruments_from_file() -> List[Dict]:
     not cache that outcome (see _load_instruments).
     """
     path = _instruments_json_path()
+    from utils import instrument_master
+
+    if not path.exists():
+        print(
+            f"🚨 Symbol search unavailable: database instruments empty and "
+            f"instruments file unreadable ({path}): file not found"
+        )
+        return []
     try:
-        with open(path, encoding="utf-8") as fh:
-            records = json.load(fh)
+        # Shared process-wide parse (strict: a corrupt file still raises).
+        records = instrument_master.load_instruments(path, strict=True)
     except Exception as exc:
         print(
             f"🚨 Symbol search unavailable: database instruments empty and "
