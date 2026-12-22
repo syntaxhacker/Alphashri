@@ -1,4 +1,4 @@
-import { createSignal, Show, For } from "solid-js";
+import { createSignal, onCleanup, Show, For } from "solid-js";
 import { Select, Button, Checkbox, ScrollArea, Text, Badge, Divider, Modal, Stack, Group, Tooltip, ActionIcon } from "@/ui";
 import { IconDatabase, IconPlus } from "@/components/common/Icons";
 import { fetchWithAuth } from "../../state/auth";
@@ -73,6 +73,26 @@ export function ScreenerSymbolPicker(props: ScreenerSymbolPickerProps) {
   const [scrollTop, setScrollTop] = createSignal(0);
   const [viewportH, setViewportH] = createSignal(350);
   let listScrollEl: HTMLDivElement | undefined;
+  let windowFrame = 0;
+
+  // Scroll is a high-frequency stream: every tick reads clientHeight (a forced
+  // layout) and re-slices the windowed list. Coalesce to one read/rebuild per
+  // animation frame; the latest scroll position wins.
+  const scheduleWindowMeasure = (el: HTMLDivElement) => {
+    listScrollEl = el;
+    if (windowFrame) return;
+    windowFrame = requestAnimationFrame(() => {
+      windowFrame = 0;
+      const target = listScrollEl;
+      if (!target) return;
+      setScrollTop(target.scrollTop);
+      setViewportH(target.clientHeight || 350);
+    });
+  };
+  onCleanup(() => {
+    if (windowFrame) cancelAnimationFrame(windowFrame);
+    windowFrame = 0;
+  });
 
   const windowed = () => {
     const total = stocks().length;
@@ -237,12 +257,7 @@ export function ScreenerSymbolPicker(props: ScreenerSymbolPickerProps) {
               <ScrollArea
                 h={350}
                 data-testid="screener-stock-list"
-                onScroll={(e) => {
-                  const el = e.currentTarget as HTMLElement;
-                  listScrollEl = el as HTMLDivElement;
-                  setScrollTop(el.scrollTop);
-                  setViewportH(el.clientHeight || 350);
-                }}
+                onScroll={(e) => scheduleWindowMeasure(e.currentTarget as HTMLDivElement)}
               >
                 <div style={{ height: `${windowed().total * ROW_H}px`, position: "relative" }}>
                   <For each={stocks().slice(windowed().start, windowed().end)}>{(stock, localIdx) => {

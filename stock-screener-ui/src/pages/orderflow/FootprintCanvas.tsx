@@ -81,6 +81,49 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
   };
   const [drag, setDrag] = createSignal<{ x: number; y: number; t0: number; t1: number; moved: boolean } | null>(null);
 
+  // Wheel events can arrive several times per frame (trackpads especially),
+  // and every applied view re-derives the view model and repaints the whole
+  // canvas. Accumulate the zoom factor and apply it once per frame instead.
+  let wheelFrame = 0;
+  let pendingZoom: { x: number; factor: number } | null = null;
+  const cancelPendingZoom = () => {
+    if (wheelFrame) cancelAnimationFrame(wheelFrame);
+    wheelFrame = 0;
+    pendingZoom = null;
+  };
+  /** Apply a view immediately, dropping any queued wheel zoom that it supersedes. */
+  const applyView = (next: { t0: number; t1: number }) => {
+    cancelPendingZoom();
+    setView(next);
+  };
+  const flushZoom = () => {
+    wheelFrame = 0;
+    const pending = pendingZoom;
+    pendingZoom = null;
+    if (!pending) return;
+    const base = baseModel();
+    const current = view();
+    if (!base || !current) return;
+    const l = layout();
+    const span = current.t1 - current.t0;
+    const full = base.timeEnd - base.timeStart;
+    const minSpan = Math.max(colMs() * 2, 120_000);
+    const next = Math.min(full, Math.max(minSpan, span * pending.factor));
+    const anchor = current.t0 + ((pending.x - l.plotX) / l.plotW) * span;
+    let t0 = anchor - (anchor - current.t0) * (next / span);
+    let t1 = t0 + next;
+    if (t0 < base.timeStart) {
+      t0 = base.timeStart;
+      t1 = t0 + next;
+    }
+    if (t1 > base.timeEnd) {
+      t1 = base.timeEnd;
+      t0 = t1 - next;
+    }
+    setFollow(false);
+    setView({ t0, t1 });
+  };
+
   const model = createMemo(() => {
     const base = baseModel();
     if (!base) return base;
@@ -99,10 +142,10 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
         // New window / timeframe: return to the recorded range.
         lastStart = base.timeStart;
         setFollow(true);
-        setView({ t0: base.timeStart, t1: base.timeEnd });
+        applyView({ t0: base.timeStart, t1: base.timeEnd });
       } else if (follow() || !view()) {
         // Live: keep the right edge pinned to the newest bar.
-        setView({ t0: base.timeStart, t1: base.timeEnd });
+        applyView({ t0: base.timeStart, t1: base.timeEnd });
       }
     });
   });
@@ -111,7 +154,7 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
     const base = baseModel();
     if (!base) return;
     setFollow(true);
-    setView({ t0: base.timeStart, t1: base.timeEnd });
+    applyView({ t0: base.timeStart, t1: base.timeEnd });
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -129,7 +172,7 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
         t1 = t0 + span;
       }
       setFollow(false);
-      setView({ t0, t1 });
+      applyView({ t0, t1 });
       return;
     }
     if (event.key === "ArrowRight") {
@@ -141,7 +184,7 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
         t0 = t1 - span;
       }
       setFollow(false);
-      setView({ t0, t1 });
+      applyView({ t0, t1 });
       return;
     }
     if (event.key === "+" || event.key === "=") {
@@ -160,7 +203,7 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
         t0 = t1 - next;
       }
       setFollow(false);
-      setView({ t0, t1 });
+      applyView({ t0, t1 });
       return;
     }
     if (event.key === "-" || event.key === "_") {
@@ -179,7 +222,7 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
         t0 = t1 - next;
       }
       setFollow(false);
-      setView({ t0, t1 });
+      applyView({ t0, t1 });
       return;
     }
     if (event.key === "0" || event.key === "Home") {
@@ -284,33 +327,22 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
   }
 
   function zoomTime(event: WheelEvent) {
-    const l = layout();
-    const base = baseModel();
-    const v = view();
     const host = hostEl();
-    if (!host || !v || !base) return;
+    const v = view();
+    if (!host || !v) return;
     const rect = host.getBoundingClientRect();
     const x = event.clientX - rect.left;
+    const l = layout();
     if (x < l.plotX || x > l.plotX + l.plotW) return;
+    // Keep the browser from scrolling while we own the gesture, then let the
+    // frame flush apply the accumulated zoom once.
     event.preventDefault();
-    const span = v.t1 - v.t0;
-    const full = base.timeEnd - base.timeStart;
-    const minSpan = Math.max(colMs() * 2, 120_000);
     const factor = event.deltaY < 0 ? 0.8 : 1.25;
-    const next = Math.min(full, Math.max(minSpan, span * factor));
-    const anchor = v.t0 + ((x - l.plotX) / l.plotW) * span;
-    let t0 = anchor - (anchor - v.t0) * (next / span);
-    let t1 = t0 + next;
-    if (t0 < base.timeStart) {
-      t0 = base.timeStart;
-      t1 = t0 + next;
+    pendingZoom = { x, factor: (pendingZoom?.factor ?? 1) * factor };
+    if (!wheelFrame) {
+      if (typeof requestAnimationFrame !== "function") flushZoom();
+      else wheelFrame = requestAnimationFrame(flushZoom);
     }
-    if (t1 > base.timeEnd) {
-      t1 = base.timeEnd;
-      t0 = t1 - next;
-    }
-    setFollow(false);
-    setView({ t0, t1 });
   }
 
   function startPan(event: PointerEvent) {
@@ -356,7 +388,7 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
       t0 = t1 - span;
     }
     setFollow(false);
-    setView({ t0, t1 });
+    applyView({ t0, t1 });
   }
 
   function endPan(event: PointerEvent) {
@@ -391,7 +423,11 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
     if (!target) return;
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
-      if (rect) setSize({ w: Math.round(rect.width), h: Math.round(rect.height) });
+      if (!rect) return;
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      // Identical notifications must not repaint the whole canvas.
+      setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
     });
     observer.observe(target);
     const rect = target.getBoundingClientRect();
@@ -401,6 +437,7 @@ export function FootprintCanvas(props: FootprintCanvasProps) {
     onCleanup(() => {
       observer.disconnect();
       target.removeEventListener("wheel", wheel);
+      cancelPendingZoom();
     });
   });
 

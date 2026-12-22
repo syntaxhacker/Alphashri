@@ -1,4 +1,5 @@
 import { createEffect, createSignal, onCleanup, type Accessor } from "solid-js";
+import { createRafLatch } from "@/utils/createRafLatch";
 
 export interface VerticalScrollCue {
   overflowing: Accessor<boolean>;
@@ -27,15 +28,23 @@ export function useVerticalScrollCue(): VerticalScrollCue {
       setAtEnd(!overflow || element.scrollTop >= max - 2);
     };
 
-    element.addEventListener("scroll", measure, { passive: true });
+    // Scroll and resize are high-frequency streams and every tick forces a
+    // synchronous layout read (scrollHeight/clientHeight/scrollTop), so latch
+    // them into one read per animation frame. The initial measure below stays
+    // direct so the first paint is correct, and a host without rAF keeps the
+    // pre-latch synchronous measure.
+    const measureLatch = createRafLatch(measure);
+    const scheduleMeasure = () => measureLatch.schedule();
+
+    element.addEventListener("scroll", scheduleMeasure, { passive: true });
     const resize =
-      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleMeasure) : null;
     resize?.observe(element);
     const content = element.firstElementChild;
     if (content) resize?.observe(content);
     measure();
     onCleanup(() => {
-      element.removeEventListener("scroll", measure);
+      element.removeEventListener("scroll", scheduleMeasure);
       resize?.disconnect();
     });
   });
