@@ -115,6 +115,31 @@ describe("CorrelationChart", () => {
     expect(mockSetChartOption).not.toHaveBeenCalled();
   });
 
+  test("coalesces a burst of window resizes into one chart resize per frame", async () => {
+    const normalized: Record<string, CorrelationDataPoint[]> = {
+      RELIANCE: [{ timestamp: "2024-01-01", value: 100 }],
+    };
+    r(() => <CorrelationChart normalized={normalized} symbols={["RELIANCE"]} />);
+    await vi.waitFor(() => expect(mockSetChartOption).toHaveBeenCalled());
+    mockChartInstance.resize.mockClear();
+
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    try {
+      for (let i = 0; i < 5; i += 1) window.dispatchEvent(new Event("resize"));
+      // A resize storm must not repaint the chart per event.
+      expect(mockChartInstance.resize).not.toHaveBeenCalled();
+      for (const cb of frames.splice(0)) cb(0);
+      expect(mockChartInstance.resize).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("a slower earlier chart load cannot paint over newer data", async () => {
     let resolveFirst!: (lib: unknown) => void;
     const lib = { init: vi.fn(() => mockChartInstance) };

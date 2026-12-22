@@ -48,6 +48,37 @@ type BuildSpotlightIndexOpts = {
   now?: number;
 };
 
+/**
+ * The normalized row inputs an item was derived from, remembered per emitted
+ * item object. The next poll can recognize an unchanged row from its previous
+ * item alone, so the candidate item (subtitle join, acronym split, keyword
+ * lowercase) is not rebuilt only to be discarded by the identity check.
+ * WeakMap: an entry dies with the item that was dropped from the index.
+ */
+interface RowSignature {
+  kind: SpotlightItem["kind"];
+  title: string;
+  symbol: string;
+  exchange: string;
+  sector: string;
+  logoid: string;
+  name: string;
+}
+
+const rowSignatures = new WeakMap<SpotlightItem, RowSignature>();
+
+function sameSignature(signature: RowSignature, next: RowSignature): boolean {
+  return (
+    signature.kind === next.kind &&
+    signature.title === next.title &&
+    signature.symbol === next.symbol &&
+    signature.exchange === next.exchange &&
+    signature.sector === next.sector &&
+    signature.logoid === next.logoid &&
+    signature.name === next.name
+  );
+}
+
 function assemble(
   rows: readonly SpotlightRowInput[],
   opts: BuildSpotlightIndexOpts | undefined,
@@ -68,9 +99,12 @@ function assemble(
   }
   // Reuse the previous object for an unchanged id so downstream memoised
   // rendering sees a stable reference; changed/new items are fresh objects.
-  const emit = (item: SpotlightItem) => {
+  // A signature (when given) is attached to whichever object is emitted.
+  const emit = (item: SpotlightItem, signature?: RowSignature) => {
     const prev = prevById.get(item.id);
-    items.push(prev && sameItem(prev, item) ? prev : item);
+    const emitted = prev && sameItem(prev, item) ? prev : item;
+    items.push(emitted);
+    if (signature) rowSignatures.set(emitted, signature);
   };
 
   for (const row of rows ?? []) {
@@ -85,19 +119,40 @@ function assemble(
 
     const name = text(row.name);
     const logoid = text(row.logoid);
+    const kind: SpotlightItem["kind"] = row.etf ? "etf" : "stock";
+    const title = name || symbol;
+
+    // Identity-keyed short circuit: when this exact previous item was built
+    // from the same inputs, every derived field (subtitle, keywords, kind,
+    // title) is identical too - reuse it without redoing the derivation.
+    const prev = prevById.get(id);
+    const signature = prev ? rowSignatures.get(prev) : undefined;
+    if (
+      prev &&
+      signature &&
+      sameSignature(signature, { kind, title, symbol, exchange, sector, logoid, name })
+    ) {
+      items.push(prev);
+      if (sector) sectorCounts.set(sector, (sectorCounts.get(sector) ?? 0) + 1);
+      continue;
+    }
+
     const subtitleParts = [exchange, sector].filter(Boolean);
 
-    emit({
-      id,
-      kind: row.etf ? "etf" : "stock",
-      title: name || symbol,
-      ...(subtitleParts.length ? { subtitle: subtitleParts.join(" · ") } : {}),
-      symbol,
-      ...(exchange ? { exchange } : {}),
-      ...(sector ? { sector } : {}),
-      ...(logoid ? { logoid } : {}),
-      keywords: joinKeywords([symbol, name, sector, name ? acronym(name) : ""]),
-    });
+    emit(
+      {
+        id,
+        kind,
+        title,
+        ...(subtitleParts.length ? { subtitle: subtitleParts.join(" · ") } : {}),
+        symbol,
+        ...(exchange ? { exchange } : {}),
+        ...(sector ? { sector } : {}),
+        ...(logoid ? { logoid } : {}),
+        keywords: joinKeywords([symbol, name, sector, name ? acronym(name) : ""]),
+      },
+      { kind, title, symbol, exchange, sector, logoid, name },
+    );
 
     if (sector) sectorCounts.set(sector, (sectorCounts.get(sector) ?? 0) + 1);
   }

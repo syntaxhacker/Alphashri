@@ -254,9 +254,26 @@ export function CorrelationChart(props: CorrelationChartProps) {
   });
 
   onMount(() => {
-    const handleResize = () => chart?.resize();
+    // A window drag fires resize many times per frame; ECharts relayouts on
+    // every call, so coalesce to one repaint per frame (final size wins).
+    let frame = 0;
+    const handleResize = () => {
+      if (typeof requestAnimationFrame !== "function") {
+        chart?.resize();
+        return;
+      }
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        chart?.resize();
+      });
+    };
     window.addEventListener("resize", handleResize);
-    onCleanup(() => window.removeEventListener("resize", handleResize));
+    onCleanup(() => {
+      window.removeEventListener("resize", handleResize);
+      if (frame !== 0 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
+      frame = 0;
+    });
   });
 
   onCleanup(() => {

@@ -271,6 +271,7 @@ vi.mock("../../state", () => ({
   setSelectedSymbols: vi.fn(),
   clearSelectedSymbols: vi.fn(),
   subscribe: vi.fn(() => vi.fn()),
+  subscribeToFields: vi.fn(() => vi.fn()),
   subscribeToSelection: vi.fn(() => vi.fn()),
   screenerOptions: [
     { id: "trending", label: "Trending" },

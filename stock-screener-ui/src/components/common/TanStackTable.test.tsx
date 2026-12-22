@@ -1202,6 +1202,96 @@ describe("TanStackTable — virtualized window", () => {
     expect(screen.getAllByTestId(/^vt-/)).toHaveLength(100);
   });
 
+  it("materializes only the mounted window on a data tick (5,000 rows)", async () => {
+    const rows = Array.from({ length: 5000 }, (_, i) => ({
+      id: `perfrow-${i}`,
+      name: `Row${i}`,
+      value: i,
+    }));
+    const [data, setData] = createSignal(rows);
+    const lookup = vi.spyOn(Map.prototype, "get");
+    try {
+      const { container } = render(() => (
+        <TanStackTable<TestItem>
+          data={data()}
+          columns={columns}
+          dense
+          virtualize
+          rowWindowSize={100}
+          getRowKey={(r) => r.id}
+        />
+      ));
+      const scroll = container.querySelector(".paper-tanstack-scroll") as HTMLElement;
+      await scrollToRow(scroll, 4900);
+      await waitFor(() => expect(screen.getByText("Row4950")).toBeInTheDocument());
+      lookup.mockClear();
+      // A live tick replaces the row objects but keeps ids and order.
+      setData(rows.map((r) => ({ ...r })));
+      // Every slot-registry lookup carries the fixture's key prefix; the
+      // sliced path only looks up the mounted window, the full walk looked up
+      // all 5,000 rows.
+      const slotLookups = lookup.mock.calls.filter(
+        ([key]) => typeof key === "string" && key.startsWith("perfrow-"),
+      ).length;
+      expect(slotLookups).toBeLessThanOrEqual(150);
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
+  it("keeps the historical base#index keys and mounted rows for middle and end windows", async () => {
+    const rows = Array.from({ length: 5000 }, (_, i) => ({
+      id: `dupe-${i % 3}`,
+      name: `Row${i}`,
+      value: i,
+    }));
+    // The exact key the full walk assigns at every index.
+    const expectedKeys: string[] = [];
+    {
+      const seen = new Set<string>();
+      for (let i = 0; i < rows.length; i++) {
+        const base = rows[i].id;
+        const key = seen.has(base) ? `${base}#${i}` : base;
+        seen.add(key);
+        expectedKeys.push(key);
+      }
+    }
+    const { container } = render(() => (
+      <TanStackTable<TestItem>
+        data={rows}
+        columns={columns}
+        dense
+        virtualize
+        rowWindowSize={20}
+        getRowKey={(r) => r.id}
+        getRowTestId={(_, i) => `eq-${i}`}
+      />
+    ));
+    const scroll = container.querySelector(".paper-tanstack-scroll") as HTMLElement;
+    const assertWindow = () => {
+      const mounted = screen
+        .getAllByTestId(/^eq-/)
+        .map((el) => Number(el.getAttribute("data-testid")!.slice(3)));
+      expect(mounted).toHaveLength(20);
+      for (let i = 1; i < mounted.length; i++) expect(mounted[i]).toBe(mounted[0] + i);
+      for (const index of mounted) {
+        // The cell id suffix is the slot key: base for a first occurrence,
+        // base#index for every later duplicate.
+        expect(
+          container.querySelector(`[id="paper-tanstack-cell-name-${expectedKeys[index]}"]`),
+        ).not.toBeNull();
+      }
+    };
+
+    await scrollToRow(scroll, 2450);
+    await waitFor(() => expect(screen.getAllByTestId(/^eq-/)).toHaveLength(20));
+    assertWindow();
+
+    await scrollToRow(scroll, 4990);
+    await waitFor(() => expect(screen.getAllByTestId(/^eq-/)).toHaveLength(20));
+    assertWindow();
+  });
+
   it("ignores virtualize for grouped tables (append window preserved)", () => {
     type Row = TestItem & { category: string };
     const grouped: Row[] = Array.from({ length: 30 }, (_, i) => ({
@@ -2360,6 +2450,66 @@ describe("TanStackTable — horizontal scroll region", () => {
     fireEvent.scroll(scroll);
     await waitFor(() => expect(screen.queryByTestId("gutter-table-scroll-hint")).toBeNull());
     expect(scroll).not.toHaveAttribute("role");
+  });
+
+  it("resolves the roving header stop once per header set, not once per header", async () => {
+    const wide = Array.from({ length: 40 }, (_, i) => ({
+      id: `col${i}`,
+      header: `Col ${i}`,
+      accessorKey: `col${i}`,
+    }));
+    const row = Object.fromEntries(wide.map((c, i) => [c.accessorKey, i]));
+    const ids = new Set(wide.map((c) => c.id));
+    const includesSpy = vi.spyOn(Array.prototype, "includes");
+    try {
+      render(() => (
+        <TanStackTable data={[{ id: "1", ...row }]} columns={wide as never} dataTestId="roving-wide" />
+      ));
+      const headers = screen.getAllByRole("columnheader");
+      fireEvent.focus(headers[headers.length - 1]);
+      // Only the id list of this table counts: other includes() calls are
+      // unrelated internals.
+      const scans = includesSpy.mock.calls.filter(([needle], i) => {
+        const self = includesSpy.mock.contexts[i];
+        return (
+          Array.isArray(self) &&
+          self.length === wide.length &&
+          self.every((id) => ids.has(id as string)) &&
+          ids.has(needle as string)
+        );
+      }).length;
+      // Exactly one scan: zero would mean the roving stop never resolved (the
+      // old `<= 1` passed on a broken roving model), 40 means it resolved per
+      // header instead of once.
+      expect(scans).toBe(1);
+      // The focused header owns the single tab stop; its siblings are -1.
+      expect(headers[headers.length - 1]).toHaveAttribute("tabindex", "0");
+      expect(headers[0]).toHaveAttribute("tabindex", "-1");
+    } finally {
+      includesSpy.mockRestore();
+    }
+  });
+
+  it("resolves the computed overflow mode once per layout, not once per scroll frame", async () => {
+    const spy = vi.spyOn(globalThis, "getComputedStyle");
+    try {
+      const { container } = render(() => (
+        <TanStackTable<TestItem> data={data} columns={columns} dataTestId="cached-overflow-table" />
+      ));
+      const scroll = container.querySelector(".paper-tanstack-scroll") as HTMLElement;
+      setHorizontalMetrics(scroll, 900, 400);
+      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      await nextFrame();
+      for (let i = 0; i < 3; i++) {
+        fireEvent.scroll(scroll);
+        await nextFrame();
+      }
+      // One style resolution on mount; the three scroll frames reuse it.
+      const resolved = spy.mock.calls.filter(([el]) => el === scroll).length;
+      expect(resolved).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

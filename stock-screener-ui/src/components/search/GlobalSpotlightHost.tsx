@@ -252,13 +252,18 @@ export function GlobalSpotlightHost(props: GlobalSpotlightHostProps = {}) {
     props.initialUniverse ?? "india",
   );
   const [open, setOpen] = createSignal(false);
-  const [index, setIndex] = createSignal<SpotlightIndex | null>(
-    mergedCachedIndex(props.initialUniverse ?? "india"),
-  );
+  const initialIndex = mergedCachedIndex(props.initialUniverse ?? "india");
+  const [index, setIndex] = createSignal<SpotlightIndex | null>(initialIndex);
   const [recents, setRecents] = createSignal<SpotlightItem[]>(
     safeLoadRecents(props.initialUniverse ?? "india"),
   );
   const [themes, setThemes] = createSignal<SpotlightThemeInput[]>([]);
+  // What the index cache already holds for the current universe. The debounced
+  // rebuild below reconciles item identity every poll frame; when nothing
+  // changed, re-serializing the (up to multi-MB) cache would be pure waste.
+  let persistedMarketItems: SpotlightItem[] | null = initialIndex
+    ? marketOnlyIndex(initialIndex).items
+    : null;
 
   // Shared hub entry per universe (the heatmap pattern): the revision signal
   // re-points the reactive readers below when the entry changes, and the
@@ -322,7 +327,13 @@ export function GlobalSpotlightHost(props: GlobalSpotlightHostProps = {}) {
   createEffect(() => {
     const currentUniverse = universe();
     setRecents(safeLoadRecents(currentUniverse));
-    setIndex((prev) => (prev?.universe === currentUniverse ? prev : mergedCachedIndex(currentUniverse)));
+    const current = untrack(index);
+    if (current?.universe === currentUniverse) return;
+    const cached = mergedCachedIndex(currentUniverse);
+    // The cache baseline follows the universe: the next rebuild must compare
+    // against what is persisted for THIS universe, not the previous one.
+    persistedMarketItems = cached ? marketOnlyIndex(cached).items : null;
+    setIndex(cached);
   });
 
   // Debounced rebuild from the hub rows for the current universe; any
@@ -349,8 +360,16 @@ export function GlobalSpotlightHost(props: GlobalSpotlightHostProps = {}) {
         indices: SPOTLIGHT_INDICES,
       });
       setIndex(built);
+      const marketOnly = marketOnlyIndex(built);
+      const unchanged =
+        persistedMarketItems !== null &&
+        marketOnly.items.length === persistedMarketItems.length &&
+        marketOnly.items.every((item, i) => item === persistedMarketItems![i]);
+      // Item references are reconciled by the update above, so an unchanged
+      // frame reuses every object: skip the serialize + localStorage write.
+      if (unchanged) return;
       try {
-        saveSpotlightCache(marketOnlyIndex(built));
+        if (saveSpotlightCache(marketOnly)) persistedMarketItems = marketOnly.items;
       } catch {
         // The cache is best-effort; the built index above already landed.
       }

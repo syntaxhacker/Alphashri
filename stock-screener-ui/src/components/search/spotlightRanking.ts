@@ -249,11 +249,12 @@ function toGroups(
   return groups;
 }
 
-function compareTitleAsc(a: SpotlightItem, b: SpotlightItem): number {
-  const left = (typeof a.title === "string" ? a.title : "").toLowerCase();
-  const right = (typeof b.title === "string" ? b.title : "").toLowerCase();
-  if (left < right) return -1;
-  if (left > right) return 1;
+function compareTitleAsc(
+  a: { title: string; id: string },
+  b: { title: string; id: string },
+): number {
+  if (a.title < b.title) return -1;
+  if (a.title > b.title) return 1;
   if (a.id < b.id) return -1;
   if (a.id > b.id) return 1;
   return 0;
@@ -314,15 +315,20 @@ export function querySpotlightIndex(
     return toGroups(buckets, perGroup);
   }
 
-  const scored: { item: SpotlightItem; score: number }[] = [];
+  const scored: { item: SpotlightItem; score: number; title: string }[] = [];
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
     // `tokens` is already normalized by tokenizeQuery, so scoring goes
     // straight against cached views with no per-item token re-processing.
-    const score = scoreWithViews(viewsOf(item), tokens);
-    if (score > 0) scored.push({ item, score });
+    const views = viewsOf(item);
+    const score = scoreWithViews(views, tokens);
+    // Carry the cached lowercase title into the sort: the comparator runs
+    // O(n log n) times and used to lowercase both titles on every call.
+    if (score > 0) scored.push({ item, score, title: views.titleLower });
   }
-  scored.sort((a, b) => b.score - a.score || compareTitleAsc(a.item, b.item));
+  scored.sort(
+    (a, b) => b.score - a.score || compareTitleAsc({ title: a.title, id: a.item.id }, { title: b.title, id: b.item.id }),
+  );
 
   const buckets = new Map<string, SpotlightItem[]>();
   // One occurrence per id: scored order means the highest-ranked wins.
