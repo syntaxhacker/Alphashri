@@ -1486,6 +1486,73 @@ describe("pollJob", () => {
   });
 });
 
+describe("poll backoff", () => {
+  it("keeps 2s ticks for a short job", async () => {
+    mocked.fetchJob
+      .mockResolvedValueOnce(makeJob({ status: "running", done: 1 }))
+      .mockResolvedValueOnce(makeJob({ status: "running", done: 2 }))
+      .mockResolvedValueOnce(makeJob({ status: "completed", done: 3 }));
+    setScanning(true);
+
+    await pollJob("cpj_1");
+    expect(getChartPatternsState().job?.done).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(getChartPatternsState().job?.done).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(getChartPatternsState().job?.done).toBe(3);
+    expect(getChartPatternsState().scanning).toBe(false);
+  });
+
+  it("backs off for a long job: far fewer ticks over 60s than the 2s cadence", async () => {
+    mocked.fetchJob.mockResolvedValue(makeJob({ status: "running" }));
+    setScanning(true);
+    await pollJob("cpj_1");
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const ticks = mocked.fetchJob.mock.calls.length;
+    // The old fixed 2s interval fires 31 times over 60s (initial + 30). With
+    // backoff the first ticks stay fast, then 5s, then the 10s cap.
+    expect(ticks).toBeLessThanOrEqual(10);
+    expect(ticks).toBeGreaterThanOrEqual(5);
+    expect(getChartPatternsState().scanning).toBe(true);
+  });
+
+  it("stops polling as soon as a job reaches a terminal status", async () => {
+    mocked.fetchJob
+      .mockResolvedValueOnce(makeJob({ status: "running" }))
+      .mockResolvedValueOnce(makeJob({ status: "cancelled" }));
+    setScanning(true);
+    await pollJob("cpj_1");
+
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(getChartPatternsState().scanning).toBe(false);
+    const calls = mocked.fetchJob.mock.calls.length;
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocked.fetchJob.mock.calls.length).toBe(calls);
+  });
+
+  it("resets the backoff when a different job starts", async () => {
+    mocked.fetchJob.mockResolvedValue(makeJob({ status: "running" }));
+    setScanning(true);
+    await pollJob("cpj_A");
+    // Long enough that A has left the fast ticks behind.
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    void pollJob("cpj_B");
+    await flush();
+    expect(mocked.fetchJob).toHaveBeenLastCalledWith("cpj_B");
+
+    const calls = mocked.fetchJob.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(mocked.fetchJob.mock.calls.length).toBe(calls + 1);
+    expect(mocked.fetchJob).toHaveBeenLastCalledWith("cpj_B");
+  });
+});
+
 describe("triggerScan", () => {
   it("concurrent scans for the same combo share one POST /scan", async () => {
     setUniverse("nifty500");

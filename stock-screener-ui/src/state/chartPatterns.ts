@@ -51,6 +51,14 @@ import {
 
 /** Poll cadence while a scan job is queued/running. */
 export const POLL_INTERVAL_MS = 2000;
+/**
+ * Delays between poll ticks for a queued/running scan. The first few ticks
+ * stay at 2s so a short job feels immediate, then 5s, then a 10s cap: a long
+ * scan can run for minutes and the status endpoint does not need 2s hits for
+ * its whole lifetime. The step index resets on job change and terminal status
+ * (`stopPolling`).
+ */
+const POLL_BACKOFF_MS = [POLL_INTERVAL_MS, POLL_INTERVAL_MS, POLL_INTERVAL_MS, 5000, 5000, 10_000];
 /** Coalesce streamed `onItem` appends into one store patch per flush window. */
 const STREAM_FLUSH_MS = 50;
 /**
@@ -318,7 +326,9 @@ function createInitialState(): ChartPatternsState {
 }
 
 let state: ChartPatternsState = createInitialState();
-let pollTimer: ReturnType<typeof setInterval> | null = null;
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+/** Index into POLL_BACKOFF_MS; reset by stopPolling() (job change/terminal). */
+let pollTick = 0;
 let pollToken = 0;
 let jobStreamController: AbortController | null = null;
 let inflight = 0;
@@ -1704,8 +1714,9 @@ export async function triggerReplayScan(
 
 function stopPolling(): void {
   pollToken += 1;
+  pollTick = 0;
   if (pollTimer !== null) {
-    clearInterval(pollTimer);
+    clearTimeout(pollTimer);
     pollTimer = null;
   }
   jobStreamController?.abort();
@@ -1828,19 +1839,30 @@ async function runPollLoop(jobId: string, token: number): Promise<void> {
     }
   };
 
+  const schedule = (): void => {
+    const delay = POLL_BACKOFF_MS[Math.min(pollTick, POLL_BACKOFF_MS.length - 1)];
+    pollTick += 1;
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      if (token !== pollToken) return;
+      void tick();
+      // Re-arm after firing (like the old interval) so a slow request never
+      // stalls polling; a terminal tick's stopPolling() clears it.
+      if (token === pollToken && state.scanning) schedule();
+    }, delay);
+  };
+
   await tick();
 
   if (token === pollToken && state.scanning) {
-    pollTimer = setInterval(() => {
-      void tick();
-    }, POLL_INTERVAL_MS);
+    schedule();
   }
 }
 
 /**
  * Track a job: stream its status while the job stream is available, else fall
- * back to polling every `POLL_INTERVAL_MS`. On completion (or failure) tracking
- * stops and the results/summary are refreshed. The poll loop is unchanged.
+ * back to polling (2s fast ticks, backing off to a 10s cap for long scans). On
+ * completion (or failure) tracking stops and the results/summary are refreshed.
  */
 export function pollJob(jobId: string): Promise<void> {
   if (inFlightPoll?.jobId === jobId) return inFlightPoll.promise;
