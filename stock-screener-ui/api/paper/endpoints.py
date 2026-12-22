@@ -4,6 +4,7 @@ Additional endpoints: signals, risk, health, chart, config.
 
 import logging
 import math
+import re
 
 from trading.indicators import ema as _ema
 import sys
@@ -1182,10 +1183,23 @@ def reset_strategy_config_endpoint(name: str = "orb_default", user: "User" = Dep
 CACHE_52W_DIR = Path(__file__).parent.parent.parent / PAPER_52W_CACHE_DIR
 _52W_TTL_MINUTES = PAPER_52W_FILE_TTL_MINUTES
 
+#: Characters a symbol may carry in a cache file name. The route takes one path
+#: segment today, but the name is built from the raw symbol: a backslash
+#: (Windows), a NUL or a future `{symbol:path}` route would traverse.
+_52W_SYMBOL_RE = re.compile(r"^[A-Z0-9&._-]+$")
+
+
+def _52w_cache_file(symbol: str) -> Path | None:
+    """Cache path for one symbol, or None for a name that could escape the dir."""
+    name = str(symbol or "").strip().upper()
+    if not name or not _52W_SYMBOL_RE.match(name) or set(name) <= {".", "_", "-"}:
+        return None
+    return CACHE_52W_DIR / f"{name}.json"
+
 
 def _read_52w_cache(symbol: str) -> dict | None:
-    cache_file = CACHE_52W_DIR / f"{symbol.upper()}.json"
-    if not cache_file.exists():
+    cache_file = _52w_cache_file(symbol)
+    if cache_file is None or not cache_file.exists():
         return None
     try:
         import json
@@ -1213,13 +1227,20 @@ def _write_52w_cache(symbol: str, high_52w: float, low_52w: float) -> None:
         "cached_at": now.isoformat(),
     }
     CACHE_52W_DIR.mkdir(parents=True, exist_ok=True)
-    cache_file = CACHE_52W_DIR / f"{symbol.upper()}.json"
+    cache_file = _52w_cache_file(symbol)
+    if cache_file is None:
+        return
     cache_file.write_text(json.dumps(data))
 
 
 @router.get("/52w/{symbol}")
 def get_52w_levels(symbol: str, user: "User" = Depends(get_current_user)):
     """Get 52-week high/low for a symbol (cached with 5min TTL for today, infinite for past)."""
+    if _52w_cache_file(symbol) is None:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_symbol", "message": "Symbol must be alphanumeric."},
+        )
     cached = _read_52w_cache(symbol)
     if cached is not None:
         return cached
