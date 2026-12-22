@@ -593,6 +593,21 @@ describe("FnoScreenerTab", () => {
     expect(screen.getByTestId("fno-row-count")).toHaveTextContent(/1 symbols \/ 1 contracts/);
   });
 
+  it("coalesces a rapid range-thumb burst into one request carrying the final bounds", async () => {
+    renderTab();
+    await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());
+    const before = mockFetchFnoScreener.mock.calls.length;
+
+    const input = screen.getByTestId("fno-max-cost-select-max-input");
+    for (const value of ["2000", "3000", "4000", "5000"]) {
+      fireEvent.input(input, { target: { value } });
+    }
+
+    await waitFor(() => expect(mockFetchFnoScreener.mock.calls.length).toBe(before + 1));
+    const lastParams = mockFetchFnoScreener.mock.calls.at(-1)![0] as FnoScreenerParams;
+    expect(lastParams.max_cost).toBe(5000);
+  });
+
   it("refresh action icon refetches with refresh=true", async () => {
     renderTab();
     await waitFor(() => expect(screen.getByTestId("fno-row-RELIANCE")).toBeInTheDocument());

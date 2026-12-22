@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@/ui";
 import type { SavedConfigTransport } from "../../state/savedConfig";
 import { HomePage } from "./HomePage";
-import { HOME_PANELS } from "./homePanels";
+import { HOME_PANELS, PRESETS } from "./homePanels";
 
 const CANVAS = { w: 1280, h: 800 };
 /** Unrelated state changes applied after the desk is mounted. */
@@ -133,5 +133,60 @@ describe("HomePage derived values", () => {
     // Each add replaces config() once. Five separate prop/getter reads used to
     // re-run the find five times for that single change.
     expect(countLayoutFinds(findSpy) - before).toBe(UNRELATED_CHANGES);
+  });
+});
+
+/** Preset-shaped arrays only: id + cells are unique to the preset registry. */
+function isPresetList(ctx: unknown): boolean {
+  if (!Array.isArray(ctx) || ctx.length !== PRESETS.length) return false;
+  return ctx.every(
+    (item) => item && typeof item.id === "string" && Array.isArray(item.cells),
+  );
+}
+
+/** Panel-registry arrays: every entry is one of HOME_PANELS. */
+function isPanelList(ctx: unknown): boolean {
+  if (!Array.isArray(ctx) || ctx.length !== HOME_PANELS.length) return false;
+  return ctx.every((item) => HOME_PANELS.includes(item as (typeof HOME_PANELS)[number]));
+}
+
+describe("HomePage fallback derivations", () => {
+  it("filters the preset list once, not once per menu open", async () => {
+    const filterSpy = vi.spyOn(Array.prototype, "filter");
+    render(() => (
+      <UIProvider>
+        <HomePage transport={makeTransport()} canvas={CANVAS} />
+      </UIProvider>
+    ));
+    fireEvent.click(screen.getByTestId("home-view-desk"));
+    await screen.findByTestId("home-panel-picker");
+
+    for (let i = 0; i < UNRELATED_CHANGES; i += 1) {
+      fireEvent.click(screen.getByTestId("home-preset-menu-trigger"));
+    }
+    const presetFilters = filterSpy.mock.contexts.filter(isPresetList).length;
+    expect(presetFilters).toBe(1);
+  });
+
+  it("builds the default desk config once, not per config() read before hydration", async () => {
+    const findSpy = vi.spyOn(Array.prototype, "find");
+    const never = new Promise<never>(() => {});
+    const transport: SavedConfigTransport = {
+      get: vi.fn(() => never) as unknown as SavedConfigTransport["get"],
+      put: vi.fn(async () => ({
+        scope: "window.home", version: 1, saved: true, updated_at: "rev-1", config: {},
+      })),
+      del: vi.fn(async () => ({ scope: "window.home", deleted: true })),
+    };
+    render(() => (
+      <UIProvider>
+        <HomePage transport={transport} canvas={CANVAS} />
+      </UIProvider>
+    ));
+    await screen.findByTestId("home-pulse-bar");
+
+    // Every default build seeds two windows through HOME_PANELS.find.
+    const panelFinds = findSpy.mock.contexts.filter(isPanelList).length;
+    expect(panelFinds).toBe(2);
   });
 });

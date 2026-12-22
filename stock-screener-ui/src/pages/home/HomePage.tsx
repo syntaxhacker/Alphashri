@@ -136,6 +136,19 @@ export function useHomeWindowConfig(
     version();
     return store.getState();
   };
+  // Before hydration settles, config() falls back to the seed and is read many
+  // times (memos, effects, every JSX expression). The seed is pure over market
+  // and canvas, so build it once per key instead of once per read.
+  let seedKey = "";
+  let seedValue: HomeWindowConfig | undefined;
+  const seed = (): HomeWindowConfig => {
+    const key = `${market}:${homeCanvas?.w ?? "x"}x${homeCanvas?.h ?? "x"}`;
+    if (key !== seedKey || seedValue === undefined) {
+      seedKey = key;
+      seedValue = defaultHomeConfig(homeCanvas, market);
+    }
+    return seedValue;
+  };
 
   onMount(() => store.hydrate());
   onCleanup(() => {
@@ -149,7 +162,7 @@ export function useHomeWindowConfig(
   });
 
   return {
-    config: () => read().value ?? defaultHomeConfig(homeCanvas, market),
+    config: () => read().value ?? seed(),
     setConfig: (next) =>
       store.scheduleSave({
         layouts: next.layouts.map((layout) => ({
@@ -373,6 +386,12 @@ export function HomePage(props: HomePageProps) {
       })),
   );
 
+  // The preset dropdown remounts on every open; filtering inline re-ran the
+  // whole registry per open even though only the market can change the answer.
+  const marketPresets = createMemo(() =>
+    PRESETS.filter((preset) => !preset.markets || preset.markets.includes(market())),
+  );
+
   const addWindow = (id: string) => {
     if (!id) return;
     const windows = activeLayout().windows;
@@ -591,11 +610,7 @@ export function HomePage(props: HomePageProps) {
               </button>
             </MenuTarget>
             <MenuDropdown data-testid="home-preset-menu-dropdown">
-              <For
-                each={PRESETS.filter(
-                  (preset) => !preset.markets || preset.markets.includes(market()),
-                )}
-              >
+              <For each={marketPresets()}>
                 {(preset) => (
                   <MenuItem
                     data-testid={`home-preset-${preset.id}`}

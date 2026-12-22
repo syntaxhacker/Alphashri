@@ -85,6 +85,55 @@ beforeEach(() => {
   );
 });
 
+describe("useValueScanSolid cache freshness", () => {
+  test("a cache hit inside the fresh window does not revalidate over the network", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-21T10:00:00Z"));
+    try {
+      const [filters, setFilters] = createSignal<ValueFilters>({ market: "india", limit: 100 });
+      const { api, dispose } = mount(filters);
+
+      await vi.waitFor(() => expect(api.rows().length).toBe(1));
+      expect(mockValueScan).toHaveBeenCalledTimes(1);
+
+      setFilters({ market: "india", limit: 50 });
+      await vi.waitFor(() => expect(mockValueScan).toHaveBeenCalledTimes(2));
+
+      // Back to the first key inside the fresh window: the cached payload is
+      // served as-is, no debounced revalidate.
+      setFilters({ market: "india", limit: 100 });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(mockValueScan).toHaveBeenCalledTimes(2);
+      expect(api.rows().length).toBe(1);
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("an expired cache entry revalidates", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-21T10:00:00Z"));
+    try {
+      const [filters, setFilters] = createSignal<ValueFilters>({ market: "india", limit: 100 });
+      const { api, dispose } = mount(filters);
+
+      await vi.waitFor(() => expect(api.rows().length).toBe(1));
+      expect(mockValueScan).toHaveBeenCalledTimes(1);
+
+      setFilters({ market: "india", limit: 50 });
+      await vi.waitFor(() => expect(mockValueScan).toHaveBeenCalledTimes(2));
+
+      vi.setSystemTime(new Date("2026-10-21T10:05:00Z"));
+      setFilters({ market: "india", limit: 100 });
+      await vi.waitFor(() => expect(mockValueScan).toHaveBeenCalledTimes(3));
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("useValueScanSolid market identity", () => {
   test("clears the payload on a market change instead of keeping old rows", async () => {
     const [filters, setFilters] = createSignal<ValueFilters>({ market: "india", limit: 100 });

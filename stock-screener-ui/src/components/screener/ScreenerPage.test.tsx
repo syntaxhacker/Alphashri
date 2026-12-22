@@ -1540,6 +1540,49 @@ describe("ScreenerPage", () => {
     expect(scroller.parentElement?.style.marginLeft).toBe("0px");
   });
 
+  it("coalesces tab-strip measurements into one layout read per frame", async () => {
+    render(() => (
+      <UIProvider>
+        <ScreenerPage {...defaultProps} />
+      </UIProvider>
+    ), { initialRoute: "/screener" });
+
+    const scroller = (await screen.findByTestId("screener-tabs")) as HTMLElement;
+    let reads = 0;
+    Object.defineProperty(scroller, "scrollWidth", {
+      configurable: true,
+      get() {
+        reads += 1;
+        return 560;
+      },
+    });
+    Object.defineProperty(scroller, "clientWidth", {
+      configurable: true,
+      get() {
+        reads += 1;
+        return 280;
+      },
+    });
+    Object.defineProperty(scroller, "scrollLeft", { configurable: true, get: () => 200 });
+
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    try {
+      for (let i = 0; i < 5; i += 1) fireEvent.scroll(scroller);
+      // A scroll burst must not force layout per event.
+      expect(reads).toBe(0);
+      for (const cb of frames.splice(0)) cb(0);
+      // One measurement reads scrollWidth + clientWidth once per cue check.
+      expect(reads).toBe(4);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   // LAYOUT_CONTRACT §1: primary workspace chrome (tab strip + toolbar) ≤96px.
   // Not measurable in happy-dom (no layout), so the declared frame is asserted:
   // outer page padding + band height + the gap under the band.
