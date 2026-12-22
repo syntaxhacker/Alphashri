@@ -1,7 +1,7 @@
 import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
 import type { JSX } from "solid-js";
-import { Box, Divider, Text, Textarea, Tooltip } from "@/ui";
+import { Box, Divider, Text, Textarea, Tooltip, useDebouncedValue } from "@/ui";
 import { cn } from "@/ui/cn";
 import {
   IconAlertTriangle,
@@ -131,6 +131,9 @@ function focusablesIn(root: HTMLElement | undefined): HTMLElement[] {
   });
 }
 
+/** Settle before re-parsing the paste box just for its preview count. */
+export const PASTE_PARSE_DEBOUNCE_MS = 150;
+
 /**
  * Scan-scope toolbar.
  *
@@ -144,7 +147,15 @@ export function UniverseBar(props: UniverseBarProps) {
   const [pasteOpen, setPasteOpen] = createSignal(false);
   const [pasteText, setPasteText] = createSignal("");
   const pasteTitleId = `patterns-paste-title-${createUniqueId()}`;
-  const parsed = createMemo(() => parseSymbolList(pasteText()));
+  // The preview count re-parses the whole textarea on every keystroke; the
+  // apply path parses the live text itself, so a lagging preview can never
+  // apply a stale list.
+  const [debouncedPasteText] = useDebouncedValue(pasteText, PASTE_PARSE_DEBOUNCE_MS);
+  const parsed = createMemo(() => parseSymbolList(debouncedPasteText()));
+  // The Apply gate is a cheap live parse (the textarea is small): the
+  // debounced preview must never leave Apply enabled for text that yields no
+  // symbols (only separators/whitespace), where the click would be a no-op.
+  const parsedNow = () => parseSymbolList(pasteText());
   const customUniverse = () => props.customUniverse ?? "custom";
   const customSymbolCount = () => props.customSymbolCount ?? 0;
   let pasteTriggerEl: HTMLButtonElement | undefined;
@@ -213,8 +224,9 @@ export function UniverseBar(props: UniverseBarProps) {
   });
 
   const applyPaste = () => {
-    if (!parsed().length) return;
-    props.onPasteSymbols?.(parsed());
+    const symbols = parsedNow();
+    if (!symbols.length) return;
+    props.onPasteSymbols?.(symbols);
     closePaste();
     setPasteText("");
   };
@@ -514,7 +526,7 @@ export function UniverseBar(props: UniverseBarProps) {
               <button
                 type="button"
                 onClick={applyPaste}
-                disabled={parsed().length === 0}
+                disabled={parsedNow().length === 0}
                 data-testid="patterns-paste-symbols-apply"
                 className="inline-flex h-6 items-center rounded-fin bg-fin-primary px-2 text-xs font-semibold text-fin-bg transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >

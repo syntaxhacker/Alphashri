@@ -229,6 +229,10 @@ describe("PatternsPage chart-icon hover prefetch (real list view)", () => {
 
     // Clicking now opens from the warmed frame: the prefetched phases are
     // consumed instead of revalidated over the network.
+    // Warm the chart engine chunk the dock mounts lazily: this test measures
+    // the hover-prefetch contract, and on a loaded machine the on-demand
+    // transform of that chunk alone can outlast the default 1 s find timeout.
+    await import("@/components/patterns/PatternFullscreenView");
     fireEvent.click(chartButton);
     expect(await screen.findByTestId("patterns-chart-dock")).toBeInTheDocument();
     await waitFor(() =>

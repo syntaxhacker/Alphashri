@@ -135,9 +135,13 @@ export function useRovingRowNavigation(options: RovingRowNavigationOptions): Rov
   createEffect(() => {
     const el = options.container();
     if (!el) return;
-    const onScroll = (event: Event) => {
-      const scroller = event.target as HTMLElement | null;
-      if (!scroller || !scroller.classList.contains("paper-tanstack-scroll")) return;
+    let frame = 0;
+    let lastScroller: HTMLElement | null = null;
+    const applyScroll = () => {
+      frame = 0;
+      const scroller = lastScroller;
+      lastScroller = null;
+      if (!scroller) return;
       // Keyboard focus scrolls the row into view; keep the tab stop there
       // while it is visible instead of snapping back to the viewport's top.
       const height = rowHeight();
@@ -147,8 +151,26 @@ export function useRovingRowNavigation(options: RovingRowNavigationOptions): Rov
       if (rowVisible) return;
       setIndex(clamp(Math.floor(scroller.scrollTop / height)));
     };
+    const onScroll = (event: Event) => {
+      const scroller = event.target as HTMLElement | null;
+      if (!scroller || !scroller.classList.contains("paper-tanstack-scroll")) return;
+      lastScroller = scroller;
+      // One wheel burst fires dozens of events, and each measurement runs a
+      // row query plus a forced layout (getBoundingClientRect). Coalesce the
+      // burst into a single measurement on the next frame; the frame reads
+      // the scroller's live position, so the last event still wins.
+      if (frame !== 0) return;
+      if (typeof requestAnimationFrame !== "function") {
+        applyScroll();
+        return;
+      }
+      frame = requestAnimationFrame(applyScroll);
+    };
     el.addEventListener("scroll", onScroll, { passive: true, capture: true });
-    onCleanup(() => el.removeEventListener("scroll", onScroll, { capture: true }));
+    onCleanup(() => {
+      el.removeEventListener("scroll", onScroll, { capture: true });
+      if (frame !== 0) cancelAnimationFrame(frame);
+    });
   });
 
   const onKeyDown = (event: KeyboardEvent): boolean => {
@@ -234,30 +256,56 @@ export function PatternScrollRegion(props: PatternScrollRegionProps) {
   // once overflow is actually known. A test DOM without layout (happy-dom
   // reports clientWidth 0) therefore keeps the accessible region.
   const [overflowing, setOverflowing] = createSignal(true);
+  let measureFrame = 0;
 
   const measureOverflow = () => {
     const el = regionEl;
     if (!el) return;
+    // Read each layout value once: every read can force layout.
+    const clientWidth = el.clientWidth;
     // A zero-width box (hidden panel, or no layout engine) cannot report
     // overflow; never guess a region away from a keyboard user.
-    if (el.clientWidth <= 0) return;
-    setOverflowing(el.scrollWidth > el.clientWidth);
+    if (clientWidth <= 0) return;
+    setOverflowing(el.scrollWidth > clientWidth);
+  };
+
+  // Every measurement reads clientWidth/scrollWidth, which forces layout.
+  // Scroll and resize fire far faster than a frame, so a burst would thrash
+  // layout once per event; one measurement per animation frame is enough
+  // because the frame reads the live element (the last event still wins).
+  const scheduleMeasure = () => {
+    if (measureFrame !== 0) return;
+    if (typeof requestAnimationFrame !== "function") {
+      measureOverflow();
+      return;
+    }
+    measureFrame = requestAnimationFrame(() => {
+      measureFrame = 0;
+      measureOverflow();
+    });
   };
 
   onMount(() => {
     const el = regionEl;
     if (!el) return;
     const resize =
-      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureOverflow) : null;
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleMeasure) : null;
     resize?.observe(el);
     // The content can grow (more rows/columns) without resizing the region.
     for (const child of Array.from(el.children)) resize?.observe(child);
-    const onWindowResize = () => measureOverflow();
-    window.addEventListener("resize", onWindowResize);
+    // Scroll handlers only read layout and never prevent the scroll, so keep
+    // the listener passive and coalesce the burst on the next frame.
+    el.addEventListener("scroll", scheduleMeasure, { passive: true });
+    window.addEventListener("resize", scheduleMeasure);
     measureOverflow();
     onCleanup(() => {
       resize?.disconnect();
-      window.removeEventListener("resize", onWindowResize);
+      el.removeEventListener("scroll", scheduleMeasure);
+      window.removeEventListener("resize", scheduleMeasure);
+      if (measureFrame !== 0) {
+        cancelAnimationFrame(measureFrame);
+        measureFrame = 0;
+      }
     });
   });
 
@@ -304,7 +352,6 @@ export function PatternScrollRegion(props: PatternScrollRegionProps) {
         aria-label={overflowing() ? props.ariaLabel : undefined}
         tabIndex={overflowing() ? 0 : undefined}
         onKeyDown={onKeyDown}
-        onScroll={measureOverflow}
         className={cn(
           "min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-text",
           // A flex column bounds the table's Paper to this region's height, so

@@ -1,9 +1,16 @@
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
-import { Text } from "@/ui";
+import { Text, useDebouncedValue } from "@/ui";
 import { fetchIndexMembers } from "@/api/chartPatterns";
 import { MembersDrawer } from "@/components/common/MembersDrawer";
 import type { IndexMembersResponse } from "@/types/chartPatterns";
 import { formatNumberIN } from "@/utils/ui-helpers";
+
+/**
+ * Typing in the member filter rebuilds the whole member grid (an index can hold
+ * hundreds of rows); the input itself stays controlled by the live query, only
+ * the filtered list trails.
+ */
+export const INDEX_MEMBERS_FILTER_DEBOUNCE_MS = 150;
 
 export interface IndexMembersDrawerProps {
   open: boolean;
@@ -17,6 +24,19 @@ export function IndexMembersDrawer(props: IndexMembersDrawerProps) {
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [query, setQuery] = createSignal("");
+  // Bumped on every open. The debounced term trails its keystrokes, so a term
+  // from the previous search can outlive the input (which the open effect
+  // clears); tagging it with the generation it was typed in lets the filter
+  // reject that stale term immediately instead of for the debounce window.
+  const [openGeneration, setOpenGeneration] = createSignal(0);
+  // The search input renders `query` directly (never a frame behind the
+  // keystroke); only the grid rebuild reads the debounced term.
+  const [debouncedFilter] = useDebouncedValue(
+    () => ({ term: query(), generation: openGeneration() }),
+    INDEX_MEMBERS_FILTER_DEBOUNCE_MS,
+  );
+  const filterTerm = () =>
+    debouncedFilter().generation === openGeneration() ? debouncedFilter().term : "";
 
   createEffect(() => {
     const open = props.open;
@@ -27,6 +47,7 @@ export function IndexMembersDrawer(props: IndexMembersDrawerProps) {
     setError(null);
     setData(null);
     setQuery("");
+    setOpenGeneration((generation) => generation + 1);
     fetchIndexMembers(indexId)
       .then((response) => {
         if (active) setData(response);
@@ -44,7 +65,7 @@ export function IndexMembersDrawer(props: IndexMembersDrawerProps) {
 
   const symbols = createMemo(() => {
     const all = data()?.symbols ?? [];
-    const term = query().trim().toUpperCase();
+    const term = filterTerm().trim().toUpperCase();
     return term ? all.filter((symbol) => String(symbol).toUpperCase().includes(term)) : all;
   });
 

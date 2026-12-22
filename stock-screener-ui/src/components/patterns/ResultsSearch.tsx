@@ -1,5 +1,5 @@
-import { createEffect, createSignal, onCleanup, Show, untrack } from "solid-js";
-import { TextInput } from "@/ui";
+import { createEffect, createSignal, Show, untrack } from "solid-js";
+import { TextInput, useDebouncedValue } from "@/ui";
 import { IconSearch, IconX } from "@/ui/icons";
 import type { PatternFilters } from "@/types/chartPatterns";
 import { usePatternsNarrow } from "./narrowLayout";
@@ -29,16 +29,11 @@ export function ResultsSearch(props: ResultsSearchProps) {
   const narrow = usePatternsNarrow();
   const external = () => readResultsQuery(props.filters);
   const [value, setValue] = createSignal(external());
-  const [debounced, setDebounced] = createSignal(external());
+  // 300ms between the last keystroke and the filters.q commit (each commit
+  // refetches results). The shared hook clears its timer on re-run/unmount;
+  // blur and Enter do not cancel it, so a pending commit still lands.
+  const [debounced] = useDebouncedValue(value, 300);
   const [focused, setFocused] = createSignal(false);
-  let debounceTimer: number | undefined;
-
-  createEffect(() => {
-    const v = value();
-    window.clearTimeout(debounceTimer);
-    debounceTimer = window.setTimeout(() => setDebounced(v), 300);
-    onCleanup(() => window.clearTimeout(debounceTimer));
-  });
 
   let lastCommitted: string | null = null;
   // Streaming/store churn re-emits the pre-commit q while typing; only a
