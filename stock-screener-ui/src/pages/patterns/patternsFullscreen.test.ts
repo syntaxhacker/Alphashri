@@ -1564,6 +1564,64 @@ describe("usePatternFullscreen market threading (dock US fetch)", () => {
       fullscreenChartCacheKey("AAPL", "1D", "l", {}),
     );
   });
+
+  test("openFromSymbol derives market=usa from the active US index universe", async () => {
+    hook = renderSolidHook(() =>
+      usePatternFullscreen({ timeframe: "1D", universe: () => "us_dow" }),
+    );
+    const api = hook.result.current;
+
+    api.openFromSymbol("AAPL");
+    await settled(api);
+
+    expect(api.fullscreen()?.market).toBe("usa");
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) expect(opts).toMatchObject({ market: "usa" });
+    expect(vi.mocked(fetchQuotes)).not.toHaveBeenCalled();
+  });
+
+  test("openFromCard from a US index universe opens the US feed without an India universe scope", async () => {
+    vi.mocked(fetchSymbolChart).mockResolvedValue(chartPayload([makeHit(1, "2026-11-13")]));
+    hook = renderSolidHook(() =>
+      usePatternFullscreen({ timeframe: "1D", universe: () => "us_sp500" }),
+    );
+    const api = hook.result.current;
+
+    api.openFromCard(makeHit(1, "2026-11-13"));
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+
+    expect(api.fullscreen()?.market).toBe("usa");
+    expect(fetchOpts().length).toBeGreaterThan(0);
+    for (const opts of fetchOpts()) {
+      expect(opts).toMatchObject({ market: "usa" });
+      expect(opts).not.toHaveProperty("universe");
+    }
+    expect(vi.mocked(fetchQuotes)).not.toHaveBeenCalled();
+  });
+
+  test("a US frame dates candles and detection in ET, not IST", async () => {
+    // 02:00Z on Nov 14 is 21:00 ET on Nov 13 but 07:30 IST on Nov 14: the ET
+    // session key must not look newer than as_of=2026-11-13.
+    vi.mocked(fetchSymbolChart).mockResolvedValue({
+      ...chartPayload(),
+      candles: [{ t: "2026-11-14T02:00:00Z", o: 100, h: 101, l: 99, c: 100, v: 1 }],
+      stale: true,
+      as_of: "2026-11-13",
+      detection_as_of: "2026-11-14T02:00:00Z",
+    });
+    hook = renderSolidHook(() =>
+      usePatternFullscreen({ timeframe: "1D", universe: () => "us_sp500" }),
+    );
+    const api = hook.result.current;
+
+    api.openFromCard(makeHit(1, "2026-11-13"));
+    await vi.waitFor(() => expect(api.fullscreen()?.loading).toBe(false));
+
+    expect(api.fullscreen()?.market).toBe("usa");
+    expect(api.fullscreen()?.stale).toBe(true);
+    expect(api.fullscreen()?.dataAsOf).toBe("2026-11-13");
+    expect(api.fullscreen()?.detectionAsOf).toBe("2026-11-13");
+  });
 });
 
 describe("usePatternFullscreen (page) rapid reselection and phase-2 failure", () => {

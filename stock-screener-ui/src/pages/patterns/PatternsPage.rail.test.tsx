@@ -411,10 +411,11 @@ function r(jsx: () => JSX.Element) {
 
 /**
  * Pick an option in a local MultiSelect. The listbox opens on combobox focus,
- * and the option toggles through its checkbox (clicking the bare `li` is inert).
- * MultiSelect portals its listbox to document.body (it must escape the rail's
- * `overflow-y-auto`), so the query is document-scoped and picks the listbox
- * that owns the option — the presets select exposes same-named options.
+ * and the option row is the widget: its click toggles the selection (the mark
+ * inside is decorative, not a nested checkbox). MultiSelect portals its
+ * listbox to document.body (it must escape the rail's `overflow-y-auto`), so
+ * the query is document-scoped and picks the listbox that owns the option —
+ * the presets select exposes same-named options.
  */
 async function pickMultiOption(selectTestId: string, name: string | RegExp) {
   const root = screen.getByTestId(selectTestId);
@@ -429,7 +430,7 @@ async function pickMultiOption(selectTestId: string, name: string | RegExp) {
     return matches[matches.length - 1];
   });
   const option = within(listbox).getByRole("option", { name });
-  fireEvent.click(within(option).getByRole("checkbox"));
+  fireEvent.click(option);
 }
 
 describe("PatternsPage rail-modal", () => {

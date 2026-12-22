@@ -13,6 +13,11 @@ export const UNIVERSE_LABELS: Record<string, string> = {
   all_equity: "All NSE Equity",
   all_equity_tradeable: "All NSE Tradeable Equity",
   nse_fo: "NSE F&O",
+  // US index universes: the same ids and labels as the market screen
+  // (`config/marketUniverses.ts`), registered by the backend US lane.
+  us_sp500: "S&P 500",
+  us_nasdaq: "Nasdaq-100",
+  us_dow: "Dow 30",
 };
 
 /** Client pseudo-universe (the backend registry deliberately omits it). */
