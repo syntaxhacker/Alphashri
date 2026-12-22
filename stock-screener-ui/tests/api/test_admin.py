@@ -14,6 +14,9 @@ sys.path.insert(0, str(ROOT))
 from db.models import User
 from api.auth import hash_password, create_access_token
 
+# PR tier: these run in the fast shards, not only nightly.
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def admin_user(db: Session):
