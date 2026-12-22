@@ -3860,9 +3860,19 @@ async def get_results(request: Request, query: _ResultsQuery = Depends(_results_
     cached = _read_cache_get(_results_cache, cache_key)
     if cached is not None:
         return _conditional_json(request, *cached)
+    # One completed-job id list shared by the count/page/summary statements
+    # below; only when a universe narrows it (unscoped would be unbounded)
+    # and no explicit job scope is requested.
+    job_ids = None
+    if not query.filters.get("job_id") and query.filters.get("universe"):
+        try:
+            job_ids = store.candidate_job_ids(query.filters["universe"])
+        except Exception:
+            job_ids = None
     try:
         items, total, summary = store.query_results(
             query.filters, limit=query.limit, offset=query.offset,
+            job_ids=job_ids,
         )
     except Exception as exc:
         _chart_logger.warning("pattern results store query failed: %s", exc)
@@ -6567,6 +6577,13 @@ def _matrix_payload(universe: str, tf_ids: list, limit: int) -> dict:
     truncated = False
     all_items: list = []
     errors: dict[str, str] = {}
+    # Resolve the completed-job scope once for the whole request: every
+    # timeframe's dedupe statements reuse the same id list instead of
+    # re-running the correlated job EXISTS per candidate row.
+    try:
+        job_ids = store.candidate_job_ids(universe)
+    except Exception:
+        job_ids = None
     for tf in tf_ids:
         try:
             items, total, summary = store.query_results(
@@ -6575,6 +6592,7 @@ def _matrix_payload(universe: str, tf_ids: list, limit: int) -> dict:
                 offset=0,
                 include_summary=False,
                 include_52w=False,
+                job_ids=job_ids,
             )
         except Exception as exc:
             # Per-TF degradation stays (one broken timeframe must not blank

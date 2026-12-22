@@ -1301,7 +1301,29 @@ def _order_by(filters: dict):
     return (PatternHit.confidence.desc().nullslast(), PatternHit.id.desc())
 
 
-def _deduped_base(session, filters):
+def candidate_job_ids(universe: Optional[str] = None, session=None) -> list:
+    """Completed job ids for ``universe`` (every universe when omitted).
+
+    One bounded read shared by all deduped statements of a request: callers
+    pass the result as ``query_results(job_ids=...)`` so the per-row
+    correlated job EXISTS becomes a plain IN list. Opens and closes its own
+    session unless one is supplied.
+    """
+    owns_session = session is None
+    session = session or _new_session()
+    try:
+        query = session.query(PatternComputeJob.id).filter(
+            PatternComputeJob.status == "completed"
+        )
+        if universe:
+            query = query.filter(PatternComputeJob.universe == universe)
+        return [row[0] for row in query.all()]
+    finally:
+        if owns_session:
+            session.close()
+
+
+def _deduped_base(session, filters, job_ids=None):
     """Restrict hits to the newest row per pattern identity.
 
     Identity is ``(symbol, timeframe, pattern_id, start_date)`` and newest is the
@@ -1328,15 +1350,20 @@ def _deduped_base(session, filters):
         base = _apply_filters(
             session.query(PatternHit), filters, session, for_dedupe=True
         )
-        job_conditions = [
-            PatternComputeJob.id == PatternHit.job_id,
-            PatternComputeJob.status == "completed",
-        ]
-        if filters.get("universe"):
-            job_conditions.append(
-                PatternComputeJob.universe == filters["universe"]
-            )
-        job_predicates = (exists().where(*job_conditions),)
+        if job_ids is not None:
+            # Resolved once per request by the caller (candidate_job_ids): a
+            # plain IN list replaces the EXISTS evaluated per candidate row.
+            job_predicates = (PatternHit.job_id.in_(list(job_ids)),)
+        else:
+            job_conditions = [
+                PatternComputeJob.id == PatternHit.job_id,
+                PatternComputeJob.status == "completed",
+            ]
+            if filters.get("universe"):
+                job_conditions.append(
+                    PatternComputeJob.universe == filters["universe"]
+                )
+            job_predicates = (exists().where(*job_conditions),)
     ids_subq = (
         base.with_entities(func.max(PatternHit.id))
         .filter(
@@ -1369,7 +1396,8 @@ def _deduped_base(session, filters):
 
 
 def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
-                  include_summary: bool = True, include_52w: bool = True):
+                  include_summary: bool = True, include_52w: bool = True,
+                  job_ids: Optional[list] = None):
     """Return ``(items, total, summary)`` for the given filters.
 
     ``limit=None`` fetches every matching row (no ``LIMIT`` clause) — used by
@@ -1397,18 +1425,49 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
     ``include_52w=False`` skips the per-call LevelBook attach so a multi-
     timeframe reader can attach 52W gaps once via :func:`attach_52w_gaps`.
     Defaults preserve the historical full shape for every existing caller.
+
+    ``job_ids`` pre-resolves the completed-job scope once per request (see
+    :func:`candidate_job_ids`) so every statement reuses the id list instead
+    of re-running the correlated job EXISTS per candidate row. With ``limit``
+    set, offset 0 and both lite flags off, count/page/data-through collapse
+    into a single statement (window aggregates over the deduped base).
     """
     session = _new_session()
     try:
         base = _apply_filters(session.query(PatternHit), filters, session)
         if _needs_dedupe(filters):
-            base = _deduped_base(session, filters)
+            base = _deduped_base(session, filters, job_ids=job_ids)
         order_by = _order_by(filters)
-        total = base.count()
-        query = base.order_by(*order_by).offset(max(0, int(offset)))
-        if limit is not None:
-            query = query.limit(max(0, int(limit)))
-        rows = query.all()
+        # Lite read: one statement returns the capped page plus COUNT/MAX over
+        # the full filtered set as window aggregates, instead of re-running the
+        # deduped base once for count, once for the page and once for
+        # data_through. /matrix calls this per timeframe, so 3x becomes 1x.
+        lite = (
+            include_summary is False
+            and include_52w is False
+            and (offset or 0) == 0
+            and limit is not None
+        )
+        if lite:
+            probe = (
+                base.with_entities(
+                    PatternHit,
+                    func.count().over().label("total"),
+                    func.max(PatternHit.end_date).over().label("data_through"),
+                )
+                .order_by(*order_by)
+                .limit(int(limit) + 1)
+            )
+            probe_rows = probe.all()
+            total = int(probe_rows[0][1]) if probe_rows else 0
+            data_through = probe_rows[0][2] if probe_rows else None
+            rows = [row[0] for row in probe_rows[: int(limit)]]
+        else:
+            total = base.count()
+            query = base.order_by(*order_by).offset(max(0, int(offset)))
+            if limit is not None:
+                query = query.limit(max(0, int(limit)))
+            rows = query.all()
         items = []
         for row in rows:
             payload = _payload_dict(row.payload_json)
@@ -1422,6 +1481,8 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
 
         if include_summary:
             summary = _summary_for(session, filters, base, total)
+        elif lite:
+            summary = {"data_through": data_through, "patterns": total}
         else:
             try:
                 data_through = base.with_entities(func.max(PatternHit.end_date)).scalar()
