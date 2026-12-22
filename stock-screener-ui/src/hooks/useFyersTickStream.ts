@@ -16,9 +16,15 @@
  * Poll precedence (for the chart lane): while `isLive()` is true the stream is
  * authoritative and the poll must be suppressed; on disconnected / reconnecting /
  * market_closed the poll is the fallback. This module never starts a poll.
+ *
+ * State is per consumer, not one global aggregate: each hook mount aggregates
+ * only the sessions it holds, so a second chart lane's connected socket (or a
+ * sibling's market_closed) cannot mask the lane whose feed is actually down.
+ * The socket-level aggregate stays available as `aggregateState()`.
  */
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { API_BASE } from "@/api/config";
+import { finiteNumber } from "@/api/wireParse";
 import { getAccessToken } from "@/state/auth";
 
 const WS_PATH = "/ws/fyers/ticks";
@@ -91,8 +97,16 @@ interface Session {
   closing: boolean;
 }
 
+interface SymbolState {
+  state: FyersStreamState;
+  detail?: string;
+}
+
 interface Snapshot {
   ticks: Record<string, FyersTick>;
+  /** Latest state of each symbol's own subscription. */
+  states: Record<string, SymbolState>;
+  /** Socket-level aggregate across every mounted subscription. */
   state: FyersStreamState;
   detail?: string;
 }
@@ -108,30 +122,37 @@ function notify(): void {
 }
 
 function snapshot(): Snapshot {
-  return { ticks, state: streamState, detail: streamDetail };
+  const states: Record<string, SymbolState> = {};
+  for (const [symbol, session] of sessions) {
+    states[symbol] = { state: session.state, detail: session.detail };
+  }
+  return { ticks, states, state: streamState, detail: streamDetail };
 }
 
-function setAggregate(state: FyersStreamState, detail?: string): void {
-  if (streamState === state && streamDetail === detail) return;
-  streamState = state;
-  streamDetail = detail;
-  notify();
+/** Same precedence as the old global aggregate, applied to any subset. */
+function pickAggregate(entries: readonly SymbolState[]): SymbolState {
+  for (const state of PRIORITY) {
+    const match = entries.find((entry) => entry.state === state);
+    if (match) return { state, detail: match.detail };
+  }
+  return { state: "disconnected" };
 }
 
 function recomputeAggregate(): void {
-  const all = [...sessions.values()];
-  if (all.length === 0) {
-    setAggregate("disconnected");
-    return;
-  }
-  for (const state of PRIORITY) {
-    const match = all.find((session) => session.state === state);
-    if (match) {
-      setAggregate(state, match.detail);
-      return;
-    }
-  }
-  setAggregate("disconnected");
+  const next = pickAggregate(
+    [...sessions.values()].map((session) => ({
+      state: session.state,
+      detail: session.detail,
+    })),
+  );
+  streamState = next.state;
+  streamDetail = next.detail;
+}
+
+/** Recompute the socket-level aggregate and push a fresh snapshot. */
+function publish(): void {
+  recomputeAggregate();
+  notify();
 }
 
 function applyState(
@@ -142,7 +163,9 @@ function applyState(
   if (session.state === state && session.detail === detail) return;
   session.state = state;
   session.detail = detail;
-  recomputeAggregate();
+  // Notify on every session change, not only when the aggregate moves: a
+  // sibling's state is invisible to the aggregate but not to its consumer.
+  publish();
 }
 
 function detach(ws: WebSocket): void {
@@ -166,11 +189,12 @@ function handleFrame(data: unknown, session: Session): void {
 
   if (frame.type === "tick") {
     const payload = frame.data as Record<string, unknown> | null | undefined;
-    const ltp =
-      typeof payload?.ltp === "number"
-        ? payload.ltp
-        : Number(payload?.ltp ?? NaN);
-    if (!Number.isFinite(ltp)) return;
+    // Shared wire parser: finite numbers and non-blank numeric strings only.
+    // Unlike `Number()`, "" / "  " / true / [42] / null are rejected instead
+    // of being coerced to 0 / 1 / 42, so a malformed frame cannot walk the
+    // last candle to a bogus price.
+    const ltp = finiteNumber(payload?.ltp);
+    if (ltp === null) return;
     const brokerSymbol =
       typeof frame.symbol === "string" ? frame.symbol : session.symbol;
     const ts =
@@ -276,7 +300,7 @@ function teardownSession(session: Session): void {
   sessions.delete(session.symbol);
   const { [session.symbol]: _removed, ...rest } = ticks;
   ticks = rest;
-  recomputeAggregate();
+  publish();
 }
 
 function register(symbol: string): Session {
@@ -294,6 +318,7 @@ function register(symbol: string): Session {
     connect(session);
   }
   session.clients += 1;
+  publish();
   return session;
 }
 
@@ -307,7 +332,8 @@ export function __resetFyersTickStream(): void {
   for (const session of sessions.values()) teardownSession(session);
   sessions.clear();
   ticks = {};
-  setAggregate("disconnected");
+  streamState = "disconnected";
+  streamDetail = undefined;
   notify();
 }
 
@@ -316,17 +342,31 @@ export interface UseFyersTickStreamArgs {
   enabled?: () => boolean;
 }
 
+function normalizeSymbol(symbol: string): string {
+  return String(symbol).toUpperCase();
+}
+
 export interface FyersTickStreamApi {
   ticks: () => Readonly<Record<string, FyersTick>>;
   lastTick: (symbol: string) => FyersTick | null;
+  /** This consumer's state: aggregate over the sessions it holds, nothing else. */
   state: () => FyersStreamState;
   detail: () => string | undefined;
   connected: () => boolean;
-  /** Gate for the chart poll: true only when the stream is authoritative. */
+  /**
+   * Gate for the chart poll: true only when this consumer's feed is
+   * authoritative. A sibling lane's connected socket does not count.
+   */
   isLive: () => boolean;
   isDisconnected: () => boolean;
   isReconnecting: () => boolean;
   isMarketClosed: () => boolean;
+  /** Socket-level aggregate across every mounted consumer (old behaviour). */
+  aggregateState: () => FyersStreamState;
+  aggregateDetail: () => string | undefined;
+  /** Exact state of one symbol's subscription, or null when none exists. */
+  stateFor: (symbol: string) => FyersStreamState | null;
+  detailFor: (symbol: string) => string | undefined;
 }
 
 export function useFyersTickStream(
@@ -335,7 +375,7 @@ export function useFyersTickStream(
   const normalized = (): string[] =>
     args
       .symbols()
-      .map((symbol) => String(symbol).toUpperCase())
+      .map(normalizeSymbol)
       .filter(Boolean);
   const enabled = (): boolean => args.enabled?.() ?? true;
 
@@ -346,6 +386,9 @@ export function useFyersTickStream(
   });
 
   const held = new Map<string, Session>();
+  // Reactive mirror of `held` so the per-consumer state memo recomputes when
+  // the subscription set changes, not only when a socket state does.
+  const [heldSymbols, setHeldSymbols] = createSignal<readonly string[]>([]);
   createEffect(() => {
     const wanted = new Set(enabled() ? normalized() : []);
     for (const [symbol, session] of held) {
@@ -357,24 +400,37 @@ export function useFyersTickStream(
     for (const symbol of wanted) {
       if (!held.has(symbol)) held.set(symbol, register(symbol));
     }
+    setHeldSymbols([...held.keys()]);
   });
   onCleanup(() => {
     for (const session of held.values()) release(session);
     held.clear();
   });
 
-  const s = view;
+  /** State of this consumer's own subscriptions, never a sibling's. */
+  const own = createMemo(() =>
+    pickAggregate(
+      heldSymbols().map(
+        (symbol) => view().states[symbol] ?? { state: "disconnected" as const },
+      ),
+    ),
+  );
+
   return {
-    ticks: () => s().ticks,
-    lastTick: (symbol: string) => s().ticks[String(symbol).toUpperCase()] ?? null,
-    state: () => s().state,
-    detail: () => s().detail,
-    connected: () => s().state === "connected",
-    isLive: () => s().state === "connected",
-    isDisconnected: () => s().state === "disconnected" || s().state === "error",
+    ticks: () => view().ticks,
+    lastTick: (symbol: string) => view().ticks[normalizeSymbol(symbol)] ?? null,
+    state: () => own().state,
+    detail: () => own().detail,
+    connected: () => own().state === "connected",
+    isLive: () => own().state === "connected",
+    isDisconnected: () => own().state === "disconnected" || own().state === "error",
     isReconnecting: () =>
-      s().state === "reconnecting" || s().state === "connecting",
-    isMarketClosed: () => s().state === "market_closed",
+      own().state === "reconnecting" || own().state === "connecting",
+    isMarketClosed: () => own().state === "market_closed",
+    aggregateState: () => view().state,
+    aggregateDetail: () => view().detail,
+    stateFor: (symbol: string) => view().states[normalizeSymbol(symbol)]?.state ?? null,
+    detailFor: (symbol: string) => view().states[normalizeSymbol(symbol)]?.detail,
   };
 }
 

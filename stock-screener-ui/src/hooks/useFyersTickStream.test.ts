@@ -185,6 +185,85 @@ describe("useFyersTickStream", () => {
     }
   });
 
+  test("two consumers: each lane sees its own state, not a live sibling's", async () => {
+    const nifty = mount(["NIFTY"]);
+    const sensex = mount(["SENSEX"]);
+    await flush();
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    const [niftyWs, sensexWs] = FakeWebSocket.instances;
+
+    niftyWs.open();
+    niftyWs.emit(tick());
+    sensexWs.emit(
+      tick({ symbol: "SENSEX-INDEX", requested_symbol: "SENSEX", data: { ltp: 81_000 } }),
+    );
+
+    // Tick isolation is per symbol and unchanged by the state split.
+    expect(nifty.result.current.lastTick("NIFTY")?.ltp).toBe(24_850.5);
+    expect(sensex.result.current.lastTick("SENSEX")?.ltp).toBe(81_000);
+
+    // SENSEX is market_closed while NIFTY is live: the old aggregate made
+    // both lanes live because a single connected socket outranked the rest.
+    sensexWs.emit({ type: "status", state: "market_closed", reason: "market_closed" });
+    expect(nifty.result.current.isLive()).toBe(true);
+    expect(nifty.result.current.isMarketClosed()).toBe(false);
+    expect(sensex.result.current.isLive()).toBe(false);
+    expect(sensex.result.current.isMarketClosed()).toBe(true);
+
+    // The socket-level aggregate is still available when explicitly asked.
+    expect(nifty.result.current.aggregateState()).toBe("connected");
+    expect(sensex.result.current.aggregateState()).toBe("connected");
+    expect(nifty.result.current.stateFor("SENSEX")).toBe("market_closed");
+    expect(nifty.result.current.state()).toBe("connected");
+
+    // A dropped SENSEX socket only puts its own lane into reconnect.
+    sensexWs.drop();
+    await flush();
+    expect(nifty.result.current.isLive()).toBe(true);
+    expect(sensex.result.current.isLive()).toBe(false);
+    expect(sensex.result.current.isReconnecting()).toBe(true);
+    expect(nifty.result.current.isReconnecting()).toBe(false);
+  });
+
+  test("a sibling's market_closed does not mask this lane's disconnected state", async () => {
+    const nifty = mount(["NIFTY"]);
+    mount(["SENSEX"]);
+    await flush();
+    const [niftyWs, sensexWs] = FakeWebSocket.instances;
+
+    sensexWs.emit({ type: "status", state: "market_closed", reason: "market_closed" });
+    niftyWs.emit({ type: "status", state: "disconnected", reason: "no_token" });
+
+    expect(nifty.result.current.isDisconnected()).toBe(true);
+    expect(nifty.result.current.isMarketClosed()).toBe(false);
+    // The aggregate still applies the old precedence, where market_closed
+    // outranks disconnected.
+    expect(nifty.result.current.aggregateState()).toBe("market_closed");
+  });
+
+  test("ltp parsing accepts finite numbers and numeric strings, rejects malformed frames", async () => {
+    const hook = mount();
+    await flush();
+    const ws = FakeWebSocket.instances[0];
+
+    ws.emit(tick({ data: { ltp: "24850.5" } }));
+    expect(hook.result.current.lastTick("NIFTY")?.ltp).toBe(24_850.5);
+
+    // Number() used to coerce these to 0 / 1 / 42; finiteNumber() drops them,
+    // so a malformed frame cannot overwrite the last good price.
+    for (const bad of ["", "   ", true, [42], null, "abc", {}]) {
+      ws.emit(tick({ data: { ltp: bad } }));
+      expect(hook.result.current.lastTick("NIFTY")?.ltp).toBe(24_850.5);
+    }
+
+    ws.emit(tick({ data: {} }));
+    expect(hook.result.current.lastTick("NIFTY")?.ltp).toBe(24_850.5);
+
+    // Zero is a real price, not "unknown".
+    ws.emit(tick({ data: { ltp: 0 } }));
+    expect(hook.result.current.lastTick("NIFTY")?.ltp).toBe(0);
+  });
+
   test("connecting, market_open and error statuses are surfaced, not ignored", async () => {
     const hook = mount();
     await flush();
