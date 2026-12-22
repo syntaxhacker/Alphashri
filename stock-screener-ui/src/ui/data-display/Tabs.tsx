@@ -1,5 +1,6 @@
 import {
   createContext,
+  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
@@ -18,6 +19,9 @@ type TabsContextValue = {
   orientation: () => "horizontal" | "vertical" | undefined;
   tabIdFor: (value: string) => string;
   panelIdFor: (value: string) => string;
+  /** Custom ids from either half feed the shared registry, so ARIA never dangles. */
+  registerTabId: (value: string, id: string | undefined) => void;
+  registerPanelId: (value: string, id: string | undefined) => void;
   isPanelMounted: (value: string) => boolean;
   registerPanel: (value: string) => () => void;
   /** Roving tab stop: the active tab, or the first enabled one when none is. */
@@ -69,9 +73,38 @@ export function Tabs(props: UITabsProps) {
   };
 
   const uid = createUniqueId();
-  const idPart = (value: string) => String(value).replace(/[^A-Za-z0-9_-]/g, "_");
-  const tabIdFor = (value: string) => `${uid}-tab-${idPart(value)}`;
-  const panelIdFor = (value: string) => `${uid}-panel-${idPart(value)}`;
+  // Injective escaping: distinct values must never sanitize to the same id
+  // ("a b" and "a/b" both did under a plain [^A-Za-z0-9_-] -> "_" replace),
+  // otherwise two tabs/panels share an id and every ARIA link is ambiguous.
+  const idPart = (value: string) =>
+    Array.from(String(value))
+      .map((ch) =>
+        /[A-Za-z0-9-]/.test(ch) ? ch : `_${ch.codePointAt(0)!.toString(16)}_`,
+      )
+      .join("");
+  // Custom ids are declared independently on Tab and Panel; resolving them in
+  // one registry per value keeps aria-controls/aria-labelledby pointing at the
+  // ids that actually rendered (same pattern as Accordion's item context).
+  const [tabIdOverrides, setTabIdOverrides] = createSignal<ReadonlyMap<string, string>>(new Map());
+  const [panelIdOverrides, setPanelIdOverrides] = createSignal<ReadonlyMap<string, string>>(new Map());
+  const registerOverride = (
+    setter: typeof setTabIdOverrides,
+    value: string,
+    id: string | undefined,
+  ) => setter((prev) => {
+    if (id === undefined) {
+      if (!prev.has(value)) return prev;
+      const next = new Map(prev);
+      next.delete(value);
+      return next;
+    }
+    if (prev.get(value) === id) return prev;
+    const next = new Map(prev);
+    next.set(value, id);
+    return next;
+  });
+  const tabIdFor = (value: string) => tabIdOverrides().get(value) ?? `${uid}-tab-${idPart(value)}`;
+  const panelIdFor = (value: string) => panelIdOverrides().get(value) ?? `${uid}-panel-${idPart(value)}`;
   // A tab strip can drive content rendered outside <Tabs>, so a panel id may
   // never exist in the DOM. aria-controls is optional on role=tab; emit it only
   // while the matching panel is actually mounted, never as a dangling IDREF.
@@ -105,6 +138,8 @@ export function Tabs(props: UITabsProps) {
     orientation: () => known.orientation,
     tabIdFor,
     panelIdFor,
+    registerTabId: (value, id) => registerOverride(setTabIdOverrides, value, id),
+    registerPanelId: (value, id) => registerOverride(setPanelIdOverrides, value, id),
     isPanelMounted: (value) => mountedPanels().has(value),
     registerPanel,
     tabStopValue,
@@ -207,9 +242,16 @@ export function Tab(props: UITabProps) {
     "id",
     "data-testid",
   ]);
-  const { value, onChange, orientation, tabIdFor, panelIdFor, isPanelMounted, registerTab, tabStopValue } = useTabsContext();
+  const { value, onChange, orientation, tabIdFor, panelIdFor, isPanelMounted, registerTab, registerTabId, tabStopValue } = useTabsContext();
   const active = createMemo(() => value() === known.value);
   const vertical = createMemo(() => orientation() === "vertical");
+  createEffect(() => {
+    const value = known.value;
+    registerTabId(value, known.id);
+    // Runs before the next effect pass and on disposal, so a changed value or
+    // unmount never leaves a stale custom id in the registry.
+    onCleanup(() => registerTabId(value, undefined));
+  });
   onCleanup(registerTab({ value: known.value, disabled: () => known.disabled === true }));
 
   const handleClick = () => {
@@ -236,7 +278,7 @@ export function Tab(props: UITabProps) {
   return (
     <button
       type="button"
-      id={known.id ?? tabIdFor(known.value)}
+      id={tabIdFor(known.value)}
       role="tab"
       aria-selected={active()}
       aria-controls={isPanelMounted(known.value) ? panelIdFor(known.value) : undefined}
@@ -257,15 +299,20 @@ export function Tab(props: UITabProps) {
 
 export function TabsPanel(props: UITabsPanelProps) {
   const [known, rest] = splitProps(props, ["value", "keepMounted", "children", "className", "style", "id", "data-testid"]);
-  const { value, tabIdFor, panelIdFor, registerPanel } = useTabsContext();
+  const { value, tabIdFor, panelIdFor, registerPanel, registerPanelId } = useTabsContext();
   const isActive = createMemo(() => value() === known.value);
   const cls = cn("ui-tabs-panel", "py-1 min-w-0 min-h-0", known.className);
+  createEffect(() => {
+    const value = known.value;
+    registerPanelId(value, known.id);
+    onCleanup(() => registerPanelId(value, undefined));
+  });
   onCleanup(registerPanel(known.value));
 
   return (
     <Show when={isActive() || known.keepMounted}>
       <div
-        id={known.id ?? panelIdFor(known.value)}
+        id={panelIdFor(known.value)}
         role="tabpanel"
         aria-labelledby={tabIdFor(known.value)}
         hidden={!isActive()}

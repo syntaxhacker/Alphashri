@@ -11,6 +11,9 @@ services:
       - "8765:8765"
     environment:
       - PORT=${PORT:-8765}
+      # Explicit production flag: an unset ENVIRONMENT is no longer a dev
+      # default, and the public dev JWT secret is refused outside dev/test.
+      - ENVIRONMENT=${ENVIRONMENT:-production}
       # Was LOG_LEVEL=INFO (inert). WARNING preserves pre-wiring prod
       # visibility; set INFO/DEBUG deliberately via BACKEND_LOG_LEVEL.
       - BACKEND_LOG_LEVEL=${BACKEND_LOG_LEVEL:-WARNING}

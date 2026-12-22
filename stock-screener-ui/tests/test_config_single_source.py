@@ -52,7 +52,7 @@ def test_all_shared_settings_are_reexported_from_root():
 
 @pytest.mark.unit
 def test_canonical_settings_are_shared_by_both_processes():
-    with patch.dict(os.environ, {}, clear=True):
+    with patch.dict(os.environ, {"ENVIRONMENT": "local"}, clear=True):
         _reload_config_without_dotenv()
         assert config.ALLOWED_ORIGINS == config._root_config.ALLOWED_ORIGINS
         assert config.ALLOWED_ORIGIN_PATTERNS == config._root_config.ALLOWED_ORIGIN_PATTERNS
@@ -79,7 +79,7 @@ def test_canonical_settings_are_shared_by_both_processes():
             "api_secret_primary", "username", "password",
         }
 
-    with patch.dict(os.environ, {"DATABASE_URL": "sqlite:///./db/alphashri.db"}, clear=True):
+    with patch.dict(os.environ, {"DATABASE_URL": "sqlite:///./db/alphashri.db", "ENVIRONMENT": "local"}, clear=True):
         _reload_config_without_dotenv()
         assert config.DATABASE_URL == f"sqlite:///{UI_DIR / 'db' / 'alphashri.db'}"
     importlib.reload(config)
@@ -88,7 +88,7 @@ def test_canonical_settings_are_shared_by_both_processes():
 @pytest.mark.unit
 def test_database_default_is_the_real_db_for_both_processes():
     real_db = UI_DIR / "db" / "alphashri.db"
-    with patch.dict(os.environ, {}, clear=True):
+    with patch.dict(os.environ, {"ENVIRONMENT": "local"}, clear=True):
         _reload_config_without_dotenv()
         assert config.DATABASE_URL == config._root_config.DATABASE_URL
         assert config.DATABASE_URL == f"sqlite:///{real_db}"
@@ -97,9 +97,33 @@ def test_database_default_is_the_real_db_for_both_processes():
         if real_db.exists():
             assert real_db.stat().st_size > 100_000
 
-    with patch.dict(os.environ, {"DATABASE_URL": "sqlite:///./db/alphashri.db"}, clear=True):
+    with patch.dict(os.environ, {"DATABASE_URL": "sqlite:///./db/alphashri.db", "ENVIRONMENT": "local"}, clear=True):
         _reload_config_without_dotenv()
         assert config.DATABASE_URL == f"sqlite:///{real_db}"
+    importlib.reload(config)
+
+
+@pytest.mark.unit
+def test_unset_environment_without_jwt_secret_fails_closed():
+    """No ENVIRONMENT is not an implicit dev environment."""
+    with patch.dict(os.environ, {}, clear=True):
+        with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
+            _reload_config_without_dotenv()
+    importlib.reload(config)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "dev_env",
+    [{"ENVIRONMENT": "local"}, {"ENVIRONMENT": "test"}, {"CI_MODE": "1"}],
+    ids=["local", "test", "ci_mode"],
+)
+def test_explicit_dev_flags_get_the_dev_jwt_secret(dev_env):
+    with patch.dict(os.environ, dev_env, clear=True):
+        _reload_config_without_dotenv()
+        assert config.JWT_SECRET_KEY == (
+            "alphashri-dev-secret-key-do-not-use-in-production"
+        )
     importlib.reload(config)
 
 

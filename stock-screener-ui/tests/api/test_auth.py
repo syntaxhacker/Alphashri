@@ -1134,7 +1134,88 @@ class TestRefreshRotation:
         finally:
             engine.dispose()
 
-        assert sorted(results) == [False, True]
+        assert sorted(result is not None for result in results) == [False, True]
+
+    def test_replay_revoke_cannot_race_the_minted_successor(self, tmp_path, test_user, db):
+        """The loser's family revoke must never commit between the winner's
+        CAS and the winner's mint.
+
+        The after_commit hook runs the replay right after the CAS commits --
+        the exact window the old code left open. The successor row must
+        already exist there, so the family revoke catches it.
+        """
+        from sqlalchemy import create_engine, event as sa_event
+        from sqlalchemy.orm import sessionmaker
+
+        from api import auth
+        from db.database import Base
+
+        token = auth.create_refresh_token(test_user.id, db)
+        jti = auth.decode_token(token)["jti"]
+
+        engine = create_engine(
+            f"sqlite:///{tmp_path / 'interleave.db'}",
+            connect_args={"timeout": 30},
+        )
+        Base.metadata.create_all(engine)
+        SessionLocal = sessionmaker(bind=engine)
+
+        seed = SessionLocal()
+        try:
+            seed.add(UserSession(
+                id=jti,
+                user_id=test_user.id,
+                expires_at=datetime.utcnow() + timedelta(days=1),
+                revoked=False,
+            ))
+            seed.commit()
+        finally:
+            seed.close()
+
+        replay_result = {}
+        armed = True
+
+        @sa_event.listens_for(SessionLocal, "after_commit")
+        def _replay_after_winner_cas(session):
+            nonlocal armed
+            if not armed:
+                return
+            armed = False
+            replayer = SessionLocal()
+            try:
+                replay_result["value"] = auth._rotate_refresh_session(
+                    replayer, jti, test_user.id
+                )
+            finally:
+                replayer.close()
+
+        winner = SessionLocal()
+        try:
+            result = auth._rotate_refresh_session(winner, jti, test_user.id)
+        finally:
+            winner.close()
+        sa_event.remove(SessionLocal, "after_commit", _replay_after_winner_cas)
+
+        assert replay_result["value"] is None
+        assert result is not None
+        # Old shape of the function: the endpoint minted after it returned.
+        # Keep that path runnable so this test really fails without the fix.
+        if not isinstance(result, str):
+            late = SessionLocal()
+            try:
+                result = auth.create_refresh_token(test_user.id, late)
+            finally:
+                late.close()
+
+        new_jti = auth.decode_token(result)["jti"]
+        check = SessionLocal()
+        try:
+            row = check.query(UserSession).filter(UserSession.id == new_jti).one()
+            # The replay revoked the family; the successor must not survive.
+            assert row.revoked is True
+        finally:
+            check.close()
+            engine.dispose()
 
 
 class TestLoginThrottle:
@@ -1181,6 +1262,68 @@ class TestLoginThrottle:
             "email": test_user.email, "password": test_password,
         }).status_code == 200
         assert ("account", test_user.email.lower()) not in auth._login_failures
+
+
+class TestClientIpTrust:
+    """X-Forwarded-For only counts when the socket peer is a trusted proxy."""
+
+    @staticmethod
+    def _request(peer: str, forwarded: Optional[str] = None):
+        from types import SimpleNamespace
+
+        headers = {}
+        if forwarded is not None:
+            headers["x-forwarded-for"] = forwarded
+        return SimpleNamespace(
+            client=SimpleNamespace(host=peer),
+            headers=headers,
+        )
+
+    def test_forwarded_for_is_ignored_from_an_untrusted_peer(self, monkeypatch):
+        from api import auth
+
+        monkeypatch.setattr(auth.config, "TRUSTED_PROXY_IPS", [])
+        request = self._request("198.51.100.7", "203.0.113.9")
+        assert auth._client_ip(request) == "198.51.100.7"
+
+    def test_forwarded_for_is_used_from_a_trusted_proxy(self, monkeypatch):
+        from api import auth
+
+        monkeypatch.setattr(auth.config, "TRUSTED_PROXY_IPS", ["127.0.0.1"])
+        request = self._request("127.0.0.1", "203.0.113.9")
+        assert auth._client_ip(request) == "203.0.113.9"
+
+    def test_forwarded_chain_is_walked_right_to_left_past_trusted_proxies(self, monkeypatch):
+        from api import auth
+
+        monkeypatch.setattr(auth.config, "TRUSTED_PROXY_IPS", ["127.0.0.1", "10.0.0.0/8"])
+        # The leftmost hop is client-supplied; the rightmost untrusted hop is
+        # the address our proxy actually saw.
+        request = self._request("127.0.0.1", "6.6.6.6, 203.0.113.9, 10.0.0.5")
+        assert auth._client_ip(request) == "203.0.113.9"
+
+    def test_spoofed_header_cannot_fill_a_third_party_bucket(
+        self, client: TestClient, test_user: User, monkeypatch
+    ):
+        from api import auth
+
+        auth.reset_login_throttle()
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 3)
+        monkeypatch.setattr(auth.config, "TRUSTED_PROXY_IPS", [])
+        try:
+            for _ in range(3):
+                response = client.post(
+                    "/api/auth/login",
+                    json={"email": test_user.email, "password": "wrong-password"},
+                    headers={"X-Forwarded-For": "203.0.113.9"},
+                )
+                assert response.status_code == 401
+
+            # The spoofed address got no failures; the real peer got them all.
+            assert ("ip", "203.0.113.9") not in auth._login_failures
+            assert ("ip", "testclient") in auth._login_failures
+        finally:
+            auth.reset_login_throttle()
 
 
 class TestPasswordPolicy:

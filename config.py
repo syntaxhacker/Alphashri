@@ -45,6 +45,17 @@ ALLOWED_ORIGIN_PATTERNS = os.getenv(
 ).split(",")
 ALLOWED_ORIGIN_PATTERNS = [p.strip() for p in ALLOWED_ORIGIN_PATTERNS if p.strip()]
 
+# Reverse proxies allowed to speak for the client via X-Forwarded-For (login
+# throttling). Comma-separated IPs/CIDRs; empty trusts nobody and the socket
+# peer address is used. Never a wildcard: a spoofed header would otherwise let
+# an attacker fill someone else's failure bucket.
+TRUSTED_PROXY_IPS = [
+    _proxy.strip()
+    for _proxy in os.getenv("TRUSTED_PROXY_IPS", "").split(",")
+    if _proxy.strip()
+]
+
+
 def is_origin_allowed(origin: str) -> bool:
     if origin in ALLOWED_ORIGINS:
         return True
@@ -78,9 +89,13 @@ _DEV_ENVIRONMENTS = {"local", "dev", "development", "test", "testing", "ci"}
 
 
 def is_dev_or_test_environment() -> bool:
+    # No implicit "local" default: an unset ENVIRONMENT must never opt a
+    # deployment into the public dev secret. Local runs set ENVIRONMENT=local
+    # (env templates / start script) and CI sets CI_MODE=1.
     if os.getenv("CI_MODE", "").strip().lower() in ("1", "true", "yes", "on"):
         return True
-    return (os.getenv("ENVIRONMENT") or "local").strip().lower() in _DEV_ENVIRONMENTS
+    environment = (os.getenv("ENVIRONMENT") or "").strip().lower()
+    return environment in _DEV_ENVIRONMENTS
 
 
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY") or os.getenv("BACKEND_JWT_SECRET")

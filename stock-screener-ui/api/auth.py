@@ -187,24 +187,56 @@ _login_lock = threading.Lock()
 _LOGIN_FAILURES_MAX_KEYS = 10_000
 
 
+def _trusted_proxy_networks() -> list:
+    """Parsed TRUSTED_PROXY_IPS (IPs or CIDRs); malformed entries are ignored."""
+    from ipaddress import ip_network
+
+    raw = getattr(config, "TRUSTED_PROXY_IPS", ()) or ()
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    networks = []
+    for entry in raw:
+        try:
+            networks.append(ip_network(str(entry).strip(), strict=False))
+        except ValueError:
+            continue
+    return networks
+
+
+def _is_trusted_proxy(host: str) -> bool:
+    from ipaddress import ip_address
+
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return False
+    return any(address in network for network in _trusted_proxy_networks())
+
+
 def _client_ip(request: Optional[Request]) -> str:
     """Client address for throttling.
 
-    Behind a reverse proxy every request shares the proxy's address, which
-    would turn one attacker into a lockout of all users, so the forwarded
-    chain is preferred. It is spoofable, which only bypasses the IP counter:
-    the per-account counter is keyed by the submitted email and still holds.
+    X-Forwarded-For is only honoured when the socket peer is a configured
+    trusted proxy (TRUSTED_PROXY_IPS); otherwise anyone could spoof the header
+    and aim failures at a third party's bucket. Walking the chain from the
+    right skips our proxies and stops at the first address they did not
+    append, so a client-supplied prefix cannot win either.
     """
     if request is None:
         return "unknown"
+    peer = request.client.host if request.client is not None else None
+    peer = peer or "unknown"
+    if peer == "unknown" or not _is_trusted_proxy(peer):
+        return peer
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        first = forwarded.split(",")[0].strip()
-        if first:
-            return first
-    if request.client is None:
-        return "unknown"
-    return request.client.host or "unknown"
+        hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
+        for hop in reversed(hops):
+            if not _is_trusted_proxy(hop):
+                return hop[:64]
+        if hops:
+            return hops[0][:64]
+    return peer
 
 
 def _recent_failures(key: tuple[str, str], now: float) -> list[float]:
@@ -360,16 +392,24 @@ def _revoke_all_sessions(db: Session, user_id: int) -> int:
     return int(result.rowcount or 0)
 
 
-def _rotate_refresh_session(db: Session, jti: str, user_id: int) -> bool:
-    """Consume a refresh session exactly once.
+def _rotate_refresh_session(db: Session, jti: str, user_id: int) -> Optional[str]:
+    """Consume a refresh session exactly once and mint its successor.
 
     The conditional UPDATE is the whole decision: two concurrent refreshes of
-    the same token cannot both see ``revoked == False`` and both win. Losing
-    the race means the token was already used (or never existed); if the row
-    exists it is a replay, so every session of that user is revoked.
+    the same token cannot both see ``revoked == False`` and both win. The
+    successor row is inserted in the *same transaction* as that UPDATE, so a
+    losing replay's family revoke can never commit in between and miss it: the
+    replay only becomes possible after this transaction commits, and its
+    ``UPDATE ... WHERE NOT revoked`` then sees the new row too.
+
+    Returns the new refresh token on success. Losing the race means the token
+    was already used (or never existed); if the row exists it is a replay, so
+    every session of that user is revoked and None is returned.
     """
     from db.models import UserSession as _UserSession
 
+    expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    new_jti = secrets.token_hex(16)
     result = db.execute(
         update(_UserSession)
         .where(
@@ -379,16 +419,18 @@ def _rotate_refresh_session(db: Session, jti: str, user_id: int) -> bool:
         )
         .values(revoked=True)
     )
-    db.commit()
     if int(result.rowcount or 0) == 1:
-        return True
+        db.add(_UserSession(id=new_jti, user_id=user_id, expires_at=expire))
+        db.commit()
+        return _refresh_token_jwt(user_id, new_jti, expire)
 
+    db.commit()
     replayed = db.query(_UserSession).filter(
         _UserSession.id == jti, _UserSession.user_id == user_id
     ).first()
     if replayed is not None:
         _revoke_all_sessions(db, user_id)
-    return False
+    return None
 
 
 def _token_jti(token: str) -> Optional[str]:
@@ -504,14 +546,9 @@ def create_access_token(
     return token, jti
 
 
-def create_refresh_token(user_id: int, db: Session) -> str:
-    """Create refresh token and store session in database."""
+def _refresh_token_jwt(user_id: int, jti: str, expire: datetime) -> str:
+    """Sign a refresh JWT for an already-decided session id/expiry."""
     import jwt
-
-    from db.models import UserSession as _UserSession
-
-    expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
-    jti = secrets.token_hex(16)
 
     payload = {
         "sub": str(user_id),
@@ -520,8 +557,16 @@ def create_refresh_token(user_id: int, db: Session) -> str:
         "exp": expire,
         "iat": datetime.now(timezone.utc),
     }
+    return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
 
-    token = jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
+
+def create_refresh_token(user_id: int, db: Session) -> str:
+    """Create refresh token and store session in database."""
+    from db.models import UserSession as _UserSession
+
+    expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    jti = secrets.token_hex(16)
+    token = _refresh_token_jwt(user_id, jti, expire)
 
     # Store session in database
     session = _UserSession(
@@ -786,7 +831,8 @@ def refresh_token(
             detail="Invalid or expired refresh token",
         )
 
-    if not jti or not _rotate_refresh_session(db, jti, user_id):
+    new_refresh_token = _rotate_refresh_session(db, jti, user_id) if jti else None
+    if not new_refresh_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session not found or revoked",
@@ -796,8 +842,6 @@ def refresh_token(
     # user so the next request re-checks it instead of serving it for the TTL.
     invalidate_user_cache(user_id)
 
-    # Create new tokens
-    new_refresh_token = create_refresh_token(user_id, db)
     access_token, _ = create_access_token(
         user_id, session_id=_token_jti(new_refresh_token)
     )

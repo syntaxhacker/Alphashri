@@ -43,6 +43,7 @@ _REEXPORTED_NAMES = (
     "PORT",
     "ALLOWED_ORIGINS",
     "ALLOWED_ORIGIN_PATTERNS",
+    "TRUSTED_PROXY_IPS",
     "is_origin_allowed",
     "DATABASE_URL",
     # LOCAL_DB_PATH stays local: it is only defined when DATABASE_URL is unset
