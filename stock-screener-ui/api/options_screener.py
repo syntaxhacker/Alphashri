@@ -202,7 +202,7 @@ def parse_instruments(raw) -> list[dict]:
 
 
 def load_contracts(force: bool = False) -> list[dict]:
-    """Parse the 43 MB instruments file once per hour."""
+    """Project NSE_FO equity CE contracts from the shared master (hourly cache)."""
     now = time.monotonic()
     cached = _INSTRUMENTS_CACHE.get("data")
     if (
@@ -211,7 +211,9 @@ def load_contracts(force: bool = False) -> list[dict]:
         and now - _INSTRUMENTS_CACHE.get("ts", 0.0) < INSTRUMENTS_TTL_SEC
     ):
         return cached
-    raw = json.loads(_instruments_path().read_text(encoding="utf-8"))
+    from utils import instrument_master
+
+    raw = instrument_master.load_instruments(_instruments_path())
     parsed = parse_instruments(raw)
     _INSTRUMENTS_CACHE["data"] = parsed
     _INSTRUMENTS_CACHE["ts"] = now

@@ -213,6 +213,12 @@ def client():
 
 @pytest.fixture(autouse=True)
 def clear_state():
+    # A background refresh started by the previous test can still be running
+    # and write the memory cache after this fixture clears it (observed once in
+    # CI as a spurious warm hit). Let it drain first; the wait is a no-op when
+    # nothing is in flight and is bounded so a stuck thread cannot hang a test.
+    if _inflight:
+        _wait_for(lambda: not _inflight, timeout=2.0)
     _cache.clear()
     _inflight.clear()
     _force_last_at.clear()
@@ -1292,6 +1298,73 @@ def test_singleflight_force_requests_are_one_scan():
     assert all(r["cached"] is False and r["stale"] is False for r in results)
 
 
+def test_concurrent_stale_reads_launch_one_refresh():
+    """5 concurrent stale reads -> 1 background refresh.
+
+    Every caller gets the stale body immediately; once the refresh finishes
+    the next read is fresh. This is the per-key in-flight join in
+    ``_maybe_start_background_refresh``, counted at the upstream.
+    """
+    _cache.clear()
+    _inflight.clear()
+    key = ("all_equity", MAX_LIMIT)
+    _seed_entry(key, age_sec=OFF_TTL_SECONDS + 30)  # expired in live and closed markets
+    stale_rows = [dict(row) for row in _cache[key]["rows"]]
+
+    def slow_scan(*args, **kwargs):
+        sleep(0.3)
+        return _frame([RELIANCE_ROW])
+
+    with patch("api.market_screen.snapshot.scan_frame", side_effect=slow_scan) as scan, \
+            patch("api.market_screen.snapshot.tv_feed_status",
+                  return_value={"mode": "streaming"}):
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            results = list(pool.map(
+                lambda _: build_snapshot("all_equity", MAX_LIMIT), range(5)))
+        assert _wait_for(lambda: not _inflight)
+
+        assert scan.call_count == 1  # N stale serves, one upstream refresh
+        for result in results:
+            assert result["stale"] is True and result["cached"] is True
+            assert result["rows"] == stale_rows  # stale body, served immediately
+
+        fresh = build_snapshot("all_equity", MAX_LIMIT)
+        assert fresh["stale"] is False and fresh["cached"] is True
+        assert fresh["rows"][0]["symbol"] == "RELIANCE"
+        assert scan.call_count == 1
+
+
+def test_failed_background_refresh_retries_next_time():
+    """A failed refresh releases its slot: the next stale read retries it."""
+    _cache.clear()
+    _inflight.clear()
+    key = ("all_equity", MAX_LIMIT)
+    _seed_entry(key, age_sec=OFF_TTL_SECONDS + 30)  # expired in live and closed markets
+
+    calls = {"n": 0}
+
+    def flaky_scan(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("upstream down")
+        return _frame([RELIANCE_ROW])
+
+    with patch("api.market_screen.snapshot.scan_frame", side_effect=flaky_scan), \
+            patch("api.market_screen.snapshot.tv_feed_status",
+                  return_value={"mode": "streaming"}):
+        first = build_snapshot("all_equity", MAX_LIMIT)
+        assert first["stale"] is True
+        assert _wait_for(lambda: not _inflight)  # failed refresh cleared its slot
+
+        second = build_snapshot("all_equity", MAX_LIMIT)  # retries, not poisoned
+        assert second["stale"] is True
+        assert _wait_for(lambda: not _inflight)
+
+        assert calls["n"] == 2  # one failed + one retried upstream call
+        fresh = build_snapshot("all_equity", MAX_LIMIT)
+        assert fresh["stale"] is False and fresh["rows"][0]["symbol"] == "RELIANCE"
+
+
 
 def test_cold_start_serves_disk_stale_snapshot():
     """No memory cache + disk snapshot -> immediate stale serve from disk,
@@ -1414,6 +1487,70 @@ def test_old_pickle_stale_file_is_ignored():
     pkl.write_bytes(b"\x80\x04N.")  # a valid pickle stream, never decoded
     assert pkl.exists()
     assert snapshot_mod._load_stale_snapshot("all_equity", MAX_LIMIT) is None
+
+
+def test_stale_snapshot_envelope_identifies_key_and_schema(tmp_path, monkeypatch):
+    """The disk envelope is versioned and self-identifying."""
+    monkeypatch.setattr(snapshot_mod, "_STALE_DIR", tmp_path)
+    stored = time()
+    _save_stale_snapshot(
+        "all_equity", 17, stored, "2026-01-05T00:00:00+05:30", "streaming",
+        [EXPECTED_RELIANCE_ROW],
+    )
+    path = _stale_path("all_equity", 17)
+    on_disk = json.loads(path.read_text(encoding="utf-8"))
+    assert on_disk["schema"] == snapshot_mod._DISK_SCHEMA
+    assert on_disk["universe"] == "all_equity"
+    assert on_disk["limit"] == 17
+    assert on_disk["stored_at"] == stored
+    assert on_disk["as_of"] == "2026-01-05T00:00:00+05:30"
+    assert on_disk["update_mode"] == "streaming"
+    assert snapshot_mod._load_stale_snapshot("all_equity", 17) == on_disk
+
+
+def test_stale_snapshot_wrong_schema_is_ignored(tmp_path, monkeypatch):
+    """A file from another envelope version is never misread."""
+    monkeypatch.setattr(snapshot_mod, "_STALE_DIR", tmp_path)
+    _save_stale_snapshot(
+        "all_equity", 17, time(), "asof", "streaming", [EXPECTED_RELIANCE_ROW]
+    )
+    path = _stale_path("all_equity", 17)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["schema"] = snapshot_mod._DISK_SCHEMA + 1
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert snapshot_mod._load_stale_snapshot("all_equity", 17) is None
+
+
+def test_stale_snapshot_misplaced_key_is_ignored(tmp_path, monkeypatch):
+    """An envelope copied under another universe/limit key is not served."""
+    monkeypatch.setattr(snapshot_mod, "_STALE_DIR", tmp_path)
+    _save_stale_snapshot(
+        "all_equity", 17, time(), "asof", "streaming", [EXPECTED_RELIANCE_ROW]
+    )
+    _stale_path("nifty50", 17).write_text(
+        _stale_path("all_equity", 17).read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    assert snapshot_mod._load_stale_snapshot("nifty50", 17) is None
+    assert snapshot_mod._load_stale_snapshot("all_equity", 17) is not None
+
+
+def test_stale_snapshot_prune_bounds_entries(tmp_path, monkeypatch):
+    """Expired snapshots and the file cap are pruned; shared-dir files are not."""
+    monkeypatch.setattr(snapshot_mod, "_STALE_DIR", tmp_path)
+    monkeypatch.setattr(snapshot_mod, "_DISK_MAX_FILES", 2)
+    old = time() - 2 * _STALE_MAX_AGE_SEC
+    expired = tmp_path / "snapshot_stale_old_1.json"
+    expired.write_text("{}", encoding="utf-8")
+    os.utime(expired, (old, old))
+    foreign = tmp_path / "screener_cache_screener_abc.json"  # another subsystem
+    foreign.write_text("{}", encoding="utf-8")
+    os.utime(foreign, (old, old))
+
+    _save_stale_snapshot("all_equity", 17, time(), "asof", "streaming", [EXPECTED_RELIANCE_ROW])
+    assert not expired.exists()  # expired snapshot pruned
+    assert foreign.exists()  # never touch files owned by the other caches
+    assert _stale_path("all_equity", 17).exists()
+    assert len(list(tmp_path.glob("snapshot_stale_*.json"))) <= 2
 
 
 def test_snapshot_source_has_no_pickle():

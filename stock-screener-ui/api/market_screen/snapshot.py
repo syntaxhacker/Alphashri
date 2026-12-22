@@ -95,6 +95,12 @@ FETCH_LIMIT_LADDER: tuple[int, ...] = (50, 100, 250, 500, 1000, 2000, MAX_LIMIT)
 _STALE_DIR = Path(__file__).resolve().parents[2] / "experiments" / "data" / "market_screen"
 #: Serve a disk snapshot only if it is not older than this (3 days default).
 _STALE_MAX_AGE_SEC = float(os.getenv("MARKET_SCREEN_STALE_MAX_AGE_SEC", "259200"))
+#: Disk snapshot envelope version. Bumped when the persisted shape changes;
+#: files of another version are ignored (and pruned) instead of misread.
+_DISK_SCHEMA = 2
+#: Hard cap on snapshot files kept in _STALE_DIR (newest win). The universe x
+#: ladder product is far below this; it is a safety bound, not a target.
+_DISK_MAX_FILES = 64
 #: How long a waiter blocks for a singleflight result (seconds).
 _SINGLEFLIGHT_WAIT_SEC = 60.0
 
@@ -2008,13 +2014,49 @@ def _json_safe(value: Any) -> Any:
         return None
 
 
+def _prune_stale_files() -> None:
+    """Drop expired/old-version snapshot files and cap the directory.
+
+    Only files this module owns (``snapshot_stale_*.json``) are touched: the
+    screener and market-connections caches share ``_STALE_DIR`` and must be
+    left alone. Best-effort; never raises.
+    """
+    try:
+        files = sorted(
+            _STALE_DIR.glob("snapshot_stale_*.json"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return
+    now = time.time()
+    for pos, path in enumerate(files):
+        try:
+            expired = now - path.stat().st_mtime > _STALE_MAX_AGE_SEC
+        except OSError:
+            continue
+        if expired or pos >= _DISK_MAX_FILES:
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+
 def _save_stale_snapshot(
     universe, limit, stored_at, as_of, update_mode, rows, aggregates=None
 ) -> None:
-    """Persist the last shaped payload to disk (best-effort, never raises)."""
+    """Persist the last shaped payload to disk (best-effort, never raises).
+
+    The envelope is versioned and self-identifying (schema, universe, limit,
+    saved_at, as_of, source) so a file can never be served for the wrong key
+    or misread after a shape change. Writes are atomic (tmp + replace).
+    """
     try:
         _STALE_DIR.mkdir(parents=True, exist_ok=True)
         payload = {
+            "schema": _DISK_SCHEMA,
+            "universe": str(universe),
+            "limit": int(limit),
             "stored_at": _json_safe(stored_at),
             "as_of": _json_safe(as_of),
             "update_mode": _json_safe(update_mode),
@@ -2026,12 +2068,18 @@ def _save_stale_snapshot(
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(payload, fh, allow_nan=False)
         tmp.replace(_stale_path(universe, limit))
+        _prune_stale_files()
     except Exception as exc:  # disk problems must never fail a request
         log.debug("stale snapshot persist failed for %s/%s: %s", universe, limit, exc)
 
 
 def _load_stale_snapshot(universe: str, limit: int) -> dict[str, Any] | None:
-    """Load the disk-stale snapshot if it exists and is not too old."""
+    """Load the disk-stale snapshot if it exists, is current and is not too old.
+
+    Rejects another schema version and any file whose self-identifying key
+    does not match the request, so an envelope written for a different
+    universe/limit can never be served.
+    """
     path = _stale_path(universe, limit)
     try:
         if not path.exists():
@@ -2041,6 +2089,10 @@ def _load_stale_snapshot(universe: str, limit: int) -> dict[str, Any] | None:
         with open(path, "r", encoding="utf-8") as fh:
             payload = json.load(fh)
         if not isinstance(payload, dict) or "rows" not in payload:
+            return None
+        if payload.get("schema") != _DISK_SCHEMA:
+            return None
+        if payload.get("universe") != universe or payload.get("limit") != int(limit):
             return None
         payload.setdefault("stored_at", path.stat().st_mtime)
         return payload

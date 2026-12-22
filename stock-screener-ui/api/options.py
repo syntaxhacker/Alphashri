@@ -12,7 +12,6 @@ import asyncio
 import logging
 import httpx
 import os
-import json
 import math
 import threading
 import time
@@ -221,37 +220,35 @@ def get_instrument_key(underlying: str) -> str:
     return f"NSE_INDEX|{underlying}"
 
 
-#: ``trading_symbol``/company name -> NSE_EQ instrument key. Lazy, 1h TTL.
-_STOCK_MAP: dict = {"ts": 0.0, "map": {}}
+#: ``trading_symbol``/company name -> NSE_EQ instrument key (shared master view).
+def _build_stock_instrument_map(data) -> dict:
+    mapping: dict[str, str] = {}
+    for item in data:
+        if item.get("segment") != "NSE_EQ" or item.get("instrument_type") != "EQ":
+            continue
+        key = item.get("instrument_key")
+        if not key:
+            continue
+        sym = str(item.get("trading_symbol") or "").upper()
+        if sym:
+            mapping[sym] = key
+        name = str(item.get("name") or "").upper()
+        if name:
+            mapping.setdefault(name, key)
+    return mapping
 
 
 def _stock_instrument_map() -> dict:
-    now = time.monotonic()
-    if _STOCK_MAP["map"] and now - _STOCK_MAP["ts"] < 3600:
-        return _STOCK_MAP["map"]
+    from utils import instrument_master
+
     path = PROJECT_ROOT.parent / "upstox_trader" / "config_and_utils" / "nse_instruments.json"
-    mapping: dict[str, str] = {}
     try:
-        if path.exists():
-            with open(path) as fh:
-                data = json.load(fh)
-            for item in data:
-                if item.get("segment") != "NSE_EQ" or item.get("instrument_type") != "EQ":
-                    continue
-                key = item.get("instrument_key")
-                if not key:
-                    continue
-                sym = str(item.get("trading_symbol") or "").upper()
-                if sym:
-                    mapping[sym] = key
-                name = str(item.get("name") or "").upper()
-                if name:
-                    mapping.setdefault(name, key)
+        mapping = instrument_master.get_view(
+            path, "options.stock_instrument_map", _build_stock_instrument_map
+        )
     except Exception:
-        return _STOCK_MAP["map"]
-    _STOCK_MAP["map"] = mapping
-    _STOCK_MAP["ts"] = now
-    return mapping
+        return {}
+    return mapping or {}
 
 
 #: All read paths use the single Analytics Token. There is no OAuth row, token

@@ -7,6 +7,7 @@ the 10Y window cap and explicit yfinance adjustment semantics.
 
 import asyncio
 import sys
+import threading
 from datetime import date, datetime
 from pathlib import Path
 
@@ -25,6 +26,8 @@ from api.sector_universe import (  # noqa: E402
     US_SECTOR_ETFS,
 )
 from config import IST  # noqa: E402
+
+pytestmark = pytest.mark.unit
 
 
 def _daily_frame(periods: int = 20, base: float = 100.0) -> pd.DataFrame:
@@ -409,6 +412,41 @@ class TestMarketHistoryFetch:
         assert before <= ends[0] <= after
         capped_start, capped_end = market_history.window_bounds(20)
         assert (capped_end - capped_start).days == 3650
+
+    async def test_sector_yfinance_fetch_runs_off_the_event_loop(self, monkeypatch):
+        """The sector yfinance fallback is sync network I/O inside an async def."""
+        loop_thread = threading.get_ident()
+        release = threading.Event()
+        seen = {}
+        ticks = 0
+
+        class FakeTicker:
+            def __init__(self, symbol):
+                seen["symbol"] = symbol
+
+            def history(self, **kwargs):
+                seen["thread"] = threading.get_ident()
+                # Only a free event loop can run the heartbeat and release us.
+                seen["loop_was_free"] = release.wait(0.5)
+                index = pd.date_range("2024-01-01", periods=5, freq="B")
+                return pd.DataFrame({"Close": np.arange(100.0, 105.0)}, index=index)
+
+        async def heartbeat():
+            nonlocal ticks
+            while not release.is_set():
+                ticks += 1
+                release.set()
+
+        monkeypatch.setattr("yfinance.Ticker", FakeTicker)
+        beats = asyncio.create_task(heartbeat())
+        frame = await sector._fetch_yfinance_data("SPY", 30)
+        await beats
+
+        assert frame is not None and len(frame) == 5
+        assert seen["symbol"] == "SPY"
+        assert seen["thread"] != loop_thread, "yfinance ran on the event loop"
+        assert seen["loop_was_free"] is True, "event loop was blocked by yfinance"
+        assert ticks >= 1
 
     async def test_yfinance_sets_auto_adjust_explicitly(self, monkeypatch):
         captured = {}

@@ -97,6 +97,10 @@ script's docstring. Report medians, never a single run.
 | [`stock-screener-ui/scripts/perf/bench_sector_themes.py`](../scripts/perf/bench_sector_themes.py) | Theme aggregation parity/counts/time | `python scripts/perf/bench_sector_themes.py time` |
 | [`stock-screener-ui/scripts/perf/bench_cache_stats.py`](../scripts/perf/bench_cache_stats.py) | Cache-stats command-count/parity probe | `PYTHONPATH=. CI_MODE=1 python scripts/perf/bench_cache_stats.py` |
 | [`stock-screener-ui/scripts/perf/bench_tape_reads.py`](../scripts/perf/bench_tape_reads.py) | tape/bursts JSONL parse-cache parity, parse counts and wall clock | `PYTHONPATH=. CI_MODE=1 python scripts/perf/bench_tape_reads.py --label before` (run again with `--label after` to compare) |
+| [`stock-screener-ui/scripts/perf/bench_jsonl_read_cache.py`](../scripts/perf/bench_jsonl_read_cache.py) | `report_io` JSONL read cache: cold parse vs warm hit, append invalidation, tail-window scaling (temp dir, never the real DB) | `PYTHONPATH=. python scripts/perf/bench_jsonl_read_cache.py --out perf/jsonl-read-cache-baseline.json` |
+| [`stock-screener-ui/scripts/perf/bench_smc_engines.py`](../scripts/perf/bench_smc_engines.py) | SMC replay engines (trend iFVG + chop) CPU time on a fixed synthetic session, with a trade/PnL signature | `PYTHONPATH=. python scripts/perf/bench_smc_engines.py --out perf/smc-engines-baseline.json` |
+| [`stock-screener-ui/scripts/perf/bench_scan_history_cache.py`](../scripts/perf/bench_scan_history_cache.py) | Sector-history disk cache: payload analytics, write, TTL hit, stale read and pydantic validate/copy (temp dir) | `PYTHONPATH=. python scripts/perf/bench_scan_history_cache.py --out perf/scan-history-cache-baseline.json` |
+| [`stock-screener-ui/scripts/perf/bench_replay_datasources.py`](../scripts/perf/bench_replay_datasources.py) | Replay loaders: 1m cold vs memo hit, daily-bar conversion, with an injected synthetic frame | `PYTHONPATH=. python scripts/perf/bench_replay_datasources.py --out perf/replay-datasources-baseline.json` |
 
 ## 2026-11-26 backend/DB performance loop
 

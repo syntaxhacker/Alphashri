@@ -36,7 +36,7 @@ from db.database import get_db
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from chart_patterns import candles, config, jobs, store
@@ -313,25 +313,128 @@ def _last_scan_at_for(universe, timeframe):
     return _scan_stamps_for(universe, [timeframe]).get(timeframe)
 
 
-def _read_cache_get(cache: dict, key):
+def _read_cache_get(cache: dict, key, validator=None):
+    """Cached payload for ``key``, revalidated on expiry when possible.
+
+    ``validator`` returns a cheap monotonic version of everything the payload
+    reads *outside* the cache key (or ``None`` when the probe fails). When it
+    equals the version stored with the entry, the payload is still current:
+    the TTL is extended instead of rebuilding. A failed probe (``None``) never
+    extends, so it can only cost a rebuild, never serve stale data.
+    """
     now = _time.monotonic()
     with _read_cache_lock:
         entry = cache.get(key)
         if entry is None:
             return None
-        expires, payload = entry
+        expires, payload = entry[0], entry[1]
+        stored_version = entry[2] if len(entry) > 2 else None
         if now < expires:
             return payload
-        cache.pop(key, None)
-        return None
+        if validator is None or stored_version is None:
+            cache.pop(key, None)
+            return None
+    # Expired but revalidatable: probe outside the lock (it may touch the DB).
+    current = validator()
+    if current is not None and current == stored_version:
+        with _read_cache_lock:
+            entry_now = cache.get(key)
+            if entry_now is not None and entry_now[1] is payload:
+                cache[key] = (_time.monotonic() + _READ_CACHE_TTL_SEC,
+                              payload, stored_version)
+                return payload
+    with _read_cache_lock:
+        if cache.get(key) is entry:
+            cache.pop(key, None)
+    return None
 
 
-def _read_cache_put(cache: dict, key, payload, ttl: Optional[float] = None) -> None:
+def _read_cache_put(cache: dict, key, payload, ttl: Optional[float] = None,
+                    version=None) -> None:
     now = _time.monotonic()
+    expires = now + (_READ_CACHE_TTL_SEC if ttl is None else ttl)
     with _read_cache_lock:
         while len(cache) >= _READ_CACHE_MAX_ENTRIES:
             cache.pop(next(iter(cache)), None)
-        cache[key] = (now + (_READ_CACHE_TTL_SEC if ttl is None else ttl), payload)
+        cache[key] = (
+            (expires, payload) if version is None else (expires, payload, version)
+        )
+
+
+def _read_data_version():
+    """Cheap monotonic version of the tables ``/summary`` reads, else ``None``.
+
+    ``pattern_hits`` is append-only (no UPDATE or DELETE of a hit anywhere in
+    the tree), so ``max(id)`` is a *complete* change signal for the hit table:
+    every insert bumps it, including inserts from a still-running scan that the
+    completed-scan stamp in the cache key cannot see. The job stamp covers
+    summary fields that move without a new hit (``scanned``/``last_scan_at`` on
+    completion). Both are single indexed reads. ``None`` on any probe failure.
+    """
+    try:
+        from sqlalchemy import func
+
+        from db.models.chart_patterns import PatternComputeJob, PatternHit
+
+        session = store._new_session()
+        try:
+            max_hit = session.query(func.max(PatternHit.id)).scalar()
+            job_stamp = session.query(
+                func.max(
+                    func.coalesce(
+                        PatternComputeJob.finished_at,
+                        PatternComputeJob.started_at,
+                        PatternComputeJob.created_at,
+                    )
+                )
+            ).scalar()
+        finally:
+            session.close()
+        return ("summary", max_hit, str(job_stamp) if job_stamp is not None else None)
+    except Exception:
+        return None
+
+
+def _encode_json_body(payload) -> tuple[bytes, str]:
+    """Serialize a read payload once and derive its strong ETag.
+
+    The bytes are exactly what ``JSONResponse`` renders (same ``json.dumps``
+    options), so caching them removes the per-poll re-serialization as well as
+    giving a stable validator: an identical payload always hashes to the same
+    ETag, and any field change produces a different one.
+    """
+    body = json.dumps(
+        payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"),
+    ).encode("utf-8")
+    return body, '"' + hashlib.sha256(body).hexdigest() + '"'
+
+
+def _if_none_match_matches(header_value: Optional[str], etag: str) -> bool:
+    """RFC 7232 If-None-Match check (weak comparison; ``*`` matches anything)."""
+    if not header_value:
+        return False
+    candidates = [part.strip() for part in header_value.split(",") if part.strip()]
+    if "*" in candidates:
+        return True
+    target = etag[2:] if etag.startswith("W/") else etag
+    return any(
+        (candidate[2:] if candidate.startswith("W/") else candidate) == target
+        for candidate in candidates
+    )
+
+
+def _conditional_json(request: Request, body: bytes, etag: str) -> Response:
+    """200 with the cached body, or a body-less 304 when If-None-Match matches.
+
+    ``Cache-Control: private, no-cache``: always revalidate, never let a shared
+    cache store it. These read endpoints are not user-scoped today, so one ETag
+    is safe to share; a user-scoped endpoint must fold the user into both its
+    read-cache key and its ETag.
+    """
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    if _if_none_match_matches(request.headers.get("if-none-match"), etag):
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type="application/json", headers=headers)
 
 
 def _catalog_cache_key(name: str, fingerprint=None):
@@ -3752,11 +3855,11 @@ async def _results_sse_events(items, *, default_timeframe, lookback_bars,
 
 
 @router.get("/results")
-async def get_results(query: _ResultsQuery = Depends(_results_query)):
+async def get_results(request: Request, query: _ResultsQuery = Depends(_results_query)):
     cache_key = _results_cache_key(query)
     cached = _read_cache_get(_results_cache, cache_key)
     if cached is not None:
-        return JSONResponse(content=cached)
+        return _conditional_json(request, *cached)
     try:
         items, total, summary = store.query_results(
             query.filters, limit=query.limit, offset=query.offset,
@@ -3782,8 +3885,9 @@ async def get_results(query: _ResultsQuery = Depends(_results_query)):
         "data_through": summary.get("data_through"),
         "ignored_filters": _ignored_filters(query.filters),
     })
-    _read_cache_put(_results_cache, cache_key, payload)
-    return JSONResponse(content=payload)
+    entry = _encode_json_body(payload)
+    _read_cache_put(_results_cache, cache_key, entry)
+    return _conditional_json(request, *entry)
 
 
 @router.get("/index/{index_id}/members")
@@ -3943,11 +4047,14 @@ async def stream_results(request: Request, query: _ResultsQuery = Depends(_resul
 
 
 @router.get("/summary")
-async def get_summary(filters: dict = Depends(_summary_filters)):
+async def get_summary(request: Request, filters: dict = Depends(_summary_filters)):
     cache_key = _summary_cache_key(filters)
-    cached = _read_cache_get(_summary_cache, cache_key)
+    cached = _read_cache_get(_summary_cache, cache_key, validator=_read_data_version)
     if cached is not None:
-        return JSONResponse(content=cached)
+        return _conditional_json(request, *cached)
+    # Probe before the read: if data changes during the build, the entry keeps
+    # the older version and the next expiry rebuilds instead of extending it.
+    version = _read_data_version()
     try:
         summary = store.compute_summary(filters)
     except Exception as exc:
@@ -3969,8 +4076,9 @@ async def get_summary(filters: dict = Depends(_summary_filters)):
         "family_counts": summary.get("family_counts", {}),
         "ignored_filters": _ignored_filters(filters),
     })
-    _read_cache_put(_summary_cache, cache_key, payload)
-    return JSONResponse(content=payload)
+    entry = _encode_json_body(payload)
+    _read_cache_put(_summary_cache, cache_key, entry, version=version)
+    return _conditional_json(request, *entry)
 
 
 def _candle_fields_and_frame(symbol: str, timeframe: str, market: str = "india"):
@@ -6509,6 +6617,7 @@ def _matrix_payload(universe: str, tf_ids: list, limit: int) -> dict:
 
 @router.get("/matrix")
 async def get_matrix(
+    request: Request,
     universe: str = Query(...),
     limit: int = Query(400, ge=1, le=1000),
     timeframes: Optional[list[str]] = Query(None),
@@ -6524,12 +6633,13 @@ async def get_matrix(
     cache_key = _matrix_cache_key(universe, tf_ids, limit)
     cached = _read_cache_get(_matrix_cache, cache_key)
     if cached is not None:
-        return JSONResponse(content=cached)
+        return _conditional_json(request, *cached)
     # The store reads are synchronous DB work; keep them off the event loop
     # so an 11-timeframe matrix cannot freeze every other request behind it.
     payload = await run_in_threadpool(_matrix_payload, universe, tf_ids, limit)
-    _read_cache_put(_matrix_cache, cache_key, payload)
-    return JSONResponse(content=payload)
+    entry = _encode_json_body(payload)
+    _read_cache_put(_matrix_cache, cache_key, entry)
+    return _conditional_json(request, *entry)
 
 
 # Batch pattern availability for the Market table.

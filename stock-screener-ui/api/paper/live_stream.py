@@ -53,50 +53,11 @@ def _error_event(code: str, message: str) -> dict:
     return {"type": "error", "code": code, "message": message}
 
 
-# Cache for nse_instruments.json: avoids re-reading/parsing the 43MB file on
-# every SSE connection when unresolved symbols exist. Keyed by (path, mtime_ns, size).
-_NSE_INSTRUMENTS_CACHE: dict = {
-    "path": None,
-    "mtime_ns": None,
-    "size": None,
-    "by_symbol": None,
-}
-
-
 def _load_nse_instruments_by_symbol(inst_file: Path) -> dict[str, str]:
-    """Return trading_symbol -> instrument_key map, cached by file mtime/size."""
-    try:
-        st = inst_file.stat()
-    except Exception:
-        st = None
+    """Return trading_symbol -> instrument_key map from the shared master."""
+    from utils import instrument_master
 
-    path_str = str(inst_file)
-    if (
-        st is not None
-        and _NSE_INSTRUMENTS_CACHE["path"] == path_str
-        and _NSE_INSTRUMENTS_CACHE["mtime_ns"] == st.st_mtime_ns
-        and _NSE_INSTRUMENTS_CACHE["size"] == st.st_size
-        and isinstance(_NSE_INSTRUMENTS_CACHE["by_symbol"], dict)
-    ):
-        return _NSE_INSTRUMENTS_CACHE["by_symbol"]
-
-    with open(inst_file) as f:
-        all_inst = json.load(f)
-
-    by_symbol: dict[str, str] = {}
-    for item in all_inst:
-        sym = item.get("trading_symbol")
-        if not sym:
-            continue
-        if "instrument_key" in item:
-            by_symbol[sym] = item["instrument_key"]
-
-    if st is not None:
-        _NSE_INSTRUMENTS_CACHE["path"] = path_str
-        _NSE_INSTRUMENTS_CACHE["mtime_ns"] = st.st_mtime_ns
-        _NSE_INSTRUMENTS_CACHE["size"] = st.st_size
-        _NSE_INSTRUMENTS_CACHE["by_symbol"] = by_symbol
-    return by_symbol
+    return instrument_master.symbol_to_instrument_key(inst_file)
 
 
 def _build_price_event(instrument_key, sym, ltpc, current_ts=""):
@@ -268,7 +229,12 @@ async def live_price_stream(user: User = Depends(get_current_user)):
             )
             return
 
-        instrument_keys, sym_to_key = _get_instrument_keys(user.id)
+        # Resolve positions/instrument keys off the event loop: this opens two
+        # SQLite sessions (and may parse the instruments JSON on first use), so
+        # doing it inline would stall every other API request during connect.
+        instrument_keys, sym_to_key = await asyncio.to_thread(
+            _get_instrument_keys, user.id
+        )
         if not instrument_keys:
             yield (
                 "event: nosymbols\ndata: "

@@ -1572,6 +1572,38 @@ class TestRunnerControl:
             assert data["running"] is True
             assert data["pid"] == 12345
 
+    def test_get_bot_status_runs_off_the_event_loop_thread(self, client):
+        """Pid-file/proc reads must not run on the event-loop thread."""
+        import threading
+
+        from api.paper import bot_control
+
+        threads = {}
+
+        def fake_status(user_id=None):
+            threads["status"] = threading.current_thread()
+            return {
+                "running": False,
+                "pid": None,
+                "runner_pids": [],
+                "return_code": None,
+                "log_file": "/tmp/alphashri-runner.log",
+                "pid_file": "/tmp/alphashri-runner.pid",
+            }
+
+        real_public = bot_control._public_bot_status
+
+        def recording_public(status):
+            threads["public"] = threading.current_thread()
+            return real_public(status)
+
+        with patch.object(bot_control, "_get_bot_status", side_effect=fake_status), \
+             patch.object(bot_control, "_public_bot_status", side_effect=recording_public):
+            response = client.get("/api/paper/bot/status")
+
+        assert response.status_code == 200
+        assert threads["status"] is not threads["public"]
+
     def test_start_bot(self, client, tmp_path):
         """Test POST /api/paper/bot/start - explicit 200 and Popen assertions."""
         script = tmp_path / "run_daily_trading.py"

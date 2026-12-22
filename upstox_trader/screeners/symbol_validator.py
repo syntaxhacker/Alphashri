@@ -7,9 +7,15 @@ This module provides symbol validation and mapping to handle discrepancies
 between TradingView symbols and Upstox instrument keys.
 """
 
-import json
+import sys
 from pathlib import Path
 from rich.console import Console
+
+_root = Path(__file__).resolve().parents[2]
+if str(_root) not in sys.path:
+    sys.path.insert(0, str(_root))
+
+from utils import instrument_master
 
 console = Console()
 
@@ -30,8 +36,9 @@ class SymbolValidator:
         """Load NSE instruments and build valid symbols set"""
         try:
             if self.instrument_file.exists():
-                with open(self.instrument_file, 'r') as f:
-                    instruments = json.load(f)
+                # Shared process-wide parse; strict keeps the old raise-on-corrupt
+                # behavior so the error branch below still disables validation.
+                instruments = instrument_master.load_instruments(self.instrument_file, strict=True)
 
                 for instrument in instruments:
                     if instrument.get('segment') == 'NSE_EQ':

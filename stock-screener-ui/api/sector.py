@@ -174,16 +174,14 @@ def clear_sector_cache() -> None:
     with rotation and the dashboard, so a sector test hook must not clear it.
     Also resets snapshot-diff state, so the next build is a "first poll".
     """
-    global _instrument_key_map_cache, _instrument_key_map_mtime_ns, _instrument_key_map_loaded_at, _instrument_key_map_path
     _sector_cache.clear()
     _sector_cache_locks.clear()
     with _prev_snapshot_lock:
         _prev_snapshot_values.clear()
-    with _instrument_key_map_lock:
-        _instrument_key_map_cache = None
-        _instrument_key_map_mtime_ns = None
-        _instrument_key_map_loaded_at = 0.0
-        _instrument_key_map_path = None
+    # The instrument index-name map now lives in the process-wide master; drop
+    # it so a test hook sees a fresh parse (test-only caller).
+    from utils import instrument_master
+    instrument_master.clear_cache()
     for descriptor in tuple(_sector_descriptors):
         invalidate(descriptor)
 
@@ -344,73 +342,39 @@ _get_cache_path, _get_cache_meta_path, _read_cache, _write_cache = make_cache_he
 )
 
 
-# Instrument-key map cache (perf #55): the NSE instruments JSON is large and
-# was read+parsed on every sector market-data build. Cache the constructed map
-# in-process and reload when the file mtime changes or the TTL expires.
-_INSTRUMENT_KEY_MAP_TTL_SECONDS = 300.0
-_instrument_key_map_lock = threading.Lock()
-_instrument_key_map_cache: Optional[Dict[str, str]] = None
-_instrument_key_map_mtime_ns: Optional[int] = None
-_instrument_key_map_loaded_at: float = 0.0
-_instrument_key_map_path: Optional[Path] = None
+# Instrument-key map: the NSE instruments JSON is large, so the shared
+# process-wide master (utils.instrument_master) parses it once and this module
+# caches only its own index-name -> key projection.
+def _instruments_master_path() -> Path:
+    # The nse_instruments.json is in the parent project (upstox_trader/)
+    return Path(__file__).parent.parent.parent / "upstox_trader" / "config_and_utils" / "nse_instruments.json"
+
+
+def _build_index_name_to_key(instruments) -> Dict[str, str]:
+    mapping: Dict[str, str] = {}
+    for item in instruments:
+        if item.get("segment") == "NSE_INDEX" and item.get("instrument_type") == "INDEX":
+            name = item.get("name", "").strip()
+            key = item.get("instrument_key", "")
+            if name and key:
+                mapping[name] = key
+    return mapping
 
 
 def _get_instrument_key_map() -> Dict[str, str]:
-    """Build mapping from index name to instrument key from cached NSE instruments file."""
-    global _instrument_key_map_cache, _instrument_key_map_mtime_ns, _instrument_key_map_loaded_at, _instrument_key_map_path
-    # The nse_instruments.json is in the parent project (upstox_trader/)
-    instruments_path = Path(__file__).parent.parent.parent / "upstox_trader" / "config_and_utils" / "nse_instruments.json"
-    now = time.monotonic()
-    with _instrument_key_map_lock:
-        if (
-            _instrument_key_map_cache is not None
-            and _instrument_key_map_path == instruments_path
-            and (now - _instrument_key_map_loaded_at) < _INSTRUMENT_KEY_MAP_TTL_SECONDS
-        ):
-            return _instrument_key_map_cache
+    """Build mapping from index name to instrument key from the shared master."""
+    from utils import instrument_master
 
-        try:
-            stat = instruments_path.stat()
-            mtime_ns = stat.st_mtime_ns
-        except FileNotFoundError:
-            _instrument_key_map_cache = {}
-            _instrument_key_map_mtime_ns = None
-            _instrument_key_map_loaded_at = now
-            _instrument_key_map_path = instruments_path
-            return _instrument_key_map_cache
-        except Exception:
-            logger.warning("sector instrument key map unavailable", exc_info=True)
-            return {}
-
-        if (
-            _instrument_key_map_cache is not None
-            and _instrument_key_map_path == instruments_path
-            and _instrument_key_map_mtime_ns == mtime_ns
-        ):
-            _instrument_key_map_loaded_at = now
-            return _instrument_key_map_cache
-
-        # mtime changed, cache expired, or first load: read+parse (under lock;
-        # rare path, avoids duplicate rebuilds).
-        try:
-            with open(instruments_path, "r") as f:
-                instruments = json.load(f)
-            mapping: Dict[str, str] = {}
-            for item in instruments:
-                if item.get("segment") == "NSE_INDEX" and item.get("instrument_type") == "INDEX":
-                    name = item.get("name", "").strip()
-                    key = item.get("instrument_key", "")
-                    if name and key:
-                        mapping[name] = key
-        except Exception:
-            logger.warning("sector instrument key map unavailable", exc_info=True)
-            return {}
-
-        _instrument_key_map_cache = mapping
-        _instrument_key_map_mtime_ns = mtime_ns
-        _instrument_key_map_loaded_at = now
-        _instrument_key_map_path = instruments_path
-        return _instrument_key_map_cache
+    try:
+        mapping = instrument_master.get_view(
+            _instruments_master_path(),
+            "sector.index_name_to_key",
+            _build_index_name_to_key,
+        )
+    except Exception:
+        logger.warning("sector instrument key map unavailable", exc_info=True)
+        return {}
+    return mapping or {}
 
 
 async def _fetch_upstox_index_data(
@@ -461,8 +425,12 @@ async def _fetch_yfinance_data(
     symbol: str, lookback_days: int
 ) -> Optional[pd.DataFrame]:
     """Fetch daily OHLCV data using yfinance."""
-    try:
+
+    def _load() -> Optional[pd.DataFrame]:
+        # yfinance is sync network I/O: it must run in a worker thread, never
+        # on the event loop (same contract as market_history._fetch_yfinance_history).
         import yfinance as yf
+
         ticker = yf.Ticker(symbol)
         df = ticker.history(period=f"{lookback_days}d", interval="1d")
         if df.empty:
@@ -470,6 +438,9 @@ async def _fetch_yfinance_data(
         df.index = df.index.tz_localize(None) if df.index.tz else df.index
         df = df.rename(columns={"Close": "close"})
         return df[["close"]].dropna()
+
+    try:
+        return await asyncio.to_thread(_load)
     except ImportError:
         logger.warning("yfinance unavailable for %s", symbol, exc_info=True)
         return None

@@ -427,8 +427,8 @@ def _fo_lots() -> dict:
     path = Path(__file__).resolve().parents[3] / "upstox_trader" / "config_and_utils" / "nse_instruments.json"
     try:
         if path.exists():
-            with open(path) as fh:
-                data = json.load(fh)
+            from utils import instrument_master
+            data = instrument_master.load_instruments(path)
             for item in data:
                 if item.get("segment") != "NSE_FO":
                     continue

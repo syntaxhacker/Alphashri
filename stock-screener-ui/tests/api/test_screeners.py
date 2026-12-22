@@ -41,6 +41,25 @@ from db.models import Stock52WeekTouch
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.fixture(autouse=True)
+def _isolated_screener_disk_cache(tmp_path, monkeypatch):
+    """Never read or write the real experiments/data/market_screen cache.
+
+    Ambient cache JSON from earlier runs (or a dev machine) used to leak into
+    these tests: a cold 52w_high request would serve a stale disk payload and
+    return ``x-cache: stale`` where the test expects the warming skeleton.
+    Each test now gets its own empty directory, so the suite is independent of
+    whatever happens to be in the shared cache dir.
+    """
+    from api.screener_api import disk_cache
+
+    monkeypatch.setenv("MARKET_SCREENER_DISK_CACHE", str(tmp_path / "market_screen"))
+    disk_cache._persisted.clear()
+    yield
+    disk_cache._persisted.clear()
+
+
 @pytest.fixture
 def test_sessionlocal(db):
     """Saved-screeners route opens api_server_fastapi.SessionLocal outside get_db."""

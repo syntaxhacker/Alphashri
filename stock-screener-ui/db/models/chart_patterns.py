@@ -81,10 +81,10 @@ class PatternHit(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     uuid = Column(String(36), nullable=True, unique=True, default=lambda: str(uuid.uuid4()))
-    job_id = Column(String(40), nullable=False, index=True)
-    symbol = Column(String(32), nullable=False, index=True)
+    job_id = Column(String(40), nullable=False)
+    symbol = Column(String(32), nullable=False)
     name = Column(String(128), nullable=True)
-    timeframe = Column(String(8), nullable=False, index=True)
+    timeframe = Column(String(8), nullable=False)
     pattern_id = Column(String(48), nullable=False, index=True)
     pattern_name = Column(String(96), nullable=False)
     family = Column(String(24), nullable=False)
@@ -109,7 +109,6 @@ class PatternHit(Base):
     created_at = Column(DateTime, server_default=func.now(), nullable=False)
 
     __table_args__ = (
-        Index("ix_pattern_hits_symbol_timeframe", "symbol", "timeframe"),
         Index("ix_pattern_hits_job_status", "job_id", "status"),
         # The confidence-first page filters job/timeframe then sorts by
         # (confidence DESC, id DESC) with a LIMIT. These let SQLite walk the

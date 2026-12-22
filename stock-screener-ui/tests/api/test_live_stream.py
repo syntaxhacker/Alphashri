@@ -9,8 +9,6 @@ Total: 10 test cases (4 regular + 2 helper + 4 token-resolution paths)
 import sys
 import json
 import asyncio
-import builtins
-import io
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
@@ -21,6 +19,8 @@ from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+
+pytestmark = pytest.mark.unit
 
 
 def _create_mock_market_data_feeder():
@@ -161,6 +161,45 @@ class TestLiveStreamWithPositions:
         assert mapping == {}
 
 
+class TestLiveStreamEventLoopOffload:
+    """Instrument resolution must not block the API event loop."""
+
+    def test_instrument_lookup_runs_off_the_event_loop_thread(
+        self, auth_client: TestClient, monkeypatch
+    ):
+        import threading
+
+        from api.paper import live_stream
+
+        threads = {}
+
+        def fake_token():
+            # Runs inside the SSE generator, i.e. on the event-loop thread.
+            threads["loop"] = threading.current_thread()
+            return "test_token"
+
+        def fake_instrument_keys(uid):
+            threads["keys"] = threading.current_thread()
+            return [], {}
+
+        monkeypatch.setattr(live_stream, "_get_upstox_token", fake_token)
+        monkeypatch.setattr(live_stream, "_get_instrument_keys", fake_instrument_keys)
+
+        response = auth_client.get("/api/paper/live/stream")
+        assert response.status_code == 200
+
+        content = b""
+        for chunk in response.iter_bytes():
+            content += chunk
+            if b"nosymbols" in content:
+                break
+
+        assert b"nosymbols" in content
+        # The DB/JSON lookup must be handed to a worker thread; running it on
+        # the loop thread stalls every other API request during the connect.
+        assert threads["keys"] is not threads["loop"]
+
+
 class TestGetInstrumentKeysFallbacks:
     """Direct tests for _get_instrument_keys internal fallback logic.
 
@@ -216,20 +255,29 @@ class TestGetInstrumentKeysFallbacks:
         mock_db.execute.return_value.fetchall.return_value = []
         monkeypatch.setattr("db.database.SessionLocal", lambda: mock_db)
 
-        mock_instruments = [
-            {"trading_symbol": "RELIANCE", "instrument_key": "NSE_EQ|INE002A01018"},
-            {"trading_symbol": "TCS", "instrument_key": "NSE_EQ|INE123A01029"},
-        ]
-        monkeypatch.setattr("json.load", lambda f: mock_instruments)
+        mock_instruments = {
+            "RELIANCE": "NSE_EQ|INE002A01018",
+            "TCS": "NSE_EQ|INE123A01029",
+        }
+        seen_paths = []
+
+        def fake_symbol_to_instrument_key(path=None):
+            seen_paths.append(path)
+            return mock_instruments
+
+        # The JSON-file reader now lives in utils.instrument_master; mock that
+        # contract instead of the old json.load/open internals.
+        monkeypatch.setattr(
+            "utils.instrument_master.symbol_to_instrument_key",
+            fake_symbol_to_instrument_key,
+        )
         monkeypatch.setattr("pathlib.Path.exists", lambda self: True)
-        # The generated instruments dump is absent in CI; keep the fallback's
-        # file open virtual so the JSON branch is the code under test.
-        monkeypatch.setattr(builtins, "open", lambda *a, **k: io.StringIO("[]"))
 
         from api.paper.live_stream import _get_instrument_keys
 
         keys, mapping = _get_instrument_keys(1)
 
+        assert seen_paths, "instrument_master fallback was not consulted"
         assert sorted(keys) == sorted([
             "NSE_EQ|INE002A01018",
             "NSE_EQ|INE123A01029",
@@ -277,20 +325,28 @@ class TestGetInstrumentKeysFallbacks:
             "trading.paper_trader.get_paper_trader", lambda uid: mock_trader
         )
 
-        mock_instruments = [
-            {"trading_symbol": "RELIANCE", "instrument_key": "NSE_EQ|INE002A01018"},
-            {"trading_symbol": "TCS", "instrument_key": "NSE_EQ|INE123A01029"},
-        ]
-        monkeypatch.setattr("json.load", lambda f: mock_instruments)
+        mock_instruments = {
+            "RELIANCE": "NSE_EQ|INE002A01018",
+            "TCS": "NSE_EQ|INE123A01029",
+        }
+        seen_paths = []
+
+        def fake_symbol_to_instrument_key(path=None):
+            seen_paths.append(path)
+            return mock_instruments
+
+        # Same contract as above: the file reader is instrument_master now.
+        monkeypatch.setattr(
+            "utils.instrument_master.symbol_to_instrument_key",
+            fake_symbol_to_instrument_key,
+        )
         monkeypatch.setattr("pathlib.Path.exists", lambda self: True)
-        # The generated instruments dump is absent in CI; keep the fallback's
-        # file open virtual so the JSON branch is the code under test.
-        monkeypatch.setattr(builtins, "open", lambda *a, **k: io.StringIO("[]"))
 
         from api.paper.live_stream import _get_instrument_keys
 
         keys, mapping = _get_instrument_keys(1)
 
+        assert seen_paths, "instrument_master fallback was not consulted"
         assert sorted(keys) == sorted([
             "NSE_EQ|INE002A01018",
             "NSE_EQ|INE123A01029",

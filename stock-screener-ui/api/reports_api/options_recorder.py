@@ -676,8 +676,8 @@ def _fo_lot_maps() -> dict:
     try:
         path = _instruments_path()
         if path.exists():
-            with open(path) as fh:
-                data = json.load(fh)
+            from utils import instrument_master
+            data = instrument_master.load_instruments(path)
             for item in data or []:
                 if not isinstance(item, dict):
                     continue

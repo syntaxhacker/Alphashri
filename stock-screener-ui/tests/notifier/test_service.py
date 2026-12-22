@@ -1605,6 +1605,59 @@ def test_fanout_scoped_event_sends_only_to_owner(session, monkeypatch):
     assert sent[0]["cooldown_key"] == f"notif:{owner_id}:stock_52w_high_touch:RELIANCE"
 
 
+def test_fanout_loads_prefs_and_catalog_defaults_once_per_batch(session, monkeypatch):
+    """Every event in one fan-out batch shares the prefs row and catalog defaults."""
+    reset_rate_limiter()
+    owner_id = _seed_prefs_user(session, email="batch@test.com", chat_ref="chat-batch-333")
+    events = []
+    for index in range(3):
+        event, created = create_event(
+            session,
+            candidate(
+                dedupe_key=f"batch-event-{index}",
+                event_type="stock_52w_high_touch",
+                severity="high",
+                user_id=owner_id,
+            ),
+        )
+        assert created is True
+        events.append(event)
+    session.commit()
+
+    import api.notifier.router as notifier_router
+    import api.notifier.telegram as notifier_telegram
+
+    prefs_loads = []
+    defaults_builds = []
+    real_prefs_row = notifier_router._get_prefs_row
+    real_defaults = notifier_router._default_prefs
+    monkeypatch.setattr(
+        notifier_router,
+        "_get_prefs_row",
+        lambda db, user_id: (prefs_loads.append(user_id), real_prefs_row(db, user_id))[1],
+    )
+    monkeypatch.setattr(
+        notifier_router,
+        "_default_prefs",
+        lambda: (defaults_builds.append(1), real_defaults())[1],
+    )
+    monkeypatch.setattr(notifier_telegram, "fanout_telegram", lambda recipients, event: [])
+
+    # Baseline: the per-event path repeats both loads for every event.
+    for event in events:
+        notifier_service._telegram_recipients(session, event)
+    assert prefs_loads == [owner_id, owner_id, owner_id]
+    assert len(defaults_builds) == 3
+
+    prefs_loads.clear()
+    defaults_builds.clear()
+    notifier_service._fanout_telegram_after_commit(session, events)
+
+    # Batched: one prefs-row load and one catalog build for all three events.
+    assert prefs_loads == [owner_id]
+    assert len(defaults_builds) == 1
+
+
 # --------------------------------------------------------------------------- #
 # V564 merged US-params + velocity persistence: SVC-1..5 + velocity wiring
 # --------------------------------------------------------------------------- #
@@ -2766,6 +2819,40 @@ def test_watch_price_cross_emits_once_with_counter_dedupe(session):
 
     _watch_tick(session, store, t0 + timedelta(seconds=60), [_watch_row(2600.0)])
     assert len(_watch_events(session, uid)) == 1  # still above: no flip, no row
+
+
+def test_watch_emit_hwm_read_once_per_evaluation(session, monkeypatch):
+    """The emit-counter mirror is read once, not again after the state put."""
+    uid = _watch_user(session, "watch-hwm@test.com")
+    _seed_watchlist(
+        session,
+        uid,
+        _watch_items(
+            "item-hwm",
+            "RELIANCE",
+            [_watch_alert("a-hwm", "price_above", {"threshold": 2500.0, "hysteresis_pct": 0.0})],
+        ),
+    )
+    store = InMemoryDetectorStateStore()
+    t0 = at(9, 10, 0)
+    _watch_tick(session, store, t0, [_watch_row(2400.0)])  # seed below
+
+    hwm_reads = []
+    real_emit_hwm = notifier_service._emit_hwm
+
+    def counting_emit_hwm(store_arg, key, now):
+        hwm_reads.append(key)
+        return real_emit_hwm(store_arg, key, now)
+
+    monkeypatch.setattr(notifier_service, "_emit_hwm", counting_emit_hwm)
+    crossed = _watch_tick(session, store, t0 + timedelta(seconds=30), [_watch_row(2600.0)])
+
+    assert crossed["watch_evaluated"] == 1
+    assert len(_watch_events(session, uid)) == 1
+    # Exactly one HWM read for the evaluation: the post-put re-read is gone
+    # (it used to be two), while the mirror is still written.
+    assert hwm_reads == [f"watch:{uid}:a-hwm:price_cross"]
+    assert store.get(f"watch:{uid}:a-hwm:price_cross:emit_hwm", now=t0) == {"emit_count": 1}
 
 
 def test_watch_price_cross_cooldown_consumes_then_recross_increments(session):

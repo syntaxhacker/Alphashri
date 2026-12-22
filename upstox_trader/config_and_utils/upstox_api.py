@@ -22,6 +22,7 @@ from .api_helpers import (
 )
 from .base_api_client import BaseAPIClient
 from upstox_trader.queued_rate_limiter import QueuedRateLimiter
+from utils import instrument_master
 
 try:
     import upstox_client
@@ -252,8 +253,11 @@ class UpstoxAPI(BaseAPIClient):
                 if not self.instruments:
                     if INSTRUMENT_CACHE_FILE.exists():
                         self._log("✅ Loading instruments from local cache...")
-                        with open(INSTRUMENT_CACHE_FILE, 'r') as f:
-                            self.instruments = json.load(f)
+                        # Shared process-wide parse; strict keeps the old
+                        # raise-on-corrupt behavior of the direct json.load.
+                        self.instruments = instrument_master.load_instruments(
+                            INSTRUMENT_CACHE_FILE, strict=True
+                        )
                     else:
                         self._download_and_cache_instruments()
 
