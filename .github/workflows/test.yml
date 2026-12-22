@@ -268,6 +268,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.2.5'
+      - name: Cache bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
       - run: cd stock-screener-ui && bun install --frozen-lockfile
       - run: cd stock-screener-ui && bun run lint
       - name: Typecheck app (TypeScript 7)
@@ -284,6 +290,11 @@ jobs:
         run: cd stock-screener-ui && bun x vitest run src/test/a11y-smoke.test.ts
       - name: Verify design-system coverage
         run: cd stock-screener-ui && bun run test:coverage:ui
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('stock-screener-ui/bun.lock') }}
       - name: Install Playwright Chromium
         run: cd stock-screener-ui && bun x playwright install --with-deps chromium
       - name: Verify Storybook visual baseline
@@ -313,32 +324,47 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.2.5'
-      - run: cd stock-screener-ui && bun install --frozen-lockfile
-      - name: Run changed frontend test files (PR to develop only)
-        if: github.event_name == 'pull_request' && github.base_ref == 'develop'
+      - name: Find changed frontend test files (PR to develop only)
+        id: changed
         run: |
           cd stock-screener-ui
-          mkdir -p perf
           BASE="${{ github.event.pull_request.base.sha }}"
           # --diff-filter=d excludes deleted test files: a deleted test cannot run,
           # so a deletion-only PR must not trip the "changed but ran 0 tests" guard.
-          mapfile -t FILES < <(git diff --relative --name-only --diff-filter=d "$BASE...HEAD" -- 'src' | grep -E '\.(test|spec)\.(ts|tsx)$' || true)
-          if [ ${#FILES[@]} -eq 0 ]; then
+          git diff --relative --name-only --diff-filter=d "$BASE...HEAD" -- 'src' \
+            | grep -E '\.(test|spec)\.(ts|tsx)$' > "$RUNNER_TEMP/changed-tests.txt" || true
+          COUNT=$(wc -l < "$RUNNER_TEMP/changed-tests.txt")
+          if [ "$COUNT" -eq 0 ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
             echo "no changed frontend test files; full unit suite runs on PR-to-main/nightly"
-            exit 0
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "$COUNT changed frontend test files"
           fi
+      - name: Cache bun packages
+        if: steps.changed.outputs.found == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
+      - name: Install frontend deps
+        if: steps.changed.outputs.found == 'true'
+        run: cd stock-screener-ui && bun install --frozen-lockfile
+      - name: Run changed frontend test files (PR to develop only)
+        if: steps.changed.outputs.found == 'true'
+        run: |
+          cd stock-screener-ui
+          mkdir -p perf
+          mapfile -t FILES < "$RUNNER_TEMP/changed-tests.txt"
           bun x vitest run "${FILES[@]}" --reporter=verbose --reporter=json \
             --outputFile.json=perf/vitest-timings.json --dir src --exclude 'tests/e2e/**'
       - name: Guard changed frontend test files run (PR to develop only)
-        if: ${{ always() && github.event_name == 'pull_request' && github.base_ref == 'develop' }}
+        if: ${{ always() && steps.changed.outputs.found == 'true' }}
         run: |
           cd stock-screener-ui
           BASE="${{ github.event.pull_request.base.sha }}"
-          mapfile -t FILES < <(git diff --relative --name-only --diff-filter=d "$BASE...HEAD" -- 'src' | grep -E '\.(test|spec)\.(ts|tsx)$' || true)
-          if [ ${#FILES[@]} -eq 0 ]; then
-            echo "no changed frontend test files; guard passed"
-            exit 0
-          fi
+          mapfile -t FILES < "$RUNNER_TEMP/changed-tests.txt"
           TESTS=$(python3 -c 'import json; print(json.load(open("perf/vitest-timings.json")).get("numTotalTests", 0))' 2>/dev/null || echo 0)
           if [ "$TESTS" -eq 0 ]; then
             echo "::error::changed test files ran 0 tests although test files changed (base $BASE)"
@@ -392,6 +418,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.2.5'
+      - name: Cache bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
       - run: cd stock-screener-ui && bun install --frozen-lockfile
       - name: Run unit tests (shard)
         run: |
@@ -435,6 +467,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.2.5'
+      - name: Cache bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
@@ -526,6 +564,12 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.2.5'
+      - name: Cache bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
