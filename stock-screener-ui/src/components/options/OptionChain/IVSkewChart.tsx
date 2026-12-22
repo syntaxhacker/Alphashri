@@ -145,6 +145,14 @@ export function IVSkewChart(props: IVSkewChartProps) {
     buildIvSkewOption(smile(), isDark(), narrow()),
   );
 
+  // The chain hands over a fresh row array on every poll; only the quote
+  // content, theme and width actually move the canvas. Same key => the host
+  // keeps the painted ECharts model instead of a full setOption.
+  const optionKey = createMemo(() => {
+    const s = smile();
+    return `${s.strikes.join(",")}|${s.ce.join(",")}|${s.pe.join(",")}|${isDark() ? "d" : "l"}|${narrow() ? "n" : "w"}`;
+  });
+
   return (
     <CompactPanel
       className="iv-skew-chart-panel"
@@ -161,6 +169,7 @@ export function IVSkewChart(props: IVSkewChartProps) {
       </Box>
       <EChartsHost
         option={option}
+        optionKey={optionKey()}
         class="iv-skew-chart"
         data-testid="options-iv-skew-chart-canvas"
         label="Implied IV skew by strike for call and put wings"

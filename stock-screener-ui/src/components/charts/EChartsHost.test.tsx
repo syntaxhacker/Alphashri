@@ -131,6 +131,35 @@ describe("EChartsHost lifecycle", () => {
     expect(mocks.setOption).toHaveBeenLastCalledWith({ v: 1 }, false);
   });
 
+  it("skips setOption for a rebuilt option whose optionKey is unchanged", async () => {
+    const [option, setOption] = createSignal<unknown>({ v: 0 });
+    const [optionKey, setOptionKey] = createSignal("a");
+    render(() => <EChartsHost option={option} optionKey={optionKey()} data-testid="host-chart" />);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+
+    // A poll rebuilds the option object from fresh arrays: same content key.
+    setOption({ v: 0, rebuilt: true });
+    expect(mocks.setOption).toHaveBeenCalledTimes(1);
+
+    // A real content change (key moves) still pushes the latest option.
+    setOption({ v: 1 });
+    setOptionKey("b");
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(2));
+    expect(mocks.setOption).toHaveBeenLastCalledWith({ v: 1 }, true);
+  });
+
+  it("applies the first keyed option once on init even when the key repeats later", async () => {
+    deferredLoad();
+    const option = { v: 0 };
+    render(() => <EChartsHost option={() => option} optionKey="same" data-testid="host-chart" />);
+    await waitFor(() => expect(mocks.load).toHaveBeenCalledTimes(1));
+
+    FakeResizeObserver.instances[0]!.emit(320, 200);
+    resolveLoad?.();
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+    expect(mocks.setOption).toHaveBeenCalledWith(option, true);
+  });
+
   it("defers loading while the option is empty", async () => {
     const [option, setOption] = createSignal<unknown>(null);
     render(() => <EChartsHost option={option} data-testid="host-chart" />);
@@ -231,6 +260,28 @@ describe("EChartsHost lifecycle", () => {
 
     flushRaf();
     expect(mocks.resize).toHaveBeenCalledTimes(1);
+  });
+
+  it("resizes once for repeated identical observer entries and again on a real size change", async () => {
+    render(() => <EChartsHost option={() => ({ v: 0 })} data-testid="host-chart" />);
+    await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+    const observer = FakeResizeObserver.instances[0]!;
+
+    observer.emit(320, 200);
+    flushRaf();
+    expect(mocks.resize).toHaveBeenCalledTimes(1);
+    expect(mocks.resize).toHaveBeenLastCalledWith({ width: 320, height: 200 });
+
+    // The same box re-delivered after an unrelated layout pass: no re-layout.
+    observer.emit(320, 200);
+    flushRaf();
+    expect(mocks.resize).toHaveBeenCalledTimes(1);
+
+    // A real size change still goes through exactly once.
+    observer.emit(400, 240);
+    flushRaf();
+    expect(mocks.resize).toHaveBeenCalledTimes(2);
+    expect(mocks.resize).toHaveBeenLastCalledWith({ width: 400, height: 240 });
   });
 
   it("does not initialize or dispose when a load settles after unmount", async () => {

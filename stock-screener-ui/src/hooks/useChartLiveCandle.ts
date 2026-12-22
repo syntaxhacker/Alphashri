@@ -5,7 +5,7 @@ import {
   type MarketSnapshotEntry,
 } from "@/components/window/panels/marketSnapshotHub";
 import type { ChartCandle } from "@/types/chartPatterns";
-import type { MarketUniverse } from "@/types/marketScreener";
+import type { MarketRow, MarketUniverse } from "@/types/marketScreener";
 import { normalizeSymbol, type IndianExchange } from "@/config/tvSymbols";
 import { lookbackMinutesForTimeframe } from "@/config/patterns";
 import { sessionDateKey, toEpochMs, type ChartMarket } from "@/utils/chart/time";
@@ -79,6 +79,32 @@ export function isExchangeOpen(market: ChartMarket, now: Date = new Date()): boo
 export function documentVisible(): boolean {
   if (typeof document === "undefined") return true;
   return document.visibilityState !== "hidden" && !document.hidden;
+}
+
+/**
+ * First row per normalised symbol for one snapshot rows array.
+ *
+ * The hub's rows arrays are immutable per snapshot (`mergeSnapshotDelta` and
+ * `snapshotFromFullFrame` build a fresh array; `rows()` is a memo over a plain
+ * signal, never a mutated Solid store), so the array itself is a safe cache
+ * key: entries die with the snapshot. Sharing the index across every chart
+ * instance on the same universe turns each quote lookup from an O(rows) scan
+ * into O(1), and keeps unrelated invalidations (asOf / updateMode) scan-free.
+ */
+const rowIndexByRows = new WeakMap<readonly MarketRow[], Map<string, MarketRow>>();
+
+function rowIndex(rows: readonly MarketRow[]): Map<string, MarketRow> {
+  let index = rowIndexByRows.get(rows);
+  if (!index) {
+    index = new Map();
+    for (const row of rows) {
+      const key = normalizeSymbol(row.symbol);
+      // First match wins, exactly like `Array.prototype.find`.
+      if (!index.has(key)) index.set(key, row);
+    }
+    rowIndexByRows.set(rows, index);
+  }
+  return index;
 }
 
 /**
@@ -176,7 +202,7 @@ export function useChartLiveCandle(
     const current = entry();
     if (!current || !active()) return null;
     const target = normalizeSymbol(options.symbol());
-    const row = current.hook.rows().find((candidate) => normalizeSymbol(candidate.symbol) === target);
+    const row = rowIndex(current.hook.rows()).get(target);
     const ltp = row?.close;
     if (typeof ltp !== "number" || !Number.isFinite(ltp) || ltp <= 0) return null;
     return {

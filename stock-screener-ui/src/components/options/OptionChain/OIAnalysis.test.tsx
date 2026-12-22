@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup, waitFor } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 
 vi.mock("@/ui", async () => {
@@ -228,6 +229,44 @@ describe("OIAnalysis", () => {
       ];
       render(() => <OIAnalysis strikeMatrix={strikeMatrix} spotPrice={24500} />);
       expect(screen.getByTestId("options-oi-distribution-chart")).toBeInTheDocument();
+    });
+
+    it("skips setOption and resize when a poll re-delivers the same OI-change content", async () => {
+      const [matrix, setMatrix] = createSignal([
+        {
+          strike: 24000,
+          ce: makeContract({ market_data: { oi: 150000, prev_oi: 50000 } }),
+          pe: makeContract({ market_data: { oi: 80000, prev_oi: 60000 } }),
+        },
+      ]);
+      render(() => <OIAnalysis strikeMatrix={matrix()} spotPrice={24500} />);
+      await waitFor(() => expect(chartStub.setOption).toHaveBeenCalled());
+      const setOptionCalls = chartStub.setOption.mock.calls.length;
+      const resizeCalls = chartStub.resize.mock.calls.length;
+
+      // Same numbers in fresh objects: a poll, not a market move.
+      setMatrix((rows) =>
+        rows.map((row) => ({
+          strike: row.strike,
+          ce: { ...row.ce, market_data: { ...row.ce.market_data } },
+          pe: { ...row.pe, market_data: { ...row.pe.market_data } },
+        })),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(chartStub.setOption).toHaveBeenCalledTimes(setOptionCalls);
+      expect(chartStub.resize).toHaveBeenCalledTimes(resizeCalls);
+
+      // A real OI move still repaints.
+      setMatrix((rows) =>
+        rows.map((row) => ({
+          ...row,
+          ce: { ...row.ce, market_data: { ...row.ce.market_data, oi: 900000 } },
+        })),
+      );
+      await waitFor(() =>
+        expect(chartStub.setOption).toHaveBeenCalledTimes(setOptionCalls + 1),
+      );
     });
 
     it("paints the tooltip on the palette surface with light text", async () => {

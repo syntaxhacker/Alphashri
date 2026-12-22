@@ -99,22 +99,40 @@ function ScreenerSparkline(props: ScreenerSparklineProps) {
 function ChartSparkline(props: ChartSparklineProps) {
   const width = () => props.width ?? 44;
   const height = () => props.height ?? 12;
-  const clean = createMemo(() =>
-    (props.values ?? []).map((v) => Number(v)).filter((v) => Number.isFinite(v)),
-  );
+  // One pass over the input: keep the finite values and track min/max as we
+  // go. The previous shape mapped, filtered, spread min, spread max and then
+  // mapped again over the same data (5 passes, 3 intermediate arrays).
+  const series = createMemo(() => {
+    const source = props.values ?? [];
+    const values: number[] = [];
+    let min = Number.POSITIVE_INFINITY;
+    let max = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < source.length; i += 1) {
+      const value = Number(source[i]);
+      if (!Number.isFinite(value)) continue;
+      values.push(value);
+      if (value < min) min = value;
+      if (value > max) max = value;
+    }
+    return { values, min, max };
+  });
   const points = createMemo(() => {
-    const c = clean();
-    if (c.length < 2) return "";
-    const min = Math.min(...c);
-    const max = Math.max(...c);
+    const { values, min, max } = series();
+    if (values.length < 2) return "";
+    // Same arithmetic, in the same order, as the legacy implementation: the
+    // emitted point string stays byte-identical.
     const span = max - min || 1;
-    const step = width() / (c.length - 1);
-    return c
-      .map((v, i) => `${(i * step).toFixed(1)},${(height() - 1 - ((v - min) / span) * (height() - 2)).toFixed(1)}`)
-      .join(" ");
+    const step = width() / (values.length - 1);
+    const h = height();
+    let out = "";
+    for (let i = 0; i < values.length; i += 1) {
+      if (i > 0) out += " ";
+      out += `${(i * step).toFixed(1)},${(h - 1 - ((values[i]! - min) / span) * (h - 2)).toFixed(1)}`;
+    }
+    return out;
   });
   return (
-    <Show when={clean().length >= 2}>
+    <Show when={series().values.length >= 2}>
       <svg
         data-testid={props.testId}
         {...(!(props.responsive ?? false) ? { width: width(), height: height() } : {})}

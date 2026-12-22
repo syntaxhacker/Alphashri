@@ -65,6 +65,31 @@ export function TradingChart(props: TradingChartProps) {
   let disposed = false;
   let allTimes: string[] = [];
   const [ready, setReady] = createSignal(false);
+  // ECharts resize is a full canvas re-layout, and a viewport drag fires both
+  // the window listener and the ResizeObserver for every step. Coalesce to one
+  // resize per frame and skip it when the box did not actually change.
+  let resizeFrame = 0;
+  let lastWidth = 0;
+  let lastHeight = 0;
+  let hasResized = false;
+
+  const resizeNow = () => {
+    resizeFrame = 0;
+    if (disposed || !instance) return;
+    const width = instance.getWidth?.() ?? chartRef?.clientWidth ?? 0;
+    const height = instance.getHeight?.() ?? chartRef?.clientHeight ?? 0;
+    // An unmeasurable box (test shim) keeps the old always-resize behavior.
+    if (hasResized && width > 0 && height > 0 && width === lastWidth && height === lastHeight) return;
+    hasResized = true;
+    lastWidth = width;
+    lastHeight = height;
+    instance.resize();
+  };
+
+  const scheduleResize = () => {
+    if (disposed || resizeFrame) return;
+    resizeFrame = requestAnimationFrame(resizeNow);
+  };
 
   const onChartClick = (params: any) => {
     if (params?.componentType === "series" && params?.seriesType === "scatter") {
@@ -74,12 +99,12 @@ export function TradingChart(props: TradingChartProps) {
   };
 
   onMount(() => {
-    const handleResize = () => instance?.resize();
+    const handleResize = () => scheduleResize();
     window.addEventListener("resize", handleResize);
 
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined" && chartRef) {
-      ro = new ResizeObserver(() => instance?.resize());
+      ro = new ResizeObserver(() => scheduleResize());
       ro.observe(chartRef);
     }
 
@@ -87,6 +112,10 @@ export function TradingChart(props: TradingChartProps) {
       disposed = true;
       window.removeEventListener("resize", handleResize);
       ro?.disconnect();
+      if (resizeFrame) {
+        cancelAnimationFrame(resizeFrame);
+        resizeFrame = 0;
+      }
       instance?.dispose();
       instance = null;
     });
@@ -120,7 +149,7 @@ export function TradingChart(props: TradingChartProps) {
       const echartsLib = await loadEcharts();
       if (disposed || !instance || !echartsLib) return;
       instance.setOption(option, true);
-      instance.resize();
+      scheduleResize();
     })();
   });
 

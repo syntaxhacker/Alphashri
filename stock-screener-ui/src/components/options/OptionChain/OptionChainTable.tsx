@@ -491,14 +491,23 @@ export function OptionChainTable(props: OptionChainTableProps) {
   const atmIndex = createMemo(() =>
     findAtmIndex(props.strikeMatrix.map((s) => s.strike), props.spotPrice),
   );
-  const visibleRows = createMemo(() => {
-    if (atmWindow() === "all" || atmIndex() < 0) {
-      return props.strikeMatrix.map((row, index) => ({ ...row, index }));
-    }
+  // The window in index space, as a primitive. A live spot tick recomputes
+  // atmIndex but usually lands on the same strike; without this the filter
+  // below re-ran on every tick and rebuilt every row object (and every cell),
+  // even though the visible set had not moved.
+  const windowBounds = createMemo(() => {
+    const count = props.strikeMatrix.length;
+    const index = atmIndex();
+    if (atmWindow() === "all" || index < 0) return `all:${count}`;
     const half = Number(atmWindow());
-    return props.strikeMatrix
-      .map((row, index) => ({ ...row, index }))
-      .filter((row) => Math.abs(row.index - atmIndex()) <= half);
+    return `${Math.max(0, index - half)}:${Math.min(count - 1, index + half)}`;
+  });
+  const visibleRows = createMemo(() => {
+    const rows = props.strikeMatrix.map((row, index) => ({ ...row, index }));
+    const bounds = windowBounds();
+    if (bounds.startsWith("all:")) return rows;
+    const [start, end] = bounds.split(":").map(Number);
+    return rows.slice(start, end + 1);
   });
 
   // In-cell bar widths are % of the *visible* column max, so the longest bar

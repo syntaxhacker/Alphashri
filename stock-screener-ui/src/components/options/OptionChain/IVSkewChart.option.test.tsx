@@ -2,11 +2,13 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@solidjs/testing-library";
+import { createEffect, createSignal } from "solid-js";
 import * as palette from "@/ui/palette";
 import { sp } from "@/ui/layout/spacing";
 
 const captured = vi.hoisted(() => ({
   option: undefined as any,
+  optionKey: undefined as string | undefined,
   style: undefined as Record<string, unknown> | undefined,
   headerGap: undefined as unknown,
 }));
@@ -27,8 +29,12 @@ vi.mock("@/ui", async () => {
 
 vi.mock("../../charts/EChartsHost", () => ({
   EChartsHost: (props: any) => {
-    captured.option = props.option();
-    captured.style = props.style;
+    // Track the props like the real host does, so a parent update is visible.
+    createEffect(() => {
+      captured.option = props.option();
+      captured.optionKey = props.optionKey;
+      captured.style = props.style;
+    });
     return <div data-testid={props["data-testid"]} />;
   },
 }));
@@ -129,6 +135,25 @@ describe("IVSkewChart option", () => {
       Number.parseFloat(gap!),
       `header gap ${JSON.stringify(captured.headerGap)} -> ${gap} fuses title and subtitle`,
     ).toBeGreaterThanOrEqual(8);
+  });
+
+  it("keys the paint by displayed content, not by the chain array identity", () => {
+    stubWidth(1600);
+    const [matrix, setMatrix] = createSignal(rows);
+    render(() => <IVSkewChart strikeMatrix={matrix()} spotPrice={23950} />);
+    const firstKey = captured.optionKey;
+    expect(firstKey).toBeDefined();
+
+    // A poll re-delivers fresh row objects with the same quotes: no repaint.
+    setMatrix(rows.map((row) => ({ strike: row.strike, ce: { ...row.ce }, pe: { ...row.pe } })));
+    expect(captured.optionKey).toBe(firstKey);
+
+    // A real IV move must move the key.
+    setMatrix([
+      rows[0],
+      { strike: rows[1].strike, ce: { option_greeks: { iv: 25, delta: 0.5 } }, pe: rows[1].pe },
+    ]);
+    expect(captured.optionKey).not.toBe(firstKey);
   });
 
   it("labels each wing directly so the series do not rely on legend colour alone", () => {
