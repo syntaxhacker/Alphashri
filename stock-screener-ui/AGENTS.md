@@ -5,7 +5,7 @@
 - **NEVER commit secrets, API keys, or tokens** to the repo.
 - **NEVER push directly to `develop` or `main`** — both are protected shared branches. All work goes through a short-lived feature branch (`feat/…`, `fix/…`, `chore/…`, `docs/…`) pushed to origin, then a PR targeting `develop` (or `develop` → `main` to release). No direct `git push origin develop` / `git push origin main`, ever.
 - **NEVER delete report artifacts** — anything under `reports/**` (figures, PNGs, HTML, CSV, JSON, scripts, notes) is kept, even after regeneration. Overwrite in place instead of `rm`-ing first. The user deletes their own reports.
-- **In Codespaces, NEVER write work into `/tmp`** (including `/tmp/opencode`) — the container's `/tmp` is wiped on a server/container restart mid-session and anything uncommitted there is gone (2026-12-22: a full ~170-file working tree was lost this way). Clone, script, log and keep artifacts under the persistent workspace (`/workspaces/...`), and commit/push early. `/tmp` is only for throwaway files that one command can regenerate.
+- **In Codespaces, NEVER write work into `/tmp`** (including `/tmp/opencode`) — the container's `/tmp` is wiped on a server/container restart mid-session and anything uncommitted there is gone (2026-12-22: a full ~170-file working tree was lost this way). Clone, script, log and keep artifacts under the persistent workspace (`/workspaces/...`), and commit/push early. Treat `/tmp` as unusable in Codespaces; see *Ephemeral filesystems and task artifacts* below.
 
 ## 🚫 Main Agent — Orchestration Only (ZERO IMPLEMENTATION)
 

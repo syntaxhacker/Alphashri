@@ -86,7 +86,8 @@ Mantine-only props are silently dropped — that is the root cause of "stretched
 A green build, tests, typecheck or CI is **not** visual evidence and never visual approval. Every UI
 change needs an independent verifier's grade and a recorded approver decision; **only A+ ships**.
 Evidence mechanics — capture matrix, naming, manifest, replacement and URL checks — are in
-[`docs/SCREENSHOT_EVIDENCE.md`](./docs/SCREENSHOT_EVIDENCE.md).
+[`docs/SCREENSHOT_EVIDENCE.md`](./docs/SCREENSHOT_EVIDENCE.md). Captures go under
+`/workspaces/test-rag/.agent-artifacts/<task>/` in Codespaces, never `/tmp`.
 
 ### 7.1 Roles
 
