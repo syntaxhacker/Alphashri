@@ -1,0 +1,42 @@
+{
+  "feature": "loading-states",
+  "route": "/patterns",
+  "head": "c4bcec70abe9c64aa224687664ff3bbf152a824d",
+  "captured": "2026-12-23T02:12:00+05:30..2026-12-23T02:17:00+05:30",
+  "viewports": [1600],
+  "note": "PR #867 loading-state evidence at 1600x1000 dark theme, captured against the running dev app (vite :5173, API :8765) logged in as qa@test.com. Loading frames are produced by Playwright route holds (the matched chart-patterns request is delayed, never fulfilled) so the real app code paints its own placeholder; nothing in the app is stubbed or edited. Every PNG was read back and checked: dark shell, the named state visible, no console errors during capture.",
+  "headNote": "Pixels represent the running working tree at HEAD c4bcec70a with the other lane's in-progress uncommitted edits to PatternCard.tsx/PatternCard.test.tsx possibly served by vite; no repo source was modified by this capture, only new PNGs and this manifest under docs/screenshots/loading-states/.",
+  "source": "route-mocks",
+  "sha256": {
+    "patterns-loading.png": "f1d39d5dd3477c3a948cabf198eb14746d9cc6ffedfb1771ec127b5f5f614760",
+    "patterns-empty.png": "bb5188898fdbe8418c0e44822b351a916f42f9c4de77eb661f97a5e2858cdbcd",
+    "patterns-matrix-loading.png": "9e5e08bad136aacfa67f27eab2bf9cdfdf154b9adb5a709bfcf9763489097c4f",
+    "watch-loading.png": "c435265e2f89f6ba348fc161651134059969fa4ca2520ee752cd643498c588a4"
+  },
+  "states": [
+    {
+      "id": "results-loading",
+      "files": { "1600": "patterns-loading.png" },
+      "covers": "Patterns page in List view while /api/chart-patterns/results/stream is held: 'Loading patterns…' label with the row-shaped list skeleton (8 rows), no invented rows or counters.",
+      "mock": true
+    },
+    {
+      "id": "results-empty",
+      "files": { "1600": "patterns-empty.png" },
+      "covers": "Results loaded, then Search 'zzzznope': Search chip active, 'No matches for 1 filter', detail 'No patterns match \"zzzznope\" in the current results.', Relax chip and Clear search / Refresh recovery. A real client-side empty result, not a held request.",
+      "mock": false
+    },
+    {
+      "id": "matrix-all-loading",
+      "files": { "1600": "patterns-matrix-loading.png" },
+      "covers": "Timeframe · All timeframes while every /api/chart-patterns/matrix request (11 timeframes) is held: the All-timeframes matrix surface paints its column skeleton and Refreshing indicator instead of stale or zero rows.",
+      "mock": true
+    },
+    {
+      "id": "watch-loading",
+      "files": { "1600": "watch-loading.png" },
+      "covers": "Watch tab while /api/chart-patterns/watch/setups and /api/chart-patterns/watch/stream are held: Watch toolbar settled with the 'Loading watch list…' loader panel, no 'No breakout candidates' claim before data arrives.",
+      "mock": true
+    }
+  ]
+}
