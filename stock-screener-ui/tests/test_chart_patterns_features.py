@@ -962,6 +962,27 @@ class TestWindowMean:
         df = make_frame([10.0, np.nan, 30.0])
         assert F.window_mean(df, 0, 2) == pytest.approx(20.0)
 
+    def test_reads_the_block_without_building_a_series(self, monkeypatch):
+        df = make_frame([10.0, 20.0, 30.0])
+
+        def boom(self, key):
+            raise AssertionError(f"unexpected Series build for {key!r}")
+
+        monkeypatch.setattr(pd.DataFrame, "__getitem__", boom)
+        assert F.window_mean(df, 0, 2) == pytest.approx(20.0)
+
+    def test_non_float_close_column_falls_back_to_pandas(self):
+        df = pd.DataFrame(
+            {
+                "open": [1, 2, 3],
+                "high": [2, 3, 4],
+                "low": [0, 1, 2],
+                "close": [10, 20, 30],
+                "volume": [1, 1, 1],
+            }
+        )
+        assert F.window_mean(df, 0, 2) == pytest.approx(20.0)
+
 
 class TestEnvelopeLine:
     def test_fewer_than_two_pivots(self):

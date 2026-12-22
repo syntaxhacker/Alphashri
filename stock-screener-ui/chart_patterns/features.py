@@ -594,7 +594,7 @@ def window_mean(df: pd.DataFrame, start: int, end: int) -> float:
         cached = entry.means.get(key)
         if cached is not None:
             return cached
-    values = df["close"].to_numpy(dtype=float, copy=False)[start : end + 1]
+    values = column_values(df, "close")[start : end + 1]
     value = float(values.mean())
     if not np.isfinite(value) and bool(np.isnan(values).any()):
         value = float(np.nanmean(values))
