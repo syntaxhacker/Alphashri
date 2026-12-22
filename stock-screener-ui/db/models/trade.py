@@ -36,6 +36,17 @@ class Trade(PaperTradingMixin, Base):
         Index("ix_trades_bot_test_exit_time", "bot_id", "is_test", "exit_time"),
         # Symbol history lookup: user + symbol + test, optional exit_time range.
         Index("ix_trades_user_symbol_test_exit_time", "user_id", "symbol", "is_test", "exit_time"),
+        # Covering index for the two paper analytics reads: user/test equality,
+        # exit_time range/sort, and every projected column (dashboard analytics
+        # and the strategy-performance rollup) so they stop doing per-row table
+        # lookups. Deliberately after the narrow index above: trade-history
+        # still needs full rows and keeps using the narrow one.
+        Index(
+            "ix_trades_user_test_exit_time_cover",
+            "user_id", "is_test", "exit_time",
+            "strategy_id", "strategy_name", "net_pnl", "pnl", "costs",
+            "bot_id", "symbol", "side", "entry_time", "pnl_pct", "exit_reason",
+        ),
         # Kept single-column: `paper_portfolio._init_trade_counter` reads
         # `WHERE user_id = ? ORDER BY id DESC LIMIT 1`, which only stays a
         # no-sort index walk while user_id is the sole leading key.

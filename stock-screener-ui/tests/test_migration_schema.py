@@ -65,10 +65,11 @@ def test_migration_chain_matches_models_and_roundtrips(tmp_path):
     assert check.returncode == 0, check.stderr
     assert "No new upgrade operations detected" in check.stdout + check.stderr
 
-    # adr -> ps -> nq -> dbp: one revision at a time, ending below the three
-    # revisions added by this change (adr is the schema-alignment revision that
-    # sits above them, and any newer head revision is walked off first).
-    for expected in ("rdi1a2b3c4d5e", "adr1a2b3c4d5e", "ps1a2b3c4d5e", "nq1a2b3c4d5e", "dbp1a2b3c4d5e"):
+    # ridx -> rdi -> adr -> ps -> nq -> dbp: one revision at a time, ending
+    # below the three revisions added by this change (adr is the
+    # schema-alignment revision that sits above them, and any newer head
+    # revision is walked off first).
+    for expected in ("ridx2a2b3c4d5e", "rdi1a2b3c4d5e", "adr1a2b3c4d5e", "ps1a2b3c4d5e", "nq1a2b3c4d5e", "dbp1a2b3c4d5e"):
         downgrade = _alembic(db_path, "downgrade", "-1")
         assert downgrade.returncode == 0, downgrade.stderr
         assert _current_revision(db_path) == expected
