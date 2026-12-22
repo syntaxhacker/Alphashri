@@ -14,10 +14,14 @@ Test categories:
 """
 
 import pytest
+import os
 import sys
 import json
+import signal
 import tempfile
 import shutil
+import threading
+from contextlib import nullcontext
 from pathlib import Path
 from datetime import datetime
 from unittest.mock import Mock, patch, MagicMock, AsyncMock
@@ -1419,32 +1423,29 @@ class TestTradeHistory:
         data = response.json()
         assert all(t["symbol"] == "RELIANCE" for t in data["trades"])
 
-    def test_get_trades_filter_by_strategy(self, client, mock_journal):
-        """Test GET /api/paper/trades filtered by strategy."""
-        from unittest.mock import MagicMock as TradeRecord
-        mock_journal.trades = [
-            TradeRecord(
-                trade_id="1", symbol="RELIANCE", side="BUY", quantity=100,
-                entry_price=2500.0, exit_price=2600.0,
-                entry_time="2024-01-01T09:15:00", exit_time="2024-01-01T10:30:00",
-                pnl=10000.0, pnl_pct=4.0, exit_reason="TP", costs=200.0, net_pnl=9800.0,
-                notes="ORB Conservative",
-            ),
-            TradeRecord(
-                trade_id="2", symbol="TCS", side="BUY", quantity=50,
-                entry_price=3500.0, exit_price=3600.0,
-                entry_time="2024-01-01T09:15:00", exit_time="2024-01-01T10:30:00",
-                pnl=5000.0, pnl_pct=2.86, exit_reason="TP", costs=150.0, net_pnl=4850.0,
-                notes="ORB Aggressive",
-            ),
-        ]
+    def test_get_trades_forwards_strategy_id_filter(self, client, monkeypatch):
+        """`strategy_id` is the endpoint's strategy filter, forwarded to the DB query.
 
-        response = client.get("/api/paper/trades?strategy=Conservative")
+        There is no notes/name-based `strategy` filter: the old
+        `?strategy=Conservative` spelling is not a parameter at all, so
+        FastAPI ignored it and a `len >= 0` assertion could never fail.
+        """
+        from api.paper import history
+
+        seen = {}
+
+        def fake_db(user_id, bot_id, symbol, strategy_id, from_date, to_date, days_back, limit):
+            seen["strategy_id"] = strategy_id
+            return []
+
+        monkeypatch.setattr(history, "_get_trades_from_db", fake_db)
+        monkeypatch.setattr(history, "_get_trades_from_journals", lambda *a, **k: [])
+
+        response = client.get("/api/paper/trades?strategy_id=7")
 
         assert response.status_code == 200
-        data = response.json()
-        # Should filter by notes containing the strategy name
-        assert len(data["trades"]) >= 0
+        assert seen["strategy_id"] == 7
+        assert response.json() == {"total_trades": 0, "filtered_trades": 0, "trades": []}
 
 
 class TestRiskManagement:
@@ -1571,12 +1572,18 @@ class TestRunnerControl:
             assert data["running"] is True
             assert data["pid"] == 12345
 
-    def test_start_bot(self, client):
+    def test_start_bot(self, client, tmp_path):
         """Test POST /api/paper/bot/start - explicit 200 and Popen assertions."""
+        script = tmp_path / "run_daily_trading.py"
+        script.write_text("")
         with patch('api.paper.bot_control._get_bot_status') as mock_status, \
              patch('subprocess.Popen') as mock_popen, \
              patch('api.paper.bot_control._write_runner_pid_file') as mock_write_pid, \
-             patch('api.paper.bot_control.Path') as mock_path:
+             patch('api.paper.bot_control._runner_script_path', return_value=script), \
+             patch('api.paper.bot_control._get_log_file', return_value=tmp_path / "runner.log"), \
+             patch('api.paper.bot_control._paper_bot_processes', {}), \
+             patch('api.paper.bot_control._paper_bot_log_handles', {}), \
+             patch('api.paper.bot_control._runner_state_lock', nullcontext):
 
             mock_status.side_effect = [
                 {"running": False, "pid": None, "runner_pids": []},
@@ -1586,8 +1593,6 @@ class TestRunnerControl:
             mock_process.pid = 12345
             mock_popen.return_value = mock_process
 
-            mock_path.return_value.exists.return_value = True
-
             response = client.post("/api/paper/bot/start")
 
             assert response.status_code == 200
@@ -1595,7 +1600,7 @@ class TestRunnerControl:
             assert data["status"] == "started"
             assert data["pid"] == 12345
             mock_popen.assert_called_once()
-            mock_write_pid.assert_called_once_with(12345)
+            mock_write_pid.assert_called_once_with(12345, 1)
             assert mock_popen.call_count == 1
 
     def test_start_bot_already_running(self, client):
@@ -1616,16 +1621,22 @@ class TestRunnerControl:
 
     def test_stop_bot(self, client):
         """Test POST /api/paper/bot/stop - explicit stopped assertions."""
+        mock_handle = MagicMock()
         with patch('api.paper.bot_control._get_bot_status') as mock_status, \
-             patch('subprocess.run') as mock_run, \
+             patch('api.paper.bot_control._read_runner_pid_file', return_value=12345), \
+             patch('api.paper.bot_control._is_pid_alive', return_value=True), \
+             patch('api.paper.bot_control._pid_is_runner', return_value=True), \
+             patch('api.paper.bot_control._terminate_runner', return_value=True) as mock_term, \
              patch('api.paper.bot_control._clear_runner_pid_file') as mock_clear, \
-             patch('api.paper.bot_control._paper_bot_process', None):
+             patch('api.paper.bot_control._paper_bot_processes', {}), \
+             patch('api.paper.bot_control._paper_bot_log_handles', {1: mock_handle}), \
+             patch('api.paper.bot_control._runner_state_lock', nullcontext):
 
-            mock_status.side_effect = [
-                {"running": True, "pid": 12345, "runner_pids": [12345], "return_code": None, "log_file": "/tmp/alphashri-runner.log", "pid_file": "/tmp/alphashri-runner.pid"},
-                {"running": False, "pid": None, "runner_pids": [], "return_code": None, "log_file": "/tmp/alphashri-runner.log", "pid_file": "/tmp/alphashri-runner.pid"},
-            ]
-            mock_run.return_value = MagicMock(returncode=1)  # Process terminated
+            mock_status.return_value = {
+                "running": False, "pid": None, "runner_pids": [],
+                "return_code": None, "log_file": "/tmp/alphashri-runner.log",
+                "pid_file": "/tmp/alphashri-runner.pid",
+            }
 
             response = client.post("/api/paper/bot/stop")
 
@@ -1633,12 +1644,18 @@ class TestRunnerControl:
             data = response.json()
             assert data["status"] == "stopped"
             assert 12345 in data.get("stopped_pids", [])
-            assert mock_run.call_count >= 1
+            mock_term.assert_called_once_with(12345)
             mock_clear.assert_called_once()
+            mock_handle.close.assert_called_once()
 
     def test_stop_bot_not_running(self, client):
         """Test POST /api/paper/bot/stop when not running."""
-        with patch('api.paper.bot_control._get_bot_status') as mock_status:
+        with patch('api.paper.bot_control._get_bot_status') as mock_status, \
+             patch('api.paper.bot_control._read_runner_pid_file', return_value=None), \
+             patch('api.paper.bot_control._clear_runner_pid_file'), \
+             patch('api.paper.bot_control._paper_bot_processes', {}), \
+             patch('api.paper.bot_control._paper_bot_log_handles', {}), \
+             patch('api.paper.bot_control._runner_state_lock', nullcontext):
             mock_status.return_value = {
                 "running": False,
                 "pid": None,
@@ -1665,88 +1682,148 @@ class TestRunnerControl:
             assert "trading runner isn't available" in data["detail"]
             assert "/" not in data["detail"]
 
-    def test_stop_bot_force_kill(self, client):
-        """Test POST /api/paper/bot/stop when process resists SIGTERM -> SIGKILL."""
-        with patch('api.paper.bot_control._get_bot_status') as mock_status, \
-             patch('subprocess.run') as mock_run, \
-             patch('api.paper.bot_control._clear_runner_pid_file'), \
-             patch('api.paper.bot_control._paper_bot_process', None):
+    def test_terminate_runner_force_kill(self):
+        """SIGTERM ignored -> SIGKILL sent to the runner's process group."""
+        from api.paper.bot_control import _terminate_runner
 
-            mock_status.return_value = {
-                "running": True, "pid": 12345, "runner_pids": [12345],
-            }
+        alive = [True] * 10 + [False]
+        with patch('api.paper.bot_control.os.getpgid', return_value=12345), \
+             patch('api.paper.bot_control.os.killpg') as mock_killpg, \
+             patch('api.paper.bot_control._is_pid_alive', side_effect=lambda pid: alive.pop(0)), \
+             patch('api.paper.bot_control.time.sleep'):
+            assert _terminate_runner(12345) is True
 
-            kill_history = []
-            def run_side_effect(cmd, **kwargs):
-                kill_history.append(list(cmd))
-                if cmd == ["kill", "12345"]:
-                    return MagicMock(returncode=0)
-                if cmd == ["kill", "-9", "12345"]:
-                    return MagicMock(returncode=0)
-                if cmd == ["kill", "-0", "12345"]:
-                    sigkill_sent = any(c == ["kill", "-9", "12345"] for c in kill_history)
-                    return MagicMock(returncode=0 if not sigkill_sent else 1)
-                return MagicMock(returncode=0)
-
-            mock_run.side_effect = run_side_effect
-
-            response = client.post("/api/paper/bot/stop")
-
-            assert response.status_code == 200
-            data = response.json()
-            assert any(c == ["kill", "-9", "12345"] for c in kill_history), \
-                "SIGKILL should have been sent when SIGTERM is ignored"
-            assert 12345 in data.get("stopped_pids", [])
+        signals = [call.args[1] for call in mock_killpg.call_args_list]
+        assert signal.SIGTERM in signals
+        assert signal.SIGKILL in signals
 
     def test_stop_bot_partial_failure(self, client):
-        """Test POST /api/paper/bot/stop when one PID stops but another doesn't."""
+        """A runner that survives SIGKILL keeps its ownership record for retry."""
         with patch('api.paper.bot_control._get_bot_status') as mock_status, \
-             patch('subprocess.run') as mock_run, \
-             patch('api.paper.bot_control._clear_runner_pid_file'), \
-             patch('api.paper.bot_control._paper_bot_process', None):
+             patch('api.paper.bot_control._read_runner_pid_file', return_value=67890), \
+             patch('api.paper.bot_control._is_pid_alive', return_value=True), \
+             patch('api.paper.bot_control._pid_is_runner', return_value=True), \
+             patch('api.paper.bot_control._terminate_runner', return_value=False), \
+             patch('api.paper.bot_control._write_runner_pid_file') as mock_write, \
+             patch('api.paper.bot_control._clear_runner_pid_file') as mock_clear, \
+             patch('api.paper.bot_control._paper_bot_processes', {}), \
+             patch('api.paper.bot_control._paper_bot_log_handles', {}), \
+             patch('api.paper.bot_control._runner_state_lock', nullcontext):
 
             mock_status.return_value = {
-                "running": True, "pid": 12345, "runner_pids": [12345, 67890],
+                "running": True, "pid": 67890, "runner_pids": [67890],
+                "return_code": None, "log_file": "/tmp/alphashri-runner.log",
+                "pid_file": "/tmp/alphashri-runner.pid",
             }
-
-            def run_side_effect(cmd, **kwargs):
-                if cmd == ["kill", "12345"]:
-                    return MagicMock(returncode=0)
-                if cmd == ["kill", "-0", "12345"]:
-                    return MagicMock(returncode=1)
-                if cmd in (["kill", "67890"], ["kill", "-9", "67890"]):
-                    return MagicMock(returncode=0)
-                if cmd == ["kill", "-0", "67890"]:
-                    return MagicMock(returncode=0)
-                return MagicMock(returncode=0)
-
-            mock_run.side_effect = run_side_effect
 
             response = client.post("/api/paper/bot/stop")
 
             assert response.status_code == 200
             data = response.json()
-            assert 12345 in data.get("stopped_pids", [])
-            assert 67890 in data.get("still_running_pids", [])
+            assert data.get("still_running_pids") == [67890]
+            mock_write.assert_called_once_with(67890, 1)
+            mock_clear.assert_not_called()
 
-    def test_stop_bot_log_handle_close(self, client):
-        """Test POST /api/paper/bot/stop closes the log handle when set."""
-        mock_handle = MagicMock()
+    def test_stop_bot_refuses_reused_pid(self, client):
+        """A pid file whose PID was reused by another process is not signalled."""
         with patch('api.paper.bot_control._get_bot_status') as mock_status, \
-             patch('subprocess.run') as mock_run, \
-             patch('api.paper.bot_control._clear_runner_pid_file'), \
-             patch('api.paper.bot_control._paper_bot_process', None), \
-             patch('api.paper.bot_control._paper_bot_log_handle', mock_handle):
+             patch('api.paper.bot_control._read_runner_pid_file', return_value=12345), \
+             patch('api.paper.bot_control._is_pid_alive', return_value=True), \
+             patch('api.paper.bot_control._pid_is_runner', return_value=False), \
+             patch('api.paper.bot_control._terminate_runner') as mock_term, \
+             patch('api.paper.bot_control._clear_runner_pid_file') as mock_clear, \
+             patch('api.paper.bot_control._paper_bot_processes', {}), \
+             patch('api.paper.bot_control._paper_bot_log_handles', {}), \
+             patch('api.paper.bot_control._runner_state_lock', nullcontext):
 
             mock_status.return_value = {
-                "running": True, "pid": 12345, "runner_pids": [12345],
+                "running": False, "pid": None, "runner_pids": [],
+                "return_code": None, "log_file": "/tmp/alphashri-runner.log",
+                "pid_file": "/tmp/alphashri-runner.pid",
             }
-            mock_run.return_value = MagicMock(returncode=1)
 
             response = client.post("/api/paper/bot/stop")
 
             assert response.status_code == 200
-            mock_handle.close.assert_called_once()
+            assert response.json()["status"] == "not_running"
+            mock_term.assert_not_called()
+            mock_clear.assert_called_once()
+
+    def test_stop_of_one_user_leaves_other_runner_alive(self, client, tmp_path):
+        """User A's Stop must not touch user B's recorded runner."""
+        pid_a = tmp_path / "a.pid"
+        pid_b = tmp_path / "b.pid"
+        pid_a.write_text("111")
+        pid_b.write_text("222")
+
+        def pid_file_for(user_id=None):
+            return pid_a if user_id == 1 else pid_b
+
+        with patch('api.paper.paper_api._get_pid_file', side_effect=pid_file_for), \
+             patch('api.paper.bot_control._get_bot_status', return_value={
+                 "running": False, "pid": None, "runner_pids": [],
+                 "return_code": None, "log_file": "/tmp/x.log", "pid_file": "/tmp/x.pid",
+             }), \
+             patch('api.paper.bot_control._is_pid_alive', return_value=True), \
+             patch('api.paper.bot_control._pid_is_runner', return_value=True), \
+             patch('api.paper.bot_control._terminate_runner', return_value=True) as mock_term, \
+             patch('api.paper.bot_control._paper_bot_processes', {}), \
+             patch('api.paper.bot_control._paper_bot_log_handles', {}):
+
+            response = client.post("/api/paper/bot/stop")
+
+            assert response.status_code == 200
+            assert response.json().get("stopped_pids") == [111]
+            mock_term.assert_called_once_with(111)
+            assert pid_a.read_text() == ""
+            assert pid_b.read_text() == "222"
+
+    def test_double_start_launches_one_runner(self, tmp_path):
+        """Two concurrent starts for one user -> exactly one Popen."""
+        from api.paper import paper_api as _pa
+        from api.paper.bot_control import _start_runner_locked
+
+        script = tmp_path / "run_daily_trading.py"
+        script.write_text("")
+        pid_file = tmp_path / "runner.pid"
+        log_file = tmp_path / "runner.log"
+
+        fake_process = MagicMock()
+        fake_process.pid = os.getpid()
+        fake_process.poll.return_value = None
+
+        saved_processes = dict(_pa._paper_bot_processes)
+        saved_handles = dict(_pa._paper_bot_log_handles)
+        _pa._paper_bot_processes.clear()
+        _pa._paper_bot_log_handles.clear()
+
+        barrier = threading.Barrier(2)
+        results = []
+
+        def worker():
+            barrier.wait()
+            results.append(_start_runner_locked(1))
+
+        try:
+            with patch('api.paper.paper_api._get_pid_file', return_value=pid_file), \
+                 patch('api.paper.bot_control._get_log_file', return_value=log_file), \
+                 patch('api.paper.bot_control._runner_script_path', return_value=script), \
+                 patch('subprocess.Popen', return_value=fake_process) as mock_popen:
+                threads = [threading.Thread(target=worker) for _ in range(2)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join()
+
+            assert mock_popen.call_count == 1
+            assert sorted(r["status"] for r in results) == ["already_running", "started"]
+        finally:
+            for handle in _pa._paper_bot_log_handles.values():
+                handle.close()
+            _pa._paper_bot_processes.clear()
+            _pa._paper_bot_processes.update(saved_processes)
+            _pa._paper_bot_log_handles.clear()
+            _pa._paper_bot_log_handles.update(saved_handles)
 
 
 
@@ -1809,11 +1886,19 @@ class TestErrorHandling:
         response = client.post("/api/paper/order", json=order_data)
         assert response.status_code == 422
 
-    def test_invalid_date_format(self, client, mock_journal):
-        """Test handling of invalid date format in trades query."""
-        response = client.get("/api/paper/trades?date=invalid-date")
+    def test_invalid_date_format(self, client):
+        """A malformed from_date never 500s: the DB helper drops it, journals match none.
 
-        assert response.status_code in [200, 400, 422]
+        `date` is not a filter of this endpoint at all (only from_date /
+        to_date reach the query), so only the malformed from_date case can be
+        asserted to filter anything.
+        """
+        response = client.get("/api/paper/trades?from_date=invalid-date")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["trades"] == []
+        assert data["total_trades"] == 0
 
 
 class TestDashboardAnalyticsScanComplexity:

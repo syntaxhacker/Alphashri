@@ -1,6 +1,8 @@
 """Paper trading portfolio management."""
 
+import functools
 import sys
+import threading
 from pathlib import Path
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
@@ -29,6 +31,26 @@ from .paper_risk import (
 # Journal loading removed — DB is the primary data source
 
 console = Console()
+
+
+def _synchronized(method):
+    """Run a PaperTrader method under the instance lock.
+
+    Every mutation and every read that touches the mutable portfolio state
+    goes through this. The lock is re-entrant because public methods call
+    each other (update_prices -> close_position, close_all_positions ->
+    close_position, get_portfolio_status -> _ensure_aggregates).
+    """
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        lock = getattr(self, "_lock", None)
+        if lock is None:
+            # Tolerate instances built via object.__new__ (tests, restores).
+            lock = threading.RLock()
+            self._lock = lock
+        with lock:
+            return method(self, *args, **kwargs)
+    return wrapper
 
 
 class PaperTrader:
@@ -66,6 +88,12 @@ class PaperTrader:
         fill_probability: float = 1.0,
         max_fill_pct: float = 1.0,
     ):
+        # Guards every read/write of the in-memory portfolio. The API runs
+        # order/close handlers on the threadpool, so check-then-act sequences
+        # (duplicate check, cash check + debit, position delete) must be one
+        # atomic section per trader instance.
+        self._lock = threading.RLock()
+
         self.user_id = user_id
         self.initial_capital = initial_capital
         self.cash = initial_capital
@@ -176,6 +204,7 @@ class PaperTrader:
             'total': round(total, 2),
         }
 
+    @_synchronized
     def place_order(
         self,
         symbol: str,
@@ -280,6 +309,7 @@ class PaperTrader:
 
         return order
 
+    @_synchronized
     def update_prices(self, prices: Dict[str, float]):
         positions_to_close = []
 
@@ -322,6 +352,7 @@ class PaperTrader:
         for symbol, exit_reason in positions_to_close:
             self.close_position(symbol, prices[symbol], exit_reason)
 
+    @_synchronized
     def close_position(
         self,
         symbol: str,
@@ -393,6 +424,7 @@ class PaperTrader:
 
         return trade
 
+    @_synchronized
     def close_all_positions(self, prices: Dict[str, float], exit_reason: ExitReason = ExitReason.END_OF_DAY):
         for symbol in list(self.positions.keys()):
             if symbol in prices:
@@ -531,6 +563,7 @@ class PaperTrader:
             'qty_units': pos.quantity,
         }
 
+    @_synchronized
     def get_portfolio_status(self) -> dict:
         total_position_value = sum(
             pos.current_price * pos.quantity
@@ -582,6 +615,7 @@ class PaperTrader:
             'daily_trades': self.daily_trades,
         }
 
+    @_synchronized
     def get_positions(self) -> List[dict]:
         positions = []
         for pos in self.positions.values():
@@ -606,6 +640,7 @@ class PaperTrader:
             })
         return positions
 
+    @_synchronized
     def get_trades(self, limit: int = 50) -> List[dict]:
         return [
             {
@@ -630,6 +665,7 @@ class PaperTrader:
             for t in self.trades[-limit:]
         ]
 
+    @_synchronized
     def reset_daily(self):
         self.daily_pnl = 0.0
         self.daily_trades = 0

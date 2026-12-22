@@ -18,6 +18,7 @@ import pytest
 import tempfile
 import shutil
 import json
+import threading
 from pathlib import Path
 from datetime import datetime, timedelta
 from unittest.mock import patch, MagicMock, mock_open
@@ -1269,3 +1270,102 @@ class TestPaperTraderSimulations:
         assert len(trader.trades) == 1
         assert trader.trades[0].exit_reason == ExitReason.STOP_LOSS
 
+
+
+class TestConcurrency:
+    """Race tests: a PaperTrader is mutated from FastAPI's threadpool.
+
+    Every test starts its threads from a barrier (never a sleep), so the
+    interleaving is exercised without timing flakiness.
+    """
+
+    @staticmethod
+    def _free_trader(capital: float = 100_000) -> PaperTrader:
+        return PaperTrader(
+            initial_capital=capital,
+            brokerage_pct=0, min_brokerage=0, stt_pct=0, exchange_pct=0,
+            sebi_pct=0, stamp_pct=0, gst_pct=0,
+        )
+
+    @staticmethod
+    def _run_two(target):
+        barrier = threading.Barrier(2)
+        errors = []
+
+        def worker():
+            try:
+                barrier.wait()
+                target()
+            except Exception as exc:  # surface thread failures in the test
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert errors == []
+
+    def test_concurrent_buy_creates_one_position_and_debits_once(self):
+        trader = self._free_trader()
+        orders = []
+
+        def buy():
+            orders.append(
+                trader.place_order("TCS", OrderSide.BUY, 10, 100.0, 90.0, 110.0)
+            )
+
+        self._run_two(buy)
+
+        filled = [o for o in orders if o.status == OrderStatus.FILLED]
+        cancelled = [o for o in orders if o.status == OrderStatus.CANCELLED]
+        assert len(filled) == 1
+        assert len(cancelled) == 1
+        assert cancelled[0].reason_code == "duplicate_position"
+        assert list(trader.positions) == ["TCS"]
+        assert trader.positions["TCS"].quantity == 10
+        assert trader.cash == pytest.approx(100_000 - 10 * 100.0)
+        assert trader.margin_used == pytest.approx(10 * 100.0)
+
+    def test_concurrent_close_credits_cash_once(self):
+        trader = self._free_trader()
+        trader.place_order("TCS", OrderSide.BUY, 10, 100.0, 90.0, 110.0)
+        cash_after_open = trader.cash
+        results = []
+
+        def close():
+            results.append(trader.close_position("TCS", 110.0))
+
+        self._run_two(close)
+
+        assert len([r for r in results if r is not None]) == 1
+        assert results.count(None) == 1
+        assert trader.positions == {}
+        assert trader.margin_used == pytest.approx(0.0)
+        # One exit credit only: 10 shares * 110 (zero simulated costs).
+        assert trader.cash == pytest.approx(cash_after_open + 10 * 110.0)
+        assert len(trader.trades) == 1
+
+    def test_concurrent_get_paper_trader_builds_one_instance(self, monkeypatch):
+        import trading.paper_trader as paper_trader_module
+
+        monkeypatch.setattr(paper_trader_module, "_paper_traders", {})
+        built = []
+        real_cls = paper_trader_module.PaperTrader
+
+        def counting_factory(**kwargs):
+            built.append(kwargs)
+            return real_cls(**kwargs)
+
+        monkeypatch.setattr(paper_trader_module, "PaperTrader", counting_factory)
+        instances = []
+
+        def get():
+            instances.append(
+                paper_trader_module.get_paper_trader(user_id=987654, initial_capital=1000)
+            )
+
+        self._run_two(get)
+
+        assert len(built) == 1
+        assert instances[0] is instances[1]
