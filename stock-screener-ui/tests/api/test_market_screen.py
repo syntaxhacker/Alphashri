@@ -213,6 +213,12 @@ def client():
 
 @pytest.fixture(autouse=True)
 def clear_state():
+    # A background refresh started by the previous test can still be running
+    # and write the memory cache after this fixture clears it (observed once in
+    # CI as a spurious warm hit). Let it drain first; the wait is a no-op when
+    # nothing is in flight and is bounded so a stuck thread cannot hang a test.
+    if _inflight:
+        _wait_for(lambda: not _inflight, timeout=2.0)
     _cache.clear()
     _inflight.clear()
     _force_last_at.clear()
