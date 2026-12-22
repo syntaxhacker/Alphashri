@@ -278,6 +278,21 @@ describe("fetchUnderlyings", () => {
 
     await expect(fetchUnderlyings()).resolves.toEqual([]);
   });
+
+  it("joins concurrent catalogue loads into one flight", async () => {
+    mockedFetch.mockResolvedValue(
+      okResponse({
+        underlyings: [
+          { symbol: "NIFTY", name: "Nifty 50", instrument_key: "NSE_INDEX|Nifty 50", lot_size: 75, tick_size: 0.05 },
+        ],
+      }),
+    );
+
+    const [first, second] = await Promise.all([fetchUnderlyings(), fetchUnderlyings()]);
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(first).toEqual(second);
+  });
 });
 
 describe("normalizeUnderlying", () => {

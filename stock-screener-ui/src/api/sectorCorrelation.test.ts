@@ -37,6 +37,23 @@ describe("fetchSectorCorrelation", () => {
     expect(result).toEqual(mockData);
   });
 
+  it("joins concurrent identical requests into one flight", async () => {
+    const mockData = { sectors: [{ sector: "IT", correlation: 0.8 }] };
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => mockData,
+    } as Response);
+
+    const [first, second] = await Promise.all([
+      fetchSectorCorrelation({ market: "india", lookback_days: 30 }),
+      fetchSectorCorrelation({ market: "india", lookback_days: 30 }),
+    ]);
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(first).toEqual(mockData);
+    expect(second).toEqual(mockData);
+  });
+
   it("throws on non-ok response", async () => {
     mockedFetch.mockResolvedValue({
       ok: false,

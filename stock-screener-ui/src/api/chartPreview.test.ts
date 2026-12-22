@@ -138,6 +138,18 @@ describe("chartPreview cache", () => {
     expect(mockedFetch).toHaveBeenCalledOnce();
   });
 
+  it("joins concurrent identical requests into one fetch", async () => {
+    mockFetchOk(mockedFetch, mockData);
+
+    const [first, second] = await Promise.all([
+      fetchChartPreview("TATASTEEL"),
+      fetchChartPreview("TATASTEEL"),
+    ]);
+
+    expect(mockedFetch).toHaveBeenCalledOnce();
+    expect(first).toEqual(second);
+  });
+
   it("uses different cache keys for different symbols", async () => {
     mockFetchOk(mockedFetch, { ...mockData, symbol: "INFY" });
 

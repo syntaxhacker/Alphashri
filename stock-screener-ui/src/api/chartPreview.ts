@@ -1,6 +1,7 @@
 import { fetchWithAuth } from "../state/auth";
 import type { ORBZone } from "../types/backtest";
 import { API_ENDPOINTS } from "./config";
+import { dedupeInFlight } from "./requestDedupe";
 
 const API_BASE = API_ENDPOINTS.CHART_PREVIEW;
 
@@ -102,23 +103,26 @@ export async function fetchChartPreview(
   }
 
   try {
-    const url = `${API_BASE}/${encodeURIComponent(symbol)}?tf=${tf}&days=${days}&or_minutes=${orMinutes}`;
-    const response = await fetchWithAuth(url);
+    // Hover preview and the expanded panel can ask for the same key at once.
+    return await dedupeInFlight(`chart-preview\u0000${cacheKey}`, async () => {
+      const url = `${API_BASE}/${encodeURIComponent(symbol)}?tf=${tf}&days=${days}&or_minutes=${orMinutes}`;
+      const response = await fetchWithAuth(url);
 
-    if (!response.ok) {
-      console.error("Chart preview fetch failed:", response.status);
-      return null;
-    }
+      if (!response.ok) {
+        console.error("Chart preview fetch failed:", response.status);
+        return null;
+      }
 
-    const data: ChartPreviewData = await response.json();
+      const data: ChartPreviewData = await response.json();
 
-    if (data.error) {
+      if (data.error) {
+        return data;
+      }
+
+      rememberPreview(cacheKey, data);
+
       return data;
-    }
-
-    rememberPreview(cacheKey, data);
-
-    return data;
+    });
   } catch (error) {
     console.error("Chart preview error:", error);
     return null;

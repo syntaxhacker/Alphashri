@@ -18,6 +18,7 @@ import {
   type ApiErrorKind,
 } from "./apiError";
 import { API_ENDPOINTS } from "./config";
+import { dedupeInFlight } from "./requestDedupe";
 import { finiteNumber } from "./wireParse";
 
 
@@ -598,12 +599,21 @@ export async function fetchUnderlying(
 }
 
 export async function fetchUnderlyings(signal?: AbortSignal): Promise<DockUnderlyingEntry[]> {
-  const body = await requestJson<RawUnderlyingsResponse>(
-    `${API_ENDPOINTS.OPTIONS}/underlyings`,
+  // The dock panel and the options workspace both load the catalogue on
+  // mount; identical flights are joined, and each caller keeps its own abort.
+  const result = await dedupeInFlight(
+    "options-underlyings",
+    async (flightSignal) => {
+      const body = await requestJson<RawUnderlyingsResponse>(
+        `${API_ENDPOINTS.OPTIONS}/underlyings`,
+        flightSignal,
+        "Could not load the underlyings list",
+      );
+      return body ? normalizeUnderlyingsList(body) : [];
+    },
     signal,
-    "Could not load the underlyings list",
   );
-  return body ? normalizeUnderlyingsList(body) : [];
+  return result ?? [];
 }
 
 export async function fetchChain(
