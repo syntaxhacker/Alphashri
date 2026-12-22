@@ -251,10 +251,21 @@ class TestAdminLLMStats:
 
     @patch('api.news_routes._llm_available', False)
     def test_get_llm_stats_llm_unavailable(self, client, admin_auth_headers):
-        """Test 503 when LLM analyzer is not available."""
+        """Test 503 when LLM analyzer is not available.
+
+        The global HTTPException handler deliberately sanitizes every 5xx
+        detail (it may carry internal paths or token-shaped text), so the
+        endpoint's "LLM Analyzer not available" text is logged server-side
+        and never echoed; only the stable envelope reaches the client.
+        """
         response = client.get("/api/admin/llm-stats", headers=admin_auth_headers)
         assert response.status_code == 503
-        assert "LLM Analyzer not available" in response.json()["detail"]
+        detail = response.json()["detail"]
+        assert detail["code"] == "internal_error"
+        assert detail["message"] == (
+            "Internal server error. Retry shortly; if it persists, check the server log."
+        )
+        assert "LLM Analyzer not available" not in response.text
 
     def test_get_llm_stats_not_admin(self, client, auth_headers):
         """Test 403 for non-admin user."""
@@ -270,11 +281,20 @@ class TestAdminLLMStats:
     @patch('api.news_routes._llm_available', True)
     @patch('api.news_routes.article_analyzer')
     def test_get_llm_stats_exception(self, mock_analyzer, client, admin_auth_headers):
-        """Test 500 when analyzer raises exception."""
+        """Test 500 when analyzer raises exception, with its text kept server-side.
+
+        The global handler sanitizes 5xx bodies, so "Database error" must not
+        leak to the client; the stable envelope is the documented contract.
+        """
         mock_analyzer.get_llm_stats.side_effect = Exception("Database error")
         response = client.get("/api/admin/llm-stats", headers=admin_auth_headers)
         assert response.status_code == 500
-        assert "Database error" in response.json()["detail"]
+        detail = response.json()["detail"]
+        assert detail["code"] == "internal_error"
+        assert detail["message"] == (
+            "Internal server error. Retry shortly; if it persists, check the server log."
+        )
+        assert "Database error" not in response.text
 
     @patch('api.news_routes._llm_available', True)
     @patch('api.news_routes.article_analyzer')
@@ -378,10 +398,20 @@ class TestAdminLLMStats:
 
     @patch('api.news_routes._llm_available', False)
     def test_reset_llm_stats_unavailable(self, client, admin_auth_headers):
-        """Test 503 when LLM analyzer not available on reset."""
+        """Test 503 when LLM analyzer not available on reset.
+
+        As with the GET endpoint, the global handler sanitizes 5xx details,
+        so "LLM Analyzer not available" stays in the server log and the
+        client only sees the stable envelope.
+        """
         response = client.post("/api/admin/llm-stats/reset", headers=admin_auth_headers)
         assert response.status_code == 503
-        assert "LLM Analyzer not available" in response.json()["detail"]
+        detail = response.json()["detail"]
+        assert detail["code"] == "internal_error"
+        assert detail["message"] == (
+            "Internal server error. Retry shortly; if it persists, check the server log."
+        )
+        assert "LLM Analyzer not available" not in response.text
 
     def test_reset_llm_stats_not_admin(self, client, auth_headers):
         """Test 403 for non-admin on LLM stats reset."""
@@ -397,11 +427,20 @@ class TestAdminLLMStats:
     @patch('api.news_routes._llm_available', True)
     @patch('api.news_routes.article_analyzer')
     def test_reset_llm_stats_exception(self, mock_analyzer, client, admin_auth_headers):
-        """Test 500 when clear raises."""
+        """Test 500 when clear raises, with its text kept server-side.
+
+        The global handler sanitizes 5xx bodies, so "db locked" must not leak
+        to the client; the stable envelope is the documented contract.
+        """
         mock_analyzer.clear_llm_stats.side_effect = Exception("db locked")
         response = client.post("/api/admin/llm-stats/reset", headers=admin_auth_headers)
         assert response.status_code == 500
-        assert "db locked" in response.json()["detail"]
+        detail = response.json()["detail"]
+        assert detail["code"] == "internal_error"
+        assert detail["message"] == (
+            "Internal server error. Retry shortly; if it persists, check the server log."
+        )
+        assert "db locked" not in response.text
 
 
 class TestAdminCacheStats:
