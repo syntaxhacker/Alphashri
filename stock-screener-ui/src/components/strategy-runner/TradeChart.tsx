@@ -11,6 +11,7 @@ import {
 } from "../../config/colors";
 import { fetchChartPreview, previewDaysForDate, type PreviewCandle } from "../../api/chartPreview";
 import { chartTooltip } from "@/utils/chart/tooltip";
+import { createRafLatch } from "@/utils/createRafLatch";
 
 // Blue/white chart family: white up, deep steel blue down.
 const CANDLE_ITEM_STYLE = {
@@ -36,12 +37,17 @@ export function TradeChart(props: TradeChartProps) {
   let chartRef: HTMLDivElement | undefined;
   let instance: any = null;
   let disposed = false;
+  // Resize is a high-frequency stream (window drag, devtools, phone rotation)
+  // and every tick would run echarts' full resize/layout pass. The latch
+  // coalesces a burst into one resize per animation frame and falls back to a
+  // direct resize when rAF is unavailable.
+  const resizeLatch = createRafLatch(() => instance?.resize());
   const [status, setStatus] = createSignal<"loading" | "ready" | "empty">("loading");
 
   const height = () => props.height ?? 300;
 
   onMount(() => {
-    const handleResize = () => instance?.resize();
+    const handleResize = () => resizeLatch.schedule();
     window.addEventListener("resize", handleResize);
     onCleanup(() => window.removeEventListener("resize", handleResize));
 
