@@ -510,7 +510,7 @@ export function TreeSelect(props: UITreeSelectProps) {
         <CheckMark state={state()} />
         <span className="min-w-0 flex-1 truncate">{payload.node.label}</span>
         <Show when={payload.hasChildren}>
-          <span aria-hidden="true" className="shrink-0 text-ui-micro tabular-nums text-fin-text-muted">
+          <span aria-hidden="true" className="shrink-0 font-mono text-ui-micro tabular-nums text-fin-text-muted">
             {(leafIndex().get(payload.node.value) ?? []).filter((v) => selectedSet().has(v))
               .length}
             /{(leafIndex().get(payload.node.value) ?? []).length}
