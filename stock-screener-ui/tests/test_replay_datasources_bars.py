@@ -187,3 +187,75 @@ def test_daily_bars_memo_is_bounded():
         date = (start + pd.Timedelta(days=offset)).strftime("%Y-%m-%d")
         load_daily_bars("SYM", date, fetch=fetch)
     assert len(ds._DAILY_BARS_CACHE) == ds._DAILY_BARS_CACHE_MAX
+
+
+@pytest.fixture
+def session_clock(monkeypatch):
+    """Deterministic market clock for the session-aware daily memo."""
+    state = {
+        "now": 1_000.0,
+        "open": True,
+        "today": "2026-05-07",
+        "session": "2026-05-06",
+    }
+    monkeypatch.setattr(ds, "_monotonic", lambda: state["now"])
+    monkeypatch.setattr(ds, "_market_open", lambda: state["open"])
+    monkeypatch.setattr(ds, "_is_today", lambda d: str(d)[:10] == state["today"])
+    monkeypatch.setattr(ds, "_last_completed_session", lambda: state["session"])
+    return state
+
+
+def _counting_fetch(frame):
+    calls: list[int] = []
+
+    def fetch(*_args, **_kwargs):
+        calls.append(1)
+        return frame
+
+    return calls, fetch
+
+
+def test_daily_bars_repeated_loads_hit_one_upstream_fetch(session_clock):
+    calls, fetch = _counting_fetch(_frame())
+    for _ in range(10):
+        load_daily_bars("RELIANCE", "2026-05-07", fetch=fetch)
+    assert len(calls) == 1
+
+    # Historical dates never expire: clock and session move on, still one fetch.
+    for _ in range(10):
+        load_daily_bars("RELIANCE", "2020-01-02", fetch=fetch)
+    session_clock["now"] += 10_000
+    session_clock["session"] = "2026-06-01"
+    load_daily_bars("RELIANCE", "2020-01-02", fetch=fetch)
+    assert len(calls) == 2
+
+
+def test_daily_bars_today_refreshes_after_ttl_while_market_open(session_clock):
+    calls, fetch = _counting_fetch(_frame())
+    load_daily_bars("RELIANCE", "2026-05-07", fetch=fetch)
+    load_daily_bars("RELIANCE", "2026-05-07", fetch=fetch)
+    assert len(calls) == 1
+
+    session_clock["now"] += ds._DAILY_BARS_TODAY_TTL_SECONDS + 1
+    load_daily_bars("RELIANCE", "2026-05-07", fetch=fetch)
+    assert len(calls) == 2
+
+
+def test_daily_bars_today_pinned_to_completed_session_when_closed(session_clock):
+    session_clock["open"] = False
+    calls, fetch = _counting_fetch(_frame())
+    load_daily_bars("RELIANCE", "2026-05-07", fetch=fetch)
+    load_daily_bars("RELIANCE", "2026-05-07", fetch=fetch)
+    assert len(calls) == 1
+
+    # While closed the clock is irrelevant; only the completed session expires.
+    session_clock["now"] += 10_000
+    load_daily_bars("RELIANCE", "2026-05-07", fetch=fetch)
+    assert len(calls) == 1
+
+    session_clock["session"] = "2026-05-07"  # today's close completed
+    load_daily_bars("RELIANCE", "2026-05-07", fetch=fetch)
+    assert len(calls) == 2
+    load_daily_bars("RELIANCE", "2026-05-07", fetch=fetch)
+    assert len(calls) == 2
+
