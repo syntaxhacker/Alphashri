@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getChartPatternsState,
   resetChartPatternsState,
-  setSelectedSymbol,
+  setTimeframe,
   setUniverse,
   subscribe,
   subscribeToFields,
@@ -54,19 +54,20 @@ describe("chartPatterns patch notification", () => {
   });
 
   it("notifies only the changed fields of a mixed patch", () => {
-    setSelectedSymbol("RELIANCE");
-    const onSymbol = vi.fn();
-    const onTrade = vi.fn();
-    const offSymbol = subscribeToFields(["selectedSymbol"], onSymbol);
-    const offTrade = subscribeToFields(["selectedTradeId"], onTrade);
+    setTimeframe("1h");
+    const onTimeframe = vi.fn();
+    const onSelected = vi.fn();
+    const offTimeframe = subscribeToFields(["timeframe"], onTimeframe);
+    const offSelected = subscribeToFields(["selectedTimeframes"], onSelected);
     try {
-      // selectedTradeId is already null: only selectedSymbol changed.
-      setSelectedSymbol(null);
-      expect(onSymbol).toHaveBeenCalledTimes(1);
-      expect(onTrade).not.toHaveBeenCalled();
+      // Re-applying the same primary timeframe patches both fields, but only
+      // `selectedTimeframes` gets a new array: the unchanged scalar stays quiet.
+      setTimeframe("1h");
+      expect(onSelected).toHaveBeenCalledTimes(1);
+      expect(onTimeframe).not.toHaveBeenCalled();
     } finally {
-      offSymbol();
-      offTrade();
+      offTimeframe();
+      offSelected();
     }
   });
 });

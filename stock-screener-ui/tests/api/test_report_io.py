@@ -13,6 +13,9 @@ from fastapi import HTTPException
 from api.reports_api import report_io
 from api.reports_api.report_io import read_jsonl, read_jsonl_tail, symbol_or_400
 
+# All tests here are fast, in-memory/tmp-file contract tests: PR tier.
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture(autouse=True)
 def _clean_jsonl_cache():
