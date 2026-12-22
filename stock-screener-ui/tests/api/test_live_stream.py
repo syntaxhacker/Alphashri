@@ -20,6 +20,8 @@ from sqlalchemy.orm import Session
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+pytestmark = pytest.mark.unit
+
 
 def _create_mock_market_data_feeder():
     """Mock MarketDataStreamerV3 that simulates price ticks."""

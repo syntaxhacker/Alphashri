@@ -27,6 +27,8 @@ from api.sector_universe import (  # noqa: E402
 )
 from config import IST  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 def _daily_frame(periods: int = 20, base: float = 100.0) -> pd.DataFrame:
     index = pd.date_range("2024-01-01", periods=periods, freq="B")
