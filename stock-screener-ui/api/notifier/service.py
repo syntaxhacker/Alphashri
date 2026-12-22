@@ -808,7 +808,9 @@ def _effective_prefs_from_row(row: Any, defaults: Optional[dict] = None) -> dict
     return effective
 
 
-def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
+def _telegram_recipients(
+    db: Any, event: Any, *, cache: Optional[dict[str, Any]] = None
+) -> list[tuple[Any, dict]]:
     """``(user_id, effective_prefs)`` pairs that may receive ``event``.
 
     Enumeration only: global events (``user_id IS NULL``) go to users with
@@ -819,10 +821,23 @@ def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
     pre-filtered at the channel floor (``max(per-type, high)``, telegram.py)
     so below-high events cost no prefs queries at all; ``.telegram``
     re-gates every pair regardless.
+
+    ``cache`` is a per-batch memo from the caller: a tick fans out several
+    events and every one of them needs the same prefs rows and catalog
+    defaults, so without it a batch of N events runs N identical queries.
     """
     from api.notifier.router import PREFS_SCOPE, _default_prefs, _get_prefs_row
     from api.notifier.telegram import DEFAULT_TELEGRAM_MIN_SEVERITY, SEVERITY_RANK
     from db.models import UserSavedConfig
+
+    def prefs_row(user_id: Any) -> Any:
+        """The user's prefs row, loaded at most once per batch."""
+        if cache is None:
+            return _get_prefs_row(db, user_id)
+        rows = cache.setdefault("prefs_rows", {})
+        if user_id not in rows:
+            rows[user_id] = _get_prefs_row(db, user_id)
+        return rows[user_id]
 
     event_type = getattr(event, "event_type", None)
     if not event_type:
@@ -863,7 +878,7 @@ def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
             )
             if severity_rank < max(SEVERITY_RANK[floor_name], channel_floor):
                 return []
-            effective = _effective_prefs_from_row(_get_prefs_row(db, owner_id))
+            effective = _effective_prefs_from_row(prefs_row(owner_id))
             chat_ref = effective.get("telegram_chat_ref")
             if (
                 not isinstance(chat_ref, str)
@@ -883,16 +898,21 @@ def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
             }
             return [(owner_id, synthetic)]
         candidate_ids = [owner_id]
-        rows_by_user[owner_id] = _get_prefs_row(db, owner_id)
+        rows_by_user[owner_id] = prefs_row(owner_id)
     else:
-        rows = (
-            db.query(UserSavedConfig)
-            .filter(
-                UserSavedConfig.scope == PREFS_SCOPE,
-                UserSavedConfig.name == "",
+        rows = cache.get("global_rows") if cache is not None else None
+        if rows is None:
+            rows = (
+                db.query(UserSavedConfig)
+                .filter(
+                    UserSavedConfig.scope == PREFS_SCOPE,
+                    UserSavedConfig.name == "",
+                )
+                .all()
             )
-            .all()
-        )
+            if cache is not None:
+                # Every global event in the batch sees the same table read.
+                cache["global_rows"] = rows
         for row in rows:
             # .first() semantics: the first stored row per user wins.
             rows_by_user.setdefault(row.user_id, row)
@@ -903,7 +923,12 @@ def _telegram_recipients(db: Any, event: Any) -> list[tuple[Any, dict]]:
         ]
 
     recipients: list[tuple[Any, dict]] = []
-    defaults = _default_prefs()
+    defaults = cache.get("defaults") if cache is not None else None
+    if defaults is None:
+        # The catalog defaults are identical for every event in the batch.
+        defaults = _default_prefs()
+        if cache is not None:
+            cache["defaults"] = defaults
     for user_id in candidate_ids:
         effective = _effective_prefs_from_row(rows_by_user.get(user_id), defaults)
         type_pref = (effective.get("types") or {}).get(str(event_type))
@@ -943,9 +968,12 @@ def _fanout_telegram_after_commit(db: Any, created_events: Any) -> None:
     except Exception:  # noqa: BLE001 - a broken fan-out lane must not fail ticks
         logger.warning("notifier telegram fanout unavailable post-commit", exc_info=True)
         return
+    # One memo for the whole batch: the prefs rows and catalog defaults are
+    # the same for every event, so a tick loads them once, not once per event.
+    cache: dict[str, Any] = {}
     for event in created_events:
         try:
-            recipients = _telegram_recipients(db, event)
+            recipients = _telegram_recipients(db, event, cache=cache)
             if not recipients:
                 continue
             results = fanout_telegram(recipients, event)
@@ -2258,10 +2286,23 @@ def _emit_hwm(store: DetectorStateStore, state_key: str, now: datetime) -> int:
 
 
 def _remember_emit_hwm(
-    store: DetectorStateStore, state_key: str, emit_count: int, now: datetime
+    store: DetectorStateStore,
+    state_key: str,
+    emit_count: int,
+    now: datetime,
+    *,
+    prior_hwm: Optional[int] = None,
 ) -> None:
-    """Persist ``emit_count`` when it exceeds the stored high-water mark."""
-    if emit_count <= 0 or emit_count <= _emit_hwm(store, state_key, now):
+    """Persist ``emit_count`` when it exceeds the stored high-water mark.
+
+    ``prior_hwm`` is the HWM the caller already read for this key (the same
+    value it used for its ``prev_emit`` floor): re-reading it here was a
+    second identical store round-trip per evaluated alert.
+    """
+    if emit_count <= 0:
+        return
+    hwm = _emit_hwm(store, state_key, now) if prior_hwm is None else prior_hwm
+    if emit_count <= hwm:
         return
     store.put(
         _emit_hwm_key(state_key),
@@ -2394,7 +2435,8 @@ def _evaluate_watch_alert(
         suffix = "price_cross" if kind in _WATCH_PRICE_KINDS else "sma_cross"
         key = f"watch:{uid}:{alert_id}:{suffix}"
         prev = store.get(key, now=now_ist)
-        prev_emit = max(_watch_state_emit_count(prev), _emit_hwm(store, key, now_ist))
+        hwm = _emit_hwm(store, key, now_ist)
+        prev_emit = max(_watch_state_emit_count(prev), hwm)
         detector_prev = None if _watch_fingerprint_mismatch(prev, fingerprint) else prev
         new_state, found = fn(detector_prev, row, rule, now_ist)
         if not isinstance(new_state, Mapping) or not new_state:
@@ -2422,7 +2464,7 @@ def _evaluate_watch_alert(
         # which would reuse a stored dedupe key on the next genuine cross.
         state_to_put["emit_count"] = service_emit
         store.put(key, state_to_put, expires_at=expires)
-        _remember_emit_hwm(store, key, service_emit, now_ist)
+        _remember_emit_hwm(store, key, service_emit, now_ist, prior_hwm=hwm)
         return out
 
     # pct_move_1m / pct_move_5m / pct_move_day: threaded detect_price_move via W3 wrapper.
@@ -3782,9 +3824,10 @@ def tick_index_detectors(
                 state_key = f"indexlevel:{uid}:{alert_id}"
                 try:
                     prev_level_state = store.get(state_key, now=now_ist)
+                    level_hwm = _emit_hwm(store, state_key, now_ist)
                     prev_emit = max(
                         _watch_state_emit_count(prev_level_state),
-                        _emit_hwm(store, state_key, now_ist),
+                        level_hwm,
                     )
                     new_level_state, level_found = level_fn(prev_level_state, row, rule, now_ist)
                 except Exception:
@@ -3847,7 +3890,7 @@ def tick_index_detectors(
                 state_to_put["index_fingerprint"] = fingerprint
                 state_to_put["emit_count"] = service_emit
                 store.put(state_key, state_to_put, expires_at=expires)
-                _remember_emit_hwm(store, state_key, service_emit, now_ist)
+                _remember_emit_hwm(store, state_key, service_emit, now_ist, prior_hwm=level_hwm)
     candidates.extend(level_candidates)
 
     # --- Index constituent-move alerts: same loader, own cap/state ----------
@@ -4645,7 +4688,7 @@ def tick_watch_sma_detectors(
                     continue
                 emitted_n = _watch_state_emit_count(stamped.get("payload"))
                 if emitted_n > hwm:
-                    _remember_emit_hwm(store, key, emitted_n, now_ist)
+                    _remember_emit_hwm(store, key, emitted_n, now_ist, prior_hwm=hwm)
                     hwm = emitted_n
                 candidates.append(stamped)
 
