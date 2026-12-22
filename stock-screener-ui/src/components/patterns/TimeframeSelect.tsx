@@ -1,5 +1,8 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Box, Checkbox, Menu, MenuDropdown, MenuTarget, Text, typeSize } from "@/ui";
+// Subpath import: the shared `@/ui` test mock does not define `Portal`, and the
+// dropdown only needs the layout primitive itself.
+import { Portal } from "@/ui/layout/Portal";
 import { IconChevronDown } from "@/ui/icons";
 import type { TFSpec } from "@/types/chartPatterns";
 import { DEFAULT_TIMEFRAME } from "@/state/chartPatterns";
@@ -153,105 +156,112 @@ export function TimeframeSelect(props: TimeframeSelectProps) {
           </span>
         </button>
       </MenuTarget>
-      <MenuDropdown data-testid="patterns-timeframe-dropdown">
-        {/* 400px fits the full ladder (All + 11 timeframes) without scrolling;
-            the dvh cap keeps the dropdown on-screen at short viewports,
-            where overflow-y-auto takes over. */}
-        <Box
-          data-testid="patterns-timeframe-dropdown-list"
-          className="max-h-[min(400px,calc(100dvh-120px))] min-w-[170px] overflow-y-auto py-[2px]"
-        >
-          {props.allowAll ? (
-            <Box
-              data-testid={`patterns-timeframe-option-${ALL_TIMEFRAMES_VALUE}`}
-              role="menuitemcheckbox"
-              aria-checked={allActive()}
-              aria-label="All timeframes"
-              tabIndex={-1}
-              onClick={toggleAll}
-              className={`flex cursor-pointer flex-col px-1 py-[2px] transition-colors hover:bg-fin-surface-alt ${ROW_FOCUS}`}
-            >
-              <Box className="flex items-center gap-1">
-                {/* Decorative copy of the row's check state: the row carries
-                    the name and checked state, so the input is inert — out of
-                    tab order, the accessibility tree, and hit-testing (axe
-                    nested-interactive otherwise flags it inside the row). */}
-                <Checkbox
-                  size="xs"
-                  checked={allActive()}
-                  tabIndex={-1}
-                  aria-hidden="true"
-                  inert
-                  onChange={toggleAll}
-                  onClick={(event) => event.stopPropagation()}
-                />
-                <Text size="xs">All timeframes</Text>
-              </Box>
-              <Text
-                size="xs"
-                c="dimmed"
-                data-testid="patterns-timeframe-multi-hint"
-                className="whitespace-nowrap pl-7 leading-[1.2]"
+      {/* The dropdown is fixed-positioned, but inside the sticky scan toolbar
+          (z-[5]) its z-[100] is capped by that ancestor stacking context and
+          paints below the matrix header (sticky z-10) — the header then
+          intercepts clicks on the menu rows. Portaling to <body> keeps the
+          menu in the root stacking context, above the content it covers. */}
+      <Portal>
+        <MenuDropdown data-testid="patterns-timeframe-dropdown">
+          {/* 400px fits the full ladder (All + 11 timeframes) without scrolling;
+              the dvh cap keeps the dropdown on-screen at short viewports,
+              where overflow-y-auto takes over. */}
+          <Box
+            data-testid="patterns-timeframe-dropdown-list"
+            className="max-h-[min(400px,calc(100dvh-120px))] min-w-[170px] overflow-y-auto py-[2px]"
+          >
+            {props.allowAll ? (
+              <Box
+                data-testid={`patterns-timeframe-option-${ALL_TIMEFRAMES_VALUE}`}
+                role="menuitemcheckbox"
+                aria-checked={allActive()}
+                aria-label="All timeframes"
+                tabIndex={-1}
+                onClick={toggleAll}
+                className={`flex cursor-pointer flex-col px-1 py-[2px] transition-colors hover:bg-fin-surface-alt ${ROW_FOCUS}`}
               >
-                One or more · All shows every timeframe in place
-              </Text>
-            </Box>
-          ) : null}
-          <For each={source()}>
-            {(tf) => {
-              const checked = () => selected().includes(tf.id);
-              // True when this is the only catalogued TF selected: a click on
-              // its input must not leave the native checkbox unchecked.
-              const isLastSelected = () =>
-                !sentinelAll() &&
-                checked() &&
-                ids().filter((item) => selected().includes(item)).length === 1;
-              return (
-                <Box
-                  data-testid={`patterns-timeframe-option-${tf.id}`}
-                  role="menuitemcheckbox"
-                  aria-checked={checked()}
-                  aria-label={tf.label || tf.id}
-                  tabIndex={-1}
-                  onClick={() => toggle(tf.id)}
-                  className={`flex cursor-pointer items-center gap-1 px-1 py-[2px] transition-colors hover:bg-fin-surface-alt ${ROW_FOCUS}`}
-                >
+                <Box className="flex items-center gap-1">
+                  {/* Decorative copy of the row's check state: the row carries
+                      the name and checked state, so the input is inert — out of
+                      tab order, the accessibility tree, and hit-testing (axe
+                      nested-interactive otherwise flags it inside the row). */}
                   <Checkbox
                     size="xs"
-                    checked={checked()}
+                    checked={allActive()}
                     tabIndex={-1}
                     aria-hidden="true"
                     inert
-                    onChange={() => toggle(tf.id)}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      // The browser flips the controlled input before `change`
-                      // fires; when the toggle restores the fallback (same
-                      // selection) no reactive update reasserts `checked`, so
-                      // restore it here or the input desyncs from the tick.
-                      if (isLastSelected()) {
-                        const input = event.currentTarget as HTMLInputElement | null;
-                        if (input) input.checked = true;
-                      }
-                    }}
+                    onChange={toggleAll}
+                    onClick={(event) => event.stopPropagation()}
                   />
-                  <Text size="xs">{tf.label || tf.id}</Text>
-                  <Show when={multiConcrete() && primaryId() === tf.id}>
-                    <Text
-                      size="xs"
-                      c="dimmed"
-                      data-testid="patterns-timeframe-primary-tag"
-                      className="whitespace-nowrap"
-                    >
-                      · primary for List/Grid
-                    </Text>
-                  </Show>
+                  <Text size="xs">All timeframes</Text>
                 </Box>
-              );
-            }}
-          </For>
-        </Box>
-      </MenuDropdown>
+                <Text
+                  size="xs"
+                  c="dimmed"
+                  data-testid="patterns-timeframe-multi-hint"
+                  className="whitespace-nowrap pl-7 leading-[1.2]"
+                >
+                  One or more · All shows every timeframe in place
+                </Text>
+              </Box>
+            ) : null}
+            <For each={source()}>
+              {(tf) => {
+                const checked = () => selected().includes(tf.id);
+                // True when this is the only catalogued TF selected: a click on
+                // its input must not leave the native checkbox unchecked.
+                const isLastSelected = () =>
+                  !sentinelAll() &&
+                  checked() &&
+                  ids().filter((item) => selected().includes(item)).length === 1;
+                return (
+                  <Box
+                    data-testid={`patterns-timeframe-option-${tf.id}`}
+                    role="menuitemcheckbox"
+                    aria-checked={checked()}
+                    aria-label={tf.label || tf.id}
+                    tabIndex={-1}
+                    onClick={() => toggle(tf.id)}
+                    className={`flex cursor-pointer items-center gap-1 px-1 py-[2px] transition-colors hover:bg-fin-surface-alt ${ROW_FOCUS}`}
+                  >
+                    <Checkbox
+                      size="xs"
+                      checked={checked()}
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      inert
+                      onChange={() => toggle(tf.id)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        // The browser flips the controlled input before `change`
+                        // fires; when the toggle restores the fallback (same
+                        // selection) no reactive update reasserts `checked`, so
+                        // restore it here or the input desyncs from the tick.
+                        if (isLastSelected()) {
+                          const input = event.currentTarget as HTMLInputElement | null;
+                          if (input) input.checked = true;
+                        }
+                      }}
+                    />
+                    <Text size="xs">{tf.label || tf.id}</Text>
+                    <Show when={multiConcrete() && primaryId() === tf.id}>
+                      <Text
+                        size="xs"
+                        c="dimmed"
+                        data-testid="patterns-timeframe-primary-tag"
+                        className="whitespace-nowrap"
+                      >
+                        · primary for List/Grid
+                      </Text>
+                    </Show>
+                  </Box>
+                );
+              }}
+            </For>
+          </Box>
+        </MenuDropdown>
+      </Portal>
     </Menu>
   );
 }
