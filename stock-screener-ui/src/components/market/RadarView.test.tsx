@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
-import { CHART_SERIES } from "@/ui/palette";
+import { typeSize } from "@/ui";
 import type { SectorGroupsMultiPeriodPayload } from "@/api/sector";
 import type { VisRenderProps } from "./MarketMapView";
 import {
@@ -11,6 +11,8 @@ import {
   formatAxisMax,
   RADAR_CACHE_TTL_MS,
   RADAR_PERIODS,
+  RADAR_SERIES_DASH,
+  RADAR_SERIES_INKS,
   radarAxisMaxima,
   radarRadius,
   radarSectorSeries,
@@ -89,6 +91,28 @@ function mockDefaultGroups(): void {
 
 function renderView(props: Partial<VisRenderProps> = {}) {
   return renderWithProviders(() => <RadarView rows={[]} {...props} />);
+}
+
+/** Series name → polygon opacity, for isolation assertions. */
+function seriesOpacity(): Record<string, string> {
+  return Object.fromEntries(
+    screen.getAllByTestId("radar-series").map((group) => [
+      group.getAttribute("data-series")!,
+      group.querySelector('[data-testid="radar-polygon"]')!.getAttribute("opacity")!,
+    ]),
+  );
+}
+
+function expectOnlyIsolated(target: string): void {
+  for (const [name, opacity] of Object.entries(seriesOpacity())) {
+    expect(opacity, name).toBe(name === target ? "1" : "0.22");
+  }
+}
+
+function expectAllFull(): void {
+  for (const [name, opacity] of Object.entries(seriesOpacity())) {
+    expect(opacity, name).toBe("1");
+  }
 }
 
 function deferred<T>() {
@@ -294,20 +318,116 @@ describe("RadarView motion", () => {
     mockDefaultGroups();
     renderView();
     await screen.findByTestId("radar-chart");
+    const button = screen.getAllByTestId("radar-legend-button")[0]!;
+    const target = button.getAttribute("data-series")!;
+
+    fireEvent.mouseEnter(button);
+    expectOnlyIsolated(target);
+
+    fireEvent.mouseLeave(button);
+    expectAllFull();
+  });
+
+  test("legend entries are native buttons, so focus isolates the series from the keyboard", async () => {
+    mockDefaultGroups();
+    renderView();
+    await screen.findByTestId("radar-chart");
+
+    // Valid list semantics: list > listitem > native button.
+    const legend = screen.getByTestId("radar-legend");
+    expect(legend).toHaveAttribute("role", "list");
     const items = screen.getAllByTestId("radar-legend-item");
-    expect(items.length).toBeGreaterThan(1);
-    const target = items[0]!.getAttribute("data-series");
+    expect(items).toHaveLength(5);
+    const buttons = items.map((item) => {
+      expect(item).toHaveAttribute("role", "listitem");
+      const button = item.querySelector("button");
+      expect(button).not.toBeNull();
+      expect(button!.tagName).toBe("BUTTON");
+      expect(button!.getAttribute("tabindex")).not.toBe("-1");
+      return button!;
+    });
 
-    fireEvent.mouseEnter(items[0]!);
-    for (const group of screen.getAllByTestId("radar-series")) {
-      const polygon = group.querySelector('[data-testid="radar-polygon"]')!;
-      const expected = group.getAttribute("data-series") === target ? "1" : "0.22";
-      expect(polygon.getAttribute("opacity")).toBe(expected);
+    const target = buttons[1]!.getAttribute("data-series")!;
+    fireEvent.focus(buttons[1]!);
+    expect(buttons[1]!).toHaveAttribute("aria-pressed", "true");
+    expectOnlyIsolated(target);
+
+    // Enter toggles isolation off while focused, Space brings it back.
+    fireEvent.keyDown(buttons[1]!, { key: "Enter" });
+    expect(buttons[1]!).toHaveAttribute("aria-pressed", "false");
+    expectAllFull();
+    fireEvent.keyDown(buttons[1]!, { key: " " });
+    expectOnlyIsolated(target);
+
+    // Blur clears whatever focus left active.
+    fireEvent.blur(buttons[1]!);
+    expectAllFull();
+  });
+
+  test("series carry distinct stroke inks and dash signatures, not colour alone", async () => {
+    mockDefaultGroups();
+    renderView();
+    await screen.findByTestId("radar-chart");
+
+    const polygons = screen.getAllByTestId("radar-polygon");
+    expect(polygons).toHaveLength(RADAR_SERIES_INKS.length);
+    const inks = polygons.map((polygon) => polygon.getAttribute("stroke"));
+    // Five distinct stroke colours...
+    expect(new Set(inks).size).toBe(inks.length);
+    // ...and five distinct dash signatures, so only one series is solid.
+    const dashes = polygons.map((polygon) => polygon.getAttribute("stroke-dasharray"));
+    expect(new Set(dashes).size).toBe(dashes.length);
+    expect(dashes.filter((dash) => dash !== null)).toHaveLength(dashes.length - 1);
+    // The drawn signatures are exactly the declared pattern set (null = solid).
+    expect(new Set(dashes.map((dash) => dash ?? undefined))).toEqual(
+      new Set(RADAR_SERIES_DASH),
+    );
+
+    // The legend swatch repeats the same ink + dash, so the key matches the chart.
+    const swatches = screen.getAllByTestId("radar-legend-swatch");
+    expect(new Set(swatches.map((swatch) => swatch.getAttribute("stroke")))).toEqual(
+      new Set(inks),
+    );
+    expect(new Set(swatches.map((swatch) => swatch.getAttribute("stroke-dasharray")))).toEqual(
+      new Set(dashes),
+    );
+  });
+
+  test("axis ticks use the micro type token and stay inside the chart box", async () => {
+    mockDefaultGroups();
+    renderView();
+    const chart = await screen.findByTestId("radar-chart");
+    const [, , width, height] = chart.getAttribute("viewBox")!.split(" ").map(Number);
+    const micro = typeSize("micro");
+    expect(micro).toBe(12);
+
+    const ticks = [
+      ...screen.getAllByTestId("radar-axis-max"),
+      screen.getByTestId("radar-zero-label"),
+    ];
+    for (const tick of ticks) {
+      expect(tick.getAttribute("font-size")).toBe(`${micro}px`);
+      const x = Number(tick.getAttribute("x"));
+      const y = Number(tick.getAttribute("y"));
+      const text = tick.textContent ?? "";
+      const anchor = tick.getAttribute("text-anchor");
+      // Mono advance is ~0.6em; 0.62 keeps the width estimate on the safe side.
+      const estimatedWidth = text.length * micro * 0.62;
+      expect(x, text).toBeGreaterThanOrEqual(0);
+      expect(y, text).toBeGreaterThanOrEqual(0);
+      expect(y, text).toBeLessThanOrEqual(height!);
+      if (anchor === "start") {
+        expect(x + estimatedWidth, text).toBeLessThanOrEqual(width!);
+      } else if (anchor === "end") {
+        expect(x - estimatedWidth, text).toBeGreaterThanOrEqual(0);
+      } else {
+        expect(x - estimatedWidth / 2, text).toBeGreaterThanOrEqual(0);
+        expect(x + estimatedWidth / 2, text).toBeLessThanOrEqual(width!);
+      }
     }
-
-    fireEvent.mouseLeave(items[0]!);
-    for (const group of screen.getAllByTestId("radar-series")) {
-      expect(group.querySelector('[data-testid="radar-polygon"]')!.getAttribute("opacity")).toBe("1");
+    // Period labels share the token too.
+    for (const label of screen.getAllByTestId("radar-axis-label")) {
+      expect(label.getAttribute("font-size")).toBe(`${micro}px`);
     }
   });
 });
@@ -335,7 +455,7 @@ describe("radar helpers", () => {
       "Beta",
       "Epsilon",
     ]);
-    expect(series.map((entry) => entry.color)).toEqual(CHART_SERIES.slice(0, 5));
+    expect(series.map((entry) => entry.color)).toEqual([...RADAR_SERIES_INKS]);
     // Missing periods stay null (a dash in the table), never a fabricated zero.
     expect(series[2]!.values).toEqual([-1, 4, null, null, null, null]);
     expect(radarSectorSeries({})).toEqual([]);
