@@ -21,6 +21,8 @@ Recommended filters:
 """
 
 import sys
+import json
+import threading
 from pathlib import Path
 
 # Add paths
@@ -33,6 +35,46 @@ from rich.console import Console
 from rich.table import Table
 
 console = Console()
+
+# The NSE instrument master is ~48 MB of JSON.  Every screen() call needs the
+# same NSE_EQ/EQ symbol set, so parse it once and reuse it until the file on
+# disk changes (mtime+size key).  Parsing it per call cost ~3 s and hundreds of
+# MB of transient allocations.
+_INSTRUMENTS_SYMBOLS_LOCK = threading.Lock()
+_instruments_symbols_cache: Dict[tuple, set] = {}
+
+
+def _nse_eq_symbols(instruments_path: Path) -> set:
+    """Return the NSE_EQ/EQ trading symbols in ``instruments_path``.
+
+    Parsed at most once per file version: the cache key is
+    ``(path, mtime_ns, size)``, so a rewritten instrument master is picked up
+    on the next call while repeated screens reuse the parsed set.
+    """
+    try:
+        stat = instruments_path.stat()
+    except OSError:
+        return set()
+
+    cache_key = (str(instruments_path), stat.st_mtime_ns, stat.st_size)
+    cached = _instruments_symbols_cache.get(cache_key)
+    if cached is not None:
+        return set(cached)
+
+    with _INSTRUMENTS_SYMBOLS_LOCK:
+        cached = _instruments_symbols_cache.get(cache_key)
+        if cached is None:
+            with open(instruments_path, 'r') as f:
+                instruments = json.load(f)
+
+            cached = {
+                inst['trading_symbol']
+                for inst in instruments
+                if inst.get('segment') == 'NSE_EQ' and inst.get('instrument_type') == 'EQ'
+            }
+            _instruments_symbols_cache.clear()
+            _instruments_symbols_cache[cache_key] = cached
+    return set(cached)
 
 
 class ORBStockScreener:
@@ -85,21 +127,9 @@ class ORBStockScreener:
         return self._trending_module
 
     def _load_nse_symbols(self) -> set:
-        """Load valid NSE EQ symbols from instruments file."""
-        import json
-
+        """Load valid NSE EQ symbols from instruments file (cached per file version)."""
         nse_file = Path(__file__).parent.parent / 'upstox_trader/config_and_utils/nse_instruments.json'
-        if not nse_file.exists():
-            return set()
-
-        with open(nse_file, 'r') as f:
-            instruments = json.load(f)
-
-        return {
-            inst['trading_symbol']
-            for inst in instruments
-            if inst.get('segment') == 'NSE_EQ' and inst.get('instrument_type') == 'EQ'
-        }
+        return _nse_eq_symbols(nse_file)
 
     def screen(self, limit: int = 200, verify_nse: bool = True) -> pd.DataFrame:
         """

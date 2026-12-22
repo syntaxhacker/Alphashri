@@ -561,7 +561,8 @@ class UpstoxAPI(BaseAPIClient):
                 all_data.append(chunk_df)
 
             current_to = current_from - timedelta(days=1)
-            time.sleep(0.5)
+            if current_to > from_dt:
+                time.sleep(0.5)
 
         if not all_data:
             if not self.quiet:

@@ -4,6 +4,9 @@ Technical Analysis Functions
 Extracted from TVScreenerUsage class
 """
 
+import threading
+import time
+
 import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
@@ -11,11 +14,217 @@ from rich.console import Console
 
 console = Console()
 
+# One scan evaluates a symbol through several checks (volatility, ATR stop,
+# historical upside/trend, S/R), each fetching a different window of the same
+# daily candles.  A short-lived, range-subsuming cache collapses those into one
+# upstream call per (symbol, timeframe, day) while a scan runs.
+#
+# Scope contract: watch-mode scans call begin_scan() at the start of every
+# pass, so their entries never outlive one scan.  Every other entry point
+# (gap analysis, trading alerts, backtests, ...) is bounded by the TTL below,
+# which is shorter than any scan cadence (the fastest watch loop is 30 s), so
+# a later scan can never reuse an earlier scan's candles.  A symbol's helper
+# burst finishes in well under the TTL because entries are stamped when the
+# upstream call returns.
+_SCAN_HISTORY_TTL_SECONDS = 5.0
+_SCAN_HISTORY_MAX_ENTRIES = 128
+# Widest daily window prefetched on first use so every check in the burst is
+# covered by one request.  Config lookbacks larger than this simply widen the
+# entry with one extra fetch (never less correct, only less of a win).
+_SCAN_PREFETCH_DAYS = 120
+
+
+def _parse_iso_date(value):
+    """``'YYYY-MM-DD'`` -> date, or None when it is not a plain date string."""
+    try:
+        return datetime.strptime(str(value), '%Y-%m-%d').date()
+    except (TypeError, ValueError):
+        return None
+
+
+def _slice_frame_by_date(frame, from_date, to_date):
+    """Rows of ``frame`` whose calendar date is in ``[from_date, to_date]``.
+
+    Returns None when an exact match cannot be proven (no datetime index or
+    no rows in the window) so the caller fetches upstream instead of serving
+    a possibly-incomplete slice.  Column set, dtypes, index and row order are
+    preserved because this is a pure boolean-row selection.
+    """
+    if frame is None or frame.empty or not isinstance(frame.index, pd.DatetimeIndex):
+        return None
+    dates = frame.index.strftime('%Y-%m-%d')
+    mask = (dates >= str(from_date)) & (dates <= str(to_date))
+    if not mask.any():
+        return None
+    return frame.loc[mask]
+
+
+class _ScanHistoryCache:
+    """Per-scan, range-subsuming cache for historical candle fetches.
+
+    One entry per ``(symbol, unit, interval, to_date)`` keeps the widest range
+    fetched so far.  A request is served from an entry only when the entry's
+    range fully covers it and the slice is non-empty; everything else goes
+    upstream.  Entries expire after ``ttl`` seconds and ``reset()`` drops them
+    at a scan boundary, so data never crosses scans: watch-mode scans reset
+    explicitly, and every other entry point is bounded by the TTL.  Empty
+    responses are not cached: they cannot prove coverage for a subrange, and
+    reusing them could hide data that a narrower request would return.
+
+    Every returned frame is a shallow copy (``deep=False``): callers get their
+    own column index so a helper adding ``returns``/``sma_*`` columns cannot
+    mutate what another (possibly concurrent) caller sees, while the candle
+    data blocks stay shared and are never copied.
+    """
+
+    def __init__(self, fetch, ttl=_SCAN_HISTORY_TTL_SECONDS,
+                 max_entries=_SCAN_HISTORY_MAX_ENTRIES, clock=time.monotonic):
+        self._fetch = fetch
+        self._ttl = ttl
+        self._max_entries = max_entries
+        self._clock = clock
+        self._entries = {}
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _hand_out(frame):
+        """Return a caller-owned frame view; the cached object is never exposed."""
+        if isinstance(frame, pd.DataFrame):
+            return frame.copy(deep=False)
+        return frame
+
+    def reset(self):
+        with self._lock:
+            self._entries.clear()
+
+    def get(self, symbol, unit, interval, to_date, from_date, prefetch_days=0):
+        requested_from = _parse_iso_date(from_date)
+        requested_to = _parse_iso_date(to_date)
+        key = (symbol, unit, interval, to_date)
+        exact_fallback = False
+
+        if requested_from is not None and requested_to is not None and requested_from <= requested_to:
+            entry = self._live_entry(key)
+            if entry is not None:
+                entry_from, entry_to, frame = entry
+                if entry_from == requested_from and entry_to == requested_to:
+                    # Identical request: safe even when the frame cannot be
+                    # sliced by date (e.g. a non-datetime index).
+                    return self._hand_out(frame)
+                if entry_from <= requested_from and entry_to >= requested_to:
+                    sliced = _slice_frame_by_date(frame, from_date, to_date)
+                    if sliced is not None:
+                        return self._hand_out(sliced)
+                    # Covered range but no rows in the window: ask for exactly
+                    # this range instead of a wider prefetch (one call, and a
+                    # chance to surface data a partial wide frame missed).
+                    exact_fallback = True
+
+        fetch_from = from_date
+        if prefetch_days and not exact_fallback and requested_from is not None and requested_to is not None:
+            prefetched_from = requested_to - timedelta(days=int(prefetch_days))
+            if prefetched_from < requested_from:
+                fetch_from = prefetched_from.strftime('%Y-%m-%d')
+
+        frame = self._fetch(
+            symbol=symbol,
+            unit=unit,
+            interval=interval,
+            to_date=to_date,
+            from_date=fetch_from,
+        )
+        self._store(key, fetch_from, to_date, frame)
+
+        if fetch_from != from_date:
+            # Prefetch must be invisible to the caller: return exactly the
+            # requested window, never the wider frame.
+            sliced = _slice_frame_by_date(frame, from_date, to_date)
+            if sliced is not None:
+                return self._hand_out(sliced)
+            if frame is None or (isinstance(frame, pd.DataFrame) and frame.empty):
+                return self._hand_out(frame)
+            # Cannot prove an exact slice (e.g. non-datetime index): pay one
+            # direct fetch rather than return a different frame.
+            frame = self._fetch(
+                symbol=symbol,
+                unit=unit,
+                interval=interval,
+                to_date=to_date,
+                from_date=from_date,
+            )
+            self._store(key, from_date, to_date, frame)
+        return self._hand_out(frame)
+
+    def _live_entry(self, key):
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                return None
+            if self._clock() - entry[3] > self._ttl:
+                self._entries.pop(key, None)
+                return None
+            return entry[0], entry[1], entry[2]
+
+    def _store(self, key, from_date, to_date, frame):
+        if frame is None or not isinstance(frame, pd.DataFrame) or frame.empty:
+            return
+        entry_from = _parse_iso_date(from_date)
+        entry_to = _parse_iso_date(to_date)
+        if entry_from is None or entry_to is None:
+            return
+        with self._lock:
+            existing = self._entries.get(key)
+            if (existing is not None
+                    and self._clock() - existing[3] <= self._ttl
+                    and existing[0] <= entry_from
+                    and existing[1] >= entry_to):
+                return
+            self._entries.pop(key, None)
+            self._entries[key] = (entry_from, entry_to, frame, self._clock())
+            while len(self._entries) > self._max_entries:
+                self._entries.pop(next(iter(self._entries)))
+
+
 class TechnicalAnalysis:
     """Technical analysis and momentum detection functionality"""
-    
+
     def __init__(self, parent_instance):
         self.parent = parent_instance
+        self._history_cache = _ScanHistoryCache(self._fetch_history_upstream)
+
+    def begin_scan(self):
+        """Drop cached history at a scan boundary (call from scan entry points)."""
+        self._history_cache.reset()
+
+    def _fetch_history_upstream(self, symbol, unit, interval, to_date, from_date):
+        return self.parent.upstox_api.fetch_historical_data_v3(
+            symbol=symbol,
+            unit=unit,
+            interval=interval,
+            to_date=to_date,
+            from_date=from_date,
+        )
+
+    def _daily_prefetch_days(self, unit, interval):
+        if (unit, interval) != ('days', 1):
+            return 0
+        days = _SCAN_PREFETCH_DAYS
+        data_cfg = getattr(getattr(self.parent, 'config', None), 'data', None)
+        for attr in ('volatility_lookback_days', 'atr_lookback_days', 'gap_analysis_lookback_days'):
+            try:
+                days = max(days, int(getattr(data_cfg, attr)))
+            except (TypeError, ValueError, AttributeError):
+                continue
+        return days
+
+    def _fetch_history(self, symbol, unit, interval, to_date, from_date):
+        """Historical candles through the per-scan cache (same frame contract)."""
+        if getattr(self.parent, 'upstox_api', None) is None:
+            return None
+        return self._history_cache.get(
+            symbol, unit, interval, to_date, from_date,
+            prefetch_days=self._daily_prefetch_days(unit, interval),
+        )
     
     def _detect_volatility_level(self, symbol, current_price):
         """Detect volatility level for a stock to determine if ATR-based stops should be used"""
@@ -30,7 +239,7 @@ class TechnicalAnalysis:
             to_date = datetime.now().strftime('%Y-%m-%d')
             from_date = (datetime.now() - timedelta(days=self.parent.config.data.volatility_lookback_days)).strftime('%Y-%m-%d')
             
-            df = self.parent.upstox_api.fetch_historical_data_v3(
+            df = self._fetch_history(
                 symbol=symbol,
                 unit='days',
                 interval=1,
@@ -84,7 +293,7 @@ class TechnicalAnalysis:
             to_date = datetime.now().strftime('%Y-%m-%d')
             from_date = (datetime.now() - timedelta(days=self.parent.config.data.atr_lookback_days)).strftime('%Y-%m-%d')
             
-            df = self.parent.upstox_api.fetch_historical_data_v3(
+            df = self._fetch_history(
                 symbol=symbol,
                 unit='days',
                 interval=1,
@@ -154,7 +363,7 @@ class TechnicalAnalysis:
             to_date = datetime.now().strftime('%Y-%m-%d')
             from_date = (datetime.now() - timedelta(days=5)).strftime('%Y-%m-%d')
             
-            df = self.parent.upstox_api.fetch_historical_data_v3(
+            df = self._fetch_history(
                 symbol=symbol,
                 unit='days',
                 interval=1,
@@ -314,7 +523,7 @@ class TechnicalAnalysis:
             from_date = (datetime.now() - timedelta(days=lookback_days)).strftime('%Y-%m-%d')
             
             # Fetch historical daily data (more reliable than intraday for S/R)
-            df = self.parent.upstox_api.fetch_historical_data_v3(
+            df = self._fetch_history(
                 symbol=symbol,
                 unit="days", 
                 interval=1,
@@ -439,7 +648,7 @@ class TechnicalAnalysis:
             from_date = (datetime.now() - timedelta(days=lookback_days)).strftime('%Y-%m-%d')
             
             if timeframe == 'daily':
-                df = self.parent.upstox_api.fetch_historical_data_v3(
+                df = self._fetch_history(
                     symbol=symbol,
                     unit='days',
                     interval=1,
@@ -450,7 +659,7 @@ class TechnicalAnalysis:
                 # Limit hourly lookback to 90 days max due to API constraints
                 hourly_lookback = min(lookback_days, 90)
                 hourly_from_date = (datetime.now() - timedelta(days=hourly_lookback)).strftime('%Y-%m-%d')
-                df = self.parent.upstox_api.fetch_historical_data_v3(
+                df = self._fetch_history(
                     symbol=symbol,
                     unit='hours',
                     interval=1,
@@ -573,7 +782,7 @@ class TechnicalAnalysis:
             
             # Use the existing Upstox API
             if hasattr(self.parent, 'upstox_api') and self.parent.upstox_api:
-                df = self.parent.upstox_api.fetch_historical_data_v3(
+                df = self._fetch_history(
                     symbol=symbol,
                     unit='minutes',
                     interval=15,
