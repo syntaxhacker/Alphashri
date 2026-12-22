@@ -224,14 +224,34 @@ describe("Tree — roving tabindex and keyboard navigation", () => {
 
     fireEvent.click(item("Alpha One"));
     const selected = item("Alpha One");
+    const row = selected.firstElementChild as HTMLElement;
     expect(selected).toHaveAttribute("aria-selected", "true");
-    expect(selected.className).toContain("bg-fin-primary/12");
-    expect(selected.className).toContain("text-fin-primary");
-    expect(selected.className).toContain("focus-visible:ring-[var(--color-fin-state-focus)]");
-    expect(selected.className.split(" ").filter((c) => c.startsWith("ring-"))).toEqual([]);
+    expect(row.className).toContain("bg-fin-primary/12");
+    expect(row.className).toContain("text-fin-primary");
+    expect(row.className).toContain(
+      "group-focus-visible:ring-[var(--color-fin-state-focus)]",
+    );
+    expect(row.className.split(" ").filter((c) => c.startsWith("ring-"))).toEqual([]);
 
     const group = screen.getByRole("group");
     expect(group.className).toContain("border-l");
     expect(group.className).toContain("border-fin-border-subtle");
+  });
+
+  test("an expanded branch stacks its group below the label row, never beside it", () => {
+    render(() => <Tree data={nested} expanded={["a"]} />);
+
+    const alpha = item("Alpha");
+    // The treeitem is the column; the row and the group are its two children.
+    expect(alpha.className).toContain("flex-col");
+    expect(alpha.className).not.toContain("items-center");
+    const row = alpha.children[0] as HTMLElement;
+    const group = alpha.children[1] as HTMLElement;
+    expect(row).toHaveClass("ui-tree-node-row");
+    expect(row.className).toContain("items-center");
+    expect(group).toHaveAttribute("role", "group");
+    // The parent label row keeps its own box: the group does not share it.
+    expect(row.contains(group)).toBe(false);
+    expect(group.contains(item("Alpha One"))).toBe(true);
   });
 });

@@ -11,7 +11,7 @@ import {
 } from "solid-js";
 import { cn } from "../cn";
 import { IconChevronRight } from "../icons";
-import { FOCUS_RING_INSET, selectedPaint } from "../selection";
+import { selectedPaint } from "../selection";
 import type { UITreeProps, UITreeNode } from "../types";
 
 type TreeContextValue = {
@@ -146,16 +146,27 @@ function TreeNode(props: TreeNodeProps) {
   };
 
   const isSelected = () => ctx.selectedValue() === value;
-  const nodeCls = () =>
+  /**
+   * The treeitem is a column: one row (toggle + label) and, below it, the
+   * child group. Keeping them in a row made the group share the row's width,
+   * squeezing the parent label to nothing once a branch expanded.
+   */
+  const nodeCls = () => cn("ui-tree-node group flex flex-col min-w-0");
+  const rowCls = () =>
     cn(
-      "ui-tree-node",
-      "flex items-center gap-2 cursor-pointer select-none rounded-sm py-0.5 pr-1 text-ui-label hover:bg-fin-surface-alt",
-      FOCUS_RING_INSET,
+      "ui-tree-node-row",
+      "flex w-full min-w-0 items-center gap-2 cursor-pointer select-none rounded-sm py-0.5 pr-1 text-ui-label hover:bg-fin-surface-alt",
+      // The treeitem owns focus, so the ring has to be keyed off its
+      // focus-visible state rather than a child's.
+      "group-focus-visible:outline-none group-focus-visible:ring-2 group-focus-visible:ring-inset group-focus-visible:ring-[var(--color-fin-state-focus)]",
       // Selection is a state, not just an ARIA attribute: the shared wash + ink
       // plus a primary rail. The rail is the selected edge in a list row.
       isSelected()
         ? `${selectedPaint()} shadow-[inset_2px_0_0_0_var(--color-fin-primary)]`
         : "text-fin-text",
+      // The active descendant (keyboard cursor) gets the shared hover wash so
+      // moving aria-activedescendant is visible, not just announced.
+      "data-[active=true]:bg-fin-surface-alt",
       disabled() ? "opacity-50 cursor-not-allowed hover:bg-transparent" : "",
     );
 
@@ -176,7 +187,7 @@ function TreeNode(props: TreeNodeProps) {
       onKeyDown={handleKeyDown}
       onFocus={() => ctx.setActive(value)}
     >
-      <span className="flex items-center gap-2 min-w-0">
+      <span className={rowCls()}>
         {hasChildren() && <Chevron expanded={expanded} />}
         {!hasChildren() && <span className="w-[22px] shrink-0" />}
         <span className="flex-1 min-w-0">

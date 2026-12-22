@@ -169,6 +169,24 @@ export function TreeSelect(props: UITreeSelectProps) {
     known.h != null ? (typeof known.h === "number" ? `${known.h}px` : known.h) : undefined,
   );
 
+  /**
+   * Tag rows the field may paint. Without an explicit height the documented
+   * two-row ceiling applies; a fixed height (the market command bar passes 28)
+   * only has room for what actually fits, so the tail folds into `+N` instead
+   * of wrapping into rows the field clips.
+   */
+  const tagRows = createMemo(() => {
+    const height = explicitHeight();
+    if (height == null) return TAG_ROWS_MAX;
+    const px = Number.parseFloat(height);
+    if (!Number.isFinite(px)) return 1;
+    return Math.max(
+      1,
+      Math.min(TAG_ROWS_MAX, Math.floor((px + TAG_ROW_GAP) / (TAG_ROW_H + TAG_ROW_GAP))),
+    );
+  });
+  const tagsMaxHeight = () => TAG_ROW_H * tagRows() + TAG_ROW_GAP * (tagRows() - 1);
+
   const tree = useTree({ initialExpandedState: known.defaultExpanded ?? branchValues(known.data) });
   const expandedSet = createMemo<Set<string>>(() => new Set<string>(tree.expanded()));
 
@@ -236,6 +254,15 @@ export function TreeSelect(props: UITreeSelectProps) {
   let fieldEl: HTMLDivElement | undefined;
   let inputEl: HTMLInputElement | undefined;
   let popupEl: HTMLDivElement | undefined;
+  /** Set while focus is restored programmatically, so it does not open the popup. */
+  let restoringFocus = false;
+
+  const focusField = () => {
+    if (!inputEl) return;
+    restoringFocus = true;
+    inputEl.focus();
+    restoringFocus = false;
+  };
 
   /** Visible rows in Tree order: the same walk Tree does for the DOM. */
   const visibleNodes = createMemo(() => {
@@ -390,6 +417,7 @@ export function TreeSelect(props: UITreeSelectProps) {
     const selected = selectedSet();
     expandedSet();
     open();
+    const activeIndex = highlight();
     if (!open()) return;
     queueMicrotask(() => {
       if (!open()) return;
@@ -397,6 +425,14 @@ export function TreeSelect(props: UITreeSelectProps) {
       if (!treeEl) return;
       [...treeEl.querySelectorAll<HTMLElement>('[role="treeitem"]')].forEach((item, index) => {
         item.id = `${inputId}-node-${index}`;
+        // aria-activedescendant is the keyboard cursor; the row has to paint
+        // the same cursor, and Tab into the tree must land on it too.
+        const active = index === activeIndex;
+        item.tabIndex = active && item.getAttribute("aria-disabled") !== "true" ? 0 : -1;
+        const row = item.firstElementChild as HTMLElement | null;
+        if (!row) return;
+        if (active) row.setAttribute("data-active", "true");
+        else row.removeAttribute("data-active");
       });
       for (const labelEl of treeEl.querySelectorAll<HTMLElement>("[data-tree-node]")) {
         const value = labelEl.dataset.treeNode;
@@ -425,21 +461,28 @@ export function TreeSelect(props: UITreeSelectProps) {
   });
   const foldedCount = createMemo(() => selectedValues().length - visibleValues().length);
 
+  let measuredBoxWidth = 0;
   const measureTags = () => {
     const box = tagsEl;
     if (!box) return;
+    const boxWidth = box.clientWidth;
     const tags = [...box.querySelectorAll<HTMLElement>('[data-part="multiselect-tag"]')];
     if (tags.length === 0) {
+      measuredBoxWidth = 0;
       setFolded(0);
       return;
     }
     const widths = tags.map((tag) => tag.getBoundingClientRect().width);
     // happy-dom / pre-layout: no box model to measure against, keep every tag.
-    if (!box.clientWidth || widths.some((width) => width <= 0)) {
+    if (!boxWidth || widths.some((width) => width <= 0)) {
       setFolded(0);
       return;
     }
-    setFolded(tagFoldCount(widths, box.clientWidth));
+    // Already folded for this exact width: the visible tags obviously fit, so
+    // measuring them again would unfold, refill and re-fold in a resize loop.
+    if (folded() > 0 && boxWidth === measuredBoxWidth) return;
+    measuredBoxWidth = boxWidth;
+    setFolded(tagFoldCount(widths, boxWidth, TAG_ROW_GAP, tagRows()));
   };
 
   /** Re-measure from a full row, then fold - folding before measuring loops. */
@@ -458,12 +501,35 @@ export function TreeSelect(props: UITreeSelectProps) {
     scheduleMeasure();
   });
 
+  // A height change (tags wrapping or folding) must also re-anchor the popup:
+  // it is fixed-positioned from the field's measured bottom, not its layout box.
   createEffect(() => {
     const el = fieldEl;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
-    const observer = new ResizeObserver(() => measureTags());
+    const observer = new ResizeObserver(() => {
+      if (open()) placeMenu();
+      measureTags();
+    });
     observer.observe(el);
     return () => observer.disconnect();
+  });
+
+  createEffect(() => {
+    tagRows();
+    scheduleMeasure();
+  });
+
+  // Tab out of the field or the portalled popup closes it; focus moving between
+  // them (or between the field's own controls) must keep it open.
+  createEffect(() => {
+    if (!open()) return;
+    const handleFocusOut = (event: Event) => {
+      const next = (event as FocusEvent).relatedTarget as Node | null;
+      if (next && (rootEl?.contains(next) || popupEl?.contains(next))) return;
+      close();
+    };
+    document.addEventListener("focusout", handleFocusOut);
+    onCleanup(() => document.removeEventListener("focusout", handleFocusOut));
   });
 
   const hasSelection = createMemo(() => selectedValues().length > 0);
@@ -526,6 +592,14 @@ export function TreeSelect(props: UITreeSelectProps) {
       className={rootClass()}
       data-testid={known["data-testid"]}
       style={rootStyle()}
+      onKeyDown={(event) => {
+        // Escape must work from every control in the field, not only the
+        // combobox input (clear button, tag remove buttons).
+        if (event.key !== "Escape" || !open()) return;
+        event.preventDefault();
+        close();
+        inputEl?.focus();
+      }}
     >
       <Show when={known.label}>
         <label id={labelId()} htmlFor={inputId} className="font-medium text-fin-text text-sm">
@@ -564,13 +638,21 @@ export function TreeSelect(props: UITreeSelectProps) {
             <div
               ref={(el) => (tagsEl = el)}
               className="flex min-w-0 flex-1 flex-wrap items-center gap-1 overflow-hidden"
-              style={{ "max-height": `${TAG_ROW_H * TAG_ROWS_MAX + TAG_ROW_GAP}px` }}
+              style={{ "max-height": `${tagsMaxHeight()}px` }}
             >
               <For each={visibleValues()}>
-                {(value) => (
+                {(value, index) => (
                   <span
                     data-part="multiselect-tag"
-                    className="inline-flex h-[18px] min-w-0 max-w-full shrink items-center gap-1 rounded-[4px] px-1.5 leading-none text-fin-text"
+                    // The first tag is the primary universe: it drives the
+                    // filter rail and the row feed, so it is marked, not just
+                    // first in DOM order.
+                    data-primary={index() === 0 ? "true" : undefined}
+                    title={index() === 0 ? "Primary universe" : undefined}
+                    className={cn(
+                      "inline-flex h-[18px] min-w-0 max-w-full shrink items-center gap-1 rounded-[4px] px-1.5 leading-none text-fin-text",
+                      index() === 0 ? "ring-1 ring-inset ring-fin-primary/60" : "",
+                    )}
                     style={{
                       "background-color": palette.alpha(palette.PRIMARY, 0.14),
                       "font-size": `${typeSize("micro")}px`,
@@ -584,6 +666,9 @@ export function TreeSelect(props: UITreeSelectProps) {
                         onClick={(event) => {
                           event.stopPropagation();
                           toggleLeaf(value);
+                          // The clicked button unmounts with its tag; without
+                          // this focus falls to <body> and the keyboard is lost.
+                          focusField();
                         }}
                         className="relative shrink-0 text-fin-text-muted enabled:hover:text-fin-text"
                         style={{ "font-size": `${typeSize("micro")}px`, "line-height": "1" }}
@@ -627,7 +712,7 @@ export function TreeSelect(props: UITreeSelectProps) {
             aria-describedby={field.describedBy()}
             placeholder={hasSelection() ? "" : known.placeholder}
             onFocus={() => {
-              setOpen(true);
+              if (!restoringFocus) setOpen(true);
               queueMicrotask(syncHighlight);
             }}
             onBlur={(event) => {

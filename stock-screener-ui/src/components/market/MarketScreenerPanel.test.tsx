@@ -709,6 +709,32 @@ const universeTagLabels = () =>
     (tag) => tag.querySelector("span")?.textContent ?? "",
   );
 
+/** happy-dom has no layout: give the universe tags row and its tags a box model. */
+function stubUniverseTagGeometry(boxWidth = 320, tagWidth = 120) {
+  const box = universeRoot().querySelector<HTMLElement>(
+    '[data-part="multiselect-tag"]',
+  )!.parentElement!;
+  Object.defineProperty(box, "clientWidth", { configurable: true, value: boxWidth });
+  for (const tag of box.querySelectorAll<HTMLElement>('[data-part="multiselect-tag"]')) {
+    Object.defineProperty(tag, "getBoundingClientRect", {
+      configurable: true,
+      value: () =>
+        ({
+          width: tagWidth,
+          height: 18,
+          top: 0,
+          left: 0,
+          right: tagWidth,
+          bottom: 18,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect,
+    });
+  }
+  return box;
+}
+
 /** Short descriptor label -> grouped option label ("Nifty 50" -> "India · Nifty 50"). */
 function fullUniverseLabel(short: string): string {
   const labels = universeOptionLabels();
@@ -906,6 +932,48 @@ describe("MarketScreenerPanel — universe multi-select", () => {
     renderPanel({ initialUniverses: ["nifty50", "us_sp500"] });
     expect(universeTagLabels()).toEqual(["India · Nifty 50", "USA · S&P 500"]);
     expect(mockUseMarketSnapshot.mock.calls[0]?.[0]()).toBe("nifty50");
+  });
+
+  test("h=28 keeps two selected universes on one visible tag row", async () => {
+    renderPanel({ initialUniverses: ["all_equity", "nifty50"] });
+    const box = stubUniverseTagGeometry();
+    fireEvent.focus(universeInput());
+
+    await waitFor(() =>
+      expect(universeRoot().querySelectorAll('[data-part="multiselect-tag"]')).toHaveLength(2),
+    );
+    // The fixed 28px field fits exactly one 18px tag row; never a clipped second.
+    expect(box.style.maxHeight).toBe("18px");
+    expect(universeRoot().querySelector('[data-part="multiselect-overflow"]')).toBeNull();
+  });
+
+  test("h=28 folds twelve selected universes into +N instead of hiding them", async () => {
+    renderPanel({
+      initialUniverses: [
+        "all_equity",
+        "nifty500",
+        "nifty50",
+        "nifty100",
+        "nifty200",
+        "nifty_midcap_150",
+        "nifty_midcap_100",
+        "nifty_smallcap_250",
+        "nifty_smallcap_100",
+        "banknifty",
+        "sensex",
+        "nse_fo",
+      ],
+    });
+    stubUniverseTagGeometry();
+    fireEvent.focus(universeInput());
+
+    // 320px holds two 120px tags plus the chip; ten fold and stay reachable.
+    await waitFor(() =>
+      expect(
+        universeRoot().querySelector('[data-part="multiselect-overflow"]'),
+      ).toHaveTextContent("+10"),
+    );
+    expect(universeRoot().querySelectorAll('[data-part="multiselect-tag"]')).toHaveLength(2);
   });
 
   test("saved config restores its single universe and the primary round-trips", async () => {
@@ -2765,7 +2833,7 @@ describe("MarketScreenerPanel — universe-aware columns, rail and reset", () =>
     expect(screen.getByTestId("market-filter-mcap-unavailable")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("market-cap-large"));
 
-    // Cap chip is first inline; the $B unit is proven by the tier threshold.
+    // Cap chip is first inline; the rail's tier labels carry the $B unit.
     expect(screen.getByTestId("market-filter-chip-capTier:large")).toHaveTextContent(
       /^Cap: Large 10–200B$/,
     );
@@ -2847,10 +2915,10 @@ describe("MarketScreenerPanel — cap-tier counts follow the loaded rows", () =>
     // reload path where the rail used to keep printing India's counts.
     setRows(US_TIER_ROWS);
 
-    expect(rail().getByText("Mega ≥200B (1)")).toBeInTheDocument();
-    expect(rail().getByText("Large 10–200B (3)")).toBeInTheDocument();
-    expect(rail().getByText("Mid 2–10B (1)")).toBeInTheDocument();
-    expect(rail().getByText("Small 0.3–2B (1)")).toBeInTheDocument();
+    expect(rail().getByText("Mega ≥$200B (1)")).toBeInTheDocument();
+    expect(rail().getByText("Large $10–$200B (3)")).toBeInTheDocument();
+    expect(rail().getByText("Mid $2–$10B (1)")).toBeInTheDocument();
+    expect(rail().getByText("Small $0.3–$2B (1)")).toBeInTheDocument();
     expect(rail().queryByText(/\(100\)|\(150\)|\(250\)|\(2728\)/)).toBeNull();
   });
 
@@ -2868,12 +2936,12 @@ describe("MarketScreenerPanel — cap-tier counts follow the loaded rows", () =>
     // open the rail explicitly before reading its tier counts.
     fireEvent.click(screen.getByTestId("market-rail-toggle"));
     setRows(US_TIER_ROWS);
-    expect(rail().getByText("Large 10–200B (3)")).toBeInTheDocument();
+    expect(rail().getByText("Large $10–$200B (3)")).toBeInTheDocument();
 
     await selectUniverse("All NSE");
     setRows(INDIA_TIER_ROWS);
     expect(rail().getByText("Large (2)")).toBeInTheDocument();
-    expect(rail().queryByText("Mega ≥200B (1)")).toBeNull();
+    expect(rail().queryByText("Mega ≥$200B (1)")).toBeNull();
   });
 });
 
