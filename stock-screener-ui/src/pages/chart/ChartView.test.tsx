@@ -36,6 +36,7 @@ vi.mock("@/components/patterns/PatternTradingViewChart", () => ({
 // src/hooks/useChartLiveCandle.test.ts; here only the page wiring matters.
 const liveBox = vi.hoisted(() => ({
   setQuote: null as null | ((quote: unknown) => void),
+  options: null as null | Record<string, unknown>,
 }));
 vi.mock("@/hooks/useChartLiveCandle", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/useChartLiveCandle")>();
@@ -44,7 +45,10 @@ vi.mock("@/hooks/useChartLiveCandle", async (importOriginal) => {
   liveBox.setQuote = setQuote as (quote: unknown) => void;
   return {
     ...actual,
-    useChartLiveCandle: () => ({ quote, active: () => true }),
+    useChartLiveCandle: (options: Record<string, unknown>) => {
+      liveBox.options = options;
+      return { quote, active: () => true };
+    },
   };
 });
 
@@ -1266,6 +1270,10 @@ describe("ChartView freshness contract", () => {
 describe("ChartView stale polling", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    // Pin the exchange clock closed: this block is about the payload-driven
+    // polls, and the slow revalidation now also follows the clock (a test that
+    // needs an open clock sets its own time).
+    vi.setSystemTime(new Date("2026-12-22T12:00:00Z")); // 17:30 IST
     vi.resetAllMocks();
     vi.mocked(fetchTimeframes).mockResolvedValue(TIMEFRAMES);
   });
@@ -1384,6 +1392,92 @@ describe("ChartView stale polling", () => {
       "120",
     );
     expect(screen.getByTestId("patterns-fullscreen-panel")).toBeInTheDocument();
+  });
+});
+
+describe("ChartView session gate (exchange clock)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.resetAllMocks();
+    liveBox.options = null;
+    vi.mocked(fetchTimeframes).mockResolvedValue(TIMEFRAMES);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** The session accessor ChartView hands the live-candle hook. */
+  const gate = () => liveBox.options?.marketOpen as (() => boolean) | undefined;
+
+  it("opens the live gate and revalidates when the payload says closed but the clock says open", async () => {
+    vi.setSystemTime(new Date("2026-12-22T05:40:30Z")); // 11:10 IST, session open
+    vi.mocked(fetchSymbolChart).mockResolvedValue(chartPayload({ market_open: false }));
+    renderPage();
+    await vi.advanceTimersByTimeAsync(1);
+
+    // A payload fetched before 09:15 says closed; the clock reopens the gate.
+    expect(gate()?.()).toBe(true);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+
+    // ...and the slow revalidation runs so the payload flag can catch up.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+    expect(fetchSymbolChart).toHaveBeenLastCalledWith("TEST", "1D", {
+      detectPatterns: false,
+      refresh: true,
+    });
+  });
+
+  it("closes the live gate when the clock says closed even though the payload says open", async () => {
+    vi.setSystemTime(new Date("2026-12-22T12:00:00Z")); // 17:30 IST, after the close
+    vi.mocked(fetchSymbolChart).mockResolvedValue(chartPayload({ market_open: true }));
+    renderPage();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(gate()?.()).toBe(false);
+    // The stale "open" payload is still revalidated so its flag can catch up.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+  });
+
+  it("re-gates on the refreshed payload flag after a revalidation (no deadlock)", async () => {
+    vi.setSystemTime(new Date("2026-12-22T05:40:30Z")); // 11:10 IST, session open
+    vi.mocked(fetchSymbolChart)
+      .mockResolvedValueOnce(chartPayload({ market_open: false }))
+      .mockResolvedValue(chartPayload({ market_open: true, stale: true, data_source: "cache" }));
+    renderPage();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.getByTestId("chart-view")).toHaveAttribute("data-market-open", "0");
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(screen.getByTestId("chart-view")).toHaveAttribute("data-market-open", "1");
+
+    // The stale poll is gated on the payload flag; the refresh wakes it.
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(3);
+  });
+
+  it("pauses the slow revalidation while the tab is hidden", async () => {
+    vi.setSystemTime(new Date("2026-12-22T05:40:30Z")); // 11:10 IST, session open
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    vi.mocked(fetchSymbolChart).mockResolvedValue(chartPayload({ market_open: false }));
+    renderPage();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(1);
+
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchSymbolChart).toHaveBeenCalledTimes(2);
+    hidden.mockRestore();
   });
 });
 

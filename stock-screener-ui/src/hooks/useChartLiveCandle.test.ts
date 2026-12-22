@@ -5,6 +5,7 @@ import { renderSolidHook } from "../test-utils/solidRenderHook";
 import {
   applyLiveCandle,
   candleBucketRolled,
+  isExchangeOpen,
   liveBucketTimestamp,
   quoteDelayLabel,
   useChartLiveCandle,
@@ -20,6 +21,13 @@ const hub = vi.hoisted(() => ({
   setRows: null as null | ((rows: unknown[]) => void),
   setMode: null as null | ((mode: string | null) => void),
 }));
+
+// Fake exchange clock: the hook's session gate reads these, and a test flips
+// them to model the market opening/closing while the chart stays mounted.
+const clock = vi.hoisted(() => ({ india: true, us: true }));
+
+vi.mock("@/state/holidays", () => ({ isMarketOpenNow: () => clock.india }));
+vi.mock("@/utils/marketClock", () => ({ isUsMarketOpen: () => clock.us }));
 
 vi.mock("@/components/window/panels/marketSnapshotHub", async () => {
   const { createSignal } = await import("solid-js");
@@ -61,6 +69,8 @@ function renderLiveHook(overrides: { market?: "india" | "usa" } = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clock.india = true;
+  clock.us = true;
   hub.setRows?.([]);
   hub.setMode?.(null);
 });
@@ -102,6 +112,13 @@ describe("useChartLiveCandle", () => {
     const view = renderLiveHook({ market: "usa" });
     expect(hub.acquire).toHaveBeenCalledWith("us", { streamOnly: true });
     view.unmount();
+  });
+
+  it("picks the exchange clock by market", () => {
+    clock.india = true;
+    clock.us = false;
+    expect(isExchangeOpen("india")).toBe(true);
+    expect(isExchangeOpen("usa")).toBe(false);
   });
 
   it("stays unsubscribed while the market is closed and resumes when it opens", () => {

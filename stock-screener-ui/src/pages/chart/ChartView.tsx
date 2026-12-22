@@ -5,7 +5,13 @@ import { IconArrowsMaximize, IconRefresh, IconX } from "@/ui/icons";
 import { fetchTimeframes, fetchSymbolChart } from "@/api/chartPatterns";
 import { getCachedSymbolChart } from "@/pages/patterns/patternsFullscreen";
 import { useLevelBook } from "@/hooks/useLevelBook";
-import { applyLiveCandle, useChartLiveCandle } from "@/hooks/useChartLiveCandle";
+import {
+  applyLiveCandle,
+  documentVisible,
+  isExchangeOpen,
+  SESSION_RECHECK_MS,
+  useChartLiveCandle,
+} from "@/hooks/useChartLiveCandle";
 import type {
   ChartCandle,
   ChartDataSource,
@@ -822,6 +828,30 @@ const ChartView = () => {
   );
   const isUS = () => market() === "usa";
 
+  // The payload's market_open is a snapshot from fetch time: a chart fetched
+  // before 09:15 says closed and would otherwise stay dead all session, and
+  // one fetched before 15:30 would keep the live gate open after the bell.
+  // The exchange clock is the live truth; re-read it on a coarse tick so the
+  // gate flips at the boundary without waiting for another payload.
+  const [sessionClockTick, setSessionClockTick] = createSignal(0);
+  createEffect(() => {
+    const timer = setInterval(() => setSessionClockTick((n) => n + 1), SESSION_RECHECK_MS);
+    onCleanup(() => clearInterval(timer));
+  });
+  const exchangeOpen = () => {
+    sessionClockTick();
+    return isExchangeOpen(market());
+  };
+
+  // A hidden tab needs no chart refresh; keeping the signal reactive lets the
+  // revalidation timer stop on hide and re-arm on show.
+  const [pageVisible, setPageVisible] = createSignal(documentVisible());
+  if (typeof document !== "undefined") {
+    const onVisibilityChange = () => setPageVisible(documentVisible());
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    onCleanup(() => document.removeEventListener("visibilitychange", onVisibilityChange));
+  }
+
   // 52W reference lines are current-session data, so they are omitted on a
   // historical replay chart. The chart fetch and this read are independent;
   // a missing row only means no lines, never a chart failure.
@@ -872,11 +902,14 @@ const ChartView = () => {
 
   // Live LTP from the shared market-snapshot hub (no second poll: the hub owns
   // the stream). Gated to an open session, a visible tab and a live frame.
+  // The exchange clock - never the payload flag - is the session gate: it
+  // opens the stream at 09:15 even when the payload still says closed, and
+  // closes it at 15:30 even when the payload still says open.
   const live = useChartLiveCandle({
     symbol,
     market,
     replay: () => asOf() != null || fromDate() != null,
-    marketOpen: () => chart.state().marketOpen,
+    marketOpen: exchangeOpen,
   });
   const chartTimeZone = () => MARKET_TIME_ZONE[market()];
   // The forming 1m bar must roll with the wall clock, not only when a snapshot
@@ -905,12 +938,17 @@ const ChartView = () => {
     return candles.length ? candles[candles.length - 1] : null;
   });
 
-  // Slow full-frame revalidation while the session is open: the live patch
-  // keeps the last candle honest, this heals candles/indicators around it.
-  // Detection stays off - it is a refresh, not a new pattern read.
-  const liveSession = createMemo(() => chart.state().marketOpen && !chart.state().error);
+  // Slow full-frame revalidation: the live patch keeps the last candle honest,
+  // this heals candles/indicators around it. The payload flag can lag the
+  // exchange clock in either direction (fetched before the open or before the
+  // close), so the timer runs while either says open and stops once the
+  // refreshed payload agrees with the clock. Detection stays off - it is a
+  // refresh, not a new pattern read.
+  const liveSession = createMemo(
+    () => (chart.state().marketOpen || exchangeOpen()) && !chart.state().error,
+  );
   createEffect(() => {
-    if (!liveSession() || asOf() != null || fromDate() != null) return;
+    if (!liveSession() || !pageVisible() || asOf() != null || fromDate() != null) return;
     const timer = setInterval(() => {
       if (chart.state().loading) return;
       chart.revalidate();

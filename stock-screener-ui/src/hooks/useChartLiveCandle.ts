@@ -55,7 +55,16 @@ export interface UseChartLiveCandleResult {
 /** The session gate re-reads the exchange clock at this cadence. */
 export const SESSION_RECHECK_MS = 30_000;
 
-function documentVisible(): boolean {
+/**
+ * Exchange clock for a chart market: the holiday-aware IST session for India,
+ * the regular-session ET clock for the USA.
+ */
+export function isExchangeOpen(market: ChartMarket, now: Date = new Date()): boolean {
+  return market === "usa" ? isUsMarketOpen(now) : isMarketOpenNow(now);
+}
+
+/** Whether the page is visible; a hidden tab keeps no live stream alive. */
+export function documentVisible(): boolean {
   if (typeof document === "undefined") return true;
   return document.visibilityState !== "hidden" && !document.hidden;
 }
@@ -103,7 +112,10 @@ export function useChartLiveCandle(
 
   // A plain clock read is not reactive; re-run the gate at a coarse cadence so
   // a session that opens/closes while the chart is mounted flips it. Hosts
-  // that already hold the backend session state pass `marketOpen` instead.
+  // that already hold live backend session state pass `marketOpen` instead -
+  // a fetch-time payload flag is a snapshot and must not be used as the gate
+  // (it would keep a pre-open chart dead all session, or a post-close one
+  // subscribed).
   const [clockTick, setClockTick] = createSignal(0);
   if (!options.marketOpen) {
     const timer = setInterval(() => setClockTick((n) => n + 1), SESSION_RECHECK_MS);
@@ -113,7 +125,7 @@ export function useChartLiveCandle(
     clockTick();
     const override = options.marketOpen;
     if (override) return override();
-    return market() === "usa" ? isUsMarketOpen() : isMarketOpenNow();
+    return isExchangeOpen(market());
   };
   const replay = () => options.replay?.() ?? false;
 
