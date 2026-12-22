@@ -25,7 +25,7 @@ from rich.console import Console
 
 from .requests import StrategyConfigUpdate
 from .paper_api import router, _get_user_id, _get_symbol_trades_from_db
-from .chart_cache import get_cached_candles, save_cached_candles
+from .chart_cache import get_cached_candles, save_cached_candles, validate_date_param
 from chart_patterns._ist_date import ist_session_dates
 from chart_patterns.candles import frame_last_date
 from trading.timeframe_utils import parse_timeframe_minutes, calculate_or_candle_count
@@ -283,6 +283,20 @@ def get_paper_chart(
     """
     Get intraday chart data with paper trade markers.
     """
+    # Reject malformed dates before anything (cache path, DB, Upstox) sees them.
+    for _field, _value in (("date", date), ("from_date", from_date)):
+        if _value:
+            try:
+                validate_date_param(_value, _field)
+            except ValueError:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "invalid_date",
+                        "message": f"Invalid {_field}: expected YYYY-MM-DD.",
+                        "details": {"field": _field},
+                    },
+                )
     try:
         import pandas as pd
         from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
