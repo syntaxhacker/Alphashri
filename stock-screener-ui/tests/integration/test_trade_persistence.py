@@ -542,7 +542,8 @@ class TestExecuteClosePosition:
         bot = self._make_runner_with_mixed_positions(test_user.id, test_bot.id, test_strategy.id)
         assert len(bot.portfolio.positions) == 2
 
-        with patch.object(bot, "_get_data_fetcher", return_value=None):
+        with patch.object(bot, "_get_data_fetcher", return_value=None), \
+             patch.object(bot, "_persist_exit_to_db"):
             bot._execute_close_position("RELIANCE", 2600.0, strategy_id=test_strategy.id)
 
         assert len(bot.portfolio.positions) == 1
@@ -553,7 +554,8 @@ class TestExecuteClosePosition:
     def test_execute_close_position_without_strategy_id(self, db, test_user, test_bot, test_strategy):
         bot = self._make_runner_with_mixed_positions(test_user.id, test_bot.id, test_strategy.id)
 
-        with patch.object(bot, "_get_data_fetcher", return_value=None):
+        with patch.object(bot, "_get_data_fetcher", return_value=None), \
+             patch.object(bot, "_persist_exit_to_db"):
             bot._execute_close_position("RELIANCE", 2600.0)
 
         assert len(bot.portfolio.positions) == 1
@@ -561,10 +563,73 @@ class TestExecuteClosePosition:
     def test_execute_close_position_unknown_symbol_noop(self, db, test_user, test_bot, test_strategy):
         bot = self._make_runner_with_mixed_positions(test_user.id, test_bot.id, test_strategy.id)
 
-        with patch.object(bot, "_get_data_fetcher", return_value=None):
+        with patch.object(bot, "_get_data_fetcher", return_value=None), \
+             patch.object(bot, "_persist_exit_to_db") as persist:
             bot._execute_close_position("UNKNOWN", 100.0, strategy_id=test_strategy.id)
 
+        persist.assert_not_called()
         assert len(bot.portfolio.positions) == 2
+
+    def _seed_open_position_row(self, db, test_user, test_bot, strategy_id, bot):
+        from db.models import Position as PositionModel
+        pos = bot.portfolio.positions[f"{strategy_id}_RELIANCE"]
+        db.add(PositionModel(
+            user_id=test_user.id,
+            bot_id=test_bot.id,
+            strategy_id=strategy_id,
+            strategy_name="Test Strategy",
+            symbol="RELIANCE",
+            side="BUY",
+            quantity=pos.quantity,
+            entry_price=pos.entry_price,
+            stop_loss=pos.stop_loss,
+            take_profit=pos.take_profit,
+            entry_time=pos.entry_time,
+            current_price=pos.entry_price,
+        ))
+        db.commit()
+
+    def test_execute_close_position_persists_exit(self, db, test_user, test_bot, test_strategy):
+        from db.models import Position as PositionModel
+        from db.models import Trade as TradeModel
+
+        strategy_id = test_strategy.id
+        bot = self._make_runner_with_mixed_positions(test_user.id, test_bot.id, strategy_id)
+        self._seed_open_position_row(db, test_user, test_bot, strategy_id, bot)
+
+        with patch.object(bot, "_get_data_fetcher", return_value=None), \
+             patch.object(bot, "_get_db_session", return_value=db):
+            bot._execute_close_position("RELIANCE", 2600.0, strategy_id=strategy_id)
+
+        assert f"{strategy_id}_RELIANCE" not in bot.portfolio.positions
+        assert db.query(PositionModel).filter(PositionModel.symbol == "RELIANCE").count() == 0
+        trades = db.query(TradeModel).filter(TradeModel.symbol == "RELIANCE").all()
+        assert len(trades) == 1
+        assert trades[0].exit_reason == "MANUAL_CLOSE"
+        assert trades[0].exit_price == 2600.0
+
+    def test_execute_close_position_persist_failure_keeps_position(
+        self, db, test_user, test_bot, test_strategy, caplog
+    ):
+        import logging
+        from db.models import Position as PositionModel
+        from db.models import Trade as TradeModel
+
+        strategy_id = test_strategy.id
+        bot = self._make_runner_with_mixed_positions(test_user.id, test_bot.id, strategy_id)
+        self._seed_open_position_row(db, test_user, test_bot, strategy_id, bot)
+
+        with patch.object(bot, "_get_data_fetcher", return_value=None), \
+             patch.object(bot, "_get_db_session", return_value=db), \
+             patch.object(db, "commit", side_effect=RuntimeError("commit boom")), \
+             caplog.at_level(logging.ERROR, logger="trading.runner"):
+            bot._execute_close_position("RELIANCE", 2600.0, strategy_id=strategy_id)
+
+        # Memory and DB still hold the position; nothing was half-written.
+        assert f"{strategy_id}_RELIANCE" in bot.portfolio.positions
+        assert db.query(PositionModel).filter(PositionModel.symbol == "RELIANCE").count() == 1
+        assert db.query(TradeModel).filter(TradeModel.symbol == "RELIANCE").count() == 0
+        assert any("EXIT PERSIST FAILED" in rec.getMessage() for rec in caplog.records)
 
 
 @pytest.mark.integration

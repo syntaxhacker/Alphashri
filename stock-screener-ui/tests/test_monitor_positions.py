@@ -7,6 +7,7 @@ check_exit() to SWING_STRATEGY_TYPES only, leaving intraday positions open
 past their configured EOD time.
 """
 
+import logging
 import pytest
 from datetime import datetime
 from unittest.mock import Mock, MagicMock, patch
@@ -84,8 +85,10 @@ def _make_runner(strategy_id, strategy_type, signal_gen):
 
 
 def _build_mixin(portfolio, strategies, ist_now=None):
-    from trading.runner_signals import RunnerSignalsMixin
-    mixin = RunnerSignalsMixin.__new__(RunnerSignalsMixin)
+    # Build the real combined runner class so core helpers (payload building,
+    # loud failure logging) resolve through the MRO exactly as in production.
+    from trading.runner_core import MultiStrategyRunner
+    mixin = MultiStrategyRunner.__new__(MultiStrategyRunner)
     mixin.portfolio = portfolio
     mixin.strategies = strategies
     mixin.replay_mode = False
@@ -94,6 +97,7 @@ def _build_mixin(portfolio, strategies, ist_now=None):
     mixin._get_data_fetcher = Mock()
     mixin._persist_position_to_db = Mock()
     mixin._persist_trade_to_db = Mock()
+    mixin._persist_exit_to_db = Mock()
     mixin._ist_now = Mock(return_value=ist_now or datetime(2026, 4, 15, 14, 50, tzinfo=IST))
     mixin.bot_config = Mock(id=1, name="Test Bot")
     mixin._get_order_manager = Mock(return_value=Mock(
@@ -295,3 +299,119 @@ class TestMonitorPositionsEODExit:
         orb_gen.check_exit.assert_called_once()
         sr_gen.check_exit.assert_called_once()
         assert portfolio.close_position.call_count == 2
+
+
+def _seed_db_position(db, user_id, bot_id, strategy_id, symbol="TEST", entry=100.0, sl=98.0, tp=102.0):
+    from db.models import Position as PositionModel
+    db.add(PositionModel(
+        user_id=user_id, bot_id=bot_id, strategy_id=strategy_id,
+        strategy_name="Test Strategy", symbol=symbol, side="BUY",
+        quantity=10, entry_price=entry, stop_loss=sl, take_profit=tp,
+        entry_time=datetime(2026, 4, 15, 9, 30, tzinfo=IST),
+        current_price=entry,
+    ))
+    db.commit()
+
+
+def _build_persisting_runner(db, user_id, bot_id, strategy_id, symbol="TEST"):
+    """A real runner whose exit path shares the test DB and triggers on SL."""
+    from trading.runner_core import MultiStrategyRunner
+    from trading.shared_portfolio import SharedPortfolioManager
+
+    portfolio = SharedPortfolioManager(initial_capital=1_000_000)
+    portfolio.set_strategy_allocation(strategy_id, "Test Strategy", 0.4, 5)
+    portfolio.open_position(
+        strategy_id=strategy_id,
+        strategy_name="Test Strategy",
+        symbol=symbol,
+        side=OrderSide.BUY,
+        quantity=10,
+        entry_price=100.0,
+        stop_loss=98.0,
+        take_profit=102.0,
+    )
+
+    runner = MultiStrategyRunner.__new__(MultiStrategyRunner)
+    runner.user_id = user_id
+    runner.bot_config = Mock(id=bot_id, name="Test Bot")
+    runner.portfolio = portfolio
+    runner.strategies = {strategy_id: _make_runner(strategy_id, "ORB", _make_signal_generator())}
+    runner.replay_mode = False
+    runner.test_mode = False
+    runner.cooldown_stocks = {}
+    runner._get_db_session = lambda: db
+    runner._ist_now = lambda: datetime(2026, 4, 15, 14, 50, tzinfo=IST)
+    runner._get_order_manager = lambda: None
+
+    fetcher = Mock()
+    df = MagicMock()
+    df.empty = False
+    # low 97 breaches the 98 stop loss -> deterministic exit.
+    df.iloc.__getitem__ = Mock(return_value={"high": 101, "low": 97, "close": 100})
+    fetcher.upstox_api.fetch_intraday_data_v3.return_value = df
+    runner._get_data_fetcher = Mock(return_value=fetcher)
+    return runner
+
+
+class TestMonitorExitPersistence:
+    """The signals exit path must commit trade + position delete atomically.
+
+    On failure memory and DB both keep the position (no lost P&L); on success
+    both the trade row and the position delete are committed before memory is
+    mutated.
+    """
+
+    def test_trade_write_failure_keeps_position_in_memory_and_db(
+        self, test_db, test_user, test_bot, test_strategy, caplog
+    ):
+        from db.models import Position as PositionModel
+        from db.models import Trade as TradeModel
+
+        _seed_db_position(test_db, test_user.id, test_bot.id, test_strategy.id)
+        runner = _build_persisting_runner(test_db, test_user.id, test_bot.id, test_strategy.id)
+        key = f"{test_strategy.id}_TEST"
+
+        with patch.object(runner, "_persist_trade_to_db", side_effect=RuntimeError("trade boom")), \
+             patch("trading.telegram_notifier.send_trade_exit"), \
+             patch("trading.telegram_notifier.send_risk_alert"), \
+             caplog.at_level(logging.ERROR, logger="trading.runner"):
+            runner.monitor_positions()
+
+        assert key in runner.portfolio.positions
+        assert test_db.query(PositionModel).filter(PositionModel.symbol == "TEST").count() == 1
+        assert test_db.query(TradeModel).filter(TradeModel.symbol == "TEST").count() == 0
+        assert any(
+            "EXIT PERSIST FAILED" in rec.getMessage() and "TEST" in rec.getMessage()
+            for rec in caplog.records
+        )
+
+    def test_successful_exit_writes_trade_and_deletes_position_in_one_transaction(
+        self, test_db, test_user, test_bot, test_strategy
+    ):
+        from db.models import Position as PositionModel
+        from db.models import Trade as TradeModel
+
+        strategy_id = test_strategy.id
+        _seed_db_position(test_db, test_user.id, test_bot.id, strategy_id)
+        runner = _build_persisting_runner(test_db, test_user.id, test_bot.id, strategy_id)
+        key = f"{strategy_id}_TEST"
+        real_persist = runner._persist_exit_to_db
+
+        with patch.object(runner, "_persist_exit_to_db", wraps=real_persist) as persist, \
+             patch("trading.telegram_notifier.send_trade_exit"), \
+             patch("trading.telegram_notifier.send_risk_alert"):
+            runner.monitor_positions()
+
+        persist.assert_called_once()
+        trade_data, pos_data = persist.call_args[0]
+        assert trade_data["symbol"] == "TEST"
+        assert trade_data["exit_reason"] == "SL"
+        assert trade_data["side"] == "BUY"
+        assert pos_data == {"strategy_id": strategy_id, "symbol": "TEST"}
+
+        assert key not in runner.portfolio.positions
+        assert test_db.query(PositionModel).filter(PositionModel.symbol == "TEST").count() == 0
+        trades = test_db.query(TradeModel).filter(TradeModel.symbol == "TEST").all()
+        assert len(trades) == 1
+        assert trades[0].exit_reason == "SL"
+        assert trades[0].pnl == pytest.approx(-20.0)

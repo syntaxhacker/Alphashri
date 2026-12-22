@@ -1050,9 +1050,35 @@ class RunnerSignalsMixin:
 
         trade_logged = False
         for strategy_id, symbol, exit_price, exit_reason in positions_to_close:
-            pos = self.portfolio.positions[f"{strategy_id}_{symbol}"]
+            pos = self.portfolio.positions.get(f"{strategy_id}_{symbol}")
+            if pos is None:
+                continue
             side = self._side_str(pos.side, "LONG_SHORT")
             costs = self._calc_costs(pos.entry_price, exit_price, pos.quantity, side)
+            runner = self.strategies.get(strategy_id)
+            exit_time = self._ist_now()
+
+            if not self.replay_mode:
+                # Persist first. The trade insert and the position delete share
+                # one transaction, and memory may only change once it committed:
+                # on failure the position stays open in both, so a restart
+                # realizes the P&L exactly once instead of losing it.
+                metadata = pos.metadata if hasattr(pos, 'metadata') and isinstance(pos.metadata, dict) else {}
+                trade_data = self._exit_trade_payload(
+                    pos, exit_price, costs, self._side_str(pos.side),
+                    exit_reason=exit_reason,
+                    reason=metadata.get('entry_reason', ''),
+                    exit_time=exit_time,
+                )
+                try:
+                    self._persist_exit_to_db(
+                        trade_data,
+                        {'strategy_id': strategy_id, 'symbol': symbol},
+                    )
+                except Exception as e:
+                    self._log_exit_persist_failure(pos, e, "position kept in memory and DB")
+                    continue
+                getattr(self, '_persisted_position_snapshots', {}).pop((strategy_id, symbol), None)
 
             trade = self.portfolio.close_position(
                 strategy_id=strategy_id,
@@ -1060,81 +1086,57 @@ class RunnerSignalsMixin:
                 exit_price=exit_price,
                 exit_reason=exit_reason,
                 costs=costs,
-                exit_time=self._ist_now(),
+                exit_time=exit_time,
             )
 
-            if trade:
-                runner = self.strategies.get(trade.strategy_id)
-
-                if self.replay_mode:
-                    if self._replay_on_event:
-                        self._replay_on_event(build_trade_close_event(trade, runner))
-                else:
-                    self._persist_position_to_db({
-                        'strategy_id': strategy_id,
-                        'strategy_name': runner.strategy_name if runner else '',
-                        'symbol': symbol,
-                    }, action="delete")
-                    getattr(self, '_persisted_position_snapshots', {}).pop((strategy_id, symbol), None)
-
-                    self._persist_trade_to_db({
-                        'strategy_id': strategy_id,
-                        'strategy_name': runner.strategy_name if runner else '',
-                        'symbol': trade.symbol,
-                        'side': trade.side.value,
-                        'quantity': trade.quantity,
-                        'entry_price': trade.entry_price,
-                        'exit_price': trade.exit_price,
-                        'entry_time': trade.entry_time,
-                        'exit_time': trade.exit_time,
-                        'pnl': trade.pnl,
-                        'pnl_pct': trade.pnl_pct,
-                        'costs': trade.costs,
-                        'net_pnl': trade.net_pnl,
-                        'exit_reason': trade.exit_reason,
-                        'reason': trade.reason,
-                        'stop_loss': trade.sl_price,
-                        'take_profit': trade.tp_price,
-                        'peak_price': trade.peak_price,
-                        'low_price': trade.low_price,
-                    })
-
-                    send_trade_exit(
-                        bot_name=self.bot_config.name,
-                        strategy_name=runner.strategy_name if runner else '',
-                        symbol=trade.symbol,
-                        side=trade.side.value,
-                        entry_price=trade.entry_price,
-                        exit_price=trade.exit_price,
-                        quantity=trade.quantity,
-                        pnl=trade.pnl,
-                        pnl_pct=trade.pnl_pct,
-                        exit_reason=trade.exit_reason,
-                        entry_time=trade.entry_time,
+            if trade is None:
+                if not self.replay_mode:
+                    console.print(
+                        f"[bold red]Exit for {symbol} committed to DB but "
+                        f"in-memory position was already gone[/bold red]"
                     )
+                continue
 
-                trade_logged = True
-                # Key cooldown by (strategy_id, symbol) so an intraday exit
-                # (e.g. ORB scalp, cooldown_minutes) doesn't poison the same
-                # symbol for a swing runner (cooldown_days, default 30).
-                cooldown_key = (trade.strategy_id, symbol)
-                self.cooldown_stocks[cooldown_key] = self._ist_now()
+            if self.replay_mode:
+                if self._replay_on_event:
+                    self._replay_on_event(build_trade_close_event(trade, runner))
+            else:
+                send_trade_exit(
+                    bot_name=self.bot_config.name,
+                    strategy_name=runner.strategy_name if runner else '',
+                    symbol=trade.symbol,
+                    side=trade.side.value,
+                    entry_price=trade.entry_price,
+                    exit_price=trade.exit_price,
+                    quantity=trade.quantity,
+                    pnl=trade.pnl,
+                    pnl_pct=trade.pnl_pct,
+                    exit_reason=trade.exit_reason,
+                    entry_time=trade.entry_time,
+                )
 
-                # Consecutive loss tracking
-                if runner:
-                    max_consecutive = int(runner.config.get("max_consecutive_losses", 0))
-                    if max_consecutive > 0:
-                        losses = getattr(self, '_consecutive_losses', {})
-                        sid = str(trade.strategy_id)
-                        if trade.pnl is not None and trade.pnl < 0:
-                            losses[sid] = losses.get(sid, 0) + 1
-                            if losses[sid] >= max_consecutive:
-                                runner.status = "paused"
-                                runner._paused_date = self._ist_now().date()
-                                console.print(f"[red]{runner.strategy_name}: Paused - {losses[sid]} consecutive losses (limit: {max_consecutive})[/red]")
-                        elif trade.pnl is not None and trade.pnl > 0:
-                            losses[sid] = 0
-                        self._consecutive_losses = losses
+            trade_logged = True
+            # Key cooldown by (strategy_id, symbol) so an intraday exit
+            # (e.g. ORB scalp, cooldown_minutes) doesn't poison the same
+            # symbol for a swing runner (cooldown_days, default 30).
+            cooldown_key = (trade.strategy_id, symbol)
+            self.cooldown_stocks[cooldown_key] = self._ist_now()
+
+            # Consecutive loss tracking
+            if runner:
+                max_consecutive = int(runner.config.get("max_consecutive_losses", 0))
+                if max_consecutive > 0:
+                    losses = getattr(self, '_consecutive_losses', {})
+                    sid = str(trade.strategy_id)
+                    if trade.pnl is not None and trade.pnl < 0:
+                        losses[sid] = losses.get(sid, 0) + 1
+                        if losses[sid] >= max_consecutive:
+                            runner.status = "paused"
+                            runner._paused_date = self._ist_now().date()
+                            console.print(f"[red]{runner.strategy_name}: Paused - {losses[sid]} consecutive losses (limit: {max_consecutive})[/red]")
+                    elif trade.pnl is not None and trade.pnl > 0:
+                        losses[sid] = 0
+                    self._consecutive_losses = losses
 
         portfolio_status = self.portfolio.get_portfolio_status()
         daily_pnl = portfolio_status.get('daily_pnl', 0)

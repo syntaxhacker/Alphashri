@@ -460,15 +460,38 @@ class MultiStrategyRunner(RunnerSignalsMixin, RunnerRiskMixin):
                     pass
                 side = self._side_str(pos.side, "LONG_SHORT")
                 costs = self._calc_costs(pos.entry_price, exit_price, pos.quantity, side)
-                self.portfolio.close_position(
+                exit_time = self._ist_now()
+                trade_data = self._exit_trade_payload(
+                    pos, exit_price, costs, side,
+                    exit_reason="MANUAL_CLOSE",
+                    reason="Closed via API command",
+                    exit_time=exit_time,
+                )
+                # Trade insert + position delete commit together before memory
+                # changes; a failure leaves the position open in both.
+                try:
+                    self._persist_exit_to_db(
+                        trade_data,
+                        {'strategy_id': pos.strategy_id, 'symbol': pos.symbol},
+                    )
+                except Exception as e:
+                    self._log_exit_persist_failure(pos, e, "position kept in memory and DB")
+                    break
+                trade = self.portfolio.close_position(
                     strategy_id=pos.strategy_id,
                     symbol=pos.symbol,
                     exit_price=exit_price,
                     exit_reason="MANUAL_CLOSE",
                     costs=costs,
-                    exit_time=self._ist_now(),
+                    exit_time=exit_time,
                 )
-                console.print(f"[red]Closed position {pos.symbol} in strategy {pos.strategy_id} via API command[/red]")
+                if trade is None:
+                    console.print(
+                        f"[bold red]Close for {pos.symbol} committed to DB but "
+                        f"in-memory position was already gone[/bold red]"
+                    )
+                else:
+                    console.print(f"[red]Closed position {pos.symbol} in strategy {pos.strategy_id} via API command[/red]")
                 break
 
     def _get_screener(self):
