@@ -271,7 +271,7 @@ def _make_user(db, user_id: int, email: str) -> User:
     user = User(
         id=user_id,
         email=email,
-        hashed_password=hash_password("TestPassword123!"),
+        hashed_password=hash_password("test-password"),
         display_name=email.split("@")[0],
         is_active=True,
     )

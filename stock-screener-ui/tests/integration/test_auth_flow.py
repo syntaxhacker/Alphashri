@@ -476,7 +476,7 @@ class TestErrorRecovery:
         for i in range(3):
             failed_response = client.post("/api/auth/login", json={
                 "email": user_data["email"],
-                "password": "WrongPassword123!"
+                "password": "wrong-password"
             })
             assert failed_response.status_code == 401
 
@@ -529,7 +529,7 @@ class TestCleanupOnFailure:
 
         failed_response = client.post("/api/auth/login", json={
             "email": user_data["email"],
-            "password": "WrongPassword123!"
+            "password": "wrong-password"
         })
         assert failed_response.status_code == 401
 

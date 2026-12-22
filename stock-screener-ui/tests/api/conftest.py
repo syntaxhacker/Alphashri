@@ -248,7 +248,7 @@ def auth_client(db: Session) -> TestClient:
 
     test_user = User(
         email="test@example.com",
-        hashed_password=_fixture_hash("TestPassword123!"),
+        hashed_password=_fixture_hash("test-password"),
         display_name="Test User",
         is_active=True,
         id=1,
@@ -275,7 +275,7 @@ def auth_client(db: Session) -> TestClient:
 @pytest.fixture
 def test_password() -> str:
     """Standard test password."""
-    return "TestPassword123!"
+    return "test-password"
 
 
 @pytest.fixture

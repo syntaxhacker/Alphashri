@@ -36,7 +36,7 @@ from api.auth import (
 
 
 VALID_EMAIL = "test@example.com"
-VALID_PASSWORD = "SecurePassword123!"
+VALID_PASSWORD = "secure-password"
 WEAK_PASSWORD = "123"
 INVALID_EMAIL = "invalid-email-format"
 
@@ -209,7 +209,7 @@ class TestLoginUser:
         """Test: Login with invalid password (401 Unauthorized)."""
         response = client.post("/api/auth/login", json={
             "email": test_user.email,
-            "password": "WrongPassword123!"
+            "password": "wrong-password"
         })
 
         assert response.status_code == 401
@@ -1148,13 +1148,13 @@ class TestLoginThrottle:
         for _ in range(3):
             response = client.post("/api/auth/login", json={
                 "email": test_user.email,
-                "password": "WrongPassword123!",
+                "password": "wrong-password",
             })
             assert response.status_code == 401
 
         locked = client.post("/api/auth/login", json={
             "email": test_user.email,
-            "password": "WrongPassword123!",
+            "password": "wrong-password",
         })
         assert locked.status_code == 429
         assert int(locked.headers["Retry-After"]) > 0
@@ -1162,7 +1162,7 @@ class TestLoginThrottle:
         # Same client IP, different account: still locked.
         other = client.post("/api/auth/login", json={
             "email": "someone-else@example.com",
-            "password": "WrongPassword123!",
+            "password": "wrong-password",
         })
         assert other.status_code == 429
 
@@ -1174,7 +1174,7 @@ class TestLoginThrottle:
         monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 50)
         for _ in range(2):
             assert client.post("/api/auth/login", json={
-                "email": test_user.email, "password": "WrongPassword123!",
+                "email": test_user.email, "password": "wrong-password",
             }).status_code == 401
 
         assert client.post("/api/auth/login", json={
@@ -1221,7 +1221,7 @@ class TestLoginEnumeration:
 
         response = client.post("/api/auth/login", json={
             "email": "ghost@example.com",
-            "password": "WhateverPassword123!",
+            "password": "whatever-password",
         })
         assert response.status_code == 401
         assert seen == [auth._DUMMY_PASSWORD_HASH]

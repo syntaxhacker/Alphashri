@@ -94,7 +94,7 @@ def client(db):
 
 @pytest.fixture
 def test_password():
-    return "SecureTestPassword123!"
+    return "secure-test-password"
 
 
 @pytest.fixture
@@ -220,7 +220,7 @@ class TestPasswordHashing:
 
     def test_verify_password_rejects_wrong_password(self, test_password):
         hashed = hash_password(test_password)
-        assert verify_password("WrongPassword123!", hashed) is False
+        assert verify_password("wrong-password", hashed) is False
 
     def test_verify_password_handles_malformed_hash_gracefully(self, test_password):
         result = verify_password(test_password, "not_a_valid_hash")
@@ -491,7 +491,7 @@ class TestAuthHardening:
 
         assert client.post("/api/auth/login", json={
             "email": "does-not-exist@example.com",
-            "password": "SomePassword123!",
+            "password": "some-password",
         }).status_code == 401
         assert seen == [auth._DUMMY_PASSWORD_HASH]
 
@@ -520,14 +520,14 @@ class TestBruteForceProtection:
         # The lockout also covers the correct password until the window ends.
         still_locked = client.post("/api/auth/login", json={
             "email": test_user.email,
-            "password": "SecureTestPassword123!"
+            "password": "secure-test-password"
         })
         assert still_locked.status_code == 429
 
     def test_login_error_message_does_not_reveal_user_existence(self, client):
         response = client.post("/api/auth/login", json={
             "email": "nonexistent@example.com",
-            "password": "SomePassword123"
+            "password": "some-password"
         })
         
         data = response.json()
@@ -562,7 +562,7 @@ class TestSQLInjection:
         malicious = "test'; DROP TABLE users;--@example.com"
         response = client.post("/api/auth/register", json={
             "email": malicious,
-            "password": "Password123!"
+            "password": "test-password"
         })
         
         if response.status_code == 201:
@@ -682,7 +682,7 @@ class TestMalformedInput:
         with patch("api.auth.hash_password", side_effect=fast_hash_password):
             response = client.post("/api/auth/register", json={
                 "email": "extra@example.com",
-                "password": "Password123!",
+                "password": "test-password",
                 "extra_field": "should_be_ignored",
                 "admin": True,
                 "role": "superuser"
@@ -702,14 +702,14 @@ class TestTypeCoercionAttacks:
     def test_array_where_string_expected(self, client):
         response = client.post("/api/auth/register", json={
             "email": ["array", "of", "strings"],
-            "password": "Password123!"
+            "password": "test-password"
         })
         assert response.status_code == 422
 
     def test_number_where_string_expected(self, client):
         response = client.post("/api/auth/login", json={
             "email": 12345,
-            "password": "Password123!"
+            "password": "test-password"
         })
         assert response.status_code == 422
 
