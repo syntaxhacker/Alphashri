@@ -11,6 +11,7 @@ from dataclasses import astuple
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 
 from api.auth import get_current_user
 from .config import (
@@ -85,6 +86,17 @@ _UNIVERSE_DESCRIPTION = _universe_description()
 _MARKET_SOURCE_UNAVAILABLE_DETAIL = {
     "code": "market_source_unavailable",
     "detail": "Upstream market data is temporarily unavailable. Retry shortly.",
+}
+
+#: Missing TradingView cookies is a dependency/configuration fault, not a
+#: transient gateway error: 503 + Retry-After, with the same envelope the
+#: global TvCookiesUnavailable handler uses.
+_COOKIES_RETRY_AFTER_SEC = 60
+_TV_COOKIES_UNAVAILABLE_DETAIL = {
+    "code": "tradingview_unavailable",
+    "message": "TradingView data source is unavailable.",
+    "hint": "Retry shortly; if it persists, reconnect TradingView.",
+    "retryable": True,
 }
 
 #: Encoding a full frame costs 130-170 ms of event-loop time, and consecutive
@@ -473,6 +485,19 @@ async def market_snapshot(
             detail={"code": "invalid_universe", "message": str(exc)},
         ) from exc
     except Exception as exc:  # upstream TV failure without a cached fallback
+        from api.tv.client import TvCookiesUnavailable
+
+        if isinstance(exc, TvCookiesUnavailable):
+            # Config fault, not a 502: warn once (shared one-shot with the
+            # snapshot module) and return a retryable 503 with Retry-After.
+            from .snapshot import warn_tv_cookies_unavailable_once
+
+            warn_tv_cookies_unavailable_once(universe)
+            return JSONResponse(
+                status_code=503,
+                content={"detail": dict(_TV_COOKIES_UNAVAILABLE_DETAIL)},
+                headers={"Retry-After": str(_COOKIES_RETRY_AFTER_SEC)},
+            )
         logger.exception("market snapshot upstream failure universe=%s", universe)
         raise HTTPException(
             status_code=502, detail=dict(_MARKET_SOURCE_UNAVAILABLE_DETAIL)

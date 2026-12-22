@@ -35,7 +35,7 @@ pytestmark = pytest.mark.unit
 from api_server_fastapi import app  # noqa: E402
 from api.auth import get_current_user  # noqa: E402
 from api.market_screen import snapshot as snapshot_mod  # noqa: E402
-from api.market_screen.router import _reset_encoded_cache  # noqa: E402
+from api.market_screen.router import _COOKIES_RETRY_AFTER_SEC, _reset_encoded_cache  # noqa: E402
 from api.market_screen.config import (  # noqa: E402
     ALL_CAP_TIERS,
     TYPE_STOCK_FILTER,
@@ -64,7 +64,7 @@ from api.market_screen.snapshot import (  # noqa: E402
     build_snapshot,
     COLUMNS,
 )
-from api.tv.client import coerce_numeric  # noqa: E402
+from api.tv.client import TvCookiesUnavailable, coerce_numeric  # noqa: E402
 
 #: The autouse index guard below patches ``snapshot_mod._us_index_rows``; tests
 #: that exercise the real preference/fallback orchestration call this original.
@@ -1248,6 +1248,57 @@ def test_upstream_failure_serves_stale_memory_entry(client, mock_tv):
     assert got["rows"] == first["rows"]
     assert got["update_mode"] == first["update_mode"]
     assert got["cached"] is True and got["stale"] is True
+
+
+def test_cookies_unavailable_without_cache_is_503(client, mock_tv, caplog, monkeypatch):
+    """Missing TV cookies + nothing cached: clean retryable 503, not a 502."""
+    monkeypatch.setattr(snapshot_mod, "_TV_COOKIES_WARNED", False)
+    mock_tv.side_effect = TvCookiesUnavailable("no cookies configured")
+    with caplog.at_level("WARNING"):
+        resp = client.get("/api/market/snapshot")
+    assert resp.status_code == 503
+    assert resp.headers.get("retry-after") == str(_COOKIES_RETRY_AFTER_SEC)
+    detail = resp.json()["detail"]
+    assert detail["code"] == "tradingview_unavailable"
+    assert detail["message"]
+    assert detail["retryable"] is True
+    # Exception text is server-side only.
+    assert "no cookies configured" not in resp.text
+    assert "Traceback" not in caplog.text
+
+
+def test_cookies_unavailable_with_disk_stale_serves_stale(client, mock_tv, caplog, monkeypatch):
+    """Missing TV cookies but a disk frame exists: serve it stale, no 503."""
+    monkeypatch.setattr(snapshot_mod, "_TV_COOKIES_WARNED", False)
+    stored_rows = [EXPECTED_RELIANCE_ROW]
+    _save_stale_snapshot("all_equity", MAX_LIMIT,
+                         time() - 120, "2026-01-05T00:00:00+05:30",
+                         "streaming", stored_rows)
+    mock_tv.side_effect = TvCookiesUnavailable("no cookies configured")
+    with caplog.at_level("WARNING"):
+        resp = client.get("/api/market/snapshot?force=true")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["stale"] is True and body["cached"] is False
+    assert body["rows"] == stored_rows
+    assert mock_tv.call_count == 1
+    assert "Traceback" not in caplog.text
+
+
+def test_cookies_unavailable_warns_once_across_polls(client, mock_tv, caplog, monkeypatch):
+    """Repeated failed polls log one warning, never a traceback each time."""
+    monkeypatch.setattr(snapshot_mod, "_TV_COOKIES_WARNED", False)
+    mock_tv.side_effect = TvCookiesUnavailable("no cookies configured")
+    with caplog.at_level("WARNING"):
+        assert client.get("/api/market/snapshot").status_code == 503
+        assert client.get("/api/market/snapshot").status_code == 503
+    # Two polls, one shared one-shot warning, and no exc_info anywhere.
+    cookie_warnings = [
+        r for r in caplog.records
+        if "TradingView cookies unavailable" in r.getMessage()
+    ]
+    assert len(cookie_warnings) == 1
+    assert all(r.exc_info is None for r in caplog.records)
 
 
 def test_build_snapshot_rejects_bad_universe():
