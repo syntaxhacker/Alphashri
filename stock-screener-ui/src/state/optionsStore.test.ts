@@ -215,6 +215,21 @@ describe("getFilteredChain", () => {
     expect(result[0].strike_price).toBe(24000);
   });
 
+  it("includes strikes exactly on both range bounds", () => {
+    setChain(
+      [
+        createMockContract({ strike_price: 23500 }),
+        createMockContract({ strike_price: 24500 }),
+        createMockContract({ strike_price: 24501 }),
+      ],
+      24000,
+    );
+    setFilters({ strikeRange: [23500, 24500] });
+
+    const result = getFilteredChain();
+    expect(result.map((c) => c.strike_price)).toEqual([23500, 24500]);
+  });
+
   it("filters by option type CE", () => {
     setChain(createCePePair());
     setFilters({ optionType: "CE" });
@@ -636,6 +651,29 @@ describe("initOptionsState failure", () => {
     expect(getOptionsState().underlyings.map((u) => u.symbol)).toEqual(["NIFTY"]);
     expect(getOptionsState().selectedUnderlying).toBe("NIFTY");
     expect(getOptionsState().error).toBeNull();
+  });
+});
+
+describe("initOptionsState with no underlyings", () => {
+  beforeEach(() => {
+    __resetOptionsStore();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    __resetOptionsStore();
+  });
+
+  it("is a clean no-op leaving error null when the underlying list is empty", async () => {
+    vi.mocked(getUnderlyings).mockResolvedValueOnce([]);
+
+    await initOptionsState();
+
+    expect(getOptionsState().underlyings).toEqual([]);
+    expect(getOptionsState().selectedUnderlying).toBe("");
+    expect(getOptionsState().error).toBeNull();
+    expect(getExpiries).not.toHaveBeenCalled();
+    expect(getSpotPrice).not.toHaveBeenCalled();
   });
 });
 

@@ -5,9 +5,11 @@ cross-job dedupe, LIKE escaping, and job helpers.
 Uses the in-memory ``test_db_engine`` fixture — no ``*.db`` files.
 """
 import math
+import warnings
 from decimal import Decimal
 
 import pytest
+from sqlalchemy.exc import SAWarning
 from sqlalchemy.orm import sessionmaker
 
 from chart_patterns import store
@@ -81,6 +83,25 @@ def test_dedupe_across_jobs_unfiltered(cp_store):
     assert total == 1
     assert items[0]["job_id"] == "cpj_d2"
     assert summary["patterns"] == 1
+
+
+def test_deduped_query_does_not_implicitly_coerce_subqueries(cp_store):
+    """IN() receives scalar selects, so SQLAlchemy never emits an SAWarning.
+
+    The old ``.subquery()`` form was implicitly coerced for IN()
+    ("Coercing Subquery object into a select()"). Escalating SAWarning to an
+    error inside the test keeps that regression caught even when the suite is
+    run without ``-W error::sqlalchemy.exc.SAWarning``.
+    """
+    store.save_job({"job_id": "cpj_w1", "universe": "nifty50", "timeframe": "1D", "status": "completed"})
+    store.save_hits("cpj_w1", [_hit("AAA"), _hit("BBB", start_date=None)])
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SAWarning)
+        items, total, _ = store.query_results({})
+
+    assert total == 2
+    assert {item["symbol"] for item in items} == {"AAA", "BBB"}
 
 
 def test_dedupe_collapses_pattern_redetected_with_new_end(cp_store):

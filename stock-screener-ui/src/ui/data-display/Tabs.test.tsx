@@ -248,6 +248,81 @@ describe("Tabs", () => {
     expect(screen.getByTestId("vertical-panel-a")).not.toHaveProperty("hidden", true);
   });
 
+  test("custom ids on both halves keep the ARIA linkage", () => {
+    render(() => (
+      <Tabs defaultValue="a">
+        <Tabs.List>
+          <Tabs.Tab value="a" id="my-tab">Alpha</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="a" id="my-panel">Panel A</Tabs.Panel>
+      </Tabs>
+    ));
+
+    const tab = screen.getByRole("tab", { name: "Alpha" });
+    const panel = screen.getByRole("tabpanel");
+    expect(tab).toHaveAttribute("id", "my-tab");
+    expect(tab).toHaveAttribute("aria-controls", "my-panel");
+    expect(panel).toHaveAttribute("id", "my-panel");
+    expect(panel).toHaveAttribute("aria-labelledby", "my-tab");
+  });
+
+  test("a custom id on one half is honoured by the other half's ARIA link", () => {
+    render(() => (
+      <Tabs defaultValue="a">
+        <Tabs.List>
+          <Tabs.Tab value="a" id="only-tab">Alpha</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="a" data-testid="panel">Panel A</Tabs.Panel>
+      </Tabs>
+    ));
+
+    const tab = screen.getByRole("tab", { name: "Alpha" });
+    const panel = screen.getByTestId("panel");
+    expect(tab).toHaveAttribute("id", "only-tab");
+    expect(tab).toHaveAttribute("aria-controls", panel.id);
+    expect(panel).toHaveAttribute("aria-labelledby", "only-tab");
+  });
+
+  test("a custom panel id is honoured by the tab's aria-controls", () => {
+    render(() => (
+      <Tabs defaultValue="a">
+        <Tabs.List>
+          <Tabs.Tab value="a" data-testid="tab">Alpha</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="a" id="only-panel">Panel A</Tabs.Panel>
+      </Tabs>
+    ));
+
+    const tab = screen.getByTestId("tab");
+    const panel = screen.getByRole("tabpanel");
+    expect(panel).toHaveAttribute("id", "only-panel");
+    expect(tab).toHaveAttribute("aria-controls", "only-panel");
+    expect(panel).toHaveAttribute("aria-labelledby", tab.id);
+  });
+
+  test("values that sanitize alike still get distinct ids", () => {
+    render(() => (
+      <Tabs defaultValue="a b">
+        <Tabs.List>
+          <Tabs.Tab value="a b" data-testid="tab-space">Space</Tabs.Tab>
+          <Tabs.Tab value="a/b" data-testid="tab-slash">Slash</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="a b" keepMounted data-testid="panel-space">Space panel</Tabs.Panel>
+        <Tabs.Panel value="a/b" keepMounted data-testid="panel-slash">Slash panel</Tabs.Panel>
+      </Tabs>
+    ));
+
+    const tabSpace = screen.getByTestId("tab-space");
+    const tabSlash = screen.getByTestId("tab-slash");
+    const panelSpace = screen.getByTestId("panel-space");
+    const panelSlash = screen.getByTestId("panel-slash");
+    expect(new Set([tabSpace.id, tabSlash.id, panelSpace.id, panelSlash.id]).size).toBe(4);
+    expect(tabSpace).toHaveAttribute("aria-controls", panelSpace.id);
+    expect(tabSlash).toHaveAttribute("aria-controls", panelSlash.id);
+    expect(panelSpace).toHaveAttribute("aria-labelledby", tabSpace.id);
+    expect(panelSlash).toHaveAttribute("aria-labelledby", tabSlash.id);
+  });
+
   test("tabs and panels share stable ids via aria-controls and aria-labelledby", () => {
     render(() => (
       <Tabs defaultValue="a">

@@ -2355,20 +2355,6 @@ async def lifespan(app: FastAPI):
             print("✅ Fyers access token ensured")
         except Exception as e:
             _server_logger.exception("⚠️ Fyers token ensure failed")
-        try:
-            # Auto-create price_surge_events table (may not exist yet on fresh databases)
-            from db.database import engine as _engine, Base as _Base
-            from db.models.price_surge import PriceSurgeEvent
-            _Base.metadata.create_all(bind=_engine, tables=[PriceSurgeEvent.__table__])
-            # `create_all` skips an existing table, including its indexes.
-            from sqlalchemy import text as _sql_text
-            with _engine.begin() as _conn:
-                _conn.execute(_sql_text(
-                    "CREATE INDEX IF NOT EXISTS ix_price_surge_events_created_at "
-                    "ON price_surge_events (created_at)"
-                ))
-        except Exception:
-            pass
         if not ci:
             # The news stack is imported here, at startup, instead of at
             # module import (see _init_news_runtime).

@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -2364,3 +2365,167 @@ def test_unread_count_consistent_under_sequential_acks(auth_client, db):
             "/api/notifications/events/read-all", json={"up_to_id": bad}
         )
         assert rejected.status_code == 422, (bad, rejected.text)
+
+
+# --------------------------------------------------------------------------- #
+# CAS: two tabs on one scratch DB
+# --------------------------------------------------------------------------- #
+
+
+@pytest.fixture
+def two_tab_sessions(_schema_template, tmp_path):
+    """Two independent sessions on one scratch SQLite file: two browser tabs.
+
+    Each session keeps its own identity map, so the row tab B read stays at
+    revision X even after tab A commits - the window check-then-act let both
+    writers through.
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'scratch.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    with _schema_template.raw_connection() as src:
+        with engine.raw_connection() as dst:
+            src.driver_connection.backup(dst.driver_connection)
+    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    tab_a, tab_b = SessionLocal(), SessionLocal()
+    try:
+        yield tab_a, tab_b
+    finally:
+        tab_a.close()
+        tab_b.close()
+        engine.dispose()
+
+
+class TestTwoTabsSameRevision:
+    """Both tabs read revision X, both save: one wins, the other gets 409.
+
+    Tab B's session already holds the row it read, so the handler's lookup
+    hands back that stale snapshot even though tab A committed - exactly the
+    check-then-act window that used to let both commits through.
+    """
+
+    @staticmethod
+    def _read(tab, scope):
+        from db.models import UserSavedConfig
+
+        row = tab.query(UserSavedConfig).filter_by(user_id=1, scope=scope, name="").one()
+        assert row is not None
+        return row
+
+    def test_watchlist_second_save_is_409_and_the_first_survives(
+        self, two_tab_sessions, watch_universe
+    ):
+        from types import SimpleNamespace
+
+        from api.notifier import router as nr
+
+        tab_a, tab_b = two_tab_sessions
+        user = SimpleNamespace(id=1)
+
+        first = nr.put_watchlist(nr.WatchlistIn(items=[_watch_item()]), user, tab_a)
+        assert isinstance(first, dict)
+        revision = first["revision"]
+        # Hold the object: the identity map is weak, and tab B's snapshot
+        # is only stale while it stays loaded.
+        stale = self._read(tab_b, nr.WATCHLIST_SCOPE)
+
+        replacement = _watch_item(
+            alerts=[_watch_alert(params={"threshold": 2600.0, "hysteresis_pct": 0})]
+        )
+        saved = nr.put_watchlist(
+            nr.WatchlistIn(items=[replacement], base_revision=revision), user, tab_a
+        )
+        assert isinstance(saved, dict)
+        assert saved["revision"] != revision
+
+        conflict = nr.put_watchlist(
+            nr.WatchlistIn(
+                items=[_watch_item(symbol="TCS", item_id="item-2")],
+                base_revision=revision,
+            ),
+            user,
+            tab_b,
+        )
+        assert isinstance(conflict, JSONResponse)
+        assert conflict.status_code == 409
+        body = json.loads(conflict.body)
+        assert body["detail"] == "watchlist_conflict"
+        assert body["revision"] == saved["revision"]
+        assert stale is not None  # kept alive: tab B's pre-save snapshot
+
+        tab_b.expire_all()
+        row = self._read(tab_b, nr.WATCHLIST_SCOPE)
+        assert row.config["items"][0]["alerts"][0]["params"]["threshold"] == 2600.0
+
+    def test_index_alerts_second_save_is_409_and_the_first_survives(self, two_tab_sessions):
+        from types import SimpleNamespace
+
+        from api.notifier import router as nr
+
+        tab_a, tab_b = two_tab_sessions
+        user = SimpleNamespace(id=1)
+
+        first = nr.put_index_alerts(nr.IndexAlertsIn(items=[_index_alert()]), user, tab_a)
+        assert isinstance(first, dict)
+        revision = first["revision"]
+        stale = self._read(tab_b, nr.INDEX_ALERTS_SCOPE)
+
+        saved = nr.put_index_alerts(
+            nr.IndexAlertsIn(items=[_index_alert(level=25800.0)], base_revision=revision),
+            user,
+            tab_a,
+        )
+        assert isinstance(saved, dict)
+        assert saved["revision"] != revision
+
+        conflict = nr.put_index_alerts(
+            nr.IndexAlertsIn(items=[_index_alert(level=25900.0)], base_revision=revision),
+            user,
+            tab_b,
+        )
+        assert isinstance(conflict, JSONResponse)
+        assert conflict.status_code == 409
+        assert json.loads(conflict.body)["detail"] == "index_alerts_conflict"
+        assert stale is not None
+
+        tab_b.expire_all()
+        row = self._read(tab_b, nr.INDEX_ALERTS_SCOPE)
+        assert row.config["items"][0]["level"] == 25800.0
+
+    def test_prefs_second_save_is_409_and_the_first_survives(self, two_tab_sessions):
+        from types import SimpleNamespace
+
+        from api.notifier import router as nr
+        from fastapi import Response
+
+        tab_a, tab_b = two_tab_sessions
+        user = SimpleNamespace(id=1)
+
+        first_response = Response()
+        first = nr.put_prefs(nr.PrefsIn(cooldown_scale=2.0), first_response, None, user, tab_a)
+        assert first["cooldown_scale"] == 2.0
+        revision = first_response.headers["ETag"]
+        stale = self._read(tab_b, nr.PREFS_SCOPE)
+
+        second_response = Response()
+        saved = nr.put_prefs(
+            nr.PrefsIn(cooldown_scale=3.0), second_response, revision, user, tab_a
+        )
+        assert saved["cooldown_scale"] == 3.0
+        assert second_response.headers["ETag"] != revision
+
+        conflict = nr.put_prefs(
+            nr.PrefsIn(cooldown_scale=9.0), Response(), revision, user, tab_b
+        )
+        assert isinstance(conflict, JSONResponse)
+        assert conflict.status_code == 409
+        assert json.loads(conflict.body)["detail"] == "prefs_conflict"
+        assert stale is not None
+
+        tab_b.expire_all()
+        row = self._read(tab_b, nr.PREFS_SCOPE)
+        assert row.config["cooldown_scale"] == 3.0

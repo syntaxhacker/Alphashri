@@ -190,10 +190,12 @@ class TestCompleteAuthFlow:
         })
         assert failed_refresh.status_code == 401
 
+        # Replaying the revoked token is treated as a leak: every session of
+        # the user is revoked, so the second one cannot refresh either.
         success_refresh = client.post("/api/auth/refresh", json={
             "refresh_token": session2["refresh_token"]
         })
-        assert success_refresh.status_code == 200
+        assert success_refresh.status_code == 401
 
 
 class TestTokenLifecycle:
@@ -397,12 +399,13 @@ class TestSessionManagement:
         })
         assert failed_refresh.status_code == 401
 
-        # First and third sessions should still work
+        # Reuse of a revoked refresh token revokes every session for the user
+        # (leak containment), so the other two can no longer refresh either.
         for i in [0, 2]:
             success_refresh = client.post("/api/auth/refresh", json={
                 "refresh_token": sessions[i]["refresh_token"]
             })
-            assert success_refresh.status_code == 200
+            assert success_refresh.status_code == 401
 
 
 class TestErrorRecovery:
@@ -473,7 +476,7 @@ class TestErrorRecovery:
         for i in range(3):
             failed_response = client.post("/api/auth/login", json={
                 "email": user_data["email"],
-                "password": "WrongPassword123!"
+                "password": "wrong-password"
             })
             assert failed_response.status_code == 401
 
@@ -526,7 +529,7 @@ class TestCleanupOnFailure:
 
         failed_response = client.post("/api/auth/login", json={
             "email": user_data["email"],
-            "password": "WrongPassword123!"
+            "password": "wrong-password"
         })
         assert failed_response.status_code == 401
 

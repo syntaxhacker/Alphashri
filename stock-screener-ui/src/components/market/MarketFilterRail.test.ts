@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   MarketFilterRail,
+  capTierChipLabel,
   formatRailMcap,
   formatRailPrice,
   hasFnoAffordance,
@@ -83,7 +84,7 @@ describe("MarketFilterRail cap-tier labels", () => {
     }
   });
 
-  test("USD reads the descriptor's absolute thresholds", () => {
+  test("USD reads the descriptor's absolute thresholds with the dollar on every bound", () => {
     render(() =>
       createComponent(MarketFilterRail, {
         filters: defaultMarketFilters(),
@@ -92,7 +93,13 @@ describe("MarketFilterRail cap-tier labels", () => {
         currency: "USD",
       }),
     );
-    for (const label of ["Mega ≥200B", "Large 10–200B", "Mid 2–10B", "Small 0.3–2B", "Micro <0.3B"]) {
+    for (const label of [
+      "Mega ≥$200B",
+      "Large $10–$200B",
+      "Mid $2–$10B",
+      "Small $0.3–$2B",
+      "Micro <$0.3B",
+    ]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
   });
@@ -107,7 +114,15 @@ describe("MarketFilterRail cap-tier labels", () => {
         tierCounts: { large: 2 },
       }),
     );
-    expect(screen.getByText("Large 10–200B (2)")).toBeInTheDocument();
+    expect(screen.getByText("Large $10–$200B (2)")).toBeInTheDocument();
+  });
+
+  test("capTierChipLabel symbolises USD bounds and leaves India's rank tiers alone", () => {
+    expect(capTierChipLabel("Mega ≥200B", "USD")).toBe("Mega ≥$200B");
+    expect(capTierChipLabel("Large 10–200B", "USD")).toBe("Large $10–$200B");
+    expect(capTierChipLabel("Micro <0.3B", "USD")).toBe("Micro <$0.3B");
+    expect(capTierChipLabel("Large", "USD")).toBe("Large");
+    expect(capTierChipLabel("Large")).toBe("Large");
   });
 
   test("India renders an ETF group with its count; the US rail has no ETF tier", () => {

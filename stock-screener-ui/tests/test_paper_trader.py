@@ -18,6 +18,7 @@ import pytest
 import tempfile
 import shutil
 import json
+import threading
 from pathlib import Path
 from datetime import datetime, timedelta
 from unittest.mock import patch, MagicMock, mock_open
@@ -765,6 +766,15 @@ class TestCloseAllPositions:
         for trade in trader.trades:
             assert trade.exit_reason == ExitReason.END_OF_DAY
 
+    def test_close_all_returns_count_of_recorded_trades(self, trader):
+        """The count is produced by the locked close, not a len() diff."""
+        prices = {"RELIANCE": 2550.0}
+        before = len(trader.trades)
+        closed = trader.close_all_positions(prices)
+        assert closed == 1
+        assert len(trader.trades) == before + 1
+        assert "TCS" in trader.positions
+
     def test_close_all_missing_prices(self, trader):
         """Test close_all_positions with missing prices."""
         prices = {"RELIANCE": 2550.0}
@@ -1269,3 +1279,143 @@ class TestPaperTraderSimulations:
         assert len(trader.trades) == 1
         assert trader.trades[0].exit_reason == ExitReason.STOP_LOSS
 
+
+
+class TestConcurrency:
+    """Race tests: a PaperTrader is mutated from FastAPI's threadpool.
+
+    Every test starts its threads from a barrier (never a sleep), so the
+    interleaving is exercised without timing flakiness.
+    """
+
+    @staticmethod
+    def _free_trader(capital: float = 100_000) -> PaperTrader:
+        return PaperTrader(
+            initial_capital=capital,
+            brokerage_pct=0, min_brokerage=0, stt_pct=0, exchange_pct=0,
+            sebi_pct=0, stamp_pct=0, gst_pct=0,
+        )
+
+    @staticmethod
+    def _run_two(target):
+        barrier = threading.Barrier(2)
+        errors = []
+
+        def worker():
+            try:
+                barrier.wait()
+                target()
+            except Exception as exc:  # surface thread failures in the test
+                errors.append(exc)
+
+        threads = [threading.Thread(target=worker) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert errors == []
+
+    def test_concurrent_buy_creates_one_position_and_debits_once(self):
+        trader = self._free_trader()
+        orders = []
+
+        def buy():
+            orders.append(
+                trader.place_order("TCS", OrderSide.BUY, 10, 100.0, 90.0, 110.0)
+            )
+
+        self._run_two(buy)
+
+        filled = [o for o in orders if o.status == OrderStatus.FILLED]
+        cancelled = [o for o in orders if o.status == OrderStatus.CANCELLED]
+        assert len(filled) == 1
+        assert len(cancelled) == 1
+        assert cancelled[0].reason_code == "duplicate_position"
+        assert list(trader.positions) == ["TCS"]
+        assert trader.positions["TCS"].quantity == 10
+        assert trader.cash == pytest.approx(100_000 - 10 * 100.0)
+        assert trader.margin_used == pytest.approx(10 * 100.0)
+
+    def test_concurrent_close_credits_cash_once(self):
+        trader = self._free_trader()
+        trader.place_order("TCS", OrderSide.BUY, 10, 100.0, 90.0, 110.0)
+        cash_after_open = trader.cash
+        results = []
+
+        def close():
+            results.append(trader.close_position("TCS", 110.0))
+
+        self._run_two(close)
+
+        assert len([r for r in results if r is not None]) == 1
+        assert results.count(None) == 1
+        assert trader.positions == {}
+        assert trader.margin_used == pytest.approx(0.0)
+        # One exit credit only: 10 shares * 110 (zero simulated costs).
+        assert trader.cash == pytest.approx(cash_after_open + 10 * 110.0)
+        assert len(trader.trades) == 1
+
+    def test_concurrent_get_paper_trader_builds_one_instance(self, monkeypatch):
+        import trading.paper_trader as paper_trader_module
+
+        monkeypatch.setattr(paper_trader_module, "_paper_traders", {})
+        built = []
+        real_cls = paper_trader_module.PaperTrader
+
+        def counting_factory(**kwargs):
+            built.append(kwargs)
+            return real_cls(**kwargs)
+
+        monkeypatch.setattr(paper_trader_module, "PaperTrader", counting_factory)
+        instances = []
+
+        def get():
+            instances.append(
+                paper_trader_module.get_paper_trader(user_id=987654, initial_capital=1000)
+            )
+
+        self._run_two(get)
+
+        assert len(built) == 1
+        assert instances[0] is instances[1]
+
+    def test_reset_waits_for_an_in_flight_order(self):
+        """A reset must not swap the trader while an order pins it.
+
+        The in-flight operation holds the per-user lock across get + use; the
+        reset takes the same lock, so it cannot complete until that operation
+        finishes. Without the lock the reset finished immediately and the
+        order landed on the orphaned instance.
+        """
+        import trading.paper_trader as paper_trader_module
+
+        user_id = 987654321
+        paper_trader_module._paper_traders.pop(user_id, None)
+        pinned = paper_trader_module.get_paper_trader(user_id=user_id, initial_capital=1000)
+
+        reset_started = threading.Event()
+        reset_done = threading.Event()
+        result = {}
+
+        def resetter():
+            reset_started.set()
+            result["reset"] = paper_trader_module.reset_paper_trader(user_id=user_id, capital=5000)
+            reset_done.set()
+
+        try:
+            # This block stands in for an order: it holds the instance.
+            with paper_trader_module.paper_trader_lock(user_id):
+                thread = threading.Thread(target=resetter)
+                thread.start()
+                assert reset_started.wait(timeout=5)
+                # The reset is inside reset_paper_trader but blocked on the
+                # lock this operation holds - it must not have completed.
+                assert not reset_done.is_set()
+                assert paper_trader_module.get_paper_trader(user_id=user_id) is pinned
+
+            thread.join()
+            assert reset_done.is_set()
+            assert result["reset"] is not pinned
+            assert paper_trader_module.get_paper_trader(user_id=user_id) is result["reset"]
+        finally:
+            paper_trader_module._paper_traders.pop(user_id, None)

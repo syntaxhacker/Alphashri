@@ -5,7 +5,13 @@ import { IconArrowsMaximize, IconRefresh, IconX } from "@/ui/icons";
 import { fetchTimeframes, fetchSymbolChart } from "@/api/chartPatterns";
 import { getCachedSymbolChart } from "@/pages/patterns/patternsFullscreen";
 import { useLevelBook } from "@/hooks/useLevelBook";
-import { applyLiveCandle, useChartLiveCandle } from "@/hooks/useChartLiveCandle";
+import {
+  applyLiveCandle,
+  documentVisible,
+  isExchangeOpen,
+  SESSION_RECHECK_MS,
+  useChartLiveCandle,
+} from "@/hooks/useChartLiveCandle";
 import type {
   ChartCandle,
   ChartDataSource,
@@ -24,7 +30,7 @@ import { PatternChartBody } from "@/components/patterns/PatternChartBody";
 import { PatternChartToolbar } from "@/components/patterns/PatternChartToolbar";
 import { FALLBACK_TIMEFRAMES } from "@/components/patterns/TimeframeSelect";
 import { SymbolTvLink } from "@/components/patterns/SymbolTvLink";
-import { stripExchange } from "@/config/tvSymbols";
+import { indianExchange, stripExchange } from "@/config/tvSymbols";
 import {
   MARKET_TIME_ZONE,
   sessionDateKey,
@@ -822,6 +828,30 @@ const ChartView = () => {
   );
   const isUS = () => market() === "usa";
 
+  // The payload's market_open is a snapshot from fetch time: a chart fetched
+  // before 09:15 says closed and would otherwise stay dead all session, and
+  // one fetched before 15:30 would keep the live gate open after the bell.
+  // The exchange clock is the live truth; re-read it on a coarse tick so the
+  // gate flips at the boundary without waiting for another payload.
+  const [sessionClockTick, setSessionClockTick] = createSignal(0);
+  createEffect(() => {
+    const timer = setInterval(() => setSessionClockTick((n) => n + 1), SESSION_RECHECK_MS);
+    onCleanup(() => clearInterval(timer));
+  });
+  const exchangeOpen = () => {
+    sessionClockTick();
+    return isExchangeOpen(market());
+  };
+
+  // A hidden tab needs no chart refresh; keeping the signal reactive lets the
+  // revalidation timer stop on hide and re-arm on show.
+  const [pageVisible, setPageVisible] = createSignal(documentVisible());
+  if (typeof document !== "undefined") {
+    const onVisibilityChange = () => setPageVisible(documentVisible());
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    onCleanup(() => document.removeEventListener("visibilitychange", onVisibilityChange));
+  }
+
   // 52W reference lines are current-session data, so they are omitted on a
   // historical replay chart. The chart fetch and this read are independent;
   // a missing row only means no lines, never a chart failure.
@@ -872,16 +902,28 @@ const ChartView = () => {
 
   // Live LTP from the shared market-snapshot hub (no second poll: the hub owns
   // the stream). Gated to an open session, a visible tab and a live frame.
+  // The exchange clock - never the payload flag - is the session gate: it
+  // opens the stream at 09:15 even when the payload still says closed, and
+  // closes it at 15:30 even when the payload still says open.
   const live = useChartLiveCandle({
     symbol,
     market,
     replay: () => asOf() != null || fromDate() != null,
-    marketOpen: () => chart.state().marketOpen,
+    marketOpen: exchangeOpen,
+    // Only an explicit BSE tag or a BSE index reads as BSE; a bare ticker is
+    // NSE (the app's data base) and must not be guessed onto another venue.
+    exchange: () => indianExchange(symbol()),
   });
   const chartTimeZone = () => MARKET_TIME_ZONE[market()];
+  // The forming 1m bar must roll with the wall clock, not only when a snapshot
+  // frame happens to arrive: a quiet symbol or a slow stream would otherwise
+  // keep patching the previous minute's bar and the chart would look frozen.
+  // A boundary timer (armed below) bumps this, re-running displayCandles.
+  const [barClock, setBarClock] = createSignal(0);
   // Same paint path as a refresh (props -> chart data memo -> setData): only
   // the forming candle moves, so pattern detection never re-runs on a tick.
   const displayCandles = createMemo(() => {
+    barClock();
     const quote = live.quote();
     // A route change can render one frame of the previous symbol's candles;
     // never patch those with the new symbol's quote.
@@ -899,17 +941,39 @@ const ChartView = () => {
     return candles.length ? candles[candles.length - 1] : null;
   });
 
-  // Slow full-frame revalidation while the session is open: the live patch
-  // keeps the last candle honest, this heals candles/indicators around it.
-  // Detection stays off - it is a refresh, not a new pattern read.
-  const liveSession = createMemo(() => chart.state().marketOpen && !chart.state().error);
+  // Slow full-frame revalidation: the live patch keeps the last candle honest,
+  // this heals candles/indicators around it. The payload flag can lag the
+  // exchange clock in either direction (fetched before the open or before the
+  // close), so the timer runs while either says open and stops once the
+  // refreshed payload agrees with the clock. Detection stays off - it is a
+  // refresh, not a new pattern read.
+  const liveSession = createMemo(
+    () => (chart.state().marketOpen || exchangeOpen()) && !chart.state().error,
+  );
   createEffect(() => {
-    if (!liveSession() || asOf() != null || fromDate() != null) return;
+    if (!liveSession() || !pageVisible() || asOf() != null || fromDate() != null) return;
     const timer = setInterval(() => {
       if (chart.state().loading) return;
       chart.revalidate();
     }, LIVE_REVALIDATE_MS);
     onCleanup(() => clearInterval(timer));
+  });
+
+  // Arm one timer at the next minute boundary (re-armed every minute) while the
+  // session is live, so the 1m bar advances exactly when its bucket rolls even
+  // with no quote in between. The tick itself is a no-op for in-bucket paints.
+  createEffect(() => {
+    if (!liveSession() || asOf() != null || fromDate() != null) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const arm = () => {
+      const now = Date.now();
+      timer = setTimeout(() => {
+        setBarClock((n) => n + 1);
+        arm();
+      }, 60_000 - (now % 60_000) + 50);
+    };
+    arm();
+    onCleanup(() => clearTimeout(timer));
   });
 
   const livePrice = createMemo(() => {
@@ -1229,6 +1293,23 @@ const ChartView = () => {
                   {`LTP · ${quote().delayLabel}`}
                 </Badge>
               )}
+            </Show>
+            {/* A BSE chart has no tick stream to join: the market snapshot is
+                the NSE scan. Say so instead of leaving the chart looking
+                frozen; the 60s candle revalidation below still runs. */}
+            <Show
+              when={
+                !isUS() && asOf() == null && fromDate() == null && live.noLiveFeed()
+              }
+            >
+              <Badge
+                size="xs"
+                color="dimmed"
+                data-testid="chart-no-live-feed"
+                title="BSE has no live tick feed here: the market snapshot streams the NSE scan only. Candles still revalidate every 60s while the session is open."
+              >
+                BSE · no live feed
+              </Badge>
             </Show>
             <Show when={isUS()}>
               <Show when={usFeedLabel()}>

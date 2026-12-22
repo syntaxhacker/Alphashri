@@ -20,6 +20,11 @@ secret:
     # entry is belt-and-braces for the historical commit, following the
     # sector.spec.ts precedent above.
     - "stock-screener-ui/tests/contract/test_api_contract.py"
+    # PR #865 range: the same QA fixture password in the seed script that
+    # creates the account. The value is already covered by the
+    # QA_TEST_PASSWORD ignored-match below; this entry is belt-and-braces for
+    # the commit that introduced the env-overridable default.
+    - "stock-screener-ui/scripts/seed_qa_data.py"
 
   ignored-matches:
     # Test tokens in E2E mocks

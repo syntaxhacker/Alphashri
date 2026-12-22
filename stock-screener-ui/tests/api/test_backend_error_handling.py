@@ -225,10 +225,17 @@ class TestUpstreamFailures:
         assert SECRET not in resp.text
 
     def test_fyers_token_exchange_transport_failure_is_502(self, client, monkeypatch):
+        from urllib.parse import parse_qs, urlparse
+
         import config as root_config
 
         monkeypatch.setattr(root_config, "FYERS_CLIENT_ID", "app-id", raising=False)
         monkeypatch.setattr(root_config, "FYERS_SECRET_ID", "secret", raising=False)
+        monkeypatch.setattr(
+            "api.brokers._get_fyers_credentials", lambda: ("app-id", "secret")
+        )
+        auth = client.get("/api/brokers/fyers/auth", follow_redirects=False)
+        state = parse_qs(urlparse(auth.headers["location"]).query)["state"][0]
 
         class FakeClient:
             def __init__(self, *a, **k):
@@ -244,7 +251,10 @@ class TestUpstreamFailures:
                 raise httpx.ConnectError(SECRET)
 
         monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
-        resp = client.get("/api/brokers/fyers/callback", params={"auth_code": "abc"})
+        resp = client.get(
+            "/api/brokers/fyers/callback",
+            params={"auth_code": "abc", "state": state},
+        )
         assert resp.status_code == 502
         assert _code(resp) == "fyers_unavailable"
         assert SECRET not in resp.text

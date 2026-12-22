@@ -1,5 +1,6 @@
 """Tests for stale position purge edge cases — multiple scenarios."""
 import json
+import logging
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -13,6 +14,9 @@ from db.database import Base
 from db.models import BotConfig, Position, StrategyConfig, User, bot_strategies
 from tests.helpers.db import import_all_models
 
+
+# PR tier: these run in the fast shards, not only nightly.
+pytestmark = pytest.mark.unit
 
 @pytest.fixture(scope="function")
 def eng():
@@ -73,7 +77,7 @@ def _add_pos(db, bot, user, strat, symbol, strat_type, entry_time, is_test=False
     return p
 
 
-def _make_runner(bot, user, db):
+def _make_runner(bot, user, db, real_db_session=False):
     from trading.runner_core import MultiStrategyRunner
     from trading.portfolio.portfolio_core import SharedPortfolioManager
     mock_cfg = MagicMock()
@@ -92,13 +96,14 @@ def _make_runner(bot, user, db):
             # also patch _db_session to use our in-memory db
             # runner._db_session will be patched via _get_db_session
             runner._get_db_session = MagicMock(return_value=db)
-            # make _db_session contextmanager yield db
-            from contextlib import contextmanager
-            @contextmanager
-            def _fake_db_session():
-                yield db
-                # mimic commit handled outside
-            runner._db_session = _fake_db_session
+            if not real_db_session:
+                # make _db_session contextmanager yield db
+                from contextlib import contextmanager
+                @contextmanager
+                def _fake_db_session():
+                    yield db
+                    # mimic commit handled outside
+                runner._db_session = _fake_db_session
             return runner
 
 
@@ -280,3 +285,76 @@ class TestStaleIntraday:
             assert f"{s1.id}_ORB_SYM" not in runner.portfolio.positions
             assert mt.call_count == 1
 
+
+class TestStaleClosePersistenceAtomicity:
+    """A DB failure during the stale-close purge must not desync memory and DB.
+
+    The exit trade and the position delete share one transaction: if either
+    write fails, neither is committed and the position stays open in memory
+    (so a restart re-adopts exactly one row and realizes the P&L once).
+    """
+
+    def _runner_with_stale_intraday(self, db, user, bot, symbol="RELIANCE"):
+        strat = _make_strategy(db, "ORB", f"ORB-{symbol}")
+        db.execute(bot_strategies.insert().values(
+            bot_id=bot.id, strategy_id=strat.id, max_positions=5, capital_allocation_pct=0.5))
+        db.commit()
+        yesterday = (datetime.now(IST) - timedelta(days=1)).replace(
+            hour=10, minute=0, second=0, microsecond=0)
+        _add_pos(db, bot, user, strat, symbol, "ORB", yesterday)
+        runner = _make_runner(bot, user, db, real_db_session=True)
+        _add_runner_strategy(runner, strat, "ORB")
+        runner._ist_now = lambda: datetime.now(IST)
+        # Capture the id now: the session is closed/rolled back by the purge.
+        return runner, strat.id
+
+    def test_runner_stale_close_commit_failure_keeps_position(self, db, user, bot, caplog):
+        from db.models import Trade
+
+        runner, strategy_id = self._runner_with_stale_intraday(db, user, bot)
+        with patch.object(db, "commit", side_effect=RuntimeError("commit boom")), \
+             caplog.at_level(logging.ERROR, logger="trading.runner"):
+            runner._load_positions_from_db()
+
+        # Position must survive in BOTH memory and DB: no lost P&L on restart.
+        assert f"{strategy_id}_RELIANCE" in runner.portfolio.positions
+        assert db.query(Position).count() == 1
+        assert db.query(Trade).count() == 0
+        assert any(
+            "EXIT PERSIST FAILED" in rec.getMessage() and "RELIANCE" in rec.getMessage()
+            for rec in caplog.records
+        )
+
+    def test_runner_stale_close_delete_failure_no_double_open(self, db, user, bot):
+        from db.models import Trade
+
+        runner, strategy_id = self._runner_with_stale_intraday(db, user, bot)
+        real_execute = db.execute
+
+        def _execute(statement, *args, **kwargs):
+            if "DELETE FROM positions" in str(statement):
+                raise RuntimeError("delete boom")
+            return real_execute(statement, *args, **kwargs)
+
+        with patch.object(db, "execute", side_effect=_execute):
+            runner._load_positions_from_db()
+
+        # Memory and DB agree: exactly one open position, and the trade that
+        # was written in the same transaction was rolled back with the delete.
+        assert f"{strategy_id}_RELIANCE" in runner.portfolio.positions
+        assert db.query(Position).count() == 1
+        assert db.query(Trade).count() == 0
+
+    def test_runner_stale_close_happy_path_commits_both(self, db, user, bot):
+        from db.models import Trade
+
+        runner, _ = self._runner_with_stale_intraday(db, user, bot)
+        runner._load_positions_from_db()
+
+        assert runner.portfolio.positions == {}
+        assert db.query(Position).count() == 0
+        trades = db.query(Trade).all()
+        assert len(trades) == 1
+        assert trades[0].symbol == "RELIANCE"
+        assert trades[0].exit_reason == "FORCE_CLOSE"
+        assert trades[0].pnl == pytest.approx(50.0)  # (105 - 100) * 10

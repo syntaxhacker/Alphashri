@@ -93,6 +93,28 @@ export function hasFnoAffordance(currency?: CurrencyCode): boolean {
   return universeHasFno(descriptorForCurrency(currency).value);
 }
 
+/**
+ * Cap-tier chip text. India's rank tiers have no numeric bounds, so their
+ * labels stay bare. US tiers are absolute $B thresholds, and a chip read on its
+ * own ("Mega ≥200B") has no unit even though the table header says "MCAP $B":
+ * put the quote symbol on every bound ("Mega ≥$200B", "Large $10–$200B").
+ */
+export function capTierChipLabel(label: string, currency?: CurrencyCode): string {
+  const spec = currencyFor(currency);
+  if (spec.code === "INR") return label;
+  return label.replace(
+    /([≥≤<>]?\s*)(\d+(?:\.\d+)?(?:[–-]\d+(?:\.\d+)?)?)(\s*)([A-Za-z]+)\b/g,
+    (match, operator: string, bounds: string, space: string, unit: string) => {
+      if (unit !== spec.mcapSuffix) return match;
+      const prefixed = bounds
+        .split(/[–-]/)
+        .map((bound) => `${spec.symbol}${bound}`)
+        .join("–");
+      return `${operator}${prefixed}${space}${unit}`;
+    },
+  );
+}
+
 export function formatRailPrice(value: number, currency?: CurrencyCode): string {
   return `${currencyFor(currency).symbol}${value}`;
 }
@@ -155,7 +177,8 @@ export function MarketFilterRail(props: MarketFilterRailProps) {
   // and a captured string would keep printing the previous universe's counts.
   const tierLabel = (tier: { value: string; label: string }): string => {
     const count = tierCounts()?.[tier.value];
-    return count !== undefined ? `${tier.label} (${count})` : tier.label;
+    const label = capTierChipLabel(tier.label, props.currency);
+    return count !== undefined ? `${label} (${count})` : label;
   };
 
   // TreeSelect treats a childless group as a leaf, so an empty facet is an empty tree.

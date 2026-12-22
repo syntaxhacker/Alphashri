@@ -1341,9 +1341,62 @@ export function hasRestrictiveFilter(filters: PatternFilters): boolean {
  * auto-scan these aliases; lenient 200-empty results/summary loads still run.
  * Keyed on the store universe only — a USA home market with an Indian
  * universe still auto-scans, so the USA guard's recovery path stays intact.
+ * US index universes (`us_sp500`, …) are NOT aliases: see
+ * `US_PATTERN_UNIVERSE_IDS`.
  */
 export function isUsaPatternUniverse(value: unknown): boolean {
   return normalizeHomeMarket(value) === "usa";
+}
+
+/**
+ * The US index pattern universes, in default preference order. Exactly the
+ * market screen's ids (`config/marketUniverses.ts`): the backend registers
+ * these as real pattern universes once the US lane ships, derives the market
+ * from the universe id on `/scan`, and stamps their hits with US session
+ * dates. They are deliberately not USA aliases (`isUsaPatternUniverse` is
+ * false for them): results/scan are scoped by the universe id like any other
+ * preset, and auto-scan is allowed.
+ */
+export const US_PATTERN_UNIVERSE_IDS = ["us_sp500", "us_nasdaq", "us_dow"] as const;
+export type UsPatternUniverseId = (typeof US_PATTERN_UNIVERSE_IDS)[number];
+/** The US universe a USA request lands on when the user picked none. */
+export const US_PATTERN_UNIVERSE_DEFAULT: UsPatternUniverseId = "us_sp500";
+
+/** True for a US index pattern universe id (trimmed, case-insensitive). */
+export function isUsPatternUniverse(value: unknown): value is UsPatternUniverseId {
+  if (typeof value !== "string") return false;
+  const normalized = value.trim().toLowerCase();
+  return (US_PATTERN_UNIVERSE_IDS as readonly string[]).includes(normalized);
+}
+
+/** Registered US pattern universes present in a universe list, default order first. */
+export function availableUsPatternUniverses(
+  universes: readonly { id: string }[] | null | undefined,
+): UsPatternUniverseId[] {
+  const present = new Set((universes ?? []).map((u) => u.id));
+  return US_PATTERN_UNIVERSE_IDS.filter((id) => present.has(id));
+}
+
+/**
+ * The US universe a USA request should land on: the user's picked US
+ * universe when it is registered, else `us_sp500`, else the first available.
+ * Null when the backend serves none of them (the USA guard fallback).
+ */
+export function preferredUsPatternUniverse(
+  picked: unknown,
+  available: readonly UsPatternUniverseId[],
+): UsPatternUniverseId | null {
+  if (isUsPatternUniverse(picked) && available.includes(picked)) return picked;
+  if (available.includes(US_PATTERN_UNIVERSE_DEFAULT)) return US_PATTERN_UNIVERSE_DEFAULT;
+  return available[0] ?? null;
+}
+
+/**
+ * Chart market for a pattern universe: US index universes chart on the US
+ * feed (`market=usa`); every other universe keeps the India default.
+ */
+export function patternUniverseMarket(value: unknown): "usa" | null {
+  return isUsPatternUniverse(value) ? "usa" : null;
 }
 
 /**
@@ -1351,6 +1404,7 @@ export function isUsaPatternUniverse(value: unknown): boolean {
  * USA-alias spellings have no backend universe (the list stays unscoped for
  * custom — see `baseQuery`/`loadSymbolDetail`), and empty means no scope was
  * ever chosen, so all three resolve to null (the unscoped newest-row read).
+ * US index universes are real scopes and stay as-is.
  */
 export function patternUniverseScope(universe: string | null | undefined): string | null {
   if (!universe || universe === CUSTOM_UNIVERSE || isUsaPatternUniverse(universe)) return null;
@@ -1374,7 +1428,9 @@ function maybeAutoScan(): void {
   if (!universe || !timeframe) return;
   // USA-alias universes have no backend scan universe (pinned 422): never
   // auto-submit — this is the single guard for both the `loadCatalog` and
-  // `reloadSelection` auto-scan paths, which both funnel through here.
+  // `reloadSelection` auto-scan paths, which both funnel through here. US
+  // index universes (`us_sp500`, …) are real scopes and are NOT matched by
+  // the alias predicate, so they auto-scan like any other preset.
   if (isUsaPatternUniverse(universe)) return;
   const custom = universe === CUSTOM_UNIVERSE;
   // A custom scope with no symbols has nothing to scan.

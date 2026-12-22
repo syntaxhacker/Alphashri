@@ -44,29 +44,6 @@ def _describe_exception(exc: BaseException) -> str:
         parts.append(detail)
     return ": ".join(parts)
 
-def __getattr__(name: str):
-    # Preserve module-level access for tests/compatibility while keeping the
-    # heavy scripts imports out of API startup. Only ``sync_once`` uses them.
-    if name in {"sync_latest_levels", "SyncBusy", "last_applied_pointers",
-                "latest_refresh_pointers", "run_sync"}:
-        from scripts.import_levels_asset import sync_latest_levels as _sync_latest_levels
-        from scripts.sync_refresh_assets import (
-            SyncBusy as _SyncBusy,
-            last_applied_pointers as _last_applied_pointers,
-            latest_refresh_pointers as _latest_refresh_pointers,
-            run_sync as _run_sync,
-        )
-
-        globals().update(
-            sync_latest_levels=_sync_latest_levels,
-            SyncBusy=_SyncBusy,
-            last_applied_pointers=_last_applied_pointers,
-            latest_refresh_pointers=_latest_refresh_pointers,
-            run_sync=_run_sync,
-        )
-        return globals()[name]
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
 
 def _enabled() -> bool:
     return os.getenv("RELEASE_SYNC_ENABLED", "1").strip().lower() not in ("0", "false", "no")
@@ -89,9 +66,29 @@ def _delay_seconds(name: str, default: float) -> float:
 def sync_once() -> str:
     """Check both kinds once: ``current``, ``applied``, ``busy`` or ``error``."""
     token = os.getenv("GITHUB_TOKEN") or os.getenv("GH_TOKEN") or None
+    # Imported here, not at module import time: the API imports this module on
+    # startup and these scripts pull in the 52W/agri data stack. They must be
+    # real local bindings: module __getattr__ is not consulted for bare names,
+    # and the ``except SyncBusy`` clause below evaluates that name too.
+    try:
+        from scripts.sync_refresh_assets import (
+            SyncBusy,
+            last_applied_pointers,
+            latest_refresh_pointers,
+            run_sync,
+        )
+    except Exception as exc:
+        detail = _describe_exception(exc)
+        if token:
+            detail = detail.replace(token, "[REDACTED]")
+        print(f"[Release Sync] refresh sync unavailable: {detail}")
+        return "error"
+
     try:
         levels_applied = False
         try:
+            from scripts.import_levels_asset import sync_latest_levels
+
             levels_result = sync_latest_levels(token=token)
             levels_applied = levels_result.get("status") == "applied"
         except Exception as exc:

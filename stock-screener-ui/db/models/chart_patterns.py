@@ -243,7 +243,7 @@ class PatternTimeframeConfig(Base):
 
     id = Column(String(8), primary_key=True)
     enabled = Column(Boolean, nullable=False, default=True)
-    sort_order = Column(Integer, nullable=False, default=0)
+    sort_order = Column(Integer, nullable=False, default=0, index=True)
     label = Column(String(16), nullable=True)
     minutes = Column(Integer, nullable=True)
     native = Column(Boolean, nullable=True)

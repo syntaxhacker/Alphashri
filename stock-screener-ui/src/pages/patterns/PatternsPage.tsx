@@ -4,6 +4,7 @@ import { IndexMembersDrawer } from "@/components/patterns/IndexMembersDrawer";
 import { NearTriggerRail } from "@/components/patterns/NearTriggerRail";
 import { PatternChartSkeleton, PatternSkeleton } from "@/components/patterns/PatternSkeleton";
 import { formatNumberIN } from "@/utils/ui-helpers";
+import { UNIVERSE_LABELS } from "@/components/patterns/universeLabels";
 import { usePatternsPage } from "./page/usePatternsPage";
 import { PageShell } from "./page/PageShell";
 import { PageHeader } from "./page/PageHeader";
@@ -35,7 +36,11 @@ function PatternsWorkspace(props: PatternsPageProps) {
   // label instead of the raw universe id.
   const displayUniverse = createMemo(() => {
     const id = vm.universe();
-    return vm.universes().find((u) => u.id === id)?.label ?? id.replace(/_/g, " ").toUpperCase();
+    return (
+      vm.universes().find((u) => u.id === id)?.label ??
+      UNIVERSE_LABELS[id] ??
+      id.replace(/_/g, " ").toUpperCase()
+    );
   });
   const resultsModel = { ...vm, universe: displayUniverse };
   // Mounting the lazy view is what downloads the chart engine, so it stays

@@ -1350,7 +1350,7 @@ def _deduped_base(session, filters):
             PatternHit.pattern_id,
             PatternHit.start_date,
         )
-        .subquery()
+        .scalar_subquery()
     )
     undated_ids_subq = (
         base.with_entities(PatternHit.id)
@@ -1361,7 +1361,7 @@ def _deduped_base(session, filters):
             ),
             *job_predicates,
         )
-        .subquery()
+        .scalar_subquery()
     )
     return session.query(PatternHit).filter(
         or_(PatternHit.id.in_(ids_subq), PatternHit.id.in_(undated_ids_subq))

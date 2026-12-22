@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal } from "solid-js";
+import { Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { IChartApi } from "lightweight-charts";
 import { Button, Text } from "@/ui";
 import * as palette from "@/ui/palette";
@@ -58,6 +58,12 @@ export function ChartBody(props: ChartBodyProps) {
         ? { axis: MOBILE_AXIS_MIN_WIDTH, lane: MOBILE_CUTOFF_LANE, gutter: MOBILE_EDGE_GUTTER, shift: true }
         : { axis: CHART_PLOT_MARGIN.axisMinWidth, lane: CHART_PLOT_MARGIN.dataCutoffLane, gutter: CHART_PLOT_MARGIN.edgeGutter, shift: false };
   const hasPinnedCandles = () => plottableCandleCount(props.chartCandles) > 0;
+  // Hoisted so the JSX prop getters read one cached value instead of letting
+  // the compiler allocate a fresh `memo` per read for the inline ternary.
+  // With no pinned candles these return a stable empty array (the old inline
+  // `hasPinnedCandles() ? ... : []` returned a new literal every read).
+  const pinnedMarkLines = createMemo(() => (hasPinnedCandles() ? props.chartMarkLines : []));
+  const pinnedTouchMarkers = createMemo(() => (hasPinnedCandles() ? props.touchMarkers : []));
   // One accessor feeds both the engine and the key. A legend that named a
   // different series than the one drawn would be worse than no legend.
   const overlaySeries = () => (hasPinnedCandles() ? props.chartEmaData : []);
@@ -176,9 +182,9 @@ export function ChartBody(props: ChartBodyProps) {
         >
           <TradingViewChart
             candles={props.chartCandles}
-            markLines={hasPinnedCandles() ? props.chartMarkLines : []}
+            markLines={pinnedMarkLines()}
             emaData={overlaySeries()}
-            touchMarkers={hasPinnedCandles() ? props.touchMarkers : []}
+            touchMarkers={pinnedTouchMarkers()}
             {...(props.chartHeight != null ? { height: props.chartHeight! } : {})}
             fitMarkLines
             hideLastValueTag={phone()}

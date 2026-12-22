@@ -195,7 +195,7 @@ def auth_client(db: Session) -> TestClient:
 
     test_user = User(
         email="test@example.com",
-        hashed_password=_fixture_hash("TestPassword123!"),
+        hashed_password=_fixture_hash("test-password"),
         display_name="Test User",
         is_active=True,
         id=1,
@@ -452,6 +452,26 @@ def validate_uuid():
             return False
     return _validate
 
+
+
+@pytest.fixture(autouse=True, scope="function")
+def reset_auth_security_state():
+    """Login throttling and the access-token deny list are process-global.
+
+    Without a per-test reset, a lockout or a logged-out jti from one test would
+    leak into the next one that shares the same client IP or email address.
+    """
+    from api import auth as auth_module
+
+    def _reset() -> None:
+        for name in ("reset_login_throttle", "reset_revoked_tokens"):
+            reset = getattr(auth_module, name, None)
+            if reset is not None:
+                reset()
+
+    _reset()
+    yield
+    _reset()
 
 
 @pytest.fixture(autouse=True, scope="function")

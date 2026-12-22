@@ -90,6 +90,13 @@ import {
   loadSymbolDetail,
   hasRestrictiveFilter,
   sortStreamedHits,
+  availableUsPatternUniverses,
+  isUsPatternUniverse,
+  isUsaPatternUniverse,
+  patternUniverseMarket,
+  patternUniverseScope,
+  preferredUsPatternUniverse,
+  US_PATTERN_UNIVERSE_IDS,
 } from "./chartPatterns";
 
 const mockedFetchWithAuth = vi.mocked(fetchWithAuth);
@@ -474,6 +481,50 @@ describe("auto-scan on empty universe|timeframe", () => {
     expect(mocked.startScan).toHaveBeenCalledWith(
       expect.objectContaining({ universe: "nifty500" }),
     );
+  });
+
+  it("auto-scans a US index universe: it is a real scope, not a USA alias", async () => {
+    setUniverse("us_sp500");
+    mocked.startScan.mockClear();
+
+    await loadCatalog();
+    await flush();
+
+    expect(mocked.startScan).toHaveBeenCalledTimes(1);
+    expect(mocked.startScan).toHaveBeenCalledWith(
+      expect.objectContaining({ universe: "us_sp500" }),
+    );
+  });
+});
+
+describe("US index pattern universes", () => {
+  it("are real scopes, not USA aliases", () => {
+    for (const id of US_PATTERN_UNIVERSE_IDS) {
+      expect(isUsaPatternUniverse(id)).toBe(false);
+      expect(isUsPatternUniverse(id)).toBe(true);
+      expect(patternUniverseMarket(id)).toBe("usa");
+      expect(patternUniverseScope(id)).toBe(id);
+    }
+    // The alias spellings stay aliases, and Indian ids stay India.
+    expect(isUsPatternUniverse("us")).toBe(false);
+    expect(isUsPatternUniverse("usa")).toBe(false);
+    expect(isUsPatternUniverse("nifty500")).toBe(false);
+    expect(patternUniverseMarket("nifty500")).toBeNull();
+    expect(patternUniverseScope("us")).toBeNull();
+  });
+
+  it("lists only registered US universes, default-first, and prefers the picked one", () => {
+    const universes = [{ id: "nifty500" }, { id: "us_nasdaq" }, { id: "us_dow" }];
+    expect(availableUsPatternUniverses(universes)).toEqual(["us_nasdaq", "us_dow"]);
+    expect(availableUsPatternUniverses([])).toEqual([]);
+    expect(availableUsPatternUniverses(null)).toEqual([]);
+
+    expect(preferredUsPatternUniverse("us_dow", ["us_nasdaq", "us_dow"])).toBe("us_dow");
+    // A picked US universe that the backend no longer serves falls back.
+    expect(preferredUsPatternUniverse("us_sp500", ["us_nasdaq", "us_dow"])).toBe("us_nasdaq");
+    // A non-US pick lands on the default when it is served.
+    expect(preferredUsPatternUniverse("nifty500", ["us_sp500", "us_nasdaq"])).toBe("us_sp500");
+    expect(preferredUsPatternUniverse("nifty500", [])).toBeNull();
   });
 });
 

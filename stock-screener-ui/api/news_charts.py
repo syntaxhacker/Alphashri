@@ -17,7 +17,7 @@ from typing import Optional
 import config
 import requests
 from fastapi import APIRouter, Depends, HTTPException, Query
-from api.auth import get_current_user
+from api.auth import require_admin
 from db.models import User
 
 router = APIRouter(prefix="/api/news", tags=["news-charts"])
@@ -378,10 +378,11 @@ async def get_manual_mappings():
 async def add_manual_mapping(
     code: str = Query(..., description="Source symbol code (e.g., TM03)"),
     trading_symbol: str = Query(..., description="NSE trading symbol (e.g., TATAMOTORS)"),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_admin),
 ):
     """
-    Add or update a manual symbol mapping.
+    Add or update a manual symbol mapping (admin only: it changes the mapping
+    used by every user and is written to the shared config file).
     """
     mapper = get_mapper()
     
@@ -414,9 +415,9 @@ async def add_manual_mapping(
 
 
 @router.delete("/mappings/{code}")
-async def remove_manual_mapping(code: str, user: User = Depends(get_current_user)):
+async def remove_manual_mapping(code: str, user: User = Depends(require_admin)):
     """
-    Remove a manual symbol mapping.
+    Remove a manual symbol mapping (admin only).
     """
     mapper = get_mapper()
     code = code.upper()
@@ -452,9 +453,9 @@ async def remove_manual_mapping(code: str, user: User = Depends(get_current_user
 
 
 @router.post("/mappings/blacklist/{code}")
-async def add_to_blacklist(code: str, user: User = Depends(get_current_user)):
+async def add_to_blacklist(code: str, user: User = Depends(require_admin)):
     """
-    Add a symbol to the blacklist (will not be mapped).
+    Add a symbol to the blacklist (admin only: it affects every user).
     """
     mapper = get_mapper()
     code = code.upper()

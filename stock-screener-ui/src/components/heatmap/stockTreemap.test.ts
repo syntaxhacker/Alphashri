@@ -248,8 +248,88 @@ describe("buildStockTreemapOption", () => {
     expect(html).toContain("Reliance Industries");
     expect(html).toContain("Day Change %");
     expect(html).toContain("<b>+1.23%</b>");
-    expect(html).toContain("P/E");
-    expect(html).toContain("MCap");
+    expect(html).toContain("P/E: <b>22.5</b>");
+    expect(html).toContain("MCap: <b>₹15,00,000 Cr</b>");
+    expect(html).toContain("Price: <b>₹2,850.00</b>");
+  });
+
+  it("rounds a raw P/E float instead of printing every digit", () => {
+    const built = buildStockTreemapOption(
+      [{ ...stock, pe_ratio: 15.14816129638524 }],
+      "change_pct",
+      SECTOR_STOCK_METRICS,
+      false,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Record<string, unknown> }) => string };
+      series: Array<{ data: Array<Record<string, unknown>> }>;
+    };
+    const html = built.tooltip.formatter({ data: built.series[0]!.data[0]! });
+    expect(html).toContain("P/E: <b>15.1</b>");
+    expect(html).not.toContain("15.14816129638524");
+  });
+
+  it("prints the active cap metric once, never a second MCap row", () => {
+    const built = buildStockTreemapOption(
+      [stock],
+      "market_cap",
+      SECTOR_STOCK_METRICS,
+      false,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Record<string, unknown> }) => string };
+      series: Array<{ data: Array<Record<string, unknown>> }>;
+    };
+    const html = built.tooltip.formatter({ data: built.series[0]!.data[0]! });
+    expect(html).toContain("Market Cap: <b>₹15.0T</b>");
+    expect(html).not.toContain("MCap:");
+  });
+
+  it("uses the metric list's USD unit for cap and price, never ₹", () => {
+    const usdMetrics: MetricConfig[] = SECTOR_STOCK_METRICS.map((metric) =>
+      metric.value === "market_cap"
+        ? { ...metric, fmt: (v: number) => `$${(v / 1e9).toFixed(1)}B` }
+        : metric,
+    );
+    const googl: HeatmapStock = {
+      ...stock,
+      symbol: "GOOGL",
+      name: "Alphabet",
+      market_cap: 3_524_600_000_000,
+      price: 290.16,
+      pe_ratio: 15.14816129638524,
+    };
+    const built = buildStockTreemapOption(
+      [googl],
+      "change_pct",
+      usdMetrics,
+      false,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Record<string, unknown> }) => string };
+      series: Array<{ data: Array<Record<string, unknown>> }>;
+    };
+    const html = built.tooltip.formatter({ data: built.series[0]!.data[0]! });
+    expect(html).toContain("MCap: <b>$3,524.6B</b>");
+    expect(html).toContain("Price: <b>$290.16</b>");
+    expect(html).not.toContain("₹");
+  });
+
+  it("lets a row's own currency win over the metric list's default", () => {
+    const usdRow = { ...stock, currency: "USD" } as HeatmapStock;
+    const built = buildStockTreemapOption(
+      [usdRow],
+      "change_pct",
+      SECTOR_STOCK_METRICS,
+      false,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Record<string, unknown> }) => string };
+      series: Array<{ data: Array<Record<string, unknown>> }>;
+    };
+    const html = built.tooltip.formatter({ data: built.series[0]!.data[0]! });
+    expect(html).toContain("Price: <b>$2,850.00</b>");
+    expect(html).not.toContain("₹");
   });
 });
 

@@ -133,6 +133,7 @@ def test_list_universes_shape(fixture_instruments):
     assert ids == [
         "all_equity", "all_equity_tradeable", "nse_fo", "indices", "nifty50",
         "nifty100", "nifty200", "nifty500", "banknifty", "sensex",
+        "us_sp500", "us_nasdaq", "us_dow",
     ]
     by_id = {u["id"]: u for u in listing}
     assert by_id["all_equity"]["count"] == 2
@@ -145,6 +146,9 @@ def test_list_universes_shape(fixture_instruments):
     assert by_id["nse_fo"]["count"] == 2
     assert by_id["indices"]["count"] == len(universes.get_universe("indices"))
     assert by_id["nifty50"]["count"] == len(universes.get_universe("nifty50"))
+    for uid in ("us_sp500", "us_nasdaq", "us_dow"):
+        assert by_id[uid]["count"] == len(universes.get_universe(uid))
+        assert by_id[uid]["count"] > 0
     for entry in listing:
         assert set(entry) == {"id", "label", "count"}
         assert isinstance(entry["label"], str) and entry["label"]
@@ -193,3 +197,36 @@ def test_missing_file_does_not_crash(tmp_path):
 def test_instruments_path_override(fixture_instruments):
     assert universes.instruments_path() == fixture_instruments
     assert universes.instruments_path().exists()
+
+
+def test_us_index_universes_resolve_membership_and_market(monkeypatch):
+    from api import us_index_members
+
+    members = {
+        "SP500": ["AAPL", "BRK.B", "MSFT"],
+        "NASDAQ100": ["AAPL", "MSFT"],
+        "DOW30": ["JPM"],
+    }
+    monkeypatch.setattr(
+        us_index_members, "members_for_us_index", lambda index_id: members.get(index_id)
+    )
+
+    assert universes.market_for("us_sp500") == "usa"
+    assert universes.market_for("US_NASDAQ") == "usa"
+    assert universes.market_for("us_dow") == "usa"
+    assert universes.market_for("nifty50") == "india"
+    assert universes.market_for("custom") == "india"
+    assert universes.market_for("") == "india"
+    assert universes.market_for(None) == "india"
+
+    assert universes.get_universe("us_sp500") == ["AAPL", "BRK.B", "MSFT"]
+    assert universes.get_universe("us_nasdaq") == ["AAPL", "MSFT"]
+    assert universes.get_universe("us_dow") == ["JPM"]
+
+
+def test_us_index_universe_unavailable_raises(monkeypatch):
+    from api import us_index_members
+
+    monkeypatch.setattr(us_index_members, "members_for_us_index", lambda index_id: None)
+    with pytest.raises(ValueError):
+        universes.get_universe("us_sp500")

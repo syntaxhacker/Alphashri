@@ -90,6 +90,10 @@ export const MARKET_UNIVERSE_DESCRIPTORS: readonly MarketUniverseDescriptor[] = 
   { value: "nifty50", label: "Nifty 50", ...INDIA },
   { value: "nifty100", label: "NIFTY 100", ...INDIA },
   { value: "nifty200", label: "NIFTY 200", ...INDIA },
+  { value: "nifty_midcap_150", label: "NIFTY Midcap 150", ...INDIA },
+  { value: "nifty_midcap_100", label: "NIFTY Midcap 100", ...INDIA },
+  { value: "nifty_smallcap_250", label: "NIFTY Smallcap 250", ...INDIA },
+  { value: "nifty_smallcap_100", label: "NIFTY Smallcap 100", ...INDIA },
   { value: "banknifty", label: "Bank Nifty", ...INDIA },
   { value: "sensex", label: "Sensex", ...INDIA },
   { value: "nse_fo", label: "F&O", ...INDIA },
@@ -179,6 +183,34 @@ export function marketUniverseOptions(): { value: MarketUniverse; label: string 
       label: descriptor.label === market ? market : `${market} · ${descriptor.label}`,
     };
   });
+}
+
+/** One market's branch of the universe picker tree. */
+export interface MarketUniverseTreeGroup {
+  /** Branch id, namespaced so it can never collide with a universe id. */
+  value: string;
+  label: "India" | "USA";
+  children: { value: MarketUniverse; label: string }[];
+}
+
+/**
+ * Hierarchical universe options for TreeSelect: one branch per market, leaves
+ * in descriptor order. Derived from MARKET_UNIVERSE_DESCRIPTORS (never a second
+ * hardcoded list) so a new universe appears under its market automatically.
+ */
+export function marketUniverseTree(): MarketUniverseTreeGroup[] {
+  const groups = new Map<string, MarketUniverseTreeGroup>();
+  for (const descriptor of MARKET_UNIVERSE_DESCRIPTORS) {
+    const market = marketUniverseMarket(descriptor.value);
+    const id = `group:${market.toLowerCase()}`;
+    let group = groups.get(id);
+    if (!group) {
+      group = { value: id, label: market, children: [] };
+      groups.set(id, group);
+    }
+    group.children.push({ value: descriptor.value, label: descriptor.label });
+  }
+  return [...groups.values()];
 }
 
 /**

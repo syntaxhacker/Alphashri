@@ -36,7 +36,7 @@ from api.auth import (
 
 
 VALID_EMAIL = "test@example.com"
-VALID_PASSWORD = "SecurePassword123!"
+VALID_PASSWORD = "secure-password"
 WEAK_PASSWORD = "123"
 INVALID_EMAIL = "invalid-email-format"
 
@@ -72,7 +72,7 @@ class TestRegisterUser:
     def test_register_with_existing_email_returns_400(
         self, client: TestClient, test_user: User
     ):
-        """Test: Register with existing email (400 Bad Request)."""
+        """Test: Register with existing email (400, without revealing it)."""
         response = client.post("/api/auth/register", json={
             "email": test_user.email,
             "password": VALID_PASSWORD
@@ -81,7 +81,10 @@ class TestRegisterUser:
         assert response.status_code == 400
         data = response.json()
         assert "detail" in data
-        assert "already registered" in data["detail"].lower()
+        # Account enumeration: neither the address nor "already registered".
+        assert test_user.email not in data["detail"]
+        assert "already" not in data["detail"].lower()
+        assert "exist" not in data["detail"].lower()
 
     def test_register_with_invalid_email_format_returns_422(
         self, client: TestClient
@@ -206,7 +209,7 @@ class TestLoginUser:
         """Test: Login with invalid password (401 Unauthorized)."""
         response = client.post("/api/auth/login", json={
             "email": test_user.email,
-            "password": "WrongPassword123!"
+            "password": "wrong-password"
         })
 
         assert response.status_code == 401
@@ -941,3 +944,427 @@ class TestCurrentUserCache:
             auth.update_me,
         ):
             assert not inspect.iscoroutinefunction(handler), handler.__name__
+
+
+class TestLogoutRevocation:
+    """Logout must kill both the refresh session and its access tokens."""
+
+    def _login(self, client, test_user, test_password):
+        response = client.post("/api/auth/login", json={
+            "email": test_user.email,
+            "password": test_password,
+        })
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def test_logout_with_refresh_token_in_body_revokes_access_token(
+        self, client: TestClient, test_user: User, test_password: str, db: Session
+    ):
+        # The browser sends the refresh token in the JSON body (and the access
+        # token in the header), never the refresh token as the bearer.
+        tokens = self._login(client, test_user, test_password)
+        jti = jwt.decode(
+            tokens["refresh_token"], JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM]
+        )["jti"]
+
+        response = client.post(
+            "/api/auth/logout",
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+            json={"refresh_token": tokens["refresh_token"]},
+        )
+        assert response.status_code == 200
+
+        session = db.query(UserSession).filter(UserSession.id == jti).first()
+        assert session is not None and session.revoked is True
+
+        # The access token was minted from that session and must die with it.
+        me = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        )
+        assert me.status_code == 401
+
+        refreshed = client.post(
+            "/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]}
+        )
+        assert refreshed.status_code == 401
+
+    def test_logout_with_body_only_revokes_the_access_token(
+        self, client: TestClient, test_user: User, test_password: str
+    ):
+        tokens = self._login(client, test_user, test_password)
+
+        response = client.post(
+            "/api/auth/logout",
+            json={"refresh_token": tokens["refresh_token"]},
+        )
+        assert response.status_code == 200
+
+        me = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        )
+        assert me.status_code == 401
+
+    def test_logout_with_access_token_only_denies_that_token(
+        self, client: TestClient, test_user: User, test_password: str
+    ):
+        tokens = self._login(client, test_user, test_password)
+
+        response = client.post(
+            "/api/auth/logout",
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        )
+        assert response.status_code == 200
+
+        me = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        )
+        assert me.status_code == 401
+
+    def test_access_token_rejected_when_its_session_is_revoked(
+        self, client: TestClient, test_user: User, test_password: str, db: Session
+    ):
+        from api import auth
+
+        tokens = self._login(client, test_user, test_password)
+        jti = jwt.decode(
+            tokens["refresh_token"], JWT_SECRET_KEY, algorithms=[JWT_ALGORITHM]
+        )["jti"]
+
+        # Revoke out-of-band (ops action): the access token carries the sid.
+        row = db.query(UserSession).filter(UserSession.id == jti).one()
+        row.revoked = True
+        db.commit()
+        auth.invalidate_user_cache(test_user.id)
+
+        me = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        )
+        assert me.status_code == 401
+
+
+class TestRefreshRotation:
+    """Refresh tokens are single-use; a replay revokes every session."""
+
+    def _login(self, client, test_user, test_password):
+        response = client.post("/api/auth/login", json={
+            "email": test_user.email,
+            "password": test_password,
+        })
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def test_replayed_refresh_token_revokes_all_sessions(
+        self, client: TestClient, test_user: User, test_password: str, db: Session
+    ):
+        first = self._login(client, test_user, test_password)
+        second = self._login(client, test_user, test_password)
+
+        rotated = client.post(
+            "/api/auth/refresh", json={"refresh_token": first["refresh_token"]}
+        )
+        assert rotated.status_code == 200
+
+        replay = client.post(
+            "/api/auth/refresh", json={"refresh_token": first["refresh_token"]}
+        )
+        assert replay.status_code == 401
+
+        # Reuse means the token leaked: every session of the user is gone,
+        # including the unrelated one and the freshly rotated one.
+        active = db.query(UserSession).filter(
+            UserSession.user_id == test_user.id, UserSession.revoked == False
+        ).all()
+        assert active == []
+
+        for token in (second["refresh_token"], rotated.json()["refresh_token"]):
+            assert client.post(
+                "/api/auth/refresh", json={"refresh_token": token}
+            ).status_code == 401
+
+    def test_rotate_refresh_session_has_exactly_one_winner(self, tmp_path, test_user, db):
+        """The conditional UPDATE decides, not a read-then-write race."""
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+
+        from api import auth
+        from db.database import Base
+
+        token = auth.create_refresh_token(test_user.id, db)
+        jti = auth.decode_token(token)["jti"]
+
+        engine = create_engine(
+            f"sqlite:///{tmp_path / 'rotate.db'}",
+            connect_args={"timeout": 30},
+        )
+        Base.metadata.create_all(engine)
+        SessionLocal = sessionmaker(bind=engine)
+
+        seed = SessionLocal()
+        try:
+            seed.add(UserSession(
+                id=jti,
+                user_id=test_user.id,
+                expires_at=datetime.utcnow() + timedelta(days=1),
+                revoked=False,
+            ))
+            seed.commit()
+        finally:
+            seed.close()
+
+        barrier = threading.Barrier(2)
+
+        def attempt():
+            session = SessionLocal()
+            try:
+                barrier.wait(timeout=10)
+                return auth._rotate_refresh_session(session, jti, test_user.id)
+            finally:
+                session.close()
+
+        try:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = [f.result(timeout=30) for f in [pool.submit(attempt), pool.submit(attempt)]]
+        finally:
+            engine.dispose()
+
+        assert sorted(result is not None for result in results) == [False, True]
+
+    def test_replay_revoke_cannot_race_the_minted_successor(self, tmp_path, test_user, db):
+        """The loser's family revoke must never commit between the winner's
+        CAS and the winner's mint.
+
+        The after_commit hook runs the replay right after the CAS commits --
+        the exact window the old code left open. The successor row must
+        already exist there, so the family revoke catches it.
+        """
+        from sqlalchemy import create_engine, event as sa_event
+        from sqlalchemy.orm import sessionmaker
+
+        from api import auth
+        from db.database import Base
+
+        token = auth.create_refresh_token(test_user.id, db)
+        jti = auth.decode_token(token)["jti"]
+
+        engine = create_engine(
+            f"sqlite:///{tmp_path / 'interleave.db'}",
+            connect_args={"timeout": 30},
+        )
+        Base.metadata.create_all(engine)
+        SessionLocal = sessionmaker(bind=engine)
+
+        seed = SessionLocal()
+        try:
+            seed.add(UserSession(
+                id=jti,
+                user_id=test_user.id,
+                expires_at=datetime.utcnow() + timedelta(days=1),
+                revoked=False,
+            ))
+            seed.commit()
+        finally:
+            seed.close()
+
+        replay_result = {}
+        armed = True
+
+        @sa_event.listens_for(SessionLocal, "after_commit")
+        def _replay_after_winner_cas(session):
+            nonlocal armed
+            if not armed:
+                return
+            armed = False
+            replayer = SessionLocal()
+            try:
+                replay_result["value"] = auth._rotate_refresh_session(
+                    replayer, jti, test_user.id
+                )
+            finally:
+                replayer.close()
+
+        winner = SessionLocal()
+        try:
+            result = auth._rotate_refresh_session(winner, jti, test_user.id)
+        finally:
+            winner.close()
+        sa_event.remove(SessionLocal, "after_commit", _replay_after_winner_cas)
+
+        assert replay_result["value"] is None
+        assert result is not None
+        # Old shape of the function: the endpoint minted after it returned.
+        # Keep that path runnable so this test really fails without the fix.
+        if not isinstance(result, str):
+            late = SessionLocal()
+            try:
+                result = auth.create_refresh_token(test_user.id, late)
+            finally:
+                late.close()
+
+        new_jti = auth.decode_token(result)["jti"]
+        check = SessionLocal()
+        try:
+            row = check.query(UserSession).filter(UserSession.id == new_jti).one()
+            # The replay revoked the family; the successor must not survive.
+            assert row.revoked is True
+        finally:
+            check.close()
+            engine.dispose()
+
+
+class TestLoginThrottle:
+    def test_failed_logins_lock_the_account_and_the_ip(
+        self, client: TestClient, test_user: User, monkeypatch
+    ):
+        from api import auth
+
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 3)
+
+        for _ in range(3):
+            response = client.post("/api/auth/login", json={
+                "email": test_user.email,
+                "password": "wrong-password",
+            })
+            assert response.status_code == 401
+
+        locked = client.post("/api/auth/login", json={
+            "email": test_user.email,
+            "password": "wrong-password",
+        })
+        assert locked.status_code == 429
+        assert int(locked.headers["Retry-After"]) > 0
+
+        # Same client IP, different account: still locked.
+        other = client.post("/api/auth/login", json={
+            "email": "someone-else@example.com",
+            "password": "wrong-password",
+        })
+        assert other.status_code == 429
+
+    def test_success_clears_the_account_failures(
+        self, client: TestClient, test_user: User, test_password: str, monkeypatch
+    ):
+        from api import auth
+
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 50)
+        for _ in range(2):
+            assert client.post("/api/auth/login", json={
+                "email": test_user.email, "password": "wrong-password",
+            }).status_code == 401
+
+        assert client.post("/api/auth/login", json={
+            "email": test_user.email, "password": test_password,
+        }).status_code == 200
+        assert ("account", test_user.email.lower()) not in auth._login_failures
+
+
+class TestClientIpTrust:
+    """X-Forwarded-For only counts when the socket peer is a trusted proxy."""
+
+    @staticmethod
+    def _request(peer: str, forwarded: Optional[str] = None):
+        from types import SimpleNamespace
+
+        headers = {}
+        if forwarded is not None:
+            headers["x-forwarded-for"] = forwarded
+        return SimpleNamespace(
+            client=SimpleNamespace(host=peer),
+            headers=headers,
+        )
+
+    def test_forwarded_for_is_ignored_from_an_untrusted_peer(self, monkeypatch):
+        from api import auth
+
+        monkeypatch.setattr(auth.config, "TRUSTED_PROXY_IPS", [])
+        request = self._request("198.51.100.7", "203.0.113.9")
+        assert auth._client_ip(request) == "198.51.100.7"
+
+    def test_forwarded_for_is_used_from_a_trusted_proxy(self, monkeypatch):
+        from api import auth
+
+        monkeypatch.setattr(auth.config, "TRUSTED_PROXY_IPS", ["127.0.0.1"])
+        request = self._request("127.0.0.1", "203.0.113.9")
+        assert auth._client_ip(request) == "203.0.113.9"
+
+    def test_forwarded_chain_is_walked_right_to_left_past_trusted_proxies(self, monkeypatch):
+        from api import auth
+
+        monkeypatch.setattr(auth.config, "TRUSTED_PROXY_IPS", ["127.0.0.1", "10.0.0.0/8"])
+        # The leftmost hop is client-supplied; the rightmost untrusted hop is
+        # the address our proxy actually saw.
+        request = self._request("127.0.0.1", "6.6.6.6, 203.0.113.9, 10.0.0.5")
+        assert auth._client_ip(request) == "203.0.113.9"
+
+    def test_spoofed_header_cannot_fill_a_third_party_bucket(
+        self, client: TestClient, test_user: User, monkeypatch
+    ):
+        from api import auth
+
+        auth.reset_login_throttle()
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 3)
+        monkeypatch.setattr(auth.config, "TRUSTED_PROXY_IPS", [])
+        try:
+            for _ in range(3):
+                response = client.post(
+                    "/api/auth/login",
+                    json={"email": test_user.email, "password": "wrong-password"},
+                    headers={"X-Forwarded-For": "203.0.113.9"},
+                )
+                assert response.status_code == 401
+
+            # The spoofed address got no failures; the real peer got them all.
+            assert ("ip", "203.0.113.9") not in auth._login_failures
+            assert ("ip", "testclient") in auth._login_failures
+        finally:
+            auth.reset_login_throttle()
+
+
+class TestPasswordPolicy:
+    def test_short_password_is_rejected(self, client: TestClient):
+        response = client.post("/api/auth/register", json={
+            "email": "short-password@example.com",
+            "password": "short",
+        })
+        assert response.status_code == 422
+
+    def test_password_over_bcrypt_limit_is_rejected(self, client: TestClient):
+        response = client.post("/api/auth/register", json={
+            "email": "long-password@example.com",
+            "password": "A" * 73,
+        })
+        assert response.status_code == 422
+
+    def test_minimum_length_password_is_accepted(self, client: TestClient):
+        response = client.post("/api/auth/register", json={
+            "email": "minimum-password@example.com",
+            "password": "A" * 8,
+        })
+        assert response.status_code == 201, response.text
+
+
+class TestLoginEnumeration:
+    def test_unknown_user_still_runs_a_bcrypt_comparison(self, client: TestClient, monkeypatch):
+        from api import auth
+
+        seen = []
+        real = auth.verify_password
+
+        def recording(password, hashed):
+            seen.append(hashed)
+            return real(password, hashed)
+
+        monkeypatch.setattr(auth, "verify_password", recording)
+
+        response = client.post("/api/auth/login", json={
+            "email": "ghost@example.com",
+            "password": "whatever-password",
+        })
+        assert response.status_code == 401
+        assert seen == [auth._DUMMY_PASSWORD_HASH]

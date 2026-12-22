@@ -94,7 +94,7 @@ def client(db):
 
 @pytest.fixture
 def test_password():
-    return "SecureTestPassword123!"
+    return "secure-test-password"
 
 
 @pytest.fixture
@@ -220,7 +220,7 @@ class TestPasswordHashing:
 
     def test_verify_password_rejects_wrong_password(self, test_password):
         hashed = hash_password(test_password)
-        assert verify_password("WrongPassword123!", hashed) is False
+        assert verify_password("wrong-password", hashed) is False
 
     def test_verify_password_handles_malformed_hash_gracefully(self, test_password):
         result = verify_password(test_password, "not_a_valid_hash")
@@ -236,15 +236,15 @@ class TestPasswordHashing:
         assert len(hashed) == 60
 
     def test_long_password_is_handled(self):
-        long_password = "A" * 1000
-        try:
-            hashed = hash_password(long_password)
-            assert verify_password(long_password, hashed) is True
-        except ValueError as e:
-            if "72 bytes" in str(e):
-                pass
-            else:
-                raise
+        # bcrypt accepts at most 72 bytes and raises beyond it (never a silent
+        # truncation): the longest round-tripping password is exactly 72 bytes,
+        # and an overlong one is rejected by hashing and fails verification.
+        max_len = "A" * 72
+        hashed = hash_password(max_len)
+        assert verify_password(max_len, hashed) is True
+        with pytest.raises(ValueError, match="72 bytes"):
+            hash_password("A" * 1000)
+        assert verify_password("A" * 1000, hashed) is False
 
     def test_unicode_password_is_handled(self):
         unicode_password = "パスワード123!密码"
@@ -422,22 +422,112 @@ class TestSessionManagement:
         assert len(sessions) >= 2
 
 
+class TestAuthHardening:
+    """Regression tests for the independent auth audit findings."""
+
+    def _login(self, client, test_user, test_password):
+        response = client.post("/api/auth/login", json={
+            "email": test_user.email,
+            "password": test_password,
+        })
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def test_logout_from_body_kills_the_access_token(
+        self, client, test_user, test_password
+    ):
+        tokens = self._login(client, test_user, test_password)
+
+        assert client.post(
+            "/api/auth/logout",
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+            json={"refresh_token": tokens["refresh_token"]},
+        ).status_code == 200
+
+        assert client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        ).status_code == 401
+
+    def test_refresh_replay_revokes_every_session(
+        self, client, test_user, test_password, db
+    ):
+        first = self._login(client, test_user, test_password)
+        second = self._login(client, test_user, test_password)
+
+        assert client.post(
+            "/api/auth/refresh", json={"refresh_token": first["refresh_token"]}
+        ).status_code == 200
+        assert client.post(
+            "/api/auth/refresh", json={"refresh_token": first["refresh_token"]}
+        ).status_code == 401
+
+        active = db.query(UserSession).filter(
+            UserSession.user_id == test_user.id, UserSession.revoked == False
+        ).all()
+        assert active == []
+        assert client.post(
+            "/api/auth/refresh", json={"refresh_token": second["refresh_token"]}
+        ).status_code == 401
+
+    def test_registration_enforces_password_policy(self, client):
+        for password in ("short", "A" * 73):
+            response = client.post("/api/auth/register", json={
+                "email": f"policy-{len(password)}@example.com",
+                "password": password,
+            })
+            assert response.status_code == 422, (password[:10], response.text)
+
+    def test_unknown_account_still_spends_bcrypt_time(self, client, monkeypatch):
+        from api import auth
+
+        seen = []
+        real = auth.verify_password
+        monkeypatch.setattr(
+            auth,
+            "verify_password",
+            lambda password, hashed: seen.append(hashed) or real(password, hashed),
+        )
+
+        assert client.post("/api/auth/login", json={
+            "email": "does-not-exist@example.com",
+            "password": "some-password",
+        }).status_code == 401
+        assert seen == [auth._DUMMY_PASSWORD_HASH]
+
+
 @pytest.mark.unit
 class TestBruteForceProtection:
     """Tests for brute force attack protection."""
 
-    def test_multiple_failed_logins_allowed(self, client, test_user):
-        for i in range(10):
+    def test_repeated_failed_logins_are_throttled(self, client, test_user):
+        from api.auth import LOGIN_MAX_ATTEMPTS
+
+        for i in range(LOGIN_MAX_ATTEMPTS):
             response = client.post("/api/auth/login", json={
                 "email": test_user.email,
                 "password": f"WrongPassword{i}"
             })
             assert response.status_code == 401
 
+        locked = client.post("/api/auth/login", json={
+            "email": test_user.email,
+            "password": "WrongPasswordAgain"
+        })
+        assert locked.status_code == 429
+        assert "retry-after" in {k.lower() for k in locked.headers}
+
+        # The lockout also covers the correct password until the window ends.
+        still_locked = client.post("/api/auth/login", json={
+            "email": test_user.email,
+            "password": "secure-test-password"
+        })
+        assert still_locked.status_code == 429
+
     def test_login_error_message_does_not_reveal_user_existence(self, client):
         response = client.post("/api/auth/login", json={
             "email": "nonexistent@example.com",
-            "password": "SomePassword123"
+            "password": "some-password"
         })
         
         data = response.json()
@@ -472,7 +562,7 @@ class TestSQLInjection:
         malicious = "test'; DROP TABLE users;--@example.com"
         response = client.post("/api/auth/register", json={
             "email": malicious,
-            "password": "Password123!"
+            "password": "test-password"
         })
         
         if response.status_code == 201:
@@ -592,7 +682,7 @@ class TestMalformedInput:
         with patch("api.auth.hash_password", side_effect=fast_hash_password):
             response = client.post("/api/auth/register", json={
                 "email": "extra@example.com",
-                "password": "Password123!",
+                "password": "test-password",
                 "extra_field": "should_be_ignored",
                 "admin": True,
                 "role": "superuser"
@@ -612,14 +702,14 @@ class TestTypeCoercionAttacks:
     def test_array_where_string_expected(self, client):
         response = client.post("/api/auth/register", json={
             "email": ["array", "of", "strings"],
-            "password": "Password123!"
+            "password": "test-password"
         })
         assert response.status_code == 422
 
     def test_number_where_string_expected(self, client):
         response = client.post("/api/auth/login", json={
             "email": 12345,
-            "password": "Password123!"
+            "password": "test-password"
         })
         assert response.status_code == 422
 
@@ -830,7 +920,10 @@ class TestCORSSecurity:
             "Origin": "http://localhost:3000",
             "Access-Control-Request-Method": "POST"
         })
-        assert response.status_code in [200, 204, 400, 405]
+        assert response.status_code == 204
+        assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+        assert "POST" in response.headers["access-control-allow-methods"]
+        assert response.headers["access-control-allow-credentials"] == "true"
 
     def test_preflight_request_handled(self, client):
         response = client.options("/api/auth/login")

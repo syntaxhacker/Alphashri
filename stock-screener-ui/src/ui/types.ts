@@ -744,6 +744,29 @@ export interface UITreeProps extends UIBaseProps {
   renderNode?: (payload: { node: UITreeNode; expanded: boolean; hasChildren: boolean; level: number; elementProps?: any }) => JSX.Element;
 }
 
+export interface UITreeSelectProps extends UIInputWrapperProps {
+  /**
+   * Hierarchical options. Leaves are selectable values; a node with children
+   * is a branch whose selection is the union of its leaves.
+   */
+  data: UITreeNode[];
+  /** Controlled selection (leaf values, in pick order: first = primary). */
+  value?: string[];
+  defaultValue?: string[];
+  onChange?: (value: string[]) => void;
+  /** Show a clear-all control and per-tag remove buttons. */
+  clearable?: boolean;
+  /** Branch values expanded on mount. Defaults to every branch. */
+  defaultExpanded?: string[];
+  nothingFoundMessage?: string;
+  /**
+   * Render an aria-hidden flat listbox mirroring the leaves. Transitional aid
+   * for callers migrating off a flat MultiSelect DOM contract; the tree stays
+   * the one accessible widget.
+   */
+  mirrorOptions?: boolean;
+}
+
 export interface UIMenuProps extends UIBaseProps {
   trigger?: "click" | "hover" | "click-hover";
   opened?: boolean;

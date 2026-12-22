@@ -19,12 +19,14 @@ _spec.loader.exec_module(_root_config)
 # Compat aliases: .env.example / local .env / post-create.sh use BACKEND_*
 # names while the root module reads JWT_SECRET_KEY / ALLOWED_ORIGINS.
 # Canonical wins; empty strings count as unset (blank compose pass-throughs).
+# JWT_SECRET_KEY has no local fallback: the root module already fails closed
+# outside dev/test, so re-adding the public dev secret here would undo that.
 # Written back to the root module so its is_origin_allowed() sees the
 # resolved origins; the re-export loop below then mirrors both values.
 _root_config.JWT_SECRET_KEY = (
     _os.getenv("JWT_SECRET_KEY")
     or _os.getenv("BACKEND_JWT_SECRET")
-    or "alphashri-dev-secret-key-do-not-use-in-production"  # root config.py default
+    or _root_config.JWT_SECRET_KEY
 )
 _root_config.ALLOWED_ORIGINS = [
     _origin.strip()
@@ -41,6 +43,7 @@ _REEXPORTED_NAMES = (
     "PORT",
     "ALLOWED_ORIGINS",
     "ALLOWED_ORIGIN_PATTERNS",
+    "TRUSTED_PROXY_IPS",
     "is_origin_allowed",
     "DATABASE_URL",
     # LOCAL_DB_PATH stays local: it is only defined when DATABASE_URL is unset

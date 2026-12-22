@@ -34,6 +34,7 @@ export { TextInput } from "./inputs/TextInput";
 export { NumberInput } from "./inputs/NumberInput";
 export { Select } from "./inputs/Select";
 export { MultiSelect } from "./inputs/MultiSelect";
+export { TreeSelect } from "./inputs/TreeSelect";
 export { Textarea } from "./inputs/Textarea";
 export { PasswordInput } from "./inputs/PasswordInput";
 export { Switch } from "./inputs/Switch";
@@ -115,7 +116,7 @@ export type {
   UITabsProps, UITabProps, UITabsPanelProps,
   UIAccordionProps, UIAccordionItemProps, UIAccordionControlProps, UIAccordionPanelProps,
   UITimelineProps, UITimelineItemProps,
-  UITreeProps, UITreeNode,
+  UITreeProps, UITreeNode, UITreeSelectProps,
   UIMenuProps, UIMenuTargetProps, UIMenuDropdownProps, UIMenuItemProps,
   UIAvatarProps, UIThemeIconProps, UICloseButtonProps,
   UIDatePickerProps, UIIndicatorProps, UIPortalProps,

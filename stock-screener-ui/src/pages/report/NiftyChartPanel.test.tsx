@@ -25,6 +25,7 @@ vi.mock("@/components/chart/TradingViewChart", async () => {
         text?: string;
       }[];
     }) => {
+      panelMocks.chartProps = props;
       onMount(() => {
         panelMocks.tvMounts += 1;
       });
@@ -54,7 +55,14 @@ vi.mock("@/components/chart/TradingViewChart", async () => {
   };
 });
 
-const panelMocks = vi.hoisted(() => ({ tvMounts: 0, depthMounts: 0 }));
+const panelMocks = vi.hoisted(() => ({
+  tvMounts: 0,
+  depthMounts: 0,
+  chartProps: null as null | {
+    markLines?: unknown;
+    touchMarkers?: unknown;
+  },
+}));
 
 // DepthChart mock: counts mounts; renders a stand-in with the same testid.
 vi.mock("./DepthChart", async () => {
@@ -98,6 +106,7 @@ afterEach(() => {
   vi.clearAllMocks();
   panelMocks.tvMounts = 0;
   panelMocks.depthMounts = 0;
+  panelMocks.chartProps = null;
 });
 
 function r(ui: () => JSX.Element) {
@@ -346,6 +355,30 @@ describe("NiftyChartPanel", () => {
     setReport(mockReport({ candles: candles3() }));
     expect(screen.queryByTestId("nifty-chart-empty")).not.toBeInTheDocument();
     expect(panelMocks.tvMounts).toBe(1);
+  });
+
+  test("no-candle poll keeps mark-line props referentially stable across reads", () => {
+    const [report, setReport] = createSignal(mockReport({ candles: candles3() }));
+    r(() => <NiftyChartPanel report={report()} mode="live" view="chart" />);
+    setReport(mockReport());
+    expect(screen.getByTestId("nifty-chart-wrap")).toBeInTheDocument();
+
+    // happy-dom cannot observe computation ownership, so assert the symptom
+    // the leaked memo produced: the inline `hasPinnedCandles() ? ... : []`
+    // prop getter allocated a `memo` and returned a fresh empty array on every
+    // read (plus the "computations created outside a createRoot" dev warning).
+    // Hoisting the derived values into `createMemo` keeps one stable array.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const props = panelMocks.chartProps;
+      expect(props).not.toBeNull();
+      expect(props!.markLines).toBe(props!.markLines);
+      expect(props!.touchMarkers).toBe(props!.touchMarkers);
+      const warned = warn.mock.calls.map((args) => args.join(" ")).join("\n");
+      expect(warned).not.toContain("computations created outside");
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("parent-driven prop updates keep the wrap DOM node mounted", () => {

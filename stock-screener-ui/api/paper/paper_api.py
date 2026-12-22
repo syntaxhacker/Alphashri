@@ -3,14 +3,18 @@ Paper API - Main router and shared logic.
 """
 
 import sys
+import fcntl
+import os
 import subprocess
 import json
+import threading
 import time
 import asyncio
 import logging
+from contextlib import contextmanager
 from pathlib import Path
 from datetime import datetime
-from typing import Optional, List
+from typing import Dict, Optional, List
 
 import pandas as pd
 
@@ -34,7 +38,14 @@ _paper_bot_log_file = Path("/tmp/alphashri-runner.log")
 _paper_bot_log_handle = None
 _paper_bot_pid_file = Path("/tmp/alphashri-runner.pid")
 
+# Per-user runner ownership. The pid file is the durable record (it survives
+# a server restart); the process/log handles are just this worker's view.
+_paper_bot_processes: Dict[int, subprocess.Popen] = {}
+_paper_bot_log_handles: Dict[int, object] = {}
+
 _user_pid_files: dict = {}
+_user_log_files: dict = {}
+_bot_state_lock = threading.RLock()
 
 
 def _get_user_id(user: "User") -> int:
@@ -44,9 +55,44 @@ def _get_user_id(user: "User") -> int:
 def _get_pid_file(user_id: Optional[int] = None) -> Path:
     if user_id is None:
         return _paper_bot_pid_file
-    if user_id not in _user_pid_files:
-        _user_pid_files[user_id] = Path(f"/tmp/alphashri-{user_id}-runner.pid")
-    return _user_pid_files[user_id]
+    with _bot_state_lock:
+        if user_id not in _user_pid_files:
+            _user_pid_files[user_id] = Path(f"/tmp/alphashri-{user_id}-runner.pid")
+        return _user_pid_files[user_id]
+
+
+def _get_log_file(user_id: Optional[int] = None) -> Path:
+    if user_id is None:
+        return _paper_bot_log_file
+    with _bot_state_lock:
+        if user_id not in _user_log_files:
+            _user_log_files[user_id] = Path(f"/tmp/alphashri-{user_id}-runner.log")
+        return _user_log_files[user_id]
+
+
+@contextmanager
+def _runner_state_lock(user_id: Optional[int] = None):
+    """Hold an exclusive OS-level lock for one user's runner.
+
+    The lock is an ``flock`` on that user's pid file, so it also serializes
+    start/stop across worker processes (and across two threads of one worker,
+    since separate opens of the same file conflict even in one process).
+
+    The pid file is never unlinked while the lock is held - ``_clear``
+    truncates it instead - otherwise a waiter could end up locking an
+    unlinked inode while a third caller locks the freshly created file.
+    """
+    pid_file = _get_pid_file(user_id)
+    pid_file.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(pid_file, "a+")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        yield handle
+    finally:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
 
 
 def _read_runner_pid_file(user_id: Optional[int] = None) -> Optional[int]:
@@ -68,12 +114,43 @@ def _write_runner_pid_file(pid: int, user_id: Optional[int] = None) -> None:
 
 
 def _clear_runner_pid_file(user_id: Optional[int] = None) -> None:
+    """Empty the pid file without unlinking it.
+
+    Unlinking would invalidate the flock inode that start/stop serialize on;
+    a truncated file reads back as "no pid" just the same.
+    """
     pid_file = _get_pid_file(user_id)
     try:
         if pid_file.exists():
-            pid_file.unlink()
+            with open(pid_file, "w"):
+                pass
     except Exception:
         pass
+
+
+def _clear_runner_pid_file_if_unowned(user_id: Optional[int] = None) -> None:
+    """Clear a stale pid file only when no start/stop currently owns it.
+
+    Status reads are lock-free; taking a non-blocking flock first means a
+    concurrent start that is about to write the new pid can never have its
+    record truncated underneath it.
+    """
+    pid_file = _get_pid_file(user_id)
+    try:
+        handle = open(pid_file, "a+")
+    except OSError:
+        return
+    try:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return
+        try:
+            _clear_runner_pid_file(user_id)
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    finally:
+        handle.close()
 
 
 def _is_pid_alive(pid: int) -> bool:
@@ -92,7 +169,55 @@ def _is_pid_alive(pid: int) -> bool:
         return False
 
 
-def _get_bot_status() -> dict:
+def _get_user_bot_status(user_id: int) -> dict:
+    """Status of exactly the runner this user owns.
+
+    No pgrep sweep: ownership comes from the per-user pid file (durable) and
+    this worker's process handle (reaps the child). That is what makes one
+    user's Stop unable to see, let alone kill, another user's runner.
+    """
+    with _bot_state_lock:
+        process = _paper_bot_processes.get(user_id)
+
+    running = False
+    pid = None
+    return_code = None
+
+    if process is not None:
+        return_code = process.poll()
+        if return_code is None:
+            running = True
+            pid = process.pid
+        else:
+            with _bot_state_lock:
+                _paper_bot_processes.pop(user_id, None)
+
+    runner_pids: List[int] = []
+    pid_from_file = _read_runner_pid_file(user_id)
+    if pid_from_file is not None:
+        if _is_pid_alive(pid_from_file):
+            runner_pids = [pid_from_file]
+            if not running:
+                running = True
+                pid = pid_from_file
+                return_code = None
+        else:
+            _clear_runner_pid_file_if_unowned(user_id)
+
+    return {
+        "running": running,
+        "pid": pid,
+        "runner_pids": runner_pids,
+        "return_code": return_code,
+        "log_file": str(_get_log_file(user_id)),
+        "pid_file": str(_get_pid_file(user_id)),
+    }
+
+
+def _get_bot_status(user_id: Optional[int] = None) -> dict:
+    if user_id is not None:
+        return _get_user_bot_status(user_id)
+
     global _paper_bot_process
 
     def _runner_script_path() -> Path:
@@ -114,7 +239,6 @@ def _get_bot_status() -> dict:
                 pids.append(pid)
         return sorted(set(pids))
 
-    import os
     running = False
     pid = None
     return_code = None
@@ -220,4 +344,9 @@ def _get_symbol_trades_from_db(user_id: int, symbol: str, date: str) -> list:
             pass
 
 
-__all__ = ["router", "_get_user_id", "_get_bot_status", "_get_symbol_trades_from_db", "_get_pid_file", "_read_runner_pid_file", "_write_runner_pid_file", "_clear_runner_pid_file"]
+__all__ = [
+    "router", "_get_user_id", "_get_bot_status", "_get_user_bot_status",
+    "_get_symbol_trades_from_db", "_get_pid_file", "_get_log_file",
+    "_read_runner_pid_file", "_write_runner_pid_file", "_clear_runner_pid_file",
+    "_runner_state_lock",
+]

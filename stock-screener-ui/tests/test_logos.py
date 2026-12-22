@@ -44,6 +44,9 @@ def test_engine():
 
 @pytest.fixture
 def api_env(test_engine, monkeypatch):
+    from api import logo_routes as logo_routes_module
+
+    logo_routes_module.logo_limiter.reset()
     clear_logo_cache()
     factory = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
 
@@ -64,6 +67,7 @@ def api_env(test_engine, monkeypatch):
     finally:
         client.close()
         clear_logo_cache()
+        logo_routes_module.logo_limiter.reset()
 
 
 def test_invalid_slug_404(api_env):
@@ -626,3 +630,68 @@ def test_warm_symbol_logoids_session_failure_returns_zero(monkeypatch):
     monkeypatch.setattr("api.logo_store.SessionLocal", boom)
     assert warm_symbol_logoids([("AAPL", "apple")]) == 0
     assert warm_symbol_logoids(None) == 0
+
+
+def test_fetch_locks_are_bounded(monkeypatch):
+    """Distinct logoids must not grow the single-flight lock map forever."""
+    from api import logo_store
+
+    with logo_store._fetch_locks_guard:
+        logo_store._fetch_locks.clear()
+    monkeypatch.setattr(logo_store, "FETCH_LOCKS_MAX", 8, raising=False)
+    try:
+        for i in range(50):
+            logo_store._get_fetch_lock(f"bound-{i}")
+        assert len(logo_store._fetch_locks) <= 8
+        # The most recently used logoid is still tracked.
+        logo_store._get_fetch_lock("bound-49")
+        assert "bound-49" in logo_store._fetch_locks
+    finally:
+        with logo_store._fetch_locks_guard:
+            logo_store._fetch_locks.clear()
+
+
+def test_logo_endpoint_rate_limited(api_env, monkeypatch):
+    """One client cannot flood the public endpoint past the token bucket."""
+    from api import logo_routes
+    from api.rate_limit import TokenBucketLimiter
+
+    limiter = TokenBucketLimiter(2, 3600)
+    monkeypatch.setattr(logo_routes, "logo_limiter", limiter, raising=False)
+    client = api_env["client"]
+
+    # Invalid slugs are still requests: the limiter runs before validation,
+    # and no network fetch happens.
+    assert client.get("/api/logos/bad%20slug.svg").status_code == 404
+    assert client.get("/api/logos/bad%20slug.svg").status_code == 404
+    blocked = client.get("/api/logos/bad%20slug.svg")
+
+    assert blocked.status_code == 429
+    assert blocked.headers["retry-after"]
+    assert blocked.json()["detail"]["code"] == "rate_limited"
+
+
+def test_placeholder_rows_are_capped(api_env, monkeypatch):
+    """Request-path placeholder rows are evicted once the cap is reached."""
+    from api import logo_store
+    from db.models import StockLogo
+
+    factory = api_env["factory"]
+    monkeypatch.setattr("api.logo_store.SessionLocal", factory)
+    monkeypatch.setattr(logo_store, "PLACEHOLDER_MAX_ROWS", 3, raising=False)
+
+    for i in range(6):
+        db = factory()
+        try:
+            assert get_or_fetch_logo(
+                f"missing-{i}", db, fetcher=lambda logoid: None
+            ) is not None
+        finally:
+            db.close()
+
+    db = factory()
+    try:
+        failed = db.query(StockLogo).filter(StockLogo.status == "failed").count()
+        assert failed <= 3
+    finally:
+        db.close()

@@ -199,7 +199,7 @@ test.describe("Order Flow page", () => {
     await expect(err).toContainText("orderflow backend unavailable");
   });
 
-  test("loaded footprint renders header stats and stats table", async ({ page }) => {
+  test("loaded footprint renders header stats and stats table @smoke", async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 1000 });
     await baseSetup(page);
     await page.route(apiRoute("orderflow/status"), async (route) => {

@@ -4,6 +4,7 @@ Additional endpoints: signals, risk, health, chart, config.
 
 import logging
 import math
+import re
 
 from trading.indicators import ema as _ema
 import sys
@@ -25,7 +26,7 @@ from rich.console import Console
 
 from .requests import StrategyConfigUpdate
 from .paper_api import router, _get_user_id, _get_symbol_trades_from_db
-from .chart_cache import get_cached_candles, save_cached_candles
+from .chart_cache import get_cached_candles, save_cached_candles, validate_date_param
 from chart_patterns._ist_date import ist_session_dates
 from chart_patterns.candles import frame_last_date
 from trading.timeframe_utils import parse_timeframe_minutes, calculate_or_candle_count
@@ -64,6 +65,29 @@ def _position_pnl_dict(gross, pct, costs_est_entry, lot_size, qty_units) -> dict
         "lot_size": lot_size,
         "qty_units": qty_units,
     }
+
+
+def _read_open_position(trader, symbol):
+    """Read one open position through a locked accessor (None if closed).
+
+    ``PaperTrader.get_position`` takes the portfolio lock, so a close landing
+    concurrently either happens before (we see None) or after (we see the
+    position). Test doubles that predate it fall back to the mapping read
+    under the trader's lock when it has one - never a membership check
+    followed by an index, which a close can turn into a KeyError.
+    """
+    accessor = getattr(type(trader), "get_position", None)
+    if accessor is not None:
+        return accessor(trader, symbol)
+    positions = getattr(trader, "positions", {})
+    if not hasattr(positions, "get"):
+        return None
+    lock = getattr(trader, "_lock", None)
+    if lock is None:
+        return positions.get(symbol)
+    with lock:
+        return positions.get(symbol)
+
 
 from .orb_utils import compute_orb_score
 from trading.pivot_utils import calculate_pivot_points as _classic_pivot_points
@@ -283,6 +307,20 @@ def get_paper_chart(
     """
     Get intraday chart data with paper trade markers.
     """
+    # Reject malformed dates before anything (cache path, DB, Upstox) sees them.
+    for _field, _value in (("date", date), ("from_date", from_date)):
+        if _value:
+            try:
+                validate_date_param(_value, _field)
+            except ValueError:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "invalid_date",
+                        "message": f"Invalid {_field}: expected YYYY-MM-DD.",
+                        "details": {"field": _field},
+                    },
+                )
     try:
         import pandas as pd
         from upstox_trader.config_and_utils.upstox_api import UpstoxAPI
@@ -895,8 +933,8 @@ def get_paper_chart(
 
         if not current_position:
             trader = get_paper_trader()
-            if symbol.upper() in trader.positions:
-                pos = trader.positions[symbol.upper()]
+            pos = _read_open_position(trader, symbol.upper())
+            if pos is not None:
                 _gross = getattr(pos, 'unrealized_pnl', None)
                 _pct = getattr(pos, 'unrealized_pnl_pct', None)
                 try:
@@ -1145,10 +1183,23 @@ def reset_strategy_config_endpoint(name: str = "orb_default", user: "User" = Dep
 CACHE_52W_DIR = Path(__file__).parent.parent.parent / PAPER_52W_CACHE_DIR
 _52W_TTL_MINUTES = PAPER_52W_FILE_TTL_MINUTES
 
+#: Characters a symbol may carry in a cache file name. The route takes one path
+#: segment today, but the name is built from the raw symbol: a backslash
+#: (Windows), a NUL or a future `{symbol:path}` route would traverse.
+_52W_SYMBOL_RE = re.compile(r"^[A-Z0-9&._-]+$")
+
+
+def _52w_cache_file(symbol: str) -> Path | None:
+    """Cache path for one symbol, or None for a name that could escape the dir."""
+    name = str(symbol or "").strip().upper()
+    if not name or not _52W_SYMBOL_RE.match(name) or set(name) <= {".", "_", "-"}:
+        return None
+    return CACHE_52W_DIR / f"{name}.json"
+
 
 def _read_52w_cache(symbol: str) -> dict | None:
-    cache_file = CACHE_52W_DIR / f"{symbol.upper()}.json"
-    if not cache_file.exists():
+    cache_file = _52w_cache_file(symbol)
+    if cache_file is None or not cache_file.exists():
         return None
     try:
         import json
@@ -1176,13 +1227,20 @@ def _write_52w_cache(symbol: str, high_52w: float, low_52w: float) -> None:
         "cached_at": now.isoformat(),
     }
     CACHE_52W_DIR.mkdir(parents=True, exist_ok=True)
-    cache_file = CACHE_52W_DIR / f"{symbol.upper()}.json"
+    cache_file = _52w_cache_file(symbol)
+    if cache_file is None:
+        return
     cache_file.write_text(json.dumps(data))
 
 
 @router.get("/52w/{symbol}")
 def get_52w_levels(symbol: str, user: "User" = Depends(get_current_user)):
     """Get 52-week high/low for a symbol (cached with 5min TTL for today, infinite for past)."""
+    if _52w_cache_file(symbol) is None:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_symbol", "message": "Symbol must be alphanumeric."},
+        )
     cached = _read_52w_cache(symbol)
     if cached is not None:
         return cached

@@ -144,6 +144,35 @@ export function isIndianIndex(symbol: string): boolean {
   return Object.prototype.hasOwnProperty.call(INDEX_TV_SYMBOLS, normalizeSymbol(symbol));
 }
 
+/** Indian cash exchanges the app can name. */
+export type IndianExchange = "NSE" | "BSE";
+
+/**
+ * Exchange an Indian symbol is explicitly tagged with, or null.
+ *
+ * A bare equity ticker carries no exchange: the app's market data is
+ * NSE-based, so callers default it to NSE. BSE is returned only when the input
+ * says so (`BSE:M_M`, `M_M.BO`) or the id is a BSE index (SENSEX/BANKEX). This
+ * is the one decision the chart uses to show a BSE "no live feed" state; it
+ * never guesses BSE from a ticker the input did not tag.
+ */
+export function indianExchange(symbol: string): IndianExchange | null {
+  const { exchange, ticker } = parseSymbol(symbol);
+  const index = INDEX_TV_SYMBOLS[ticker.toUpperCase()];
+  if (index) return index.startsWith("BSE:") ? "BSE" : "NSE";
+  if (exchange === "NSE" || exchange === "BSE") return exchange;
+  return null;
+}
+
+/**
+ * TradingView's Indian equity spelling: the exchange ticker writes `&` and `-`
+ * as `_` (`M&M` -> `M_M`, `BAJAJ-AUTO` -> `BAJAJ_AUTO`). Index ids are already
+ * TV's own spelling and are returned from the table before this applies.
+ */
+function tvIndiaTicker(ticker: string): string {
+  return ticker.toUpperCase().replace(/[&-]/g, "_");
+}
+
 export function tradingViewSymbol(symbol: string, market?: string): string {
   const { exchange, ticker } = parseSymbol(symbol);
   const key = ticker.toUpperCase();
@@ -155,7 +184,9 @@ export function tradingViewSymbol(symbol: string, market?: string): string {
   const hint = String(market ?? "").trim().toUpperCase();
   // `india` is the in-app ChartMarket label, not a TradingView exchange.
   const exchangeHint = hint === "INDIA" ? "NSE" : hint;
-  return `${exchange ?? (exchangeHint || "NSE")}:${key}`;
+  const venue = exchange ?? (exchangeHint || "NSE");
+  const listed = venue === "NSE" || venue === "BSE" ? tvIndiaTicker(key) : key;
+  return `${venue}:${listed}`;
 }
 
 export function tradingViewChartUrl(symbol: string, market?: string): string {

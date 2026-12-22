@@ -1589,15 +1589,16 @@ def _with_partial_today(
     return merged
 
 
-def frame_last_date(df: pd.DataFrame) -> Optional[str]:
-    """Return the last bar's IST session date as ``YYYY-MM-DD``.
+def frame_last_date(df: pd.DataFrame, market: str = "india") -> Optional[str]:
+    """Return the last bar's session date as ``YYYY-MM-DD`` in ``market``'s clock.
 
-    Candle indexes are UTC; a bar stamped 18:30 UTC or later belongs to the
-    next IST session date, so formatting the raw UTC index mislabels it
-    (e.g. a 1-Oct-IST bar reported as ``"2026-09-30"``). The return shape is
-    unchanged (``Optional[str]`` in ``YYYY-MM-DD``), so callers storing
-    ``data_through`` need no changes; only the 00:00-05:29 IST window reports
-    a different (correct) date than before.
+    India (the default) is unchanged: candle indexes are UTC and a bar stamped
+    18:30 UTC or later belongs to the next IST session date, so formatting the
+    raw UTC index mislabels it (e.g. a 1-Oct-IST bar reported as
+    ``"2026-09-30"``). ``market="usa"`` converts to the NYSE clock (ET)
+    instead: a 20:00Z bar is that ET session date, not the next IST day. The
+    return shape is unchanged (``Optional[str]`` in ``YYYY-MM-DD``), so callers
+    storing ``data_through`` need no changes.
     """
     if df is None or df.empty:
         return None
@@ -1607,9 +1608,9 @@ def frame_last_date(df: pd.DataFrame) -> Optional[str]:
         # frames always carry a timestamp-like index; never invent one.
         if pd.api.types.is_numeric_dtype(df.index.dtype):
             return None
-        from chart_patterns._ist_date import ist_date
+        from chart_patterns._ist_date import session_date
 
-        session = ist_date(df.index[-1])
+        session = session_date(df.index[-1], market)
         return session.isoformat() if session is not None else None
     except Exception:
         return None

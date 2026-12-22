@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import { Box, Tabs, Text } from "@/ui";
 import { WatchView } from "@/components/patterns/WatchView";
-import { PATTERNS_USA_GUIDANCE, type PatternsPageModel } from "./usePatternsPage";
+import { PATTERNS_WATCH_INDIA_ONLY_GUIDANCE, type PatternsPageModel } from "./usePatternsPage";
 
 export type WatchPanelModel = Pick<
   PatternsPageModel,
@@ -17,11 +17,18 @@ export type WatchPanelModel = Pick<
 > & {
   // Optional so existing model doubles/stories stay valid.
   usaUnavailable?: PatternsPageModel["usaUnavailable"];
+  usMarketActive?: PatternsPageModel["usMarketActive"];
 };
 
-/** Watch tab shell. */
+/**
+ * Watch tab shell. Watch is India-only even while Scan serves the US index
+ * universes, so it states that itself instead of inheriting the page guard.
+ */
 export function WatchPanel(props: { model: WatchPanelModel }) {
   const m = props.model;
+  // `usMarketActive` is the precise signal; doubles that only know the old
+  // USA guard still get the (equally true) India-only notice from it.
+  const indiaOnly = () => m.usMarketActive?.() ?? m.usaUnavailable?.() ?? false;
   return (
     <Tabs.Panel
       value="watch"
@@ -30,29 +37,29 @@ export function WatchPanel(props: { model: WatchPanelModel }) {
       style={{ "padding-top": 0, "padding-bottom": 0 }}
     >
       <Show
-        when={m.usaUnavailable?.()}
+        when={!indiaOnly()}
         fallback={
-          <WatchView
-            universe={m.universe()}
-            timeframe={m.timeframe()}
-            universes={m.universes()}
-            timeframes={m.timeframes()}
-            onUniverseChange={m.setUniverse}
-            onTimeframeChange={m.setTimeframe}
-            minBaseDays={m.filters().min_base_days}
-            onOpenSymbol={m.openFromSymbol}
-            onChartPrefetch={m.prefetchSymbolChart}
-          />
+          <Box
+            data-testid="patterns-watch-india-only"
+            className="flex flex-col items-center justify-center gap-2 rounded-fin border border-dashed border-fin-border bg-fin-surface px-2 py-4 text-center"
+          >
+            <Text size="sm" c="dimmed">
+              {PATTERNS_WATCH_INDIA_ONLY_GUIDANCE}
+            </Text>
+          </Box>
         }
       >
-        <Box
-          data-testid="patterns-usa-unavailable"
-          className="flex flex-col items-center justify-center gap-2 rounded-fin border border-dashed border-fin-border bg-fin-surface px-2 py-4 text-center"
-        >
-          <Text size="sm" c="dimmed">
-            {PATTERNS_USA_GUIDANCE}
-          </Text>
-        </Box>
+        <WatchView
+          universe={m.universe()}
+          timeframe={m.timeframe()}
+          universes={m.universes()}
+          timeframes={m.timeframes()}
+          onUniverseChange={m.setUniverse}
+          onTimeframeChange={m.setTimeframe}
+          minBaseDays={m.filters().min_base_days}
+          onOpenSymbol={m.openFromSymbol}
+          onChartPrefetch={m.prefetchSymbolChart}
+        />
       </Show>
     </Tabs.Panel>
   );

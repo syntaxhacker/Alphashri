@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import os
 import sys
 import random
 from pathlib import Path
@@ -19,9 +20,27 @@ from rich.panel import Panel
 console = Console()
 
 
-QA_USER_EMAIL = "qa@test.com"
-QA_USER_PASSWORD = "qa123"
+QA_USER_EMAIL = os.getenv("QA_USER_EMAIL", "qa@test.com")
+# Dev default keeps the documented qa@test.com/qa123 login working locally;
+# deployed environments must supply their own password.
+QA_USER_PASSWORD = os.getenv("QA_USER_PASSWORD", "qa123")
 QA_USER_NAME = "QA Test User"
+
+_DEV_ENVIRONMENTS = {"local", "dev", "development", "test", "testing", "ci"}
+
+
+def qa_admin_seeding_enabled() -> bool:
+    """Whether this seed run may create/promote an admin.
+
+    Admin is a global privilege, so the seed script only grants it in an
+    explicit dev/test environment (or with QA_SEED_ADMIN=1).
+    """
+    if os.getenv("QA_SEED_ADMIN", "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    if os.getenv("CI_MODE", "").strip().lower() in ("1", "true", "yes", "on"):
+        return True
+    return (os.getenv("ENVIRONMENT") or "local").strip().lower() in _DEV_ENVIRONMENTS
+
 
 INITIAL_CAPITAL = 1_000_000
 
@@ -261,14 +280,20 @@ def hash_password(password: str) -> str:
 
 def create_qa_user(db) -> User:
     user = db.query(User).filter(User.email == QA_USER_EMAIL).first()
+    admin_allowed = qa_admin_seeding_enabled()
 
     if user:
-        if not user.is_admin:
+        if admin_allowed and not user.is_admin:
             user.is_admin = True
             db.commit()
             console.print(f"[green]✓ QA user promoted to admin (ID: {user.id})[/green]")
-        else:
+        elif user.is_admin:
             console.print(f"[yellow]QA user already exists (ID: {user.id}, admin)[/yellow]")
+        else:
+            console.print(
+                f"[yellow]QA user already exists (ID: {user.id}); admin promotion "
+                "disabled outside dev/test[/yellow]"
+            )
         return user
 
     user = User(
@@ -277,7 +302,7 @@ def create_qa_user(db) -> User:
         display_name=QA_USER_NAME,
         initial_capital=INITIAL_CAPITAL,
         is_active=True,
-        is_admin=True,
+        is_admin=admin_allowed,
     )
     db.add(user)
     db.commit()
@@ -520,7 +545,10 @@ def print_summary(user: User, bot: BotConfig, strategies: Dict, trades: List[dic
     ))
     console.print(f"\nLogin Credentials:")
     console.print(f"  Email: [cyan]{QA_USER_EMAIL}[/cyan]")
-    console.print(f"  Password: [cyan]{QA_USER_PASSWORD}[/cyan]")
+    if qa_admin_seeding_enabled():
+        console.print(f"  Password: [cyan]{QA_USER_PASSWORD}[/cyan]")
+    else:
+        console.print("  Password: [cyan]set via QA_USER_PASSWORD[/cyan]")
     console.print(f"\nBot ID: [cyan]{bot.id}[/cyan]")
     console.print(f"User ID: [cyan]{user.id}[/cyan]")
 

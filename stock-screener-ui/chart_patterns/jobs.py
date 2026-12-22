@@ -267,6 +267,10 @@ def _scope_signature(params: Optional[dict] = None) -> tuple:
         bool(p.get("force", False)),
         bool(p.get("refresh", False)),
         p.get("include_partial_today"),
+        # Market is derived from the universe by /scan and stored for
+        # provenance; including it keeps a US and an India job that share the
+        # ``custom`` universe from coalescing into one another.
+        str(p.get("market") or "india").strip().lower(),
     )
 
 

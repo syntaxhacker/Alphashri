@@ -65,6 +65,22 @@ export type RadarPeriod = (typeof RADAR_PERIODS)[number];
 /** Five polygons is the readable limit; the prototype says the same. */
 export const RADAR_SERIES_LIMIT = 5;
 /**
+ * Series inks, picked from the shared ramp for perceptual separation rather
+ * than taken in ramp order: entries 0-4 are five blue-greys that collapse into
+ * one another at a 2px stroke, so the last slot swaps the pale mid-blue for the
+ * near-white extreme. Every series also carries its own dash pattern below, so
+ * identity never rests on colour alone.
+ */
+export const RADAR_SERIES_INKS = [
+  CHART_SERIES[0],
+  CHART_SERIES[1],
+  CHART_SERIES[2],
+  CHART_SERIES[3],
+  CHART_SERIES[6],
+] as const;
+/** Per-series stroke pattern by rank: solid, dashed, dotted, dash-dot, sparse dots. */
+export const RADAR_SERIES_DASH = [undefined, "7 3", "2 3", "10 3 2 3", "1 4"] as const;
+/**
  * The radar re-mounts on every Vis switch and the server frame is shared
  * across consumers, so a 5-minute per-market TTL avoids re-requesting the
  * whole multi-period payload on each toggle.
@@ -94,7 +110,7 @@ export interface RadarSectorSeries {
  * Pivot per-period group lists into per-sector profiles, rank by |1D| (name
  * breaks ties so the order is deterministic and the palette assignment is
  * stable across reloads), and keep the top `limit`. Inks are positional from
- * the chart ramp: index 0 is the strongest 1D mover.
+ * the radar's separated ramp order: index 0 is the strongest 1D mover.
  */
 export function radarSectorSeries(
   groupsByPeriod: Partial<Record<RadarPeriod, readonly SectorGroup[] | null | undefined>>,
@@ -122,7 +138,7 @@ export function radarSectorSeries(
   );
   return rows.slice(0, Math.max(0, limit)).map((row, index) => ({
     ...row,
-    color: CHART_SERIES[index % CHART_SERIES.length]!,
+    color: RADAR_SERIES_INKS[index % RADAR_SERIES_INKS.length]!,
   }));
 }
 
@@ -169,6 +185,10 @@ const CENTER_X = WIDTH / 2;
 const CENTER_Y = 212;
 const RADIUS = 148;
 const LABEL_GAP = 24;
+/** SVG text cannot take a class, so every chart label reads the shared micro token. */
+const MICRO_PX = `${typeSize("micro")}px`;
+/** Baseline gap between a period label and its ±max line: micro line-height + 2. */
+const AXIS_TICK_OFFSET = typeSize("micro") + 2;
 const RING_STEPS = [25, 50, 75, 100] as const;
 const AXIS_COUNT = RADAR_PERIODS.length;
 
@@ -309,13 +329,36 @@ export function RadarView(props: VisRenderProps) {
     @keyframes radar-${uid}-in { from { opacity: 0; transform: scale(0.55); } }
   `;
 
-  // Legend hover isolates one series (the prototype's emphasis): the others
-  // dim on the shape elements, not the animated group, so the CSS enter
-  // animation and the hover opacity never fight over one property.
-  const [hoveredSeries, setHoveredSeries] = createSignal<string | null>(null);
+  // Legend isolation (the prototype's emphasis): the active entry keeps full
+  // ink and the rest dim. Entries are native buttons, so the same isolation is
+  // reachable from the keyboard - focus activates, blur clears, Enter/Space
+  // toggles - not just from the mouse. Dimming lands on the shape elements, not
+  // the animated group, so the CSS enter animation and the isolation opacity
+  // never fight over one property.
+  const [activeSeries, setActiveSeries] = createSignal<string | null>(null);
+  /** The entry that currently holds keyboard focus, so a mouseleave cannot
+   * clear an isolation the keyboard user is still on. */
+  let focusedSeries: string | null = null;
   const dimmed = (name: string): number => {
-    const hovered = hoveredSeries();
-    return hovered !== null && hovered !== name ? 0.22 : 1;
+    const active = activeSeries();
+    return active !== null && active !== name ? 0.22 : 1;
+  };
+  const legendFocus = (name: string): void => {
+    focusedSeries = name;
+    setActiveSeries(name);
+  };
+  const legendBlur = (name: string): void => {
+    if (focusedSeries === name) focusedSeries = null;
+    if (activeSeries() === name) setActiveSeries(null);
+  };
+  const legendEnter = (name: string): void => {
+    if (focusedSeries === null) setActiveSeries(name);
+  };
+  const legendLeave = (name: string): void => {
+    if (focusedSeries !== name && activeSeries() === name) setActiveSeries(null);
+  };
+  const legendToggle = (name: string): void => {
+    setActiveSeries(activeSeries() === name ? null : name);
   };
 
   const chartAriaLabel = (): string =>
@@ -534,8 +577,8 @@ export function RadarView(props: VisRenderProps) {
                             <Show when={step === 50}>
                               <text
                                 x={CENTER_X + 7}
-                                y={y + 3.5}
-                                font-size="10px"
+                                y={y + 4}
+                                font-size={MICRO_PX}
                                 fill={VIZ_MUTED}
                                 text-anchor="start"
                                 style={{
@@ -566,7 +609,7 @@ export function RadarView(props: VisRenderProps) {
                             <text
                               x={x}
                               y={y + offsetY}
-                              font-size="12px"
+                              font-size={MICRO_PX}
                               font-weight={600}
                               fill={CHART_LABEL}
                               text-anchor={anchor}
@@ -576,8 +619,8 @@ export function RadarView(props: VisRenderProps) {
                             </text>
                             <text
                               x={x}
-                              y={y + offsetY + 12}
-                              font-size="10px"
+                              y={y + offsetY + AXIS_TICK_OFFSET}
+                              font-size={MICRO_PX}
                               fill={VIZ_MUTED}
                               text-anchor={anchor}
                               data-testid="radar-axis-max"
@@ -611,6 +654,9 @@ export function RadarView(props: VisRenderProps) {
                             stroke-width={1.9}
                             stroke-linejoin="round"
                             stroke-linecap="round"
+                            stroke-dasharray={
+                              RADAR_SERIES_DASH[rank() % RADAR_SERIES_DASH.length]
+                            }
                             opacity={dimmed(entry.name)}
                             data-testid="radar-polygon"
                           >
@@ -644,39 +690,70 @@ export function RadarView(props: VisRenderProps) {
                 data-testid="radar-legend"
               >
                 <For each={series()}>
-                  {(entry) => (
+                  {(entry, index) => (
                     <Box
-                      className="flex items-center gap-1.5"
+                      className="flex items-center"
                       role="listitem"
                       data-testid="radar-legend-item"
                       data-series={entry.name}
-                      onMouseEnter={() => setHoveredSeries(entry.name)}
-                      onMouseLeave={() => setHoveredSeries(null)}
                     >
-                      <svg width="18" height="10" aria-hidden="true" style={{ "flex-shrink": 0 }}>
-                        <rect
-                          x="1"
-                          y="1"
-                          width="16"
-                          height="8"
-                          rx="2"
-                          fill={alpha(entry.color, 0.32)}
-                          stroke={entry.color}
-                          stroke-width="1.4"
-                        />
-                        <circle cx="9" cy="5" r="1.6" fill={entry.color} />
-                      </svg>
-                      <Text span size="xs" c={VIZ_TEXT} className="whitespace-nowrap">
-                        {entry.name}
-                      </Text>
-                      <Text
-                        span
-                        size="xs"
-                        c={VIZ_MUTED}
-                        className="whitespace-nowrap font-mono tabular-nums"
+                      <button
+                        type="button"
+                        className="flex cursor-pointer items-center gap-1.5 rounded-fin border-0 bg-transparent px-1 py-0.5 text-left hover:bg-fin-surface-alt/60"
+                        data-testid="radar-legend-button"
+                        data-series={entry.name}
+                        aria-pressed={activeSeries() === entry.name}
+                        onMouseEnter={() => legendEnter(entry.name)}
+                        onMouseLeave={() => legendLeave(entry.name)}
+                        onFocus={() => legendFocus(entry.name)}
+                        onBlur={() => legendBlur(entry.name)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            legendToggle(entry.name);
+                          }
+                        }}
                       >
-                        {formatSignedPct(entry.values[0] ?? null)}
-                      </Text>
+                        <svg
+                          width="18"
+                          height="10"
+                          aria-hidden="true"
+                          style={{ "flex-shrink": 0 }}
+                        >
+                          <rect
+                            x="0.5"
+                            y="1"
+                            width="17"
+                            height="8"
+                            rx="2"
+                            fill={alpha(entry.color, 0.2)}
+                          />
+                          <line
+                            x1="2"
+                            y1="5"
+                            x2="16"
+                            y2="5"
+                            stroke={entry.color}
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-dasharray={
+                              RADAR_SERIES_DASH[index() % RADAR_SERIES_DASH.length]
+                            }
+                            data-testid="radar-legend-swatch"
+                          />
+                        </svg>
+                        <Text span size="xs" c={VIZ_TEXT} className="whitespace-nowrap">
+                          {entry.name}
+                        </Text>
+                        <Text
+                          span
+                          size="xs"
+                          c={VIZ_MUTED}
+                          className="whitespace-nowrap font-mono tabular-nums"
+                        >
+                          {formatSignedPct(entry.values[0] ?? null)}
+                        </Text>
+                      </button>
                     </Box>
                   )}
                 </For>

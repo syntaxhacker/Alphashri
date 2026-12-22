@@ -16,7 +16,12 @@ logger = logging.getLogger(__name__)
 # Import the detectors package for its side effect: every detector registers
 # itself into ``detectors.common.DETECTORS``.
 from . import detectors  # noqa: F401
-from .detectors.common import DETECTORS, PATTERN_MIN_BARS
+from .detectors.common import (
+    DETECTORS,
+    PATTERN_MIN_BARS,
+    reset_market,
+    set_market,
+)
 from .features import normalize_ohlcv
 from .timeframes import get_timeframe
 
@@ -63,10 +68,12 @@ def _dedupe(hits: list) -> list:
 
 
 def detect_patterns(
-    df: pd.DataFrame | None, timeframe: str, symbol: str = ""
+    df: pd.DataFrame | None, timeframe: str, symbol: str = "", market: str = "india"
 ) -> list:
     """Detect all patterns in ``df`` for ``timeframe`` and ``symbol``.
 
+    ``market`` selects the session clock used by the detectors' display dates
+    (``fmt_date``): IST for India (the default, unchanged) and ET for the US.
     Returns ``[]`` when ``df`` is ``None``/empty or has fewer than the
     timeframe's ``min_bars``. Raises ``ValueError`` for an unknown timeframe.
     """
@@ -74,6 +81,16 @@ def detect_patterns(
     data = normalize_ohlcv(df)
     if data is None or len(data) < spec.min_bars:
         return []
+
+    token = set_market(market)
+    try:
+        return _detect_all(data, spec, timeframe, symbol)
+    finally:
+        reset_market(token)
+
+
+def _detect_all(data, spec, timeframe: str, symbol: str) -> list:
+    """Run every detector on a normalized frame (market already bound)."""
 
     ctx = {
         "symbol": symbol,

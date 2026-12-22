@@ -5,7 +5,6 @@ vi.mock("../state/auth", () => ({
 }));
 
 import { fetchWithAuth } from "../state/auth";
-import { API_BASE } from "./config";
 import { ApiError } from "./apiError";
 import { fetchProfitability } from "./profitability";
 import type { ProfitabilityResponse } from "../types/profitability";
@@ -62,7 +61,6 @@ describe("fetchProfitability", () => {
     expect(url.searchParams.get("universe")).toBe("nifty500");
     expect(mockedFetch.mock.calls[0][1]).toEqual({ signal: undefined });
     expect(result).toEqual(payload);
-    expect(API_BASE).toBeTruthy();
   });
 
   it("passes custom weeks/universe and the AbortSignal through", async () => {

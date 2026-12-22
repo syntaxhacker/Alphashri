@@ -5,22 +5,32 @@ import type { ChartMarket } from "@/utils/chart/time";
 import type { ValueMarket } from "@/api/valueScan";
 import type { MarketUniverse } from "@/types/marketScreener";
 
+// Every member of the MarketUniverse union, so the record stays exhaustive.
 const ALL_UNIVERSES: MarketUniverse[] = [
   "all_equity",
   "nifty500",
+  "nifty200",
+  "nifty100",
   "nifty50",
+  "nifty_midcap_150",
+  "nifty_midcap_100",
+  "nifty_smallcap_250",
+  "nifty_smallcap_100",
+  "banknifty",
+  "sensex",
   "nse_fo",
   "us",
+  "us_sp500",
+  "us_nasdaq",
+  "us_dow",
 ];
 
 describe("marketUniverseToValueMarket", () => {
-  test("maps all five Market universes to their v1 value market", () => {
+  test("maps every Market universe to its v1 value market", () => {
     expect(ALL_UNIVERSES.map((u) => marketUniverseToValueMarket(u))).toEqual([
-      "india",
-      "india",
-      "india",
-      "india",
-      "usa",
+      "india", "india", "india", "india", "india", "india", "india", "india",
+      "india", "india", "india", "india",
+      "usa", "usa", "usa", "usa",
     ]);
   });
 

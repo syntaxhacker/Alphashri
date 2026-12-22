@@ -5,6 +5,7 @@ import { renderSolidHook } from "../test-utils/solidRenderHook";
 import {
   applyLiveCandle,
   candleBucketRolled,
+  isExchangeOpen,
   liveBucketTimestamp,
   quoteDelayLabel,
   useChartLiveCandle,
@@ -20,6 +21,13 @@ const hub = vi.hoisted(() => ({
   setRows: null as null | ((rows: unknown[]) => void),
   setMode: null as null | ((mode: string | null) => void),
 }));
+
+// Fake exchange clock: the hook's session gate reads these, and a test flips
+// them to model the market opening/closing while the chart stays mounted.
+const clock = vi.hoisted(() => ({ india: true, us: true }));
+
+vi.mock("@/state/holidays", () => ({ isMarketOpenNow: () => clock.india }));
+vi.mock("@/utils/marketClock", () => ({ isUsMarketOpen: () => clock.us }));
 
 vi.mock("@/components/window/panels/marketSnapshotHub", async () => {
   const { createSignal } = await import("solid-js");
@@ -44,8 +52,14 @@ vi.mock("@/components/window/panels/marketSnapshotHub", async () => {
   };
 });
 
-function renderLiveHook(overrides: { market?: "india" | "usa" } = {}) {
-  const [symbol] = createSignal("RELIANCE");
+function renderLiveHook(
+  overrides: {
+    market?: "india" | "usa";
+    exchange?: "NSE" | "BSE" | null;
+    symbol?: string;
+  } = {},
+) {
+  const [symbol] = createSignal(overrides.symbol ?? "RELIANCE");
   const [replay, setReplay] = createSignal(false);
   const [marketOpen, setMarketOpen] = createSignal(true);
   const view = renderSolidHook(() =>
@@ -54,6 +68,7 @@ function renderLiveHook(overrides: { market?: "india" | "usa" } = {}) {
       market: () => overrides.market ?? "india",
       replay,
       marketOpen,
+      exchange: () => overrides.exchange ?? null,
     }),
   );
   return { ...view, setReplay, setMarketOpen };
@@ -61,6 +76,8 @@ function renderLiveHook(overrides: { market?: "india" | "usa" } = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clock.india = true;
+  clock.us = true;
   hub.setRows?.([]);
   hub.setMode?.(null);
 });
@@ -104,6 +121,13 @@ describe("useChartLiveCandle", () => {
     view.unmount();
   });
 
+  it("picks the exchange clock by market", () => {
+    clock.india = true;
+    clock.us = false;
+    expect(isExchangeOpen("india")).toBe(true);
+    expect(isExchangeOpen("usa")).toBe(false);
+  });
+
   it("stays unsubscribed while the market is closed and resumes when it opens", () => {
     const view = renderLiveHook();
     expect(hub.acquire).toHaveBeenCalledTimes(1);
@@ -142,6 +166,25 @@ describe("useChartLiveCandle", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     expect(hub.acquire).toHaveBeenCalledTimes(2);
     view.unmount();
+  });
+
+  it("reports no live feed for a BSE symbol and holds no snapshot stream", () => {
+    const view = renderLiveHook({ exchange: "BSE", symbol: "SENSEX" });
+    expect(view.result.current.noLiveFeed()).toBe(true);
+    expect(view.result.current.active()).toBe(false);
+    expect(hub.acquire).not.toHaveBeenCalled();
+    expect(view.result.current.quote()).toBeNull();
+    view.unmount();
+  });
+
+  it("keeps the NSE stream for an NSE or untagged symbol", () => {
+    for (const exchange of ["NSE", null] as const) {
+      const view = renderLiveHook({ exchange });
+      expect(view.result.current.noLiveFeed()).toBe(false);
+      expect(view.result.current.active()).toBe(true);
+      expect(hub.acquire).toHaveBeenCalled();
+      view.unmount();
+    }
   });
 
   it("never labels the quote live, and parses a vendor delay honestly", () => {
@@ -212,5 +255,105 @@ describe("applyLiveCandle", () => {
     const odd: ChartCandle[] = [{ t: "not-a-date", o: 1, h: 1, l: 1, c: 1, v: 0 }];
     expect(candleBucketRolled("not-a-date", "5m", IST, Date.now())).toBe(false);
     expect(applyLiveCandle(odd, 2, "5m", IST)).toHaveLength(1);
+  });
+});
+
+describe("1m live candle", () => {
+  const at = (value: string) => Date.parse(value);
+  const bar = (t: string, c = 100): ChartCandle => ({
+    t,
+    o: c,
+    h: c + 1,
+    l: c - 1,
+    c,
+    v: 42,
+    is_partial: true,
+  });
+
+  it("patches the forming 1m candle in place while the minute matches", () => {
+    const last = bar("2026-12-22T11:10:00+05:30", 100.5);
+    const now = at("2026-12-22T11:10:42+05:30");
+    expect(candleBucketRolled(last.t, "1m", IST, now)).toBe(false);
+
+    const out = applyLiveCandle([last], 101.25, "1m", IST, now);
+    expect(out).toHaveLength(1);
+    // Inside the bar's range only the close moves.
+    expect(out[0]).toEqual({ ...last, c: 101.25 });
+
+    // Prints outside the range extend the running high/low.
+    expect(applyLiveCandle([last], 102.5, "1m", IST, now)[0]).toEqual({
+      ...last,
+      c: 102.5,
+      h: 102.5,
+    });
+    expect(applyLiveCandle([last], 98.75, "1m", IST, now)[0]).toEqual({
+      ...last,
+      c: 98.75,
+      l: 98.75,
+    });
+  });
+
+  it("appends the next 1m candle, opened at the LTP, when the minute rolls", () => {
+    const last = bar("2026-12-22T11:10:00+05:30", 100);
+    const boundary = at("2026-12-22T11:11:00+05:30");
+    // One millisecond before the boundary is still the same bucket.
+    expect(candleBucketRolled(last.t, "1m", IST, boundary - 1)).toBe(false);
+    expect(applyLiveCandle([last], 101, "1m", IST, boundary - 1)).toHaveLength(1);
+
+    expect(candleBucketRolled(last.t, "1m", IST, boundary)).toBe(true);
+    const out = applyLiveCandle([last], 101, "1m", IST, boundary);
+    expect(out).toHaveLength(2);
+    const appended = out[1]!;
+    expect(toEpochMs(appended.t, IST)).toBe(boundary);
+    expect(appended).toMatchObject({ o: 101, h: 101, l: 101, c: 101, v: 0 });
+  });
+
+  it("keys the 1m bucket on the IST minute grid across midnight", () => {
+    const last = "2026-12-22T23:59:00+05:30";
+    expect(candleBucketRolled(last, "1m", IST, at("2026-12-22T23:59:59+05:30"))).toBe(false);
+    const now = at("2026-12-23T00:00:20+05:30");
+    expect(candleBucketRolled(last, "1m", IST, now)).toBe(true);
+    expect(toEpochMs(liveBucketTimestamp(last, "1m", IST, now), IST)).toBe(
+      at("2026-12-23T00:00:00+05:30"),
+    );
+  });
+
+  it("rolls the daily candle at the IST midnight boundary, not UTC's", () => {
+    const last = "2026-12-22";
+    expect(candleBucketRolled(last, "1D", IST, at("2026-12-22T23:59:59+05:30"))).toBe(false);
+    const now = at("2026-12-23T00:00:01+05:30");
+    // Still 22 Dec in UTC - the roll follows the IST session date.
+    expect(new Date(now).toISOString().slice(0, 10)).toBe("2026-12-22");
+    expect(candleBucketRolled(last, "1D", IST, now)).toBe(true);
+    expect(liveBucketTimestamp(last, "1D", IST, now)).toBe("2026-12-23");
+  });
+
+  // Regression: a stringified epoch stamp used to parse to NaN, so the roll
+  // never happened again and the 1m bar stayed frozen on its last timestamp.
+  it("reads stringified epoch stamps (seconds or milliseconds) instead of freezing", () => {
+    const now = at("2026-12-22T11:11:00+05:30");
+    for (const stamp of [String((now - 60_000) / 1000), String(now - 60_000)]) {
+      expect(candleBucketRolled(stamp, "1m", IST, now)).toBe(true);
+      const out = applyLiveCandle(
+        [{ t: stamp, o: 1, h: 1, l: 1, c: 1, v: 0 }],
+        111,
+        "1m",
+        IST,
+        now,
+      );
+      expect(out).toHaveLength(2);
+      expect(toEpochMs(out[1]!.t, IST)).toBe(at("2026-12-22T11:11:00+05:30"));
+    }
+  });
+
+  it("never appends before a candle stamped ahead of the clock", () => {
+    const last = bar("2026-12-22T11:12:00+05:30", 100);
+    const now = at("2026-12-22T11:10:30+05:30");
+    expect(candleBucketRolled(last.t, "1m", IST, now)).toBe(false);
+    const out = applyLiveCandle([last], 101, "1m", IST, now);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.t).toBe(last.t);
+    // Once the wall clock passes the anchor the series rolls again.
+    expect(candleBucketRolled(last.t, "1m", IST, at("2026-12-22T11:13:00+05:30"))).toBe(true);
   });
 });

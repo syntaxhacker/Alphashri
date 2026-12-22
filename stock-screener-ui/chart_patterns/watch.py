@@ -642,6 +642,10 @@ def _arm_computed(
         try:
             from chart_patterns import universes
 
+            if universes.market_for(universe) == "usa":
+                # US scans are scan-only v1: no Watch tab and no US live loop.
+                log.info("breakout watch: US universes are scan-only %r", universe)
+                return []
             symbols = norm_symbols(universes.get_universe(universe))
         except Exception as exc:
             log.warning("breakout watch: unknown universe %r (%s)", universe, exc)

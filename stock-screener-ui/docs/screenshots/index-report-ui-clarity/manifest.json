@@ -1,7 +1,7 @@
 {
   "feature": "index-report-ui-clarity",
   "route": "/report/index",
-  "head": "897a29d98c5f9d378a72e69f0b09ceb02d341c3a",
+  "head": "e6f1c2d345bf632ee2cbf6e65e3c30de7768701a",
   "viewports": [
     1600,
     390

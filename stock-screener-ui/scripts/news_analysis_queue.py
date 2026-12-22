@@ -10,31 +10,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from sqlalchemy import text
-from db.database import SessionLocal, engine
+from db.database import SessionLocal
 from llm_analyzer import article_analyzer
 
 HEADER = f"{'ID':>4} | {'Status':>10} | {'Sentiment':>9} | {'Impact':>6} | {'Headline'}"
 SEP = "-" * len(HEADER)
 
 
-def _ensure_table():
-    with engine.connect() as conn:
-        conn.execute(text("""
-            CREATE TABLE IF NOT EXISTS news_analysis_queue (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                article_id INTEGER NOT NULL,
-                status VARCHAR(20) DEFAULT 'pending',
-                attempt INTEGER DEFAULT 0,
-                error TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                FOREIGN KEY (article_id) REFERENCES news_articles(id)
-            )
-        """))
-
-
 def cmd_enqueue(args):
-    _ensure_table()
     db = SessionLocal()
     try:
         from db.models.news import NewsArticle
@@ -89,7 +72,6 @@ def cmd_enqueue(args):
 
 
 def cmd_process(args):
-    _ensure_table()
     db = SessionLocal()
     try:
         rows = db.execute(
@@ -174,7 +156,6 @@ def cmd_process(args):
 
 
 def cmd_status(args=None):
-    _ensure_table()
     db = SessionLocal()
     try:
         _show_status(db)
@@ -183,7 +164,6 @@ def cmd_status(args=None):
 
 
 def cmd_reset(args=None):
-    _ensure_table()
     db = SessionLocal()
     try:
         db.execute(text("DELETE FROM news_analysis_queue"))

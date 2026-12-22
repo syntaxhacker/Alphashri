@@ -11,6 +11,8 @@ services:
       - "8765:8765"
     environment:
       - PORT=${PORT:-8765}
+      # Explicit dev flag: an unset ENVIRONMENT is no longer treated as local.
+      - ENVIRONMENT=${ENVIRONMENT:-local}
       # First-party loggers only; uvicorn.* is controlled by --log-level.
       - BACKEND_LOG_LEVEL=${BACKEND_LOG_LEVEL:-WARNING}
       - SEED_DATA=true

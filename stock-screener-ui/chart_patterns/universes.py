@@ -11,6 +11,12 @@ static NIFTY constituent list (:mod:`chart_patterns.constituents`).
   ``SG``/``N0`` are excluded.
 * ``nse_fo``      — ``NSE_FO`` equity underlyings (``underlying_type == "EQUITY"``)
 * ``nifty50/100/200/500``, ``banknifty``, ``sensex`` — static constituent lists.
+* ``nifty_midcap_150/100``, ``nifty_smallcap_250/100`` — live NSE index
+  membership (:mod:`chart_patterns.index_members`).
+* ``us_sp500``, ``us_nasdaq``, ``us_dow`` — US index membership from the
+  checked-in snapshot (:mod:`api.us_index_members`). US scans are pattern-scan
+  only (no Watch tab, no US live loop) and there is deliberately no whole-US
+  universe: only these index slices are registered.
 
 The parsed instruments file is cached in-process.
 """
@@ -33,6 +39,25 @@ _CANONICAL = (
 
 _INDEX_IDS = ["nifty50", "nifty100", "nifty200", "nifty500", "banknifty", "sensex"]
 
+#: Universe ids resolved from live NSE index membership
+#: (:mod:`chart_patterns.index_members`) instead of a bundled static list.
+_INDEX_MEMBERSHIP_UNIVERSES = {
+    "nifty_midcap_150": "NIFTYMIDCAP150",
+    "nifty_midcap_100": "NIFTYMIDCAP100",
+    "nifty_smallcap_250": "NIFTYSMLCAP250",
+    "nifty_smallcap_100": "NIFTYSMLCAP100",
+}
+
+#: US index slices scanned by the pattern scanner. Backed by the checked-in
+#: membership snapshot (:mod:`api.us_index_members`); there is deliberately no
+#: whole-US universe. Ids mirror the market screen's US universe vocabulary.
+_US_INDEX_MEMBERSHIP_UNIVERSES = {
+    "us_sp500": "SP500",
+    "us_nasdaq": "NASDAQ100",
+    "us_dow": "DOW30",
+}
+_US_UNIVERSE_IDS = tuple(_US_INDEX_MEMBERSHIP_UNIVERSES)
+
 # Equity-like NSE_EQ series beyond plain "EQ" that are still tradeable equity.
 # Debt series (e.g. "SG", "N0", ...) are deliberately NOT listed here.
 FALLBACK_SERIES = ("BE", "BZ", "SM", "ST", "SZ", "IV", "RR", "E1")
@@ -52,6 +77,10 @@ _LABELS = {
     "nifty500": "NIFTY 500",
     "banknifty": "Bank Nifty",
     "sensex": "Sensex",
+    # US index slices: labels mirror api.us_index_members.US_INDICES.
+    "us_sp500": "S&P 500",
+    "us_nasdaq": "Nasdaq-100",
+    "us_dow": "Dow Jones Industrial Average",
 }
 
 _INSTRUMENTS_PATH_OVERRIDE: Path | None = None
@@ -134,7 +163,8 @@ def get_universe(universe_id: str) -> list[str]:
     """Return constituent symbols for ``universe_id``.
 
     Raises:
-        ValueError: for an unknown universe id.
+        ValueError: for an unknown universe id, or when a live index
+            membership cannot be resolved.
     """
     uid = (universe_id or "").strip().lower()
     if uid == "all_equity":
@@ -145,6 +175,29 @@ def get_universe(universe_id: str) -> list[str]:
         return list(_load()["nse_fo"])
     if uid == "indices":
         return [row["id"] for row in INDIAN_INDICES]
+    us_index_id = _US_INDEX_MEMBERSHIP_UNIVERSES.get(uid)
+    if us_index_id is not None:
+        # Lazy: api.us_index_members reads the checked-in snapshot only, but
+        # keeping it out of module import preserves the package's import graph.
+        from api.us_index_members import members_for_us_index
+
+        members = members_for_us_index(us_index_id)
+        if members is None:
+            raise ValueError(
+                f"Universe {universe_id!r} is unavailable: no constituents for {us_index_id}"
+            )
+        return list(members)
+    index_id = _INDEX_MEMBERSHIP_UNIVERSES.get(uid)
+    if index_id is not None:
+        # Lazy: index_members pulls api.tv, which must not load at module import.
+        from .index_members import members_for_index
+
+        members = members_for_index(index_id)
+        if members is None:
+            raise ValueError(
+                f"Universe {universe_id!r} is unavailable: no constituents for {index_id}"
+            )
+        return list(members)
     if uid in CONSTITUENTS:
         return list(CONSTITUENTS[uid])
     raise ValueError(f"Unknown universe {universe_id!r}")
@@ -159,6 +212,29 @@ def fallback_equity() -> list[str]:
     """
     data = _load()
     return sorted(set(data["all_equity_tradeable"]) - set(data["all_equity"]))
+
+
+def market_for(universe_id: str) -> str:
+    """Market a universe belongs to: ``"usa"`` for the US index slices, else ``"india"``.
+
+    Only the three registered US index universes map to ``"usa"``. ``"custom"``
+    (explicit symbol scopes) stays ``"india"`` by default: a custom US scan
+    passes one of the US universe ids as its market hint and is documented to
+    share the ``custom`` storage namespace with India (residual same-ticker
+    collision risk, see the scan API).
+    """
+    uid = (universe_id or "").strip().lower()
+    return "usa" if uid in _US_INDEX_MEMBERSHIP_UNIVERSES else "india"
+
+
+def _us_members(universe_id: str) -> list[str] | None:
+    """Members of one US index slice, or ``None`` when unavailable."""
+    try:
+        from api.us_index_members import members_for_us_index
+
+        return members_for_us_index(_US_INDEX_MEMBERSHIP_UNIVERSES[universe_id])
+    except Exception:
+        return None
 
 
 def list_universes() -> list[dict]:
@@ -177,4 +253,11 @@ def list_universes() -> list[dict]:
         out.append(
             {"id": uid, "label": _LABELS[uid], "count": len(CONSTITUENTS.get(uid, []))}
         )
+    for uid in _US_UNIVERSE_IDS:
+        members = _us_members(uid)
+        out.append({
+            "id": uid,
+            "label": _LABELS[uid],
+            "count": len(members) if members is not None else 0,
+        })
     return out

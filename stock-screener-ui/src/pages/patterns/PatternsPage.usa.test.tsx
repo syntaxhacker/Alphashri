@@ -9,10 +9,20 @@ import {
   testHooks,
 } from "./PatternsPage.mainHarness";
 import { PatternsPage } from "./PatternsPage";
-import { PATTERNS_USA_GUIDANCE } from "./page/usePatternsPage";
+import {
+  PATTERNS_USA_GUIDANCE,
+  PATTERNS_WATCH_INDIA_ONLY_GUIDANCE,
+} from "./page/usePatternsPage";
 
 const { afterEach, beforeEach, describe, expect, test, cleanup, fireEvent, screen, waitFor } =
   testHooks;
+
+const US_UNIVERSES = [
+  { id: "nifty500", label: "Nifty 500", count: 500 },
+  { id: "us_sp500", label: "S&P 500", count: 503 },
+  { id: "us_nasdaq", label: "Nasdaq-100", count: 101 },
+  { id: "us_dow", label: "Dow 30", count: 30 },
+];
 
 function setHomeMarket(value: string | null) {
   if (value == null) window.localStorage.removeItem("home.market");
@@ -144,5 +154,80 @@ describe("PatternsPage USA guard", () => {
     r(() => <PatternsPage {...indiaProps} />);
     expect(screen.queryByTestId("patterns-usa-unavailable")).not.toBeInTheDocument();
     expect(screen.getByTestId("patterns-list-row-IRCON-falling_wedge")).toBeInTheDocument();
+  });
+
+  // ---- US index universes: the guard lifts once the backend serves them ----
+
+  test("a served US index universe lifts the guard, paints rows and enables scan", () => {
+    const props = makeProps({
+      universe: "us_sp500",
+      universes: US_UNIVERSES,
+      results: [makeHit()],
+      total: 1,
+    });
+    r(() => <PatternsPage {...props} />);
+
+    expect(screen.queryByTestId("patterns-usa-unavailable")).not.toBeInTheDocument();
+    expect(screen.getByTestId("patterns-list-row-IRCON-falling_wedge")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-scan-again")).toBeEnabled();
+    expect(screen.getByTestId("patterns-scan-again")).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(screen.getByTestId("patterns-scan-again"));
+    expect(props.scan).toHaveBeenCalledTimes(1);
+  });
+
+  test("home market USA maps an Indian universe onto us_sp500 when US universes are served", async () => {
+    setHomeMarket("usa");
+    const setUniverse = vi.fn();
+    const props = makeProps({ universe: "nifty500", universes: US_UNIVERSES, setUniverse });
+    r(() => <PatternsPage {...props} />);
+
+    expect(screen.queryByTestId("patterns-usa-unavailable")).not.toBeInTheDocument();
+    await waitFor(() => expect(setUniverse).toHaveBeenCalledWith("us_sp500"));
+  });
+
+  test("the user's picked US universe wins over the us_sp500 default", async () => {
+    setHomeMarket("usa");
+    const setUniverse = vi.fn();
+    const props = makeProps({ universe: "us_nasdaq", universes: US_UNIVERSES, setUniverse });
+    r(() => <PatternsPage {...props} />);
+
+    expect(screen.queryByTestId("patterns-usa-unavailable")).not.toBeInTheDocument();
+    // Give the mapping effect a chance to (wrongly) fire.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(setUniverse).not.toHaveBeenCalled();
+  });
+
+  test("the USA alias maps onto us_sp500 once US universes are served", async () => {
+    const setUniverse = vi.fn();
+    const props = makeProps({ universe: "us", universes: US_UNIVERSES, setUniverse });
+    r(() => <PatternsPage {...props} />);
+
+    expect(screen.queryByTestId("patterns-usa-unavailable")).not.toBeInTheDocument();
+    await waitFor(() => expect(setUniverse).toHaveBeenCalledWith("us_sp500"));
+  });
+
+  test("an unserved US universe keeps the fallback guard", () => {
+    // Backend has not shipped the US universes yet: the old guard is the fallback.
+    const props = makeProps({ universe: "us_sp500", universes: [{ id: "nifty500", label: "Nifty 500", count: 500 }] });
+    r(() => <PatternsPage {...props} />);
+
+    expect(screen.getByTestId("patterns-usa-unavailable")).toHaveTextContent(PATTERNS_USA_GUIDANCE);
+    expect(screen.getByTestId("patterns-scan-again")).toBeDisabled();
+  });
+
+  test("Watch stays India-only for a US market and says so instead of the page guard", async () => {
+    const props = makeProps({
+      tab: "watch",
+      universe: "us_sp500",
+      universes: US_UNIVERSES,
+    });
+    r(() => <PatternsPage {...props} />);
+
+    expect(await screen.findByTestId("patterns-watch-india-only")).toHaveTextContent(
+      PATTERNS_WATCH_INDIA_ONLY_GUIDANCE,
+    );
+    expect(PATTERNS_WATCH_INDIA_ONLY_GUIDANCE).toContain("Indian listings only");
+    expect(screen.queryByTestId("patterns-usa-unavailable")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("watch-view")).not.toBeInTheDocument();
   });
 });

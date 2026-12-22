@@ -13,14 +13,16 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 import math
+import os
 import secrets
 import threading
 import time
 import weakref
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr
+from sqlalchemy import or_, update
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
 import config
@@ -33,6 +35,31 @@ JWT_SECRET_KEY = config.JWT_SECRET_KEY
 JWT_ALGORITHM = config.JWT_ALGORITHM
 ACCESS_TOKEN_EXPIRE_HOURS = config.ACCESS_TOKEN_EXPIRE_MINUTES // 60
 REFRESH_TOKEN_EXPIRE_DAYS = config.REFRESH_TOKEN_EXPIRE_DAYS
+
+# --- Credential policy -------------------------------------------------------
+# bcrypt silently truncates past 72 bytes, so the limit is enforced before
+# hashing instead of letting two different long passwords verify as equal.
+MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_BYTES = 72
+
+# Login throttling: a sliding window of failures per client IP and per account.
+# Both counters are incremented by one failure and either one can lock the
+# attempt, so rotating the email does not bypass the IP limit and rotating the
+# IP does not bypass the account limit.
+def _env_int(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.getenv(name, "") or default))
+    except ValueError:
+        return default
+
+
+LOGIN_MAX_ATTEMPTS = _env_int("AUTH_LOGIN_MAX_ATTEMPTS", 5)
+LOGIN_ATTEMPT_WINDOW_SECONDS = _env_int("AUTH_LOGIN_WINDOW_SECONDS", 900)
+
+# Unknown accounts still run one bcrypt comparison against this dummy hash, so
+# the response time does not reveal whether the email exists. Cost 12 matches
+# hash_password()'s default and it is a public constant, never a credential.
+_DUMMY_PASSWORD_HASH = "$2b$12$yjELD7h076CXwsGUmYkDHucUpv2JjmF5Pg/s73q9NntwT8ARLtN1u"
 
 
 # Router
@@ -154,6 +181,276 @@ def invalidate_user_cache(user_id: Optional[int] = None, db: Optional[Session] =
                     bucket.pop(key, None)
 
 
+# --- Login throttling --------------------------------------------------------
+_login_failures: dict[tuple[str, str], list[float]] = {}
+_login_lock = threading.Lock()
+_LOGIN_FAILURES_MAX_KEYS = 10_000
+
+
+def _trusted_proxy_networks() -> list:
+    """Parsed TRUSTED_PROXY_IPS (IPs or CIDRs); malformed entries are ignored."""
+    from ipaddress import ip_network
+
+    raw = getattr(config, "TRUSTED_PROXY_IPS", ()) or ()
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    networks = []
+    for entry in raw:
+        try:
+            networks.append(ip_network(str(entry).strip(), strict=False))
+        except ValueError:
+            continue
+    return networks
+
+
+def _is_trusted_proxy(host: str) -> bool:
+    from ipaddress import ip_address
+
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return False
+    return any(address in network for network in _trusted_proxy_networks())
+
+
+def _client_ip(request: Optional[Request]) -> str:
+    """Client address for throttling.
+
+    X-Forwarded-For is only honoured when the socket peer is a configured
+    trusted proxy (TRUSTED_PROXY_IPS); otherwise anyone could spoof the header
+    and aim failures at a third party's bucket. Walking the chain from the
+    right skips our proxies and stops at the first address they did not
+    append, so a client-supplied prefix cannot win either.
+    """
+    if request is None:
+        return "unknown"
+    peer = request.client.host if request.client is not None else None
+    peer = peer or "unknown"
+    if peer == "unknown" or not _is_trusted_proxy(peer):
+        return peer
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
+        for hop in reversed(hops):
+            if not _is_trusted_proxy(hop):
+                return hop[:64]
+        if hops:
+            return hops[0][:64]
+    return peer
+
+
+def _recent_failures(key: tuple[str, str], now: float) -> list[float]:
+    entries = _login_failures.get(key, [])
+    fresh = [t for t in entries if now - t < LOGIN_ATTEMPT_WINDOW_SECONDS]
+    if fresh:
+        _login_failures[key] = fresh
+    else:
+        _login_failures.pop(key, None)
+    return fresh
+
+
+def _login_retry_after(ip: str, email: str) -> int:
+    """Seconds until a locked IP/account may retry, or 0 when not locked."""
+    now = time.monotonic()
+    with _login_lock:
+        retry = 0.0
+        for key in (("ip", ip), ("account", email)):
+            entries = _recent_failures(key, now)
+            if len(entries) >= LOGIN_MAX_ATTEMPTS:
+                retry = max(retry, entries[0] + LOGIN_ATTEMPT_WINDOW_SECONDS - now)
+        return max(0, math.ceil(retry))
+
+
+def _record_login_failure(ip: str, email: str) -> None:
+    now = time.monotonic()
+    with _login_lock:
+        for key in (("ip", ip), ("account", email)):
+            entries = _recent_failures(key, now)
+            entries.append(now)
+            _login_failures[key] = entries
+        # Credential stuffing with random emails must not grow this forever.
+        if len(_login_failures) > _LOGIN_FAILURES_MAX_KEYS:
+            for key in [
+                k for k, v in _login_failures.items()
+                if not v or now - v[-1] >= LOGIN_ATTEMPT_WINDOW_SECONDS
+            ]:
+                _login_failures.pop(key, None)
+            if len(_login_failures) > _LOGIN_FAILURES_MAX_KEYS:
+                _login_failures.clear()
+
+
+def _clear_login_failures(email: str) -> None:
+    with _login_lock:
+        _login_failures.pop(("account", email), None)
+
+
+def reset_login_throttle() -> None:
+    """Drop every counter (tests, or an operator after fixing a lockout)."""
+    with _login_lock:
+        _login_failures.clear()
+
+
+# --- Access-token deny list --------------------------------------------------
+# Access tokens carry the refresh session id ("sid") and are checked against
+# the sessions table, so a normal logout kills them durably. This in-memory
+# list covers the remaining case: a token minted without a session (legacy or
+# service tokens) that was explicitly logged out. Entries are bounded by the
+# token expiry and pruned lazily.
+_revoked_jtis: dict[str, float] = {}
+_revoked_lock = threading.Lock()
+_REVOKED_JTI_MAX_ENTRIES = 4096
+
+
+def _deny_access_token(payload: dict) -> None:
+    jti = payload.get("jti")
+    if not jti:
+        return
+    expires_at = payload.get("exp")
+    if expires_at is None:
+        expires_at = time.time() + ACCESS_TOKEN_EXPIRE_HOURS * 3600
+    with _revoked_lock:
+        now = time.time()
+        if len(_revoked_jtis) >= _REVOKED_JTI_MAX_ENTRIES:
+            for key, value in list(_revoked_jtis.items()):
+                if value <= now:
+                    _revoked_jtis.pop(key, None)
+            if len(_revoked_jtis) >= _REVOKED_JTI_MAX_ENTRIES:
+                _revoked_jtis.clear()
+        _revoked_jtis[str(jti)] = float(expires_at)
+
+
+def _is_access_token_denied(jti: Optional[str]) -> bool:
+    if not jti:
+        return False
+    with _revoked_lock:
+        expires_at = _revoked_jtis.get(jti)
+        if expires_at is None:
+            return False
+        if expires_at <= time.time():
+            _revoked_jtis.pop(jti, None)
+            return False
+        return True
+
+
+def reset_revoked_tokens() -> None:
+    with _revoked_lock:
+        _revoked_jtis.clear()
+
+
+# --- Session helpers ---------------------------------------------------------
+def _not_revoked(model) -> object:
+    """SQL predicate for "still active", treating the legacy NULL as False."""
+    return or_(model.revoked.is_(False), model.revoked.is_(None))
+
+
+def _session_is_active(db: Session, session_id: str) -> bool:
+    """Whether the refresh session behind an access token is still valid."""
+    from db.models import UserSession as _UserSession
+
+    lookup = _lookup_session(db)
+    session = lookup if lookup is not None else db
+    try:
+        row = session.query(_UserSession).filter(_UserSession.id == session_id).first()
+        if row is None or bool(row.revoked):
+            return False
+        expires_at = row.expires_at
+        if expires_at is not None:
+            if expires_at.tzinfo is not None:
+                expires_at = expires_at.astimezone(timezone.utc).replace(tzinfo=None)
+            if expires_at <= datetime.utcnow():
+                return False
+        return True
+    finally:
+        if lookup is not None:
+            session.close()
+
+
+def _revoke_session(db: Session, jti: str, user_id: Optional[int] = None) -> int:
+    """Atomically revoke one session row; returns the number of rows changed."""
+    from db.models import UserSession as _UserSession
+
+    stmt = update(_UserSession).where(
+        _UserSession.id == jti, _not_revoked(_UserSession)
+    )
+    if user_id is not None:
+        stmt = stmt.where(_UserSession.user_id == user_id)
+    result = db.execute(stmt.values(revoked=True))
+    db.commit()
+    return int(result.rowcount or 0)
+
+
+def _revoke_all_sessions(db: Session, user_id: int) -> int:
+    from db.models import UserSession as _UserSession
+
+    result = db.execute(
+        update(_UserSession)
+        .where(_UserSession.user_id == user_id, _not_revoked(_UserSession))
+        .values(revoked=True)
+    )
+    db.commit()
+    invalidate_user_cache(user_id)
+    return int(result.rowcount or 0)
+
+
+def _rotate_refresh_session(db: Session, jti: str, user_id: int) -> Optional[str]:
+    """Consume a refresh session exactly once and mint its successor.
+
+    The conditional UPDATE is the whole decision: two concurrent refreshes of
+    the same token cannot both see ``revoked == False`` and both win. The
+    successor row is inserted in the *same transaction* as that UPDATE, so a
+    losing replay's family revoke can never commit in between and miss it: the
+    replay only becomes possible after this transaction commits, and its
+    ``UPDATE ... WHERE NOT revoked`` then sees the new row too.
+
+    Returns the new refresh token on success. Losing the race means the token
+    was already used (or never existed); if the row exists it is a replay, so
+    every session of that user is revoked and None is returned.
+    """
+    from db.models import UserSession as _UserSession
+
+    expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    new_jti = secrets.token_hex(16)
+    result = db.execute(
+        update(_UserSession)
+        .where(
+            _UserSession.id == jti,
+            _UserSession.user_id == user_id,
+            _not_revoked(_UserSession),
+        )
+        .values(revoked=True)
+    )
+    if int(result.rowcount or 0) == 1:
+        db.add(_UserSession(id=new_jti, user_id=user_id, expires_at=expire))
+        db.commit()
+        return _refresh_token_jwt(user_id, new_jti, expire)
+
+    db.commit()
+    replayed = db.query(_UserSession).filter(
+        _UserSession.id == jti, _UserSession.user_id == user_id
+    ).first()
+    if replayed is not None:
+        _revoke_all_sessions(db, user_id)
+    return None
+
+
+def _token_jti(token: str) -> Optional[str]:
+    payload = decode_token(token)
+    return payload.get("jti") if payload else None
+
+
+def _validate_password(password: str) -> None:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Password must be at least {MIN_PASSWORD_LENGTH} characters",
+        )
+    if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Password must be at most {MAX_PASSWORD_BYTES} bytes",
+        )
+
+
 # Pydantic models
 class UserRegister(BaseModel):
     email: EmailStr
@@ -215,8 +512,17 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 # JWT utilities
-def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None) -> tuple[str, str]:
-    """Create access token and return (token, jti)."""
+def create_access_token(
+    user_id: int,
+    expires_delta: Optional[timedelta] = None,
+    session_id: Optional[str] = None,
+) -> tuple[str, str]:
+    """Create access token and return (token, jti).
+
+    ``session_id`` ties the access token to the refresh session it was issued
+    with, so revoking that session (logout, rotation, replay) also invalidates
+    the access token instead of leaving it live for its full 24 hours.
+    """
     import jwt
 
     if expires_delta:
@@ -233,19 +539,16 @@ def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None)
         "exp": expire,
         "iat": datetime.now(timezone.utc),
     }
+    if session_id:
+        payload["sid"] = session_id
 
     token = jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
     return token, jti
 
 
-def create_refresh_token(user_id: int, db: Session) -> str:
-    """Create refresh token and store session in database."""
+def _refresh_token_jwt(user_id: int, jti: str, expire: datetime) -> str:
+    """Sign a refresh JWT for an already-decided session id/expiry."""
     import jwt
-
-    from db.models import UserSession as _UserSession
-
-    expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
-    jti = secrets.token_hex(16)
 
     payload = {
         "sub": str(user_id),
@@ -254,8 +557,16 @@ def create_refresh_token(user_id: int, db: Session) -> str:
         "exp": expire,
         "iat": datetime.now(timezone.utc),
     }
+    return jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
 
-    token = jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
+
+def create_refresh_token(user_id: int, db: Session) -> str:
+    """Create refresh token and store session in database."""
+    from db.models import UserSession as _UserSession
+
+    expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
+    jti = secrets.token_hex(16)
+    token = _refresh_token_jwt(user_id, jti, expire)
 
     # Store session in database
     session = _UserSession(
@@ -341,8 +652,19 @@ def get_current_user(
         raise _unauthorized("Invalid token: malformed subject")
 
     token_id = payload.get("jti")
+    if _is_access_token_denied(token_id):
+        raise _unauthorized("Token has been revoked")
+
     user = _cached_user(db, user_id, token_id)
     if user is None:
+        # The session check only runs on a cache miss: every revocation path
+        # invalidates the cache, so a warm entry cannot outlive a logout, and
+        # the hot path stays free of I/O. Across processes the TTL (45s)
+        # bounds the staleness.
+        session_id = payload.get("sid")
+        if session_id and not _session_is_active(db, session_id):
+            raise _unauthorized("Session has been revoked")
+
         from db.models import User as _User
 
         # Own short-lived session: the request session is neither queried
@@ -365,6 +687,16 @@ def get_current_user(
     return user
 
 
+def require_admin(user=Depends(get_current_user)):
+    """Dependency for endpoints that change global (not per-user) state."""
+    if not getattr(user, "is_admin", False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required",
+        )
+    return user
+
+
 # API Endpoints
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(
@@ -374,14 +706,20 @@ def register(
     """Register a new user."""
     from db.models import User as _User
 
-    hashed_password = hash_password(user_data.password)
+    _validate_password(user_data.password)
 
     existing_user = db.query(_User).filter(_User.email == user_data.email).first()
     if existing_user:
+        # One bcrypt comparison for the duplicate too, so the response time
+        # matches a real insert, and the detail names neither the email nor
+        # the fact that it is taken (account enumeration).
+        verify_password(user_data.password, existing_user.hashed_password)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Email already registered"
+            detail="Registration failed",
         )
+
+    hashed_password = hash_password(user_data.password)
 
     user = _User(
         email=user_data.email,
@@ -393,8 +731,8 @@ def register(
     db.refresh(user)
 
     # Create tokens
-    access_token, _ = create_access_token(user.id)
     refresh_token = create_refresh_token(user.id, db)
+    access_token, _ = create_access_token(user.id, session_id=_token_jti(refresh_token))
 
     return TokenResponse(
         access_token=access_token,
@@ -406,30 +744,56 @@ def register(
 @router.post("/login", response_model=TokenResponse)
 def login(
     credentials: UserLogin,
+    request: Request,
     db: Session = Depends(get_db)
 ):
     """Login and get tokens."""
     from db.database import retry_on_sqlite_lock
+
+    email = credentials.email.lower()
+    ip = _client_ip(request)
+
+    retry_after = _login_retry_after(ip, email)
+    if retry_after:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many login attempts. Try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
 
     def _login_once():
         from db.models import User as _User
 
         user = db.query(_User).filter(_User.email == credentials.email).first()
 
-        if user is None or not verify_password(credentials.password, user.hashed_password):
+        if user is None:
+            # Same bcrypt cost as the real check below: a missing account must
+            # not answer measurably faster than a wrong password.
+            verify_password(credentials.password, _DUMMY_PASSWORD_HASH)
+            raise _unauthorized("Invalid email or password")
+
+        if not verify_password(credentials.password, user.hashed_password):
             raise _unauthorized("Invalid email or password")
 
         if not user.is_active:
             raise _unauthorized("User account is disabled")
 
         # Create tokens
-        access_token, _ = create_access_token(user.id)
         refresh_token = create_refresh_token(user.id, db)
+        access_token, _ = create_access_token(
+            user.id, session_id=_token_jti(refresh_token)
+        )
         return access_token, refresh_token
 
     # A background writer can hold SQLite's single write lock while the
     # session row is inserted; retry the transient lock instead of a 500.
-    access_token, refresh_token = retry_on_sqlite_lock(_login_once, session=db)
+    try:
+        access_token, refresh_token = retry_on_sqlite_lock(_login_once, session=db)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            _record_login_failure(ip, email)
+        raise
+    _clear_login_failures(email)
 
     return TokenResponse(
         access_token=access_token,
@@ -443,7 +807,13 @@ def refresh_token(
     refresh_data: RefreshRequest,
     db: Session = Depends(get_db)
 ):
-    """Refresh access token using refresh token."""
+    """Refresh access token using refresh token.
+
+    Rotation is single-use: the old session is consumed atomically. Replaying
+    an already-used token revokes every session of the user, because a replay
+    means the token leaked (or the client raced itself) and none of them can
+    be trusted.
+    """
     payload = decode_token(refresh_data.refresh_token)
 
     if payload is None or payload.get("type") != "refresh":
@@ -453,26 +823,28 @@ def refresh_token(
         )
 
     jti = payload.get("jti")
-    user_id = int(payload.get("sub"))
+    try:
+        user_id = int(payload.get("sub"))
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired refresh token",
+        )
 
-    from db.models import UserSession as _UserSession
-
-    session = db.query(_UserSession).filter(
-        _UserSession.id == jti,
-        _UserSession.user_id == user_id,
-        _UserSession.revoked == False,
-    ).first()
-    if session is None:
+    new_refresh_token = _rotate_refresh_session(db, jti, user_id) if jti else None
+    if not new_refresh_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session not found or revoked",
         )
-    session.revoked = True
-    db.commit()
 
-    # Create new tokens
-    access_token, _ = create_access_token(user_id)
-    new_refresh_token = create_refresh_token(user_id, db)
+    # The old access token is tied to the consumed session; drop the cached
+    # user so the next request re-checks it instead of serving it for the TTL.
+    invalidate_user_cache(user_id)
+
+    access_token, _ = create_access_token(
+        user_id, session_id=_token_jti(new_refresh_token)
+    )
 
     return TokenResponse(
         access_token=access_token,
@@ -481,33 +853,58 @@ def refresh_token(
     )
 
 
+class LogoutRequest(BaseModel):
+    refresh_token: Optional[str] = None
+
+
 @router.post("/logout")
 def logout(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    request: Request,
+    body: Optional[LogoutRequest] = Body(default=None),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     db: Session = Depends(get_db)
 ):
-    """Logout and revoke current session."""
-    if credentials is None:
-        return {"message": "Logged out"}
+    """Logout and revoke the current session.
 
-    payload = decode_token(credentials.credentials)
+    The browser sends the refresh token in the JSON body (and its access token
+    in the Authorization header), so both sources are honoured. Revoking the
+    refresh session also kills every access token minted from it.
+    """
+    tokens = []
+    if body is not None and body.refresh_token:
+        tokens.append(body.refresh_token)
+    if credentials is not None and credentials.credentials:
+        tokens.append(credentials.credentials)
 
-    if payload and payload.get("type") == "refresh":
-        jti = payload.get("jti")
-        from db.models import UserSession as _UserSession
+    subjects: set[int] = set()
+    for token in tokens:
+        payload = decode_token(token)
+        if not payload:
+            continue
 
-        session = db.query(_UserSession).filter(_UserSession.id == jti).first()
-        if session:
-            session.revoked = True
-            db.commit()
-
-    subject = payload.get("sub") if payload else None
-    if subject is not None:
         try:
-            invalidate_user_cache(int(subject))
-        except (ValueError, TypeError):
+            if payload.get("sub") is not None:
+                subjects.add(int(payload.get("sub")))
+        except (TypeError, ValueError):
             pass
 
+        jti = payload.get("jti")
+        token_type = payload.get("type")
+        if token_type == "refresh" and jti:
+            _revoke_session(db, jti)
+        elif token_type == "access":
+            # Deny the exact token even when it has no session to revoke, and
+            # revoke its session when it has one.
+            _deny_access_token(payload)
+            session_id = payload.get("sid")
+            if session_id:
+                _revoke_session(db, session_id)
+
+    for user_id in subjects:
+        invalidate_user_cache(user_id)
+
+    if not tokens:
+        return {"message": "Logged out"}
     return {"message": "Logged out successfully"}
 
 

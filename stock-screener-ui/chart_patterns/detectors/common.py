@@ -6,6 +6,7 @@ and register themselves into :data:`DETECTORS` via :func:`register`.
 
 from __future__ import annotations
 
+import contextvars
 import math
 from dataclasses import dataclass, field
 from typing import Callable
@@ -193,23 +194,60 @@ PATTERN_MIN_BARS: dict[str, int] = {
 
 
 
+_MARKET = contextvars.ContextVar("chart_patterns_market", default="india")
+
+
+def current_market() -> str:
+    """Market the current detection run belongs to (``"india"``/``"usa"``)."""
+    return _MARKET.get()
+
+
+def set_market(market: str):
+    """Bind the detection market for this context; returns a reset token.
+
+    ``engine.detect_patterns`` sets it around a run so every ``fmt_date``
+    inside the detectors labels bars in the market's own session clock (ET for
+    the US, IST for India). Unknown/empty values keep the India default.
+    """
+    key = "usa" if str(market or "").strip().lower() in ("usa", "us") else "india"
+    return _MARKET.set(key)
+
+
+def reset_market(token) -> None:
+    """Restore the previous market binding (never raises)."""
+    try:
+        _MARKET.reset(token)
+    except Exception:
+        pass
+
+
 def fmt_date(ts) -> str:
-    """Human-readable IST session timestamp (kept short for display fields).
+    """Human-readable session timestamp (kept short for display fields).
 
     Candle indexes are UTC: a daily bar stamped 18:30Z belongs to the *next*
     IST session, so formatting the raw index labels the pattern a day early.
+    In a US detection run (``set_market("usa")``) the same bar is labeled in
+    the ET session clock instead.
     """
     try:
         stamp = pd.Timestamp(ts)
         if stamp.tz is None:
             stamp = stamp.tz_localize("UTC")
-        # Midnight in either zone marks a daily bar: the feed stamps daily bars
-        # at 18:30Z (IST midnight), older frames at 00:00Z.
-        daily = (
-            stamp.hour == 0 and stamp.minute == 0 and stamp.second == 0
-        )
-        stamp = stamp.tz_convert(config.IST)
-        daily = daily or (stamp.hour == 0 and stamp.minute == 0 and stamp.second == 0)
+        if current_market() == "usa":
+            from market_data.providers.sessions import ET
+
+            stamp = stamp.tz_convert(ET)
+            daily = (
+                stamp.hour == 0 and stamp.minute == 0 and stamp.second == 0
+            )
+        else:
+            # Midnight in either zone marks a daily bar: the feed stamps daily
+            # bars at 18:30Z (IST midnight), older frames at 00:00Z.
+            daily = (
+                stamp.hour == 0 and stamp.minute == 0 and stamp.second == 0
+            )
+            stamp = stamp.tz_convert(config.IST)
+            daily = daily or (stamp.hour == 0 and stamp.minute == 0 and stamp.second == 0)
     except (TypeError, ValueError, AttributeError):
         return str(ts)
     if daily:

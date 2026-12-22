@@ -39,6 +39,7 @@ import {
 import { useNotifierStore } from "../../state/notifierStore";
 import { getStoredUser } from "../../state/auth";
 import type { NotifierPrefs, NotifierSeverity as StoreSeverity } from "../../api/notifier";
+import { IndexAlertsSection } from "./IndexAlertsSection";
 
 /**
  * Wiring (V503, PLAN §3.1/§4.2): with no `events` prop the drawer is
@@ -1808,6 +1809,11 @@ export function NotificationsDrawer(props: NotificationsDrawerProps) {
                   </div>
                 )}
               </For>
+              {/* Index alert rules are server-backed, so the controlled
+                  drawer (tests/storybook) never mounts the section. */}
+              <Show when={storeMode()}>
+                <IndexAlertsSection />
+              </Show>
             </div>
             </ScrollArea>
             <div

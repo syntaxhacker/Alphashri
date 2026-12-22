@@ -5,7 +5,7 @@ import { buildAppliedFilterChips } from "@/components/patterns/AppliedFilters";
 import { formatTfLabel, lastNHitsPerTimeframe, matrixTfOrder, type PatternMatrixRow } from "@/components/patterns/symbolMatrix";
 import { ALL_TIMEFRAMES_VALUE, FALLBACK_TIMEFRAMES, TIMEFRAME_ORDER } from "@/config/patterns";
 import { filterByIndexGroup, type IndexGroup } from "@/config/indexGroups";
-import { DEFAULT_PATTERN_FILTERS, getChartPatternsState, hasRestrictiveFilter, isLiveUniverse, loadMoreResults, normalizeSearchQuery, subscribeToFields } from "@/state/chartPatterns";
+import { DEFAULT_PATTERN_FILTERS, getChartPatternsState, hasRestrictiveFilter, isLiveUniverse, loadMoreResults, normalizeSearchQuery, subscribeToFields, availableUsPatternUniverses, isUsPatternUniverse, preferredUsPatternUniverse } from "@/state/chartPatterns";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import type { PatternFullscreenViewProps } from "@/components/patterns/PatternFullscreenView";
@@ -37,6 +37,14 @@ import { normalizeHomeMarket, type HomeMarket } from "@/config/homeMarket";
 /** Single calm copy for the USA guard (no scan/filter error can compete with it). */
 export const PATTERNS_USA_GUIDANCE =
   "Patterns scanning covers Indian listings only — switch the home market to India to see patterns.";
+
+/**
+ * Watch-tab copy when the active market is US. Watch stays India-only even
+ * while Scan serves the US index universes, so it says so on its own instead
+ * of inheriting the whole-page USA guard.
+ */
+export const PATTERNS_WATCH_INDIA_ONLY_GUIDANCE =
+  "Breakout watch covers Indian listings only — switch the home market to India or pick an Indian universe to use Watch.";
 
 /** True for the USA spellings of the home market (`us`/`usa`/`america`, any case). */
 export function isUsaPatternUniverse(value: unknown): boolean {
@@ -77,12 +85,15 @@ export function usePatternsPage(props: PatternsPageProps) {
   const setLookbackBars = props.setLookbackBars;
   const universe = () => props.universe;
   const setUniverse = props.setUniverse;
-  // USA guard: pattern scanning only covers Indian listings (the backend
-  // pattern universes are all NSE), so a USA home market — or a USA spelling
-  // arriving as the patterns universe (?universe=us) — must show one calm
-  // guidance state instead of Indian rows, 422 matrix/scan errors, or dead
-  // scan controls. The `storage` listener is what lets a Home switch made in
-  // another tab (or a mid-session switch back) recover this page in place.
+  // USA handling: pattern scanning used to be India-only, so a USA home
+  // market (or a USA spelling arriving as the patterns universe) showed one
+  // calm guidance state instead of Indian rows, 422 matrix/scan errors, or
+  // dead scan controls. The backend now registers the US index universes
+  // (`us_sp500`/`us_nasdaq`/`us_dow`), so the guard is conditioned on that
+  // list: once one is served, a USA request is mapped onto it and the page
+  // runs normally; until then the guard remains the fallback. The `storage`
+  // listener is what lets a Home switch made in another tab recover this page
+  // in place.
   const [homeMarket, setHomeMarket] = createSignal<HomeMarket>(readHomeMarket());
   createEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -91,9 +102,28 @@ export function usePatternsPage(props: PatternsPageProps) {
     window.addEventListener("storage", onStorage);
     onCleanup(() => window.removeEventListener("storage", onStorage));
   });
-  const usaUnavailable = createMemo(
-    () => homeMarket() === "usa" || isUsaPatternUniverse(universe()),
+  const usPatternUniverses = createMemo(() => availableUsPatternUniverses(universes()));
+  const hasUsPatternUniverses = createMemo(() => usPatternUniverses().length > 0);
+  // The requested market is US when the home market says so or the selected
+  // universe is a US spelling/index. Watch stays India-only off this same flag.
+  const usMarketActive = createMemo(
+    () =>
+      homeMarket() === "usa" ||
+      isUsaPatternUniverse(universe()) ||
+      isUsPatternUniverse(universe()),
   );
+  const usaUnavailable = createMemo(() => usMarketActive() && !hasUsPatternUniverses());
+  // Map a USA request onto a served US universe: the user's picked US
+  // universe wins, else us_sp500. Writing the store selection (rather than
+  // only remapping locally) keeps results, summary, scan and the URL on the
+  // same universe the page displays.
+  const requestedUsPatternUniverse = createMemo(() =>
+    usMarketActive() ? preferredUsPatternUniverse(universe(), usPatternUniverses()) : null,
+  );
+  createEffect(() => {
+    const target = requestedUsPatternUniverse();
+    if (target && target !== universe()) setUniverse(target);
+  });
   const filters = () => props.filters;
   const setFilter = props.setFilter;
   const resetFilters = props.resetFilters;
@@ -941,6 +971,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     scanActive,
     showRefresh,
     usaUnavailable,
+    usMarketActive,
     matrixLoading: () => (usaUnavailable() ? false : matrixLoading()),
     matrixError: () => (usaUnavailable() ? null : matrixError()),
     retryLoad: () => {

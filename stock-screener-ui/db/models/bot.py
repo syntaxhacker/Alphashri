@@ -71,7 +71,7 @@ class StrategyConfig(Base):
     # ORM-side default only (column already exists; no migration).  Tightened
     # 5.0 -> 2.0 to match the generator: chases >2% past R1 stop out.
     # NOTE: existing DB rows keep their stored value - update via strategy UI.
-    max_distance_from_r1_pct = Column(Float, default=2.0)
+    max_distance_from_r1_pct = Column(Float, nullable=False, default=2.0, server_default='5.0')
 
     entry_threshold_pct = Column(Float, default=3.0)
     min_breakout_pct = Column(Float, default=0.5)
@@ -216,7 +216,7 @@ class BotConfig(Base):
     max_total_positions = Column(Integer, default=10)
     max_total_capital_pct = Column(Float, default=0.80)
     max_daily_loss_pct = Column(Float, default=0.03)
-    live_trading = Column(Boolean, default=False, server_default='false')
+    live_trading = Column(Boolean, nullable=False, default=False, server_default='false')
 
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())

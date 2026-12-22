@@ -32,6 +32,7 @@ from api.paper.paper_api import (
     _get_symbol_trades_from_db,
     _get_user_id,
     _get_pid_file,
+    _runner_state_lock,
     _user_pid_files,
 )
 
@@ -153,13 +154,17 @@ class TestWriteRunnerPidFile:
 
 class TestClearRunnerPidFile:
     @pytest.mark.unit
-    def test_removes_existing_file(self, patch_pid_file):
+    def test_empties_existing_file_without_unlinking(self, patch_pid_file):
+        # The file is the flock inode start/stop serialize on, so it must
+        # survive; readers treat the empty content as "no pid".
         patch_pid_file.write_text("123")
         assert patch_pid_file.exists()
 
         _clear_runner_pid_file()
 
-        assert not patch_pid_file.exists()
+        assert patch_pid_file.exists()
+        assert patch_pid_file.read_text() == ""
+        assert _read_runner_pid_file() is None
 
     @pytest.mark.unit
     def test_no_error_when_file_missing(self, patch_pid_file):
@@ -262,6 +267,31 @@ class TestGetBotStatus:
 
         mock_clear.assert_called_once()
         assert result["running"] is False
+
+    @pytest.mark.unit
+    def test_user_status_clears_dead_pid_when_unlocked(self, temp_dir):
+        pid_file = temp_dir / "user.pid"
+        pid_file.write_text("555")
+
+        with patch("api.paper.paper_api._get_pid_file", return_value=pid_file), \
+             patch("api.paper.paper_api._is_pid_alive", return_value=False):
+            result = _get_bot_status(7)
+
+        assert result["running"] is False
+        assert pid_file.read_text() == ""
+
+    @pytest.mark.unit
+    def test_user_status_leaves_dead_pid_while_start_holds_lock(self, temp_dir):
+        pid_file = temp_dir / "user.pid"
+        pid_file.write_text("555")
+
+        with patch("api.paper.paper_api._get_pid_file", return_value=pid_file), \
+             patch("api.paper.paper_api._is_pid_alive", return_value=False):
+            with _runner_state_lock(7):
+                result = _get_bot_status(7)
+
+        assert result["running"] is False
+        assert pid_file.read_text() == "555"
 
 
 

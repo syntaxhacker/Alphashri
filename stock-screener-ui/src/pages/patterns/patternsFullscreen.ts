@@ -7,7 +7,6 @@
  */
 
 import { createSignal, createEffect, onCleanup } from "solid-js";
-import { TZ_IST } from "@/config/constants";
 import type {
   ChartCandle,
   ChartIndicators,
@@ -17,9 +16,13 @@ import type {
   SRZone,
 } from "@/types/chartPatterns";
 import { fetchPatternHit, fetchSymbolChart } from "@/api/chartPatterns";
-import type { ChartMarket } from "@/utils/chart/time";
+import { MARKET_TIME_ZONE, sessionDateKey, type ChartMarket } from "@/utils/chart/time";
 import { fetchQuotes } from "@/api/marketScreener";
-import { DEFAULT_TIMEFRAME, patternUniverseScope } from "@/state/chartPatterns";
+import {
+  DEFAULT_TIMEFRAME,
+  patternUniverseMarket,
+  patternUniverseScope,
+} from "@/state/chartPatterns";
 import { isMarketOpenNow } from "@/state/holidays";
 import {
   fullscreenHitKey,
@@ -332,30 +335,21 @@ export function __resetFullscreenChartCacheForTests(): void {
   prefetchedChartKeys.clear();
 }
 
-const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const istDayFmt = new Intl.DateTimeFormat("en-CA", {
-  timeZone: TZ_IST,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
 /**
- * IST session date (`YYYY-MM-DD`) of an ISO timestamp, or null.
- * Daily bars arrive as `18:30Z` (= 00:00 IST of the session), so the raw
- * string's first 10 chars are the *previous* day — always convert to IST.
+ * Session date (`YYYY-MM-DD`) of an ISO timestamp in the chart's market zone,
+ * or null. Kept under its historical IST name for the global dock, which is
+ * India-only: the default market stays India and existing callers are
+ * unchanged. A US frame passes `market` so a late-session ET bar keys to its
+ * ET date instead of rolling to the next IST day. Daily bars arrive as
+ * `18:30Z` (= 00:00 IST of the session), so the raw string's first 10 chars
+ * are the *previous* day for India — always convert to the market zone.
  * Date-only inputs are already session dates and pass through.
  */
-export function istSessionDate(value: string | null | undefined): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (trimmed === "") return null;
-  if (DATE_ONLY_RE.test(trimmed)) return trimmed;
-  const ms = Date.parse(trimmed);
-  if (Number.isNaN(ms)) return null;
-  const parts = istDayFmt.formatToParts(new Date(ms));
-  const pick = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  return `${pick("year")}-${pick("month")}-${pick("day")}`;
+export function istSessionDate(
+  value: string | null | undefined,
+  market: ChartMarket = "india",
+): string | null {
+  return sessionDateKey(value, MARKET_TIME_ZONE[market]);
 }
 
 /**
@@ -368,14 +362,20 @@ export function istSessionDate(value: string | null | undefined): string | null 
  * detected. It is a *separate* axis from display freshness: the displayed series
  * may legitimately be newer than the detected one, and the consumer must say so
  * instead of implying the pattern read is current.
+ *
+ * `market` picks the session zone. Hits carry no market field yet, so callers
+ * derive it from the active universe (`us_sp500`/`us_nasdaq`/`us_dow` = usa)
+ * or from the frame they are reloading; the India default keeps every
+ * non-US caller byte-identical.
  */
 const staleFields = (
   chart: SymbolChartPayload,
+  market: ChartMarket = "india",
 ): Pick<FullscreenChartState, "stale" | "dataAsOf" | "detectionAsOf"> => {
   const candles = chart.candles ?? [];
-  const candleDate = istSessionDate(candles.length ? candles[candles.length - 1].t : null);
-  const asOfDate = istSessionDate(chart.as_of);
-  const detectionAsOf = istSessionDate(chart.detection_as_of);
+  const candleDate = istSessionDate(candles.length ? candles[candles.length - 1].t : null, market);
+  const asOfDate = istSessionDate(chart.as_of, market);
+  const detectionAsOf = istSessionDate(chart.detection_as_of, market);
   if (candleDate && asOfDate && candleDate > asOfDate) {
     return { stale: false, dataAsOf: null, detectionAsOf };
   }
@@ -574,6 +574,15 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     if (args.universe === undefined) return null;
     return patternUniverseScope(readArg(args.universe));
   };
+  /**
+   * Market of the active pattern universe: the US index universes chart on
+   * the US feed. Hits carry no market field, so this is the only source for
+   * both the chart fetch and the session dating of its hits.
+   */
+  const readUniverseMarket = (): ChartMarket | undefined => {
+    if (args.universe === undefined) return undefined;
+    return patternUniverseMarket(readArg(args.universe)) ?? undefined;
+  };
   const readDetectByDefault = () => args.detectPatternsByDefault ?? true;
   const storedFirst = args.storedFirst === true;
   // Monotonic request token: rapid successive opens must not let a stale
@@ -739,9 +748,11 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     chartRequest = token;
     const stored = hit.id != null;
     const lookbackBars = readLookbackBars();
-    // Hits carry no market (pattern scans are India-scoped); keep the open
-    // frame's market only when the card reopens that same symbol.
-    const market = current?.symbol === hit.symbol ? current.market : undefined;
+    // Hits carry no market field: derive it from the active universe (US
+    // index universes chart on the US feed), and keep the open frame's market
+    // only when the card reopens that same symbol.
+    const market =
+      readUniverseMarket() ?? (current?.symbol === hit.symbol ? current.market : undefined);
     const universe = market === "usa" ? null : readUniverse();
     const cacheOptions = {
       ...(lookbackBars != null ? { lookbackBars } : {}),
@@ -786,7 +797,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       fromDate: null,
       appliedAsOf: null,
       pinned: true,
-      ...(seedFrame ? staleFields(seedFrame) : { stale: false, dataAsOf: null, detectionAsOf: null }),
+      ...(seedFrame ? staleFields(seedFrame, market) : { stale: false, dataAsOf: null, detectionAsOf: null }),
       livePrice: null,
       liveChange: null,
     });
@@ -814,7 +825,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
           prev && prev.hit && fullscreenHitIdentity(prev.hit) === identity
             ? {
                 ...prev,
-                ...staleFields(chart),
+                ...staleFields(chart, market),
                 ...chartProblem(chart),
                 hit: resolved,
                 hits: [resolved],
@@ -857,7 +868,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         ? {
             ...prev,
             ...extra,
-            ...staleFields(chart),
+            ...staleFields(chart, extra?.market ?? prev.market),
             ...chartProblem(chart),
             hit: resolveHit(hits),
             hits,
@@ -922,7 +933,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         prev && prev.symbol === symbol && prev.timeframe === tf
           ? {
               ...prev,
-              ...staleFields(chart),
+              ...staleFields(chart, extra.market),
               ...chartProblem(chart),
               hit: prev.hit && hitTimeframeMatches(prev.hit, tf) ? prev.hit : null,
               hits: retainHitsForTimeframe(prev.hits, tf),
@@ -979,7 +990,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
         const matches = current && match ? mergeFetchedHit(current, match) : match;
         return {
           ...prev,
-          ...staleFields(chart),
+          ...staleFields(chart, extra.market),
           ...chartProblem(chart),
           hit: preserveCurrentHit
             ? matches ?? hits[0] ?? null
@@ -1118,6 +1129,10 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     market?: ChartMarket,
   ) => {
     const tf = timeframe ?? readTimeframe();
+    // Hits carry no market field: when the caller did not name one, derive it
+    // from the active universe (US index universes = US feed) so the fetch,
+    // cache key and session dating all agree.
+    market = market ?? readUniverseMarket();
     const token = chartRequest + 1;
     chartRequest = token;
     const startedAt = performance.now();
@@ -1194,7 +1209,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       pinned,
       patternsLoading: undefined,
       ...(cachedFrame
-        ? { ...staleFields(cachedFrame), ...chartProblem(cachedFrame) }
+        ? { ...staleFields(cachedFrame, market), ...chartProblem(cachedFrame) }
         : sameFrame
           ? {
               stale: current!.stale ?? false,
@@ -1316,7 +1331,7 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
             chartError: null,
             chartNote: null,
             ...(cachedFrame
-              ? staleFields(cachedFrame)
+              ? staleFields(cachedFrame, market)
               : { stale: false, dataAsOf: null, detectionAsOf: null }),
             livePrice: null,
             liveChange: null,
@@ -1486,14 +1501,17 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
   });
 
   const prefetchForHost = (symbol: string, market?: ChartMarket, timeframeOverride?: string) => {
-    const universe = market === "usa" ? null : readUniverse();
+    // Hits carry no market field: a prefetch from a US universe must warm the
+    // US frame, or the click that follows misses the warmed cache entry.
+    const resolvedMarket = market ?? readUniverseMarket();
+    const universe = resolvedMarket === "usa" ? null : readUniverse();
     return prefetchSymbolChart(symbol, {
       // A host section scoped to one timeframe (Matrix-All) warms that frame,
       // not the page primary: the click that follows joins this exact fetch.
       timeframe: timeframeOverride ?? readTimeframe(),
       lookbackBars: readLookbackBars(),
       detectPatterns: readDetectByDefault(),
-      ...(market ? { market } : {}),
+      ...(resolvedMarket ? { market: resolvedMarket } : {}),
       ...(universe ? { universe } : {}),
     });
   };

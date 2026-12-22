@@ -198,7 +198,8 @@ def test_live_order_persists_position_and_legs(auth_client, monkeypatch):
     assert {leg["action"] for leg in position["legs"]} == {"BUY", "SELL"}
     assert {leg["entryPremium"] for leg in position["legs"]} == {2.5, 0.9}
     assert all(leg["markPremium"] == leg["entryPremium"] for leg in position["legs"])
-    assert position["dte"] >= 0
+    # Frozen clock is 2026-11-22, the order expiry is 2026-11-23.
+    assert position["dte"] == 1
     assert position["unrealizedPnl"] <= 0  # entry costs are paid
 
 
@@ -422,7 +423,9 @@ def test_serialize_mark_from_file_only_session(db, tmp_path, monkeypatch):
     assert legs[82.5]["markSource"] == "file"
     assert legs[82.5]["markStale"] is False
     assert legs[82.5]["markTs"].startswith("2026-11-21")
-    assert legs[82.5]["markAgeSec"] >= 0
+    # Frozen clock 2026-11-22T10:00 IST minus the newest file print
+    # 2026-11-21T09:30 IST = 24h30m.
+    assert legs[82.5]["markAgeSec"] == 88200
     assert legs[85.0]["markPremium"] == pytest.approx(1.1)
     assert legs[85.0]["markSource"] == "file"
 
