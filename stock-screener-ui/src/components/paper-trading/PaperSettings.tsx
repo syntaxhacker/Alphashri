@@ -2,7 +2,7 @@ import { createSignal, onMount, Show, Switch, Match, type JSX } from "solid-js";
 import { useStoreSnapshot } from "./storeSnapshot";
 import { Text, Select, Button, Badge, Loader, Alert, Card, Group } from "@/ui";
 import { IconAlertCircle } from "@/components/common/Icons";
-import { getPaperTradingState, subscribe, updateConfigValue } from "../../state/paperTrading";
+import { getPaperTradingState, subscribeToFields, updateConfigValue } from "../../state/paperTrading";
 import {
   fetchStrategyConfig,
   updateStrategyConfig,
@@ -166,7 +166,15 @@ function SettingsContent(props: {
 export function PaperSettings() {
   const [strategies, setStrategies] = createSignal<StrategyConfig[]>([]);
   const [strategiesLoading, setStrategiesLoading] = createSignal(true);
-  const state = useStoreSnapshot(subscribe, getPaperTradingState);
+  // Config slice only: a live price tick must not rebuild the settings form.
+  const state = useStoreSnapshot(
+    (callback) =>
+      subscribeToFields(
+        ["strategyConfig", "configLoading", "configError", "configDirty"],
+        callback,
+      ),
+    getPaperTradingState,
+  );
 
   onMount(() => {
     const loadStrategies = async () => {

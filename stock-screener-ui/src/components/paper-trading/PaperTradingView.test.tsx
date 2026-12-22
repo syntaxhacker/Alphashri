@@ -50,6 +50,7 @@ function resetMockStateStore() {
 vi.mock("../../state/paperTrading", () => ({
   getPaperTradingState: vi.fn(() => mockStateStore),
   subscribe: vi.fn(() => vi.fn()),
+  subscribeToFields: vi.fn(() => vi.fn()),
   setError: vi.fn(),
   setAvailableBots: vi.fn(),
   setSelectedSymbol: vi.fn(),

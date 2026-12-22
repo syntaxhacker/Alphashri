@@ -14,7 +14,7 @@ import {
   setShowPivotLines,
   setShow52wLines,
   setShowEmaLines,
-  subscribe,
+  subscribeToFields,
 } from "../../state/paperTrading";
 import { fetchPaperChart } from "../../api/paperTrading";
 import { getPnLTextColor, formatPercentage } from "../../utils/ui-helpers";
@@ -413,7 +413,29 @@ export function PaperChart(props: { engine?: "echarts" | "tradingview" }) {
   }
   const { colorScheme } = useColorScheme();
   const isDark = () => colorScheme() === "dark";
-  const state = useStoreSnapshot(subscribe, getPaperTradingState);
+  // Chart slice only: a live price tick changes `positions`, not anything the
+  // chart draws, so it must not re-run chartInput/emptyState or the header.
+  const state = useStoreSnapshot(
+    (callback) =>
+      subscribeToFields(
+        [
+          "chartData",
+          "chartFromDate",
+          "chartLoading",
+          "chartTimeframe",
+          "selectedStrategyId",
+          "selectedSymbol",
+          "selectedTradeId",
+          "showAllTrades",
+          "showOrbLines",
+          "showPivotLines",
+          "show52wLines",
+          "showEmaLines",
+        ],
+        callback,
+      ),
+    getPaperTradingState,
+  );
 
   // The paper store replaces its snapshot object on every live-price tick, so
   // this memo re-runs even when nothing the chart draws changed. normalizePaper
