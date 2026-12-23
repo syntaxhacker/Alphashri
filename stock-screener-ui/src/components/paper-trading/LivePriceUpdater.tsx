@@ -1,9 +1,11 @@
-import { createEffect, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { getAccessToken } from "../../state/auth";
 import { isMarketOpenNow } from "../../state/holidays";
 import { readSseStream } from "../../api/sse";
+import { ApiError, apiErrorFromCode, apiErrorFromResponse, parseErrorBody } from "../../api/apiError";
 import { API_BASE } from "@/api/config";
 import { getPaperTradingState, setPositions } from "../../state/paperTrading";
+import { DegradedNotice } from "../common/DegradedNotice";
 import type { PaperPosition } from "../../types/paperTrading";
 
 export interface LivePriceEvent {
@@ -64,8 +66,21 @@ export function computeLivePositionPnl(input: LivePositionPnlInput): LivePositio
 }
 
 export function LivePriceUpdater() {
+  // Why the live feed is not delivering (missing Upstox credential, upstream
+  // failure, …). Null while healthy. Shown to the user instead of a silent
+  // reconnect loop whose only trace was a console warning.
+  const [streamError, setStreamError] = createSignal<ApiError | null>(null);
+  // Manual Retry: bumping this re-runs the effect, which aborts the current
+  // connection/backoff wait and dials again immediately.
+  const [reconnectNonce, setReconnectNonce] = createSignal(0);
+
   createEffect(() => {
-    if (!isMarketOpenNow()) return;
+    reconnectNonce();
+    if (!isMarketOpenNow()) {
+      // Outside the session the feed is not expected to run: no stale notice.
+      setStreamError(null);
+      return;
+    }
 
     const controller = new AbortController();
     const token = getAccessToken();
@@ -172,11 +187,32 @@ export function LivePriceUpdater() {
           });
           if (signal.aborted) break;
           if (!response.ok) {
-            console.warn("[LivePrices] SSE connection failed:", response.status);
+            setStreamError(
+              await apiErrorFromResponse(
+                response,
+                `Live prices unavailable (HTTP ${response.status})`,
+              ),
+            );
           } else {
             await readSseStream(
               response,
               (frame) => {
+                if (frame.event === "error") {
+                  try {
+                    const parsed: unknown = frame.data ? JSON.parse(frame.data) : null;
+                    const { code, detail } = parseErrorBody(parsed);
+                    setStreamError(apiErrorFromCode(code, detail, "Live prices unavailable"));
+                  } catch {
+                    setStreamError(
+                      new ApiError("Live prices unavailable", null, null, "server"),
+                    );
+                  }
+                  return;
+                }
+                if (frame.event === "connected" || frame.event === "nosymbols") {
+                  setStreamError(null);
+                  return;
+                }
                 if (frame.event !== "price" || !frame.data) return;
                 try {
                   const data = JSON.parse(frame.data) as LivePriceEvent & { type: string };
@@ -213,5 +249,22 @@ export function LivePriceUpdater() {
     });
   });
 
-  return <div data-testid="live-price-updater" style={{ display: "none" }} />;
+  return (
+    <>
+      <div data-testid="live-price-updater" style={{ display: "none" }} />
+      <Show when={streamError()}>
+        {(error) => (
+          <DegradedNotice
+            layout="band"
+            class="mb-1 shrink-0"
+            error={error()}
+            onRetry={() => setReconnectNonce((n) => n + 1)}
+            retryLabel="Reconnect"
+            data-testid="paper-live-degraded"
+            retryTestId="paper-live-retry"
+          />
+        )}
+      </Show>
+    </>
+  );
 }

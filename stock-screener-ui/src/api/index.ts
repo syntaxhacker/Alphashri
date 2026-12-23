@@ -10,6 +10,7 @@ import { fetchWithAuth } from "../state/auth";
 import { isMarketOpenNow } from "../state/holidays";
 import { getSseLeaderState, startSseLeaderElection, subscribeSseLeader } from "../state/sseLeader";
 import { readSseStream } from "./sse";
+import { ApiError, apiErrorFromResponse } from "./apiError";
 
 // Render callback - set by notifications module
 let renderCallback: () => void = () => {};
@@ -106,7 +107,11 @@ export async function fetchData(
       }),
       timeout,
     ]);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      // Keep the structured body: a 503 carries {code, message, hint} plus a
+      // Retry-After the error panel needs for an honest Retry countdown.
+      throw await apiErrorFromResponse(res, `HTTP ${res.status}`);
+    }
     const data = await res.json();
     state.setData(data);
     const resolvedScreener = (data?.screener || screener).replace(/^builtin:/, "");
@@ -135,6 +140,7 @@ export async function fetchData(
     }
     state.setError(
       timedOut ? "Screener fetch timed out" : e instanceof Error ? e.message : "Failed to fetch",
+      timedOut || !(e instanceof ApiError) ? null : e,
     );
   } finally {
     if (timeoutId !== undefined) clearTimeout(timeoutId);

@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup } from "@solidjs/testing-library";
 import { LivePriceUpdater, SSE_RECONNECT_BASE_MS, computeLivePositionPnl } from "./LivePriceUpdater";
+import { CREDENTIAL_MISSING_MESSAGE } from "../../api/apiError";
 import { fetchHolidays } from "../../api/holidays_api";
 import { loadHolidays, resetHolidays } from "../../state/holidays";
 
@@ -179,6 +180,50 @@ describe("LivePriceUpdater", () => {
     render(() => <LivePriceUpdater />);
     expect(screen.getByTestId("live-price-updater")).toBeInTheDocument();
     await waitForStreamAttached();
+  });
+
+  test("an SSE error frame surfaces a visible notice instead of a silent reconnect", async () => {
+    render(() => <LivePriceUpdater />);
+    await waitForStreamAttached();
+    for (const handler of frameHandlers) {
+      handler({
+        event: "error",
+        data: JSON.stringify({
+          type: "error",
+          code: "upstox_credential_missing",
+          message: "Upstox credential not configured.",
+        }),
+      });
+    }
+    await vi.waitFor(() => expect(screen.getByTestId("paper-live-degraded")).toBeInTheDocument());
+    const notice = screen.getByTestId("paper-live-degraded");
+    expect(notice).toHaveTextContent(CREDENTIAL_MISSING_MESSAGE);
+    expect(notice).not.toHaveTextContent("upstox_credential_missing");
+
+    // A later healthy connection clears the notice.
+    for (const handler of frameHandlers) handler({ event: "connected", data: "{}" });
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId("paper-live-degraded")).not.toBeInTheDocument(),
+    );
+  });
+
+  test("a non-ok stream response shows the typed notice and holds Retry for Retry-After", async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          detail: { code: "upstox_credential_missing", message: "Upstox token missing" },
+        }),
+        { status: 503, headers: { "Retry-After": "5" } },
+      ) as Response,
+    );
+    render(() => <LivePriceUpdater />);
+    await vi.waitFor(() => expect(screen.getByTestId("paper-live-degraded")).toBeInTheDocument());
+    expect(screen.getByTestId("paper-live-degraded")).toHaveTextContent(
+      CREDENTIAL_MISSING_MESSAGE,
+    );
+    const retry = screen.getByTestId("paper-live-retry");
+    expect(retry).toBeDisabled();
+    expect(retry).toHaveTextContent("Retry in 5s");
   });
 
   test("updates position price when live prices arrive", async () => {

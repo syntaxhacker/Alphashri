@@ -5,6 +5,7 @@ import { SCAN_PROGRESS_BANNER_HEIGHT_PX, ScanProgress } from "@/components/patte
 import { isLiveUniverse } from "@/state/chartPatterns";
 import { PATTERNS_USA_GUIDANCE, type PatternsPageModel } from "./usePatternsPage";
 import { PatternsErrorCopy } from "@/components/patterns/PatternsErrorCopy";
+import { DegradedNotice, degradedCodeCopy } from "@/components/common/DegradedNotice";
 import { ResultsPlaceholder, type ResultsPlaceholderModel } from "./ResultsPlaceholder";
 
 export type ResultsSurfaceModel = ResultsPlaceholderModel &
@@ -28,6 +29,7 @@ export type ResultsSurfaceModel = ResultsPlaceholderModel &
     retryLoad?: PatternsPageModel["retryLoad"];
     retryMatrix?: PatternsPageModel["retryMatrix"];
     usaUnavailable?: PatternsPageModel["usaUnavailable"];
+    apiError?: PatternsPageModel["apiError"];
   };
 
 export interface ResultsSurfaceProps {
@@ -53,6 +55,12 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
   // Reserving its slot in any other state leaves a 34px dead band.
   const bannerCanRender = () =>
     m.scanActive() && m.filteredLatest().length > 0 && !loadingPlaceholder();
+  // Only a recognised outage code earns the degraded notice: an unknown
+  // failure keeps Patterns' fixed copy (never a raw upstream message).
+  const degradedError = () => {
+    const err = m.apiError?.() ?? null;
+    return err && degradedCodeCopy(err.code) ? err : null;
+  };
   return (
     <Box data-testid="patterns-results-surface" className="flex flex-1 min-h-0 h-0 min-w-0 flex-col gap-2 overflow-hidden bg-fin-bg">
       {!m.usaUnavailable?.() && m.activeChips().length > 0 ? (
@@ -99,16 +107,29 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
         // Retry refetches the failed results load (same handler as the
         // no-rows error state) instead of leaving a full-width dead end.
         <Box data-testid="patterns-error-banner" className="flex items-center gap-2">
-          <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" />
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => m.retryLoad?.()}
-            disabled={m.scanning() || liveScope()}
-            data-testid="patterns-error-retry"
-          >
-            Retry
-          </Button>
+          {degradedError() ? (
+            <DegradedNotice
+              layout="band"
+              class="flex-1"
+              error={degradedError()}
+              onRetry={() => m.retryLoad?.()}
+              data-testid="patterns-error"
+              retryTestId="patterns-error-retry"
+            />
+          ) : (
+            <>
+              <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" />
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => m.retryLoad?.()}
+                disabled={m.scanning() || liveScope()}
+                data-testid="patterns-error-retry"
+              >
+                Retry
+              </Button>
+            </>
+          )}
         </Box>
       ) : null}
 
@@ -138,18 +159,30 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
           data-testid="patterns-error-state"
           className="flex flex-col items-center justify-center gap-2"
         >
-          <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" />
-          <Button
-            size="xs"
-            // Live scope is persistently disabled: neutral form treatment
-            // instead of the orange fill at reduced opacity.
-            variant={liveScope() ? "default" : "filled"}
-            onClick={() => m.retryLoad?.()}
-            disabled={m.scanning() || liveScope()}
-            data-testid="patterns-error-retry"
-          >
-            Retry
-          </Button>
+          {degradedError() ? (
+            <DegradedNotice
+              class="w-full"
+              error={degradedError()}
+              onRetry={() => m.retryLoad?.()}
+              data-testid="patterns-error"
+              retryTestId="patterns-error-retry"
+            />
+          ) : (
+            <>
+              <PatternsErrorCopy detail={m.error()} data-testid="patterns-error" />
+              <Button
+                size="xs"
+                // Live scope is persistently disabled: neutral form treatment
+                // instead of the orange fill at reduced opacity.
+                variant={liveScope() ? "default" : "filled"}
+                onClick={() => m.retryLoad?.()}
+                disabled={m.scanning() || liveScope()}
+                data-testid="patterns-error-retry"
+              >
+                Retry
+              </Button>
+            </>
+          )}
         </Box>
       ) : m.view() === "matrix" && !m.matrixAllActive?.() && m.matrixError() && !m.hasRows() ? (
         // Same ownership rule for the matrix endpoint: with no rows painted the

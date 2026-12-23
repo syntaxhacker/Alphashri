@@ -8,6 +8,7 @@ import type {
   Universe,
 } from "@/types/chartPatterns";
 import type { IndexGroup } from "@/config/indexGroups";
+import type { ApiError } from "@/api/apiError";
 import type { ReplayScanArgs } from "@/components/patterns/ReplayScanControl";
 
 export type ViewMode = "matrix" | "list" | "grid";
@@ -44,6 +45,8 @@ export interface PatternsPageProps {
   error: string | null;
   /** Retry-After carried by a scan 429, so Scan stays disabled until it clears. */
   scanRetryAfterMs?: number | null;
+  /** Typed failure detail (code + Retry-After) behind `error`; optional for model doubles. */
+  apiError?: ApiError | null;
   scan: () => void;
   refresh: () => void;
   /** Clear cached candles for the scope + timeframe and re-scan fresh. */

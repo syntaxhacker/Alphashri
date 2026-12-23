@@ -102,6 +102,7 @@ import { TanStackTable } from "../common/TanStackTable";
 import { FilterStatusRow } from "../common/FilterStatusRow";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { ChartDockOutlet } from "../common/ChartDockOutlet";
+import { RetryAfterButton, degradedCopyForError } from "../common/DegradedNotice";
 import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
 import { usSessionPhase } from "@/utils/marketClock";
 import {
@@ -2604,6 +2605,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const showUpdatingOverlay = () => isLoading() && rows().length > 0 && showMarketChrome();
   const showError = () => error() !== null && rows().length === 0;
   const showErrorBanner = () => error() !== null && !isLoading() && rows().length > 0;
+  // Code-aware copy (database_unavailable, tradingview_unavailable, …) with the
+  // typed error's own sentence as the fallback for everything else.
+  const marketErrorCopy = () => degradedCopyForError(error());
 
   const handleRowClick = (row: MarketRow) => selectAndOpen(row.symbol, row.exchange ?? undefined);
 
@@ -3173,17 +3177,16 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         >
           <IconAlertCircle size={14} />
           <Text size="xs" c="error" className="flex-1 min-w-0" data-testid="market-error-banner-message">
-            Refresh failed: {error()?.message}
+            {marketErrorCopy().title
+              ? marketErrorCopy().message
+              : `Refresh failed: ${marketErrorCopy().message}`}
           </Text>
-          <Button
-            size="xs"
+          <RetryAfterButton
+            error={error()}
+            onRetry={() => refresh()}
             variant="subtle"
-            leftSection={<IconRefresh size={12} />}
-            onClick={() => refresh()}
             data-testid="market-error-banner-retry"
-          >
-            Retry
-          </Button>
+          />
         </Box>
       </Show>
 
@@ -3398,20 +3401,17 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                     >
                       <IconAlertCircle size={24} />
                       <Text size="sm" fw={600}>
-                        Couldn’t load the market snapshot
+                        {marketErrorCopy().title ?? "Couldn’t load the market snapshot"}
                       </Text>
                       <Text size="xs" c="dimmed" data-testid="market-error-message">
-                        {error()?.message}
+                        {marketErrorCopy().message}
                       </Text>
-                      <Button
+                      <RetryAfterButton
+                        error={error()}
+                        onRetry={() => refresh()}
                         size="sm"
-                        variant="outline"
-                        leftSection={<IconRefresh size={12} />}
-                        onClick={() => refresh()}
                         data-testid="market-retry"
-                      >
-                        Retry
-                      </Button>
+                      />
                     </Paper>
                   }
                 >

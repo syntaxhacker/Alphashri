@@ -8,6 +8,7 @@ import type {
   SortDirection,
 } from "../types";
 import { DEFAULT_AUTO_REFRESH_SECONDS } from "../config/constants";
+import type { ApiError } from "../api/apiError";
 
 export const DEFAULT_SCREENER_DATA: ScreenerData = {
   approaching: [],
@@ -22,6 +23,7 @@ const SCREENER_FIELDS = [
   "data",
   "isLoading",
   "error",
+  "apiError",
   "autoRefreshSeconds",
   "sortColumn",
   "sortDirection",
@@ -53,6 +55,8 @@ export { subscribeToSelection };
 export let data: ScreenerData = { ...DEFAULT_SCREENER_DATA };
 export let isLoading = false;
 export let error: string | null = null;
+/** Typed detail behind `error` (code + Retry-After); null for plain failures. */
+export let apiError: ApiError | null = null;
 
 export let autoRefreshInterval: ReturnType<typeof setInterval> | null = null;
 export let autoRefreshSeconds = DEFAULT_AUTO_REFRESH_SECONDS;
@@ -82,9 +86,12 @@ export function setIsLoading(loading: boolean) {
   notify(["isLoading"]);
 }
 
-export function setError(err: string | null) {
+export function setError(err: string | null, typed: ApiError | null = null) {
   error = err;
-  notify(["error"]);
+  apiError = typed;
+  // One write for the pair: a consumer that reads both must not see a stale
+  // code under a fresh message (or the reverse).
+  notify(["error", "apiError"]);
 }
 
 export function setAutoRefreshInterval(interval: ReturnType<typeof setInterval> | null) {

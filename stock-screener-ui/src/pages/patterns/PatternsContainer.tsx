@@ -444,6 +444,7 @@ export function PatternsContainer() {
       loading={loading()}
       error={error()}
       scanRetryAfterMs={apiError()?.retryAfterMs ?? null}
+      apiError={apiError()}
       scan={() => void triggerScan()}
       refresh={refresh}
       forceRefresh={forceRefresh}

@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   ApiError,
   CREDENTIAL_MISSING_MESSAGE,
+  apiErrorFromCode,
   apiErrorFromResponse,
   asApiError,
   errorMessageFromBody,
@@ -55,6 +56,63 @@ describe("apiErrorFromResponse", () => {
     expect(err.status).toBe(429);
     expect(err.kind).toBe("rate_limited");
     expect(err.retryAfterMs).toBe(12_000);
+  });
+
+  test("carries Retry-After on a structured 503 too", async () => {
+    const response = new Response(
+      JSON.stringify({
+        detail: {
+          code: "database_unavailable",
+          message: "The database is unavailable right now.",
+          retryable: true,
+        },
+      }),
+      { status: 503, headers: { "Retry-After": "5" } },
+    );
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.status).toBe(503);
+    expect(err.code).toBe("database_unavailable");
+    expect(err.retryAfterMs).toBe(5_000);
+    expect(err.message).toBe("Database unavailable right now — retry shortly");
+    expect(err.message).not.toContain("database_unavailable");
+  });
+
+  test("maps tradingview_unavailable to plain words and an upstream kind", async () => {
+    const response = new Response(
+      JSON.stringify({
+        detail: {
+          code: "tradingview_unavailable",
+          message: "TradingView data source is unavailable.",
+          hint: "Retry shortly; if it persists, reconnect TradingView.",
+          retryable: true,
+        },
+      }),
+      { status: 503, headers: { "Retry-After": "60" } },
+    );
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.code).toBe("tradingview_unavailable");
+    expect(err.kind).toBe("upstream");
+    expect(err.retryAfterMs).toBe(60_000);
+    expect(err.message).toBe("TradingView data source unavailable — retry shortly");
+    expect(err.message).not.toContain("{");
+  });
+
+  test("apiErrorFromCode keeps an SSE frame's code and maps its copy", () => {
+    const err = apiErrorFromCode(
+      "upstox_credential_missing",
+      "Upstox credential not configured.",
+      "Stream failed",
+    );
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBeNull();
+    expect(err.code).toBe("upstox_credential_missing");
+    expect(err.kind).toBe("credential_missing");
+    expect(err.message).toBe(CREDENTIAL_MISSING_MESSAGE);
+
+    const unknown = apiErrorFromCode("weird_code", "Upstream fell over", "Stream failed");
+    expect(unknown.message).toBe("Upstream fell over");
+    expect(unknown.kind).toBe("server");
+    expect(unknown.message).not.toContain("weird_code");
   });
 
   test("falls back to the default message on an unparseable body", async () => {

@@ -217,6 +217,7 @@ export function usePatternsPage(props: PatternsPageProps) {
   const streaming = () => props.streaming ?? false;
   const loading = () => props.loading;
   const error = () => props.error;
+  const apiError = () => props.apiError ?? null;
   const scan = props.scan;
   const refresh = props.refresh;
   const forceRefresh = props.forceRefresh;
@@ -1099,6 +1100,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     streaming: () => (usaUnavailable() ? false : streaming()),
     loading: () => (usaUnavailable() ? false : loading()),
     error: () => (usaUnavailable() ? null : error()),
+    apiError: () => (usaUnavailable() ? null : apiError()),
     scan: () => {
       if (!usaUnavailable()) scan();
     },

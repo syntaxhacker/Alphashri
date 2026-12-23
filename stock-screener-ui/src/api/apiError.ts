@@ -172,6 +172,12 @@ function fromParsedValue(value: unknown, depth = 0): { code: string | null; deta
 
 function knownApiCodeMessage(code: string | null, detail: string): string | null {
   if (code === "upstox_credential_missing") return CREDENTIAL_MISSING_MESSAGE;
+  if (code === "database_unavailable") {
+    return "Database unavailable right now — retry shortly";
+  }
+  if (code === "tradingview_unavailable") {
+    return "TradingView data source unavailable — retry shortly";
+  }
   if (code === "not_fno") {
     const symbol = /:\s*(\S+)\s*$/.exec(detail)?.[1];
     if (symbol) return `Not an F&O underlying: ${symbol}`;
@@ -231,6 +237,8 @@ function kindForApiCode(code: string | null): ApiErrorKind | null {
   switch (code) {
     case "upstox_credential_missing":
       return "credential_missing";
+    case "tradingview_unavailable":
+      return "upstream";
     case "not_fno":
       return "not_fno";
     case "rate_limited":
@@ -453,7 +461,10 @@ export async function apiErrorFromResponse(
   }
   const { code, detail } = parseErrorBody(body);
   const status = response.status ?? null;
-  const retryAfterMs = status === 429 ? retryAfterMsOf(response) : null;
+  // Retry-After is authoritative on every throttled/unavailable response, not
+  // only 429: the structured 503s (database_unavailable, tradingview_unavailable)
+  // send it too, and the Retry control must respect that wait.
+  const retryAfterMs = retryAfterMsOf(response);
   const { maxInFlight, inFlight } = status === 429 ? rateLimitMetaOf(body) : { maxInFlight: null, inFlight: null };
   return new ApiError(
     status === 429
@@ -465,6 +476,26 @@ export async function apiErrorFromResponse(
     code,
     maxInFlight,
     inFlight,
+  );
+}
+
+/**
+ * Typed error from a structured error frame. SSE `error` events carry
+ * `{code, message}` with no HTTP status, so the code (not the status) decides
+ * the kind; an unknown code is an upstream/server fault, never a client one.
+ */
+export function apiErrorFromCode(
+  code: string | null,
+  detail: string,
+  fallback: string,
+  retryAfterMs: number | null = null,
+): ApiError {
+  return new ApiError(
+    humanMessageForApiCode(code, detail, null, fallback),
+    null,
+    retryAfterMs,
+    kindForApiCode(code) ?? "server",
+    code,
   );
 }
 

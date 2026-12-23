@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import type { PatternFilters } from "@/types/chartPatterns";
+import { ApiError } from "@/api/apiError";
 import { SCAN_PROGRESS_BANNER_HEIGHT_PX } from "@/components/patterns/ScanProgress";
 import { makePatternHit } from "@/components/patterns/patternTestFixtures";
 import { ResultsSurface, type ResultsSurfaceModel } from "./ResultsSurface";
@@ -98,6 +99,80 @@ describe("ResultsSurface applied chips row", () => {
     ));
     expect(screen.getByTestId("patterns-applied-filters")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-applied-filter-direction:bullish")).toBeInTheDocument();
+  });
+});
+
+describe("ResultsSurface degraded backend states", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  const degraded = (code: string, retryAfterMs: number | null, message: string) =>
+    new ApiError(message, 503, retryAfterMs, "server", code);
+
+  test("a structured 503 names the dependency and holds Retry for Retry-After", async () => {
+    vi.useFakeTimers();
+    const retryLoad = vi.fn();
+    render(() => (
+      <ResultsSurface
+        model={makeModel({
+          error: () => "The database is unavailable right now.",
+          apiError: () =>
+            degraded("database_unavailable", 5_000, "The database is unavailable right now."),
+          retryLoad,
+        })}
+        results={results()}
+      />
+    ));
+    // No rows: the notice owns the surface instead of the zero-result copy.
+    expect(screen.getByTestId("patterns-error-state")).toBeInTheDocument();
+    const notice = screen.getByTestId("patterns-error");
+    expect(notice).toHaveTextContent("Database unavailable");
+    expect(notice).not.toHaveTextContent("database_unavailable");
+    const retry = screen.getByTestId("patterns-error-retry");
+    expect(retry).toBeDisabled();
+    expect(retry).toHaveTextContent("Retry in 5s");
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(retry).toBeEnabled();
+    fireEvent.click(retry);
+    expect(retryLoad).toHaveBeenCalledTimes(1);
+  });
+
+  test("an SSE tradingview_unavailable error over painted rows keeps rows and the retry", () => {
+    const retryLoad = vi.fn();
+    render(() => (
+      <ResultsSurface
+        model={makeModel({
+          hasRows: () => true,
+          filteredLatest: () => [makePatternHit()],
+          error: () => "TradingView data source is unavailable.",
+          apiError: () =>
+            degraded("tradingview_unavailable", 60_000, "TradingView data source is unavailable."),
+          retryLoad,
+        })}
+        results={results()}
+      />
+    ));
+    expect(screen.getByTestId("patterns-error-banner")).toBeInTheDocument();
+    expect(screen.getByTestId("patterns-error")).toHaveTextContent("TradingView unavailable");
+    expect(screen.getByTestId("patterns-error-retry")).toBeDisabled();
+  });
+
+  test("an unknown failure keeps the fixed Patterns copy (no raw detail)", () => {
+    render(() => (
+      <ResultsSurface
+        model={makeModel({
+          error: () => "boom",
+          apiError: () => new ApiError("boom", 500, null, "server", "internal_error"),
+        })}
+        results={results()}
+      />
+    ));
+    expect(screen.getByTestId("patterns-error")).toHaveTextContent(
+      "Patterns could not be loaded. Try again.",
+    );
   });
 });
 

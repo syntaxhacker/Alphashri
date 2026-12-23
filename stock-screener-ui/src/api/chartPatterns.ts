@@ -31,6 +31,7 @@ import { fetchWithAuth } from "../state/auth";
 import type { ChartMarket } from "../utils/chart/time";
 import {
   ApiError,
+  apiErrorFromCode,
   apiErrorFromResponse,
   humanMessageForApiCode,
   isAbortError,
@@ -561,12 +562,13 @@ export interface StreamHandlers<TMeta, TItem> {
 }
 
 /**
- * Plain-words message for an SSE `error` frame. The frame may be a JSON
- * object, a JSON string or plain text; an object detail is never rendered as
- * `[object Object]`.
+ * Typed error for an SSE `error` frame. The frame may be a JSON object, a JSON
+ * string or plain text; an object detail is never rendered as
+ * `[object Object]`, and the code survives into the store so the UI can show
+ * the same degraded notice as the REST path.
  */
-function streamErrorMessage(data: string, fallback: string): string {
-  if (!data) return fallback;
+function streamError(data: string, fallback: string): ApiError {
+  if (!data) return new ApiError(fallback, null, null, "server");
   let parsed: unknown = data;
   try {
     parsed = JSON.parse(data);
@@ -574,7 +576,7 @@ function streamErrorMessage(data: string, fallback: string): string {
     // Not JSON: the frame is already plain text.
   }
   const { code, detail } = parseErrorBody(parsed);
-  return humanMessageForApiCode(code, detail, null, fallback);
+  return apiErrorFromCode(code, detail, fallback);
 }
 
 function dispatchSse<TMeta, TItem>(
@@ -590,7 +592,7 @@ function dispatchSse<TMeta, TItem>(
     } else if (event === "done") {
       handlers.onDone?.();
     } else if (event === "error") {
-      handlers.onError?.(new Error(streamErrorMessage(data, "Stream failed")));
+      handlers.onError?.(streamError(data, "Stream failed"));
     }
   } catch (err) {
     handlers.onError?.(err instanceof Error ? err : new Error("Malformed stream event"));
@@ -894,7 +896,7 @@ export async function streamJobStatus(
             } else if (frame.event === "resync") {
               onResync?.();
             } else if (frame.event === "error") {
-              fail(new Error(streamErrorMessage(frame.data, "Stream failed")));
+              fail(streamError(frame.data, "Stream failed"));
             }
           } catch (err) {
             fail(err);

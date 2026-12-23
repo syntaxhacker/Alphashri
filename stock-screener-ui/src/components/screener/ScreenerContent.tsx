@@ -17,6 +17,7 @@ import { normalizeScreenerId } from "../../api/screenerQuery";
 import { useStoreSnapshot } from "../../hooks/useStoreSubscription";
 import { useWatchlistStore } from "../../state/watchlistStore";
 import type { Stock } from "../../types";
+import type { ApiError } from "../../api/apiError";
 
 const WEEK52_PROFILE_IDS = new Set(["52w_high", "near_52w_breakout", "touched_52w_high"]);
 
@@ -104,6 +105,8 @@ interface Props {
   touchedStocks: Stock[];
   isLoading: boolean;
   error?: string | null;
+  /** Typed detail behind `error` (code + Retry-After) for the degraded notice. */
+  apiError?: ApiError | null;
   onRefresh: () => void;
   onSymbolClick: (symbol: string) => void;
   onSymbolHover: (symbol: string | null) => void;
@@ -215,7 +218,7 @@ export function ScreenerContent(props: Props) {
   // reservation is needed here — they are transient by design.
   return (
     <Show when={!showLoading()} fallback={<ScreenerLoading />}>
-      <Show when={!showError()} fallback={<ScreenerErrorPanel error={props.error ?? ""} onRefresh={props.onRefresh} />}>
+      <Show when={!showError()} fallback={<ScreenerErrorPanel error={props.error ?? ""} apiError={props.apiError} onRefresh={props.onRefresh} />}>
         <Show
           when={!showEmpty()}
           fallback={<ScreenerEmpty />}
