@@ -9,7 +9,7 @@ import { DEFAULT_PATTERN_FILTERS, getChartPatternsState, hasRestrictiveFilter, i
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import type { PatternFullscreenViewProps } from "@/components/patterns/PatternFullscreenView";
-import type { PatternFilters, PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
+import type { PatternFilters, PatternHitDTO, PatternMatrixHitDTO, PatternSummary } from "@/types/chartPatterns";
 import { getSharedPatternMatrixCache, useLiveMatrixHits, usePatternMatrix, usePatternMatrixAll } from "../patternMatrix";
 import {
   fullscreenDedupeKey,
@@ -91,6 +91,42 @@ export function readHomeMarket(): HomeMarket {
   } catch {
     return "india";
   }
+}
+
+/**
+ * Content equality for the header summary. A poll rebuilds the summary object
+ * even when every displayed count is unchanged; keeping the previous object
+ * when the content matches stops the header's stat bindings from re-running
+ * (and writing the same values back) on every tick.
+ */
+function sameSummary(a: PatternSummary | null, b: PatternSummary | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const aRecord = a as unknown as Record<string, unknown>;
+  const bRecord = b as unknown as Record<string, unknown>;
+  const aKeys = Object.keys(aRecord);
+  if (aKeys.length !== Object.keys(bRecord).length) return false;
+  for (const key of aKeys) {
+    const before = aRecord[key];
+    const after = bRecord[key];
+    if (Object.is(before, after)) continue;
+    if (
+      typeof before !== "object" ||
+      typeof after !== "object" ||
+      before === null ||
+      after === null
+    ) {
+      return false;
+    }
+    const beforeRecord = before as Record<string, unknown>;
+    const afterRecord = after as Record<string, unknown>;
+    const keys = Object.keys(beforeRecord);
+    if (keys.length !== Object.keys(afterRecord).length) return false;
+    for (const nested of keys) {
+      if (!Object.is(beforeRecord[nested], afterRecord[nested])) return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -480,8 +516,15 @@ export function usePatternsPage(props: PatternsPageProps) {
 
   // The matrix endpoint ignores the filters (it returns the whole universe), so
   // narrow its rows to the filtered/sequenced symbols and show their hits.
-  const matrixRows = createMemo(() =>
-    buildMatrixRows(matrixData()?.rows ?? [], sequencedResults(), historyN(), tfSelection()),
+  const matrixRows = createMemo(
+    (previous: PatternMatrixRow[] = []) =>
+      buildMatrixRows(
+        matrixData()?.rows ?? [],
+        sequencedResults(),
+        historyN(),
+        tfSelection(),
+        previous,
+      ),
   );
   const latestResults = createMemo(() => lastNHitsPerTimeframe(sequencedResults(), historyN()));
   const activeIndexGroup = createMemo((): IndexGroup => universe() === "indices" ? indexGroup() : "all");
@@ -588,26 +631,30 @@ export function usePatternsPage(props: PatternsPageProps) {
     if (matrixAllActive()) return matrixAllSections().flatMap((section) => section.rows);
     return filterByIndexGroup(matrixRows(), activeIndexGroup());
   });
-  const displaySummary = createMemo(() => {
-    if (usaUnavailable()) return null;
-    const baseDisplay = summarizeDisplay(summary(), filteredLatest(), resultCount(), total());
-    if (!matrixAllActive()) return baseDisplay;
-    // Stats honesty in All mode: whenever the TF-columns sections carry
-    // visible hits, the header derives from those sections (union-symbol
-    // counts — see `summarizeMatrixAllDisplay`) instead of recounting the
-    // primary-TF feed beside live multi-TF column headers, on the success
-    // path as much as when the feed errored/absent. Sections with no hits
-    // (e.g. the restrictive empty-feed gate) keep the existing summary.
-    const sections = matrixAllSections();
-    const hasSectionHits = sections.some((section) =>
-      section.rows.some((row) => (row.hits?.length ?? 0) > 0),
-    );
-    if (!hasSectionHits) return baseDisplay;
-    const fallbackDataThrough =
-      matrixAllRawSections().find((section) => section.data?.data_through)?.data
-        ?.data_through ?? null;
-    return summarizeMatrixAllDisplay(summary(), sections, fallbackDataThrough) ?? baseDisplay;
-  });
+  const displaySummary = createMemo(
+    () => {
+      if (usaUnavailable()) return null;
+      const baseDisplay = summarizeDisplay(summary(), filteredLatest(), resultCount(), total());
+      if (!matrixAllActive()) return baseDisplay;
+      // Stats honesty in All mode: whenever the TF-columns sections carry
+      // visible hits, the header derives from those sections (union-symbol
+      // counts — see `summarizeMatrixAllDisplay`) instead of recounting the
+      // primary-TF feed beside live multi-TF column headers, on the success
+      // path as much as when the feed errored/absent. Sections with no hits
+      // (e.g. the restrictive empty-feed gate) keep the existing summary.
+      const sections = matrixAllSections();
+      const hasSectionHits = sections.some((section) =>
+        section.rows.some((row) => (row.hits?.length ?? 0) > 0),
+      );
+      if (!hasSectionHits) return baseDisplay;
+      const fallbackDataThrough =
+        matrixAllRawSections().find((section) => section.data?.data_through)?.data
+          ?.data_through ?? null;
+      return summarizeMatrixAllDisplay(summary(), sections, fallbackDataThrough) ?? baseDisplay;
+    },
+    undefined,
+    { equals: sameSummary },
+  );
   const matrixTimeframes = createMemo(() => usedMatrixTimeframes(matrixData()));
   // Merged-mode glyph columns: every selected TF keeps a column even when it
   // has zero cells in the payload (rendered blank), so a selection is never

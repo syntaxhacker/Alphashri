@@ -55,7 +55,19 @@ export function NearTriggerRail(props: NearTriggerRailProps) {
   // the "+N more" tail is never a dead end. Expanding is one-way: once every
   // chip is painted there is nothing left to hide.
   const [expanded, setExpanded] = createSignal(false);
-  const qualifying = createMemo(() => selectNearTriggerHits(props.hits ?? []));
+  // A poll rebuilds the hit list even when a hit's content is unchanged; the
+  // entry objects are what `For` keys chips on, so reuse the previous entry
+  // (same hit, same distance) instead of re-creating every chip. Hit identity
+  // is stable across polls (the store keeps content-equal hits).
+  const qualifying = createMemo((previous: NearTriggerHit[] = []) => {
+    const next = selectNearTriggerHits(props.hits ?? []);
+    if (previous.length === 0) return next;
+    const byHit = new Map(previous.map((entry) => [entry.hit, entry]));
+    return next.map((entry) => {
+      const before = byHit.get(entry.hit);
+      return before && before.distance === entry.distance ? before : entry;
+    });
+  });
   const visible = createMemo(() =>
     expanded() ? qualifying() : qualifying().slice(0, NEAR_TRIGGER_VISIBLE_LIMIT),
   );
