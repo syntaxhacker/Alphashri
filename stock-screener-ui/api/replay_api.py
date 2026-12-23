@@ -11,11 +11,23 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from api.auth import get_current_user
+from api.rate_limit import InFlightLimiter
 from trading.replay_utils import DEFAULT_WATCHLIST
 
 router = APIRouter(prefix="/api/replay", tags=["replay"])
 
 executor = ThreadPoolExecutor(max_workers=2)
+
+#: One replay per account at a time. The executor already caps *executions* at
+#: two process-wide, but requests beyond that queued without bound - each one
+#: holding an SSE bridge and a worker slot promise - and nothing ever rejected
+#: a burst. A slot is held from admission until the worker thread finishes.
+REPLAY_MAX_IN_FLIGHT = 1
+_replay_in_flight = InFlightLimiter(REPLAY_MAX_IN_FLIGHT)
+REPLAY_BUSY_DETAIL = (
+    "A replay is already running for this account. "
+    "Wait for it to finish and retry."
+)
 
 #: Bounded per-client buffer between the replay worker thread and the SSE
 #: generator. A slow (or gone) client must never make a whole replay
@@ -216,12 +228,27 @@ async def _replay_event_stream(bridge: _ReplayStreamBridge, future):
 @router.post("/run")
 async def run_replay(request: ReplayRequest, user=Depends(get_current_user)):
     """Run replay using MultiStrategyRunner and stream events via SSE."""
+    slot_key = str(user.id)
+    if not _replay_in_flight.try_acquire(slot_key):
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "replay_in_progress",
+                "detail": REPLAY_BUSY_DETAIL,
+                "max_in_flight": REPLAY_MAX_IN_FLIGHT,
+            },
+            headers={"Retry-After": "10"},
+        )
     try:
         bot_config = await asyncio.to_thread(
             _resolve_replay_bot_config, request, user.id
         )
     except ValueError:
+        _replay_in_flight.release(slot_key)
         raise HTTPException(status_code=404, detail="Bot not found")
+    except BaseException:
+        _replay_in_flight.release(slot_key)
+        raise
 
     bridge = _ReplayStreamBridge(asyncio.get_running_loop())
 
@@ -252,8 +279,19 @@ async def run_replay(request: ReplayRequest, user=Depends(get_current_user)):
             on_event({"type": "error", "message": f"{e}\n{tb.format_exc()}"})
         finally:
             bridge.offer(None)
+            _replay_in_flight.release(slot_key)
 
-    future = executor.submit(run_in_thread)
+    try:
+        future = executor.submit(run_in_thread)
+    except BaseException:
+        _replay_in_flight.release(slot_key)
+        raise
+    # A client disconnect cancels the future; if it was still queued the worker
+    # never runs, so its finally-release would never fire. The callback covers
+    # exactly that case (cancel() only succeeds before the thread starts).
+    future.add_done_callback(
+        lambda fut: _replay_in_flight.release(slot_key) if fut.cancelled() else None
+    )
 
     return StreamingResponse(
         _replay_event_stream(bridge, future),

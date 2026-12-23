@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from api.screener import _sanitize_for_json
 from api.auth import get_current_user
+from api.rate_limit import InFlightLimiter
 from api.upstox_token import get_upstox_token
 
 router = APIRouter(prefix="/api/backtest", tags=["backtest"])
@@ -86,6 +87,44 @@ def _execution_failed(code: str) -> HTTPException:
             'if it persists, contact support.'
         ),
     })
+
+#: One account may have this many backtest-family runs in flight at once. Each
+#: run is a multi-minute CPU + upstream-fetch burst; before this cap a single
+#: client could post an arbitrary burst and every request was accepted onto the
+#: default executor (20/20 concurrent runs measured). Two keeps a side-by-side
+#: comparison possible while bounding one account's footprint.
+BACKTEST_MAX_IN_FLIGHT = 2
+_backtest_in_flight = InFlightLimiter(BACKTEST_MAX_IN_FLIGHT)
+BACKTEST_BUSY_DETAIL = (
+    "Too many backtests are already running for this account. "
+    "Wait for one to finish and retry."
+)
+
+
+def _backtest_run_slot(user=Depends(get_current_user)) -> None:
+    """Admission for one expensive backtest-family run.
+
+    Reuses the route's resolved user (FastAPI caches ``get_current_user``), so
+    the slot is keyed per account. A yield dependency runs its teardown after
+    the response is sent, so the slot covers the whole route - handler, cache
+    write and chart build - not just the handler call. These routes have no
+    queue, so a refusal is immediate and structured rather than a wait.
+    """
+    key = str(user.id)
+    if not _backtest_in_flight.try_acquire(key):
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "code": "too_many_runs",
+                "detail": BACKTEST_BUSY_DETAIL,
+                "max_in_flight": BACKTEST_MAX_IN_FLIGHT,
+            },
+            headers={"Retry-After": "10"},
+        )
+    try:
+        yield
+    finally:
+        _backtest_in_flight.release(key)
 
 
 def _base_backtest_response(data: dict) -> dict:
@@ -584,6 +623,7 @@ async def run_backtest(
     request: BacktestRunRequest,
     include_chart_data: bool = Query(False, description="Include candle/chart data in response (default: False for smaller responses)"),
     current_user=Depends(get_current_user),
+    _slot: None = Depends(_backtest_run_slot),
 ):
     import config as app_config
     from api.upstox_token import get_upstox_token
@@ -709,6 +749,7 @@ async def run_backtest(
 async def run_walkforward(
     request: WalkForwardRequest,
     current_user=Depends(get_current_user),
+    _slot: None = Depends(_backtest_run_slot),
 ):
     # Read-only analytics token is the only credential; no order scope.
     get_upstox_token()
@@ -794,6 +835,7 @@ async def run_walkforward(
 async def run_monte_carlo(
     request: MonteCarloRequest,
     current_user=Depends(get_current_user),
+    _slot: None = Depends(_backtest_run_slot),
 ):
     """Simulate per-trade P&L paths. Pure analytics: no market data needed."""
     try:

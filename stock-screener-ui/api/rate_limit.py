@@ -80,6 +80,54 @@ class TokenBucketLimiter:
             self._buckets.clear()
 
 
+class InFlightLimiter:
+    """Per-key cap on concurrently executing work, not request rate.
+
+    :class:`TokenBucketLimiter` bounds how *often* a caller may start something;
+    this bounds how much of it may be running at once. A caller acquires a slot
+    before starting an expensive operation and releases it when the operation
+    finishes (success, error or cancellation). ``try_acquire`` never blocks, so
+    a refusal becomes an immediate structured 429 instead of one more request
+    piling onto an executor queue.
+
+    Like the token buckets this is per-process (each uvicorn worker gets its
+    own cap) and a bucket is dropped as soon as it reaches zero, so a rotating
+    user id cannot grow the map.
+    """
+
+    def __init__(self, limit: int) -> None:
+        if int(limit) < 1:
+            raise ValueError("limit must be >= 1")
+        self.limit = int(limit)
+        self._counts: dict[str, int] = {}
+        self._lock = threading.Lock()
+
+    def try_acquire(self, key: str) -> bool:
+        with self._lock:
+            count = self._counts.get(key, 0)
+            if count >= self.limit:
+                return False
+            self._counts[key] = count + 1
+            return True
+
+    def release(self, key: str) -> None:
+        with self._lock:
+            count = self._counts.get(key, 0)
+            if count <= 1:
+                self._counts.pop(key, None)
+            else:
+                self._counts[key] = count - 1
+
+    def in_flight(self, key: str) -> int:
+        with self._lock:
+            return self._counts.get(key, 0)
+
+    def reset(self) -> None:
+        """Drop all counts (tests / configuration reload)."""
+        with self._lock:
+            self._counts.clear()
+
+
 #: Generous for a real desk polling one symbol; only stops a hammering client.
 #: A cold analytics build fans out to one chain per requested expiry, each a
 #: handful of upstream calls, so that route charges ``cost=expiries`` (1..6).
