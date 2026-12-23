@@ -828,7 +828,7 @@ export function usePatternsPage(props: PatternsPageProps) {
       }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    onCleanup(() => window.removeEventListener("keydown", onKey));
   });
   const [patternImages, setPatternImages] = createSignal<Record<string, string>>({});
   // Single source of truth for the badge: the same chips rendered below the
@@ -1029,7 +1029,7 @@ export function usePatternsPage(props: PatternsPageProps) {
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    onCleanup(() => window.removeEventListener("keydown", onKeyDown, true));
   });
 
   // Keep the active dock row in view. The active index shifts on every

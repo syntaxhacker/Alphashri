@@ -511,7 +511,7 @@ export function TreeSelect(props: UITreeSelectProps) {
       measureTags();
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    onCleanup(() => observer.disconnect());
   });
 
   createEffect(() => {

@@ -296,7 +296,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
     if (!el) return undefined;
     const observer = new ResizeObserver(() => measureTags());
     observer.observe(el);
-    return () => observer.disconnect();
+    onCleanup(() => observer.disconnect());
   });
 
   createEffect(() => {
@@ -321,7 +321,7 @@ export function MultiSelect(props: UIMultiSelectProps) {
       if (open() && root && !root.contains(target) && !listboxEl?.contains(target)) setOpen(false);
     };
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    onCleanup(() => document.removeEventListener("mousedown", handleOutside));
   });
 
   const handleInputChange = (e: Event) => {

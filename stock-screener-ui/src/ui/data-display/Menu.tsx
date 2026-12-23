@@ -335,7 +335,7 @@ export function Menu(props: UIMenuProps) {
       onClose();
     };
     document.addEventListener("mousedown", handleMousedown);
-    return () => document.removeEventListener("mousedown", handleMousedown);
+    onCleanup(() => document.removeEventListener("mousedown", handleMousedown));
   });
 
   createEffect(() => {
@@ -344,7 +344,7 @@ export function Menu(props: UIMenuProps) {
       if (e.key === "Escape") closeAndRestoreFocus();
     };
     document.addEventListener("keydown", handleKeydown);
-    return () => document.removeEventListener("keydown", handleKeydown);
+    onCleanup(() => document.removeEventListener("keydown", handleKeydown));
   });
 
   const ctxValue: MenuContextValue = {

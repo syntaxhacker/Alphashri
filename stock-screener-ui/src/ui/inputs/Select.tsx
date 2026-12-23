@@ -520,7 +520,7 @@ function SearchableSelect(props: {
       if (open() && root && !root.contains(target) && !listboxEl?.contains(target)) setOpen(false);
     };
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    onCleanup(() => document.removeEventListener("mousedown", handleOutside));
   });
 
   // When the query changes, the filtered list shrinks/grows. Reset highlighted

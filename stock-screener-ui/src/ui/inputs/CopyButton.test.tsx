@@ -95,4 +95,27 @@ describe("CopyButton", () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(status.textContent).toBe("");
   });
+
+  // Solid ignores a returned function from an effect, so the confirmation
+  // timer used to fire after the component was gone.
+  test("unmount clears a pending confirmation timer", async () => {
+    const clearSpy = vi.spyOn(globalThis, "clearTimeout");
+    const { unmount } = render(() => (
+      <CopyButton value="payload" timeout={5000}>
+        {({ copy }) => (
+          <button type="button" data-testid="copy-trigger" onClick={copy}>
+            Copy
+          </button>
+        )}
+      </CopyButton>
+    ));
+    fireEvent.click(screen.getByTestId("copy-trigger"));
+    await vi.advanceTimersByTimeAsync(0);
+    clearSpy.mockClear();
+
+    unmount();
+
+    expect(clearSpy).toHaveBeenCalled();
+    clearSpy.mockRestore();
+  });
 });
