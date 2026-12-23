@@ -800,9 +800,9 @@ async def test_poll_gated_to_seeded_symbols_and_logs_duration(monkeypatch, tmp_p
     assert "duration=" in out
 
 
-async def test_detect_pool_passed_to_poll_and_shutdown(monkeypatch, tmp_path):
-    """workers>=1 (mocked factory): poll receives the pool as ``executor`` and
-    the finally shuts it down gracefully (bounded, queued futures cancelled)."""
+async def test_detect_pool_owned_by_engine_and_shutdown(monkeypatch, tmp_path):
+    """workers>=1 (mocked factory): the engine owns the pool (no poll override)
+    and the finally shuts it down gracefully (bounded, queued futures cancelled)."""
     from api_server_fastapi import pattern_live_task
 
     monkeypatch.setenv("PATTERN_LIVE_LOG_DIR", str(tmp_path))
@@ -845,7 +845,10 @@ async def test_detect_pool_passed_to_poll_and_shutdown(monkeypatch, tmp_path):
         await pattern_live_task()
 
     assert factory_calls == [2]
-    assert calls["poll"][0][4] is pool
+    # The pool is handed to the engine, not re-passed as a poll override, so a
+    # rebuilt pool can replace it transparently.
+    assert calls["poll"][0][4] is None
+    assert calls["engine"][0].executor is pool
     # Bounded graceful shutdown via to_thread: wait=True, cancel queued work.
     assert pool.shutdown_calls == [(True, True)]
 

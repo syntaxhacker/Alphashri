@@ -128,6 +128,16 @@ _DEFAULT_MIN_BARS = 60
 #: Max detection jobs per executor map batch in the dispatch path.
 _EXECUTOR_CHUNK = 32
 
+#: Broken detect-pool recovery. A pool that died (BrokenProcessPool, e.g.
+#: workers killed under memory pressure) is disposed once and rebuilt lazily
+#: on a later dispatch: exponential backoff between attempts (30s, 60s, 120s
+#: ... capped) and a hard cap on consecutive failed rebuilds. After the cap
+#: the engine stays on inline detection for the rest of the process; a
+#: successful rebuild resets the state.
+_POOL_REBUILD_BASE_DELAY = 30.0
+_POOL_REBUILD_MAX_DELAY = 300.0
+_POOL_REBUILD_MAX_ATTEMPTS = 3
+
 
 def _norm_symbol(symbol: Any) -> str:
     if symbol is None:
@@ -1205,6 +1215,19 @@ def _stop_is_set(event: Any) -> bool:
         return False
 
 
+def _is_broken_pool_error(exc: BaseException) -> bool:
+    """True for ``concurrent.futures.process.BrokenProcessPool`` (dead workers).
+
+    Imported lazily to keep this module's import cheap; the class-name check
+    covers a hypothetical stdlib import failure.
+    """
+    try:
+        from concurrent.futures.process import BrokenProcessPool
+    except Exception:  # pragma: no cover - stdlib always importable
+        return type(exc).__name__ == "BrokenProcessPool"
+    return isinstance(exc, BrokenProcessPool)
+
+
 def _sig_from_arrays(values: Any, stamps_ns: Any, tf: str = "") -> tuple | None:
     """Self-consistent arrays signature for the executor dispatch path.
 
@@ -1357,6 +1380,16 @@ class LiveEngine:
     ``executor=None`` (default) every path is the original sequential
     inline detection.
 
+    ``executor_factory`` (optional ``() -> executor``) makes a broken pool
+    recoverable: when a batch raises
+    ``concurrent.futures.process.BrokenProcessPool`` the dead pool is
+    disposed, one clear warning is logged, and a later dispatch tries to
+    build a fresh pool - exponential backoff and a bounded attempt count
+    (see ``_maybe_rebuild_pool``). The failed chunk still falls back to
+    inline detection, and while no fresh pool is available every chunk
+    stays inline. Without a factory a broken pool is disposed and detection
+    stays inline for the rest of the process.
+
     Caveat: pool workers always run the real
     ``chart_patterns.engine.detect_patterns`` (see :func:`_detect_jobs_batch`);
     an injected ``detect_fn`` is honored only on inline/fallback paths.
@@ -1374,6 +1407,7 @@ class LiveEngine:
         signature_fn: Callable | None = None,
         executor: Any = None,
         stop_event: Any = None,
+        executor_factory: Callable | None = None,
     ) -> None:
         self.store = store
         self.tiers = {
@@ -1390,6 +1424,14 @@ class LiveEngine:
         self.hit_sink = hit_sink
         self.signature_fn = signature_fn
         self.executor = executor
+        # Broken-pool recovery state (see _note_broken_pool/_maybe_rebuild_pool):
+        # a dead pool is disposed once, warned about once, then rebuilt lazily
+        # with exponential backoff and a bounded attempt count.
+        self.executor_factory = executor_factory
+        self._pool_broken = False
+        self._pool_rebuild_attempts = 0
+        self._pool_rebuild_at = 0.0
+        self._pool_warned = False
         # Cooperative shutdown (duck-typed threading.Event-like .is_set()).
         self.stop_event = stop_event
         self._resolved_signature_fn: Callable | None = None
@@ -1525,6 +1567,100 @@ class LiveEngine:
         stamps_ns = _stamps_ns(frame.index)
         return values, stamps_ns
 
+    # --- broken detect-pool recovery -----------------------------------
+
+    def _resolve_executor(self, executor: Any) -> Any:
+        """Executor for this dispatch; rebuilds a broken pool when due.
+
+        While the pool is broken a caller-supplied executor is ignored (it
+        may be the dead pool re-passed) and only a freshly rebuilt pool is
+        trusted. A healthy engine honors an explicit override, else its own.
+        """
+        if self._pool_broken:
+            return self._maybe_rebuild_pool()
+        return executor if executor is not None else self.executor
+
+    def _note_broken_pool(self, exc: BaseException, broken: Any = None) -> None:
+        """Dispose a pool that died and arm a bounded, backed-off rebuild.
+
+        Called from ``dispatch_jobs`` when ``submit``/``result`` raises
+        ``BrokenProcessPool`` for ``broken`` (defaults to the engine's own
+        pool). The warning is logged once per episode; the failed chunk still
+        falls back to inline detection in the caller. Only the engine-owned
+        pool arms a rebuild - a caller-supplied override is just disposed.
+        """
+        if broken is None:
+            broken = self.executor
+        owns_broken = broken is self.executor
+        if owns_broken:
+            self.executor = None
+            self._pool_broken = True
+        if not self._pool_warned:
+            logger.warning(
+                "live detect process pool broke (%s); disposing it and "
+                "falling back to inline detection until it is rebuilt",
+                exc,
+            )
+            self._pool_warned = True
+        if broken is not None:
+            try:
+                broken.shutdown(wait=False, cancel_futures=True)
+            except Exception:
+                logger.debug(
+                    "live detect pool shutdown after breakage failed",
+                    exc_info=True,
+                )
+        if owns_broken:
+            self._arm_pool_rebuild()
+
+    def _arm_pool_rebuild(self) -> None:
+        delay = min(
+            _POOL_REBUILD_BASE_DELAY * (2 ** self._pool_rebuild_attempts),
+            _POOL_REBUILD_MAX_DELAY,
+        )
+        self._pool_rebuild_at = _monotonic() + delay
+
+    def _maybe_rebuild_pool(self) -> Any:
+        """Return a freshly built executor when due, else ``None`` (inline).
+
+        Bounded: at most ``_POOL_REBUILD_MAX_ATTEMPTS`` consecutive failed
+        rebuilds, each retried after exponential backoff. A successful
+        rebuild resets the state so a later breakage warns/rebuilds again.
+        """
+        if self.executor_factory is None:
+            return None
+        if self._pool_rebuild_attempts >= _POOL_REBUILD_MAX_ATTEMPTS:
+            return None
+        if _monotonic() < self._pool_rebuild_at:
+            return None
+        attempt = self._pool_rebuild_attempts + 1
+        fresh = None
+        try:
+            fresh = self.executor_factory()
+        except Exception:
+            logger.exception(
+                "live detect pool rebuild failed (attempt %d/%d)",
+                attempt,
+                _POOL_REBUILD_MAX_ATTEMPTS,
+            )
+        if fresh is None:
+            self._pool_rebuild_attempts = attempt
+            self._arm_pool_rebuild()
+            if attempt >= _POOL_REBUILD_MAX_ATTEMPTS:
+                logger.warning(
+                    "live detect pool rebuild failed %d times; staying on "
+                    "inline detection for the rest of the process",
+                    attempt,
+                )
+            return None
+        self.executor = fresh
+        self._pool_broken = False
+        self._pool_rebuild_attempts = 0
+        self._pool_rebuild_at = 0.0
+        self._pool_warned = False
+        logger.warning("live detect process pool rebuilt; parallel detection resumed")
+        return fresh
+
     def dispatch_jobs(
         self, job_keys: Any, executor: Any = None, stop_event: Any = None
     ) -> tuple[dict[tuple[str, str], list[dict]], dict[str, int]]:
@@ -1541,8 +1677,10 @@ class LiveEngine:
         (``executor.submit(_detect_jobs_batch, batch)`` futures, all in
         flight across workers), then consumed in job order; a failed chunk
         logs and retries inline with ``detect_fn`` without losing the
-        others. Signatures are stored only after a successful detect, and
-        ``hit_sink`` fires per detected job in job order. Gating/signature/
+        others. A ``BrokenProcessPool`` additionally disposes the dead pool
+        and arms a bounded, backed-off rebuild for a later dispatch (see
+        ``executor_factory``). Signatures are stored only after a successful
+        detect, and ``hit_sink`` fires per detected job in job order. Gating/signature/
         sink/stop semantics match the inline path; the detector itself does
         so only for the default ``detect_fn`` - pool chunks always run the
         real ``engine.detect_patterns`` while inline fallback retries use
@@ -1555,8 +1693,10 @@ class LiveEngine:
         submitted and never inline-fallbacked (that fallback loop is what
         would otherwise extend a shutting-down process by a full cycle).
         """
-        eff_executor = executor if executor is not None else self.executor
         eff_stop = stop_event if stop_event is not None else self.stop_event
+        eff_executor = (
+            None if _stop_is_set(eff_stop) else self._resolve_executor(executor)
+        )
         results: dict[tuple[str, str], list[dict]] = {}
         stats = {"batches": 0, "fallback_batches": 0}
         jobs = [(str(s), str(t)) for s, t in (job_keys or [])]
@@ -1607,7 +1747,9 @@ class LiveEngine:
             batch = [(s, t, v, st) for (s, t, v, st, _sg) in chunk]
             try:
                 future = eff_executor.submit(_detect_jobs_batch, batch)
-            except Exception:
+            except Exception as exc:
+                if _is_broken_pool_error(exc):
+                    self._note_broken_pool(exc, eff_executor)
                 logger.exception(
                     "live executor submit failed (%d jobs); "
                     "chunk will fall back to inline detection",
@@ -1626,7 +1768,9 @@ class LiveEngine:
             if future is not None:
                 try:
                     batch_out = future.result()
-                except Exception:
+                except Exception as exc:
+                    if _is_broken_pool_error(exc):
+                        self._note_broken_pool(exc, eff_executor)
                     logger.exception(
                         "live executor batch failed (%d jobs); "
                         "falling back to inline detection for this batch",

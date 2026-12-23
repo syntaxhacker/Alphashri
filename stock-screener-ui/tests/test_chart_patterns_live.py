@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from concurrent.futures import Future
+from concurrent.futures.process import BrokenProcessPool
 
 import chart_patterns.config as cp_config
 import chart_patterns.live as live_mod
@@ -1560,6 +1561,141 @@ def test_dispatch_chunk_failure_falls_back_only_that_chunk():
     assert list(results.keys()) == jobs  # chunk0 from pool + chunk1 inline
     assert detect.calls == [("5m", "S32", 60)]  # inline only for failed chunk
     assert len(sink_keys) == 33
+
+
+class _BrokenExecutor:
+    """Executor whose submitted futures raise ``BrokenProcessPool``.
+
+    Mirrors a detect pool that died (workers killed under memory pressure):
+    ``submit`` itself succeeds, but every ``future.result()`` raises.
+    """
+
+    def __init__(self):
+        self.shutdown_calls: list[tuple] = []
+
+    def submit(self, fn, arg):
+        fut: Future = Future()
+        fut.set_exception(BrokenProcessPool("worker terminated abruptly"))
+        return fut
+
+    def shutdown(self, wait=True, cancel_futures=False):
+        self.shutdown_calls.append((wait, cancel_futures))
+
+
+def _pin_monotonic(monkeypatch, start: float = 1000.0) -> dict:
+    clock = {"now": start}
+    monkeypatch.setattr(live_mod, "_monotonic", lambda: clock["now"])
+    return clock
+
+
+def test_broken_process_pool_falls_back_inline_and_disposes(caplog):
+    """A dead pool: this chunk goes inline, the pool is disposed, warned once."""
+    frame = _seed_frame("2026-12-14 03:45", periods=60, freq="5min")
+    detect = _CountingDetect()
+    engine, _store = _sig_engine(frame, detect)
+    broken = _BrokenExecutor()
+    engine.executor = broken
+
+    with caplog.at_level(logging.WARNING, logger="chart_patterns.live"):
+        results, stats = engine.dispatch_jobs([("AAA", "5m")])
+
+    assert stats == {"batches": 1, "fallback_batches": 1}
+    assert set(results) == {("AAA", "5m")}
+    assert detect.calls == [("5m", "AAA", 60)]  # inline fallback ran
+    assert broken.shutdown_calls == [(False, True)]  # disposed once
+    assert engine.executor is None  # no factory: never resurrected
+    warned = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warned) == 1 and "broke" in warned[0].getMessage()
+
+    # Later dispatch: fully inline, no repeated pool warning, no re-dispose.
+    caplog.clear()
+    results2, stats2 = engine.dispatch_jobs([("BBB", "5m")])
+    assert stats2 == {"batches": 0, "fallback_batches": 0}
+    assert set(results2) == {("BBB", "5m")}
+    assert detect.calls == [("5m", "AAA", 60), ("5m", "BBB", 60)]
+    assert broken.shutdown_calls == [(False, True)]
+    assert not [r for r in caplog.records if r.levelno == logging.WARNING]
+
+
+def test_broken_pool_rebuilds_fresh_pool_on_next_dispatch(monkeypatch):
+    """After backoff, the next dispatch installs and uses a fresh pool."""
+    frame = _seed_frame("2026-12-14 03:45", periods=60, freq="5min")
+    detect = _CountingDetect()
+    clock = _pin_monotonic(monkeypatch)
+    fresh = _RecordingExecutor()
+    engine, _store = _sig_engine(
+        frame, detect, executor_factory=lambda: fresh
+    )
+    broken = _BrokenExecutor()
+    engine.executor = broken
+
+    _results, stats = engine.dispatch_jobs([("AAA", "5m")])
+    assert stats["fallback_batches"] == 1
+    assert engine.executor is None
+
+    # Backoff not elapsed yet: inline again, the factory is not consulted.
+    _results, stats = engine.dispatch_jobs([("BBB", "5m")])
+    assert stats == {"batches": 0, "fallback_batches": 0}
+    assert fresh.events == []
+    assert engine.executor is None
+
+    clock["now"] += live_mod._POOL_REBUILD_BASE_DELAY + 0.1
+    results, stats = engine.dispatch_jobs([("CCC", "5m")])
+    assert engine.executor is fresh  # fresh pool installed
+    assert stats == {"batches": 1, "fallback_batches": 0}
+    assert set(results) == {("CCC", "5m")}
+    assert fresh.events[0] == ("submit", 0)  # detection went through the pool
+    assert detect.calls == [("5m", "AAA", 60), ("5m", "BBB", 60)]
+
+
+def test_broken_pool_rebuild_backs_off_and_is_bounded(monkeypatch):
+    """Failed rebuilds back off exponentially and stop after the attempt cap."""
+    frame = _seed_frame("2026-12-14 03:45", periods=60, freq="5min")
+    clock = _pin_monotonic(monkeypatch)
+    factory_calls: list[int] = []
+
+    def failing_factory():
+        factory_calls.append(len(factory_calls) + 1)
+        raise RuntimeError("no more workers")
+
+    engine, _store = _sig_engine(
+        frame, _CountingDetect(), executor_factory=failing_factory
+    )
+    engine.executor = _BrokenExecutor()
+    engine.dispatch_jobs([("S0", "5m")])  # detects breakage, arms 30s backoff
+
+    # Not due: no attempt.
+    engine.dispatch_jobs([("S1", "5m")])
+    assert factory_calls == []
+
+    for i in range(live_mod._POOL_REBUILD_MAX_ATTEMPTS):
+        expected = min(
+            live_mod._POOL_REBUILD_BASE_DELAY * (2 ** i),
+            live_mod._POOL_REBUILD_MAX_DELAY,
+        )
+        clock["now"] += expected + 0.1
+        engine.dispatch_jobs([(f"S{i + 2}", "5m")])
+        assert len(factory_calls) == i + 1
+
+    # Cap reached: even long after the last backoff, no further attempts.
+    clock["now"] += 10_000
+    engine.dispatch_jobs([("S99", "5m")])
+    assert len(factory_calls) == live_mod._POOL_REBUILD_MAX_ATTEMPTS
+
+
+def test_healthy_executor_never_consults_factory():
+    frame = _seed_frame("2026-12-14 03:45", periods=60, freq="5min")
+    calls: list[int] = []
+    engine, _store = _sig_engine(
+        frame, _CountingDetect(), executor_factory=lambda: calls.append(1)
+    )
+    executor = _RecordingExecutor()
+
+    results, stats = engine.dispatch_jobs([("AAA", "5m")], executor)
+
+    assert stats == {"batches": 1, "fallback_batches": 0}
+    assert set(results) == {("AAA", "5m")}
+    assert calls == []
 
 
 def test_worker_init_pdeathsig_shape_not_invoked():

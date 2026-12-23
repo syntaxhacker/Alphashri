@@ -530,12 +530,17 @@ Registered in `api_server_fastapi.py`, plus two lifespan background tasks:
   authoritative, and the poll loop itself runs `poll_i1_once` over
   `fetch_ohlc_batch_i1`, logging each cycle's duration (`duration=…s`, with a
   `>50s` warning that the next minute boundary may be missed and dropped —
-  no backfill). Detection batches run on a forkserver process pool built
-  once at startup (`_pattern_live_make_executor`): forkserver, **never
+  no backfill). Detection batches run on a forkserver process pool created
+  at startup (`_pattern_live_make_executor`) and owned by `LiveEngine`:
+  forkserver, **never
   fork** (repo `chart_patterns.parallel.spawn_context` policy — this
   threaded, session-laden API process must not be forked); if forkserver is
   unavailable, workers <1, or pool creation fails it degrades to sequential
-  inline detection (`None`) rather than falling back to fork. Workers run
+  inline detection (`None`) rather than falling back to fork. A
+  `BrokenProcessPool` (workers died, e.g. under memory pressure) is disposed
+  with one warning and lazily rebuilt on a later dispatch from the same
+  factory, with exponential backoff and a bounded attempt count (inline
+  detection until a rebuild succeeds). Workers run
   the `live._worker_init_pdeathsig` initializer when available
   (`PR_SET_PDEATHSIG=SIGTERM`, exiting immediately if the parent already
   died; all failures swallowed). Most `PATTERN_LIVE_*` values are re-read via

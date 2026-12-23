@@ -2331,13 +2331,17 @@ async def pattern_live_task():
         await _pattern_live_idle()
         return
 
-    # Detection pool (forkserver processes; None = sequential). Captured once at
-    # startup from the call-time accessor; shut down in the finally below.
+    # Detection pool (forkserver processes; None = sequential). Created once at
+    # startup, then owned by the live engine: a broken pool is disposed and
+    # lazily rebuilt through the factory (bounded attempts, backed off), and the
+    # finally below shuts down whatever pool the engine holds at exit.
     detect_workers = _cp_config.pattern_live_detect_workers()
     pool = _pattern_live_make_executor(detect_workers)
     pool_workers_status = detect_workers if pool is not None else 0
     if pool is not None:
         print("[PatternsLive] detect pool created")
+    engine.executor = pool
+    engine.executor_factory = lambda: _pattern_live_make_executor(detect_workers)
     # Cooperative poll stop for shutdown: set FIRST in the finally so an
     # in-flight poll stops appending/dispatching between chunks (and does
     # not inline-fallback the remaining chunks) instead of running a full
@@ -2540,7 +2544,7 @@ async def pattern_live_task():
                 try:
                     stats = await run_pattern_live_poll_once(
                         live_mod, engine, symbols, _pattern_live_fetch_i1(),
-                        seen_prev_ts, executor=pool, stop_event=stop_event,
+                        seen_prev_ts, stop_event=stop_event,
                     )
                 except asyncio.CancelledError:
                     raise
@@ -2623,14 +2627,19 @@ async def pattern_live_task():
         # Pool workers only compute detections inside poll_i1_once, so by
         # now detections are materialized in hit_buffer/results. Graceful
         # bounded shutdown off-loop: wait (<=1s) for in-flight batches,
-        # cancel queued work. On timeout the shutdown thread is detached
+        # cancel queued work. The engine may hold a pool rebuilt after a
+        # breakage, so shut down its current executor, not the startup one.
+        # On timeout the shutdown thread is detached
         # and may finish later (stdlib atexit still joins workers at exit;
         # stop_event above keeps that join short) -- logged, never blocking
         # shutdown further.
-        if pool is not None:
+        current_pool = getattr(engine, "executor", None)
+        if current_pool is not None:
             try:
                 await asyncio.wait_for(
-                    asyncio.to_thread(pool.shutdown, True, cancel_futures=True),
+                    asyncio.to_thread(
+                        current_pool.shutdown, True, cancel_futures=True
+                    ),
                     timeout=1,
                 )
             except asyncio.TimeoutError:

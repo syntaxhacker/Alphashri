@@ -130,7 +130,11 @@ lazily-resolved `scan._source_sig`; executor: `_sig_from_arrays` SHA1 over same 
 after successful detect; `hit_sink` fires per detected job in order. With executor: `frame_arrays`
 snapshots (no DataFrame pickling), **32-job chunks, all submitted first** (workers stay busy),
 consumed in order; failed batch → inline fallback for that batch only (`executor_fallback_batches`).
-Pool: **forkserver** `ProcessPoolExecutor` built once at startup (`_pattern_live_make_executor`) —
+A `BrokenProcessPool` (workers killed, e.g. under memory pressure) additionally disposes the dead
+pool with one clear warning and arms a lazy rebuild for a later dispatch (exponential backoff
+30s/60s/120s, max 3 consecutive failed rebuilds; inline detection until a rebuild succeeds).
+Pool: **forkserver** `ProcessPoolExecutor` built once at startup (`_pattern_live_make_executor`) and
+owned by the engine thereafter —
 **never fork** (threaded, session-laden API process; `chart_patterns.parallel.spawn_context`
 policy); unavailable forkserver / workers<1 / creation failure → sequential inline (`None`), never
 fork fallback. Workers run `_worker_init_pdeathsig` (`PR_SET_PDEATHSIG=SIGTERM`, exit if parent
