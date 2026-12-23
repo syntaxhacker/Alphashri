@@ -314,6 +314,280 @@ def test_failed_run_is_not_saved_to_history(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# Walk-forward path: same handler, same lifecycle guarantees as /run
+# ---------------------------------------------------------------------------
+
+_WFO_BODY = {
+    "symbols": ["SYNTH"], "params": {}, "train_bars": 100,
+    "test_bars": 50, "step_bars": 50,
+}
+_MIN_WFO_RESULT = {"strategy": "orb", "config": {}, "totals": {"oos_trades": 0}}
+
+
+def _wfo_coro(body=None, user_id=7):
+    req = routes.WalkForwardRequest(**{**_WFO_BODY, **(body or {})})
+    return routes.run_walkforward(
+        req, current_user=SimpleNamespace(id=user_id)
+    )
+
+
+def test_cancelled_walkforward_clears_progress_when_run_ends(monkeypatch):
+    _cache_off(monkeypatch)
+    started = threading.Event()
+    release = threading.Event()
+
+    def blocking_handler(body, progress_state=None):
+        started.set()
+        release.wait(5)
+        return dict(_MIN_WFO_RESULT)
+
+    monkeypatch.setattr(routes, "handle_run_walkforward", blocking_handler)
+
+    async def go():
+        task = asyncio.ensure_future(_wfo_coro())
+        await asyncio.to_thread(started.wait, 2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        running_right_after_cancel = _running()
+        release.set()
+        # The worker thread cannot be killed; progress must clear once it ends.
+        for _ in range(500):
+            if not _running():
+                break
+            await asyncio.sleep(0.01)
+        return running_right_after_cancel, _running()
+
+    try:
+        right_after, final = asyncio.run(go())
+    finally:
+        release.set()
+
+    assert right_after is True
+    assert final is False
+
+
+def test_walkforward_progress_stays_running_until_last_concurrent_run_finishes(
+    monkeypatch,
+):
+    _cache_off(monkeypatch)
+    release_a = threading.Event()
+    started = []
+
+    def handler(body, progress_state=None):
+        started.append(body["symbols"][0])
+        if body["symbols"] == ["AAA"]:
+            release_a.wait(5)
+        return dict(_MIN_WFO_RESULT)
+
+    monkeypatch.setattr(routes, "handle_run_walkforward", handler)
+
+    async def go():
+        task_a = asyncio.ensure_future(_wfo_coro({"symbols": ["AAA"]}))
+        task_b = asyncio.ensure_future(_wfo_coro({"symbols": ["BBB"]}))
+        for _ in range(500):
+            if len(started) == 2:
+                break
+            await asyncio.sleep(0.01)
+        await task_b
+        running_after_b = _running()
+        release_a.set()
+        await task_a
+        return running_after_b, _running()
+
+    try:
+        after_b, after_a = asyncio.run(go())
+    finally:
+        release_a.set()
+
+    assert after_b is True
+    assert after_a is False
+
+
+def test_identical_concurrent_walkforward_requests_share_one_execution(monkeypatch):
+    _cache_off(monkeypatch)
+    calls = []
+
+    def handler(body, progress_state=None):
+        calls.append(body["symbols"])
+        time.sleep(0.3)  # window for the identical request to join
+        return dict(_MIN_WFO_RESULT)
+
+    monkeypatch.setattr(routes, "handle_run_walkforward", handler)
+
+    async def go():
+        task_a = asyncio.ensure_future(_wfo_coro())
+        while not calls:
+            await asyncio.sleep(0.005)
+        task_b = asyncio.ensure_future(_wfo_coro())
+        return await asyncio.gather(task_a, task_b)
+
+    first, second = asyncio.run(go())
+
+    assert len(calls) == 1
+    assert first == second
+    assert _running() is False
+
+
+def test_walkforward_waits_for_full_upstox_queue_then_completes(monkeypatch):
+    _cache_off(monkeypatch)
+    release = threading.Event()
+
+    class _BlockingSession:
+        def request(self, method, url, **kwargs):
+            release.wait(5)
+            return SimpleNamespace(status_code=200)
+
+    limiter = _queued_limiter(max_workers=1, max_pending=1)
+    first = None
+    try:
+        monkeypatch.setattr(limiter, "_thread_rl", lambda: _AcquiringRL())
+        monkeypatch.setattr(limiter, "_thread_session", lambda: _BlockingSession())
+        first = threading.Thread(target=limiter.execute, args=("GET", "http://x/1"))
+        first.start()
+        deadline = time.time() + 5
+        while limiter._pending_count < 1 and time.time() < deadline:
+            time.sleep(0.01)
+
+        entered = threading.Event()
+        finished = threading.Event()
+
+        def handler(body, progress_state=None):
+            entered.set()
+            # Queue full: the fetch waits for a slot instead of being dropped.
+            limiter.execute("GET", "http://x/2")
+            finished.set()
+            return dict(_MIN_WFO_RESULT)
+
+        monkeypatch.setattr(routes, "handle_run_walkforward", handler)
+
+        async def go():
+            task = asyncio.ensure_future(_wfo_coro())
+            await asyncio.to_thread(entered.wait, 2)
+            waited_while_full = not finished.is_set()
+            release.set()
+            return waited_while_full, await task
+
+        waited, result = asyncio.run(go())
+        assert waited is True
+        assert finished.is_set()
+        assert result["strategy"] == "orb"
+        assert limiter._pending_count == 0
+    finally:
+        release.set()
+        if first is not None:
+            first.join(5)
+        limiter.shutdown(wait=True)
+
+
+# ---------------------------------------------------------------------------
+# Monte Carlo path: pure analytics, dedupe + structured failure only
+# ---------------------------------------------------------------------------
+
+_MC_BODY = {
+    "trade_pnl": [10.0, -5.0, 2.0], "n_sims": 50, "method": "bootstrap",
+    "seed": 7, "initial_equity": 10000.0, "ruin_threshold": 0.5,
+}
+
+
+def _mc_coro(body=None, user_id=7):
+    req = routes.MonteCarloRequest(**{**_MC_BODY, **(body or {})})
+    return routes.run_monte_carlo(req, current_user=SimpleNamespace(id=user_id))
+
+
+def test_unexpected_monte_carlo_error_is_structured_500(monkeypatch):
+    monkeypatch.setattr(
+        routes, "simulate_monte_carlo", mock.Mock(side_effect=RuntimeError("boom"))
+    )
+
+    resp = _client().post("/api/backtest/montecarlo", json=_MC_BODY)
+
+    assert resp.status_code == 500, resp.text
+    detail = resp.json()["detail"]
+    assert detail["code"] == "montecarlo_execution_failed"
+    assert isinstance(detail["detail"], str) and detail["detail"]
+    assert "boom" not in resp.text
+
+
+def test_cancelled_monte_carlo_request_keeps_shared_run_for_next_caller(monkeypatch):
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def blocking_sim(*args, **kwargs):
+        calls.append(1)
+        started.set()
+        release.wait(5)
+        return {"ok": True}
+
+    monkeypatch.setattr(routes, "simulate_monte_carlo", blocking_sim)
+
+    async def go():
+        task_a = asyncio.ensure_future(_mc_coro())
+        await asyncio.to_thread(started.wait, 2)
+        task_a.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task_a
+        # The worker cannot be stopped; the next identical caller joins it.
+        task_b = asyncio.ensure_future(_mc_coro())
+        release.set()
+        return await task_b
+
+    try:
+        result = asyncio.run(go())
+    finally:
+        release.set()
+
+    assert result == {"ok": True}
+    assert len(calls) == 1
+
+
+def test_concurrent_monte_carlo_requests_are_independent(monkeypatch):
+    calls = []
+
+    def fake_sim(trade_pnl, **kwargs):
+        calls.append(tuple(trade_pnl))
+        return {"total": sum(trade_pnl)}
+
+    monkeypatch.setattr(routes, "simulate_monte_carlo", fake_sim)
+
+    async def go():
+        return await asyncio.gather(
+            _mc_coro({"trade_pnl": [1.0, 2.0]}),
+            _mc_coro({"trade_pnl": [3.0]}),
+        )
+
+    first, second = asyncio.run(go())
+
+    assert first == {"total": 3.0}
+    assert second == {"total": 3.0}
+    assert sorted(calls) == [(1.0, 2.0), (3.0,)]
+
+
+def test_identical_concurrent_monte_carlo_requests_share_one_execution(monkeypatch):
+    calls = []
+
+    def fake_sim(trade_pnl, **kwargs):
+        calls.append(tuple(trade_pnl))
+        time.sleep(0.3)  # window for the identical request to join
+        return {"ok": True}
+
+    monkeypatch.setattr(routes, "simulate_monte_carlo", fake_sim)
+
+    async def go():
+        task_a = asyncio.ensure_future(_mc_coro())
+        while not calls:
+            await asyncio.sleep(0.005)
+        task_b = asyncio.ensure_future(_mc_coro())
+        return await asyncio.gather(task_a, task_b)
+
+    first, second = asyncio.run(go())
+
+    assert len(calls) == 1
+    assert first == second == {"ok": True}
+
+
+# ---------------------------------------------------------------------------
 # Upstox queue slot: full queue backpressure + rate-limit timeout
 # ---------------------------------------------------------------------------
 

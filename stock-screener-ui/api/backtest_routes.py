@@ -65,17 +65,27 @@ async def _execute_tracked(run_fn, body: dict) -> dict:
         _backtest_handler.set_progress_done()
 
 
-async def _execute_deduped(dedupe_key: Any, body: dict, run_fn) -> dict:
+async def _run_shared(dedupe_key: Any, factory):
+    """Run ``factory()`` once per identical in-flight key; every caller awaits it.
+
+    Shield: cancelling one requesting HTTP task must not cancel a run that
+    another identical request is waiting on (its worker thread cannot be
+    stopped).
+    """
     with _inflight_runs_lock:
         task = _inflight_runs.get(dedupe_key)
         if task is None or task.done():
-            task = asyncio.ensure_future(_execute_tracked(run_fn, body))
+            task = asyncio.ensure_future(factory())
             _inflight_runs[dedupe_key] = task
             task.add_done_callback(
                 lambda done: _discard_inflight_run(dedupe_key, done))
-    # Shield: cancelling the requesting HTTP task must not cancel a run that
-    # another identical request is waiting on (its thread cannot be stopped).
     return await asyncio.shield(task)
+
+
+async def _execute_deduped(dedupe_key: Any, body: dict, run_fn) -> dict:
+    """``_run_shared`` with the BacktestRequestHandler progress lifecycle."""
+    return await _run_shared(
+        dedupe_key, lambda: _execute_tracked(run_fn, body))
 
 
 def _execution_failed(code: str) -> HTTPException:
@@ -815,7 +825,9 @@ async def run_walkforward(
         return response
 
     try:
-        result = await _execute_tracked(handle_run_walkforward, body)
+        # Same in-flight sharing as /run: identical concurrent requests fetch
+        # the same candles and run the same adapter calls only once.
+        result = await _execute_deduped(cache_key, body, handle_run_walkforward)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from None
     except Exception:
@@ -838,19 +850,30 @@ async def run_monte_carlo(
     _slot: None = Depends(_backtest_run_slot),
 ):
     """Simulate per-trade P&L paths. Pure analytics: no market data needed."""
+    # The simulation is a pure function of the request, so identical
+    # concurrent requests share one O(sims x horizon) numpy run. No progress
+    # tracking: MC has no symbols/windows and the UI never polls /progress
+    # for it, so there is no running flag to strand.
+    dedupe_key = ('montecarlo', request.model_dump_json())
     try:
-        return await asyncio.to_thread(
-            simulate_monte_carlo,
-            list(request.trade_pnl),
-            n_sims=request.n_sims,
-            method=request.method,
-            seed=request.seed,
-            initial_equity=request.initial_equity,
-            ruin_threshold=request.ruin_threshold,
-            horizon=request.horizon,
+        return await _run_shared(
+            dedupe_key,
+            lambda: asyncio.to_thread(
+                simulate_monte_carlo,
+                list(request.trade_pnl),
+                n_sims=request.n_sims,
+                method=request.method,
+                seed=request.seed,
+                initial_equity=request.initial_equity,
+                ruin_threshold=request.ruin_threshold,
+                horizon=request.horizon,
+            ),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        logger.exception('Monte Carlo run failed')
+        raise _execution_failed('montecarlo_execution_failed') from None
 
 
 @router.get("/chart/{symbol}")
