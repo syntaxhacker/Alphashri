@@ -1115,6 +1115,42 @@ function candleLayerSignature(d: BuildPatternTVDataResult, partial: number | nul
   });
 }
 
+/** Shallow equality for the flat bar objects lightweight-charts accepts. */
+function sameBar(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if ((a as Record<string, unknown>)[key] !== (b as Record<string, unknown>)[key]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * True when `next` is `prev` with only the last bar changed, or one bar
+ * appended - the live-tick shape. `series.update(last)` then produces exactly
+ * what `setData(next)` would, at O(1) chart work instead of O(bars). Anything
+ * else (history replaced, reordered, shrunk) keeps the full `setData`.
+ */
+function tailUpdateOnly(prev: readonly unknown[] | null, next: readonly unknown[]): boolean {
+  if (!prev || next.length < prev.length || next.length > prev.length + 1) return false;
+  if (prev.length === 0) return false;
+  const lastIndex = next.length - 1;
+  for (let i = 0; i < lastIndex; i++) {
+    if (!sameBar(prev[i], next[i])) return false;
+  }
+  const prevLast = prev[prev.length - 1] as { time?: number };
+  const nextLast = next[lastIndex] as { time?: number } | undefined;
+  if (!nextLast) return false;
+  // Replacing the last bar needs the same time; appending needs a newer one.
+  if (next.length === prev.length) return nextLast.time === prevLast.time;
+  return (nextLast.time ?? Number.NaN) > (prevLast.time ?? Number.NaN);
+}
+
 function levelsLayerSignature(d: BuildPatternTVDataResult): string {
   return layerSignature("levels", d.levels.length, (h) => {
     for (const level of d.levels) mixLevel(h, level);
@@ -1230,6 +1266,10 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
   // One signature per painted layer: a level-only change must not repaint the
   // candles, and an unchanged indicator must not receive `setData` again.
   let lastCandleSignature: string | null = null;
+  // Last arrays actually painted on the candle/volume series, so a live tick
+  // can be applied with `update(last)` instead of a full `setData`.
+  let paintedCandles: readonly unknown[] | null = null;
+  let paintedVolume: readonly unknown[] | null = null;
   let lastLevelsSignature: string | null = null;
   let lastLinesSignature: string | null = null;
   let lastMarkersSignature: string | null = null;
@@ -1738,6 +1778,8 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
       impliedMoveConeSeries = [];
       oiLevelPriceLines = [];
       lastCandleSignature = null;
+      paintedCandles = null;
+      paintedVolume = null;
       lastLevelsSignature = null;
       lastLinesSignature = null;
       lastMarkersSignature = null;
@@ -2321,19 +2363,26 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
               );
               return { ...c, color: fill, borderColor: fill, wickColor: fill };
             });
-      candle.setData(candleData as never);
       // Volume inherits the candle family (white up / deep blue down, at
       // alpha) instead of an unrelated green/red pair with no key.
-      volume.setData(
-        d.volume.map((bar, index) => {
-          const source = d.candles[index];
-          const up = source ? source.close >= source.open : true;
-          return {
-            ...bar,
-            color: withAlpha(up ? CANDLE_UP : CANDLE_DOWN, up ? 0.35 : 0.55),
-          };
-        }) as never,
-      );
+      const volumeData = d.volume.map((bar, index) => {
+        const source = d.candles[index];
+        const up = source ? source.close >= source.open : true;
+        return {
+          ...bar,
+          color: withAlpha(up ? CANDLE_UP : CANDLE_DOWN, up ? 0.35 : 0.55),
+        };
+      });
+      // A live tick only moves/appends the last bar: update it in place.
+      if (tailUpdateOnly(paintedCandles, candleData) && tailUpdateOnly(paintedVolume, volumeData)) {
+        candle.update(candleData[candleData.length - 1] as never);
+        volume.update(volumeData[volumeData.length - 1] as never);
+      } else {
+        candle.setData(candleData as never);
+        volume.setData(volumeData as never);
+      }
+      paintedCandles = candleData;
+      paintedVolume = volumeData;
     }
 
     const levelsSignature = levelsLayerSignature(d);
