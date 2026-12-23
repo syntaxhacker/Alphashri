@@ -105,10 +105,14 @@ function updatedIst(asOf: string | null | undefined): string | null {
 export function formatBreadthPillTitle(
   data: BreadthPillData,
   asOf: string | null | undefined,
+  stale = false,
 ): string {
   const base = `Market breadth: ${data.advances} advancing of ${data.denominator}`;
   const updated = updatedIst(asOf);
-  return updated ? `${base} · updated ${updated}` : base;
+  const stamp = updated ? ` · updated ${updated}` : "";
+  // The snapshot carries an authoritative stale verdict; a timestamp alone
+  // reads as live, so an aged frame says so instead of hiding behind HH:MM:SS.
+  return `${base}${stamp}${stale ? " · stale" : ""}`;
 }
 
 const BAND_CLASS: Record<BreadthPillBand, string> = {
@@ -147,11 +151,12 @@ export function MarketBreadthPill(props: MarketBreadthPillProps) {
     const current = entry();
     return current ? (current.hook.asOf() ?? current.hook.snapshot()?.asOf ?? null) : null;
   });
+  const stale = createMemo(() => entry()?.hook.stale() ?? false);
 
   return (
     <Show when={data()}>
       {(pill) => {
-        const title = () => formatBreadthPillTitle(pill(), asOf());
+        const title = () => formatBreadthPillTitle(pill(), asOf(), stale());
         return (
           // aria-label is prohibited on a generic span (axe aria-prohibited-attr); sr-only text carries the summary instead.
           <Box

@@ -11,14 +11,17 @@ const hubCtl = vi.hoisted(() => ({
   release: vi.fn(),
   setSnapshot: null as ((snapshot: MarketSnapshot | null) => void) | null,
   setLoading: null as ((loading: boolean) => void) | null,
+  setStale: null as ((stale: boolean) => void) | null,
 }));
 
 vi.mock("../window/panels/marketSnapshotHub", async () => {
   const { createSignal } = await import("solid-js");
   const [snapshot, setSnapshot] = createSignal<MarketSnapshot | null>(null);
   const [isLoading, setIsLoading] = createSignal(false);
+  const [isStale, setIsStale] = createSignal(false);
   hubCtl.setSnapshot = setSnapshot;
   hubCtl.setLoading = setIsLoading;
+  hubCtl.setStale = setIsStale;
   return {
     acquireMarketSnapshot: (universe: MarketUniverse) => {
       hubCtl.acquire(universe);
@@ -35,7 +38,7 @@ vi.mock("../window/panels/marketSnapshotHub", async () => {
           error: () => null,
           refresh: () => {},
           lastUpdated: () => snapshot()?.asOf ?? null,
-          stale: () => false,
+          stale: isStale,
           ageSec: () => null,
           warming: () => false,
         },
@@ -84,6 +87,7 @@ beforeEach(() => {
   hubCtl.release.mockClear();
   hubCtl.setSnapshot?.(null);
   hubCtl.setLoading?.(false);
+  hubCtl.setStale?.(false);
 });
 
 afterEach(() => cleanup());
@@ -217,6 +221,16 @@ describe("MarketBreadthPill", () => {
     expect(screen.getByTestId("market-breadth-pill")).toHaveAttribute(
       "title",
       "Market breadth: 62 advancing of 100",
+    );
+  });
+
+  it("marks an aged snapshot as stale in the summary, not just with a timestamp", () => {
+    hubCtl.setSnapshot?.(breadthSnapshot(62, 38));
+    hubCtl.setStale?.(true);
+    renderPill();
+    expect(screen.getByTestId("market-breadth-pill")).toHaveAttribute(
+      "title",
+      "Market breadth: 62 advancing of 100 · updated 09:41:07 · stale",
     );
   });
 
