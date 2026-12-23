@@ -14,6 +14,15 @@ import { parseUtcTimestampMs } from "@/utils/ui-helpers";
  * cached, so a failed section stays retryable on the next mount/effect run.
  */
 export const PATTERN_MATRIX_CACHE_MS = 60_000;
+/**
+ * Entries kept in one matrix cache. The TTL only stops an expired entry from
+ * being *served*; without a cap the map kept every (universe, timeframe)
+ * payload ever fetched for the life of the tab (each a full matrix page), so a
+ * long session grew without bound. The All view needs about a dozen entries and
+ * a scan evicts the affected universe, so this leaves ample reuse while
+ * bounding a session.
+ */
+export const PATTERN_MATRIX_CACHE_MAX = 32;
 
 export interface PatternMatrixCacheEntry {
   expiresAt: number;
@@ -90,6 +99,23 @@ export function matrixPayloadErrors(response: PatternMatrixResponse): string | n
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
+/**
+ * Reclaim one matrix cache before an insert: expired entries can never be
+ * served again (a payload past its TTL is dead weight), and the oldest live
+ * entries go once the cap is reached. Evicting a settled entry only costs a
+ * refetch; evicting an in-flight one just means a later caller starts its own.
+ */
+function trimPatternMatrixCache(cache: PatternMatrixCache, now: number): void {
+  for (const [key, entry] of cache) {
+    if (entry.expiresAt <= now) cache.delete(key);
+  }
+  while (cache.size >= PATTERN_MATRIX_CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) return;
+    cache.delete(oldest);
+  }
+}
+
 export function fetchMatrixForTimeframe(
   cache: PatternMatrixCache,
   universe: string,
@@ -109,9 +135,13 @@ export function fetchMatrixForTimeframe(
     // entry is stale and replaced below. The shared cache is additionally
     // evicted on fresh scan completion (see the store's finishTerminalJob).
     if (refreshKey == null || hit.stampAtCreation === refreshKey) {
+      // Refresh recency so the cap below evicts the least recently used entry.
+      cache.delete(key);
+      cache.set(key, hit);
       return hit.promise;
     }
   }
+  trimPatternMatrixCache(cache, now);
   const promise = fetchPatternMatrix(universe, { limit: 1000, timeframes: [timeframe] });
   const entry: PatternMatrixCacheEntry = {
     expiresAt: now + PATTERN_MATRIX_CACHE_MS,
@@ -376,6 +406,14 @@ export function usePatternMatrixAll(
 
 /** Freshness window for a live detection; at 5 minutes the badge drops. */
 export const LIVE_HIT_TTL_MS = 5 * 60_000;
+/**
+ * How long an expired cell anchor is kept. An anchor stops a re-delivered old
+ * detection from looking new, but keeping every cell ever seen pinned the
+ * whole session in memory (one entry per symbol × timeframe, each holding its
+ * hit payload). Past this window the entry is dead weight: a re-delivery that
+ * old carries its own `created_at`, so it still reads as expired on arrival.
+ */
+export const LIVE_HIT_ANCHOR_GRACE_MS = 2 * LIVE_HIT_TTL_MS;
 /** Re-poll cadence for the live pseudo-universe feed. */
 export const LIVE_HIT_POLL_MS = 30_000;
 /** Expiry sweep cadence: a badge drops within this window of ageing out. */
@@ -435,17 +473,23 @@ export function liveHitAt(hit: PatternHitDTO, receivedAt: number): number {
  * detection per cell wins and an older re-delivery never refreshes the badge,
  * so a recurring hit ages out instead of pulsing forever.
  *
- * Entries past the freshness window are kept as anchors (the cell map is
- * bounded by symbols × timeframes): dropping them here would let the next poll
- * re-add the same old detection as if it were new. Read freshness through
+ * Entries past the freshness window are kept as anchors for a bounded grace
+ * period ({@link LIVE_HIT_ANCHOR_GRACE_MS}): dropping them immediately would
+ * let the next poll re-add the same old detection as if it were new, but
+ * keeping them forever grows the overlay for the whole session (it was only
+ * nominally bounded by symbols × timeframes). Read freshness through
  * {@link liveHitCells} / {@link expireLiveHits}.
  */
 export function mergeLiveHits(
   previous: readonly LiveHitEntry[],
   incoming: readonly PatternHitDTO[],
   receivedAt: number,
+  anchorGraceMs: number = LIVE_HIT_ANCHOR_GRACE_MS,
 ): LiveHitEntry[] {
   const byKey = new Map<string, LiveHitEntry>(previous.map((entry) => [entry.key, entry]));
+  for (const [key, entry] of byKey) {
+    if (receivedAt - entry.at > anchorGraceMs) byKey.delete(key);
+  }
   for (const hit of incoming) {
     const key = liveHitKey(hit);
     const existing = byKey.get(key);
