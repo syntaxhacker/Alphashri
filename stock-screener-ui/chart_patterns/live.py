@@ -20,7 +20,8 @@ P1/P2 live loop for the pattern scanners:
 * :func:`poll_i1_once` is one poll tick against an injected
   ``fetch_i1(symbols)`` callable (the market-data layer's batched 1m live/prev
   snapshot); it bridges the snapshot into :class:`LiveEngine`.
-* :func:`seed_from_fetch` warms the rings from the historical fetcher.
+* :func:`seed_from_fetch` warms the rings from the candle disk cache first
+  and only then from the historical fetcher.
 
 Design decisions worth knowing:
 
@@ -49,6 +50,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import threading
 import time
 from collections import deque
@@ -76,6 +78,8 @@ __all__ = [
     "assign_tiers",
     "poll_i1_once",
     "seed_from_fetch",
+    "seed_frame_from_cache",
+    "candle_cache_paths",
     "LIVE_STATUS",
     "live_status_snapshot",
     "record_poll_stats",
@@ -1892,20 +1896,190 @@ def poll_i1_once(
     return stats
 
 
+# --- Seed cache probe -------------------------------------------------------
+# Candle caches on disk a seed can reuse before spending an Upstox call:
+#
+# * ``chart_patterns.candles`` - the persistent per (symbol, timeframe) pickle
+#   cache under ``experiments/data/pattern_cache/candles/{tf}/``
+#   (``{SYMBOL}[.{variant}].v{CACHE_VERSION}.pkl`` + ``.meta``). The live-edge
+#   (no as-of date) entries are exactly the ones ``fetch_for_timeframe``
+#   itself serves.
+# * trading/replay caches (``trading/replay/datasources.py`` daily/1m memos,
+#   the options-paper replay cache) - process-local only; nothing persists
+#   across a restart for the seeder to read.
+# * the live JSONL bar log (``bars-YYYYMMDD.jsonl``) - 1m bars of this or the
+#   previous run only, not per-TF history, and rarely >= min_bars.
+#
+# So the candle disk cache is the one source this probe reads.
+
+_SEED_CACHE_LB_RE = re.compile(r"^lb(\d+)(?:\.|$)")
+
+
+def _candle_cache_module():
+    """Import the candle-cache module lazily (None when unavailable)."""
+    try:  # package-relative import (chart_patterns.live)
+        from . import candles as _candles  # type: ignore
+    except Exception:  # pragma: no cover - direct module load fallback
+        try:
+            from chart_patterns import candles as _candles  # type: ignore
+        except Exception:
+            return None
+    return _candles
+
+
+def _cache_variant_rank(variant: str) -> tuple:
+    """Sort key for a cache variant: default first, then widest ``lbN``."""
+    if not variant:
+        return (0, 0)
+    match = _SEED_CACHE_LB_RE.match(variant)
+    if match:
+        return (1, -int(match.group(1)))
+    return (2, 0)
+
+
+def _is_dated_cache_variant(variant: str) -> bool:
+    """True when a variant segment is an as-of date (historical namespace)."""
+    return any(
+        len(part) == 10
+        and part[4] == "-"
+        and part[7] == "-"
+        and part[:4].isdigit()
+        and part[5:7].isdigit()
+        and part[8:].isdigit()
+        for part in variant.split(".")
+    )
+
+
+def candle_cache_paths(symbol: str, tf: str, candles_mod=None) -> list[Path]:
+    """Today-path candle cache pickles for ``(symbol, tf)``, widest first.
+
+    Only the live-edge namespace is listed: entries namespaced by an as-of
+    date are historical windows and never stand in for today's frame. The
+    default entry (the timeframe's full window) comes first, then lookback
+    variants by descending ``lbN``, then window/time variants. A missing or
+    unreadable cache directory is just an empty list - never raises.
+    """
+    mod = candles_mod if candles_mod is not None else _candle_cache_module()
+    if mod is None:
+        return []
+    try:
+        tf_id = mod._canonical_timeframe(tf)
+        tf_dir = Path(mod.CACHE_DIR) / str(tf_id)
+        stem = mod._cache_symbol_stem(symbol)
+        suffix = f".v{int(mod.CACHE_VERSION)}.pkl"
+    except Exception:
+        return []
+    ranked: list[tuple[tuple, Path]] = []
+    try:
+        default_path = mod._cache_path(tf_id, symbol)
+        if default_path.exists():
+            ranked.append(((0, 0), default_path))
+        children = list(tf_dir.glob(f"{stem}*.{suffix.lstrip('.')}"))
+    except OSError:
+        children = []
+    except Exception:
+        return [path for _rank, path in ranked]
+    for path in children:
+        name = path.name
+        if not name.endswith(suffix):
+            continue
+        head = name[: -len(suffix)]
+        if head == stem:
+            variant = ""
+        elif head.startswith(stem + "."):
+            variant = head[len(stem) + 1 :]
+        else:
+            continue
+        if _is_dated_cache_variant(variant):
+            continue
+        rank = _cache_variant_rank(variant)
+        if rank == (0, 0):
+            continue  # default_path already ranked first
+        ranked.append((rank, path))
+    ranked.sort(key=lambda item: item[0])
+    return [path for _rank, path in ranked]
+
+
+def _read_cache_frame(path: Path, tf: str, candles_mod, *, fresh: bool):
+    """One cache read through the candles module's own reader; None on error."""
+    try:
+        return candles_mod._read_cached(path, bool(fresh), is_daily=(tf == "1D"))
+    except Exception:
+        return None
+
+
+def seed_frame_from_cache(
+    symbol: str, tf: str, *, candles_mod=None, min_bars: int = 0
+) -> pd.DataFrame | None:
+    """Longest candle frame already on disk for ``(symbol, tf)``, or None.
+
+    Reads the live-edge cache entries from :func:`candle_cache_paths` through
+    the candles module's reader, so the normal freshness contract applies
+    first (meta session pin / intraday TTL). When no fresh entry reaches
+    ``min_bars`` a stale-but-readable entry is used as a last resort - its
+    bars are real completed history and the live poller continues from them -
+    with a warning. Returns None when the cache has nothing usable; callers
+    then fall back to a single upstream fetch. Never raises.
+    """
+    mod = candles_mod if candles_mod is not None else _candle_cache_module()
+    if mod is None:
+        return None
+    try:
+        paths = candle_cache_paths(symbol, tf, mod)
+    except Exception:
+        return None
+    threshold = max(1, int(min_bars or 0))
+    best_fresh = None
+    for path in paths:
+        df = _read_cache_frame(path, tf, mod, fresh=True)
+        if df is None or getattr(df, "empty", True):
+            continue
+        if best_fresh is None or len(df) > len(best_fresh):
+            best_fresh = df
+        if len(best_fresh) >= _SEED_ROWS:
+            return best_fresh
+    if best_fresh is not None and len(best_fresh) >= threshold:
+        return best_fresh
+    best_stale = None
+    for path in paths:
+        df = _read_cache_frame(path, tf, mod, fresh=False)
+        if df is None or getattr(df, "empty", True):
+            continue
+        if best_stale is None or len(df) > len(best_stale):
+            best_stale = df
+    if best_stale is not None and len(best_stale) >= threshold:
+        logger.warning(
+            "seed_from_cache using stale candle cache symbol=%s timeframe=%s "
+            "bars=%d",
+            symbol,
+            tf,
+            len(best_stale),
+        )
+        return best_stale
+    return best_fresh if best_fresh is not None else best_stale
+
+
 def seed_from_fetch(
     store: RingStore,
     symbol: str,
     tfs: Any,
     fetch_for_timeframe_fn: Callable,
     bars: int | None = None,
+    cache_fn: Callable | None = None,
 ) -> bool:
-    """Warm ``store`` for ``symbol`` from a historical fetch callable.
+    """Warm ``store`` for ``symbol`` from cache first, then a historical fetch.
 
-    Calls ``fetch_for_timeframe_fn(symbol, tf, lookback_bars=...)`` per TF
-    (matching the ``candles.fetch_for_timeframe`` signature) and seeds each
-    returned frame. ``bars=None`` (default; the wiring passes ``bars=None``)
-    uses the per-TF :data:`SEED_BARS_BY_TF` lookbacks, which are
-    authoritative; an explicit ``int`` overrides every TF uniformly.
+    Per TF, the already-cached frame is used when the candle disk cache holds
+    one that meets the TF's ``min_bars`` (:func:`seed_frame_from_cache`) -
+    zero upstream calls. Only a cache miss calls
+    ``fetch_for_timeframe_fn(symbol, tf, lookback_bars=...)`` exactly once
+    (matching the ``candles.fetch_for_timeframe`` signature); the fetched
+    frame is then seeded into the ring store (and, for the real fetcher,
+    written back to the disk cache by that fetch). ``bars=None`` (default;
+    the wiring passes ``bars=None``) uses the per-TF
+    :data:`SEED_BARS_BY_TF` lookbacks, which are authoritative; an explicit
+    ``int`` overrides every TF uniformly. ``cache_fn(symbol, tf)`` overrides
+    the cache probe (tests inject a fake or a ``None``-returning one).
 
     Frames below the TF's ``min_bars`` are NOT seeded (a today-only fallback
     frame would poison the store and wedge the caller's retry-skip);
@@ -1916,20 +2090,29 @@ def seed_from_fetch(
     seeded_any = False
     for tf in list(tfs or []):
         use_bars = bars if bars is not None else SEED_BARS_BY_TF.get(tf, _SEED_ROWS)
-        try:
-            df = fetch_for_timeframe_fn(symbol, tf, lookback_bars=use_bars)
-        except Exception:
-            logger.warning(
-                "seed_from_fetch failed symbol=%s timeframe=%s",
-                symbol,
-                tf,
-                exc_info=True,
-            )
-            continue
+        min_bars = _min_bars(tf)
+        df = None
+        if cache_fn is not None:
+            try:
+                df = cache_fn(symbol, tf)
+            except Exception:
+                df = None
+        else:
+            df = seed_frame_from_cache(symbol, tf, min_bars=min_bars)
+        if not isinstance(df, pd.DataFrame) or df.empty or len(df) < min_bars:
+            try:
+                df = fetch_for_timeframe_fn(symbol, tf, lookback_bars=use_bars)
+            except Exception:
+                logger.warning(
+                    "seed_from_fetch failed symbol=%s timeframe=%s",
+                    symbol,
+                    tf,
+                    exc_info=True,
+                )
+                continue
         if df is None or (isinstance(df, pd.DataFrame) and df.empty):
             continue
         n_bars = len(df)
-        min_bars = _min_bars(tf)
         if n_bars < min_bars:
             logger.error(
                 "seed_from_fetch skipped symbol=%s timeframe=%s: "

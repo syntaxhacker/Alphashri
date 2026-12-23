@@ -1011,6 +1011,160 @@ def test_seed_from_fetch_per_tf_default_bars(monkeypatch):
     assert all(store.has("AAA", tf) for tf in ("5m", "15m", "1h", "1D"))
 
 
+# --- seed_from_fetch cache-first -------------------------------------------
+
+
+@pytest.fixture
+def seed_cache(monkeypatch, tmp_path):
+    """Isolated candle disk cache + pinned clocks for cache-first seed tests."""
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    candles_mod = live_mod._candle_cache_module()
+    monkeypatch.setattr(candles_mod, "CACHE_DIR", tmp_path / "candles")
+    monkeypatch.setattr(
+        candles_mod,
+        "_now_ist",
+        lambda: datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE),
+    )
+    import trading.utils as trading_utils
+
+    monkeypatch.setattr(trading_utils, "is_market_open", lambda *a, **k: False)
+    return tmp_path / "candles"
+
+
+def _write_seed_cache(symbol, tf, df, variant=None, meta=True):
+    """Write one candle cache entry (with/without the .meta sidecar)."""
+    candles_mod = live_mod._candle_cache_module()
+    path = candles_mod._cache_path(tf, symbol, variant=variant)
+    if meta:
+        candles_mod._write_cached(path, df, is_today=True)
+    else:
+        candles_mod.atomic_write_pickle(path, df)
+    assert path.exists(), path
+    return path
+
+
+def test_seed_from_fetch_serves_cache_hit_without_upstream(monkeypatch, seed_cache):
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    store = RingStore()
+    _write_seed_cache("AAA", "5m", _tf_frame("5m", 60))
+
+    def fetch(*_a, **_k):
+        raise AssertionError("upstream fetch must not run on a cache hit")
+
+    assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert store.has("AAA", "5m")
+    assert len(store.frame("AAA", "5m")) == 60
+
+
+def test_seed_from_fetch_cache_miss_fetches_once_and_stores(monkeypatch, seed_cache):
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    store = RingStore()
+    calls = []
+
+    def fetch(symbol, tf, lookback_bars=None):
+        calls.append((symbol, tf, lookback_bars))
+        return _tf_frame(tf, 60)
+
+    assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert calls == [("AAA", "5m", 375)]  # exactly one upstream fetch
+    assert store.has("AAA", "5m")
+
+
+def test_seed_from_fetch_half_cached_halves_upstream_fetches(monkeypatch, seed_cache):
+    symbols = ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"]
+    tfs = ("5m", "15m")
+    calls = []
+
+    def fetch(symbol, tf, lookback_bars=None):
+        calls.append((symbol, tf))
+        return _tf_frame(tf, 60)
+
+    # Before: nothing cached - every symbol/TF is one upstream fetch.
+    store = RingStore()
+    for sym in symbols:
+        assert seed_from_fetch(store, sym, tfs, fetch) is True
+    assert len(calls) == len(symbols) * len(tfs) == 12
+
+    # Half the symbol/TF units are now on disk.
+    cached = symbols[:3]
+    for sym in cached:
+        for tf in tfs:
+            _write_seed_cache(sym, tf, _tf_frame(tf, 60))
+
+    # After: cached units never reach upstream; the rest fetch once each.
+    calls.clear()
+    store = RingStore()
+    for sym in symbols:
+        assert seed_from_fetch(store, sym, tfs, fetch) is True
+    assert [c for c in calls if c[0] in cached] == []
+    assert len(calls) == (len(symbols) - len(cached)) * len(tfs) == 6
+    assert all(store.has(sym, tf) for sym in symbols for tf in tfs)
+
+
+def test_seed_from_fetch_ignores_short_cached_frame(monkeypatch, seed_cache):
+    """A below-min_bars cache entry is a miss: never seeded (poison rule)."""
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    store = RingStore()
+    _write_seed_cache("AAA", "5m", _tf_frame("5m", 59))
+    calls = []
+
+    def fetch(symbol, tf, lookback_bars=None):
+        calls.append(tf)
+        return _tf_frame(tf, 60)
+
+    assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert calls == ["5m"]  # short cache did not count as a hit
+    assert len(store.frame("AAA", "5m")) == 60
+
+
+def test_seed_from_fetch_prefers_widest_cached_variant(monkeypatch, seed_cache):
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    store = RingStore()
+    _write_seed_cache("AAA", "5m", _tf_frame("5m", 10))  # default, too short
+    _write_seed_cache("AAA", "5m", _tf_frame("5m", 300), variant="lb250")
+
+    def fetch(*_a, **_k):
+        raise AssertionError("the lb250 entry covers the seed; no upstream")
+
+    assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert len(store.frame("AAA", "5m")) == 300
+
+
+def test_seed_from_fetch_uses_stale_entry_as_last_resort(
+    monkeypatch, seed_cache, caplog
+):
+    """A no-meta (expired) entry still beats an upstream call, with a warning."""
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    store = RingStore()
+    _write_seed_cache("AAA", "5m", _tf_frame("5m", 60), meta=False)
+
+    def fetch(*_a, **_k):
+        raise AssertionError("stale-but-readable cache must be used")
+
+    with caplog.at_level(logging.WARNING, logger="chart_patterns.live"):
+        assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert store.has("AAA", "5m")
+    assert any("stale candle cache" in r.getMessage() for r in caplog.records)
+
+
+def test_seed_from_fetch_ignores_dated_cache_entries(monkeypatch, seed_cache):
+    """An as-of dated entry is historical, never today's seed frame."""
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    candles_mod = live_mod._candle_cache_module()
+    candles_mod.atomic_write_pickle(
+        candles_mod._cache_path("5m", "AAA", "2026-12-15"), _tf_frame("5m", 60)
+    )
+    store = RingStore()
+    calls = []
+
+    def fetch(symbol, tf, lookback_bars=None):
+        calls.append((symbol, tf, lookback_bars))
+        return _tf_frame(tf, 60)
+
+    assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert calls == [("AAA", "5m", 375)]
+
+
 # ---------------------------------------------------------------------------
 # frame_arrays / executor dispatch
 # ---------------------------------------------------------------------------
