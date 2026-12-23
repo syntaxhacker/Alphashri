@@ -628,7 +628,7 @@ describe("PatternsContainer", () => {
       "customUniverse", "selectSymbols",
       "job", "scanning", "queuePosition", "summary",
       "results", "total", "streaming", "loading", "error",
-      "scan", "refresh", "forceRefresh",
+      "scan", "refresh", "forceRefresh", "scanRetryAfterMs", "apiError",
       "scanReplay", "replayAsOf",
       "tab", "setTab",
       "view", "setView",
