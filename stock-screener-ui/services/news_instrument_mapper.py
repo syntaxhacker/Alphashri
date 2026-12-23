@@ -126,10 +126,14 @@ class NewsInstrumentMapper:
             self.load_instruments(str(default_path))
     
     def load_instruments(self, file_path: str):
-        """Load instruments from JSON file."""
+        """Load instruments from the process-wide instrument master."""
         try:
-            with open(file_path, 'r') as f:
-                self.instruments = json.load(f)
+            # The master is the one decode of the ~48 MB instruments file; a
+            # private json.load here would pin a second full copy for the
+            # process lifetime.
+            from utils import instrument_master
+
+            self.instruments = instrument_master.load_instruments(file_path, strict=True)
             
             self.symbol_to_instrument = {}
             
