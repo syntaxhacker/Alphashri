@@ -174,19 +174,23 @@ def _strong_etag(
     symbols_key: tuple[str, ...],
     payload: dict[str, Any],
     filters_key: tuple[Any, ...] = (),
+    rows_bytes: bytes | None = None,
 ) -> str:
     """Quoted strong validator for the snapshot *data* in ``payload``.
 
     Hashes the frame identity that determines the rows (format, symbol
     filter, snapshot filters, universe, ``as_of`` frame stamp, update mode,
     total, stale flag, row count and row content) plus the pre-filter
-    facets and aggregates (``repr``, so the miss still costs exactly one
-    ``dumps`` for rows + one for the body) — deliberately excluding
+    facets and aggregates (``repr``) — deliberately excluding
     ``cached`` and ``age_sec``: both are per-response metadata the client
     drops (see ``_encoded_cache_key``), and including them would flip the
     tag on the first cache-hit poll after every scan, defeating the 304.
     Computed only on encode-miss and stored beside the body, so hits pay
     no hashing cost.
+
+    ``rows_bytes`` is the wire encoding of ``payload["rows"]`` when the
+    caller already produced it for the body; passing it avoids a second
+    full encode of the rows.
     """
     rows = payload.get("rows") or []
     # Serialized rows (the wire encoder) rather than repr(): same determinism
@@ -201,7 +205,7 @@ def _strong_etag(
         str(payload.get("total")).encode("utf-8"),
         str(bool(payload.get("stale"))).encode("utf-8"),
         str(len(rows)).encode("utf-8"),
-        dumps(rows),
+        rows_bytes if rows_bytes is not None else dumps(rows),
         str(payload.get("total_before_filter")).encode("utf-8"),
         repr(payload.get("sectors")).encode("utf-8"),
         repr(payload.get("cap_tier_counts")).encode("utf-8"),
@@ -218,6 +222,36 @@ def _if_none_match_matches(header_value: str | None, etag: str) -> bool:
     return "*" in candidates or etag in candidates
 
 
+#: Placeholder value for the rows array while the rest of the envelope is
+#: serialized: the rows are dumped exactly once and spliced in, so the body
+#: and the strong ETag share one encode instead of paying for two.
+_ROWS_MARKER = "\x00__snapshot_rows__\x00"
+_ROWS_TOKEN = dumps(_ROWS_MARKER)
+
+
+def _encode_json_body_and_etag(
+    payload: dict[str, Any],
+    fmt: str,
+    symbols_key: tuple[str, ...],
+    filters_key: tuple[Any, ...],
+) -> tuple[bytes, str]:
+    """``(dumps(payload), _strong_etag(...))`` with a single rows encode.
+
+    The envelope keeps its key order (the marker replaces the existing
+    ``rows`` value in place), so splicing the rows bytes into the serialized
+    template is byte-identical to ``dumps(payload)``, and the ETag material
+    is byte-identical to the old ``dumps(rows)`` call.
+    """
+    rows_bytes = dumps(payload.get("rows") or [])
+    etag = _strong_etag(fmt, symbols_key, payload, filters_key, rows_bytes=rows_bytes)
+    template = dumps({**payload, "rows": _ROWS_MARKER})
+    if template.count(_ROWS_TOKEN) != 1:
+        # A data string collided with the marker, so the splice would corrupt
+        # the body: pay for the second full encode instead.
+        return dumps(payload), etag
+    return template.replace(_ROWS_TOKEN, rows_bytes), etag
+
+
 def _encode_body(
     payload: dict[str, Any],
     fmt: str,
@@ -232,12 +266,13 @@ def _encode_body(
             _encoded_cache.move_to_end(key)
             return hit[1], hit[2]
 
-    body = (
-        dumps(to_columnar(payload))
-        if fmt == WIRE_FORMAT_COLUMNS
-        else dumps(payload)
-    )
-    etag = _strong_etag(fmt, symbols_key, payload, filters_key)
+    if fmt == WIRE_FORMAT_COLUMNS:
+        body = dumps(to_columnar(payload))
+        etag = _strong_etag(fmt, symbols_key, payload, filters_key)
+    else:
+        body, etag = _encode_json_body_and_etag(
+            payload, fmt, symbols_key, filters_key
+        )
 
     with _encoded_cache_lock:
         _encoded_cache[key] = (payload.get("rows") or [], body, etag)
