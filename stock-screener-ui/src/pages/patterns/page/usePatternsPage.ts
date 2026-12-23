@@ -5,7 +5,7 @@ import { buildAppliedFilterChips } from "@/components/patterns/AppliedFilters";
 import { formatTfLabel, lastNHitsPerTimeframe, matrixTfOrder, type PatternMatrixRow } from "@/components/patterns/symbolMatrix";
 import { ALL_TIMEFRAMES_VALUE, FALLBACK_TIMEFRAMES, TIMEFRAME_ORDER } from "@/config/patterns";
 import { filterByIndexGroup, type IndexGroup } from "@/config/indexGroups";
-import { DEFAULT_PATTERN_FILTERS, getChartPatternsState, hasRestrictiveFilter, isLiveUniverse, LIVE_UNIVERSE, loadLiveFallbackHits, loadMoreResults, normalizeSearchQuery, subscribeToFields, availableUsPatternUniverses, isUsPatternUniverse, preferredUsPatternUniverse } from "@/state/chartPatterns";
+import { DEFAULT_PATTERN_FILTERS, getChartPatternsState, hasRestrictiveFilter, isLiveUniverse, LIVE_UNIVERSE, loadLiveFallbackHits, loadMoreResults, loadResults, normalizeSearchQuery, subscribeToFields, availableUsPatternUniverses, isUsPatternUniverse, preferredUsPatternUniverse } from "@/state/chartPatterns";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import type { PatternFullscreenViewProps } from "@/components/patterns/PatternFullscreenView";
@@ -29,6 +29,7 @@ import {
   usedMatrixTimeframes,
 } from "../patternsDerived";
 import { PATTERNS_CSV_COLUMNS, PATTERNS_MATRIX_CSV_COLUMNS } from "./csvColumns";
+import { useLiveResultsPoll } from "./useLiveResultsPoll";
 import { usePatternListSorting } from "@/components/patterns/usePatternListSorting";
 import { resolvedRailSort, sortOptionForSorting } from "@/components/patterns/patternListSort";
 import { sortHitsNewest } from "@/components/patterns/selectLastN";
@@ -383,6 +384,11 @@ export function usePatternsPage(props: PatternsPageProps) {
     if (!liveScope()) return;
     const phase = liveLoopPhase(liveStatus());
     if (phase === "paused" || phase === "disabled") void loadLiveFallbackHits();
+  });
+  // The live pseudo-universe has no push stream of its own: newly saved hits
+  // would otherwise only appear on reload. See useLiveResultsPoll.
+  useLiveResultsPoll(liveScope, () => {
+    void loadResults({ offset: 0 });
   });
   const liveFallbackHits = useStoreSnapshot(
     (cb) => subscribeToFields(["liveFallbackHits"], cb),
