@@ -1,4 +1,5 @@
 import asyncio
+import os
 from datetime import datetime
 
 from config import IST
@@ -9,19 +10,52 @@ from api.screener import _sanitize_for_json
 
 router = APIRouter(tags=["news"])
 
+#: Hard cap per WS manager so an anonymous client cannot open sockets until
+#: the process runs out of fds/memory. Generous for real clients; override with
+#: WS_MAX_CONNECTIONS when a deployment needs more.
+MAX_WS_CONNECTIONS = int(os.getenv("WS_MAX_CONNECTIONS", "200"))
 
-class NewsConnectionManager:
-    def __init__(self):
+
+class _ConnectionManager:
+    """Fan-out set with a connection cap shared by the public WS streams."""
+
+    label = "WS"
+    icon = "🔌"
+
+    def __init__(self, max_connections: int | None = None):
         self.active_connections: set = set()
+        self.max_connections = (
+            MAX_WS_CONNECTIONS if max_connections is None else max_connections
+        )
 
-    async def connect(self, websocket: WebSocket):
+    async def connect(self, websocket: WebSocket) -> bool:
+        """Accept and register, or refuse with close 1013 when at capacity.
+
+        Returns False when refused so the route returns without starting a
+        stream loop.
+        """
+        if len(self.active_connections) >= self.max_connections:
+            await websocket.accept()
+            await websocket.close(code=1013)  # try again later
+            print(
+                f"{self.icon} {self.label} WebSocket refused: "
+                f"connection cap {self.max_connections} reached"
+            )
+            return False
         await websocket.accept()
         self.active_connections.add(websocket)
-        print(f"📰 News WebSocket connected. Active connections: {len(self.active_connections)}")
+        print(
+            f"{self.icon} {self.label} WebSocket connected. "
+            f"Active connections: {len(self.active_connections)}"
+        )
+        return True
 
     def disconnect(self, websocket: WebSocket):
         self.active_connections.discard(websocket)
-        print(f"📰 News WebSocket disconnected. Active connections: {len(self.active_connections)}")
+        print(
+            f"{self.icon} {self.label} WebSocket disconnected. "
+            f"Active connections: {len(self.active_connections)}"
+        )
 
     async def broadcast(self, message: dict):
         disconnected = set()
@@ -33,27 +67,14 @@ class NewsConnectionManager:
         self.active_connections -= disconnected
 
 
-class SectorConnectionManager:
-    def __init__(self):
-        self.active_connections: set = set()
+class NewsConnectionManager(_ConnectionManager):
+    label = "News"
+    icon = "📰"
 
-    async def connect(self, websocket: WebSocket):
-        await websocket.accept()
-        self.active_connections.add(websocket)
-        print(f"📊 Sector WebSocket connected. Active connections: {len(self.active_connections)}")
 
-    def disconnect(self, websocket: WebSocket):
-        self.active_connections.discard(websocket)
-        print(f"📊 Sector WebSocket disconnected. Active connections: {len(self.active_connections)}")
-
-    async def broadcast(self, message: dict):
-        disconnected = set()
-        for connection in self.active_connections:
-            try:
-                await connection.send_json(message)
-            except Exception:
-                disconnected.add(connection)
-        self.active_connections -= disconnected
+class SectorConnectionManager(_ConnectionManager):
+    label = "Sector"
+    icon = "📊"
 
 
 news_ws_manager = NewsConnectionManager()
@@ -62,7 +83,8 @@ sector_ws_manager = SectorConnectionManager()
 
 @router.websocket("/ws/news")
 async def websocket_news(websocket: WebSocket):
-    await news_ws_manager.connect(websocket)
+    if not await news_ws_manager.connect(websocket):
+        return
     try:
         await websocket.send_json({
             "type": "connected",
@@ -82,7 +104,8 @@ async def websocket_news(websocket: WebSocket):
 
 @router.websocket("/ws/sector")
 async def websocket_sector(websocket: WebSocket):
-    await sector_ws_manager.connect(websocket)
+    if not await sector_ws_manager.connect(websocket):
+        return
     try:
         await websocket.send_json({
             "type": "connected",

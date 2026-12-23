@@ -79,6 +79,18 @@ class TestNewsConnectionManager:
 
         assert len(manager.active_connections) == 0
 
+    @pytest.mark.asyncio
+    async def test_connection_cap_refuses_extra_socket(self):
+        manager = NewsConnectionManager(max_connections=1)
+        first, second = AsyncMock(), AsyncMock()
+
+        assert await manager.connect(first) is True
+        assert await manager.connect(second) is False
+
+        second.accept.assert_awaited_once()
+        second.close.assert_awaited_once_with(code=1013)
+        assert manager.active_connections == {first}
+
 
 class TestSectorConnectionManager:
     def test_connect_adds_to_active_set(self, mock_websocket):

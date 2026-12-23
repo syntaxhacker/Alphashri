@@ -292,8 +292,6 @@ async def get_sector_performance(
     Responses are cached for ``SECTOR_CACHE_TTL_SECONDS`` and concurrent cold
     requests share one upstream scan (single-flight). If a refresh fails while a
     recent snapshot is cached, the snapshot is served instead of a 500.
-    ``force`` skips the cache but is rate-limited per client and still honours
-    the upstream failure backoff.
     """
     if force:
         allowed, retry_after = _sector_force_limiter.check(_client_key(request))
