@@ -7,7 +7,10 @@ import random
 import threading
 import time
 
+from contextlib import contextmanager
+
 from sqlalchemy import create_engine, event
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker, declarative_base
 
@@ -115,6 +118,23 @@ def _is_sqlite_url(url: str) -> bool:
     return url.startswith("sqlite")
 
 
+def _is_memory_sqlite_url(url: str) -> bool:
+    """True for every in-memory SQLite spelling (``sqlite://`` included).
+
+    ``sqlite://`` has no database component, so a substring check for
+    ``:memory:`` misses it and the pool arguments below then crash engine
+    construction on SingletonThreadPool. URI forms (``file::memory:``,
+    ``?mode=memory``) are memory too, regardless of the pool class chosen.
+    """
+    parsed = make_url(url)
+    if parsed.get_backend_name() != "sqlite":
+        return False
+    database = parsed.database or ""
+    if database in ("", ":memory:") or database.startswith("file::memory:"):
+        return True
+    return parsed.query.get("mode") == "memory"
+
+
 def apply_sqlite_pragmas(dbapi_connection, _connection_record=None) -> None:
     """Set the SQLite pragmas on every new DBAPI connection."""
     cursor = dbapi_connection.cursor()
@@ -220,7 +240,7 @@ def _build_engine(url: str):
             "timeout": SQLITE_BUSY_TIMEOUT_MS / 1000.0,
         }
         # In-memory SQLite uses SingletonThreadPool, which rejects pool_size.
-        if ":memory:" not in url:
+        if not _is_memory_sqlite_url(url):
             engine_args["pool_size"] = _pool_int("DB_POOL_SIZE", 10)
             engine_args["max_overflow"] = _pool_int("DB_POOL_OVERFLOW", 20)
             engine_args["pool_timeout"] = _pool_int("DB_POOL_TIMEOUT", 30)
@@ -257,6 +277,55 @@ def init_db():
     _run_alembic_migrations()
 
 
+def _migration_lock_path():
+    """File-lock path beside the SQLite database, or None when not applicable.
+
+    In-memory databases and non-SQLite backends have no shared file to lock
+    (Postgres serializes DDL itself), so they run unlocked.
+    """
+    from pathlib import Path
+
+    try:
+        parsed = make_url(SQLALCHEMY_DATABASE_URL)
+    except Exception:
+        return None
+    if parsed.get_backend_name() != "sqlite":
+        return None
+    database = parsed.database
+    if not database or database == ":memory:":
+        return None
+    db_path = Path(database).expanduser()
+    return db_path.parent / f"{db_path.name}.migrate.lock"
+
+
+@contextmanager
+def _migration_lock():
+    """Serialize Alembic upgrades across processes with an advisory file lock.
+
+    Two processes starting while a revision is pending (API startup, a seed
+    script) would otherwise both run the same migration; SQLite serializes the
+    writers but the loser fails on locks or replays half-applied DDL. The lock
+    is taken before ``command.upgrade`` computes the current revision, so the
+    alembic_version re-read happens inside the critical section.
+    """
+    path = _migration_lock_path()
+    if path is None:
+        yield
+        return
+    try:
+        import fcntl
+    except ImportError:  # non-POSIX: no advisory lock available
+        yield
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def _run_alembic_migrations():
     """Run Alembic migrations using the app's engine."""
     from pathlib import Path
@@ -267,4 +336,7 @@ def _run_alembic_migrations():
     alembic_ini = Path(__file__).resolve().parent.parent / "alembic.ini"
     alembic_cfg = Config(str(alembic_ini))
     alembic_cfg.set_main_option("sqlalchemy.url", SQLALCHEMY_DATABASE_URL)
-    command.upgrade(alembic_cfg, "head")
+    with _migration_lock():
+        # upgrade() reads alembic_version after the lock is held, so a
+        # concurrent process that just finished is seen and skipped.
+        command.upgrade(alembic_cfg, "head")

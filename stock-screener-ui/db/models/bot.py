@@ -24,7 +24,9 @@ bot_strategies = Table(
     'bot_strategies',
     Base.metadata,
     Column('bot_id', Integer, ForeignKey('bot_configs.id'), primary_key=True),
-    Column('strategy_id', Integer, ForeignKey('strategy_configs.id'), primary_key=True),
+    # Secondary index: the composite PK only serves lookups that lead with
+    # bot_id; reverse lookups ("which bots use this strategy") would scan.
+    Column('strategy_id', Integer, ForeignKey('strategy_configs.id'), primary_key=True, index=True),
     Column('max_positions', Integer, default=3),
     Column('capital_allocation_pct', Float, default=0.20),
 )
@@ -44,7 +46,9 @@ class StrategyConfig(Base):
     name = Column(String, unique=True, nullable=False)
     strategy_type = Column(String, nullable=False)
 
-    parent_id = Column(Integer, ForeignKey("strategy_configs.id"), nullable=True)
+    # Indexed: SQLite does not auto-index FK children and variations are
+    # listed/deleted by parent_id.
+    parent_id = Column(Integer, ForeignKey("strategy_configs.id"), nullable=True, index=True)
     is_template = Column(Boolean, default=False)
 
     is_active = Column(Boolean, default=True)
@@ -119,7 +123,7 @@ class StrategyConfig(Base):
     eod_exit_minute = Column(Integer, default=45)
     screener_profiles = Column(String(500), nullable=True)  # JSON array: '["trending", "near_52w_breakout"]'
     custom_watchlist = Column(String(2000), nullable=True)  # JSON array: '["RELIANCE", "HDFCBANK"]'
-    scan_interval_secs = Column(Integer, default=5)
+    scan_interval_secs = Column(Integer, default=5, server_default="5")
 
     brokerage_pct = Column(Float, default=_canonical_cost_default("BROKERAGE_PCT"))
     min_brokerage = Column(Float, default=_canonical_cost_default("MIN_BROKERAGE"))
@@ -280,7 +284,7 @@ class StrategyRuntimeState(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     bot_id = Column(Integer, ForeignKey("bot_configs.id"), nullable=False, index=True)
     strategy_id = Column(Integer, ForeignKey("strategy_configs.id"), nullable=False, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     status = Column(String(20), nullable=False, default="pending")
     signals_generated = Column(Integer, nullable=False, default=0)
     trades_executed = Column(Integer, nullable=False, default=0)

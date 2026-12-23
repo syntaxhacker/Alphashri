@@ -14,7 +14,8 @@ class NewsArticle(Base):
     url = Column(String(2048), unique=True, index=True, nullable=False)
     headline = Column(String(500), nullable=False)
     content = Column(Text, nullable=True)
-    source = Column(String(50), nullable=False, index=True)
+    # No single-column index: ix_news_articles_source_fetched leads with source.
+    source = Column(String(50), nullable=False)
     source_url = Column(String(2048), nullable=True)
     published_at = Column(DateTime, nullable=True, index=True)
     fetched_at = Column(DateTime, server_default=func.now(), index=True)
