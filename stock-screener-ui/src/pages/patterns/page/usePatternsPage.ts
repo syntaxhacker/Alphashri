@@ -17,6 +17,7 @@ import {
 } from "../patternsFullscreen";
 import {
   buildMatrixRows,
+  mergeNewestFirst,
   mergePresetOntoFilters,
   sameFilters,
   sameSequenceFilterArgs,
@@ -416,9 +417,28 @@ export function usePatternsPage(props: PatternsPageProps) {
   // All sections) consumes hits newest-first, so sort once here instead of
   // re-sorting per symbol group in selectLastN. Sequence matching runs first
   // because it walks the feed order.
-  const sequencedResults = createMemo(() =>
-    usaUnavailable() ? [] : sortHitsNewest(sequenceHits(results(), sequenceArgs())),
-  );
+  //
+  // The order is maintained incrementally across stream flushes: between
+  // query/filter changes the feed only grows, so each flush orders just its
+  // new hits and merges them into the previous order instead of re-sorting
+  // the whole accumulated list on every 50ms tick (O(n log n) → O(n + k log k)
+  // per flush). A replaced feed (query change, filter, GET fallback) or an
+  // active sequence filter (a full-set match) falls back to one full sort.
+  let newestFirst: { source: readonly PatternHitDTO[]; sorted: PatternHitDTO[] } | null = null;
+  const sequencedResults = createMemo(() => {
+    if (usaUnavailable()) return [];
+    const filtered = sequenceHits(results(), sequenceArgs());
+    if (newestFirst) {
+      const merged = mergeNewestFirst(newestFirst.source, newestFirst.sorted, filtered);
+      if (merged) {
+        newestFirst = { source: filtered, sorted: merged };
+        return merged;
+      }
+    }
+    const sorted = sortHitsNewest(filtered);
+    newestFirst = { source: filtered, sorted };
+    return sorted;
+  });
   // The empty-feed gate for All sections, shared with the TF-columns empty
   // recovery row: sequence-only narrowing counts even though
   // `hasRestrictiveFilter` alone would miss it.

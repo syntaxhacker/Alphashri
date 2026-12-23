@@ -1,6 +1,6 @@
 import { hitChangePct, hitLastPrice } from "@/components/patterns/patternFormat";
 import { matchSequence } from "@/components/patterns/sequenceMatch";
-import { selectLastN } from "@/components/patterns/selectLastN";
+import { compareHitsNewest, selectLastN } from "@/components/patterns/selectLastN";
 import type { PatternMatrixRow } from "@/components/patterns/symbolMatrix";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
 import type {
@@ -82,6 +82,49 @@ export function sequenceHits(hits: PatternHitDTO[], args: SequenceFilterArgs): P
     }
   }
   return hits.filter((hit) => hit.id != null && keep.has(hit.id));
+}
+
+/**
+ * Incremental newest-first ordering for a results feed that only grows.
+ *
+ * The streamed feed is append-only between query/filter changes, so after the
+ * first full sort each flush only needs to order its new hits and merge them
+ * into the previous order instead of re-sorting the whole accumulated list
+ * (O(n log n) per tick → O(n + k log k)). `prevSorted` must be
+ * `sortHitsNewest(prevSource)`; the source index is the final tie-break, so
+ * the result is exactly one stable sort of `nextSource`. Returns null when
+ * `nextSource` is not a pure extension of `prevSource` (a query change, a
+ * filter, a GET fallback), and the caller falls back to a full sort.
+ */
+export function mergeNewestFirst(
+  prevSource: readonly PatternHitDTO[],
+  prevSorted: readonly PatternHitDTO[],
+  nextSource: readonly PatternHitDTO[],
+): PatternHitDTO[] | null {
+  if (nextSource.length <= prevSource.length) return null;
+  const prevSet = new Set(prevSource);
+  let kept = 0;
+  for (const hit of nextSource) if (prevSet.has(hit)) kept += 1;
+  if (kept !== prevSource.length) return null;
+  const sourceIndex = new Map<PatternHitDTO, number>();
+  nextSource.forEach((hit, i) => {
+    if (!sourceIndex.has(hit)) sourceIndex.set(hit, i);
+  });
+  const index = (hit: PatternHitDTO): number => sourceIndex.get(hit) ?? 0;
+  const order = (a: PatternHitDTO, b: PatternHitDTO): number =>
+    compareHitsNewest(a, b) || index(a) - index(b);
+  const freshSorted = nextSource.filter((hit) => !prevSet.has(hit)).sort(order);
+  const merged: PatternHitDTO[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < prevSorted.length && j < freshSorted.length) {
+    merged.push(order(prevSorted[i], freshSorted[j]) <= 0 ? prevSorted[i++] : freshSorted[j++]);
+  }
+  while (i < prevSorted.length) merged.push(prevSorted[i++]);
+  while (j < freshSorted.length) merged.push(freshSorted[j++]);
+  // Duplicate references can make the merge shorter than the source; the
+  // append assumption no longer holds, so fall back to a full sort.
+  return merged.length === nextSource.length ? merged : null;
 }
 
 /** Same logical hit: id wins when both carry one, else the matrix identity fields. */
