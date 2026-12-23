@@ -1,4 +1,4 @@
-import { Show, For, createMemo, createSignal } from "solid-js";
+import { Show, createMemo, createSignal } from "solid-js";
 import { Stack, Box, Button, Checkbox, CopyButton, Text, Modal } from "@/ui";
 import { IconCopy, IconCheck, IconX } from "./icons";
 import { ScreenerEmpty } from "./ScreenerEmpty";
@@ -38,16 +38,6 @@ function CopySymbolsAction(props: { stocks: Stock[]; testId: string }) {
       )}
     </CopyButton>
   );
-}
-
-interface SectionConfig {
-  key: "approaching" | "touched";
-  stocks: Stock[];
-  label: string;
-  description: string;
-  columns: ReturnType<typeof getColumnsForScreener>;
-  touchedSymbols: Set<string>;
-  copyTestId: string;
 }
 
 interface Props {
@@ -126,43 +116,27 @@ export function ScreenerContent(props: Props) {
     }
   };
 
-  const sections = createMemo<SectionConfig[]>(() => {
-    const m = meta();
-    const sl = m?.section_labels;
-    const sd = m?.section_descriptions;
-    const result: SectionConfig[] = [];
-
-    if (props.approachingStocks.length > 0) {
-      // The section orders by the backend-stamped approach_rank
-      // (fresh, unknown, retest); a missing rank keeps the backend's own order
-      // (stable sort, all equal). The backend sorts approaching by
-      // has_live_data/to_52w_high, not by rank, so this ordering lives here.
-      const ordered = [...props.approachingStocks].sort(
-        (a, b) => (a.approach_rank ?? 1) - (b.approach_rank ?? 1),
-      );
-      result.push({
-        key: "approaching",
-        stocks: ordered,
-        label: `${(sl?.primary || "Primary")} (${props.approachingStocks.length})`,
-        description: sd?.primary || "",
-        columns: getColumnsForScreener(props.activeScreener, "approaching"),
-        touchedSymbols: new Set<string>(),
-        copyTestId: "copy-approaching-symbols",
-      });
-    }
-    if (props.touchedStocks.length > 0) {
-      result.push({
-        key: "touched",
-        stocks: props.touchedStocks,
-        label: `${(sl?.secondary || "Secondary")} (${props.touchedStocks.length})`,
-        description: sd?.secondary || "",
-        columns: getColumnsForScreener(props.activeScreener, "touched"),
-        touchedSymbols: new Set(props.touchedStocks.map((stock) => stock.symbol)),
-        copyTestId: "copy-touched-symbols",
-      });
-    }
-    return result;
-  });
+  // Columns and the rank-ordered copy depend on the profile and section, not on
+  // the snapshot. Rebuilding them per tick handed ScreenerTable a new columns
+  // array (every cell definition re-created) and, through the section list, a
+  // new section object that remounted the whole table.
+  const approachingColumns = createMemo(() =>
+    getColumnsForScreener(props.activeScreener, "approaching"),
+  );
+  const touchedColumns = createMemo(() =>
+    getColumnsForScreener(props.activeScreener, "touched"),
+  );
+  // The section orders by the backend-stamped approach_rank (fresh, unknown,
+  // retest); a missing rank keeps the backend's own order (stable sort, all
+  // equal). The backend sorts approaching by has_live_data/to_52w_high, not by
+  // rank, so this ordering lives here.
+  const orderedApproaching = createMemo(() =>
+    [...props.approachingStocks].sort((a, b) => (a.approach_rank ?? 1) - (b.approach_rank ?? 1)),
+  );
+  const touchedSymbols = createMemo(
+    () => new Set(props.touchedStocks.map((stock) => stock.symbol)),
+  );
+  const noTouchedSymbols = new Set<string>();
 
   // Sections exist iff their stock array is non-empty, so this is the same
   // boolean the hook's hasResults getter derives — one predicate, one place.
@@ -227,26 +201,42 @@ export function ScreenerContent(props: Props) {
                 </Button>
               </Box>
             </Show>
-            <For each={sections()}>
-              {(section) => (
-                <ScreenerSection
-                  title={section.label}
-                  description={section.description}
-                  testId={`screener-${section.key}-section`}
-                  stocks={section.stocks}
-                  columns={section.columns}
-                  badgeLabel={undefined}
-                  scoreFormula={scoreFormula()}
-                  action={<CopySymbolsAction stocks={section.stocks} testId={section.copyTestId} />}
-                  touchedSymbols={section.touchedSymbols}
-                  onSymbolClick={props.onSymbolClick}
-                  onSymbolHover={props.onSymbolHover}
-                  onReplayOptions={props.onReplayOptions}
-                  section={section.key}
-                  tableId={`screener.${props.activeScreener}.${section.key}`}
-                />
-              )}
-            </For>
+            <Show when={props.approachingStocks.length > 0}>
+              <ScreenerSection
+                title={`${meta()?.section_labels?.primary || "Primary"} (${props.approachingStocks.length})`}
+                description={meta()?.section_descriptions?.primary || ""}
+                testId="screener-approaching-section"
+                stocks={orderedApproaching()}
+                columns={approachingColumns()}
+                badgeLabel={undefined}
+                scoreFormula={scoreFormula()}
+                action={<CopySymbolsAction stocks={orderedApproaching()} testId="copy-approaching-symbols" />}
+                touchedSymbols={noTouchedSymbols}
+                onSymbolClick={props.onSymbolClick}
+                onSymbolHover={props.onSymbolHover}
+                onReplayOptions={props.onReplayOptions}
+                section="approaching"
+                tableId={`screener.${props.activeScreener}.approaching`}
+              />
+            </Show>
+            <Show when={props.touchedStocks.length > 0}>
+              <ScreenerSection
+                title={`${meta()?.section_labels?.secondary || "Secondary"} (${props.touchedStocks.length})`}
+                description={meta()?.section_descriptions?.secondary || ""}
+                testId="screener-touched-section"
+                stocks={props.touchedStocks}
+                columns={touchedColumns()}
+                badgeLabel={undefined}
+                scoreFormula={scoreFormula()}
+                action={<CopySymbolsAction stocks={props.touchedStocks} testId="copy-touched-symbols" />}
+                touchedSymbols={touchedSymbols()}
+                onSymbolClick={props.onSymbolClick}
+                onSymbolHover={props.onSymbolHover}
+                onReplayOptions={props.onReplayOptions}
+                section="touched"
+                tableId={`screener.${props.activeScreener}.touched`}
+              />
+            </Show>
             <Modal
               opened={bulkDialogOpen()}
               onClose={closeBulkDialog}

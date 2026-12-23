@@ -4,6 +4,7 @@ import { fireEvent, render, screen, cleanup, waitFor } from "@solidjs/testing-li
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
 import { ScreenerContent } from "./ScreenerContent";
+import { createSignal } from "solid-js";
 import type { JSX } from "solid-js";
 import type { Stock } from "../../types";
 
@@ -274,6 +275,15 @@ describe("ScreenerContent", () => {
     );
     const stack = screen.getAllByTestId("screener-section")[0].parentElement as HTMLElement;
     expect(stack.style.getPropertyValue("gap")).toBe("8px");
+  });
+
+  it("keeps a section mounted across a snapshot tick", () => {
+    const first = [mockStock("A")];
+    const [stocks, setStocks] = createSignal(first);
+    renderWithProvider(<ScreenerContent {...defaultProps} approachingStocks={stocks()} />);
+    const section = screen.getByTestId("screener-section");
+    setStocks(first.map((stock) => ({ ...stock })));
+    expect(screen.getByTestId("screener-section")).toBe(section);
   });
 
   it("gives each section a distinct tableId with the profile id and section key", () => {
