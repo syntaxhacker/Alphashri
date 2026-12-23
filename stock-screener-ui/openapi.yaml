@@ -1944,6 +1944,15 @@ components:
       - arrivals_unit
       title: Kpis
       type: object
+    LogoutRequest:
+      properties:
+        refresh_token:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Refresh Token
+      title: LogoutRequest
+      type: object
     MarketIndices:
       properties:
         as_of:
@@ -3227,6 +3236,8 @@ components:
       properties:
         capital:
           default: 1000000
+          exclusiveMinimum: 0.0
+          maximum: 1000000000000.0
           title: Capital
           type: number
       title: ResetRequest
@@ -5349,7 +5360,8 @@ components:
     UpdatePricesRequest:
       properties:
         prices:
-          additionalProperties: true
+          additionalProperties:
+            type: number
           title: Prices
           type: object
       required:
@@ -6444,14 +6456,35 @@ paths:
       - auth
   /api/auth/logout:
     post:
-      description: Logout and revoke current session.
+      description: 'Logout and revoke the current session.
+
+
+        The browser sends the refresh token in the JSON body (and its access token
+
+        in the Authorization header), so both sources are honoured. Revoking the
+
+        refresh session also kills every access token minted from it.'
       operationId: logout_api_auth_logout_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/LogoutRequest'
+              - type: 'null'
+              title: Body
       responses:
         '200':
           content:
             application/json:
               schema: {}
           description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
       security:
       - bearerAuth: []
       summary: Logout
@@ -6513,7 +6546,16 @@ paths:
       - auth
   /api/auth/refresh:
     post:
-      description: Refresh access token using refresh token.
+      description: 'Refresh access token using refresh token.
+
+
+        Rotation is single-use: the old session is consumed atomically. Replaying
+
+        an already-used token revokes every session of the user, because a replay
+
+        means the token leaked (or the client raced itself) and none of them can
+
+        be trusted.'
       operationId: refresh_token_api_auth_refresh_post
       requestBody:
         content:
@@ -7562,6 +7604,8 @@ paths:
             application/json:
               schema: {}
           description: Successful Response
+      security:
+      - bearerAuth: []
       summary: Fyers Auth
       tags:
       - brokers
@@ -9972,13 +10016,13 @@ paths:
         GZipMiddleware still compresses against the request''s ``Accept-Encoding``.'
       operationId: market_snapshot_api_market_snapshot_get
       parameters:
-      - description: 'Universe: all_equity (default), us (US large/mid/small caps listed on NASDAQ/NYSE/AMEX), us_sp500 (S&P 500) (US index members), us_nasdaq (Nasdaq-100) (US index members), us_dow (Dow Jones Industrial Average) (US index members), nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo. indices is intentionally unsupported (see UNSERVABLE_UNIVERSES in api/market_screen/config.py for why).'
+      - description: 'Universe: all_equity (default), us (US large/mid/small caps listed on NASDAQ/NYSE/AMEX), us_sp500 (S&P 500) (US index members), us_nasdaq (Nasdaq-100) (US index members), us_dow (Dow Jones Industrial Average) (US index members), nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo, nifty_midcap_150, nifty_midcap_100, nifty_smallcap_250, nifty_smallcap_100. indices is intentionally unsupported (see UNSERVABLE_UNIVERSES in api/market_screen/config.py for why).'
         in: query
         name: universe
         required: false
         schema:
           default: all_equity
-          description: 'Universe: all_equity (default), us (US large/mid/small caps listed on NASDAQ/NYSE/AMEX), us_sp500 (S&P 500) (US index members), us_nasdaq (Nasdaq-100) (US index members), us_dow (Dow Jones Industrial Average) (US index members), nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo. indices is intentionally unsupported (see UNSERVABLE_UNIVERSES in api/market_screen/config.py for why).'
+          description: 'Universe: all_equity (default), us (US large/mid/small caps listed on NASDAQ/NYSE/AMEX), us_sp500 (S&P 500) (US index members), us_nasdaq (Nasdaq-100) (US index members), us_dow (Dow Jones Industrial Average) (US index members), nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo, nifty_midcap_150, nifty_midcap_100, nifty_smallcap_250, nifty_smallcap_100. indices is intentionally unsupported (see UNSERVABLE_UNIVERSES in api/market_screen/config.py for why).'
           title: Universe
           type: string
       - description: Max rows returned (1..4000).
@@ -10486,13 +10530,13 @@ paths:
         (gate off), 422 ``invalid_universe``.'
       operationId: snapshot_stream_api_market_snapshot_stream_get
       parameters:
-      - description: 'Universe: all_equity, us, us_sp500, us_nasdaq, us_dow, nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo (default all_equity).'
+      - description: 'Universe: all_equity, us, us_sp500, us_nasdaq, us_dow, nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo, nifty_midcap_150, nifty_midcap_100, nifty_smallcap_250, nifty_smallcap_100 (default all_equity).'
         in: query
         name: universe
         required: false
         schema:
           default: all_equity
-          description: 'Universe: all_equity, us, us_sp500, us_nasdaq, us_dow, nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo (default all_equity).'
+          description: 'Universe: all_equity, us, us_sp500, us_nasdaq, us_dow, nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo, nifty_midcap_150, nifty_midcap_100, nifty_smallcap_250, nifty_smallcap_100 (default all_equity).'
           title: Universe
           type: string
       responses:
@@ -10749,7 +10793,9 @@ paths:
       tags:
       - news-charts
     post:
-      description: Add or update a manual symbol mapping.
+      description: 'Add or update a manual symbol mapping (admin only: it changes the mapping
+
+        used by every user and is written to the shared config file).'
       operationId: add_manual_mapping_api_news_mappings_post
       parameters:
       - description: Source symbol code (e.g., TM03)
@@ -10787,7 +10833,7 @@ paths:
       - news-charts
   /api/news/mappings/blacklist/{code}:
     post:
-      description: Add a symbol to the blacklist (will not be mapped).
+      description: 'Add a symbol to the blacklist (admin only: it affects every user).'
       operationId: add_to_blacklist_api_news_mappings_blacklist__code__post
       parameters:
       - in: path
@@ -10815,7 +10861,7 @@ paths:
       - news-charts
   /api/news/mappings/{code}:
     delete:
-      description: Remove a manual symbol mapping.
+      description: Remove a manual symbol mapping (admin only).
       operationId: remove_manual_mapping_api_news_mappings__code__delete
       parameters:
       - in: path
@@ -12651,7 +12697,7 @@ paths:
       - Paper Trading
   /api/paper/bot/start:
     post:
-      description: Start background paper trading runner process.
+      description: Start the current user's background paper trading runner.
       operationId: start_paper_bot_api_paper_bot_start_post
       responses:
         '200':
@@ -12666,7 +12712,7 @@ paths:
       - Paper Trading
   /api/paper/bot/status:
     get:
-      description: Get background paper trading runner status.
+      description: Get background paper trading runner status for the current user.
       operationId: get_paper_bot_status_api_paper_bot_status_get
       responses:
         '200':
@@ -12681,7 +12727,7 @@ paths:
       - Paper Trading
   /api/paper/bot/stop:
     post:
-      description: Stop background paper trading runner process.
+      description: Stop the current user's background paper trading runner.
       operationId: stop_paper_bot_api_paper_bot_stop_post
       responses:
         '200':
@@ -13300,6 +13346,8 @@ paths:
         required: false
         schema:
           default: 50
+          maximum: 500
+          minimum: 1
           title: Limit
           type: integer
       - in: query
@@ -16904,7 +16952,12 @@ paths:
       - symbols
   /api/user-configs/{scope}:
     delete:
-      description: 'Remove the saved payload for a scope. Idempotent: the goal is "no row".'
+      description: 'Remove the saved payload for a scope. Idempotent: the goal is "no row".
+
+
+        ``If-Match`` is advisory, exactly like PUT: when a revision is sent the
+
+        delete is a compare-and-swap, so a stale tab cannot delete a newer save.'
       operationId: delete_user_config_api_user_configs__scope__delete
       parameters:
       - in: path
@@ -16913,6 +16966,14 @@ paths:
         schema:
           title: Scope
           type: string
+      - in: header
+        name: If-Match
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: If-Match
       responses:
         '200':
           content:

@@ -220,6 +220,16 @@ jobs:
         env:
           CI_MODE: "1"
           DATABASE_URL: ${{ secrets.DATABASE_URL || 'sqlite:///./test.db' }}
+      - name: Check OpenAPI spec is up to date
+        if: matrix.shard == 1
+        run: |
+          cd stock-screener-ui
+          uv run --python 3.12 python scripts/export_openapi.py --check
+        env:
+          CI_MODE: "1"
+          JWT_SECRET_KEY: test-secret
+          DATABASE_URL: sqlite:///./test.db
+          SKIP_ALEMBIC: "1"
       - name: Summarize pytest timings
         if: always()
         run: |
