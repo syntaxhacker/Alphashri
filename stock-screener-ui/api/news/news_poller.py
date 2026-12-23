@@ -136,6 +136,16 @@ def _get_module_vars():
     return _news_available, _llm_available, article_analyzer, fetch_news, fetch_article_content, NEWS_SOURCES
 
 
+def get_llm_runtime():
+    """Return ``(llm_available, analyzer)`` from the initialized news runtime.
+
+    ``api.news_routes`` is a compatibility shim whose globals are never
+    refreshed at runtime, so consumers that need the live value (admin LLM
+    stats) must ask the poller that owns it instead of importing the shim.
+    """
+    return _llm_available, article_analyzer
+
+
 def _init_news_modules():
     return _get_module_vars()
 

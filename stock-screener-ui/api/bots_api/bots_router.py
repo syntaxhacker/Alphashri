@@ -14,6 +14,8 @@ from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.orm import Session
 from rich.console import Console
 
+from config import IST
+
 console = Console()
 logger = logging.getLogger(__name__)
 
@@ -44,6 +46,13 @@ def _require_admin(user=Depends(get_current_user)):
 _bot_processes: Dict[int, Dict[int, any]] = {}
 _bot_logs: Dict[int, Path] = {}
 _bot_processes_lock = threading.Lock()
+
+# Last exit of a bot process this API started, keyed (user_id, bot_id):
+# {"exit_code": int | None, "at": ISO-8601 IST}. Redis is the cross-process
+# status store; when it is down this record is the only evidence that a bot
+# crashed instead of being stopped. Entries are dropped on start and stop.
+_bot_exits: Dict[tuple, Dict[str, object]] = {}
+_BOT_EXITS_MAX = 256
 
 
 def get_bot_log_path(user_id: int, bot_id: int) -> Path:
@@ -161,19 +170,59 @@ def load_bot_snapshot(bot_id: int, user_id: int) -> Optional[dict]:
     return None
 
 
+def _record_bot_exit_locked(user_id: int, bot_id: int, exit_code: Optional[int]) -> None:
+    """Remember the exit of a tracked bot process (caller holds the lock)."""
+    _bot_exits[(user_id, bot_id)] = {
+        "exit_code": exit_code,
+        "at": datetime.now(IST).isoformat(timespec="seconds"),
+    }
+    while len(_bot_exits) > _BOT_EXITS_MAX:
+        _bot_exits.pop(next(iter(_bot_exits)))
+
+
+def get_bot_last_exit(user_id: int, bot_id: int) -> Optional[Dict[str, object]]:
+    with _bot_processes_lock:
+        entry = _bot_exits.get((user_id, bot_id))
+        return dict(entry) if entry else None
+
+
+def bot_runtime_status(user_id: int, bot_id: int, running: Optional[bool]) -> tuple:
+    """Return ``(status, error)`` from the running flag plus the last exit.
+
+    A non-zero exit of a process this API started is authoritative even when
+    ``running`` is None (Redis down): the bot crashed, it is not merely
+    stopped, and the two must not collapse into UNKNOWN.
+    """
+    if running:
+        return "RUNNING", None
+    exit_entry = get_bot_last_exit(user_id, bot_id)
+    exit_code = exit_entry.get("exit_code") if exit_entry else None
+    if exit_code:
+        return "CRASHED", f"Bot process exited with code {exit_code}"
+    if running is None:
+        return "UNKNOWN", "Redis unavailable — status may be inaccurate"
+    return "STOPPED", None
+
+
 def is_bot_running(user_id: int, bot_id: int) -> tuple:
+    tracked_ended = False
     with _bot_processes_lock:
         if user_id in _bot_processes and bot_id in _bot_processes[user_id]:
             process = _bot_processes[user_id][bot_id]
             if process.poll() is None:
                 return True, process.pid
-            else:
-                del _bot_processes[user_id][bot_id]
+            tracked_ended = True
+            _record_bot_exit_locked(user_id, bot_id, process.returncode)
+            del _bot_processes[user_id][bot_id]
 
     try:
         from cache.redis_client import get_redis_client
         client = get_redis_client()
         if client is None:
+            # Redis is the cross-process status store. Without it only a
+            # tracked exit is authoritative: the process we started is gone.
+            if tracked_ended:
+                return False, None
             return None, None
         pid = get_bot_pid(user_id, bot_id)
         status_key = f"bot:{user_id}:{bot_id}:status"
@@ -289,7 +338,7 @@ def bot_to_response(bot: BotConfig, user_id: int = 0, db: Optional[Session] = No
     from api.bots_api.requests import BotResponse
 
     running, pid = is_bot_running(user_id, bot.id)
-    status_unknown = running is None
+    status, status_error = bot_runtime_status(user_id, bot.id, running)
     running = bool(running)
 
     strategies = []
@@ -342,11 +391,11 @@ def bot_to_response(bot: BotConfig, user_id: int = 0, db: Optional[Session] = No
         strategies=strategies,
         created_at=bot.created_at.isoformat() if bot.created_at else None,
         updated_at=bot.updated_at.isoformat() if bot.updated_at else None,
-        status="UNKNOWN" if status_unknown else ("RUNNING" if running else "STOPPED"),
+        status=status,
         process_id=pid if pid else None,
         running=running,
         pid=pid if pid else None,
-        error="Redis unavailable — status may be inaccurate" if status_unknown else None,
+        error=status_error,
         watchlist=watchlist,
         strategy_watchlists=strategy_watchlists,
     )
@@ -485,6 +534,7 @@ def start_bot_process(user_id: int, bot_id: int, test_mode: bool = False, live_t
         )
 
         with _bot_processes_lock:
+            _bot_exits.pop((user_id, bot_id), None)
             if user_id not in _bot_processes:
                 _bot_processes[user_id] = {}
             _bot_processes[user_id][bot_id] = process
@@ -551,6 +601,7 @@ def stop_bot_process(user_id: int, bot_id: int):
     _mark_bot_intentionally_stopped(user_id, bot_id)
 
     with _bot_processes_lock:
+        _bot_exits.pop((user_id, bot_id), None)
         process = _bot_processes.get(user_id, {}).pop(bot_id, None) if user_id in _bot_processes else None
     if process is not None and process.poll() is None:
         process.terminate()

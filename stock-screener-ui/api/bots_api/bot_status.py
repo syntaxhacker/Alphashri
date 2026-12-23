@@ -16,6 +16,7 @@ from .bots_router import (
     get_user_id,
     get_bot_by_uuid,
     is_bot_running,
+    bot_runtime_status,
     _db_available,
 )
 from ._db import require_db, run_db
@@ -98,7 +99,7 @@ def _sync_list_bots(user_id: int, db: Session) -> list:
     responses = []
     for bot in bots:
         running, pid = is_bot_running(user_id, bot.id)
-        status_unknown = running is None
+        status, status_error = bot_runtime_status(user_id, bot.id, running)
         running = bool(running)
 
         strategies = []
@@ -132,11 +133,11 @@ def _sync_list_bots(user_id: int, db: Session) -> list:
             strategies=strategies,
             created_at=bot.created_at.isoformat() if bot.created_at else None,
             updated_at=bot.updated_at.isoformat() if bot.updated_at else None,
-            status="UNKNOWN" if status_unknown else ("RUNNING" if running else "STOPPED"),
+            status=status,
             process_id=pid if pid else None,
             running=running,
             pid=pid if pid else None,
-            error="Redis unavailable — status may be inaccurate" if status_unknown else None,
+            error=status_error,
             watchlist=watchlist,
             strategy_watchlists=strategy_watchlists,
         ))
@@ -146,7 +147,9 @@ def _sync_list_bots(user_id: int, db: Session) -> list:
 def _sync_get_bot_status(bot_uuid: str, user_id: int, db: Session) -> BotStatusResponse:
     bot = get_bot_by_uuid(bot_uuid, user_id, db)
     running, pid = is_bot_running(user_id, bot.id)
-    status_unknown = running is None
+    status, _ = bot_runtime_status(user_id, bot.id, running)
+    status_unknown = status == "UNKNOWN"
+    crashed = status == "CRASHED"
     running = bool(running)
     state = get_bot_state(bot.id, user_id, db)
     if not state:
@@ -156,6 +159,7 @@ def _sync_get_bot_status(bot_uuid: str, user_id: int, db: Session) -> BotStatusR
             running=running,
             pid=pid,
             status_unknown=status_unknown,
+            crashed=crashed,
             portfolio={
                 "initial_capital": 1000000,
                 "cash": 1000000,
@@ -173,6 +177,7 @@ def _sync_get_bot_status(bot_uuid: str, user_id: int, db: Session) -> BotStatusR
         running=running,
         pid=pid,
         status_unknown=status_unknown,
+        crashed=crashed,
         portfolio=state.get('portfolio'),
         strategies=state.get('strategies'),
         positions=state.get('positions'),
@@ -228,15 +233,8 @@ def _sync_list_bots_summary(user_id: int, db: Session) -> list:
     result = []
     for bot in bots:
         running, pid = is_bot_running(user_id, bot.id)
-        status_unknown = running is None
+        status, _ = bot_runtime_status(user_id, bot.id, running)
         running = bool(running)
-
-        if running:
-            status = "RUNNING"
-        elif status_unknown:
-            status = "UNKNOWN"
-        else:
-            status = "STOPPED"
 
         strategies = strat_map.get(bot.id, [])
 

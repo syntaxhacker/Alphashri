@@ -449,8 +449,9 @@ async def get_llm_stats(
 ):
     _require_admin(current_user)
 
-    from api.news_routes import _llm_available, article_analyzer
+    from api.news.news_poller import get_llm_runtime
 
+    _llm_available, article_analyzer = get_llm_runtime()
     if not _llm_available or article_analyzer is None:
         raise HTTPException(status_code=503, detail="LLM Analyzer not available")
 
@@ -476,7 +477,8 @@ async def reset_llm_stats_endpoint(
     _require_admin(current_user)
 
     try:
-        from api.news_routes import _llm_available, article_analyzer
+        from api.news.news_poller import get_llm_runtime
+        _llm_available, article_analyzer = get_llm_runtime()
         if not _llm_available or article_analyzer is None:
             raise HTTPException(status_code=503, detail="LLM Analyzer not available")
 

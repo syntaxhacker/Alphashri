@@ -794,6 +794,32 @@ class TestBotControl:
             assert data['bot_id'] == bot.uuid
             assert data['bot_name'] == bot.name
 
+    @patch('api.bots_api.bot_status.is_bot_running', return_value=(False, None))
+    @patch('api.bots_api.bot_status.get_bot_state', return_value=None)
+    def test_get_bot_status_crashed(self, mock_get_state, mock_is_running, client, db_session):
+        """A recorded non-zero exit surfaces as crashed, not unknown/stopped."""
+        from db.models import BotConfig
+        from api.bots_api import bots_router
+
+        bot = BotConfig(
+            name="Crashed Bot",
+            user_id=1,
+            is_active=True,
+            max_total_positions=10,
+            max_total_capital_pct=0.80
+        )
+        db_session.add(bot)
+        db_session.commit()
+        db_session.refresh(bot)
+
+        with patch.object(bots_router, "_bot_exits", {(1, bot.id): {"exit_code": 2, "at": "t"}}):
+            response = client.get(f"/api/bots/{bot.id}/status")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data['crashed'] is True
+        assert data['status_unknown'] is False
+
     def test_get_bot_status_not_found(self, client):
         """Test getting status for non-existent bot."""
         nonexistent_uuid = str(uuid.uuid4())
@@ -1508,6 +1534,38 @@ class TestProcessManagement:
         assert running is True
         assert pid == 12345
         mock_refresh.assert_called_once_with(1, 1, 12345)
+
+    def test_is_bot_running_records_tracked_exit_as_stopped(self):
+        """An exited tracked process is authoritative: not running, even if Redis is down."""
+        from api.bots_api import bots_router
+
+        proc = MagicMock()
+        proc.poll.return_value = 1
+        proc.returncode = 1
+        exits = {}
+
+        with patch("cache.redis_client.get_redis_client", return_value=None), \
+             patch.object(bots_router, "_bot_processes", {1: {1: proc}}), \
+             patch.object(bots_router, "_bot_exits", exits):
+            running, pid = bots_router.is_bot_running(user_id=1, bot_id=1)
+
+        assert running is False
+        assert pid is None
+        assert exits[(1, 1)]["exit_code"] == 1
+
+    def test_bot_runtime_status_distinguishes_crash_from_stop(self):
+        """A non-zero tracked exit is CRASHED; no exit evidence keeps the old labels."""
+        from api.bots_api import bots_router
+
+        with patch.object(bots_router, "_bot_exits", {(1, 1): {"exit_code": 1, "at": "t"}}):
+            status, error = bots_router.bot_runtime_status(1, 1, False)
+        assert status == "CRASHED"
+        assert error == "Bot process exited with code 1"
+
+        with patch.object(bots_router, "_bot_exits", {}):
+            assert bots_router.bot_runtime_status(1, 1, False) == ("STOPPED", None)
+            assert bots_router.bot_runtime_status(1, 1, None)[0] == "UNKNOWN"
+            assert bots_router.bot_runtime_status(1, 1, True) == ("RUNNING", None)
 
     @patch('subprocess.Popen')
     def test_start_bot_process_mock(self, mock_popen):

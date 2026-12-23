@@ -64,7 +64,7 @@ export interface BotStatus {
   bot_id: string;
   running: boolean;
   pid: number | null;
-  status: "running" | "stopped" | "unknown";
+  status: "running" | "stopped" | "unknown" | "crashed";
   portfolio: PortfolioSummary | null;
   strategies: Record<string, StrategyStatus>;
   positions?: BotPosition[];

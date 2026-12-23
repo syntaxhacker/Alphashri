@@ -68,6 +68,7 @@ export function BotNarrowCards(props: BotNarrowCardsProps) {
                   running={bot.running}
                   pid={bot.pid ?? undefined}
                   statusUnknown={bot.status === "UNKNOWN"}
+                  crashed={bot.status === "CRASHED"}
                 />
               </Box>
             </Group>
