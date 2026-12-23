@@ -98,16 +98,21 @@ export function PatternGrid(props: PatternGridProps) {
     return { keys, byKey };
   });
 
-  // Column count follows the grid container's own width, not the viewport:
-  // opening the docked chart shrinks the region this grid sits in, and a
-  // viewport-based count kept 4 columns there, crushing cards to initials.
-  // Breakpoints keep each card >= ~310px (2 cols from 672px, 3 from 1024px,
-  // 4 from 1280px), the same container-query pattern as PatternFilterRail.
+  // Column count follows the grid's own width, not the viewport: opening the
+  // docked chart shrinks the region this grid sits in, and a viewport-based
+  // count kept 4 columns there, crushing cards to initials. auto-fill keeps
+  // the contract "every card >= 310px" at EVERY width instead of only between
+  // fixed breakpoints: the old @2xl/@5xl/@7xl steps left a 1-column hole up to
+  // 668px (one 668px card) and never added a 5th column (583px cards on a
+  // 2560 monitor). `min(310px, 100%)` avoids horizontal overflow when the
+  // region itself is narrower than one card.
+  // items-start: a card that opens its Details panel must not stretch every
+  // sibling in its grid row (grid items stretch by default).
   return (
-    <Box className="@container min-w-0" data-testid="patterns-grid-container">
+    <Box className="min-w-0" data-testid="patterns-grid-container">
       <Box
         data-testid="patterns-grid"
-        className="grid min-w-0 grid-cols-1 gap-2 @2xl:grid-cols-2 @5xl:grid-cols-3 @7xl:grid-cols-4"
+        className="grid min-w-0 items-start gap-2 grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))]"
       >
         <For each={rows().keys}>
           {(key) => {

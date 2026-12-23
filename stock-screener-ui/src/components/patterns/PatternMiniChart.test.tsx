@@ -612,6 +612,23 @@ describe("PatternMiniChart moving averages", () => {
     expect(path.getAttribute("style") ?? "").not.toContain("stroke-dashoffset");
   });
 
+  test("MA legend is HTML text at the 12px scale, not stretched SVG text", async () => {
+    render(() => <PatternMiniChart hit={makeHit({ candles: trendingCandles(205) })} animate />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("patterns-ma-legend-IRCON-falling_wedge")).toBeInTheDocument(),
+    );
+    const legend = screen.getByTestId("patterns-ma-legend-IRCON-falling_wedge");
+    // The chart svg fills the slot with preserveAspectRatio="none"
+    // (300x88 viewBox over a 144px slot), so SVG text rendered ~1.64x too
+    // tall (~20px) - the legend must live outside it.
+    expect(legend.closest("svg")).toBeNull();
+    expect(legend.className).toContain("text-ui-micro");
+    expect(legend).toHaveTextContent("MA20");
+    expect(legend).toHaveTextContent("MA50");
+    expect(legend).toHaveTextContent("MA200");
+  });
+
   test("does not animate when the card is not selected", async () => {
     render(() => <PatternMiniChart hit={makeHit({ candles: trendingCandles(205) })} />);
     await new Promise((resolve) => setTimeout(resolve, 0));

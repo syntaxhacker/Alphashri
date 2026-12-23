@@ -10,7 +10,6 @@ import {
   POSITIVE,
   SCALE_BLUE,
 } from "@/ui/palette";
-import { typeSize } from "@/ui";
 import type { ChartCandle, PatternHitDTO, Trendline } from "@/types/chartPatterns";
 import { MINI_CHART_HEIGHT } from "@/config/patterns";
 import { buildPatternChartOption, BOUNDARY_COLORS } from "./patternChartOption";
@@ -607,32 +606,6 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
             preserveAspectRatio="none"
             aria-hidden="true"
           >
-            <g data-testid={`patterns-ma-legend-${props.hit.symbol}-${props.hit.pattern_id}`}>
-              <For each={geometry().averages}>
-                {(line, i) => (
-                  <g>
-                    <line
-                      x1={4 + i() * 64}
-                      y1={6}
-                      x2={14 + i() * 64}
-                      y2={6}
-                      stroke={line.color}
-                      stroke-width={1.5}
-                      stroke-dasharray={line.dash}
-                    />
-                    <text
-                      x={17 + i() * 64}
-                      y={13}
-                      fill={CHART_LABEL}
-                      font-size={`${typeSize("micro")}`}
-                      font-family="monospace"
-                    >
-                      {`MA${line.period}`}
-                    </text>
-                  </g>
-                )}
-              </For>
-            </g>
             <For each={geometry().candles}>
               {(candle) => (
                 <g>
@@ -679,6 +652,39 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
               )}
             </For>
           </svg>
+        )}
+      </Show>
+      {/* Legend as HTML, not SVG text: the SVG fills the slot with
+          preserveAspectRatio="none" (300x88 viewBox over the 144px slot), so
+          SVG text was stretched ~1.64x vertically - a ~20px legend on a card
+          whose whole type scale floors at 12px. */}
+      <Show when={miniGeometry()}>
+        {(geometry) => (
+          <div
+            data-testid={`patterns-ma-legend-${props.hit.symbol}-${props.hit.pattern_id}`}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1.5 top-0.5 flex items-center gap-4 text-ui-micro leading-none"
+            style={{ color: CHART_LABEL }}
+          >
+            <For each={geometry().averages}>
+              {(line) => (
+                <span className="inline-flex items-center gap-1">
+                  <svg width="10" height="4" viewBox="0 0 10 4" aria-hidden="true">
+                    <line
+                      x1="0"
+                      y1="2"
+                      x2="10"
+                      y2="2"
+                      stroke={line.color}
+                      stroke-width="1.5"
+                      stroke-dasharray={line.dash}
+                    />
+                  </svg>
+                  {`MA${line.period}`}
+                </span>
+              )}
+            </For>
+          </div>
         )}
       </Show>
     </div>

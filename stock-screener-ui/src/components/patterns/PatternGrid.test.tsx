@@ -138,21 +138,29 @@ describe("PatternGrid layout invariants", () => {
     expect(grid.className).toContain("min-w-0");
   });
 
-  test("column count is container-relative so the dock cannot crush cards", () => {
-    render(() => <PatternGrid hits={[makeHit({ id: 1 })]} onSelect={vi.fn()} />);
-    const container = screen.getByTestId("patterns-grid-container");
-    expect(container.className).toContain("@container");
+  test("column count follows the grid's own width and keeps every card >= 310px", () => {
+    render(() => <PatternGrid hits={[makeHit({ id: 1 }), makeHit({ id: 2, symbol: "BBB" })]} onSelect={vi.fn()} />);
     const grid = screen.getByTestId("patterns-grid");
+    // auto-fill + minmax(310px, 1fr): a column appears exactly when a 310px
+    // card fits. The old @2xl/@5xl/@7xl steps left a single 668px-wide card
+    // just under 672px and capped the grid at four columns (583px cards on a
+    // 2560 monitor); auto-fill holds the >= 310px contract at every width.
+    expect(grid.className).toContain(
+      "grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))]",
+    );
     expect(grid.className).toContain("grid");
-    expect(grid.className).toContain("grid-cols-1");
-    expect(grid.className).toContain("@2xl:grid-cols-2");
-    expect(grid.className).toContain("@5xl:grid-cols-3");
-    expect(grid.className).toContain("@7xl:grid-cols-4");
     expect(grid.className).toContain("gap-2");
     expect(grid.className).toContain("min-w-0");
-    // No viewport-fixed 4-column class: with the dock open the container
-    // narrows and the @2xl/@5xl steps drop the count instead.
-    expect(grid.className).not.toMatch(/(^|\s)grid-cols-4(\s|$)/);
+    // No viewport-fixed column count: with the dock open the region narrows
+    // and the column count must drop with it.
+    expect(grid.className).not.toMatch(/(^|\s)grid-cols-\d/);
+  });
+
+  test("a card that opens its Details panel does not stretch its row siblings", () => {
+    render(() => <PatternGrid hits={[makeHit({ id: 1 }), makeHit({ id: 2, symbol: "BBB" })]} onSelect={vi.fn()} />);
+    // Grid items stretch by default: one open Details panel inflated every
+    // card in the row (measured 205 -> 300px at a 1404px grid).
+    expect(screen.getByTestId("patterns-grid").className).toContain("items-start");
   });
 
   test("a card cannot overflow its cell", () => {
