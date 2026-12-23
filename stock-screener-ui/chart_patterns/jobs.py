@@ -100,6 +100,12 @@ _runner: Optional[Callable[[str], None]] = None
 _io_locks: dict[str, threading.Lock] = {}
 _job_rev: dict[str, int] = {}
 _published_rev: dict[str, int] = {}
+#: Terminal jobs kept in memory after their last publish. Every submitted job
+#: used to stay in the four registries above for the process lifetime; the DB
+#: row (and Redis mirror) is the source of truth, so retaining a small recent
+#: window is enough for hot polls and bounds a long-running process.
+_TERMINAL_JOBS_MAX = 128
+_TERMINAL_STATUSES = ("completed", "failed", "cancelled")
 #: SQLite has a single writer (one shared connection per engine in tests), so
 #: only the store write itself is serialised here. It is a leaf lock: nothing
 #: else is acquired while holding it, and the event loop never takes it.
@@ -265,6 +271,41 @@ def _refresh_positions_locked(pubs: list[_Publish]) -> None:
             continue
         job["queue_position"] = idx
         _queue_publish_locked(pubs, job)
+
+
+def _prune_terminal_locked() -> None:
+    """Drop the oldest fully-published terminal jobs past ``_TERMINAL_JOBS_MAX``.
+
+    Only in-memory state is released; the persisted row and the Redis mirror
+    stay, and :func:`get_job` falls back to them, so a pruned job is still
+    readable. A job stays while it is active, while any of its publishes is
+    still queued (revision not yet published), or while its I/O lock is held --
+    removing the lock under its holder would let a later publish run out of
+    order.
+    """
+    excess = len(_jobs) - _TERMINAL_JOBS_MAX
+    if excess <= 0:
+        return
+    for job_id in list(_jobs):
+        if excess <= 0:
+            break
+        job = _jobs.get(job_id)
+        if job is None:
+            continue
+        if job_id in _running or job_id in _pending:
+            continue
+        if job.get("status") not in _TERMINAL_STATUSES:
+            continue
+        if _job_rev.get(job_id, 0) != _published_rev.get(job_id, 0):
+            continue
+        io_lock = _io_locks.get(job_id)
+        if io_lock is not None and getattr(io_lock, "locked", lambda: True)():
+            continue
+        _jobs.pop(job_id, None)
+        _io_locks.pop(job_id, None)
+        _job_rev.pop(job_id, None)
+        _published_rev.pop(job_id, None)
+        excess -= 1
 
 
 # Extra job-state fields mirrored into ``params`` so they survive a restart.
@@ -474,6 +515,8 @@ def _run_worker(job_id: str) -> None:
             _running.discard(job_id)
             _maybe_start_locked(pubs)
         _flush(pubs)
+        with _lock:
+            _prune_terminal_locked()
 
 
 def _update_locked(job: dict, persist: bool, fields: dict, pubs: list[_Publish]) -> dict:
@@ -589,6 +632,8 @@ def cancel(job_id: str) -> Optional[dict]:
         dto = _cancel_locked(job_id, pubs)
     if dto is not None:
         _flush(pubs)
+        with _lock:
+            _prune_terminal_locked()
         return dto
     with _db_lock:
         row = store.get_job(job_id)
@@ -601,6 +646,8 @@ def cancel(job_id: str) -> Optional[dict]:
             _jobs[job_id] = row
         dto = _cancel_locked(job_id, pubs)
     _flush(pubs)
+    with _lock:
+        _prune_terminal_locked()
     return dto
 
 

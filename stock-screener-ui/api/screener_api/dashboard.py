@@ -46,6 +46,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Query
 
 from api.utils import _sanitize_for_json
+from api._bounded_cache import BoundedTTLCache
 from api.tv import FRAME_LIMIT, SCREENER_COLUMNS
 from api.tv.cache import FrameDescriptor, invalidate, scan_frame_cached
 from trading.week52.math import pct_from_52w_low, signed_gap_pct_to_52w_high
@@ -79,7 +80,17 @@ SPARK_BUDGET_RESERVE_ENV = "DASHBOARD_SPARK_BUDGET_RESERVE_PCT"
 # nothing today; it stops the constant from being the next ceiling.
 TV_LIMIT = FRAME_LIMIT["india"]
 
-_cache: dict[str, tuple[float, dict]] = {}
+#: Entries hold a fully built payload and the key carries client-supplied
+#: ``limit``/``min_market_cap_cr``, so entry count -- not just the 60 s TTL --
+#: must be bounded; expired entries are otherwise only dropped when their own
+#: key is read again. LRU keeps the hot default keys while a caller cycling
+#: params cannot grow the process without limit.
+_DASHBOARD_CACHE_MAX = 32
+_cache: dict[str, tuple[float, dict]] = BoundedTTLCache(
+    _DASHBOARD_CACHE_MAX,
+    ts_getter=lambda entry: entry[0],
+    ttl_getter=CACHE_TTL_SECONDS,
+)
 
 # The full India frame is the same scan for every universe and every set of UI
 # filters. The shared api.tv.cache owns its TTL/LRU/singleflight; this module
