@@ -1,4 +1,5 @@
 import { Show, Suspense, batch, createMemo, lazy, type JSX } from "solid-js";
+import { LazyBoundary } from "@/components/common/LazyBoundary";
 import { Tabs } from "@/ui";
 import { IndexMembersDrawer } from "@/components/patterns/IndexMembersDrawer";
 import { NearTriggerRail } from "@/components/patterns/NearTriggerRail";
@@ -164,9 +165,9 @@ function PatternsWorkspace(props: PatternsPageProps) {
         </Tabs.Panel>
       }
       watchPanel={() => (
-        <Suspense fallback={null}>
+        <LazyBoundary label="watch panel">
           <WatchPanel model={vm} />
-        </Suspense>
+        </LazyBoundary>
       )}
       overlays={
         <>
@@ -174,9 +175,9 @@ function PatternsWorkspace(props: PatternsPageProps) {
               draft is re-seeded on every open, so gating here changes nothing
               except that the chunk is not fetched until Filters is clicked. */}
           <Show when={vm.filtersOpen()}>
-            <Suspense fallback={null}>
+            <LazyBoundary label="filters">
               <FilterModal model={vm} />
-            </Suspense>
+            </LazyBoundary>
           </Show>
           <IndexMembersDrawer
             open={vm.members() != null}
@@ -187,7 +188,8 @@ function PatternsWorkspace(props: PatternsPageProps) {
           {/* Same confinement as the dock: this instance's LevelBook resource
               suspends on selection changes and must not reach the page-level
               skeleton boundary. */}
-          <Suspense
+          <LazyBoundary
+            label="chart view"
             fallback={
               <div className="fixed inset-0 z-[1300] flex items-center justify-center bg-fin-bg/70 p-4">
                 <div className="h-[min(70vh,560px)] w-[min(720px,92vw)]">
@@ -214,7 +216,7 @@ function PatternsWorkspace(props: PatternsPageProps) {
                 }
               />
             </Show>
-          </Suspense>
+          </LazyBoundary>
         </>
       }
     />

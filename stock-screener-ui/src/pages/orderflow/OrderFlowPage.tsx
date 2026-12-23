@@ -1,7 +1,8 @@
-import { createEffect, createMemo, createSignal, For, lazy, onCleanup, Show, Suspense, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, lazy, onCleanup, Show, untrack } from "solid-js";
 import { Alert, Button, SegmentedControl, Select, Switch, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import { usePolling } from "@/hooks/usePolling";
 import { CompactStat, CompactStatGrid } from "@/components/common/compact";
+import { LazyBoundary } from "@/components/common/LazyBoundary";
 import { EmptyCompact, InlineLoader } from "@/components/common/states";
 import {
   getOrderFlowSession,
@@ -672,12 +673,15 @@ export function OrderFlowPage() {
                   />
                 }
               >
-                <Suspense fallback={<InlineLoader message="Loading candle view…" data-testid="orderflow-candles-loading" />}>
+                <LazyBoundary
+                  label="candle view"
+                  fallback={<InlineLoader message="Loading candle view…" data-testid="orderflow-candles-loading" />}
+                >
                   <OrderFlowCandleChart
                     payload={data()}
                     minutes={Number(candleMinutes())}
                   />
-                </Suspense>
+                </LazyBoundary>
               </Show>
             )}
           </Show>

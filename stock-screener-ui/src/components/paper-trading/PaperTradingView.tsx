@@ -1,8 +1,9 @@
-import { createSignal, createMemo, createEffect, lazy, onCleanup, onMount, Show, Match, Suspense, Switch } from "solid-js";
+import { createSignal, createMemo, createEffect, lazy, onCleanup, onMount, Show, Match, Switch } from "solid-js";
 import { useStoreSnapshot } from "./storeSnapshot";
 import { createNarrowMemo } from "./stableSelectors";
 import { Alert, Box, ScrollArea, Stack, ToolbarRow, Card, useMediaQuery } from "@/ui";
 import { InlineLoader } from "@/components/common/states";
+import { LazyBoundary } from "@/components/common/LazyBoundary";
 import {
   getPaperTradingState,
   subscribe,
@@ -268,9 +269,9 @@ function HistoryView(props: { state: PaperTradingSnapshot }) {
         </Card>
         <Show when={showPayoff() ? selectedTrade() : null}>
           {(trade) => (
-            <Suspense fallback={null}>
+            <LazyBoundary label="option payoff">
               <OptionPayoffCard trade={trade()!} />
-            </Suspense>
+            </LazyBoundary>
           )}
         </Show>
       </div>
@@ -387,7 +388,7 @@ export function PaperTradingView() {
       />
 
       <div class="paper-content flex-1 min-h-0 flex flex-col" id="paper-content">
-        <Suspense fallback={<InlineLoader message="Loading view…" data-testid="paper-view-loading" />}>
+        <LazyBoundary label="this view" fallback={<InlineLoader message="Loading view…" data-testid="paper-view-loading" />}>
           <Switch>
           <Match when={vm.state().currentView === "live"}>
             <LiveView state={vm.state()} activeBotId={vm.activeBotId()} scanRefreshing={vm.scanRefreshing()} handleScanRefresh={vm.handleScanRefresh} />
@@ -409,7 +410,7 @@ export function PaperTradingView() {
             </ScrollArea>
           </Match>
         </Switch>
-        </Suspense>
+        </LazyBoundary>
       </div>
     </div>
   );

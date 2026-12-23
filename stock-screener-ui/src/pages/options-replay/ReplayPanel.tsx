@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, lazy, onCleanup, onMount, Show, Suspense, untrack, type JSX } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, lazy, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import {
   Alert, Badge, Box, Button, Paper, Select, Slider, Stack, Tab, Tabs, TabsList, TabsPanel, Text,
@@ -6,6 +6,7 @@ import {
 } from "@/ui";
 import { showNotification } from "@/ui/notifications";
 import { EmptyState, InlineLoader } from "@/components/common/states";
+import { LazyBoundary } from "@/components/common/LazyBoundary";
 import { PayoffWorkbench } from "@/components/options/PayoffWorkbench";
 import { formatExpiryLabel } from "@/components/options/payoffHeatmapOption";
 import { TradingViewChart } from "@/components/chart/TradingViewChart";
@@ -2654,7 +2655,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     >
                       <div className="h-full min-w-130">
                         <Show when={openedTabs().has("table")}>
-                          <Suspense fallback={null}>
+                          <LazyBoundary label="payoff table">
                             <PayoffTable
                               legs={matrixLegs()}
                               spot={spot()}
@@ -2670,7 +2671,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                               scrollFade
                               testIdPrefix="replay-table"
                             />
-                          </Suspense>
+                          </LazyBoundary>
                         </Show>
                       </div>
                     </div>
@@ -2685,7 +2686,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                   </Text>
                   <div className="flex flex-1 flex-col min-h-0 min-w-0">
                     <Show when={openedTabs().has("matrix")}>
-                      <Suspense fallback={null}>
+                      <LazyBoundary label="payoff matrix">
                         <PayoffHeatmap
                           legs={matrixLegs()}
                           spot={spot()}
@@ -2703,7 +2704,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                           fill
                           testIdPrefix="replay-matrix"
                         />
-                      </Suspense>
+                      </LazyBoundary>
                     </Show>
                   </div>
                 </div>

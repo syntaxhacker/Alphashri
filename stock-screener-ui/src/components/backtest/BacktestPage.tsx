@@ -12,9 +12,10 @@ import {
   IconTimeline,
   IconTrade,
 } from "@/components/common/Icons";
-import { createMemo, createSignal, createEffect, Show, For, lazy, Suspense, onCleanup, onMount, on } from "solid-js";
+import { createMemo, createSignal, createEffect, Show, For, lazy, onCleanup, onMount, on } from "solid-js";
 import type { JSX } from "solid-js";
 import { useTablePrefs } from "../common/useTablePrefs";
+import { LazyBoundary } from "@/components/common/LazyBoundary";
 import { useStoreSnapshot } from "../paper-trading/storeSnapshot";
 import { useBacktestQueryParams } from "./useBacktestQueryParams";
 import { BacktestConfig } from ".";
@@ -1796,7 +1797,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                     <Show
                       when={layout.chartMode() === "trades"}
                       fallback={
-                        <Suspense fallback={null}>
+                        <LazyBoundary label="chart tabs">
                           <BacktestChartTabs
                             symbols={symbols()}
                             strategyId={strategyType()}
@@ -1813,10 +1814,11 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                             patternTradeId={actions.selectedTradeId()}
                             highlightedTradeId={actions.selectedTradeId()}
                           />
-                        </Suspense>
+                        </LazyBoundary>
                       }
                     >
-                      <Suspense
+                      <LazyBoundary
+                        label="trade charts"
                         fallback={
                           <Center className="h-full" data-testid="trade-charts-loading">
                             <Loader />
@@ -1834,7 +1836,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                           selectedTf={actions.selectedTf()}
                           onTfChange={actions.handleTfChange}
                         />
-                      </Suspense>
+                      </LazyBoundary>
                     </Show>
                   </ChartErrorBoundary>
                 </Show>
@@ -1901,7 +1903,8 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                       style={{ height: "72px" }}
                       data-testid="backtest-equity-body"
                     >
-                      <Suspense
+                      <LazyBoundary
+                        label="equity curve"
                         fallback={
                           <Box data-testid="backtest-equity-loading" style={{ height: "72px" }} />
                         }
@@ -1912,7 +1915,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                           trades={actions.runPooledTrades()}
                           includeCosts={includeCosts()}
                         />
-                      </Suspense>
+                      </LazyBoundary>
                     </Box>
                   </Show>
                 </Box>
@@ -2019,7 +2022,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                     </Box>
                   }
                 >
-                <Suspense fallback={null}>
+                <LazyBoundary label="trade history">
                   <TradeHistoryTable
                     symbol={tradesSymbol()!}
                     trades={selectedTrades()}
@@ -2043,7 +2046,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                     onFiltersChange={setTradeFilters}
                     includeCosts={includeCosts()}
                   />
-                </Suspense>
+                </LazyBoundary>
                 </Show>
               </Show>
             </StageBody>
@@ -2052,7 +2055,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
           <Show when={stage() === "edge"}>
             <StageBody id="edge" label="Edge" class="overflow-auto"
               onEscape={returnFocusFromStage}>
-              <Suspense fallback={null}>
+              <LazyBoundary label="edge panel">
                 <BacktestEdgePanel
                   symbol={tradesSymbol() ?? undefined}
                   trades={selectedTrades()}
@@ -2061,7 +2064,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                   statsScope={edgeStatsScope()}
                   pooledTrades={actions.runPooledTrades()}
                 />
-              </Suspense>
+              </LazyBoundary>
             </StageBody>
           </Show>
 
@@ -2083,7 +2086,8 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                 <Show when={layout.robustnessTab() === "walkforward"}>
                   <div data-testid="panel-body-walkforward" class="min-h-full p-2">
                     <ChartErrorBoundary resetKey={`walkforward:${stage()}:${layout.robustnessTab()}`}>
-                      <Suspense
+                      <LazyBoundary
+                        label="walk-forward panel"
                         fallback={
                           <Center className="h-full" data-testid="walkforward-loading">
                             <Loader />
@@ -2099,7 +2103,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                           days={days()}
                           includeCosts={includeCosts()}
                         />
-                      </Suspense>
+                      </LazyBoundary>
                     </ChartErrorBoundary>
                   </div>
                 </Show>
@@ -2107,13 +2111,13 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                   {/* Definite height: the panel's histogram uses flex: 1,
                       which cannot resolve against min-h-full. */}
                   <div data-testid="panel-body-montecarlo" class="h-full min-h-0">
-                    <Suspense fallback={null}>
+                    <LazyBoundary label="Monte Carlo section">
                       <BacktestMonteCarloSection
                         trades={actions.runPooledTrades()}
                         includeCosts={includeCosts()}
                         historyLoaded={actions.historyLoaded()}
                       />
-                    </Suspense>
+                    </LazyBoundary>
                   </div>
                 </Show>
               </Box>
