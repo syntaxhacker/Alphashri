@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, Button, Modal, Text, ToolbarRow } from "@/ui";
 import * as palette from "@/ui/palette";
 import { PatternFilterRail } from "@/components/patterns/PatternFilterRail";
@@ -103,9 +103,25 @@ export function FilterModal(props: { model: FilterModalModel }) {
     });
   });
 
+  // The rail is ~150 controls (four task groups, ~70 pattern tiles) and mounts
+  // in one synchronous burst: doing that inside the Filters click blocks the
+  // dialog's first frame for a few hundred ms (measured by the page's
+  // interaction probe). Paint the dialog shell first, then mount the rail on
+  // the next task. The draft is already staged, so nothing is lost.
+  const [railReady, setRailReady] = createSignal(false);
+  createEffect(() => {
+    if (!m.filtersOpen()) {
+      setRailReady(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setRailReady(true), 0);
+    onCleanup(() => window.clearTimeout(timer));
+  });
+
   createEffect(() => {
     m.filtersOpen();
     m.draftDirty();
+    railReady();
     scheduleCue();
   });
 
@@ -184,19 +200,30 @@ export function FilterModal(props: { model: FilterModalModel }) {
           style={{ "padding-bottom": hasOverflow() ? "20px" : "8px" }}
         >
           <div ref={(el: HTMLDivElement) => (contentEl = el)} className="min-w-0">
-            <PatternFilterRail
-              layout="panel"
-              patterns={m.patterns()}
-              results={m.filteredLatest()}
-              summary={m.displaySummary()}
-              filters={m.draftFilters()}
-              setFilter={m.setDraftFilter}
-              resetFilters={m.resetDraft}
-              applyFilters={m.applyDraftPreset}
-              images={m.patternImages()}
-              onReplayScan={m.scanReplay}
-              replayDisabled={m.replayDisabled?.() ?? false}
-            />
+            <Show
+              when={railReady()}
+              fallback={
+                <div
+                  data-testid="patterns-filter-rail-pending"
+                  aria-hidden="true"
+                  className="min-h-[240px]"
+                />
+              }
+            >
+              <PatternFilterRail
+                layout="panel"
+                patterns={m.patterns()}
+                results={m.filteredLatest()}
+                summary={m.displaySummary()}
+                filters={m.draftFilters()}
+                setFilter={m.setDraftFilter}
+                resetFilters={m.resetDraft}
+                applyFilters={m.applyDraftPreset}
+                images={m.patternImages()}
+                onReplayScan={m.scanReplay}
+                replayDisabled={m.replayDisabled?.() ?? false}
+              />
+            </Show>
           </div>
         </Box>
         <div
