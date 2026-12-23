@@ -315,12 +315,27 @@ def _last_touch_days_ago(df, threshold, as_of=None):
     """
     if getattr(df.index.dtype, 'kind', '') in 'iuf':
         return None
-    touched = df[df['high'] >= threshold]
-    if touched.empty:
+    highs = df['high']
+    if len(highs) == 0:
         return None
+    if getattr(highs.dtype, 'kind', '') in 'iuf':
+        # Positional scan of the last high >= threshold. Boolean row indexing
+        # (df[mask]) copies the frame through pandas' indexer for every
+        # candidate symbol; this is the same mask (NaN compares False, like
+        # the pandas comparison) reduced to its last matching position.
+        mask = highs.to_numpy() >= threshold
+        pos = len(mask) - 1 - int(mask[::-1].argmax()) if mask.any() else -1
+        if pos < 0:
+            return None
+        last_touch = df.index[pos]
+    else:
+        touched = df[df['high'] >= threshold]
+        if touched.empty:
+            return None
+        last_touch = touched.index[-1]
     from chart_patterns._ist_date import ist_date
 
-    touch_date = ist_date(touched.index[-1])
+    touch_date = ist_date(last_touch)
     if touch_date is None:
         return None
     as_of_iso = str(as_of)[:10] if as_of else datetime.now(config.IST).date().isoformat()
@@ -856,7 +871,7 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
     approaching = []
     touched = []
     blacklisted_symbols = set()
-    rows_data = [row.to_dict() for _, row in tv_df.iterrows()]
+    rows_data = tv_df.to_dict('records')
 
     # Loading the bulk payload once per screen avoids deserializing the whole
     # 52w_range:all blob for every candidate. Leave ranges None when nothing
