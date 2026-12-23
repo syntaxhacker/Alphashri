@@ -259,32 +259,28 @@ describe("ScreenerTable", () => {
     expect(rows.length).toBe(mockStocks.length);
   });
 
-  it("keeps the dense table in a horizontal scroll region with a sideways cue and full column widths", () => {
+  it("keeps the dense table in a single horizontal scrollport with full column widths", () => {
     render(() => (
       <UIProvider>
         <ScreenerTable {...defaultProps} />
       </UIProvider>
     ));
     const wrapper = screen.getByTestId("screener-table-scroll-wrapper");
-    expect(wrapper).toHaveClass("overflow-x-auto");
-    // The wrapper is the horizontal scroller, but it fills a bounded flex slot:
-    // vertical overflow belongs to the inner TanStack scrollport below.
+    // The wrapper is structural only: it bounds the height. The table's own
+    // scrollport owns both axes, so the vertical scrollbar and the sideways
+    // hint sit at the visible edge instead of 100px+ offscreen.
     expect(wrapper).toHaveClass("flex-1");
     expect(wrapper).toHaveClass("min-h-0");
-    expect(wrapper).toHaveClass("overflow-y-hidden");
-    expect(wrapper).toHaveAttribute("role", "region");
-    expect(wrapper).toHaveAttribute("tabindex", "0");
-    expect(wrapper).toHaveAttribute("data-scroll", "horizontal");
-    expect(wrapper).toHaveAttribute(
-      "aria-label",
-      "Screener results table, scroll sideways for all columns",
-    );
+    expect(wrapper).toHaveClass("overflow-hidden");
+    expect(wrapper).not.toHaveAttribute("role");
+    expect(wrapper).not.toHaveAttribute("tabindex");
+    expect(wrapper).not.toHaveAttribute("data-scroll");
     expect(within(wrapper).getByTestId("screener-table")).toBeInTheDocument();
 
     const inner = wrapper.firstElementChild as HTMLElement;
     expect(inner).toHaveClass("flex-1");
     expect(inner).toHaveClass("min-h-0");
-    expect(Number.parseInt(inner.style.minWidth, 10)).toBeGreaterThanOrEqual(720);
+    expect(inner.style.minWidth).toBe("");
 
     // fillContainer removes the 65vh content cap, so the scrollport height comes
     // from the flex ancestors and rows scroll inside it instead of growing.
@@ -301,6 +297,9 @@ describe("ScreenerTable", () => {
     expect(table.style.getPropertyValue("--tbl-row-h")).toBe("18px");
     expect(table.style.getPropertyValue("--tbl-cell-pad")).toBe("1px 6px");
     expect(table.querySelector("thead th")!.style.position).toBe("sticky");
+    // The table itself carries the full width; the outer wrapper no longer
+    // forces a second, wider scroll box around the scrollport.
+    expect(Number.parseInt(table.style.minWidth, 10)).toBeGreaterThanOrEqual(720);
     const ths = table.querySelectorAll("thead th");
     expect(ths[1].style.textAlign).toBe("left");
     expect(ths[2].style.textAlign).toBe("center");
@@ -313,18 +312,22 @@ describe("ScreenerTable", () => {
     expect(screen.getByTestId("number-cell-RELIANCE-tv_price")).toHaveTextContent("2.5K");
   });
 
-  it("scrolls the focused horizontal region itself with arrow keys", () => {
+  it("scrolls the focused horizontal scrollport itself with arrow keys", () => {
     render(() => (
       <UIProvider>
         <ScreenerTable {...defaultProps} />
       </UIProvider>
     ));
-    const wrapper = screen.getByTestId("screener-table-scroll-wrapper") as HTMLElement;
-    wrapper.scrollLeft = 10;
-    fireEvent.keyDown(wrapper, { key: "ArrowRight" });
-    expect(wrapper.scrollLeft).toBe(90);
-    fireEvent.keyDown(wrapper, { key: "ArrowLeft" });
-    expect(wrapper.scrollLeft).toBe(10);
+    const scrollport = document.querySelector<HTMLElement>(".paper-tanstack-scroll")!;
+    // happy-dom has no layout; give the region a real overflow so the shared
+    // arrow handler has something to scroll.
+    Object.defineProperty(scrollport, "scrollWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(scrollport, "clientWidth", { configurable: true, value: 500 });
+    scrollport.scrollLeft = 10;
+    fireEvent.keyDown(scrollport, { key: "ArrowRight" });
+    expect(scrollport.scrollLeft).toBe(90);
+    fireEvent.keyDown(scrollport, { key: "ArrowLeft" });
+    expect(scrollport.scrollLeft).toBe(10);
   });
 
   it("keeps row selection usable from inside the mobile scroll wrapper", () => {
