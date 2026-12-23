@@ -52,23 +52,33 @@ import {
 } from "./marketTreemap";
 import type { CurrencyCode } from "@/config/currency";
 import type { MarketRow } from "@/types/marketScreener";
-import { ThemeBoard } from "./ThemeBoard";
-import { Range52View } from "./Range52View";
-import { Sector52BreadthView } from "./Sector52BreadthView";
-import { RelVolView } from "./RelVolView";
-import { BarRaceView } from "./BarRaceView";
-import { SectorPeriodView, SECTOR_PERIODS } from "./SectorPeriodView";
-import { RadarView } from "./RadarView";
-import { CorrelationMatrixView } from "./CorrelationMatrixView";
-import { MarketFlowView } from "./MarketFlowView";
-// Connections is the heaviest visualization (sankey + tree selector + its own
-// API types) and only mounts when the user picks it, but the registry below is
-// evaluated with the rest of this module on every Market visit. Keep it in its
-// own chunk so the common route never pays for a rare interaction.
+// Every non-default vis only mounts when the user picks it, but the registry
+// below is evaluated with the rest of this module on every Market visit. Load
+// each one on demand so the default heatmap route does not carry the whole
+// visualization catalogue (Quadrant alone pulls its five scatter subviews).
+const ThemeBoard = lazy(() => import("./ThemeBoard").then((m) => ({ default: m.ThemeBoard })));
+const Range52View = lazy(() => import("./Range52View").then((m) => ({ default: m.Range52View })));
+const Sector52BreadthView = lazy(() =>
+  import("./Sector52BreadthView").then((m) => ({ default: m.Sector52BreadthView })),
+);
+const RelVolView = lazy(() => import("./RelVolView").then((m) => ({ default: m.RelVolView })));
+const BarRaceView = lazy(() => import("./BarRaceView").then((m) => ({ default: m.BarRaceView })));
+const RadarView = lazy(() => import("./RadarView").then((m) => ({ default: m.RadarView })));
+const CorrelationMatrixView = lazy(() =>
+  import("./CorrelationMatrixView").then((m) => ({ default: m.CorrelationMatrixView })),
+);
+const MarketFlowView = lazy(() =>
+  import("./MarketFlowView").then((m) => ({ default: m.MarketFlowView })),
+);
+const QuadrantView = lazy(() =>
+  import("./QuadrantView").then((m) => ({ default: m.QuadrantView })),
+);
+const SectorPeriodView = lazy(() =>
+  import("./SectorPeriodView").then((m) => ({ default: m.SectorPeriodView })),
+);
 const ConnectionsView = lazy(() =>
   import("./ConnectionsView").then((m) => ({ default: m.ConnectionsView })),
 );
-import { QuadrantView } from "./QuadrantView";
 
 export interface MarketMapViewProps {
   rows: MarketRow[];
@@ -264,23 +274,33 @@ export interface VisRenderProps {
   onQuadrantPresetChange?: (preset: QuadrantPreset) => void;
 }
 
+/** Holds a code-split vis while its chunk loads (mirrors the connections entry). */
+const suspended =
+  (View: (props: VisRenderProps) => JSX.Element) =>
+  (props: VisRenderProps) => (
+    <Suspense fallback={null}>
+      <View {...props} />
+    </Suspense>
+  );
+
 export const VIS_RENDERERS: Record<VisMode, (props: VisRenderProps) => JSX.Element> = {
   heatmap: (props) => <MarketMapView {...props} defaultGroupBy="sector" />,
-  themes: (props) => <ThemeBoard {...props} />,
-  flow: (props) => <MarketFlowView {...props} />,
-  range52: (props) => <Range52View {...props} rangeMode="range" />,
-  sector52: (props) => <Sector52BreadthView {...props} />,
-  quadrant: (props) => <QuadrantView {...props} />,
-  relvol: (props) => <RelVolView {...props} />,
-  race: (props) => <BarRaceView {...props} />,
-  sectorperiod: (props) => <SectorPeriodView {...props} periods={SECTOR_PERIODS} />,
-  radar: (props) => <RadarView {...props} />,
-  corrmatrix: (props) => <CorrelationMatrixView {...props} />,
-  connections: (props) => (
+  themes: suspended(ThemeBoard),
+  flow: suspended(MarketFlowView),
+  range52: (props) => (
     <Suspense fallback={null}>
-      <ConnectionsView {...props} />
+      <Range52View {...props} rangeMode="range" />
     </Suspense>
   ),
+  sector52: suspended(Sector52BreadthView),
+  quadrant: suspended(QuadrantView),
+  relvol: suspended(RelVolView),
+  race: suspended(BarRaceView),
+  // periods defaults to SECTOR_PERIODS inside SectorPeriodView.
+  sectorperiod: suspended(SectorPeriodView),
+  radar: suspended(RadarView),
+  corrmatrix: suspended(CorrelationMatrixView),
+  connections: suspended(ConnectionsView),
 };
 
 const EMPTY: MarketRow[] = [];
