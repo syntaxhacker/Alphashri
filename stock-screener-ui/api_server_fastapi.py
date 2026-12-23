@@ -2931,7 +2931,6 @@ async def lifespan(app: FastAPI):
     _resource_task = None
     _notifier_task = None
     ci = _ci_mode()
-    redis_connected = False
     # Scrub credential-adjacent values from broker/transport error logs.
     # Snapshot-attaches to handlers existing now, so install after
     # uvicorn's handlers exist and before the startup try; import-time
@@ -2976,7 +2975,6 @@ async def lifespan(app: FastAPI):
             get_redis_client()
             if is_cache_available():
                 _load_stats_from_redis()
-                redis_connected = True
                 print("✅ Redis cache connected")
             else:
                 print("⚠️ Redis unavailable — caching disabled")
@@ -3179,13 +3177,13 @@ async def lifespan(app: FastAPI):
         _nifty_stream_task,
         _nifty_spot_task,
         _nifty_oi_task,
+        _nifty_md_task,
+        # Request-spawned screener warms are strongly referenced and can still
+        # be awaiting a compute at shutdown; stop them before the DB/Redis
+        # teardown below instead of letting the loop close under them.
+        *_WARM_TASKS,
     )
-    if _nifty_md_task is not None:
-        try:
-            _nifty_md_task.cancel()
-        except Exception:
-            pass
-        _nifty_md_task = None
+    _nifty_md_task = None
     try:
         from api.reports_api.nifty_md import stop_nifty_md_task
         stop_nifty_md_task()
@@ -3205,9 +3203,19 @@ async def lifespan(app: FastAPI):
         pass
 
     print("📰 News poller stopped")
-    if redis_connected:
-        from cache.redis_client import close_redis
-        close_redis()
+    # Unconditional: Redis may have connected lazily after startup, and a
+    # reload must not inherit the previous cycle's sockets. close_redis() is
+    # idempotent and never dials a new connection.
+    from cache.redis_client import close_redis
+    close_redis()
+    # The startup prebuild is a daemon warmup thread with no awaitable handle;
+    # give it a bounded join so it cannot keep using the engine after dispose.
+    try:
+        from api.market_connections import join_prebuild_thread
+        if not join_prebuild_thread(1.0):
+            print("⚠️ Market connections prebuild still running after 1s; detached")
+    except Exception:
+        pass
     from db.database import engine
     engine.dispose()
     print("🔌 Redis closed, DB pool disposed")

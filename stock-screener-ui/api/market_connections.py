@@ -663,18 +663,51 @@ def _prebuild_connections_bg() -> None:
         logger.warning("market connections prebuild failed: %s", type(exc).__name__)
 
 
+_prebuild_thread: threading.Thread | None = None
+_prebuild_thread_lock = threading.Lock()
+
+
 def _maybe_prebuild_connections() -> bool:
+    global _prebuild_thread
     if os.environ.get("MARKET_CONNECTIONS_PREBUILD", "1").strip().lower() in ("0", "false", "no", "off"):
         return False
-    try:
-        threading.Thread(
+    with _prebuild_thread_lock:
+        if _prebuild_thread is not None and _prebuild_thread.is_alive():
+            return False
+        thread = threading.Thread(
             target=_prebuild_connections_bg,
             name="market-connections-prebuild",
             daemon=True,
-        ).start()
-    except Exception as exc:
-        logger.warning("market connections prebuild failed: %s", type(exc).__name__)
+        )
+        _prebuild_thread = thread
+        try:
+            thread.start()
+        except Exception as exc:
+            _prebuild_thread = None
+            logger.warning("market connections prebuild failed: %s", type(exc).__name__)
+            return False
+    return True
+
+
+def join_prebuild_thread(timeout: float = 1.0) -> bool:
+    """Wait up to ``timeout`` for the startup prebuild thread; False if still running.
+
+    The thread is a daemon warmup, so a stuck snapshot build must never hold
+    shutdown open: the caller detaches after the bound. A finished join also
+    drops the handle so the next lifespan cycle starts a fresh thread instead
+    of waiting on a dead one.
+    """
+    global _prebuild_thread
+    with _prebuild_thread_lock:
+        thread = _prebuild_thread
+    if thread is None:
+        return True
+    thread.join(timeout)
+    if thread.is_alive():
         return False
+    with _prebuild_thread_lock:
+        if _prebuild_thread is thread:
+            _prebuild_thread = None
     return True
 
 

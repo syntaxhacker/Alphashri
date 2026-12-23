@@ -301,22 +301,26 @@ def cached(prefix: str, ttl: Optional[int] = None, key_builder: Optional[Callabl
 
 def close_redis():
     global _redis_client, _redis_available, _redis_unavailable_until, _unavailable_warned
-    _flush_stats_to_redis()
-    if _redis_client is not None:
+    client, _redis_client = _redis_client, None
+    if client is not None:
         try:
-            _redis_client.close()
+            _flush_stats_to_redis(client)
         except Exception:
             pass
-        _redis_client = None
-        _redis_available = False
+        try:
+            client.close()
+        except Exception:
+            pass
+    _redis_available = False
     _redis_unavailable_until = 0.0
     _unavailable_warned = False
 
 
-def _flush_stats_to_redis():
+def _flush_stats_to_redis(client=None):
     global _last_flush_time, _flushed_hits, _flushed_misses, \
         _flushed_domain_hits, _flushed_domain_misses
-    client = get_redis_client()
+    if client is None:
+        client = get_redis_client()
     if client is None:
         return
     now = time.time()
