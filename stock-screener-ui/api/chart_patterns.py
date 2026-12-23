@@ -3231,7 +3231,10 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
         params["force"] = True
         params["refresh"] = True
     try:
-        dto = jobs.submit(
+        # submit persists/mirrors/notifies; keep its SQLite/Redis work off the
+        # event loop so a busy DB can never freeze every other request.
+        dto = await asyncio.to_thread(
+            jobs.submit,
             universe,
             request.timeframe,
             requested_by=getattr(user, "id", None),
@@ -3772,32 +3775,76 @@ def _stream_results_worker(items, *, default_timeframe, fetch_lb, lookback_bars,
             pass
 
 
+class _ThreadQueueBridge:
+    """Forward a blocking ``queue.Queue`` onto asyncio without an executor worker.
+
+    The SSE drain used to park a default-executor thread in
+    ``out.get(timeout=15)`` for every open stream, so enough open streams
+    starved every ``asyncio.to_thread`` caller in the process. One small daemon
+    thread per stream hands items to the event loop with
+    ``call_soon_threadsafe`` instead, keeping the shared executor free.
+    """
+
+    def __init__(self, source: _queue.Queue, loop: asyncio.AbstractEventLoop) -> None:
+        self._source = source
+        self._loop = loop
+        self._items: asyncio.Queue = asyncio.Queue()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(
+            target=self._run, name="sse-queue-bridge", daemon=True
+        )
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                item = self._source.get(timeout=0.5)
+            except _queue.Empty:
+                continue
+            try:
+                self._loop.call_soon_threadsafe(self._items.put_nowait, item)
+            except RuntimeError:
+                return  # loop closed during teardown
+
+    async def get(self):
+        return await self._items.get()
+
+
 async def _drain_stream_queue(out, request, stop):
     """Yield ``(kind, payload)`` queue entries; ``("closed", None)`` on disconnect.
 
     Polls ``request.is_disconnected()`` (when a request is attached) while
     waiting so a gone client stops production promptly.
     """
-    loop = asyncio.get_running_loop()
-    while True:
-        if request is not None:
+    bridge = _ThreadQueueBridge(out, asyncio.get_running_loop())
+    bridge.start()
+    try:
+        while True:
+            if request is not None:
+                try:
+                    if await request.is_disconnected():
+                        stop.set()
+                        yield ("closed", None)
+                        return
+                except Exception:
+                    pass
             try:
-                if await request.is_disconnected():
-                    stop.set()
-                    yield ("closed", None)
-                    return
-            except Exception:
-                pass
-        try:
-            kind, payload = await loop.run_in_executor(
-                None, lambda: out.get(timeout=_STREAM_HEARTBEAT_SEC)
-            )
-        except _queue.Empty:
-            yield ("heartbeat", {})
-            continue
-        yield (kind, payload)
-        if kind in ("end", "error"):
-            return
+                kind, payload = await asyncio.wait_for(
+                    bridge.get(), timeout=_STREAM_HEARTBEAT_SEC
+                )
+            except asyncio.TimeoutError:
+                yield ("heartbeat", {})
+                continue
+            yield (kind, payload)
+            if kind in ("end", "error"):
+                return
+    finally:
+        bridge.stop()
 
 
 async def _results_sse_events(items, *, default_timeframe, lookback_bars,

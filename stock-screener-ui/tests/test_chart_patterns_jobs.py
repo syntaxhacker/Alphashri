@@ -374,6 +374,61 @@ def test_submit_supersedes_all_same_combo_actives(cp_store):
     assert jobs.get_job("cpj_multi_b")["status"] == "cancelled"
 
 
+def _assert_probe_free(label, probe):
+    probe.start()
+    probe.join(1.0)
+    assert not probe.is_alive(), f"{label} blocked while job I/O was in progress"
+
+
+def test_global_lock_is_not_held_across_persist(cp_store, monkeypatch):
+    """A slow SQLite/Redis write must not freeze every other job operation."""
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocking_persist(job):
+        entered.set()
+        release.wait(5)
+
+    monkeypatch.setattr(jobs, "_persist", blocking_persist)
+    jobs.configure(max_queue=4, max_workers=1, runner=lambda job_id: None)
+
+    worker = threading.Thread(target=jobs.submit, args=("nifty50", "1D"))
+    worker.start()
+    try:
+        assert entered.wait(5)
+        _assert_probe_free("queue_size", threading.Thread(target=jobs.queue_size))
+        _assert_probe_free("get_job", threading.Thread(target=jobs.get_job, args=("cpj_any",)))
+    finally:
+        release.set()
+        worker.join(5)
+    assert not worker.is_alive()
+
+
+def test_global_lock_is_not_held_across_db_reload(cp_store, monkeypatch):
+    """The DB read on a cache miss happens outside the jobs lock."""
+    entered = threading.Event()
+    release = threading.Event()
+    real_get = store.get_job
+
+    def blocking_get(job_id):
+        entered.set()
+        release.wait(5)
+        return real_get(job_id)
+
+    monkeypatch.setattr(store, "get_job", blocking_get)
+    jobs.configure(max_queue=4, max_workers=1, runner=lambda job_id: None)
+
+    worker = threading.Thread(target=jobs.update_state, args=("cpj_dbmiss",), kwargs={"done": 1})
+    worker.start()
+    try:
+        assert entered.wait(5)
+        _assert_probe_free("queue_size", threading.Thread(target=jobs.queue_size))
+    finally:
+        release.set()
+        worker.join(5)
+    assert not worker.is_alive()
+
+
 def test_queue_size_excludes_cancelled_running(cp_store):
     release = threading.Event()
     started = threading.Event()

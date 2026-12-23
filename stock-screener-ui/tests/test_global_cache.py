@@ -8,9 +8,11 @@ clock jump cannot invalidate entries.
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -173,6 +175,52 @@ def test_concurrent_callers_share_one_fetch():
     assert errors == []
     assert results == [GlobalValue("payload", False)] * workers
     assert len(calls) == 1
+
+
+def test_async_followers_do_not_pin_the_default_executor():
+    """N followers + a slow leader must not starve an unrelated to_thread call.
+
+    Sync followers block the thread they run on; when that thread is a shared
+    ``to_thread`` worker, enough followers pin the whole default executor.
+    ``aget_or_fetch`` joins the flight with an asyncio future instead.
+    """
+
+    async def _scenario():
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=2))
+        cache = GlobalTTLCache()
+        entered = threading.Event()
+        release = threading.Event()
+        calls: list = []
+
+        def fetch():
+            calls.append(threading.get_ident())
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError("test fetch was never released")
+            return "payload"
+
+        leader = asyncio.create_task(cache.aget_or_fetch("k", 60, fetch))
+        while not entered.is_set():
+            await asyncio.sleep(0.01)
+        followers = [
+            asyncio.create_task(cache.aget_or_fetch("k", 60, fetch)) for _ in range(4)
+        ]
+        await asyncio.sleep(0.05)  # let followers register on the flight
+        try:
+            # One worker is busy with the leader; with followers parked on
+            # workers this queued call would never run.
+            assert await asyncio.wait_for(
+                asyncio.to_thread(lambda: "free"), timeout=1.0
+            ) == "free"
+        finally:
+            release.set()
+            results = await asyncio.gather(leader, *followers)
+
+        assert results == [GlobalValue("payload", False)] * 5
+        assert len(calls) == 1, "followers must join the one fetch"
+
+    asyncio.run(_scenario())
 
 
 # ---------------------------------------------------------------------------

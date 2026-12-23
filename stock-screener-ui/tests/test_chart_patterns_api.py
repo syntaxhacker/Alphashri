@@ -235,6 +235,27 @@ def test_scan_endpoint_enqueues(cp_client, monkeypatch):
     assert "queue_size" in body
 
 
+def test_scan_endpoint_submits_off_the_event_loop(cp_client, monkeypatch):
+    """submit does SQLite/Redis/SSE work; it must never run on the loop."""
+    seen = {}
+
+    def fake_submit(*args, **kwargs):
+        try:
+            asyncio.get_running_loop()
+            seen["on_loop"] = True
+        except RuntimeError:
+            seen["on_loop"] = False
+        return {"job_id": "cpj_offloop", "status": "queued", "queue_position": 0}
+
+    monkeypatch.setattr(cp_api.jobs, "submit", fake_submit)
+    resp = cp_client.post(
+        "/api/chart-patterns/scan",
+        json={"universe": "nifty500", "timeframe": "1D"},
+    )
+    assert resp.status_code == 200
+    assert seen["on_loop"] is False
+
+
 def test_scan_endpoint_queue_full_429(cp_client, monkeypatch):
     def fake_submit(*args, **kwargs):
         raise jobs.QueueFullError("full")

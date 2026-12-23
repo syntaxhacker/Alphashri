@@ -35,6 +35,7 @@ Usage::
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from collections import OrderedDict
@@ -88,19 +89,45 @@ class _Entry(NamedTuple):
 
 
 class _Flight:
-    """One in-progress fetch for a key; waiters block on ``lock``.
+    """One in-progress fetch for a key; followers wait without a worker.
 
-    ``lock`` is held by the leader for the whole fetch, so acquiring it is how a
-    follower waits. ``value``/``error`` are written by the leader before it
-    releases the lock, which publishes them to every follower.
+    Sync waiters block on ``lock``, which the leader holds for the whole fetch.
+    Async waiters (:meth:`GlobalTTLCache.aget_or_fetch`) register an
+    ``asyncio.Future`` instead; :meth:`resolve` wakes them from the leader's
+    thread via ``call_soon_threadsafe``, so joining a flight never parks a
+    ``to_thread`` worker. ``value``/``error`` are written by the leader before
+    it resolves, which publishes them to every follower.
     """
 
-    __slots__ = ("lock", "value", "error")
+    __slots__ = ("lock", "value", "error", "_waiters", "_waiters_lock", "_done")
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.value: Any = None
         self.error: Optional[Exception] = None
+        self._waiters: list = []
+        self._waiters_lock = threading.Lock()
+        self._done = False
+
+    def add_waiter(self, loop: asyncio.AbstractEventLoop, future: asyncio.Future) -> None:
+        with self._waiters_lock:
+            if not self._done:
+                self._waiters.append((loop, future))
+                return
+        try:
+            loop.call_soon_threadsafe(future.set_result, None)
+        except RuntimeError:
+            pass  # loop closed during teardown
+
+    def resolve(self) -> None:
+        with self._waiters_lock:
+            self._done = True
+            waiters, self._waiters = self._waiters, []
+        for loop, future in waiters:
+            try:
+                loop.call_soon_threadsafe(future.set_result, None)
+            except RuntimeError:
+                pass
 
 
 class GlobalTTLCache:
@@ -242,6 +269,51 @@ class GlobalTTLCache:
             return GlobalValue(value, False)
         finally:
             flight.lock.release()
+            flight.resolve()
+
+    async def aget_or_fetch(
+        self,
+        key: Any,
+        latency_seconds: float,
+        fetch: Callable[[], Any],
+    ) -> GlobalValue:
+        """Async twin of :meth:`get_or_fetch`: followers await, never block.
+
+        A leader's ``fetch`` still runs in an executor worker (it is blocking
+        work), but followers join the flight through an ``asyncio.Future``
+        instead of blocking a second worker on the leader's lock. That keeps a
+        slow upstream fetch from pinning every ``asyncio.to_thread`` worker in
+        the process (C1).
+        """
+        latency = float(latency_seconds)
+        if latency < 0:
+            raise ValueError("latency_seconds must be non-negative")
+        loop = asyncio.get_running_loop()
+        while True:
+            with self._lock:
+                entry = self._take_locked(key)
+                if self._fresh(entry, self._clock(), latency):
+                    return GlobalValue(entry.value, False)
+                flight = self._flights.get(key)
+                if flight is None:
+                    flight = _Flight()
+                    self._flights[key] = flight
+                    leader = True
+                else:
+                    leader = False
+            if leader:
+                return await loop.run_in_executor(None, self._lead, key, flight, fetch)
+            waiter = loop.create_future()
+            flight.add_waiter(loop, waiter)
+            await waiter
+            if flight.error is not None:
+                with self._lock:
+                    entry = self._take_locked(key)
+                    now = self._clock()
+                if entry is not None:
+                    return GlobalValue(entry.value, not self._fresh(entry, now, latency))
+                raise flight.error
+            # The leader succeeded; loop so our own latency is re-checked.
 
 
 #: Process-wide cache behind :func:`cached_global`.
