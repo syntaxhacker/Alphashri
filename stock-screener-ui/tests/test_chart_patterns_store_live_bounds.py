@@ -192,6 +192,26 @@ def _mark_graded(row_id: int, outcome: str = "target_hit") -> None:
     ) == 1
 
 
+def test_graded_prefilter_matches_json_dumps_spacing(live_store):
+    """Regression: outcome payloads are `"outcome": "..."` (space after colon)."""
+    job_id = _live_job_id()
+    _job(job_id)
+    row_id = store.save_live_hits(job_id, [_hit("AAA")])["ids"][0]
+    _mark_graded(row_id)
+
+    session = live_store()
+    try:
+        raw = session.query(PatternHit.payload_json).filter_by(id=row_id).scalar()
+        assert '"outcome": ' in raw  # default json.dumps separator
+        assert store._is_graded_payload(raw)
+        graded = store._day_live_rows(
+            session, *store._ist_day_window_utc(_today_ist()), graded_only=True
+        )
+    finally:
+        session.close()
+    assert [row[0] for row in graded] == [row_id]
+
+
 def test_cap_prunes_graded_before_ungraded(live_store, monkeypatch):
     monkeypatch.setenv(store.LIVE_HIT_DEDUPE_ENV, "0")
     monkeypatch.setenv(store.LIVE_HIT_DAILY_CAP_ENV, "100")  # room during setup

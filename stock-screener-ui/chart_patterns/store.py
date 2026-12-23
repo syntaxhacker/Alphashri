@@ -991,10 +991,11 @@ def _recent_live_row_ids(session, hits: list[dict], cutoff: datetime) -> dict[tu
     return found
 
 
-#: ``payload_json`` substrings written by the EOD outcome merge
-#: (``update_hit_payloads``). Used as a cheap SQL prefilter; every candidate
-#: is then confirmed by parsing the payload.
-_GRADED_MARKERS = ('"outcome":', '"outcome_at":')
+#: ``payload_json`` key markers written by the EOD outcome merge
+#: (``update_hit_payloads``). ``json.dumps`` may put a space after the colon,
+#: so match the quoted key only. Used as a cheap SQL prefilter; every
+#: candidate is then confirmed by parsing the payload.
+_GRADED_MARKERS = ('"outcome"', '"outcome_at"', '"invalid_levels"', '"missing_levels"')
 
 
 def _is_graded_payload(raw) -> bool:
