@@ -1,0 +1,9 @@
+# HTTP headers for the production SPA host (Cloudflare Pages / Netlify read
+# this file from the build output root; Vite copies public/_headers to dist/).
+#
+# The CSP is the SPA document policy: api/security_headers.py only covers API
+# responses, and this document holds the bearer token in localStorage.
+# Source of truth and deploy notes: src/config/csp.ts.
+# src/test/csp.test.ts fails if this line drifts from PROD_CSP.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-d4Z+bmFgAs6cpIbMaWhOF/Irgc2ghlWN0lbIR4ZyX60=' 'sha256-hqE5sLJ1Chpk/zPT6jQ6fARiybqOSXzxWL+pi40UI+o='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' https://alphashri-backend.onrender.com wss://alphashri-backend.onrender.com https://earner-production.up.railway.app wss://earner-production.up.railway.app; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'

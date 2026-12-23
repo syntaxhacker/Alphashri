@@ -5,6 +5,7 @@ import { defineConfig, loadEnv } from 'vite';
 import solid from 'vite-plugin-solid';
 import tailwindcss from '@tailwindcss/vite';
 import { sentryVitePlugin } from '@sentry/vite-plugin';
+import { DEV_CSP } from './src/config/csp';
 
 type EmittedChunk = { type: string; fileName: string; code?: string };
 type ChunkStat = { file: string; bytes: number; kB: number };
@@ -175,6 +176,13 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: true,
+      // CSP for the SPA document in development (the API middleware only
+      // covers API responses). The production policy ships in public/_headers;
+      // both are defined in src/config/csp.ts. It is a header, not a meta tag,
+      // so frame-ancestors works and the policy can differ from production.
+      headers: {
+        'Content-Security-Policy': DEV_CSP,
+      },
       watch: {
         // Only source/config should trigger HMR. The repo writes thousands of
         // files into experiments/, reports/, logs/ and backups/ (caches, charts,
