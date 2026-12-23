@@ -7,7 +7,7 @@
 // must only reach the progress surfaces - and a frame that repeats the
 // previous values must reach nothing at all (state/backtest.ts:setProgress
 // dedupes by content before notifying).
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 
@@ -49,6 +49,26 @@ import {
   setResults,
   setRunning,
 } from "../../state/backtest";
+
+// Warm every lazy() chunk the page can mount before any capture window opens.
+// A cold dynamic import resolves asynchronously - under CI load the chart
+// chunk resolved >400ms after mount and its single childList insert was
+// recorded as the repeated frame's DOM cost, failing the zero-write pin. With
+// the chunks loaded, lazy() resolves in a microtask during the mount flush,
+// so the windows measure only the frames under test.
+beforeAll(async () => {
+  await Promise.all([
+    import("./BacktestChartTabs"),
+    import("./BacktestEquityCurve"),
+    import("./BacktestTradeCharts"),
+    import("./WalkForwardPanel"),
+    import("./TradeHistoryTable"),
+    import("./BacktestEdgePanel"),
+    import("./BacktestMonteCarloSection"),
+    import("./PatternStrategyConfigPanel"),
+    import("../chart/TradingViewChart"),
+  ]);
+});
 
 let observer: MutationObserver | null = null;
 let records: MutationRecord[] = [];
