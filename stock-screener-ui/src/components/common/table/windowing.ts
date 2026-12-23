@@ -177,7 +177,7 @@ export function useRowWindow<T>(
   const rowSlots = new Map<string, RowSlot<T>>();
   const groupSlots = new Map<string, GroupSlot<T>>();
 
-  const sameRowFrame = (a: RowFrame<T>, b: RowFrame<T>) => a.row === b.row && a.index === b.index;
+  const sameRowFrame = (a: RowFrame<T>, b: RowFrame<T>) => a.row === b.row;
   const sameGroupFrame = (a: GroupFrame<T>, b: GroupFrame<T>) =>
     a.value === b.value && a.rows === b.rows && a.baseIndex === b.baseIndex;
 
@@ -193,18 +193,27 @@ export function useRowWindow<T>(
     // itself and run a second time over the whole row set.
     if (existing && props.remountChangedRows) {
       const prev = untrack(existing.frame);
-      if (prev.index === index && shallowEqualValues(prev.row, row)) return existing;
+      if (shallowEqualValues(prev.row, row)) {
+        // Same values at a new address: keep the mounted row. An index move is
+        // not a content change, so it updates the index signal only.
+        if (untrack(existing.index) !== index) existing.setIndex(index);
+        return existing;
+      }
       // A new slot is a new `<For>` item, so only the changed row remounts.
     } else if (existing) {
-      // The frame signal already dedupes equal values; skip the allocation and
-      // the write when neither field moved (a scroll step re-ensures every
+      // The frame signal already dedupes equal rows; skip the allocation and
+      // the write when the row did not move (a scroll step re-ensures every
       // mounted row with the same row/index).
       const prev = untrack(existing.frame);
-      if (prev.row !== row || prev.index !== index) existing.set({ row, index });
+      if (prev.row !== row) existing.set({ row });
+      // Index lives in its own signal: reorders update it without touching
+      // the row frame, so unchanged cells are not rebuilt.
+      if (untrack(existing.index) !== index) existing.setIndex(index);
       return existing;
     }
-    const [frame, set] = createSignal<RowFrame<T>>({ row, index }, { equals: sameRowFrame });
-    const slot: RowSlot<T> = { kind: "row", key, frame, set };
+    const [frame, set] = createSignal<RowFrame<T>>({ row }, { equals: sameRowFrame });
+    const [rowIndex, setRowIndex] = createSignal(index);
+    const slot: RowSlot<T> = { kind: "row", key, frame, set, index: rowIndex, setIndex: setRowIndex };
     rowSlots.set(key, slot);
     return slot;
   };

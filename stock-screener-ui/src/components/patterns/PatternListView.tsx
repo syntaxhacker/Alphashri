@@ -294,6 +294,38 @@ export function PatternListView(props: PatternListViewProps) {
   // identity three times, so a highlight move rebuilt 200×3 keys for nothing.
   const activeKey = createMemo(() => (props.activeHit ? fullscreenDedupeKey(props.activeHit) : null));
 
+  // A filter change refetches the retained rows as fresh objects. Slots key on
+  // the row object, so handing the table new instances rebuilt every mounted
+  // row (all its cells) even when no field changed. Reuse the previous
+  // instance while a hit is shallow-equal: same values, same identity, no
+  // render. One hit's real update still arrives as a new object and renders.
+  const hitKey = (hit: PatternHitDTO): string =>
+    hit.id != null ? `id:${hit.id}` : fullscreenDedupeKey(hit);
+  const shallowEqualHit = (a: PatternHitDTO, b: PatternHitDTO): boolean => {
+    const keys = Object.keys(a) as Array<keyof PatternHitDTO>;
+    if (keys.length !== Object.keys(b).length) return false;
+    for (const key of keys) if (a[key] !== b[key]) return false;
+    return true;
+  };
+  const previousHits = new Map<string, PatternHitDTO>();
+  const stableHits = createMemo(() => {
+    const seen = new Set<string>();
+    const rows = props.hits.map((hit) => {
+      const key = hitKey(hit);
+      seen.add(key);
+      const previous = previousHits.get(key);
+      const kept =
+        previous && previous !== hit && shallowEqualHit(previous, hit) ? previous : hit;
+      previousHits.set(key, kept);
+      return kept;
+    });
+    // Drop hits that left the result set; the map stays bounded by the list.
+    if (previousHits.size > seen.size) {
+      for (const key of previousHits.keys()) if (!seen.has(key)) previousHits.delete(key);
+    }
+    return rows;
+  });
+
   // Measure the scroll region (not the table, whose min-width would feed back
   // into the measurement) and bucket it into a layout tier; the tier signal
   // only changes at breakpoints, so a panel drag does not rebuild columns per
@@ -646,7 +678,7 @@ export function PatternListView(props: PatternListViewProps) {
     >
       <Show when={props.sort || "default"} keyed>
         <TanStackTable
-          data={props.hits}
+          data={stableHits()}
           columns={columns()}
           dataTestId="patterns-list"
           ariaLabel="Pattern results, list"

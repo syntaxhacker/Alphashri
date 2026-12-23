@@ -179,10 +179,11 @@ export function renderSubRow<T>(
 export function renderRow<T>(item: RowSlot<T>, ctx: TableRenderContext<T>): JSX.Element {
   // `frame()` is read inside every reactive position below, never captured as
   // a value — that is what lets a stable slot re-render its cells instead of
-  // its host element being rebuilt.
+  // its host element being rebuilt. `index` is its own signal: a reorder moves
+  // rows without changing their content, so only index readers update.
   const frame = item.frame;
   const row = () => frame().row;
-  const index = () => frame().index;
+  const index = item.index;
   const k = item.key;
   const rowAttrs = createMemo(() => ctx.props.getRowAttributes?.(row(), index()) ?? {});
   // A caller that supplies its own tabIndex owns its roving model (the pattern
@@ -228,9 +229,21 @@ export function renderRow<T>(item: RowSlot<T>, ctx: TableRenderContext<T>): JSX.
           const view = () => ctx.columnView(col.id);
           const cell = () => {
             const r = row();
-            const i = index();
             return col.cell
-              ? col.cell({ row: { original: r, index: i, isExpanded: () => ctx.isRowExpanded(r, i), toggle: () => ctx.toggleRow(r, i) }, column: col })
+              ? col.cell({
+                  row: {
+                    original: r,
+                    // Lazy getter: a cell that reads the index still tracks it,
+                    // but the common cell reads only row fields, so an index
+                    // shift (insert/reorder above it) no longer rebuilds it.
+                    get index() {
+                      return index();
+                    },
+                    isExpanded: () => ctx.isRowExpanded(r, index()),
+                    toggle: () => ctx.toggleRow(r, index()),
+                  },
+                  column: col,
+                })
               : <span>{String(ctx.getValue(r, col))}</span>;
           };
           return (
