@@ -905,6 +905,49 @@ async def test_seed_task_rescan_retries_failed_and_new_symbols(monkeypatch):
     assert seeded_done == {"AAA", "BBB", "CCC"}
 
 
+async def test_seed_task_reports_budget_pause_and_resumes_queue(monkeypatch):
+    """A budget-limited seed task records the pause reason; the next pass
+    resumes the T0-first queue instead of restarting from a dead pause."""
+    from api_server_fastapi import _pattern_live_seed_task
+
+    import api_server_fastapi as srv
+
+    srv._reset_pattern_seed_log_state()
+    stub, calls = _install_live_stub(monkeypatch)
+    recorded: list = []
+    stub.record_seed_stats = (
+        lambda seeded, total, pause_reason=None, queue_depth=0: recorded.append(
+            (seeded, total, pause_reason, queue_depth)
+        )
+    )
+    slices = iter([(1, "api_budget_reserve"), (1, "api_budget_reserve"), (None, None)])
+    monkeypatch.setattr(srv, "_pattern_live_seed_budget_slice", lambda: next(slices))
+    store = stub.RingStore()
+    seeded_done: set = set()
+    sleeps: list = []
+
+    async def fake_sleep(secs):
+        sleeps.append(secs)
+        # Two passes: pacing(AAA) + rescan + pacing(BBB) + rescan -> stop.
+        if len(sleeps) >= 4:
+            raise _StopSeed()
+
+    tiers = {"AAA": "T0", "BBB": "T2"}
+    with patch("api_server_fastapi.asyncio.sleep", new_callable=AsyncMock) as mock_sleep:
+        mock_sleep.side_effect = fake_sleep
+        with pytest.raises(_StopSeed):
+            await _pattern_live_seed_task(
+                stub, store, tiers, seeded_done=seeded_done,
+                get_tiers=lambda: tiers, rescan_sleep_sec=0,
+            )
+
+    # One fetch per limited pass, T0 first, then the next tier.
+    assert [c[0] for c in calls["seed"]] == ["AAA", "BBB"]
+    assert seeded_done == {"AAA", "BBB"}
+    assert recorded[0] == (1, 2, "api_budget_reserve", 1)
+    assert recorded[1] == (2, 2, None, 0)
+
+
 def test_pattern_live_sleep_sec_aligns_to_minute_plus_two(monkeypatch):
     from api_server_fastapi import _pattern_live_sleep_sec
 

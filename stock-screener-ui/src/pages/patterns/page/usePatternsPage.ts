@@ -5,7 +5,7 @@ import { buildAppliedFilterChips } from "@/components/patterns/AppliedFilters";
 import { formatTfLabel, lastNHitsPerTimeframe, matrixTfOrder, type PatternMatrixRow } from "@/components/patterns/symbolMatrix";
 import { ALL_TIMEFRAMES_VALUE, FALLBACK_TIMEFRAMES, TIMEFRAME_ORDER } from "@/config/patterns";
 import { filterByIndexGroup, type IndexGroup } from "@/config/indexGroups";
-import { DEFAULT_PATTERN_FILTERS, getChartPatternsState, hasRestrictiveFilter, isLiveUniverse, loadMoreResults, normalizeSearchQuery, subscribeToFields, availableUsPatternUniverses, isUsPatternUniverse, preferredUsPatternUniverse } from "@/state/chartPatterns";
+import { DEFAULT_PATTERN_FILTERS, getChartPatternsState, hasRestrictiveFilter, isLiveUniverse, loadLiveFallbackHits, loadMoreResults, normalizeSearchQuery, subscribeToFields, availableUsPatternUniverses, isUsPatternUniverse, preferredUsPatternUniverse } from "@/state/chartPatterns";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import type { PatternFullscreenViewProps } from "@/components/patterns/PatternFullscreenView";
@@ -32,7 +32,9 @@ import { PATTERNS_CSV_COLUMNS, PATTERNS_MATRIX_CSV_COLUMNS } from "./csvColumns"
 import { usePatternListSorting } from "@/components/patterns/usePatternListSorting";
 import { resolvedRailSort, sortOptionForSorting } from "@/components/patterns/patternListSort";
 import { sortHitsNewest } from "@/components/patterns/selectLastN";
+import { useLiveStatus } from "@/components/patterns/useLiveStatus";
 import type { PatternsPageProps, ViewMode } from "./types";
+import { liveLoopPhase } from "./livePlaceholder";
 import { normalizeHomeMarket, type HomeMarket } from "@/config/homeMarket";
 
 /** Single calm copy for the USA guard (no scan/filter error can compete with it). */
@@ -319,6 +321,19 @@ export function usePatternsPage(props: PatternsPageProps) {
   // registry, so the matrix endpoint (registry universes only) is unavailable
   // there — `/results`/`/summary` are free-form, so grid/list still work.
   const liveScope = () => isLiveUniverse(universe());
+  // Live-loop health for the placeholder's honest paused/disabled state and
+  // its read-only stored-hits fallback. The hook polls only while the live
+  // scope is active and owns its own 60s interval.
+  const liveStatus = useLiveStatus(liveScope);
+  createEffect(() => {
+    if (!liveScope()) return;
+    const phase = liveLoopPhase(liveStatus());
+    if (phase === "paused" || phase === "disabled") void loadLiveFallbackHits();
+  });
+  const liveFallbackHits = useStoreSnapshot(
+    (cb) => subscribeToFields(["liveFallbackHits"], cb),
+    () => getChartPatternsState().liveFallbackHits,
+  );
   const view = createMemo<ViewMode>(() =>
     liveScope() && rawView() === "matrix" ? "grid" : rawView(),
   );
@@ -1001,6 +1016,8 @@ export function usePatternsPage(props: PatternsPageProps) {
     queuePosition,
     summary,
     results: () => (usaUnavailable() ? [] : results()),
+    liveStatus,
+    liveFallbackHits,
     resultsOffset: () => (usaUnavailable() ? 0 : resultsOffset()),
     resultsHasMore: () => (usaUnavailable() ? false : resultsHasMore()),
     loadMore: () => {

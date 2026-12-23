@@ -67,6 +67,8 @@ import {
   LIVE_UNIVERSE,
   isLiveUniverse,
   fetchLiveStatus,
+  loadLiveFallbackHits,
+  LIVE_FALLBACK_LIMIT,
   isLiveBellEnabled,
   setLiveBellEnabled,
   setFilter,
@@ -2789,6 +2791,50 @@ describe("live pseudo-universe", () => {
   it("fetchLiveStatus propagates network failures for the caller to hide on", async () => {
     mockedFetchWithAuth.mockRejectedValue(new Error("network down"));
     await expect(fetchLiveStatus()).rejects.toThrow("network down");
+  });
+
+  it("loadLiveFallbackHits reuses /results unscoped and keeps a bounded read-only copy", async () => {
+    const hits = Array.from({ length: 7 }, (_, i) => ({
+      id: i + 1,
+      symbol: `S${i}`,
+      timeframe: "1D",
+      pattern_id: "p",
+      pattern_name: "P",
+    })) as PatternHitDTO[];
+    mocked.fetchResults.mockResolvedValue({ items: hits, total: 7, data_through: null });
+
+    await loadLiveFallbackHits();
+
+    // No universe: recent stored hits across scopes, never a new endpoint.
+    expect(mocked.fetchResults).toHaveBeenCalledWith({
+      timeframe: "1D",
+      limit: LIVE_FALLBACK_LIMIT,
+      sort: "newest",
+    });
+    expect(getChartPatternsState().liveFallbackHits.map((h) => h.symbol)).toEqual([
+      "S0", "S1", "S2", "S3", "S4",
+    ]);
+    // The main results feed is untouched by the advisory fallback.
+    expect(getChartPatternsState().results).toEqual([]);
+
+    // Deduped within the refresh window.
+    await loadLiveFallbackHits();
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(1);
+  });
+
+  it("loadLiveFallbackHits retries after a failure instead of caching it", async () => {
+    mocked.fetchResults.mockRejectedValueOnce(new Error("down"));
+    await loadLiveFallbackHits();
+
+    mocked.fetchResults.mockResolvedValueOnce({
+      items: [{ id: 1, symbol: "AAA", timeframe: "1D", pattern_id: "p" } as PatternHitDTO],
+      total: 1,
+      data_through: null,
+    });
+    await loadLiveFallbackHits();
+
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(2);
+    expect(getChartPatternsState().liveFallbackHits.map((h) => h.symbol)).toEqual(["AAA"]);
   });
 });
 

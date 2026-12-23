@@ -79,6 +79,7 @@ __all__ = [
     "LIVE_STATUS",
     "live_status_snapshot",
     "record_poll_stats",
+    "record_seed_stats",
     "grade_hit_outcome",
 ]
 
@@ -255,6 +256,11 @@ _LIVE_STATUS_DEFAULTS: dict[str, Any] = {
     "stale_total": 0,
     "executor_fallback_total": 0,
     "pool_workers": 0,
+    # Seed queue health: why seeding is paused/throttled (None = running) and
+    # how many symbols still miss a ring. Written by record_seed_stats.
+    "seed_pause_reason": None,
+    "seed_queue_depth": 0,
+    "seed_last_pass_at": None,
     "updated_at": None,
 }
 
@@ -395,6 +401,41 @@ def record_poll_stats(
                 )
                 + fallback,
                 "pool_workers": _status_int(pool_workers),
+                "updated_at": now_iso,
+            }
+        )
+        return dict(LIVE_STATUS)
+
+
+def record_seed_stats(
+    seeded_done_count: Any,
+    total_symbols: Any,
+    *,
+    pause_reason: Any = None,
+    queue_depth: Any = 0,
+) -> dict:
+    """Record the seed queue's progress into :data:`LIVE_STATUS`; return a copy.
+
+    Called by the seed task after every pass: while seeding is budget-limited
+    the poll loop may never run, so this is what keeps ``seeded_symbols`` /
+    ``total_symbols`` honest instead of the registry staying at 0/0.
+    ``seed_pause_reason`` is None when the pass had budget for the whole
+    queue, else the limiting reason (``live_seed_reserve`` /
+    ``api_budget_reserve`` / ``api_budget_exhausted``); ``seed_queue_depth``
+    counts symbols still missing a ring; ``seed_last_pass_at`` stamps the
+    recording. Poll counters are untouched.
+    """
+    with _LIVE_STATUS_LOCK:
+        for key, value in _LIVE_STATUS_DEFAULTS.items():
+            LIVE_STATUS.setdefault(key, value)
+        now_iso = _now_utc_iso()
+        LIVE_STATUS.update(
+            {
+                "seeded_symbols": _status_int(seeded_done_count),
+                "total_symbols": _status_int(total_symbols),
+                "seed_pause_reason": str(pause_reason) if pause_reason else None,
+                "seed_queue_depth": _status_int(queue_depth),
+                "seed_last_pass_at": now_iso,
                 "updated_at": now_iso,
             }
         )

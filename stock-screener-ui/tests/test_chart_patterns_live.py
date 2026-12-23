@@ -35,6 +35,7 @@ from chart_patterns.live import (
     live_status_snapshot,
     poll_i1_once,
     record_poll_stats,
+    record_seed_stats,
     seed_from_fetch,
 )
 
@@ -1498,7 +1499,7 @@ _LIVE_STATUS_KEYS = {
     "enabled", "last_poll_at", "last_poll_duration_s", "seeded_symbols",
     "total_symbols", "appended_last", "detections_last", "detections_per_min",
     "gaps_total", "stale_total", "executor_fallback_total", "pool_workers",
-    "updated_at",
+    "seed_pause_reason", "seed_queue_depth", "seed_last_pass_at", "updated_at",
 }
 
 
@@ -1564,6 +1565,30 @@ def test_record_poll_stats_fields_totals_and_rate(monkeypatch):
     assert snap["executor_fallback_total"] == 4
     assert snap["detections_per_min"] == 3.0  # (10+5) over the 5-min window
     assert snap["last_poll_duration_s"] == 0.0  # no duration in stats
+
+
+def test_record_seed_stats_updates_seed_fields_without_poll_counters(monkeypatch):
+    _reset_live_status(monkeypatch, mono=[1000.0])
+    record_poll_stats({"appended": 3, "detections": 2}, 10, 100, 2)
+    snap = record_seed_stats(
+        25, 501, pause_reason="api_budget_reserve", queue_depth=476
+    )
+    assert set(snap) == _LIVE_STATUS_KEYS
+    assert snap["seeded_symbols"] == 25
+    assert snap["total_symbols"] == 501
+    assert snap["seed_pause_reason"] == "api_budget_reserve"
+    assert snap["seed_queue_depth"] == 476
+    assert snap["seed_last_pass_at"] is not None
+    # Poll counters survive a seed recording: the two writers are disjoint.
+    assert snap["appended_last"] == 3
+    assert snap["detections_last"] == 2
+
+    # Clearing the throttle clears the reason; garbage counters clamp to 0.
+    snap = record_seed_stats(-1, "junk", pause_reason=None, queue_depth=-5)
+    assert snap["seed_pause_reason"] is None
+    assert snap["seeded_symbols"] == 0
+    assert snap["total_symbols"] == 0
+    assert snap["seed_queue_depth"] == 0
 
 
 def test_live_status_detections_window_prunes_in_snapshot_and_record(monkeypatch):

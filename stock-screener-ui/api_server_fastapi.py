@@ -1205,6 +1205,32 @@ def _pattern_live_record_status(
         pass
 
 
+def _pattern_live_record_seed_status(
+    live_mod, *, seeded_done_count, total_symbols, pause_reason=None,
+    queue_depth=0,
+) -> None:
+    """Best-effort ``live.record_seed_stats`` hook; never raises into the seed loop.
+
+    Keeps ``seeded_symbols``/``total_symbols`` and the seed queue state
+    (``seed_pause_reason``/``seed_queue_depth``) in the live status registry
+    even while no poll cycle runs -- the reported incident showed
+    ``seeded_symbols=0`` forever because only the poll loop ever recorded
+    status. Silent no-op when the live module lacks the hook.
+    """
+    fn = getattr(live_mod, "record_seed_stats", None)
+    if not callable(fn):
+        return
+    try:
+        fn(
+            int(seeded_done_count or 0),
+            int(total_symbols or 0),
+            pause_reason=pause_reason or None,
+            queue_depth=int(queue_depth or 0),
+        )
+    except Exception:
+        pass
+
+
 def _pattern_live_hit_created_ts(item):
     """Hit ``created_at`` as tz-aware UTC Timestamp, or ``None`` (fail-soft)."""
     raw = item.get("created_at") if isinstance(item, dict) else None
@@ -1512,14 +1538,15 @@ def _upstox_api_budget_reserve_pct() -> int:
     return max(0, min(95, value))
 
 
-def _upstox_api_budget_ok(reserve_pct: int | None = None) -> bool:
-    """True while the api slice still holds the reserved budget headroom.
+def _upstox_api_budget_numbers() -> tuple[int, int, int, int] | None:
+    """``(minute_remaining, thirty_remaining, minute_cap, thirty_cap)`` for api.
 
-    Under CI/pytest there is no Redis budget fixture, so allow background work;
-    any import or probe failure also fails open.
+    ``None`` when the probe is unavailable: under CI/pytest there is no Redis
+    budget fixture, and any import/probe failure also fails open -- callers must
+    then treat background work as allowed, matching ``acquire()``'s fail-open.
     """
     if (os.getenv("CI") or "").strip() or (os.getenv("PYTEST_CURRENT_TEST") or "").strip():
-        return True
+        return None
     try:
         from upstox_trader.rate_limiter import (
             UpstoxRateLimiter,
@@ -1527,28 +1554,71 @@ def _upstox_api_budget_ok(reserve_pct: int | None = None) -> bool:
             resolve_consumer_cap,
         )
 
-        if reserve_pct is None:
-            reserve_pct = _upstox_api_budget_reserve_pct()
-        pct = max(0, min(95, int(reserve_pct)))
         minute_cap = resolve_consumer_cap("api")
         thirty_cap = resolve_consumer_30min_cap("api")
         limiter = UpstoxRateLimiter(consumer="api")
         minute_remaining = limiter.remaining_minute_budget()
         thirty_remaining = limiter.remaining_30min_budget()
-        return (
-            minute_remaining >= minute_cap * pct / 100
-            and thirty_remaining >= thirty_cap * pct / 100
-        )
     except Exception:
+        return None
+    try:
+        return (
+            int(minute_remaining),
+            int(thirty_remaining),
+            int(minute_cap),
+            int(thirty_cap),
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+def _headroom_above_reserve(
+    minute_remaining: int, thirty_remaining: int,
+    minute_cap: int, thirty_cap: int, reserve_pct: int,
+) -> float:
+    """Requests the api slice can still spend before crossing the reserve.
+
+    Both windows must hold: the enforced minute value is already capped by the
+    30-min remaining, but the reserve is a share of each cap, so the smaller
+    headroom of the two wins. Negative means the reserve is already breached.
+    """
+    pct = max(0, min(95, int(reserve_pct)))
+    return min(
+        minute_remaining - minute_cap * pct / 100,
+        thirty_remaining - thirty_cap * pct / 100,
+    )
+
+
+def _upstox_api_budget_ok(reserve_pct: int | None = None) -> bool:
+    """True while the api slice still holds the reserved budget headroom.
+
+    Under CI/pytest there is no Redis budget fixture, so allow background work;
+    any import or probe failure also fails open.
+    """
+    numbers = _upstox_api_budget_numbers()
+    if numbers is None:
         return True
+    if reserve_pct is None:
+        reserve_pct = _upstox_api_budget_reserve_pct()
+    return _headroom_above_reserve(*numbers, reserve_pct) >= 0
 
 
-# Percent of the api consumer's minute and 30-min caps reserved for pattern
-# scans and interactive chart reads. Live seeding is background work and only
-# spends the leftover slice; without this reserve the ~3.6k-symbol seed walk
-# saturates the shared api budget and starves bootstrap scans/chart reads.
+# Percent of the api consumer's minute and 30-min caps live seeding tries to
+# leave untouched for pattern scans and interactive chart reads. This is a
+# target, not a hard stop: below it a pass is throttled to
+# ``_PATTERN_LIVE_SEED_TRICKLE_FETCHES`` so the live feature still progresses,
+# and seeding only stops when the api slice has no budget left at all. The
+# global ``UPSTOX_API_BUDGET_RESERVE_PCT`` guard for every other background job
+# is unchanged.
 _PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT = 70
 _PATTERN_LIVE_SEED_BUDGET_RESERVE_ENV = "PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT"
+
+#: Fetches one budget-limited pass may still spend once the live-seed reserve is
+#: reached. One request per pass is at most 30 requests per 30-min window
+#: (~3% of the api 900 cap): enough for the T0 head of the queue to keep moving,
+#: never enough to drain the reserve. The pass reports the limiting reason in
+#: the live status payload.
+_PATTERN_LIVE_SEED_TRICKLE_FETCHES = 1
 
 
 def _pattern_live_seed_budget_reserve_pct() -> int:
@@ -1563,8 +1633,46 @@ def _pattern_live_seed_budget_reserve_pct() -> int:
 
 
 def _pattern_live_seed_budget_ok() -> bool:
-    """True while the api slice still holds the reserved budget headroom."""
+    """True while the api slice still holds the live-seed reserve headroom."""
     return _upstox_api_budget_ok(_pattern_live_seed_budget_reserve_pct())
+
+
+def _pattern_live_seed_budget_slice() -> tuple[int | None, str | None]:
+    """Fetches this seed pass may spend, plus the reason it is limited.
+
+    The api consumer slice is shared with interactive reads and other
+    background jobs, so a pass never plans to spend past its own reserve:
+
+    * ``(None, None)`` -- budget unavailable (CI/pytest or a probe failure,
+      matching ``_upstox_api_budget_ok``'s fail-open): no limit.
+    * ``(headroom, None)`` -- the live-seed reserve is met; spend the headroom
+      above it.
+    * ``(trickle, "live_seed_reserve")`` -- only the global reserve is still
+      intact; throttle instead of pausing.
+    * ``(trickle, "api_budget_reserve")`` -- the global reserve is reached as
+      well; still spend one fetch so the highest-priority symbol progresses.
+    * ``(0, "api_budget_exhausted")`` -- nothing left; the pass pauses.
+
+    The reason is reported through ``GET /api/chart-patterns/live/status`` so
+    the Live pane can say why it is not producing rather than look stuck.
+    """
+    numbers = _upstox_api_budget_numbers()
+    if numbers is None:
+        return None, None
+    minute_remaining, thirty_remaining, minute_cap, thirty_cap = numbers
+    if minute_remaining <= 0 or thirty_remaining <= 0:
+        return 0, "api_budget_exhausted"
+    live_headroom = _headroom_above_reserve(
+        *numbers, _pattern_live_seed_budget_reserve_pct()
+    )
+    if live_headroom >= 1:
+        return int(live_headroom), None
+    global_headroom = _headroom_above_reserve(
+        *numbers, _upstox_api_budget_reserve_pct()
+    )
+    if global_headroom >= 1:
+        return _PATTERN_LIVE_SEED_TRICKLE_FETCHES, "live_seed_reserve"
+    return _PATTERN_LIVE_SEED_TRICKLE_FETCHES, "api_budget_reserve"
 
 
 #: Process-wide dedupe for the seed loop's recurring lines. A rescan pass
@@ -1572,7 +1680,7 @@ def _pattern_live_seed_budget_ok() -> bool:
 #: state: the tick log was dominated by identical lines. Transitions and
 #: changed counts still print.
 _pattern_seed_log_state: dict[str, object] = {
-    "paused": False,
+    "budget_reason": None,
     "last_summary": None,
     "failed": set(),
 }
@@ -1580,15 +1688,61 @@ _pattern_seed_log_state: dict[str, object] = {
 
 def _reset_pattern_seed_log_state() -> None:
     """Clear the seed-loop log dedupe (tests)."""
-    _pattern_seed_log_state["paused"] = False
+    _pattern_seed_log_state["budget_reason"] = None
     _pattern_seed_log_state["last_summary"] = None
     _pattern_seed_log_state["failed"] = set()
 
 
+#: Tier priority for the seed queue: T0 (the most liquid/core symbols) first,
+#: T4 last. Unknown tier labels sort after every known tier.
+_PATTERN_LIVE_TIER_RANK = {f"T{i}": i for i in range(5)}
+
+
+def _pattern_live_seed_queue(tiers, deprioritize=None) -> list[tuple[str, str]]:
+    """Priority queue order for one seed pass: tier T0..T4, then symbol.
+
+    ``deprioritize`` (symbols whose last seed failed) sorts after every other
+    symbol so one persistently failing T0 symbol can never starve the rest of
+    the queue when the budget slice is a single fetch.
+    """
+    deferred = deprioritize or set()
+    return sorted(
+        (tiers or {}).items(),
+        key=lambda item: (
+            str(item[0]) in deferred,
+            _PATTERN_LIVE_TIER_RANK.get(str(item[1]), len(_PATTERN_LIVE_TIER_RANK)),
+            str(item[0]),
+        ),
+    )
+
+
+def _pattern_live_seed_pending(store, symbol: str, tfs) -> list[str]:
+    """Timeframes of ``symbol`` with no ring yet (a store error counts as missing)."""
+    pending = []
+    for tf in tfs:
+        try:
+            has = bool(store.has(symbol, tf))
+        except Exception:
+            has = False
+        if not has:
+            pending.append(tf)
+    return pending
+
+
 async def _pattern_live_seed_pass(
-    live_mod, store, fetch_fn, tier_tfs, tiers, *, seeded_done
+    live_mod, store, fetch_fn, tier_tfs, tiers, *, seeded_done, status=None,
+    retry=None,
 ) -> tuple[int, int]:
-    """One seeding pass in tier order (T0..T4); returns ``(seeded, skipped)``.
+    """One priority-queue seed pass; returns ``(seeded, skipped)``.
+
+    The queue is ordered T0..T4 then symbol (``_pattern_live_seed_queue``) and
+    spends at most the api budget slice available to live seeding
+    (``_pattern_live_seed_budget_slice``) -- the highest-priority unseeded
+    symbols always get the slice, so a tight budget throttles the walk instead
+    of pausing it forever. A symbol whose pending TFs exceed what is left of
+    the slice is seeded partially (its first TFs now, the rest next pass); the
+    rest of the queue is left for the next pass, which resumes from the same
+    T0-first order because the rings and ``seeded_done`` carry the progress.
 
     A symbol joins ``seeded_done`` only when its seed actually landed:
     ``seed_from_fetch`` returned ``True`` (at least one TF seeded), or all
@@ -1599,40 +1753,44 @@ async def _pattern_live_seed_pass(
     still missing still marks -- rescan passes keep attempting the missing
     TFs regardless of the done-set (which only gates polling). Paces
     fetches with a 0.1s sleep (the fetch path's limiter throttles too).
-    Pauses the pass (leaving the symbol unmarked for the next rescan) once
-    the api budget reserve guard trips. ``CancelledError`` always propagates.
-    Always seeds with ``bars=None`` so ``live.SEED_BARS_BY_TF`` per-TF
-    lookbacks apply.
+    ``CancelledError`` always propagates. Always seeds with ``bars=None`` so
+    ``live.SEED_BARS_BY_TF`` per-TF lookbacks apply.
+
+    ``status`` (optional mutable dict) is filled with this pass's queue state
+    for the live status payload: ``budget_reason`` (None when the slice fully
+    covered the queue), ``queue_depth`` (symbols still missing a ring after
+    the pass) and ``fetches`` (fetch units handed to ``seed_from_fetch``).
+
+    ``retry`` (optional mutable set) rotates failed symbols to the back of the
+    next pass's queue: with a one-fetch slice, a symbol whose seed keeps
+    failing would otherwise hold the head of the queue forever.
     """
-    ordered = sorted((tiers or {}).items(), key=lambda kv: (str(kv[1]), str(kv[0])))
-    seeded = skipped = 0
-    for sym, tier in ordered:
+    allowance, budget_reason = _pattern_live_seed_budget_slice()
+    if retry is not None:
+        retry.intersection_update(set(tiers or {}))
+    seeded = skipped = spent = 0
+    # Retry rotation matters only when the slice is too small to reach the
+    # whole queue: with an unlimited pass every symbol is attempted anyway.
+    deprioritize = retry if allowance is not None else None
+    for sym, tier in _pattern_live_seed_queue(tiers, deprioritize=deprioritize):
         try:
             tfs = list(tier_tfs.get(tier) or tier_tfs.get(str(tier)) or [])
         except Exception:
             tfs = []
-        pending = []
-        for tf in tfs:
-            try:
-                has = bool(store.has(sym, tf))
-            except Exception:
-                has = False
-            if has:
-                skipped += 1
-            else:
-                pending.append(tf)
+        pending = _pattern_live_seed_pending(store, sym, tfs)
+        skipped += len(tfs) - len(pending)
         if not pending:
             if seeded_done is not None:
                 seeded_done.add(sym)
             continue
-        if not _pattern_live_seed_budget_ok():
-            if not _pattern_seed_log_state["paused"]:
-                print("[PatternsLive] seed paused: api budget reserve reached")
-                _pattern_seed_log_state["paused"] = True
-            break
-        if _pattern_seed_log_state["paused"]:
-            print("[PatternsLive] seed resumed")
-            _pattern_seed_log_state["paused"] = False
+        if allowance is not None:
+            left = allowance - spent
+            if left <= 0:
+                # Slice used up: keep the rest of the queue for the next pass.
+                continue
+            if len(pending) > left:
+                # Partial seed: finish the head symbol before moving on.
+                pending = pending[:left]
         try:
             seeded_ok = await asyncio.to_thread(
                 # bars=None: per-TF SEED_BARS_BY_TF in live.py is authoritative.
@@ -1642,11 +1800,15 @@ async def _pattern_live_seed_pass(
             raise
         except Exception as e:
             print(f"[PatternsLive] seed failed {sym} {pending}: {e}")
+            if retry is not None:
+                retry.add(sym)
         else:
             if seeded_ok:
                 seeded += len(pending)
                 if seeded_done is not None:
                     seeded_done.add(sym)
+                if retry is not None:
+                    retry.discard(sym)
                 _pattern_seed_log_state["failed"].discard((sym, tuple(pending)))
             else:
                 # One line per (symbol, pending set): the rescan retries every
@@ -1661,21 +1823,66 @@ async def _pattern_live_seed_pass(
                     if len(failed) >= 512:
                         failed.pop(next(iter(failed)))
                     failed.add(key)
+                if retry is not None:
+                    retry.add(sym)
+        spent += len(pending)
         await asyncio.sleep(0.1)
+
+    queue_depth = 0
+    for sym, tier in _pattern_live_seed_queue(tiers):
+        try:
+            tfs = list(tier_tfs.get(tier) or tier_tfs.get(str(tier)) or [])
+        except Exception:
+            tfs = []
+        if _pattern_live_seed_pending(store, sym, tfs):
+            queue_depth += 1
+    if status is not None:
+        status.update(
+            {
+                "budget_reason": budget_reason if queue_depth else None,
+                "queue_depth": queue_depth,
+                "fetches": spent,
+            }
+        )
+    _log_seed_budget_state(budget_reason if queue_depth else None)
     return seeded, skipped
+
+
+def _log_seed_budget_state(budget_reason: str | None) -> None:
+    """Print budget transitions once (the rescan repeats every minute)."""
+    previous = _pattern_seed_log_state["budget_reason"]
+    if budget_reason == previous:
+        return
+    _pattern_seed_log_state["budget_reason"] = budget_reason
+    if budget_reason is None:
+        if previous is not None:
+            print("[PatternsLive] seed resumed")
+        return
+    if budget_reason == "api_budget_exhausted":
+        print("[PatternsLive] seed paused: api budget exhausted")
+    else:
+        print(f"[PatternsLive] seed throttled: {budget_reason}")
 
 
 async def _pattern_live_seed_task(
     live_mod, store, tiers, *, seeded_done=None, get_tiers=None,
     rescan_sleep_sec=60,
 ) -> None:
-    """Ring seeding in tier order (T0..T4); its own task, cancellable.
+    """Ring seeding as a T0..T4 priority queue; its own task, cancellable.
 
     Without ``get_tiers`` this is a single pass and returns. With it, the
     task loops forever: initial pass over the startup tiers, then a rescan
     of the CURRENT tiers every ``rescan_sleep_sec`` so symbols whose seed
     failed -- and symbols that enter the tiers mid-session -- get seeded on
     a later pass instead of staying dead (a 1D ring needs 60 live closes).
+    Each pass is budget-limited (``_pattern_live_seed_pass``) and reports
+    ``seed_pause_reason``/``seed_queue_depth`` into the live status registry.
+
+    ``seeded_done`` is deliberately in-memory only, like the RingStore it
+    gates: a restart rebuilds the rings from the historical fetcher, so a
+    persisted done-set would mark symbols pollable before their rings exist.
+    Persisting the rings themselves is a memory/disk design decision outside
+    this task; the rescan already re-attempts every missing ring.
 
     Startup tradeoff: seeding ~3.6k symbols takes a while; the poll loop
     covers only the seeded-done subset meanwhile, progressively T0 first.
@@ -1688,6 +1895,9 @@ async def _pattern_live_seed_task(
         print(f"[PatternsLive] seeding unavailable (candles import): {e}")
         return
     tier_tfs = getattr(live_mod, "TIER_TIMEFRAMES", None) or {}
+    # Symbols whose last seed failed, deprioritized next pass so a one-fetch
+    # budget slice cannot be held forever by one bad symbol.
+    seed_retry: set[str] = set()
     while True:
         if get_tiers is not None:
             try:
@@ -1697,20 +1907,32 @@ async def _pattern_live_seed_task(
                 current = tiers or {}
         else:
             current = tiers or {}
+        status: dict = {}
         seeded, skipped = await _pattern_live_seed_pass(
             live_mod, store, fetch_fn, tier_tfs, current,
-            seeded_done=seeded_done,
+            seeded_done=seeded_done, status=status, retry=seed_retry,
         )
-        summary = (seeded, skipped, len(seeded_done) if seeded_done is not None else 0)
+        done = len(seeded_done) if seeded_done is not None else 0
+        _pattern_live_record_seed_status(
+            live_mod,
+            seeded_done_count=done,
+            total_symbols=len(current),
+            pause_reason=status.get("budget_reason"),
+            queue_depth=status.get("queue_depth", 0),
+        )
+        summary = (seeded, skipped, done, status.get("budget_reason"))
         if summary != _pattern_seed_log_state["last_summary"]:
+            reason = summary[3]
             print(
                 f"[PatternsLive] seeding pass complete seeded={summary[0]} "
                 f"skipped={summary[1]} done={summary[2]}"
+                + (f" paused={reason}" if reason else "")
             )
             _pattern_seed_log_state["last_summary"] = summary
         if get_tiers is None:
             return
         await asyncio.sleep(rescan_sleep_sec)
+
 
 
 async def _pattern_live_idle() -> None:

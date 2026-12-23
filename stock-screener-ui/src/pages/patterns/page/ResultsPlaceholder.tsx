@@ -1,4 +1,4 @@
-import { For, Match, Switch } from "solid-js";
+import { For, Match, Show, Switch } from "solid-js";
 import { Box, Button, Chip, Text } from "@/ui";
 import { isLiveUniverse } from "@/state/chartPatterns";
 import { ScanProgress } from "@/components/patterns/ScanProgress";
@@ -6,6 +6,7 @@ import { patternsEmptyHeadline } from "@/components/patterns/patternFormat";
 import { PatternGridSkeleton } from "@/components/patterns/PatternSkeleton";
 import { normalizeSearchQuery } from "@/state/chartPatterns";
 import type { PatternsPageModel } from "./usePatternsPage";
+import { livePlaceholderCopy } from "./livePlaceholder";
 
 export type ResultsPlaceholderModel = Pick<
   PatternsPageModel,
@@ -27,6 +28,9 @@ export type ResultsPlaceholderModel = Pick<
   restrictiveFilters?: PatternsPageModel["restrictiveFilters"];
   // The loading skeleton must promise the surface the user will get.
   view?: PatternsPageModel["view"];
+  // Live-loop state + read-only stored-hits fallback (see livePlaceholder.ts).
+  liveStatus?: PatternsPageModel["liveStatus"];
+  liveFallbackHits?: PatternsPageModel["liveFallbackHits"];
 };
 
 export interface ResultsPlaceholderProps {
@@ -141,13 +145,32 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
       props.model.activeChips().some((chip) => chip.group !== "Sort"));
   // Name the actual cause in the headline: a first run has no scan yet, a
   // restrictive empty set is filter-caused, and the live scope updates by
-  // itself. The detail below keeps the same precedence.
+  // itself. When the live loop is paused/disabled its own state outranks the
+  // filter blame: with no incoming hits, filters are not why nothing arrives.
+  const liveCopy = () =>
+    liveScope() ? livePlaceholderCopy(props.model.liveStatus?.()) : null;
+  const livePaused = () => liveCopy()?.reason != null;
   const headline = () =>
-    patternsEmptyHeadline({
-      restrictiveFilters: restrictiveEmpty(),
-      filterCount: props.model.activeChips().length,
-      live: liveScope(),
-    });
+    livePaused()
+      ? liveCopy()!.headline
+      : patternsEmptyHeadline({
+          restrictiveFilters: restrictiveEmpty(),
+          filterCount: props.model.activeChips().length,
+          live: liveScope(),
+        });
+  const detail = () =>
+    livePaused()
+      ? liveCopy()!.detail
+      : props.model.emptyCustom()
+        ? "Custom scope is empty — paste or add symbols before scanning."
+        : restrictiveEmpty()
+          ? searchText()
+            ? `No patterns match "${searchText()}" in the current results.`
+            : "No patterns match the active filters in the current results."
+          : liveScope()
+            ? "Live Intraday updates automatically during market hours."
+            : `No results yet for ${props.model.universe()} · ${props.model.timeframe()} — run a scan.`;
+  const fallbackHits = () => props.model.liveFallbackHits?.() ?? [];
 
   return (
     <>
@@ -209,16 +232,42 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
             {headline()}
           </Text>
           <Text size="xs" c="dimmed" data-testid="patterns-empty-detail">
-            {props.model.emptyCustom()
-              ? "Custom scope is empty — paste or add symbols before scanning."
-              : restrictiveEmpty()
-                ? searchText()
-                  ? `No patterns match "${searchText()}" in the current results.`
-                  : "No patterns match the active filters in the current results."
-                : liveScope()
-                  ? "Live Intraday updates automatically during market hours."
-                  : `No results yet for ${props.model.universe()} · ${props.model.timeframe()} — run a scan.`}
+            {detail()}
           </Text>
+          <Show when={livePaused() && fallbackHits().length > 0}>
+            <Box
+              data-testid="patterns-live-fallback"
+              className="flex w-full max-w-xl flex-col gap-1 text-left"
+            >
+              <Text size="xs" c="dimmed" fw={600}>
+                Recent stored hits · read-only
+              </Text>
+              <For each={fallbackHits()}>
+                {(hit) => (
+                  <div
+                    data-testid="patterns-live-fallback-row"
+                    className="flex min-w-0 items-center gap-2 rounded-fin border border-fin-border bg-fin-surface-alt px-2 py-1"
+                  >
+                    <Text size="xs" fw={600}>
+                      {hit.symbol}
+                    </Text>
+                    <Text size="xs" c="dimmed" className="truncate">
+                      {hit.pattern_name ?? hit.pattern_id}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {hit.timeframe}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {hit.direction}
+                    </Text>
+                    <Text size="xs" c="dimmed" className="ml-auto shrink-0">
+                      {hit.bars_ago != null ? `${hit.bars_ago} bars ago` : ""}
+                    </Text>
+                  </div>
+                )}
+              </For>
+            </Box>
+          </Show>
           {props.model.activeChips().length > 0 ? (
             <Box
               data-testid="patterns-empty-relax"

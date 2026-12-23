@@ -109,6 +109,12 @@ export interface LiveLoopStatus {
   stale_total?: number | null;
   executor_fallback_total?: number | null;
   pool_workers?: number | null;
+  /** Why seeding is paused/throttled (`api_budget_reserve`, `live_seed_reserve`, `api_budget_exhausted`); null = running. */
+  seed_pause_reason?: string | null;
+  /** Symbols still missing a seed ring. */
+  seed_queue_depth?: number | null;
+  /** ISO stamp of the last seed pass that reported to the status registry. */
+  seed_last_pass_at?: string | null;
   updated_at?: string | null;
 }
 
@@ -121,6 +127,41 @@ export async function fetchLiveStatus(): Promise<LiveLoopStatus | null> {
   const response = await fetchWithAuth(`${API_BASE}/api/chart-patterns/live/status`);
   if (!response.ok) return null;
   return (await response.json()) as LiveLoopStatus;
+}
+
+/** Rows in the read-only stored-hits fallback under the Live placeholder. */
+export const LIVE_FALLBACK_LIMIT = 5;
+/** Refetch the fallback while live stays paused at most this often. */
+const LIVE_FALLBACK_TTL_MS = 60_000;
+
+let liveFallbackKey: string | null = null;
+let liveFallbackAt = 0;
+
+/**
+ * Load the most recent stored pattern hits for the Live pane's read-only
+ * fallback. Reuses the existing `/results` stored-hit API (no new endpoint)
+ * with the live pseudo-universe omitted, so a paused live loop still shows
+ * real recent patterns instead of a dead pane. Deduped per timeframe for
+ * {@link LIVE_FALLBACK_TTL_MS}; failures are advisory and retried on the next
+ * call. Never touches the main results query/state.
+ */
+export function loadLiveFallbackHits(): Promise<void> {
+  const timeframe = state.timeframe || DEFAULT_TIMEFRAME;
+  const key = `${timeframe}|${LIVE_FALLBACK_LIMIT}`;
+  const now = Date.now();
+  if (liveFallbackKey === key && now - liveFallbackAt < LIVE_FALLBACK_TTL_MS) {
+    return Promise.resolve();
+  }
+  liveFallbackKey = key;
+  liveFallbackAt = now;
+  return fetchResults({ timeframe, limit: LIVE_FALLBACK_LIMIT, sort: "newest" })
+    .then((data) => {
+      if (liveFallbackKey !== key) return; // timeframe changed while in flight
+      patch({ liveFallbackHits: data.items.slice(0, LIVE_FALLBACK_LIMIT) });
+    })
+    .catch(() => {
+      if (liveFallbackKey === key) liveFallbackKey = null; // retry next call
+    });
 }
 
 /** Persisted live-bell preference: browser-notify on newly confirmed live hits. */
@@ -265,6 +306,13 @@ export interface ChartPatternsState {
   queuePosition: number | null;
   summary: PatternSummary | null;
   results: PatternHitDTO[];
+  /**
+   * Read-only recent stored hits shown under the Live placeholder while the
+   * live loop is paused/disabled (loaded via {@link loadLiveFallbackHits}).
+   * Deliberately separate from `results`: it never drives scans, filters,
+   * paging or chart opens.
+   */
+  liveFallbackHits: PatternHitDTO[];
   total: number;
   /**
    * Server offset of the loaded results window: rows before this offset are
@@ -309,6 +357,7 @@ function createInitialState(): ChartPatternsState {
     queuePosition: null,
     summary: null,
     results: [],
+    liveFallbackHits: [],
     total: 0,
     resultsOffset: 0,
     resultsHasMore: false,
@@ -2170,6 +2219,8 @@ export function resetChartPatternsState(): void {
   batchLookbackScanPending = false;
   autoScanRequested.clear();
   catalogBootstrap = null;
+  liveFallbackKey = null;
+  liveFallbackAt = 0;
   state = createInitialState();
   notify(ALL_FIELDS);
 }
