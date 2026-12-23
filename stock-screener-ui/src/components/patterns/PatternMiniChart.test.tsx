@@ -24,13 +24,14 @@ const { animateMock, staggerMock } = vi.hoisted(() => {
 
 vi.mock("animejs", () => ({ animate: animateMock, stagger: staggerMock }));
 
-const { setChartOption, resizeChart, disposeChart, initChart, loadEchartsSpy } = vi.hoisted(() => {
+const { setChartOption, resizeChart, disposeChart, clearChart, initChart, loadEchartsSpy } = vi.hoisted(() => {
   const setChartOption = vi.fn();
   const resizeChart = vi.fn();
   const disposeChart = vi.fn();
-  const initChart = vi.fn(() => ({ setOption: setChartOption, resize: resizeChart, dispose: disposeChart }));
+  const clearChart = vi.fn();
+  const initChart = vi.fn(() => ({ setOption: setChartOption, resize: resizeChart, dispose: disposeChart, clear: clearChart }));
   const loadEchartsSpy = vi.fn(async () => ({ init: initChart }));
-  return { setChartOption, resizeChart, disposeChart, initChart, loadEchartsSpy };
+  return { setChartOption, resizeChart, disposeChart, clearChart, initChart, loadEchartsSpy };
 });
 
 vi.mock("@/utils/loadEcharts", () => ({
@@ -200,7 +201,7 @@ interface FallbackOption {
 
 describe("PatternMiniChart", () => {
   beforeEach(() => {
-    for (const spy of [setChartOption, resizeChart, disposeChart, initChart, loadEchartsSpy, buildMock, animateMock, staggerMock]) {
+    for (const spy of [setChartOption, resizeChart, disposeChart, clearChart, initChart, loadEchartsSpy, buildMock, animateMock, staggerMock]) {
       spy.mockClear();
     }
     buildMock.mockImplementation(() => ({ mocked: "mini-chart" } as never));
@@ -500,6 +501,31 @@ describe("PatternMiniChart", () => {
       true,
     );
     expect(initChart).toHaveBeenCalledTimes(1);
+  });
+
+  test("selection toggles reuse the instance: clear on select, setOption on deselect", async () => {
+    let setAnimate!: (value: boolean) => void;
+    render(() => {
+      const [animate, set] = createSignal(false);
+      setAnimate = set;
+      return <PatternMiniChart hit={makeHit({ candles: [candle("2026-09-01", 100, 102)] })} animate={animate()} />;
+    });
+    await waitFor(() => expect(setChartOption).toHaveBeenCalledTimes(1));
+    expect(initChart).toHaveBeenCalledTimes(1);
+
+    // Selecting swaps in the animated SVG layer: the canvas is cleared so no
+    // old chart ink shows through, but the instance is kept.
+    setAnimate(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(clearChart).toHaveBeenCalledTimes(1);
+    expect(disposeChart).not.toHaveBeenCalled();
+    expect(setChartOption).toHaveBeenCalledTimes(1);
+
+    // Deselecting repaints the kept instance instead of paying init again.
+    setAnimate(false);
+    await waitFor(() => expect(setChartOption).toHaveBeenCalledTimes(2));
+    expect(initChart).toHaveBeenCalledTimes(1);
+    expect(disposeChart).not.toHaveBeenCalled();
   });
 
   test("ignores an ECharts module that resolves after unmount", async () => {

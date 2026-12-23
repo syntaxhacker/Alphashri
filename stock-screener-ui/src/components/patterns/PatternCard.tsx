@@ -99,7 +99,11 @@ function Metric(props: { label: string; value: string; testId?: string }) {
 
 export function PatternCard(props: PatternCardProps) {
   const hit = () => props.hit;
-  const selected = () => props.selected ?? false;
+  // A memo, not a plain getter: `selected` is read by the card's class,
+  // `data-selected` and the mini-chart `animate` prop. As a getter, a single
+  // active-hit change re-ran every one of those effects on all 200 cards; the
+  // memo only notifies the two cards whose boolean actually changed.
+  const selected = createMemo(() => props.selected ?? false);
   const [detailsOpen, setDetailsOpen] = createSignal(false);
 
   const lastPrice = createMemo(() => hitLastPrice(hit()));
@@ -125,9 +129,14 @@ export function PatternCard(props: PatternCardProps) {
     return pct == null ? null : Math.min(100, Math.max(0, 100 - Math.abs(pct)));
   });
   const display = createMemo(() => displayStatusForHit(hit()));
-  const canShowMembers = () => Boolean(props.onShowMembers && hasIndexMembers(hit().symbol));
-  const detailsPanelId = () =>
-    `patterns-card-details-panel-${hit().id ?? "hit"}-${hit().symbol}-${hit().pattern_id}`;
+  // Read twice per card (panel id + aria-controls): build the string once per
+  // hit change instead of once per read.
+  const detailsPanelId = createMemo(
+    () => `patterns-card-details-panel-${hit().id ?? "hit"}-${hit().symbol}-${hit().pattern_id}`,
+  );
+  const canShowMembers = createMemo(() =>
+    Boolean(props.onShowMembers && hasIndexMembers(hit().symbol)),
+  );
 
   // Mouse click selects (whole-card); keyboard activation is the labelled
   // overlay button on the chart area below. The card itself is NOT

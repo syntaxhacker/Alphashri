@@ -504,16 +504,15 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
     if (option) void applyOption(option);
   });
 
-  // The animated layer replaces the ECharts canvas for this card; dispose the
-  // old instance (and invalidate any in-flight async init) instead of leaving a
-  // hidden canvas behind the SVG.
+  // The animated layer replaces the ECharts canvas for this card: clear the
+  // instance (and invalidate any in-flight async init) so no old chart ink
+  // shows under the SVG. The instance itself is kept - selection toggles back
+  // and forth while browsing the grid, and a clear + setOption on deselect is
+  // much cheaper than dispose + init + setOption on every toggle.
   createEffect(() => {
     if (!animatedMiniChart()) return;
     applyToken += 1;
-    chart?.dispose();
-    chart = undefined;
-    lastWidth = 0;
-    lastHeight = 0;
+    chart?.clear();
   });
 
   createEffect(() => {
