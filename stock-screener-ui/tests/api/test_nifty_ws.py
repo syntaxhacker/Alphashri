@@ -259,7 +259,11 @@ def _reset_spot_state():
     nifty_ws_module._spot_tick_task = saved_task
 
 
-def test_tick_frame_emitted_when_spot_available(_reset_spot_state):
+def test_tick_frame_emitted_when_spot_available(_reset_spot_state, monkeypatch):
+    # Don't wait a real loop interval for the first tick (same as the
+    # no-tick test below); the assertions are unchanged.
+    monkeypatch.setattr(nifty_ws_module, "REPORT_INTERVAL_SEC", 0.05)
+    monkeypatch.setattr(nifty_ws_module, "TICK_MIN_INTERVAL_SEC", 0.05)
     client = _make_client()
     report = _tiny_report()
     tick_ts = "2026-10-16T10:00:01+05:30"

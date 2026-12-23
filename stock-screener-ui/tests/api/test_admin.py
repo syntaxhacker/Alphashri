@@ -12,10 +12,24 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from db.models import User
-from api.auth import hash_password, create_access_token
+from api.auth import create_access_token
 
 # PR tier: these run in the fast shards, not only nightly.
 pytestmark = pytest.mark.unit
+
+
+def _fixture_hash(password: str) -> str:
+    """Fixture-only bcrypt hash at cost 4.
+
+    Production ``hash_password`` (cost 12) is untouched and still covered by
+    the auth tests; ``verify_password`` reads the cost from the hash, so admin
+    endpoint assertions are unaffected.
+    """
+    import bcrypt
+
+    return bcrypt.hashpw(
+        password.encode("utf-8"), bcrypt.gensalt(rounds=4)
+    ).decode("utf-8")
 
 
 @pytest.fixture
@@ -23,7 +37,7 @@ def admin_user(db: Session):
     """Create an admin user for testing."""
     admin = User(
         email="admin@example.com",
-        hashed_password=hash_password("AdminPass123!"),
+        hashed_password=_fixture_hash("AdminPass123!"),
         display_name="Admin User",
         is_active=True,
         is_admin=True,

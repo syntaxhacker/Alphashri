@@ -1837,13 +1837,13 @@ class Test52wSkeletonTruthfulness:
         fake = fakeredis.FakeRedis(decode_responses=True)
         monkeypatch.setattr("cache.redis_client.get_redis_client", lambda: fake)
         monkeypatch.setattr("api.screener_api.screener_52w.load_all_52w_ranges", lambda: {})
-        monkeypatch.setattr(api_mod, "SCREENER_COLD_TIMEOUT", 0.3)
+        monkeypatch.setattr(api_mod, "SCREENER_COLD_TIMEOUT", 0.2)
 
         calls = []
 
         def slow(*args, **kwargs):
             calls.append(1)
-            time.sleep(1.5)
+            time.sleep(1.0)
             return {"approaching": [], "touched": []}
 
         monkeypatch.setattr(api_mod, "_compute_screener", slow)
@@ -1861,8 +1861,13 @@ class Test52wSkeletonTruthfulness:
         # lock key itself is already gone by the time we can inspect it.)
         assert len(calls) == 1, "timed-out request released the lock for a duplicate compute"
 
-        # The abandoned compute finishes anyway and fills the cache under its lock.
-        time.sleep(2.0)
+        # The abandoned compute finishes anyway and fills the cache under its
+        # lock; wait for that instead of always sleeping the full compute time.
+        deadline = time.time() + 3.0
+        while time.time() < deadline and (
+            rc.cache_get(key) is None or fake.exists(f"{key}:lock")
+        ):
+            time.sleep(0.01)
         assert rc.cache_get(key) == {"approaching": [], "touched": []}
         assert fake.exists(f"{key}:lock") == 0
         assert len(calls) == 1
