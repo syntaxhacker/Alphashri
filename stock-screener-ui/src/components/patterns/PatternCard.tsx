@@ -128,6 +128,13 @@ export function PatternCard(props: PatternCardProps) {
   // memo only notifies the two cards whose boolean actually changed.
   const selected = createMemo(() => props.selected ?? false);
   const [detailsOpen, setDetailsOpen] = createSignal(false);
+  // Escape closes the details disclosure (a button toggles it, so the escape
+  // key is the expected quick dismiss) and hands focus back to the toggle.
+  let detailsToggle: HTMLButtonElement | undefined;
+  const closeDetails = (refocusToggle: boolean) => {
+    setDetailsOpen(false);
+    if (refocusToggle) detailsToggle?.focus();
+  };
 
   const lastPrice = createMemo(() => hitLastPrice(hit()));
   const changePct = createMemo(() => hitChangePct(hit()));
@@ -281,6 +288,7 @@ export function PatternCard(props: PatternCardProps) {
           </Text>
           <button
             type="button"
+            ref={(element) => (detailsToggle = element)}
             data-testid={`patterns-card-details-toggle-${hit().symbol}-${hit().pattern_id}`}
             aria-expanded={detailsOpen()}
             aria-controls={detailsPanelId()}
@@ -289,6 +297,12 @@ export function PatternCard(props: PatternCardProps) {
             onClick={(event) => {
               event.stopPropagation();
               setDetailsOpen((open) => !open);
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape" || !detailsOpen()) return;
+              event.preventDefault();
+              event.stopPropagation();
+              closeDetails(false);
             }}
             className="ml-auto inline-flex h-4 shrink-0 cursor-pointer items-center justify-center gap-0.5 rounded border-0 bg-transparent px-0.5 text-fin-text-muted hover:text-fin-text"
           >
@@ -391,6 +405,12 @@ export function PatternCard(props: PatternCardProps) {
           id={detailsPanelId()}
           data-testid={`patterns-card-details-${hit().symbol}-${hit().pattern_id}`}
           hidden={!detailsOpen()}
+          onKeyDown={(event: KeyboardEvent) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            closeDetails(true);
+          }}
           className={`flex max-h-28 min-w-0 flex-col overflow-y-auto bg-fin-surface-alt ${detailsOpen() ? "" : "hidden"}`}
         >
           <Box className="flex min-w-0 flex-wrap items-center gap-1 px-1.5 py-1">

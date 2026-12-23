@@ -116,6 +116,29 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
   });
   const [openKey, setOpenKey] = createSignal<string | null>(null);
 
+  // ----- announcements -----------------------------------------------------
+  // Screen readers hear new hits through one polite live region. The first
+  // paint seeds the known keys silently (a live region must not announce its
+  // initial content), and every later batch announces only the genuinely new
+  // keys, so a poll that re-sends equal hits stays quiet.
+  const [announcement, setAnnouncement] = createSignal("");
+  let announcedKeys: Set<string> | null = null;
+  createEffect(() => {
+    const batch = rows();
+    const keys = batch.map(fullscreenDedupeKey);
+    if (!announcedKeys) {
+      announcedKeys = new Set(keys);
+      return;
+    }
+    const fresh = batch.filter((hit) => !announcedKeys!.has(fullscreenDedupeKey(hit)));
+    announcedKeys = new Set(keys);
+    if (fresh.length === 0) return;
+    const names = fresh
+      .map((hit) => `${hit.symbol} ${hit.pattern_name ?? hit.pattern_id} ${hit.timeframe}`)
+      .join("; ");
+    setAnnouncement(`${fresh.length === 1 ? "New hit" : `${fresh.length} new hits`}: ${names}`);
+  });
+
   let host: HTMLDivElement | undefined;
   let entrance: FeedEntranceHandle | undefined;
   let exit: FeedEntranceHandle | undefined;
@@ -320,6 +343,13 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
   });
 
   const onToggleKeyDown = (event: KeyboardEvent, hit: PatternHitDTO) => {
+    if (event.key === "Escape") {
+      if (openKey() === fullscreenDedupeKey(hit)) {
+        event.preventDefault();
+        toggle(hit);
+      }
+      return;
+    }
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     toggle(hit);
@@ -334,6 +364,16 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
 
   return (
     <div ref={(element) => (host = element)} data-testid="live-hits-feed" className="flex min-w-0 flex-col gap-1">
+      {/* Polite live region: only newly arrived hits are announced. */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="live-hits-announcer"
+        className="sr-only"
+      >
+        {announcement()}
+      </div>
       <For each={painted()}>
         {(hit, index) => {
           const key = () => fullscreenDedupeKey(hit);

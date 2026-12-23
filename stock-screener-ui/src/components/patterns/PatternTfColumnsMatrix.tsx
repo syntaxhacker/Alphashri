@@ -209,7 +209,7 @@ function HitChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternMatri
         if ((hit().id ?? -1) >= 0) props.onSelect(hit());
       }}
       title={`${hit().pattern_name} — ${displayStatusForHit(hit()).label}`}
-      className="inline-flex h-4 max-w-full cursor-pointer select-none items-center gap-1 overflow-hidden whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none"
+      className="inline-flex h-4 max-w-full cursor-pointer select-none items-center gap-1 overflow-hidden whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
       style={{
         "border-color": isFailed() ? alpha(palette.ERROR, 0.65) : alpha(textToneChartColor(tone()), 0.45),
         "border-style": isFailed() ? "dashed" : "solid",
