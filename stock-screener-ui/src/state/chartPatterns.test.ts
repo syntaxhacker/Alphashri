@@ -2803,7 +2803,7 @@ describe("live pseudo-universe", () => {
       pattern_id: "p",
       pattern_name: "P",
     })) as PatternHitDTO[];
-    mocked.fetchResults.mockResolvedValue({ items: hits, total: 7, data_through: null });
+    mocked.fetchResults.mockResolvedValue({ items: hits, total: 7, summary: SUMMARY, data_through: null });
 
     await loadLiveFallbackHits();
 
@@ -2831,6 +2831,7 @@ describe("live pseudo-universe", () => {
     mocked.fetchResults.mockResolvedValueOnce({
       items: [{ id: 1, symbol: "AAA", timeframe: "1D", pattern_id: "p" } as PatternHitDTO],
       total: 1,
+      summary: SUMMARY,
       data_through: null,
     });
     await loadLiveFallbackHits();

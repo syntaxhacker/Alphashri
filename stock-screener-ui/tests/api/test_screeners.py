@@ -18,8 +18,24 @@ sys.path.insert(0, str(ROOT))
 # Setup stub for tradingview_screener before importing api_server
 if 'tradingview_screener' not in sys.modules:
     stub = types.ModuleType('tradingview_screener')
-    stub.Query = object
-    stub.Column = object
+    # Permissive stubs: scanner profiles build their filters at import time
+    # (e.g. Column('close') >= 10), so plain `object` would raise
+    # TypeError('object() takes no arguments') and MagicMock lacks ordering.
+    class _StubColumn:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: self
+
+        def _compare(self, other):
+            return self
+
+        __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = _compare
+        __hash__ = object.__hash__
+
+    stub.Query = MagicMock()
+    stub.Column = _StubColumn
     sys.modules['tradingview_screener'] = stub
 
 from api_server_fastapi import (
