@@ -91,8 +91,8 @@ class InFlightLimiter:
     piling onto an executor queue.
 
     Like the token buckets this is per-process (each uvicorn worker gets its
-    own cap) and a bucket is dropped as soon as it reaches zero, so a rotating
-    user id cannot grow the map.
+    own cap) and a key is dropped as soon as its count reaches zero, so a
+    rotating user id cannot grow the map.
     """
 
     def __init__(self, limit: int) -> None:

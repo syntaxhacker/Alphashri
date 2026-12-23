@@ -1,6 +1,7 @@
 """Bounded in-process compute queue for chart-pattern scans (CONTRACT.md §3).
 
-- Env: ``PATTERN_SCAN_MAX_QUEUE`` (default 8), ``PATTERN_SCAN_MAX_WORKERS`` (default 3).
+- Env: ``PATTERN_SCAN_MAX_QUEUE`` (default 8), ``PATTERN_SCAN_MAX_WORKERS`` (default 3),
+  ``PATTERN_SCAN_MAX_PER_USER`` (default 3).
 - Job id: ``cpj_<uuid4hex>``.
 - States: queued | running | completed | failed | cancelled.
 - Every transition is persisted to ``pattern_compute_jobs`` and mirrored to
@@ -23,6 +24,10 @@ logger = logging.getLogger(__name__)
 
 PATTERN_SCAN_MAX_QUEUE = int(os.environ.get("PATTERN_SCAN_MAX_QUEUE", "8"))
 PATTERN_SCAN_MAX_WORKERS = int(os.environ.get("PATTERN_SCAN_MAX_WORKERS", "3"))
+#: One account may hold at most this many active (queued + running, not
+#: cancelled) scans. Kept below the global queue size (8) so a single user can
+#: never occupy every slot and lock other users out of the queue.
+PATTERN_SCAN_MAX_PER_USER = int(os.environ.get("PATTERN_SCAN_MAX_PER_USER", "3"))
 
 REDIS_TTL_SECONDS = 24 * 3600
 
@@ -86,6 +91,19 @@ class QueueFullError(Exception):
     """Raised when the bounded queue has no free slot."""
 
 
+class UserQueueLimitError(Exception):
+    """Raised when one user already holds the per-user maximum of active scans.
+
+    Distinct from :class:`QueueFullError`: the global queue may still have free
+    slots for other users, this caller just may not take them.
+    """
+
+    def __init__(self, in_flight: int, limit: int) -> None:
+        self.in_flight = int(in_flight)
+        self.limit = int(limit)
+        super().__init__(f"user scan limit reached ({in_flight}/{limit})")
+
+
 #: Guards the in-memory job/queue state ONLY. Never hold it across SQLite,
 #: Redis or SSE work: every transition mutates here, snapshots, releases, and
 #: only then publishes (see :func:`_publish`).
@@ -116,12 +134,14 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def configure(max_queue=None, max_workers=None, runner=_UNSET) -> None:
-    global PATTERN_SCAN_MAX_QUEUE, PATTERN_SCAN_MAX_WORKERS, _runner
+def configure(max_queue=None, max_workers=None, max_per_user=None, runner=_UNSET) -> None:
+    global PATTERN_SCAN_MAX_QUEUE, PATTERN_SCAN_MAX_WORKERS, PATTERN_SCAN_MAX_PER_USER, _runner
     if max_queue is not None:
         PATTERN_SCAN_MAX_QUEUE = int(max_queue)
     if max_workers is not None:
         PATTERN_SCAN_MAX_WORKERS = int(max_workers)
+    if max_per_user is not None:
+        PATTERN_SCAN_MAX_PER_USER = int(max_per_user)
     if runner is not _UNSET:
         _runner = runner
 
@@ -156,6 +176,10 @@ def _max_workers() -> int:
     return max(1, int(PATTERN_SCAN_MAX_WORKERS))
 
 
+def _max_per_user() -> int:
+    return max(1, int(PATTERN_SCAN_MAX_PER_USER))
+
+
 def _occupancy_locked() -> int:
     """Queue slots in use: pending + running ids that are not cancelled.
 
@@ -167,6 +191,24 @@ def _occupancy_locked() -> int:
     for jid in list(_pending) + list(_running):
         job = _jobs.get(jid)
         if job is None or job.get("status") != "cancelled":
+            count += 1
+    return count
+
+
+def _user_occupancy_locked(requested_by) -> int:
+    """Active queue slots held by one user (same accounting as occupancy).
+
+    Counts from the authoritative pending/running sets instead of a parallel
+    counter, so a cancelled, completed or failed job frees its slot with no
+    separate release path that could leak or double-release.
+    """
+    key = str(requested_by)
+    count = 0
+    for jid in list(_pending) + list(_running):
+        job = _jobs.get(jid)
+        if job is None or job.get("status") == "cancelled":
+            continue
+        if str(job.get("requested_by")) == key:
             count += 1
     return count
 
@@ -405,6 +447,10 @@ def _scope_signature(params: Optional[dict] = None) -> tuple:
 def submit(universe: str, timeframe: str, requested_by=None, params: Optional[dict] = None) -> dict:
     """Enqueue a job. Raises :class:`QueueFullError` when the queue is full.
 
+    Also raises :class:`UserQueueLimitError` when ``requested_by`` already holds
+    ``PATTERN_SCAN_MAX_PER_USER`` active scans; the global queue may still have
+    room for other users. A job cancelled, completed or failed frees its slot.
+
     A ``queued``/``running`` job for the same ``(universe, timeframe)`` combo
     with the same scope signature (symbols, lookback, volume filters, replay
     window, force/refresh, partial-today flag) is coalesced:
@@ -415,7 +461,7 @@ def submit(universe: str, timeframe: str, requested_by=None, params: Optional[di
     cancelled job stops at its next per-symbol check).
     """
     pubs: list[_Publish] = []
-    queued_error: Optional[QueueFullError] = None
+    admission_error: Optional[Exception] = None
     with _lock:
         new_scope = _scope_signature(params)
         matched_id: Optional[str] = None
@@ -438,9 +484,19 @@ def submit(universe: str, timeframe: str, requested_by=None, params: Optional[di
             dto = dict(_jobs[matched_id])
         else:
             occupancy = _occupancy_locked()
+            user_occupancy = (
+                _user_occupancy_locked(requested_by)
+                if requested_by is not None
+                else 0
+            )
             if occupancy >= _max_queue():
-                queued_error = QueueFullError(
+                admission_error = QueueFullError(
                     f"queue full ({occupancy}/{_max_queue()})"
+                )
+                dto = None
+            elif requested_by is not None and user_occupancy >= _max_per_user():
+                admission_error = UserQueueLimitError(
+                    in_flight=user_occupancy, limit=_max_per_user()
                 )
                 dto = None
             else:
@@ -469,8 +525,8 @@ def submit(universe: str, timeframe: str, requested_by=None, params: Optional[di
                 _maybe_start_locked(pubs)
                 dto = dict(job)
     _flush(pubs)
-    if queued_error is not None:
-        raise queued_error
+    if admission_error is not None:
+        raise admission_error
     return dto
 
 

@@ -57,6 +57,7 @@ from db.models.user import User
 from api.auth import get_current_user
 from api.rate_limit import (
     US_CHART_RATE_DETAIL,
+    InFlightLimiter,
     TokenBucketLimiter,
     us_chart_limiter,
 )
@@ -2972,6 +2973,18 @@ async def get_live_status():
     )
 
 
+#: One account may run this many synchronous detects at once. /detect bypasses
+#: the scan queue by design, but each call still fetches candles and runs the
+#: detector on a worker thread; without a cap one client's burst could occupy
+#: the whole threadpool. Two allows a chart plus a second tab.
+DETECT_MAX_IN_FLIGHT = 2
+_detect_in_flight = InFlightLimiter(DETECT_MAX_IN_FLIGHT)
+DETECT_BUSY_DETAIL = (
+    "Too many pattern detections are already running for this account. "
+    "Wait for one to finish and retry."
+)
+
+
 @router.post("/detect")
 def detect_one(request: DetectRequest, user: User = Depends(get_current_user)):
     """Run the detector on ONE symbol now and return the hits.
@@ -2980,7 +2993,31 @@ def detect_one(request: DetectRequest, user: User = Depends(get_current_user)):
     scan can sit behind a 500-symbol universe job for minutes, so this bypasses
     the queue: fetch candles (disk-cached after the first call) → detect →
     return. No job row, no store writes.
+
+    Bypassing the queue must not bypass admission: each account may run a
+    bounded number of detects at once, so a burst cannot tie up every worker
+    thread on candle fetches. A refusal is an immediate structured 429.
     """
+    key = str(getattr(user, "id", "anonymous"))
+    if not _detect_in_flight.try_acquire(key):
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": DETECT_BUSY_DETAIL,
+                "code": "too_many_detects",
+                "in_flight": _detect_in_flight.in_flight(key),
+                "max_in_flight": DETECT_MAX_IN_FLIGHT,
+            },
+            headers={"Retry-After": "5"},
+        )
+    try:
+        return _detect_one(request)
+    finally:
+        _detect_in_flight.release(key)
+
+
+def _detect_one(request: DetectRequest):
+    """The /detect body, run once the caller holds an in-flight slot."""
     symbol = (request.symbol or "").strip().upper()
     if not symbol:
         raise HTTPException(status_code=422, detail="symbol is required")
@@ -3248,6 +3285,17 @@ async def create_scan(request: ScanRequest, user: User = Depends(get_current_use
                 "queue_size": jobs.queue_size(),
                 "max_queue": jobs.PATTERN_SCAN_MAX_QUEUE,
             },
+        )
+    except jobs.UserQueueLimitError as exc:
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": "too many concurrent chart-pattern scans for this user",
+                "code": "user_scan_limit",
+                "in_flight": exc.in_flight,
+                "max_in_flight": exc.limit,
+            },
+            headers={"Retry-After": "10"},
         )
     return _json_response({
         "job_id": dto["job_id"],
