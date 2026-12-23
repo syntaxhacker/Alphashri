@@ -98,8 +98,31 @@ script's docstring. Report medians, never a single run.
 | [`stock-screener-ui/scripts/perf/bench_tape_reads.py`](../scripts/perf/bench_tape_reads.py) | tape/bursts JSONL parse-cache parity, parse counts and wall clock | `PYTHONPATH=. CI_MODE=1 python scripts/perf/bench_tape_reads.py --label before` (run again with `--label after` to compare) |
 | [`stock-screener-ui/scripts/perf/bench_jsonl_read_cache.py`](../scripts/perf/bench_jsonl_read_cache.py) | `report_io` JSONL read cache: cold parse vs warm hit, append invalidation, tail-window scaling (temp dir, never the real DB) | `PYTHONPATH=. python scripts/perf/bench_jsonl_read_cache.py --out perf/jsonl-read-cache-baseline.json` |
 | [`stock-screener-ui/scripts/perf/bench_smc_engines.py`](../scripts/perf/bench_smc_engines.py) | SMC replay engines (trend iFVG + chop) CPU time on a fixed synthetic session, with a trade/PnL signature | `PYTHONPATH=. python scripts/perf/bench_smc_engines.py --out perf/smc-engines-baseline.json` |
+| [`stock-screener-ui/scripts/perf/bench_candle_backtest.py`](../scripts/perf/bench_candle_backtest.py) | Candle backtest engine (ORB / SR Breakout / EMA Cross) CPU time on 120 seeded symbols × 2y of 5-minute bars, with a per-strategy trade signature and golden capture/compare | `PYTHONPATH=. python scripts/perf/bench_candle_backtest.py bench` |
 | [`stock-screener-ui/scripts/perf/bench_scan_history_cache.py`](../scripts/perf/bench_scan_history_cache.py) | Sector-history disk cache: payload analytics, write, TTL hit, stale read and pydantic validate/copy (temp dir) | `PYTHONPATH=. python scripts/perf/bench_scan_history_cache.py --out perf/scan-history-cache-baseline.json` |
 | [`stock-screener-ui/scripts/perf/bench_replay_datasources.py`](../scripts/perf/bench_replay_datasources.py) | Replay loaders: 1m cold vs memo hit, daily-bar conversion, with an injected synthetic frame | `PYTHONPATH=. python scripts/perf/bench_replay_datasources.py --out perf/replay-datasources-baseline.json` |
+
+## 2026-12-23 candle backtest engine
+
+**Workload** (`scripts/perf/bench_candle_backtest.py`): 120 seeded symbols × 504
+business days × 75 five-minute session bars (4,536,000 bars) through three candle
+adapters at typical parameters — ORB, SR Breakout, EMA Cross. `time.process_time`,
+8-core shared Codespace host; medians reported, host-load dependent.
+
+**Before → after: 133.4 s → 58.6 s (2.3×)** on the full workload
+(before samples 141.8/125.0 s, after 58.6/60.5/58.0 s).
+
+Top functions by cProfile before the fixes: `pandas.Series.__init__` +
+`as_series` inside per-session `pandas_ta.ema` (EMA Cross recomputed the
+indicator for every session through the pandas wrapper), `CandleData.ist_datetime`
+(built a `pd.Timestamp` + `tz_convert` per opening-range bar in ORB and per trade
+timestamp), and per-bar `max`/`min` in SR Breakout's session HLC pooling.
+
+**Parity:** trade output is bit-identical to a golden captured from the
+pre-optimization code on the same workload (140,579 trades; per-strategy sha256
+in `tests/perf/test_candle_backtest_bench.py`, verified with the harness
+`compare` mode and the frozen adapter oracles in
+`tests/test_candle_adapter_differential.py`).
 
 ## 2026-11-26 backend/DB performance loop
 
