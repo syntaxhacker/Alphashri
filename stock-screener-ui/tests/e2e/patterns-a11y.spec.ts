@@ -53,7 +53,10 @@ type AxeSummary = {
 
 async function auditPage(page: Page): Promise<AxeSummary> {
   const axeSource = readFileSync(AXE_PATH, "utf8");
-  await page.addScriptTag({ content: axeSource });
+  // The dev server sends DEV_CSP, whose script-src only allows 'self' plus the
+  // index.html bootstrap hashes, so an injected inline <script> tag is refused.
+  // CDP evaluation (page.evaluate) is not subject to page CSP.
+  await page.evaluate(axeSource);
   return page.evaluate(async (tags) => {
     type RuleResult = {
       id: string;
