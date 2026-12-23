@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import platform
 import statistics
 import sys
@@ -269,10 +270,36 @@ def _canonical(payload) -> str:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=True)
 
 
+# Trade records keep most numbers unrounded (entry/exit price, gross/net PnL),
+# so a raw float hash flips on the last bit when CI's pandas/numpy build does
+# arithmetic in a different order than the local venv. Normalising to 9
+# significant digits absorbs that noise (~1e-9 relative) while any real
+# behaviour change - a 1% PnL move is ~1e7x larger - still changes the digest.
+_DIGEST_SIG_DIGITS = 9
+
+
+def _digest_normalize(value):
+    """Canonical JSON value with floats rounded to ``_DIGEST_SIG_DIGITS``."""
+    if isinstance(value, dict):
+        return {str(k): _digest_normalize(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_digest_normalize(v) for v in value]
+    if isinstance(value, float) and math.isfinite(value):
+        quantized = float(f"{value:.{_DIGEST_SIG_DIGITS}g}")
+        return 0.0 if quantized == 0.0 else quantized  # no -0.0
+    return value
+
+
 def signature(trades_by_symbol: list) -> dict:
-    """Count + sha256 over every trade, per strategy."""
+    """Count + sha256 over every trade, per strategy.
+
+    The digest is computed on the trade JSON with floats normalised to
+    ``_DIGEST_SIG_DIGITS`` significant digits so it is reproducible across
+    pandas/numpy builds; ``net_pnl`` stays the exact (rounded) sum and is the
+    value cross-checked with a tolerance by the perf guard test.
+    """
     flat = [t for symbol_trades in trades_by_symbol for t in symbol_trades]
-    digest = hashlib.sha256(_canonical(flat).encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(_canonical(_digest_normalize(flat)).encode("utf-8")).hexdigest()
     net = 0.0
     for trade in flat:
         net += float(trade.get("net_pnl") or 0.0)

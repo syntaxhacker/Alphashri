@@ -8,6 +8,13 @@ timing). What is gated:
 * a one-symbol smoke slice reproduces the trade signature captured from the
   pre-optimization code (exact trade count + sha256 over canonical trade JSON
   per strategy) - an optimization that changes any trade field fails here;
+* the signature comparison is environment-robust without being weaker:
+  counts, strategy ids and the sha256 digest compare exactly, while
+  ``net_pnl`` - a sum of unrounded per-trade floats - compares with an
+  explicit tolerance (see ``assert_golden_equal``) because CI resolves
+  different pandas/numpy builds than the local venv. The digest itself is
+  normalised to 9 significant digits in ``bench_candle_backtest.signature``
+  for the same reason;
 * the specific optimizations stay in place (work-count guards, no timing):
   ``ist_datetime`` builds no pandas Timestamp, ORB's opening-range collection
   never builds per-bar datetimes, and clean EMA sessions use the shared
@@ -17,12 +24,17 @@ timing). What is gated:
 The golden hashes below were captured on the pre-optimization code
 (perf/next-wave base, 2026-12-23). They are a behaviour contract: updating them
 means the strategy output intentionally changed, not that a refactor drifted.
+The digests were re-captured once when the hash input was normalised to 9
+significant digits for cross-environment reproducibility (see above): trade
+counts and net_pnl were identical across that re-capture, only the digest
+strings changed.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -37,17 +49,17 @@ _MODULE_PATH = _REPO / "scripts" / "perf" / "bench_candle_backtest.py"
 FULL_WORKLOAD_GOLDEN = {
     "orb": {
         "trades": 53874,
-        "sha256": "3f8fde16acfaab842b3bbd28c2a572a387c05586d01f1e92cc41dbfdce7e01f5",
+        "sha256": "28503cd3f3d964d7746615d03603feddb85fbeaac821793210909eb56daf395d",
         "net_pnl": 890144.68,
     },
     "sr_breakout": {
         "trades": 37772,
-        "sha256": "6156ab22d301fdbe891a4f6e6d679bfdb0a17f3922791836425a21ddfe03cab6",
+        "sha256": "343e7e98f98b1667c6ad0bada2197ab2efef0b8312e54658673a9affb61dac8e",
         "net_pnl": 84821.46,
     },
     "ema_cross": {
         "trades": 48933,
-        "sha256": "799af6eb7262ce7cdc1aaa7244dd56768377879a72fcd3c99306e7debb77bd36",
+        "sha256": "735c78c51de2721b29eab41314406b916e5acf10913bb69303e4f0fe81c859b1",
         "net_pnl": -197708.79,
     },
 }
@@ -56,17 +68,17 @@ FULL_WORKLOAD_GOLDEN = {
 SMOKE_WORKLOAD_GOLDEN = {
     "orb": {
         "trades": 454,
-        "sha256": "6c81d3262771f66c5f84a90c6f02a34f16316fd8da95d77e008602afb6703498",
+        "sha256": "4abdec3a5362767bcb954a3ff87a7890a67e7a347b29eab02f7a439eebe88cf8",
         "net_pnl": 10059.6,
     },
     "sr_breakout": {
         "trades": 307,
-        "sha256": "332632e7272bc88aa2c7d2800a615f9f3aecb688b72461824ed29a5f6f186458",
+        "sha256": "add4fc904e0fd3141c34a7fd2449231f36a456e8135c0f88f963e6ae7ea59de5",
         "net_pnl": 5206.57,
     },
     "ema_cross": {
         "trades": 392,
-        "sha256": "88b92d62bba9323e22215822724260807dc146c49301c1211b9446af18aefcad",
+        "sha256": "536980efc70167a30e8efcdcc4cbb93de27df21a0ef49ba25d2f556dd93a64a3",
         "net_pnl": 1922.27,
     },
 }
@@ -87,6 +99,48 @@ DAILY_SMOKE_WORKLOAD_GOLDEN = {
         "net_pnl": -2490.66,
     },
 }
+
+
+# Golden comparison: exact where the value is discrete (counts, ids, digest),
+# explicitly tolerant only on float leaves. CI resolves different pandas/numpy
+# builds than the local venv, so a trade float can drift in its last bits and
+# move the aggregated net_pnl by ~1e-9; a real behaviour change is enormously
+# larger (1% of the smallest smoke net, 1922.27, is 19.2 - 9 orders above the
+# tolerance), so this stays a strict guard.
+NET_PNL_ABS_TOL = 1e-6
+NET_PNL_REL_TOL = 1e-9
+
+
+def assert_golden_equal(got, want, path="golden"):
+    """Deep-compare a captured signature with its golden, leaf by leaf.
+
+    * dicts: identical key sets, then recurse per key
+    * lists/tuples: identical length, then recurse per item
+    * int / bool / str / None: exact equality (trade counts, strategy ids,
+      sha256 digest)
+    * float: ``|got - want| <= max(NET_PNL_ABS_TOL, NET_PNL_REL_TOL * |want|)``
+    """
+    if isinstance(want, dict):
+        assert isinstance(got, dict), f"{path}: {type(got).__name__} != dict"
+        assert set(got) == set(want), f"{path}: keys {sorted(got)} != {sorted(want)}"
+        for key in want:
+            assert_golden_equal(got[key], want[key], f"{path}.{key}")
+    elif isinstance(want, (list, tuple)):
+        assert isinstance(got, (list, tuple)), f"{path}: {type(got).__name__} != sequence"
+        assert len(got) == len(want), f"{path}: length {len(got)} != {len(want)}"
+        for index, (got_item, want_item) in enumerate(zip(got, want)):
+            assert_golden_equal(got_item, want_item, f"{path}[{index}]")
+    elif isinstance(want, float) and not isinstance(want, bool):
+        assert isinstance(got, (int, float)) and not isinstance(got, bool), (
+            f"{path}: {got!r} is not numeric"
+        )
+        tol = max(NET_PNL_ABS_TOL, NET_PNL_REL_TOL * abs(want))
+        assert math.isclose(got, want, rel_tol=0.0, abs_tol=tol), (
+            f"{path}: {got!r} != {want!r} (abs tol {tol:g})"
+        )
+    else:
+        # int/bool/str/None: exact value AND exact type (True is not 1).
+        assert got == want and type(got) is type(want), f"{path}: {got!r} != {want!r}"
 
 
 @pytest.fixture(scope="module")
@@ -117,7 +171,7 @@ def test_harness_is_offline(bench):
 def test_smoke_slice_matches_pre_optimization_golden(bench):
     trades = bench.run_workload(1)
     got = {sid: bench.signature(t) for sid, t in trades.items()}
-    assert got == SMOKE_WORKLOAD_GOLDEN
+    assert_golden_equal(got, SMOKE_WORKLOAD_GOLDEN)
     # The full workload's committed signatures must stay consistent with the
     # smoke slice: same strategies, and the smoke counts are a fraction of it.
     assert sorted(FULL_WORKLOAD_GOLDEN) == sorted(got)
@@ -200,7 +254,7 @@ def test_ema_cross_uses_shared_sma_seed_on_clean_sessions(bench, monkeypatch):
 def test_daily_workload_trades_swing_strategies(bench):
     trades = bench.run_workload(1, "daily")
     got = {sid: bench.signature(t) for sid, t in trades.items()}
-    assert got == DAILY_SMOKE_WORKLOAD_GOLDEN
+    assert_golden_equal(got, DAILY_SMOKE_WORKLOAD_GOLDEN)
     for sid, sig in got.items():
         # A daily swing strategy must produce trades; a zero would mean the
         # fixture or the adapter silently no-ops.
