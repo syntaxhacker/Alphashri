@@ -48,9 +48,10 @@ MAX_PASSWORD_BYTES = 72
 
 # Auth throttling: one sliding-window counter per key, shared by every auth
 # endpoint that can be made to spend real CPU. Login counts failures per client
-# IP and per account; register and refresh reserve a slot per request under
-# their own scopes. Same window, lock and 429 + Retry-After shape everywhere,
-# so exhausting one endpoint never locks the others.
+# IP and per account, and caps concurrent in-flight attempts against the same
+# window; register and refresh reserve a slot per request under their own
+# scopes. Same window, lock and 429 + Retry-After shape everywhere, so
+# exhausting one endpoint never locks the others.
 def _env_int(name: str, default: int) -> int:
     try:
         return max(1, int(os.getenv(name, "") or default))
@@ -277,22 +278,6 @@ def _locked_retry_after(now: float, keys: tuple[tuple[str, str], ...]) -> int:
     return max(0, math.ceil(retry))
 
 
-def _retry_after(*keys: tuple[str, str]) -> int:
-    now = time.monotonic()
-    with _login_lock:
-        return _locked_retry_after(now, keys)
-
-
-def _record(*keys: tuple[str, str]) -> None:
-    now = time.monotonic()
-    with _login_lock:
-        for key in keys:
-            entries = _recent_failures(key, now)
-            entries.append(now)
-            _login_failures[key] = entries
-        _prune_failures(now)
-
-
 def _admit(*keys: tuple[str, str]) -> int:
     """Reserve one slot for an expensive auth request, atomically.
 
@@ -322,13 +307,52 @@ def _too_many_attempts(retry_after: int, detail: str) -> HTTPException:
     )
 
 
-def _login_retry_after(ip: str, email: str) -> int:
-    """Seconds until a locked IP/account may retry, or 0 when not locked."""
-    return _retry_after(("ip", ip), ("account", email))
+#: Concurrent login attempts holding a slot, per throttle key. Counted with
+#: the failures so a parallel burst cannot all pass the pre-check before any
+#: of them records its failure (the same guarantee ``_admit`` gives register
+#: and refresh), without counting successful logins as failures.
+_login_inflight: dict[tuple[str, str], int] = {}
 
 
-def _record_login_failure(ip: str, email: str) -> None:
-    _record(("ip", ip), ("account", email))
+def _login_reserve(ip: str, email: str) -> int:
+    """Atomically reserve a slot for one login attempt.
+
+    Returns the Retry-After seconds (>= 1) when the IP or account already has
+    ``LOGIN_MAX_ATTEMPTS`` failures plus in-flight attempts; otherwise records
+    the reservation and returns 0. Check and reserve share one lock hold, so
+    simultaneous requests cannot all pass a limit none of them has hit yet.
+    """
+    keys = (("ip", ip), ("account", email))
+    now = time.monotonic()
+    with _login_lock:
+        retry = _locked_retry_after(now, keys)
+        if retry:
+            return retry
+        for key in keys:
+            used = len(_recent_failures(key, now)) + _login_inflight.get(key, 0)
+            if used >= LOGIN_MAX_ATTEMPTS:
+                return 1
+        for key in keys:
+            _login_inflight[key] = _login_inflight.get(key, 0) + 1
+        return 0
+
+
+def _login_release(ip: str, email: str, *, failed: bool) -> None:
+    """Release a reserved login slot, recording it as a failure when asked."""
+    keys = (("ip", ip), ("account", email))
+    now = time.monotonic()
+    with _login_lock:
+        for key in keys:
+            remaining = _login_inflight.get(key, 0) - 1
+            if remaining > 0:
+                _login_inflight[key] = remaining
+            else:
+                _login_inflight.pop(key, None)
+            if failed:
+                entries = _recent_failures(key, now)
+                entries.append(now)
+                _login_failures[key] = entries
+        _prune_failures(now)
 
 
 def _clear_login_failures(email: str) -> None:
@@ -340,6 +364,7 @@ def reset_login_throttle() -> None:
     """Drop every auth throttle counter (tests, or an operator after a lockout)."""
     with _login_lock:
         _login_failures.clear()
+        _login_inflight.clear()
 
 
 # --- Access-token deny list --------------------------------------------------
@@ -881,7 +906,7 @@ def login(
     email = credentials.email.lower()
     ip = _client_ip(request)
 
-    retry_after = _login_retry_after(ip, email)
+    retry_after = _login_reserve(ip, email)
     if retry_after:
         raise _too_many_attempts(
             retry_after, "Too many login attempts. Try again later."
@@ -913,12 +938,14 @@ def login(
 
     # A background writer can hold SQLite's single write lock while the
     # session row is inserted; retry the transient lock instead of a 500.
+    failed = False
     try:
         access_token, refresh_token = retry_on_sqlite_lock(_login_once, session=db)
     except HTTPException as exc:
-        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
-            _record_login_failure(ip, email)
+        failed = exc.status_code == status.HTTP_401_UNAUTHORIZED
         raise
+    finally:
+        _login_release(ip, email, failed=failed)
     _clear_login_failures(email)
 
     return TokenResponse(

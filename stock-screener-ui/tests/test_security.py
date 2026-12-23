@@ -307,6 +307,18 @@ class TestJWTTokenSecurity:
         result = decode_token(tampered)
         assert result is None
 
+    def test_token_with_disallowed_algorithm_is_rejected(self):
+        """Signed with the real key but an alg outside the allow-list: rejected."""
+        payload = {
+            "sub": "1",
+            "jti": "alg-confusion",
+            "type": "access",
+            "exp": datetime.utcnow() + timedelta(hours=1),
+        }
+        token = jwt.encode(payload, JWT_SECRET_KEY, algorithm="HS384")
+
+        assert decode_token(token) is None
+
     def test_token_type_confusion_is_prevented(self, db, test_user):
         refresh_token = create_refresh_token(test_user.id, db)
         payload = decode_token(refresh_token)

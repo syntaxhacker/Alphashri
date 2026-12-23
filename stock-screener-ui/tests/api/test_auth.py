@@ -566,6 +566,52 @@ class TestGetCurrentUser:
 
         assert response.status_code == 401
 
+    def test_get_user_with_alg_none_token_returns_401(
+        self, client: TestClient
+    ):
+        """An unsigned forged token (alg=none) must never be trusted."""
+        import base64
+        import json
+        import time as _time
+
+        def segment(data: dict) -> str:
+            return base64.urlsafe_b64encode(
+                json.dumps(data, separators=(",", ":")).encode()
+            ).rstrip(b"=").decode()
+
+        forged = (
+            f"{segment({'alg': 'none', 'typ': 'JWT'})}."
+            f"{segment({'sub': '1', 'type': 'access', 'exp': int(_time.time()) + 3600})}."
+        )
+
+        response = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {forged}"},
+        )
+
+        assert response.status_code == 401
+
+    def test_get_user_with_token_signed_by_another_key_returns_401(
+        self, client: TestClient
+    ):
+        """A well-formed token signed with an attacker key fails the signature."""
+        forged = jwt.encode(
+            {
+                "sub": "1",
+                "type": "access",
+                "exp": datetime.utcnow() + timedelta(hours=1),
+            },
+            "attacker-controlled-key",
+            algorithm="HS256",
+        )
+
+        response = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {forged}"},
+        )
+
+        assert response.status_code == 401
+
     def test_get_user_with_wrong_token_type_returns_401(
         self, client: TestClient, access_token_type_refresh: str
     ):
@@ -1263,6 +1309,96 @@ class TestLoginThrottle:
             "email": test_user.email, "password": test_password,
         }).status_code == 200
         assert ("account", test_user.email.lower()) not in auth._login_failures
+
+    def test_parallel_logins_cannot_burst_past_the_limit(
+        self, tmp_path, monkeypatch
+    ):
+        """The login slot is reserved atomically, like register and refresh.
+
+        Eight simultaneous wrong-password logins with a limit of three must
+        spend bcrypt only three times. Counting failures after the fact let
+        every request pass the pre-check before any of them recorded one.
+        """
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        from fastapi import HTTPException
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import sessionmaker
+        from starlette.requests import Request
+
+        from api import auth
+        from db.database import Base
+
+        auth.reset_login_throttle()
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 3)
+
+        engine = create_engine(
+            f"sqlite:///{tmp_path / 'login-burst.db'}",
+            connect_args={"timeout": 30},
+        )
+        Base.metadata.create_all(engine)
+        SessionLocal = sessionmaker(bind=engine)
+
+        seed = SessionLocal()
+        try:
+            seed.add(User(
+                email="burst@example.com", hashed_password="x", is_active=True
+            ))
+            seed.commit()
+        finally:
+            seed.close()
+
+        workers, limit = 8, 3
+        barrier = threading.Barrier(limit)
+        counts_lock = threading.Lock()
+        entered: list[int] = []
+        statuses: list[int] = []
+
+        def counted_verify(password, hashed):
+            with counts_lock:
+                entered.append(1)
+            barrier.wait(timeout=5)
+            return False
+
+        monkeypatch.setattr(auth, "verify_password", counted_verify)
+
+        def attempt():
+            session = SessionLocal()
+            try:
+                try:
+                    auth.login(
+                        auth.UserLogin(email="burst@example.com", password="wrong"),
+                        Request({
+                            "type": "http",
+                            "method": "POST",
+                            "path": "/api/auth/login",
+                            "headers": [],
+                            "client": ("10.9.8.7", 1234),
+                        }),
+                        session,
+                    )
+                    status_code = 200
+                except HTTPException as exc:
+                    status_code = exc.status_code
+                except Exception:
+                    status_code = 500
+            finally:
+                session.close()
+            with counts_lock:
+                statuses.append(status_code)
+
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                for future in [pool.submit(attempt) for _ in range(workers)]:
+                    future.result(timeout=30)
+        finally:
+            engine.dispose()
+            auth.reset_login_throttle()
+
+        assert len(entered) == limit
+        assert statuses.count(429) == workers - limit
+        assert not auth._login_inflight
 
 
 class TestAuthWriteThrottle:
