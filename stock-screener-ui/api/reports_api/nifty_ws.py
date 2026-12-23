@@ -55,7 +55,7 @@ from api.reports_api._time import now_iso as _ist_now_iso, today_str as _ist_tod
 from api.reports_api import nifty as nifty_report
 from api.reports_api import nifty_stream
 from api.reports_api.nifty_verdicts import resolve_report_tf
-from api.reports_api.ws_auth import require_ws_auth
+from api.ws_auth import require_ws_auth, require_ws_origin
 
 logger = logging.getLogger(__name__)
 
@@ -444,6 +444,7 @@ async def ws_nifty_report(
     tf: Optional[str] = None,
     token: Optional[str] = None,
 ):
+    require_ws_origin(websocket)
     await require_ws_auth(token)
     await websocket.accept()
     try:
@@ -588,6 +589,7 @@ async def ws_nifty_bursts(
     websocket: WebSocket,
     token: Optional[str] = None,
 ):
+    require_ws_origin(websocket)
     await require_ws_auth(token)
     await websocket.accept()
     try:

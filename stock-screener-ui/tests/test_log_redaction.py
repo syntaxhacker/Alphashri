@@ -174,6 +174,19 @@ class TestQueryTokenRedaction:
         assert "FAKEJWT123" not in message
         assert "token=[redacted]" in message
 
+    def test_filter_redacts_uvicorn_error_ws_handshake_args(self):
+        # uvicorn logs WS handshakes on uvicorn.error (not .access), and the
+        # path %-arg carries the query string with the app JWT.
+        rec = _record(
+            '%s - "WebSocket %s" [accepted]',
+            ("1.2.3.4:9999", "/ws/nifty/report?token=FAKEJWT123"),
+            name="uvicorn.error",
+        )
+        assert RedactBrokerErrorBlob().filter(rec) is True
+        message = rec.getMessage()
+        assert "FAKEJWT123" not in message
+        assert "token=[redacted]" in message
+
 
 class TestRedactFilter:
     def test_rewrites_a_record_carrying_the_blob(self):

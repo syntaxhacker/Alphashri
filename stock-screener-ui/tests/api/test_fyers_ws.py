@@ -40,6 +40,7 @@ class FakeWebSocket:
         self.sent: list[dict] = []
         self.closed = None
         self.accepted = False
+        self.headers: dict[str, str] = {}
         self._disconnected = asyncio.Event()
 
     async def accept(self):

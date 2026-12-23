@@ -7,6 +7,7 @@ from config import IST
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from api.screener import _sanitize_for_json
+from api.ws_auth import require_ws_origin
 
 router = APIRouter(tags=["news"])
 
@@ -83,6 +84,9 @@ sector_ws_manager = SectorConnectionManager()
 
 @router.websocket("/ws/news")
 async def websocket_news(websocket: WebSocket):
+    # Public fan-out (matches the public REST news feed): no token, but a
+    # foreign browser Origin is still rejected before accept.
+    require_ws_origin(websocket)
     if not await news_ws_manager.connect(websocket):
         return
     try:
@@ -104,6 +108,8 @@ async def websocket_news(websocket: WebSocket):
 
 @router.websocket("/ws/sector")
 async def websocket_sector(websocket: WebSocket):
+    # Public fan-out like /ws/news; reject a foreign browser Origin pre-accept.
+    require_ws_origin(websocket)
     if not await sector_ws_manager.connect(websocket):
         return
     try:

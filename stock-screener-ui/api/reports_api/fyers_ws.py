@@ -45,7 +45,7 @@ import config
 from api.broker_hub import get_hub
 from api.broker_hub import from_broker_symbol
 from api.reports_api._time import now_iso as _now_iso
-from api.reports_api.ws_auth import require_ws_auth
+from api.ws_auth import require_ws_auth, require_ws_origin
 
 logger = logging.getLogger(__name__)
 
@@ -428,6 +428,7 @@ async def ws_fyers_ticks(
     token: Optional[str] = None,
 ):
     """Stream normalized Fyers ticks for one chart underlying over the hub."""
+    require_ws_origin(websocket)
     await require_ws_auth(token)
     await websocket.accept()
     try:
