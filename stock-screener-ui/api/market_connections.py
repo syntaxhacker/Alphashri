@@ -668,8 +668,20 @@ _prebuild_thread_lock = threading.Lock()
 
 
 def _maybe_prebuild_connections() -> bool:
+    """Warm the Connections graph at startup, opt-in via MARKET_CONNECTIONS_PREBUILD.
+
+    Off by default: the graph is only read by the Market -> Connections tab, and
+    ``_get_payload`` already builds it on first request (single-flight per
+    universe, TTL-bounded, disk-seeded). Eagerly warming it cost ~25-30 MB RSS on
+    every boot for a page most sessions never open.
+    """
     global _prebuild_thread
-    if os.environ.get("MARKET_CONNECTIONS_PREBUILD", "1").strip().lower() in ("0", "false", "no", "off"):
+    if os.environ.get("MARKET_CONNECTIONS_PREBUILD", "0").strip().lower() not in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    ):
         return False
     with _prebuild_thread_lock:
         if _prebuild_thread is not None and _prebuild_thread.is_alive():

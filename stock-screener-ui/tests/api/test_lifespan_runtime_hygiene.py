@@ -248,6 +248,7 @@ def test_shutdown_joins_market_connections_prebuild(_lifespan_sandbox, monkeypat
         finished.set()
 
     monkeypatch.setattr(market_connections, "_prebuild_thread", None)
+    monkeypatch.setenv("MARKET_CONNECTIONS_PREBUILD", "1")
     monkeypatch.setattr(market_connections, "_prebuild_connections_bg", _slow_prebuild)
     monkeypatch.setattr(
         mod, "_maybe_prebuild_connections", market_connections._maybe_prebuild_connections
