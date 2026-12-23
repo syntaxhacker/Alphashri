@@ -407,10 +407,11 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
   // hit (which carries the timeframe) and its boundary trendlines. The
   // visibility guard is first so an off-screen card never builds an option at
   // all, and the memo means unrelated parent activity never rebuilds arrays.
-  // While the animated candle layer is up it owns the chart area, so the
-  // ECharts option is skipped rather than drawn underneath it.
+  // The animated candle/MA layer is an overlay, never a replacement: the
+  // ECharts pattern (candles, boundaries, guides, pivots) stays painted
+  // underneath it, so selecting a card can never lose the pattern view.
   const chartOption = createMemo<Record<string, unknown> | undefined>(() => {
-    if (!visible() || animatedMiniChart()) return undefined;
+    if (!visible()) return undefined;
     const hit = props.hit;
     const candleWindow = candles();
     const lines = trendlines();
@@ -501,17 +502,6 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
   createEffect(() => {
     const option = chartOption();
     if (option) void applyOption(option);
-  });
-
-  // The animated layer replaces the ECharts canvas for this card: clear the
-  // instance (and invalidate any in-flight async init) so no old chart ink
-  // shows under the SVG. The instance itself is kept - selection toggles back
-  // and forth while browsing the grid, and a clear + setOption on deselect is
-  // much cheaper than dispose + init + setOption on every toggle.
-  createEffect(() => {
-    if (!animatedMiniChart()) return;
-    applyToken += 1;
-    chart?.clear();
   });
 
   createEffect(() => {

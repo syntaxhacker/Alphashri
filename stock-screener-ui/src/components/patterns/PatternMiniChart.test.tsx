@@ -503,7 +503,7 @@ describe("PatternMiniChart", () => {
     expect(initChart).toHaveBeenCalledTimes(1);
   });
 
-  test("selection toggles reuse the instance: clear on select, setOption on deselect", async () => {
+  test("selection toggles never clear the painted pattern or re-init the chart", async () => {
     let setAnimate!: (value: boolean) => void;
     render(() => {
       const [animate, set] = createSignal(false);
@@ -513,18 +513,20 @@ describe("PatternMiniChart", () => {
     await waitFor(() => expect(setChartOption).toHaveBeenCalledTimes(1));
     expect(initChart).toHaveBeenCalledTimes(1);
 
-    // Selecting swaps in the animated SVG layer: the canvas is cleared so no
-    // old chart ink shows through, but the instance is kept.
+    // Selecting overlays the animated layer: the pattern option stays painted
+    // and the instance is untouched, so the card never loses its pattern view.
     setAnimate(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(clearChart).toHaveBeenCalledTimes(1);
+    expect(clearChart).not.toHaveBeenCalled();
     expect(disposeChart).not.toHaveBeenCalled();
     expect(setChartOption).toHaveBeenCalledTimes(1);
 
-    // Deselecting repaints the kept instance instead of paying init again.
+    // Deselecting needs no repaint either: the same option is still on screen.
     setAnimate(false);
-    await waitFor(() => expect(setChartOption).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(clearChart).not.toHaveBeenCalled();
     expect(initChart).toHaveBeenCalledTimes(1);
+    expect(setChartOption).toHaveBeenCalledTimes(1);
     expect(disposeChart).not.toHaveBeenCalled();
   });
 
