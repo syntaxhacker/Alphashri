@@ -7874,7 +7874,14 @@ paths:
 
         the queue: fetch candles (disk-cached after the first call) → detect →
 
-        return. No job row, no store writes.'
+        return. No job row, no store writes.
+
+
+        Bypassing the queue must not bypass admission: each account may run a
+
+        bounded number of detects at once, so a burst cannot tie up every worker
+
+        thread on candle fetches. A refusal is an immediate structured 429.'
       operationId: detect_one_api_chart_patterns_detect_post
       requestBody:
         content:
@@ -10019,9 +10026,15 @@ paths:
 
         any scan so a typo cannot burn a TradingView call. Both layouts are encoded
 
-        once per cached frame and served as bytes from the encoded-body cache;
+        once per cached frame and served as bytes from the encoded-body cache; the
 
-        GZipMiddleware still compresses against the request''s ``Accept-Encoding``.'
+        gzipped body is memoized beside them, so a repeat poll with
+
+        ``Accept-Encoding: gzip`` skips both the dump and the deflate. Everything
+
+        else is still compressed by GZipMiddleware against the request''s
+
+        ``Accept-Encoding``.'
       operationId: market_snapshot_api_market_snapshot_get
       parameters:
       - description: 'Universe: all_equity (default), us (US large/mid/small caps listed on NASDAQ/NYSE/AMEX), us_sp500 (S&P 500) (US index members), us_nasdaq (Nasdaq-100) (US index members), us_dow (Dow Jones Industrial Average) (US index members), nifty50, nifty100, nifty200, nifty500, banknifty, sensex, nse_fo, nifty_midcap_150, nifty_midcap_100, nifty_smallcap_250, nifty_smallcap_100. indices is intentionally unsupported (see UNSERVABLE_UNIVERSES in api/market_screen/config.py for why).'
