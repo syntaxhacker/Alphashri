@@ -34,6 +34,7 @@ from chart_patterns.live import (
     grade_hit_outcome,
     live_status_snapshot,
     poll_i1_once,
+    record_health,
     record_poll_stats,
     record_seed_stats,
     seed_from_fetch,
@@ -1500,6 +1501,7 @@ _LIVE_STATUS_KEYS = {
     "total_symbols", "appended_last", "detections_last", "detections_per_min",
     "gaps_total", "stale_total", "executor_fallback_total", "pool_workers",
     "seed_pause_reason", "seed_queue_depth", "seed_last_pass_at", "updated_at",
+    "last_success_at", "stall_count",
 }
 
 
@@ -1589,6 +1591,24 @@ def test_record_seed_stats_updates_seed_fields_without_poll_counters(monkeypatch
     assert snap["seeded_symbols"] == 0
     assert snap["total_symbols"] == 0
     assert snap["seed_queue_depth"] == 0
+
+
+def test_record_health_sets_success_stamp_and_stall_count(monkeypatch):
+    _reset_live_status(monkeypatch, mono=[1000.0])
+    record_poll_stats({"appended": 3}, 10, 100, 2)
+    snap = record_health(success=True, stall_count=2)
+    assert set(snap) == _LIVE_STATUS_KEYS
+    assert snap["last_success_at"] is not None
+    assert pd.Timestamp(snap["last_success_at"]).tzinfo is not None
+    assert snap["stall_count"] == 2
+    # Poll counters and updated_at stay owned by the poll recorder.
+    assert snap["appended_last"] == 3
+    assert snap["updated_at"] == snap["last_poll_at"]
+
+    # A failure-only recording never clears the last success; garbage clamps.
+    snap = record_health(success=False, stall_count="junk")
+    assert snap["last_success_at"] is not None
+    assert snap["stall_count"] == 0
 
 
 def test_live_status_detections_window_prunes_in_snapshot_and_record(monkeypatch):

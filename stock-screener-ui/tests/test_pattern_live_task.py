@@ -124,6 +124,11 @@ def _install_live_stub(
     stub.poll_i1_once = poll_i1_once
     stub.seed_from_fetch = seed_from_fetch
     stub.TIER_TIMEFRAMES = {"T0": ["15m"], "T2": ["1D"], "T4": ["1D"]}
+
+    def record_health(*, success=False, stall_count=None):
+        calls.setdefault("health", []).append((bool(success), stall_count))
+
+    stub.record_health = record_health
     monkeypatch.setitem(sys.modules, "chart_patterns.live", stub)
     return stub, calls
 
@@ -443,6 +448,227 @@ async def test_poll_exception_is_caught_and_loop_continues(monkeypatch, tmp_path
     # sleep before the second poll (the old code added a full interval here).
     assert len(sleeps) == 2
     assert sleeps[0] == 5
+
+
+async def test_poll_exception_still_flushes_sunk_hits(monkeypatch, tmp_path):
+    """A poll that sinks hits then raises must not leave them buffered forever:
+    the per-cycle flush runs even on failure (no alert for the failed cycle)."""
+    from api_server_fastapi import pattern_live_task
+
+    monkeypatch.setenv("PATTERN_LIVE_LOG_DIR", str(tmp_path))
+    _fake_universes(monkeypatch)
+    hit = {"symbol": "AAA", "timeframe": "15m", "pattern_id": "bull_flag"}
+    _stub, calls = _install_live_stub(
+        monkeypatch,
+        poll_errors=(RuntimeError("boom"), asyncio.CancelledError()),
+        hits_by_call={0: [hit]},
+    )
+    monkeypatch.setattr(
+        "market_data.market_data.fetch_ohlc_batch_i1",
+        lambda symbols: {},
+        raising=False,
+    )
+    events, _jobs, batches, _prunes = _install_mock_store(monkeypatch)
+    mock_sleep, _sleeps = _noop_sleep()
+    fake_seed, _seed_state = _fake_seed_task(("AAA",))
+
+    with patch("api_server_fastapi._pattern_live_poll_allowed", return_value=True), patch(
+        "api_server_fastapi.asyncio.sleep", mock_sleep
+    ), patch("api_server_fastapi._pattern_live_seed_task", fake_seed):
+        await pattern_live_task()
+
+    assert len(calls["poll"]) == 2
+    # The failed cycle's hit reached the store on that same cycle.
+    assert [h["symbol"] for _jid, hits in batches[0] for h in hits] == ["AAA"]
+    assert "batch" in events
+
+
+async def test_dead_ws_handle_is_reconnected(monkeypatch, tmp_path):
+    """A WS whose streamer thread died is stopped and started again (one warn)."""
+    from api_server_fastapi import pattern_live_task
+
+    monkeypatch.setenv("PATTERN_LIVE_LOG_DIR", str(tmp_path))
+    _fake_universes(monkeypatch)
+
+    class FakeWS:
+        def __init__(self):
+            self.running = True
+
+        def is_running(self):
+            return self.running
+
+    handles = [FakeWS(), FakeWS()]
+    started: list = []
+    stopped: list = []
+
+    def fake_start(tiers, store, sink):
+        handle = handles[len(started)]
+        started.append(handle)
+        return handle
+
+    def fake_stop(handle):
+        stopped.append(handle)
+        handle.running = False
+
+    def on_poll(idx):
+        if idx == 0:
+            handles[0].running = False  # streamer thread dies after cycle 1
+
+    _stub, calls = _install_live_stub(
+        monkeypatch,
+        poll_errors=(None, asyncio.CancelledError()),
+        on_poll=on_poll,
+    )
+    monkeypatch.setattr(
+        "market_data.market_data.fetch_ohlc_batch_i1",
+        lambda symbols: {},
+        raising=False,
+    )
+    _install_mock_store(monkeypatch)
+    mock_sleep, _sleeps = _noop_sleep()
+    fake_seed, _seed_state = _fake_seed_task(("AAA",))
+
+    with patch("api_server_fastapi._pattern_live_poll_allowed", return_value=True), patch(
+        "api_server_fastapi.asyncio.sleep", mock_sleep
+    ), patch("api_server_fastapi._pattern_live_seed_task", fake_seed), patch(
+        "api_server_fastapi._pattern_live_start_ws", fake_start
+    ), patch("api_server_fastapi._pattern_live_stop_ws", fake_stop):
+        await pattern_live_task()
+
+    assert started == [handles[0], handles[1]]
+    assert stopped[0] is handles[0]
+    assert stopped[-1] is handles[1]  # finally stops the live handle
+
+
+async def test_watchdog_forces_ws_reconnect_and_reseed_after_stall(
+    monkeypatch, tmp_path, capsys
+):
+    """No successful cycle for N min -> one warning, WS reconnect, seed restart,
+    stall_count/last_success_at health recorded."""
+    from api_server_fastapi import pattern_live_task
+
+    monkeypatch.setenv("PATTERN_LIVE_LOG_DIR", str(tmp_path))
+    monkeypatch.setenv("PATTERN_LIVE_WATCHDOG_MINUTES", "5")
+    _fake_universes(monkeypatch)
+
+    clock = [1000.0]
+    monkeypatch.setattr(
+        "api_server_fastapi._pattern_live_monotonic", lambda: clock[0]
+    )
+    real_sleep = asyncio.sleep
+    seed_starts: list = []
+
+    async def looping_seed_task(
+        live_mod, store, tiers, *, seeded_done=None, get_tiers=None, **_kw
+    ):
+        seed_starts.append(True)
+        while True:
+            if seeded_done is not None:
+                seeded_done.update({"AAA", "BBB", "CCC"})
+            await real_sleep(0)
+
+    started: list = []
+
+    def fake_start(tiers, store, sink):
+        started.append(True)
+        return None
+
+    def on_poll(idx):
+        if idx == 1:
+            clock[0] = 1301.0  # > 5 min after the only success
+
+    _stub, calls = _install_live_stub(
+        monkeypatch,
+        poll_errors=(None, RuntimeError("boom"), asyncio.CancelledError()),
+        on_poll=on_poll,
+    )
+    monkeypatch.setattr(
+        "market_data.market_data.fetch_ohlc_batch_i1",
+        lambda symbols: {},
+        raising=False,
+    )
+    _install_mock_store(monkeypatch)
+    mock_sleep, _sleeps = _noop_sleep()
+
+    with patch("api_server_fastapi._pattern_live_poll_allowed", return_value=True), patch(
+        "api_server_fastapi.asyncio.sleep", mock_sleep
+    ), patch(
+        "api_server_fastapi._pattern_live_seed_task", looping_seed_task
+    ), patch("api_server_fastapi._pattern_live_start_ws", fake_start):
+        await pattern_live_task()
+
+    out = capsys.readouterr().out
+    assert out.count("WATCHDOG: no successful cycle") == 1
+    assert (True, 0) in calls["health"]
+    assert (False, 1) in calls["health"]
+    assert len(started) == 2  # startup + watchdog reconnect
+    assert len(seed_starts) == 2  # watchdog replaced the seed task
+
+
+async def test_lost_seed_task_is_restarted(monkeypatch, tmp_path, capsys):
+    """A seed task that dies is noticed, logged once and replaced."""
+    from api_server_fastapi import pattern_live_task
+
+    monkeypatch.setenv("PATTERN_LIVE_LOG_DIR", str(tmp_path))
+    _fake_universes(monkeypatch)
+    starts: list = []
+
+    async def dying_once_seed_task(
+        live_mod, store, tiers, *, seeded_done=None, get_tiers=None, **_kw
+    ):
+        starts.append(True)
+        if seeded_done is not None:
+            seeded_done.update({"AAA", "BBB", "CCC"})
+        if len(starts) == 1:
+            raise RuntimeError("seed died")
+        await asyncio.Event().wait()
+
+    _stub, calls = _install_live_stub(
+        monkeypatch, poll_errors=(None, asyncio.CancelledError())
+    )
+    monkeypatch.setattr(
+        "market_data.market_data.fetch_ohlc_batch_i1",
+        lambda symbols: {},
+        raising=False,
+    )
+    _install_mock_store(monkeypatch)
+    mock_sleep, _sleeps = _noop_sleep()
+
+    with patch("api_server_fastapi._pattern_live_poll_allowed", return_value=True), patch(
+        "api_server_fastapi.asyncio.sleep", mock_sleep
+    ), patch(
+        "api_server_fastapi._pattern_live_seed_task", dying_once_seed_task
+    ):
+        await pattern_live_task()
+
+    assert len(starts) == 2  # dead task replaced
+    out = capsys.readouterr().out
+    assert out.count("seed task exited") == 1
+    assert len(calls["poll"]) == 2  # polling continued
+
+
+def test_pattern_live_state_pruned_to_current_tiers():
+    from api_server_fastapi import _pattern_live_prune_state
+
+    seen = {"AAA": 1, "GONE": 2}
+    done = {"AAA", "GONE"}
+    _pattern_live_prune_state(seen, done, {"AAA": "T0"})
+    assert seen == {"AAA": 1}
+    assert done == {"AAA"}
+
+
+def test_hit_sink_buffer_is_capped():
+    from api_server_fastapi import (
+        _PATTERN_LIVE_HIT_BUFFER_MAX,
+        _pattern_live_make_hit_sink,
+    )
+
+    buffer: list = []
+    sink = _pattern_live_make_hit_sink(buffer)
+    total = _PATTERN_LIVE_HIT_BUFFER_MAX + 50
+    sink([{"i": i} for i in range(total)])
+    assert len(buffer) == _PATTERN_LIVE_HIT_BUFFER_MAX
+    assert buffer[-1] == {"i": total - 1}  # newest kept, oldest dropped
 
 
 async def test_poll_gated_to_seeded_symbols_and_logs_duration(monkeypatch, tmp_path, capsys):

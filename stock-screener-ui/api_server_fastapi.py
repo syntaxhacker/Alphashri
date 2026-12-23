@@ -621,6 +621,69 @@ def _pattern_live_sleep_sec(poll_interval) -> float:
     return max(1.0, boundary)
 
 
+#: Watchdog: a market-hours stretch longer than this with no successful poll
+#: cycle forces a WS reconnect and a seed reseed (stall_count in /live/status).
+_PATTERN_LIVE_WATCHDOG_MINUTES = 5.0
+_PATTERN_LIVE_WATCHDOG_ENV = "PATTERN_LIVE_WATCHDOG_MINUTES"
+
+#: Hard cap on hits buffered between flushes. A poll that raises after the sink
+#: appended (or a cancellation that re-buffers) must not let the buffer grow for
+#: the rest of an 8h session; the oldest hits are dropped past the cap.
+_PATTERN_LIVE_HIT_BUFFER_MAX = 2000
+
+
+def _pattern_live_watchdog_minutes() -> float:
+    raw = os.getenv(_PATTERN_LIVE_WATCHDOG_ENV, "").strip()
+    if not raw:
+        return _PATTERN_LIVE_WATCHDOG_MINUTES
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return _PATTERN_LIVE_WATCHDOG_MINUTES
+    return value if value > 0 else _PATTERN_LIVE_WATCHDOG_MINUTES
+
+
+def _pattern_live_monotonic() -> float:
+    """Monotonic clock seam for the stall watchdog (tests pin it)."""
+    return time.monotonic()
+
+
+def _pattern_live_trim_hit_buffer(buffer: list) -> int:
+    """Drop the oldest hits beyond ``_PATTERN_LIVE_HIT_BUFFER_MAX``; return count."""
+    overflow = len(buffer) - _PATTERN_LIVE_HIT_BUFFER_MAX
+    if overflow <= 0:
+        return 0
+    del buffer[:overflow]
+    return overflow
+
+
+def _pattern_live_prune_state(seen_prev_ts: dict, seeded_done: set, tiers) -> None:
+    """Prune poll-gate state to the current universe (tier churn must not grow it).
+
+    ``seen_prev_ts`` and ``seeded_done`` are keyed by symbol and would otherwise
+    keep every symbol that ever appeared in the tiers for the process lifetime.
+    Dropping a watermark is safe: ``RingStore.append_1m`` ignores bars at or
+    before its last stored 1m ts, and a returning symbol is re-added to
+    ``seeded_done`` by the next seed pass (its rings still exist).
+    """
+    current = set(tiers or {})
+    for sym in [s for s in seen_prev_ts if s not in current]:
+        del seen_prev_ts[sym]
+    for sym in [s for s in seeded_done if s not in current]:
+        seeded_done.discard(sym)
+
+
+def _pattern_live_ws_running(handle) -> bool:
+    """True when a WS handle is alive (or absent: nothing to watch). Never raises."""
+    if handle is None:
+        return True
+    check = getattr(handle, "is_running", None)
+    try:
+        return bool(check()) if callable(check) else True
+    except Exception:
+        return False
+
+
 def _pattern_live_build_tiers(live_mod, cp_config) -> dict:
     """Tier assignment for one poll cycle (cheap: universes are cached).
 
@@ -681,6 +744,7 @@ def _pattern_live_make_hit_sink(buffer: list):
                     buffer.append(cand)
                 elif isinstance(cand, (list, tuple)):
                     buffer.extend(h for h in cand if isinstance(h, dict))
+            _pattern_live_trim_hit_buffer(buffer)
         except Exception:
             pass
 
@@ -1228,6 +1292,23 @@ def _pattern_live_record_seed_status(
             pause_reason=pause_reason or None,
             queue_depth=int(queue_depth or 0),
         )
+    except Exception:
+        pass
+
+
+def _pattern_live_record_health(
+    live_mod, *, success=False, stall_count=None
+) -> None:
+    """Best-effort ``live.record_health`` hook (last_success_at/stall_count).
+
+    Mirrors the other status hooks: a silent no-op when the live module lacks
+    the function, and it never raises into the poll loop.
+    """
+    fn = getattr(live_mod, "record_health", None)
+    if not callable(fn):
+        return
+    try:
+        fn(success=bool(success), stall_count=stall_count)
     except Exception:
         pass
 
@@ -2034,6 +2115,18 @@ async def pattern_live_task():
     )
     outcome_state: dict = {"last_date": None}
     seen_prev_ts: dict = {}
+    # Watchdog state: monotonic stamp of the last successful poll cycle, when
+    # the current market-hours stretch was armed, recovery attempts so far and
+    # whether the current stall/WS episode was already warned about (one line
+    # each -- the loop runs every minute for 8h and must not spam the log).
+    watchdog = {
+        "last_success_mono": None,
+        "armed_at": None,
+        "stall_count": 0,
+        "warned": False,
+        "ws_warned": False,
+        "seed_warned": False,
+    }
     first = True
     try:
         while True:
@@ -2063,6 +2156,9 @@ async def pattern_live_task():
                     print(f"[PatternsLive] EOD outcomes check failed: {e}")
 
                 if not _pattern_live_poll_allowed():
+                    # Outside market hours there is nothing to watch; re-arm
+                    # the stall window when polling resumes.
+                    watchdog["armed_at"] = None
                     continue
 
                 try:
@@ -2071,6 +2167,81 @@ async def pattern_live_task():
                     )
                 except Exception as e:
                     print(f"[PatternsLive] tier rebuild failed ({e}); keeping previous")
+
+                # --- health: bounded state, lost seed task, dead WS, stalls ---
+                # Tier churn must not grow seen_prev_ts/seeded_done over 8h.
+                _pattern_live_prune_state(seen_prev_ts, seeded_done, tiers)
+                recovered = False
+                if seed_task is not None and seed_task.done():
+                    exc = None if seed_task.cancelled() else seed_task.exception()
+                    if not watchdog["seed_warned"]:
+                        print(
+                            f"[PatternsLive] seed task exited ({exc!r}); restarting"
+                        )
+                        watchdog["seed_warned"] = True
+                    seeded_done.clear()
+                    seed_task = asyncio.create_task(
+                        _pattern_live_seed_task(
+                            live_mod, store, tiers,
+                            seeded_done=seeded_done, get_tiers=_current_tiers,
+                        )
+                    )
+                    recovered = True
+                elif seed_task is not None:
+                    watchdog["seed_warned"] = False
+                if ws_handle is not None and not _pattern_live_ws_running(ws_handle):
+                    if not watchdog["ws_warned"]:
+                        print(
+                            "[PatternsLive] WATCHDOG: live WS not running; "
+                            "reconnecting"
+                        )
+                        watchdog["ws_warned"] = True
+                    _pattern_live_stop_ws(ws_handle)
+                    ws_handle = _pattern_live_start_ws(tiers, store, hit_sink)
+                    if ws_handle is not None:
+                        watchdog["ws_warned"] = False
+                    recovered = True
+                now_mono = _pattern_live_monotonic()
+                if watchdog["armed_at"] is None:
+                    watchdog["armed_at"] = now_mono
+                if recovered:
+                    # A recovery just ran; give it a full watchdog window
+                    # before judging it stalled again.
+                    watchdog["armed_at"] = now_mono
+                reference = max(
+                    t
+                    for t in (watchdog["last_success_mono"], watchdog["armed_at"])
+                    if t is not None
+                )
+                wd_secs = _pattern_live_watchdog_minutes() * 60.0
+                if tiers and not recovered and now_mono - reference > wd_secs:
+                    if not watchdog["warned"]:
+                        print(
+                            f"[PatternsLive] WATCHDOG: no successful cycle for "
+                            f"{_pattern_live_watchdog_minutes():g}m; forcing WS "
+                            f"reconnect + reseed"
+                        )
+                        watchdog["warned"] = True
+                    watchdog["stall_count"] += 1
+                    watchdog["armed_at"] = now_mono
+                    _pattern_live_record_health(
+                        live_mod, success=False, stall_count=watchdog["stall_count"]
+                    )
+                    _pattern_live_stop_ws(ws_handle)
+                    ws_handle = _pattern_live_start_ws(tiers, store, hit_sink)
+                    # Rebuild the poll gate from actual ring presence: replace
+                    # the (possibly stuck) seed task and re-derive seeded_done.
+                    seeded_done.clear()
+                    if seed_task is not None:
+                        seed_task.cancel()
+                        await asyncio.gather(seed_task, return_exceptions=True)
+                    seed_task = asyncio.create_task(
+                        _pattern_live_seed_task(
+                            live_mod, store, tiers,
+                            seeded_done=seeded_done, get_tiers=_current_tiers,
+                        )
+                    )
+
                 if not tiers:
                     print("[PatternsLive] no tier symbols; skipping poll")
                     continue
@@ -2086,35 +2257,65 @@ async def pattern_live_task():
                     )
                     continue
                 cycle_start = time.monotonic()
-                stats = await run_pattern_live_poll_once(
-                    live_mod, engine, symbols, _pattern_live_fetch_i1(), seen_prev_ts,
-                    executor=pool, stop_event=stop_event,
-                )
-                # Snapshot before flush clears the buffer; alert after the
-                # flush (finally-flush never alerts -- see _pattern_live_maybe_alert).
+                poll_failed = False
+                try:
+                    stats = await run_pattern_live_poll_once(
+                        live_mod, engine, symbols, _pattern_live_fetch_i1(),
+                        seen_prev_ts, executor=pool, stop_event=stop_event,
+                    )
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    poll_failed = True
+                    stats = {}
+                    print(f"[PatternsLive] poll cycle failed: {e}")
+                # Snapshot before flush clears the buffer; alert only after a
+                # completed cycle (finally-flush never alerts -- see
+                # _pattern_live_maybe_alert). The flush itself always runs, so
+                # hits sunk by a partial/failed cycle cannot pile up.
                 alert_hits = list(hit_buffer)
                 saved = await _flush_pattern_live_hits(hit_buffer, log_dir=log_dir)
-                _pattern_live_maybe_alert(alert_hits, log_dir)
+                if poll_failed:
+                    dropped = _pattern_live_trim_hit_buffer(hit_buffer)
+                    if dropped:
+                        print(
+                            f"[PatternsLive] dropped {dropped} buffered hits "
+                            "(hit buffer cap)"
+                        )
+                else:
+                    _pattern_live_maybe_alert(alert_hits, log_dir)
                 duration = time.monotonic() - cycle_start
-                print(
-                    f"[PatternsLive] poll symbols={len(symbols)} "
-                    f"appended={stats.get('appended', 0)} "
-                    f"detections={stats.get('detections', stats.get('detected', 0))} "
-                    f"gaps={stats.get('gaps', 0)} hits_saved={saved} "
-                    f"duration={duration:.1f}s"
-                )
-                if duration > 50:
+                if not poll_failed:
                     print(
-                        f"[PatternsLive] WARNING poll cycle took {duration:.1f}s "
-                        f"(>50s): the next minute boundary(s) may be missed "
-                        f"and dropped (no backfill)"
+                        f"[PatternsLive] poll symbols={len(symbols)} "
+                        f"appended={stats.get('appended', 0)} "
+                        f"detections={stats.get('detections', stats.get('detected', 0))} "
+                        f"gaps={stats.get('gaps', 0)} hits_saved={saved} "
+                        f"duration={duration:.1f}s"
                     )
-                _pattern_live_record_status(
-                    live_mod, {**stats, "duration_s": duration},
-                    seeded_done_count=len(seeded_done),
-                    total_symbols=len(tiers), pool_workers=pool_workers_status,
-                    enabled=True,
-                )
+                    if duration > 50:
+                        print(
+                            f"[PatternsLive] WARNING poll cycle took {duration:.1f}s "
+                            f"(>50s): the next minute boundary(s) may be missed "
+                            f"and dropped (no backfill)"
+                        )
+                    _pattern_live_record_status(
+                        live_mod, {**stats, "duration_s": duration},
+                        seeded_done_count=len(seeded_done),
+                        total_symbols=len(tiers), pool_workers=pool_workers_status,
+                        enabled=True,
+                    )
+                try:
+                    errors = int(stats.get("errors", 0) or 0)
+                except (TypeError, ValueError):
+                    errors = 1
+                if not poll_failed and errors == 0:
+                    watchdog["last_success_mono"] = _pattern_live_monotonic()
+                    watchdog["armed_at"] = watchdog["last_success_mono"]
+                    watchdog["warned"] = False
+                    _pattern_live_record_health(
+                        live_mod, success=True, stall_count=watchdog["stall_count"]
+                    )
             except asyncio.CancelledError:
                 break
             except Exception as e:
