@@ -14,6 +14,17 @@ on:
       - 'stock-screener-ui/src/**'
       - 'stock-screener-ui/tests/**'
       - 'stock-screener-ui/pytest.ini'
+      # Core modules every backend test imports: tests/conftest.py imports
+      # db.database and 119 test files import config (the UI config loads the
+      # repo-root config.py by path). The Vitest config and the bundle budgets
+      # likewise gate the frontend suite/build. A PR touching only one of
+      # these used to merge with no Python, frontend or build checks at all.
+      - 'config.py'
+      - 'stock-screener-ui/config.py'
+      - 'stock-screener-ui/api_server_fastapi.py'
+      - 'stock-screener-ui/db/database.py'
+      - 'stock-screener-ui/vitest.config.ts'
+      - 'stock-screener-ui/perf/budgets.json'
       - 'stock-screener-ui/api/**'
       - 'stock-screener-ui/options_paper/**'
       # Tested core Python packages that previously bypassed this gate: a PR
@@ -459,6 +470,52 @@ jobs:
             stock-screener-ui/perf/vitest-timings.json
             stock-screener-ui/perf/vitest-summary.json
           if-no-files-found: warn
+          retention-days: 14
+
+  # The production Rollup/Rolldown bundle was never built in CI: only Storybook
+  # was, and E2E starts the Vite dev server. Rollup-only failures (chunk
+  # cycles, CSS handling, unresolved dynamic imports) and bundle-size
+  # regressions could merge unseen, and the bundle budgets could never run
+  # because their reporter lives in vite.config.ts. Budgets are warning-only
+  # per perf/budgets.json, so this job publishes sizes but does not gate on a
+  # miss; the build itself must succeed.
+  frontend-build:
+    name: Frontend Production Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.2.5'
+      - name: Cache bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
+      - run: cd stock-screener-ui && bun install --frozen-lockfile
+      - name: Production build (runs the bundle-budget reporter)
+        run: cd stock-screener-ui && npx vite build
+      - name: Publish bundle sizes
+        run: |
+          cd stock-screener-ui
+          if [[ ! -f perf/bundle-sizes.json ]]; then
+            echo "::error::vite build did not emit perf/bundle-sizes.json"
+            exit 1
+          fi
+          {
+            echo '### Bundle sizes'
+            echo '```json'
+            cat perf/bundle-sizes.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload bundle sizes
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-sizes
+          path: stock-screener-ui/perf/bundle-sizes.json
+          if-no-files-found: error
           retention-days: 14
 
   e2e-smoke:

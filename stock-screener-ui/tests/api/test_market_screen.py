@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from sys import path as sys_path
-from time import sleep, time
+from time import time
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -215,19 +215,23 @@ def client():
 def clear_state():
     # A background refresh started by the previous test can still be running
     # and write the memory cache after this fixture clears it (observed once in
-    # CI as a spurious warm hit). Let it drain first; the wait is a no-op when
-    # nothing is in flight and is bounded so a stuck thread cannot hang a test.
-    if _inflight:
-        _wait_for(lambda: not _inflight, timeout=2.0)
+    # CI as a spurious warm hit). Drain it through its completion event: the
+    # refresh writes the cache before setting the event, so after the wait no
+    # late write can repopulate what we clear. A stuck refresh fails the test
+    # with the key named instead of being silently cleared after a 2 s cap.
+    _drain_inflight()
     _cache.clear()
     _inflight.clear()
     _force_last_at.clear()
     _clear_disk_stale()
+    _reset_encoded_cache()
     yield
+    _drain_inflight()
     _cache.clear()
     _inflight.clear()
     _force_last_at.clear()
     _clear_disk_stale()
+    _reset_encoded_cache()
 
 
 @pytest.fixture(autouse=True)
@@ -848,13 +852,40 @@ def _seed_entry(key, age_sec: float, *, expires_in: float = 60.0, symbol="SEEDED
     return _cache[key]
 
 
-def _wait_for(predicate, timeout: float = 5.0) -> bool:
+def _drain_inflight(timeout: float = 5.0) -> None:
+    """Wait for background refreshes through their completion events.
+
+    ``_complete_inflight`` removes the slot and sets ``event`` only after the
+    refresh has written the cache, so a successful wait guarantees no late
+    write can land after the caller clears state. Polling ``_inflight`` with a
+    silent 2 s cap used to give up mid-refresh and let that write surface as a
+    warm hit in an unrelated test; a refresh that really cannot finish is now
+    a failure naming the stuck keys.
+    """
     deadline = time() + timeout
-    while time() < deadline:
-        if predicate():
-            return True
-        sleep(0.01)
-    return predicate()
+    for key, inf in list(_inflight.items()):
+        event = inf.get("event")
+        remaining = max(0.0, deadline - time())
+        if event is not None and event.wait(timeout=remaining):
+            continue
+        stuck = sorted(
+            str(k) for k, v in _inflight.items()
+            if not (v.get("event") and v["event"].is_set())
+        )
+        pytest.fail(
+            f"background snapshot refresh did not finish within {timeout}s: {stuck}"
+        )
+
+
+def _join_refresh(key, timeout: float = 5.0) -> None:
+    """Wait on ``key``'s refresh event (if running), then assert it drained."""
+    inf = _inflight.get(key)
+    if inf is not None:
+        event = inf.get("event")
+        assert event is not None and event.wait(timeout=timeout), (
+            f"background refresh for {key} never finished"
+        )
+    assert key not in _inflight
 
 
 def test_ttl_constants_and_predicate_mapping(monkeypatch):
@@ -930,11 +961,9 @@ def test_live_age_past_ttl_serves_stale_and_refreshes_in_background(client, mock
     assert body["cached"] is True and body["stale"] is True
     assert body["rows"][0]["symbol"] == "SEEDED"
     assert body["as_of"] == "2026-01-05T00:00:00+05:30"
-    assert _wait_for(lambda: mock_tv.call_count == 1)
-    assert _wait_for(
-        lambda: key in _cache and _cache[key]["rows"][0]["symbol"] == "LIVE"
-    )
-    assert _wait_for(lambda: key not in _inflight)
+    _join_refresh(key)
+    assert mock_tv.call_count == 1
+    assert _cache[key]["rows"][0]["symbol"] == "LIVE"
 
 
 def test_live_transition_ignores_pre_open_expires_at(client, mock_tv, monkeypatch):
@@ -951,11 +980,9 @@ def test_live_transition_ignores_pre_open_expires_at(client, mock_tv, monkeypatc
     # Not a warm hit: read-time freshness used the live TTL, not expires_at.
     assert body["cached"] is True and body["stale"] is True
     assert body["rows"][0]["symbol"] == "SEEDED"
-    assert _wait_for(lambda: mock_tv.call_count == 1)
-    assert _wait_for(
-        lambda: key in _cache and _cache[key]["rows"][0]["symbol"] == "OPEN"
-    )
-    assert _wait_for(lambda: key not in _inflight)
+    _join_refresh(key)
+    assert mock_tv.call_count == 1
+    assert _cache[key]["rows"][0]["symbol"] == "OPEN"
 
 
 def test_force_with_expired_live_frame_still_scans(client, mock_tv, monkeypatch):
@@ -993,11 +1020,9 @@ def test_closed_age_61s_serves_stale_and_refreshes(client, mock_tv):
 
     assert body["cached"] is True and body["stale"] is True
     assert body["rows"][0]["symbol"] == "SEEDED"
-    assert _wait_for(lambda: mock_tv.call_count == 1)
-    assert _wait_for(
-        lambda: key in _cache and _cache[key]["rows"][0]["symbol"] == "BG"
-    )
-    assert _wait_for(lambda: key not in _inflight)
+    _join_refresh(key)
+    assert mock_tv.call_count == 1
+    assert _cache[key]["rows"][0]["symbol"] == "BG"
 
 
 def test_force_bypasses_live_ttl_then_cooldown_caches(client, mock_tv, monkeypatch):
@@ -1043,8 +1068,8 @@ def test_live_upstream_failure_falls_back_to_memory_stale(client, mock_tv, monke
 
     assert body["cached"] is True and body["stale"] is True
     assert body["rows"][0]["symbol"] == "SEEDED"
-    assert _wait_for(lambda: mock_tv.call_count == 1)
-    assert _wait_for(lambda: key not in _inflight)
+    _join_refresh(key)
+    assert mock_tv.call_count == 1
 
 
 def test_live_expired_entry_with_filters_serves_stale_without_blocking_singleflight(client, mock_tv, monkeypatch):
@@ -1307,18 +1332,49 @@ def test_build_snapshot_rejects_bad_universe():
 
 
 
+@contextmanager
+def _gated_singleflight_scan(expected_joiners: int):
+    """TV scan stub that cannot finish until every concurrent caller joins.
+
+    Replaces the old ``sleep(0.25)`` race: the winner stays inside the scan
+    until ``expected_joiners`` other callers have been handed its in-flight
+    entry, so every caller deterministically shares the winner's result
+    instead of depending on thread scheduling under CI load.
+    """
+    real_claim = snapshot_mod._claim_slot
+    joined = {"n": 0}
+    all_joined = threading.Event()
+    lock = threading.Lock()
+
+    def counting_claim(key):
+        inf, winner = real_claim(key)
+        if not winner:
+            with lock:
+                joined["n"] += 1
+                if joined["n"] >= expected_joiners:
+                    all_joined.set()
+        return inf, winner
+
+    def scan(*args, **kwargs):
+        if not all_joined.wait(timeout=5):
+            raise AssertionError(
+                f"only {joined['n']}/{expected_joiners} callers joined the scan"
+            )
+        return _frame([RELIANCE_ROW])
+
+    with patch.object(snapshot_mod, "_claim_slot", counting_claim), \
+            patch("api.market_screen.snapshot.scan_frame", side_effect=scan) as scan_mock, \
+            patch("api.market_screen.snapshot.tv_feed_status",
+                  return_value={"mode": "streaming"}):
+        yield scan_mock
+
+
 def test_singleflight_concurrent_misses_are_one_scan():
     """8 concurrent cold misses for the same key produce exactly 1 TV scan."""
     _cache.clear()
     _inflight.clear()
 
-    def slow_scan(*args, **kwargs):
-        sleep(0.25)
-        return _frame([RELIANCE_ROW])
-
-    with patch("api.market_screen.snapshot.scan_frame", side_effect=slow_scan) as scan, \
-            patch("api.market_screen.snapshot.tv_feed_status",
-                  return_value={"mode": "streaming"}):
+    with _gated_singleflight_scan(expected_joiners=7) as scan:
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(
                 lambda _: build_snapshot("all_equity", MAX_LIMIT), range(8)))
@@ -1334,13 +1390,7 @@ def test_singleflight_force_requests_are_one_scan():
     _cache.clear()
     _inflight.clear()
 
-    def slow_scan(*args, **kwargs):
-        sleep(0.25)
-        return _frame([RELIANCE_ROW])
-
-    with patch("api.market_screen.snapshot.scan_frame", side_effect=slow_scan) as scan, \
-            patch("api.market_screen.snapshot.tv_feed_status",
-                  return_value={"mode": "streaming"}):
+    with _gated_singleflight_scan(expected_joiners=7) as scan:
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(
                 lambda _: build_snapshot("all_equity", MAX_LIMIT, True), range(8)))
@@ -1362,22 +1412,20 @@ def test_concurrent_stale_reads_launch_one_refresh():
     _seed_entry(key, age_sec=OFF_TTL_SECONDS + 30)  # expired in live and closed markets
     stale_rows = [dict(row) for row in _cache[key]["rows"]]
 
-    def slow_scan(*args, **kwargs):
-        sleep(0.3)
-        return _frame([RELIANCE_ROW])
-
-    with patch("api.market_screen.snapshot.scan_frame", side_effect=slow_scan) as scan, \
-            patch("api.market_screen.snapshot.tv_feed_status",
-                  return_value={"mode": "streaming"}):
+    with _gated_tv_scan() as (scan, started, release, _outcome):
         with ThreadPoolExecutor(max_workers=5) as pool:
             results = list(pool.map(
                 lambda _: build_snapshot("all_equity", MAX_LIMIT), range(5)))
-        assert _wait_for(lambda: not _inflight)
+        assert started.wait(timeout=5)
+        entry = _inflight[key]
 
         assert scan.call_count == 1  # N stale serves, one upstream refresh
         for result in results:
             assert result["stale"] is True and result["cached"] is True
             assert result["rows"] == stale_rows  # stale body, served immediately
+
+        release.set()
+        assert entry["event"].wait(timeout=5), "refresh never signalled"
 
         fresh = build_snapshot("all_equity", MAX_LIMIT)
         assert fresh["stale"] is False and fresh["cached"] is True
@@ -1405,11 +1453,11 @@ def test_failed_background_refresh_retries_next_time():
                   return_value={"mode": "streaming"}):
         first = build_snapshot("all_equity", MAX_LIMIT)
         assert first["stale"] is True
-        assert _wait_for(lambda: not _inflight)  # failed refresh cleared its slot
+        _join_refresh(key)  # failed refresh cleared its slot
 
         second = build_snapshot("all_equity", MAX_LIMIT)  # retries, not poisoned
         assert second["stale"] is True
-        assert _wait_for(lambda: not _inflight)
+        _join_refresh(key)
 
         assert calls["n"] == 2  # one failed + one retried upstream call
         fresh = build_snapshot("all_equity", MAX_LIMIT)
@@ -1429,34 +1477,31 @@ def test_cold_start_serves_disk_stale_snapshot():
                          time() - 120, "2026-01-05T00:00:00+05:30",
                          "streaming", stored_rows)
 
-    def slow_scan(*args, **kwargs):
-        sleep(0.5)
-        return _frame([dict(RELIANCE_ROW, name="NSE:TATA")])
-
-    with patch("api.market_screen.snapshot.scan_frame", side_effect=slow_scan) as scan, \
-            patch("api.market_screen.snapshot.tv_feed_status",
-                  return_value={"mode": "streaming"}):
+    with _gated_tv_scan() as (scan, started, release, outcome):
         out = build_snapshot("all_equity", MAX_LIMIT)
+        assert started.wait(timeout=5)
+        key = ("all_equity", MAX_LIMIT)
+        assert key in _inflight  # background refresh was started
+        inflight_entry = _inflight[key]
 
-    # Served from disk immediately: no synchronous scan, rows are the disk
-    # payload (symbol RELIANCE), not a fresh TATA scan.
-    assert out["stale"] is True and out["cached"] is False
-    assert out["rows"][0]["symbol"] == "RELIANCE"
-    assert out["rows"] == stored_rows
-    assert out["age_sec"] > 60
+        # Served from disk immediately: no synchronous scan, rows are the disk
+        # payload (symbol RELIANCE), not a fresh TATA scan.
+        assert out["stale"] is True and out["cached"] is False
+        assert out["rows"][0]["symbol"] == "RELIANCE"
+        assert out["rows"] == stored_rows
+        assert out["age_sec"] > 60
 
-    key = ("all_equity", MAX_LIMIT)
-    assert key in _inflight  # background refresh was started
-    inflight_entry = _inflight[key]
-    inflight_entry["event"].wait(timeout=5)
-    assert scan.call_count == 1
-    assert key not in _inflight  # the finished refresh releases its slot
+        outcome["rows"] = _frame([dict(RELIANCE_ROW, name="NSE:TATA")])
+        release.set()
+        assert inflight_entry["event"].wait(timeout=5)
+        assert scan.call_count == 1
+        assert key not in _inflight  # the finished refresh releases its slot
 
-    # Cache is now warm: next request is a fresh hit with the scanned rows.
-    out2 = build_snapshot("all_equity", MAX_LIMIT)
-    assert out2["cached"] is True and out2["stale"] is False
-    assert out2["rows"][0]["symbol"] == "TATA"
-    assert scan.call_count == 1
+        # Cache is now warm: next request is a fresh hit with the scanned rows.
+        out2 = build_snapshot("all_equity", MAX_LIMIT)
+        assert out2["cached"] is True and out2["stale"] is False
+        assert out2["rows"][0]["symbol"] == "TATA"
+        assert scan.call_count == 1
 
 
 def test_disk_stale_too_old_is_not_served():
@@ -1848,13 +1893,7 @@ def test_force_singleflight_collapses_after_poisoned_slot():
         "update_mode": None, "rows": None, "exc": RuntimeError("dead"),
     }
 
-    def slow_scan(*args, **kwargs):
-        sleep(0.25)
-        return _frame([RELIANCE_ROW])
-
-    with patch("api.market_screen.snapshot.scan_frame", side_effect=slow_scan) as scan, \
-            patch("api.market_screen.snapshot.tv_feed_status",
-                  return_value={"mode": "streaming"}):
+    with _gated_singleflight_scan(expected_joiners=7) as scan:
         with ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(
                 lambda _: build_snapshot("all_equity", MAX_LIMIT, True), range(8)))
