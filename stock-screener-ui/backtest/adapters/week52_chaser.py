@@ -1,8 +1,8 @@
 """Week52Chaser candle adapter (plug-and-play alternative to the legacy sim path).
 
-Replicates, bar-for-bar over arrays, the legacy ``Week52ChaserNautilusStrategy``
-+ ``Week52NautilusMixin`` behaviour used by
-``backtest.strategies.week52_chaser.run_single_stock_backtest``:
+Replicates, bar-for-bar over arrays, the legacy Week52 chaser behaviour that
+used to live in ``backtest.strategies.week52_chaser`` /
+``run_single_stock_backtest``:
 
 - The 52W high tracker appends the current bar's high, caps its list at 252,
   then computes the max *excluding* the current bar. Over the full frame that

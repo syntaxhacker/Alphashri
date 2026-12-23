@@ -19,7 +19,7 @@ from backtest.candle_engine import CandleData, build_trade_record
 
 
 class SrBreakoutCandleAdapter:
-    """Array-engine port of SRBreakoutNautilusStrategy (plug-and-play adapter)."""
+    """Array-engine port of the legacy SR breakout strategy (plug-and-play adapter)."""
 
     def run_on_candles(self, candles: CandleData, params: dict, symbol: str) -> list[dict]:
         params = params or {}

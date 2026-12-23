@@ -863,9 +863,9 @@ def test_candle_matches_variant_goldens(fake_fetch, monkeypatch, case_id, overri
 
 def test_adapter_direct_matches_golden(fake_fetch, monkeypatch):
     from backtest.adapters.week52_chaser import CandleData, Week52ChaserCandleAdapter
-    from backtest.utils import normalize_df_for_nautilus
+    from backtest.utils import normalize_ohlcv_utc
 
-    df_copy = normalize_df_for_nautilus(_make_frame())
+    df_copy = normalize_ohlcv_utc(_make_frame())
     trades = Week52ChaserCandleAdapter().run_on_candles(
         CandleData.from_frame(df_copy), dict(PARAMS), SYMBOL
     )
@@ -935,10 +935,10 @@ def test_candle_filter_lookup_error_fails_closed_and_continues(monkeypatch, capl
     # raises, mirroring a corrupt lookup input.
     import backtest.adapters.week52_chaser as chaser_adapter
     from backtest.adapters.week52_chaser import CandleData, Week52ChaserCandleAdapter
-    from backtest.utils import normalize_df_for_nautilus
+    from backtest.utils import normalize_ohlcv_utc
 
     logger_name = "backtest.strategies.week52_chaser"
-    normalized = normalize_df_for_nautilus(_make_frame(seed=2))
+    normalized = normalize_ohlcv_utc(_make_frame(seed=2))
     candles = CandleData.from_frame(normalized)
     params = dict(PARAMS)
     params.update(enable_filters=True, cooldown_days=1)

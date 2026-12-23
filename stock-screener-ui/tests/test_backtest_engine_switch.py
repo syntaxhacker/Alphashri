@@ -61,12 +61,6 @@ from backtest.strategies import list_strategies
 assert sim.is_installed(), "the explicit sim engine must install the shim"
 ids = [row["id"] for row in list_strategies()]
 assert len(ids) >= 18, f"expected >=18 strategies, got {len(ids)}: {ids}"
-
-import backtest.strategies.orb as orb
-
-assert getattr(orb, "_NAUTILUS_AVAILABLE", False) is True, (
-    "orb must see nautilus_trader available under the sim engine"
-)
 print("SIM_OK", len(ids))
 '''
 
@@ -83,12 +77,6 @@ assert 'nautilus_trader' not in sys.modules, "candle must not register nautilus_
 assert not [m for m in sys.modules if m.startswith('nautilus_trader')], "no nautilus modules"
 ids = [row["id"] for row in list_strategies()]
 assert len(ids) >= 18, f"expected >=18 strategies, got {len(ids)}: {ids}"
-
-import backtest.strategies.orb as orb
-
-assert getattr(orb, "_NAUTILUS_AVAILABLE", False) is False, (
-    "orb must see nautilus_trader unavailable under candle (no shim)"
-)
 print("CANDLE_OK", len(ids))
 '''
 

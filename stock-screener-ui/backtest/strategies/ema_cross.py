@@ -9,66 +9,15 @@ Backtest behavior:
 - Exit at EOD; force flat when the IST date changes (EMA history resets there)
 """
 
-import sys
-import os
-from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional
-from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Dict, List
 
 import config
 IST = config.IST
 
 import pandas as pd
 
-# Guarded for DRY.
-try:
-    from nautilus_trader.backtest.config import BacktestEngineConfig
-    from nautilus_trader.backtest.engine import BacktestEngine
-    from nautilus_trader.model import BarType, InstrumentId, Money, Symbol, TraderId, Venue
-    from nautilus_trader.model.currencies import INR
-    from nautilus_trader.model.enums import AccountType, OmsType, OrderSide
-    from nautilus_trader.model.instruments import Equity
-    from nautilus_trader.model.objects import Price, Quantity
-    from nautilus_trader.persistence.wranglers import BarDataWrangler
-    from nautilus_trader.trading.strategy import Strategy
-    from nautilus_trader.config import StrategyConfig
-    _NAUTILUS_AVAILABLE = True
-except ImportError:
-    BacktestEngineConfig = None  # type: ignore
-    BacktestEngine = None  # type: ignore
-    BarType = None  # type: ignore
-    InstrumentId = None  # type: ignore
-    Money = None  # type: ignore
-    Symbol = None  # type: ignore
-    TraderId = None  # type: ignore
-    Venue = None  # type: ignore
-    INR = None  # type: ignore
-    AccountType = None  # type: ignore
-    OmsType = None  # type: ignore
-    OrderSide = None  # type: ignore
-    Equity = None  # type: ignore
-    Price = None  # type: ignore
-    Quantity = None  # type: ignore
-    BarDataWrangler = None  # type: ignore
-    Strategy = object  # type: ignore
-    StrategyConfig = object  # type: ignore
-    _NAUTILUS_AVAILABLE = False
-
-# An importable nautilus_trader whose StrategyConfig rejects kw_only
-# subclassing (e.g. a partial test stub) must count as unavailable:
-# otherwise the guarded *Config classes below fail module import.
-if _NAUTILUS_AVAILABLE:
-    try:
-        class _StrategyConfigKwOnlyProbe(StrategyConfig, kw_only=True):
-            pass
-    except TypeError:
-        _NAUTILUS_AVAILABLE = False
-        StrategyConfig = object  # type: ignore
-    else:
-        del _StrategyConfigKwOnlyProbe
-
-from .base import BaseStrategy, StrategyParam, get_ist_time
-from ..costs import calculate_trading_costs
+from .base import BaseStrategy, StrategyParam
 from ..stats import compute_stats
 from trading.indicators import ema as _calculate_ema
 
@@ -83,13 +32,6 @@ def calculate_ema(prices: List[float], period: int) -> float:
     Wrapper for backward compatibility. Delegates to shared utility.
     """
     return _calculate_ema(prices, period)
-
-
-def _candle_engine_selected() -> bool:
-    """True when BACKTEST_ENGINE=candle. A bogus value raises ValueError."""
-    from backtest.adapters import get_engine_name
-
-    return get_engine_name() == "candle"
 
 
 def _max_eligible_bars_per_session(df: pd.DataFrame) -> int:
@@ -211,71 +153,9 @@ def _session_ema_values(closes, ist_index, period: int):
     return out
 
 
-def _legacy_trades_on_frame(df_copy, symbol, ema_fast_period, ema_slow_period, sl_pct, tp_pct, trade_size, timeframe, enable_shorts, cooldown_bars):
-    """Legacy nautilus/sim engine path, extracted verbatim from run_single_stock_backtest.
-
-    Returns the trade list, or None when the wrangler produced no bars
-    (the caller maps that to the historical 'No bars' error result).
-    """
-    venue = Venue("SIMULATED")
-    instrument_id = InstrumentId.from_str(f"{symbol}.{venue}")
-    instrument = Equity(
-        instrument_id=instrument_id,
-        raw_symbol=Symbol(symbol),
-        currency=INR,
-        price_precision=2,
-        price_increment=Price.from_str("0.01"),
-        lot_size=Quantity.from_str("1"),
-        ts_event=0,
-        ts_init=0,
-        isin=None,
-    )
-
-    bar_type = BarType.from_str(f"{instrument_id}-{timeframe}-MINUTE-LAST-EXTERNAL")
-    wrangler = BarDataWrangler(bar_type=bar_type, instrument=instrument)
-    bars = wrangler.process(df_copy)
-    if not bars:
-        return None
-
-    config = EMACrossConfig(
-        instrument_id=instrument_id,
-        bar_type=bar_type,
-        ema_fast_period=ema_fast_period,
-        ema_slow_period=ema_slow_period,
-        sl_pct=sl_pct,
-        tp_pct=tp_pct,
-        trade_size=trade_size,
-        enable_shorts=enable_shorts,
-        cooldown_bars=cooldown_bars,
-        historical_df=df_copy,
-    )
-
-    engine = BacktestEngine(config=BacktestEngineConfig(trader_id=TraderId("BACKTESTER-001")))
-    account_type = AccountType.MARGIN if enable_shorts else AccountType.CASH
-    engine.add_venue(
-        venue=venue,
-        oms_type=OmsType.NETTING,
-        account_type=account_type,
-        base_currency=INR,
-        starting_balances=[Money(1_000_000, INR)],
-    )
-    engine.add_instrument(instrument)
-    engine.add_data(bars)
-    strategy = EMACrossNautilusStrategy(config=config)
-    engine.add_strategy(strategy=strategy)
-    engine.run()
-
-    trades = strategy.trades
-    engine.dispose()
-    return trades
-
-
 def run_single_stock_backtest(args):
     """Run backtest for a single stock in isolation."""
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
-
-    if not _NAUTILUS_AVAILABLE and not _candle_engine_selected():
-        return {"symbol": symbol, "success": False, "error": "nautilus_trader not available (requires Rust toolchain per AGENTS.md)"}
 
     try:
         from backtest.utils import get_upstox_client_from_db, get_upstox_client_with_token
@@ -339,36 +219,25 @@ def run_single_stock_backtest(args):
                 ),
             }
 
-        if _candle_engine_selected():
-            from ..candle_engine import CandleData
+        from ..candle_engine import CandleData
 
-            trades = get_adapter("ema_cross").run_on_candles(
-                CandleData.from_frame(df_copy),
-                {
-                    'ema_fast_period': ema_fast_period,
-                    'ema_slow_period': ema_slow_period,
-                    'stop_loss_pct': sl_pct,
-                    'take_profit_pct': tp_pct,
-                    'trade_size': trade_size,
-                    'timeframe': timeframe,
-                    'enable_shorts': enable_shorts,
-                    'cooldown_bars': cooldown_bars,
-                },
-                symbol,
-            )
-            if trades is None:
-                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
-            trades = validate_trades(trades, context="ema_cross")
-        else:
-            trades = _legacy_trades_on_frame(
-                df_copy, symbol,
-                ema_fast_period=ema_fast_period, ema_slow_period=ema_slow_period,
-                sl_pct=sl_pct, tp_pct=tp_pct, trade_size=trade_size,
-                timeframe=timeframe, enable_shorts=enable_shorts,
-                cooldown_bars=cooldown_bars,
-            )
-            if trades is None:
-                return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+        trades = get_adapter("ema_cross").run_on_candles(
+            CandleData.from_frame(df_copy),
+            {
+                'ema_fast_period': ema_fast_period,
+                'ema_slow_period': ema_slow_period,
+                'stop_loss_pct': sl_pct,
+                'take_profit_pct': tp_pct,
+                'trade_size': trade_size,
+                'timeframe': timeframe,
+                'enable_shorts': enable_shorts,
+                'cooldown_bars': cooldown_bars,
+            },
+            symbol,
+        )
+        if trades is None:
+            return {'symbol': symbol, 'success': False, 'error': 'No bars'}
+        trades = validate_trades(trades, context="ema_cross")
 
         candle_data = {
             # Keep a tz-aware index's offset: get_visuals needs it to know the
@@ -441,245 +310,6 @@ def run_single_stock_backtest(args):
         return {'symbol': symbol, 'success': False, 'error': str(e)}
 
 
-if _NAUTILUS_AVAILABLE:
-    class EMACrossNautilusStrategy(Strategy):
-        """EMA Crossover implementation using NautilusTrader."""
-
-        def __init__(self, config: 'EMACrossConfig'):
-            super().__init__(config)
-            self._instrument_id = config.instrument_id
-            self._bar_type = config.bar_type
-            self._ema_fast_period = config.ema_fast_period
-            self._ema_slow_period = config.ema_slow_period
-            self._sl_pct = config.sl_pct
-            self._tp_pct = config.tp_pct
-            self._trade_size = config.trade_size
-            self._enable_shorts = config.enable_shorts
-            self._cooldown_bars = config.cooldown_bars
-            self._historical_df = config.historical_df
-
-            self._current_date = None
-            self._entry_price = None
-            self._position_side = None
-            self._last_exit_bar = None
-            self._bar_number = 0
-
-            self.trades = []
-            self._current_entry_time = None
-            self._sl_price = None
-            self._tp_price = None
-            self._entry_ema_fast = None
-            self._entry_ema_slow = None
-
-            self._close_prices: List[float] = []
-            self._prev_ema_fast = None
-            self._prev_ema_slow = None
-
-        def _clear_position_state(self):
-            """Drop every per-position field (entry, SL/TP, entry EMAs)."""
-            self._position_side = None
-            self._entry_price = None
-            self._current_entry_time = None
-            self._sl_price = None
-            self._tp_price = None
-            self._entry_ema_fast = None
-            self._entry_ema_slow = None
-
-        def on_start(self):
-            self.subscribe_bars(self._bar_type)
-
-        def on_bar(self, bar):
-            hour, minute, date = get_ist_time(bar.ts_event)
-            cur_min = hour * 60 + minute
-            close_f = float(bar.close)
-            bar_time = datetime.fromtimestamp(bar.ts_event / 1_000_000_000, tz=timezone.utc)
-            bar_time_ist = bar_time.astimezone(IST)
-
-            self._bar_number += 1
-
-            if self._current_date != date:
-                if self._position_side is not None:
-                    # No EOD bar on the previous session used to carry the
-                    # position into a day whose EMA history restarts. Close it
-                    # on the first bar we see, then force flat.
-                    positions = self.cache.positions_open(instrument_id=self._instrument_id)
-                    if positions:
-                        ema_fast = calculate_ema(self._close_prices, self._ema_fast_period) if self._close_prices else 0.0
-                        ema_slow = calculate_ema(self._close_prices, self._ema_slow_period) if self._close_prices else 0.0
-                        self._exit(bar, positions[0], "EOD", bar_time_ist, ema_fast, ema_slow)
-                self._clear_position_state()
-                self._current_date = date
-                self._last_exit_bar = None
-                self._close_prices = []
-                self._prev_ema_fast = None
-                self._prev_ema_slow = None
-
-            mkt_open = 9 * 60 + 15
-
-            if cur_min < mkt_open:
-                return
-
-            if cur_min >= 14 * 60 + 45:
-                positions = self.cache.positions_open(instrument_id=self._instrument_id)
-                if positions:
-                    ema_fast = calculate_ema(self._close_prices, self._ema_fast_period) if self._close_prices else 0.0
-                    ema_slow = calculate_ema(self._close_prices, self._ema_slow_period) if self._close_prices else 0.0
-                    self._exit(bar, positions[0], "EOD", bar_time_ist, ema_fast, ema_slow)
-                return
-
-            self._close_prices.append(close_f)
-
-            if len(self._close_prices) < self._ema_slow_period:
-                return
-
-            ema_fast = calculate_ema(self._close_prices, self._ema_fast_period)
-            ema_slow = calculate_ema(self._close_prices, self._ema_slow_period)
-
-            positions = self.cache.positions_open(instrument_id=self._instrument_id)
-            if positions:
-                self._manage(bar, positions[0], bar_time_ist, ema_fast, ema_slow)
-                return
-
-            if self._prev_ema_fast is not None and self._prev_ema_slow is not None:
-                bullish_cross = self._prev_ema_fast <= self._prev_ema_slow and ema_fast > ema_slow
-                bearish_cross = self._prev_ema_fast >= self._prev_ema_slow and ema_fast < ema_slow
-
-                if bullish_cross:
-                    self._check_entry("LONG", close_f, bar_time_ist, ema_fast, ema_slow)
-                elif bearish_cross and self._enable_shorts:
-                    self._check_entry("SHORT", close_f, bar_time_ist, ema_fast, ema_slow)
-
-            self._prev_ema_fast = ema_fast
-            self._prev_ema_slow = ema_slow
-
-        def _check_entry(self, side: str, close_f: float, bar_time_ist: datetime, ema_fast: float, ema_slow: float):
-            if self._last_exit_bar is not None and self._cooldown_bars > 0:
-                if (self._bar_number - self._last_exit_bar) < self._cooldown_bars:
-                    return
-
-            order_side = OrderSide.BUY if side == "LONG" else OrderSide.SELL
-            order = self.order_factory.market(
-                instrument_id=self._instrument_id,
-                order_side=order_side,
-                quantity=Quantity.from_str(str(self._trade_size)),
-            )
-            self.submit_order(order)
-            self._position_side = side
-            self._entry_price = close_f
-            if side == "SHORT":
-                self._sl_price = close_f * (1 + self._sl_pct / 100)
-                self._tp_price = close_f * (1 - self._tp_pct / 100)
-            else:
-                self._sl_price = close_f * (1 - self._sl_pct / 100)
-                self._tp_price = close_f * (1 + self._tp_pct / 100)
-            self._current_entry_time = bar_time_ist
-            self._entry_ema_fast = ema_fast
-            self._entry_ema_slow = ema_slow
-
-        def _manage(self, bar, position, bar_time_ist, ema_fast: float, ema_slow: float):
-            cur_price = float(bar.close)
-
-            if self._position_side == "SHORT":
-                pnl_pct = ((self._entry_price - cur_price) / self._entry_price) * 100
-            else:
-                pnl_pct = ((cur_price - self._entry_price) / self._entry_price) * 100
-
-            if pnl_pct >= self._tp_pct:
-                self._exit(bar, position, "TP", bar_time_ist, ema_fast, ema_slow)
-            elif pnl_pct <= -self._sl_pct:
-                self._exit(bar, position, "SL", bar_time_ist, ema_fast, ema_slow)
-
-        def _exit(self, bar, position, reason, bar_time_ist, ema_fast: float, ema_slow: float):
-            cur_price = float(bar.close)
-            pos_qty = int(float(position.quantity)) if position.quantity else 0
-
-            if self._position_side == "SHORT":
-                gross_pnl = (self._entry_price - cur_price) * abs(pos_qty)
-                gross_pnl_pct = ((self._entry_price - cur_price) / self._entry_price) * 100
-            else:
-                gross_pnl = (cur_price - self._entry_price) * abs(pos_qty)
-                gross_pnl_pct = ((cur_price - self._entry_price) / self._entry_price) * 100
-
-            costs = calculate_trading_costs(
-                self._entry_price, cur_price, abs(pos_qty), side=self._position_side or "LONG"
-            )
-            net_pnl = gross_pnl - costs['total_costs']
-            net_pnl_pct = (net_pnl / (self._entry_price * abs(pos_qty))) * 100 if pos_qty != 0 else 0
-
-            hold_minutes = 0
-            if self._current_entry_time and bar_time_ist:
-                hold_minutes = int((bar_time_ist - self._current_entry_time).total_seconds() / 60)
-
-            entry_ema_fast = getattr(self, '_entry_ema_fast', None)
-            entry_ema_slow = getattr(self, '_entry_ema_slow', None)
-            if entry_ema_fast is None:
-                entry_ema_fast = ema_fast
-            if entry_ema_slow is None:
-                entry_ema_slow = ema_slow
-            _sl_price = getattr(self, '_sl_price', None)
-            _tp_price = getattr(self, '_tp_price', None)
-            if (_sl_price is None or _tp_price is None) and self._entry_price:
-                _ep = float(self._entry_price)
-                if self._position_side == "SHORT":
-                    _sl_price = _ep * (1 + self._sl_pct / 100) if _sl_price is None else _sl_price
-                    _tp_price = _ep * (1 - self._tp_pct / 100) if _tp_price is None else _tp_price
-                else:
-                    _sl_price = _ep * (1 - self._sl_pct / 100) if _sl_price is None else _sl_price
-                    _tp_price = _ep * (1 + self._tp_pct / 100) if _tp_price is None else _tp_price
-
-            self.trades.append({
-                'entry_price': self._entry_price,
-                'exit_price': cur_price,
-                'entry_time': self._current_entry_time.strftime('%Y-%m-%dT%H:%M') if self._current_entry_time else None,
-                'exit_time': bar_time_ist.strftime('%Y-%m-%dT%H:%M') if bar_time_ist else None,
-                'quantity': abs(pos_qty),
-                'gross_pnl': gross_pnl,
-                'gross_pnl_pct': gross_pnl_pct,
-                'trading_costs': costs['total_costs'],
-                'net_pnl': net_pnl,
-                'net_pnl_pct': net_pnl_pct,
-                'exit_reason': reason,
-                'hold_duration_minutes': hold_minutes,
-                'date': self._current_entry_time.strftime('%Y-%m-%d') if self._current_entry_time else None,
-                'side': self._position_side,
-                'ema_fast': round(entry_ema_fast, 2),
-                'ema_slow': round(entry_ema_slow, 2),
-                'sl_price': round(_sl_price, 2) if isinstance(_sl_price, (int, float)) else None,
-                'tp_price': round(_tp_price, 2) if isinstance(_tp_price, (int, float)) else None,
-            })
-
-            self.close_all_positions(self._instrument_id)
-            self._clear_position_state()
-            self._last_exit_bar = self._bar_number
-
-        def on_stop(self):
-            pass
-
-        def on_reset(self):
-            self._current_date = None
-            self._last_exit_bar = None
-            self._bar_number = 0
-            self._clear_position_state()
-            self._close_prices = []
-            self._prev_ema_fast = None
-            self._prev_ema_slow = None
-
-
-    class EMACrossConfig(StrategyConfig, kw_only=True):
-        """Configuration for EMA Crossover strategy."""
-        instrument_id: InstrumentId
-        bar_type: BarType
-        ema_fast_period: int = 9
-        ema_slow_period: int = 21
-        sl_pct: float = 1.0
-        tp_pct: float = 1.5
-        trade_size: int = 100
-        enable_shorts: bool = False
-        cooldown_bars: int = 3
-        historical_df: Optional[pd.DataFrame] = None
-else:
-    EMACrossNautilusStrategy = None
-    EMACrossConfig = None
 class EMACrossStrategy(BaseStrategy):
     """EMA Crossover Strategy - API wrapper."""
 
@@ -936,7 +566,3 @@ class EMACrossStrategy(BaseStrategy):
                 {'label': f'EMA {ema_slow_period}', 'color': '#ee5253', 'data': ema_slow},
             ]
         }
-
-if not _NAUTILUS_AVAILABLE:
-    EMACrossNautilusStrategy = None
-    # EMACrossConfig may be guarded or not needed

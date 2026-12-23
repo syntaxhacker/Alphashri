@@ -1,9 +1,10 @@
 """SMC candle-engine adapter.
 
-Array-fed state machine translation of ``SMCNautilusStrategy`` in
-backtest/strategies/smc.py (on_bar/_check_entry/_manage/_exit) over
+Array-fed state machine translation of the legacy SMC ``on_bar`` /
+``_check_entry`` / ``_manage`` / ``_exit`` logic that used to live in
+backtest/strategies/smc.py, over
 :class:`backtest.candle_engine.CandleData` arrays — no Bar/Price objects,
-no sim/nautilus engine. The loop replicates the legacy ``on_bar`` order
+no simulation engine. The loop replicates the legacy ``on_bar`` order
 bar-for-bar: 17:xx IST bars and 15:30+ IST bars return before the bar
 counter increments or the day-scoped history lists are touched; swing
 history is the current IST day's bars only; a position blocks entries and

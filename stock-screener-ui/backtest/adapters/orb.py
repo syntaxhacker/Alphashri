@@ -1,10 +1,11 @@
 """ORB candle-engine adapter.
 
-Faithful array translation of ``ORBNautilusStrategy.on_bar`` /
-``_check_entry`` / ``_manage`` / ``_exit`` (backtest/strategies/orb.py)
-over :class:`backtest.candle_engine.CandleData` arrays. Fills are at the
-signal bar's close for entries and for SL/TP/EOD exits alike (the legacy
-``_exit`` always used ``float(bar.close)``), exactly as the old engine did.
+Faithful array translation of the legacy ``on_bar`` /
+``_check_entry`` / ``_manage`` / ``_exit`` logic that used to live in
+``backtest/strategies/orb.py`` over :class:`backtest.candle_engine.CandleData`
+arrays. Fills are at the signal bar's close for entries and for SL/TP/EOD
+exits alike (the legacy ``_exit`` always used ``float(bar.close)``), exactly
+as the old engine did.
 
 The optional ``days`` window only gates entries: the full frame is always
 simulated (opening ranges and position state keep their normal warm-up), and
@@ -49,8 +50,8 @@ def orb_entry_window(days, first_session, last_session, today=None):
     Normally ``[today - days, today]``. A frame whose last session is before
     the window start (a replay of historical data) is evaluated over its own
     trailing ``days`` instead, so an old frame still tests the requested span
-    rather than silently trading nothing. Shared by the candle adapter, the
-    legacy nautilus strategy and the chart payload so all three agree.
+    rather than silently trading nothing. Shared by the candle adapter and the
+    chart payload so both agree.
     """
     days = _normalise_days(days)
     if days is None:

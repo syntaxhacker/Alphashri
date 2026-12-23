@@ -190,11 +190,9 @@ def first_hit(c, start, side, sl_price=None, tp_price=None, end=None):
 
 
 def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side, exit_reason, extra=None, sl_price=None, tp_price=None) -> dict:
-    """Build a trade record identical to the legacy common record builder.
+    """Build a trade record field-for-field compatible with the legacy builder.
 
-    Field-for-field compatible with
-    ``NautilusBacktestMixin._build_common_trade_record`` /
-    ``_calc_pnl_and_costs`` in ``backtest/strategies/base.py``, including
+    Matches the record the old strategy-instance builder produced, including
     side-aware costs (the trade ``side`` is threaded into
     ``calculate_trading_costs`` so SHORT legs are not charged as LONG), for
     every field a free function can know. The one exception is the legacy
@@ -202,8 +200,6 @@ def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side
     attributes when neither an argument nor ``extra`` supplies them; without
     ``self`` there is nothing to fall back to, so callers pass ``sl_price`` /
     ``tp_price`` explicitly (or via ``extra``), which are honoured here.
-    ``_common_exit_long`` in the legacy mixin routes through
-    ``_build_common_trade_record``, so the 52W path uses that builder.
     """
     if side == "SHORT":
         gross_pnl = (entry_price - exit_price) * abs(qty)

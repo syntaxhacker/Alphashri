@@ -1,6 +1,6 @@
 """EMA Cross candle adapter.
 
-Faithful array translation of the legacy nautilus/sim ``on_bar`` logic in
+Faithful array translation of the legacy ``on_bar`` logic that used to live in
 ``backtest/strategies/ema_cross.py``. Verified against that code:
 
 * EMA is ``trading.indicators.ema`` (pandas-ta): SMA-seeded at the period-th
