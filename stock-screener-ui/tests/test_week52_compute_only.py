@@ -494,6 +494,60 @@ class TestFreshnessGuard:
         assert entry["close"] == 200.0 + 374
 
 
+class TestTapeSettleWait:
+    @staticmethod
+    def _ist(hour, minute, second=0):
+        return datetime(2026, 12, 7, hour, minute, second, tzinfo=config.IST)
+
+    def test_waits_only_before_the_settle_buffer_on_the_expected_day(self):
+        expected = date(2026, 12, 7)
+
+        assert batch.settle_wait_seconds(expected, self._ist(15, 40)) == 300
+        assert batch.settle_wait_seconds(expected, self._ist(15, 44, 59)) == 1
+        assert batch.settle_wait_seconds(expected, self._ist(15, 45)) == 0
+        assert batch.settle_wait_seconds(expected, self._ist(16, 10)) == 0
+
+    def test_older_expected_session_never_waits(self):
+        assert batch.settle_wait_seconds(date(2026, 12, 4), self._ist(15, 40)) == 0
+
+    def test_wait_sleeps_out_the_buffer_with_a_clear_message(
+        self, monkeypatch, capsys
+    ):
+        slept = []
+        monkeypatch.setattr(batch.time, "sleep", slept.append)
+
+        batch._wait_for_settled_tape(date(2026, 12, 7), self._ist(15, 40))
+
+        assert slept == [300]
+        assert "waiting 5m00s for the minute tape to settle" in capsys.readouterr().out
+
+    def test_main_waits_before_the_first_fetch(self, monkeypatch, compute_only_env):
+        events = []
+
+        def fake_wait(expected, now=None):
+            events.append(("wait", expected))
+
+        def fake_frame(*args, **kwargs):
+            events.append(("fetch", None))
+            return _daily_frame_ending("2026-12-07")
+
+        monkeypatch.setattr(batch, "_wait_for_settled_tape", fake_wait)
+        monkeypatch.setattr(batch, "expected_session", lambda to_date: date(2026, 12, 7))
+        monkeypatch.setattr("market_feed.frame", fake_frame)
+        _run(
+            monkeypatch,
+            [
+                "--source", "json",
+                "--symbol", "AAA",
+                "--to-date", "2026-12-07",
+                "--output-json", str(compute_only_env / "52w" / "ranges.json"),
+                "--delay", "0",
+            ],
+        )
+
+        assert events == [("wait", date(2026, 12, 7)), ("fetch", None)]
+
+
 class _FreshRange:
     symbol = "AAA"
     computed_at = None
