@@ -10,6 +10,8 @@ import json
 import logging
 import math
 import os
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
@@ -1179,6 +1181,264 @@ def save_live_hits(
         session.close()
 
 
+# --- Results retention ------------------------------------------------------
+# ``pattern_hits`` and ``pattern_compute_jobs`` only grow: the live loop
+# appends up to its daily cap every day, and every completed scan leaves its
+# job row behind forever. Nothing evicts by age. This policy mirrors the
+# candle-cache / live-storage bounds: env knobs read per call, age caps first,
+# a hard row cap, fail-soft and throttled so the write path pays for it at most
+# once per interval.
+#
+# Prune order protects rows that still have value. The EOD grader only reads
+# the current IST day, so an ungraded row past the age cap can never be graded
+# and goes first. Graded rows carry outcome data and survive until the longer
+# graded cap. The last day is never touched by the age passes, and the row cap
+# keeps the same order (old ungraded, old graded, then the newest rows) so a
+# wipe of today's not-yet-graded detections is the last resort, not the first.
+# A value <= 0 disables that individual bound.
+
+RETENTION_DAYS_ENV = "PATTERN_RESULTS_RETENTION_DAYS"
+GRADED_RETENTION_DAYS_ENV = "PATTERN_RESULTS_GRADED_RETENTION_DAYS"
+MAX_ROWS_ENV = "PATTERN_RESULTS_MAX_ROWS"
+JOB_RETENTION_DAYS_ENV = "PATTERN_RESULTS_JOB_RETENTION_DAYS"
+PRUNE_INTERVAL_ENV = "PATTERN_RESULTS_PRUNE_INTERVAL_SEC"
+
+DEFAULT_RETENTION_DAYS = 30
+DEFAULT_GRADED_RETENTION_DAYS = 180
+DEFAULT_MAX_ROWS = 200_000
+DEFAULT_JOB_RETENTION_DAYS = 90
+DEFAULT_PRUNE_INTERVAL_SECONDS = 3600
+
+#: Rows younger than this are still gradeable: the EOD pass runs after the
+#: session, so the cap protects one full day before touching them.
+_RETENTION_PROTECT_SECONDS = 86400
+_RETENTION_CHUNK = 500
+_RETENTION_LOCK = threading.Lock()
+_last_retention_monotonic = 0.0
+
+
+def _monotonic() -> float:
+    """``time.monotonic`` behind a seam so tests can pin the clock."""
+    return time.monotonic()
+
+
+def retention_limits() -> dict:
+    """Effective retention policy; a value <= 0 disables that bound."""
+    return {
+        "ungraded_days": _env_int(RETENTION_DAYS_ENV, DEFAULT_RETENTION_DAYS),
+        "graded_days": _env_int(GRADED_RETENTION_DAYS_ENV, DEFAULT_GRADED_RETENTION_DAYS),
+        "max_rows": _env_int(MAX_ROWS_ENV, DEFAULT_MAX_ROWS),
+        "job_days": _env_int(JOB_RETENTION_DAYS_ENV, DEFAULT_JOB_RETENTION_DAYS),
+        "interval_sec": _env_int(PRUNE_INTERVAL_ENV, DEFAULT_PRUNE_INTERVAL_SECONDS),
+    }
+
+
+def _delete_hit_rows(session, rows) -> tuple[int, set[str]]:
+    """Delete ``(id, job_id, payload)`` rows; returns ``(deleted, job_ids)``."""
+    ids = [row[0] for row in rows]
+    job_ids = {str(row[1]) for row in rows}
+    deleted = 0
+    for chunk in _chunks(ids):
+        deleted += int(
+            session.query(PatternHit)
+            .filter(PatternHit.id.in_(chunk))
+            .delete(synchronize_session=False)
+            or 0
+        )
+    return deleted, job_ids
+
+
+def _prune_age(session, cutoff: datetime, *, graded: bool) -> tuple[int, set[str]]:
+    """Delete rows older than ``cutoff`` whose graded flag is ``graded``.
+
+    Oldest-first by id; every candidate is classified from its payload, the
+    SQL side is unfiltered so a graded row can never be mistaken for ungraded
+    by a LIKE prefilter.
+    """
+    deleted, job_ids, last_id = 0, set(), 0
+    while True:
+        rows = (
+            session.query(PatternHit.id, PatternHit.job_id, PatternHit.payload_json)
+            .filter(PatternHit.created_at < cutoff, PatternHit.id > last_id)
+            .order_by(PatternHit.id.asc())
+            .limit(_RETENTION_CHUNK)
+            .all()
+        )
+        if not rows:
+            break
+        last_id = rows[-1][0]
+        picked = [row for row in rows if _is_graded_payload(row[2]) is graded]
+        if picked:
+            count, jobs = _delete_hit_rows(session, picked)
+            deleted += count
+            job_ids |= jobs
+    return deleted, job_ids
+
+
+def _delete_for_cap(session, cutoff, graded, need: int) -> tuple[int, set[str]]:
+    """Delete at most ``need`` rows for one cap phase, oldest-first."""
+    deleted, job_ids, last_id = 0, set(), 0
+    while deleted < need:
+        query = session.query(
+            PatternHit.id, PatternHit.job_id, PatternHit.payload_json
+        )
+        if cutoff is not None:
+            query = query.filter(
+                PatternHit.created_at < cutoff, PatternHit.id > last_id
+            )
+        rows = (
+            query.order_by(PatternHit.id.asc())
+            .limit(max(need - deleted, _RETENTION_CHUNK))
+            .all()
+        )
+        if not rows:
+            break
+        if cutoff is None:
+            picked = rows[: need - deleted]
+        else:
+            last_id = rows[-1][0]
+            picked = [
+                row for row in rows if _is_graded_payload(row[2]) is graded
+            ][: need - deleted]
+            if not picked:
+                continue
+        count, jobs = _delete_hit_rows(session, picked)
+        deleted += count
+        job_ids |= jobs
+    return deleted, job_ids
+
+
+def _prune_cap(session, protect_cutoff: datetime, excess: int) -> tuple[int, set[str]]:
+    """Enforce the hard row cap in protected order; returns deleted + jobs."""
+    deleted, job_ids = 0, set()
+    for cutoff, graded in (
+        (protect_cutoff, False),  # old ungraded
+        (protect_cutoff, True),   # old graded
+        (None, None),            # anything, oldest first
+    ):
+        if deleted >= excess:
+            break
+        count, jobs = _delete_for_cap(session, cutoff, graded, excess - deleted)
+        deleted += count
+        job_ids |= jobs
+    return deleted, job_ids
+
+
+def _prune_jobs(session, cutoff: datetime) -> int:
+    """Delete finished jobs older than ``cutoff`` that have no hits left."""
+    has_hits = exists().where(PatternHit.job_id == PatternComputeJob.id)
+    deleted, last_id = 0, ""
+    while True:
+        rows = (
+            session.query(PatternComputeJob.id)
+            .filter(
+                PatternComputeJob.created_at < cutoff,
+                PatternComputeJob.status.notin_(("queued", "running")),
+                ~has_hits,
+                PatternComputeJob.id > last_id,
+            )
+            .order_by(PatternComputeJob.id.asc())
+            .limit(_RETENTION_CHUNK)
+            .all()
+        )
+        if not rows:
+            break
+        last_id = rows[-1][0]
+        ids = [row[0] for row in rows]
+        for chunk in _chunks(ids):
+            deleted += int(
+                session.query(PatternComputeJob)
+                .filter(PatternComputeJob.id.in_(chunk))
+                .delete(synchronize_session=False)
+                or 0
+            )
+    return deleted
+
+
+def prune_results(*, force: bool = False, now: Optional[datetime] = None) -> dict:
+    """Apply the results retention policy; returns prune stats.
+
+    Throttled by ``PATTERN_RESULTS_PRUNE_INTERVAL_SEC`` (``force``/``now`` are
+    the deterministic test seams), so the write path can call it after every
+    batch. Best effort: a DB failure is logged and reported as zero counts,
+    never raised. Hits are removed before jobs, live job totals are re-synced
+    from the rows that remain, and a job row is only deleted once it has no
+    hits, so ``pattern_hits.job_id`` never dangles.
+
+    Returns ``{"deleted_hits", "deleted_jobs", "skipped", "remaining_hits",
+    "remaining_jobs"}`` (``skipped`` is True when throttled).
+    """
+    global _last_retention_monotonic
+    stats = {
+        "deleted_hits": 0,
+        "deleted_jobs": 0,
+        "skipped": False,
+        "remaining_hits": None,
+        "remaining_jobs": None,
+    }
+    try:
+        limits = retention_limits()
+        with _RETENTION_LOCK:
+            mono = _monotonic()
+            interval = max(0, int(limits["interval_sec"]))
+            if not force and mono - _last_retention_monotonic < interval:
+                stats["skipped"] = True
+                return stats
+            _last_retention_monotonic = mono
+            session = _new_session()
+            try:
+                now_utc = _utc_naive(now)
+                job_ids: set[str] = set()
+                if limits["ungraded_days"] > 0:
+                    count, jobs = _prune_age(
+                        session,
+                        now_utc - timedelta(days=limits["ungraded_days"]),
+                        graded=False,
+                    )
+                    stats["deleted_hits"] += count
+                    job_ids |= jobs
+                if limits["graded_days"] > 0:
+                    count, jobs = _prune_age(
+                        session,
+                        now_utc - timedelta(days=limits["graded_days"]),
+                        graded=True,
+                    )
+                    stats["deleted_hits"] += count
+                    job_ids |= jobs
+                if limits["max_rows"] > 0:
+                    total = int(session.query(func.count(PatternHit.id)).scalar() or 0)
+                    if total > limits["max_rows"]:
+                        count, jobs = _prune_cap(
+                            session,
+                            now_utc - timedelta(seconds=_RETENTION_PROTECT_SECONDS),
+                            total - limits["max_rows"],
+                        )
+                        stats["deleted_hits"] += count
+                        job_ids |= jobs
+                if limits["job_days"] > 0:
+                    stats["deleted_jobs"] = _prune_jobs(
+                        session, now_utc - timedelta(days=limits["job_days"])
+                    )
+                live_ids = _live_job_ids(session, job_ids)
+                if live_ids:
+                    _refresh_live_job_totals(session, live_ids)
+                session.commit()
+                stats["remaining_hits"] = int(
+                    session.query(func.count(PatternHit.id)).scalar() or 0
+                )
+                stats["remaining_jobs"] = int(
+                    session.query(func.count(PatternComputeJob.id)).scalar() or 0
+                )
+            except Exception:
+                session.rollback()
+                raise
+            finally:
+                session.close()
+    except Exception:
+        logger.warning("pattern results retention failed", exc_info=True)
+    return stats
+
+
 def save_hits(job_id: str, hits: Iterable[dict]) -> int:
     """Persist detected hits (already enriched with symbol/name/timeframe).
 
@@ -1224,12 +1484,15 @@ def save_hits_batch(entries: list[tuple[str, list[dict]]]) -> int:
             else:
                 saved += _add_hit_rows(session, job_id, hits)
         session.commit()
-        return saved
     except Exception:
         session.rollback()
         raise
     finally:
         session.close()
+    # Retention rides the one write path for scans + live hits (throttled and
+    # fail-soft: prune_results never raises and usually returns immediately).
+    prune_results()
+    return saved
 
 
 def delete_hits_by_identity(job_id: str, identities) -> int:
