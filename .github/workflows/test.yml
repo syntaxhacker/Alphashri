@@ -165,10 +165,16 @@ jobs:
           cd stock-screener-ui
           mkdir -p perf
           # Timing plugin only records; it does not add markers or change selection.
-          uv run --python 3.12 pytest -o addopts="" --collect-only -q \
+          # Keep the full output: piping straight into grep used to swallow
+          # collection errors and leave "exit code 2" as the only clue.
+          if ! uv run --python 3.12 pytest -o addopts="" --collect-only -q \
             -p tests.perf_plugin \
-            -m "$MARKER_EXPR" \
-            | grep '::' > /tmp/all-tests.txt
+            -m "$MARKER_EXPR" > /tmp/collect.out 2>&1; then
+            echo "::error::pytest collection failed; last lines:"
+            tail -n 120 /tmp/collect.out
+            exit 2
+          fi
+          grep '::' /tmp/collect.out > /tmp/all-tests.txt
           COUNT=$(wc -l < /tmp/all-tests.txt)
           # Never shard an empty selection: grep can exit 1 on no matches, and
           # a pytest collection failure must not be mistaken for a valid list.
