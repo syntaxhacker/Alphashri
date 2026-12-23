@@ -287,6 +287,41 @@ export function UniverseBar(props: UniverseBarProps) {
     measureScope();
   };
 
+  // The catalog arriving and the active scope changing can each fire several
+  // times inside one render frame, and every measurement reads layout, which
+  // forces the whole results table to re-layout. Coalesce to one read per
+  // frame; the frame reads the live element, so the last trigger still wins.
+  let measureFrame = 0;
+  let pendingScrollTo: string | null = null;
+  const runScheduledMeasure = () => {
+    measureFrame = 0;
+    const scrollTo = pendingScrollTo;
+    pendingScrollTo = null;
+    if (scrollTo !== null) {
+      try {
+        scopeEl
+          ?.querySelector<HTMLElement>(`[data-testid="patterns-universe-${scrollTo}"]`)
+          ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      } catch {
+        // Best-effort: environments without layout may not implement it.
+      }
+    }
+    measureScope();
+  };
+  const scheduleMeasure = (scrollTo: string | null = null) => {
+    if (scrollTo !== null) pendingScrollTo = scrollTo;
+    if (measureFrame !== 0) return;
+    if (typeof requestAnimationFrame !== "function") {
+      runScheduledMeasure();
+      return;
+    }
+    measureFrame = requestAnimationFrame(runScheduledMeasure);
+  };
+  onCleanup(() => {
+    if (measureFrame !== 0) cancelAnimationFrame(measureFrame);
+    measureFrame = 0;
+  });
+
   onMount(() => {
     const el = scopeEl;
     if (!el) return;
@@ -308,21 +343,12 @@ export function UniverseBar(props: UniverseBarProps) {
   createEffect(() => {
     void props.universes.length;
     void props.customSymbolCount;
-    queueMicrotask(measureScope);
+    scheduleMeasure();
   });
 
   createEffect(() => {
     const id = props.universe;
-    queueMicrotask(() => {
-      try {
-        scopeEl
-          ?.querySelector<HTMLElement>(`[data-testid="patterns-universe-${id}"]`)
-          ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-      } catch {
-        // Best-effort: environments without layout may not implement it.
-      }
-      measureScope();
-    });
+    scheduleMeasure(id);
   });
 
   const [bellOn, setBellOn] = createSignal(isLiveBellEnabled());
