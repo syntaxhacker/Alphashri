@@ -99,7 +99,9 @@ export function useValueScanSolid(filters: () => ValueFilters): UseValueScanResu
 
     // A fresh hit already answers this key: no debounce, no request, and no
     // abort controller to leak. Anything older still revalidates silently.
-    if (fresh) return;
+    // An explicit refresh is a user command, not navigation: it must always
+    // revalidate, so the fresh window never swallows it.
+    if (fresh && !immediateRef) return;
 
     let cancelled = false;
 
