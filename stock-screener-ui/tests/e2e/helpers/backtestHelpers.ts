@@ -72,6 +72,19 @@ export async function mockBacktestRun(page: Page, body?: object) {
       ),
     });
   });
+
+  // While a run is in flight the page polls GET /api/backtest/progress. Left
+  // unmocked it reaches the real backend, whose 401 with a Bearer challenge
+  // ends the mocked session and bounces the page to /login mid-test. An idle
+  // frame (running: false) is ignored by the poller, so the mocked run's own
+  // response still drives the UI.
+  await page.route(apiRoute("backtest/progress"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ current: 0, total: 0, message: "", running: false }),
+    });
+  });
 }
 
 export async function mockBacktestChart(page: Page, body?: object) {

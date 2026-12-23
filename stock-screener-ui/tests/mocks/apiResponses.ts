@@ -754,6 +754,48 @@ export async function setupApiMocks(page: import("@playwright/test").Page) {
       body: JSON.stringify(mockIdleOrderFlowStatus),
     });
   });
+
+  // Saved UI configs (table prefs, sections, market filters…) are fetched by
+  // the shell and by any mounted table. Unmocked, the fake E2E token reaches
+  // the real backend, whose 401 with a Bearer challenge ends the mocked
+  // session (correct product behaviour) and bounces the page to /login. Serve
+  // a not-saved envelope so every scope keeps the in-app defaults; specs that
+  // exercise persistence register setupUserConfigMocks later and win.
+  await page.route(apiRoute("user-configs/[^/]+"), async (route) => {
+    const request = route.request();
+    const scope = new URL(request.url()).pathname.split("/").pop() ?? "";
+    if (request.method() === "DELETE") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, scope, deleted: false }),
+      });
+      return;
+    }
+    let config: Record<string, unknown> = {};
+    if (request.method() === "PUT") {
+      try {
+        const body = JSON.parse(request.postData() ?? "{}") as { config?: unknown };
+        if (body.config && typeof body.config === "object") {
+          config = body.config as Record<string, unknown>;
+        }
+      } catch {
+        // Malformed write body: keep the empty default.
+      }
+    }
+    const saved = request.method() === "PUT";
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        scope,
+        version: 1,
+        saved,
+        updated_at: saved ? "2026-01-01T00:00:00" : null,
+        config,
+      }),
+    });
+  });
 }
 
 // Mock strategy config
