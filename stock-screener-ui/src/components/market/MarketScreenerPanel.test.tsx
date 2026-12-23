@@ -1579,6 +1579,21 @@ describe("MarketScreenerPanel — views & presets", () => {
   });
 
   test("the Vis selector cycles all twelve registered visualizations", async () => {
+    // Warm every lazy view chunk first: under load a cold dynamic import can
+    // outlast find*'s poll window, which would fail the cycle for latency
+    // rather than for a missing view.
+    await Promise.all([
+      import("./ThemeBoard"),
+      import("./MarketFlowView"),
+      import("./Range52View"),
+      import("./Sector52BreadthView"),
+      import("./QuadrantView"),
+      import("./RelVolView"),
+      import("./SectorPeriodView"),
+      import("./RadarView"),
+      import("./CorrelationMatrixView"),
+      import("./BarRaceView"),
+    ]);
     r(() => <MarketScreenerPanel />);
     await fireEvent.click(within(screen.getByTestId("market-view-toggle")).getByText("Vis"));
     expect(await screen.findByTestId("market-vis-selector")).toBeInTheDocument();
