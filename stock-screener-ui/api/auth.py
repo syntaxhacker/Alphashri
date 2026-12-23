@@ -413,6 +413,26 @@ def _session_is_active(db: Session, session_id: str) -> bool:
             session.close()
 
 
+def session_is_active(session_id: str) -> bool:
+    """Check a token's ``sid`` against ``UserSession`` outside a request.
+
+    The WebSocket handshake has no ``Depends(get_db)``; it opens its own
+    short-lived session on the app engine. Fails closed (False) when the
+    database is unavailable rather than admitting a possibly revoked token.
+    """
+    from db.database import SessionLocal
+
+    db = None
+    try:
+        db = SessionLocal()
+        return _session_is_active(db, session_id)
+    except Exception:  # noqa: BLE001 - auth check fails closed
+        return False
+    finally:
+        if db is not None:
+            db.close()
+
+
 def _revoke_session(db: Session, jti: str, user_id: Optional[int] = None) -> int:
     """Atomically revoke one session row; returns the number of rows changed."""
     from db.models import UserSession as _UserSession

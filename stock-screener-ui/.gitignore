@@ -68,6 +68,8 @@ playwright/.cache/
 .env.dev
 !.env-dev.example
 .env.*.local
+# TradingView browser cookies (live session material; never commit)
+tv_cookies.txt
 
 # Database backups
 db/*.backup.*

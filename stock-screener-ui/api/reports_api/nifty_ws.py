@@ -27,9 +27,10 @@ Endpoints (no prefix, paths are exact):
 
 Auth: a valid app JWT is required via the ``token`` query param (the same
 mechanism the frontend nifty streams already use,
-:func:`api.auth.decode_token` + access-type check, mirroring
-``get_current_user``). A missing/invalid/non-access token is rejected at
-the handshake with HTTP 401 before ``accept()`` — never degraded to
+:func:`api.auth.decode_token` + access-type check, plus the token's ``sid``
+checked against the still-active ``UserSession``, mirroring
+``get_current_user``). A missing/invalid/revoked/non-access token is rejected
+at the handshake with HTTP 401 before ``accept()`` — never degraded to
 anonymous. Both streams carry per-connection compute (report recomputes
 on a 1s loop; bursts subscribes per client) and ``/bursts`` mirrors the
 gated REST feed, so neither qualifies as anonymous-public.
@@ -54,6 +55,7 @@ from api.reports_api._time import now_iso as _ist_now_iso, today_str as _ist_tod
 from api.reports_api import nifty as nifty_report
 from api.reports_api import nifty_stream
 from api.reports_api.nifty_verdicts import resolve_report_tf
+from api.reports_api.ws_auth import require_ws_auth
 
 logger = logging.getLogger(__name__)
 
@@ -313,30 +315,6 @@ def start_nifty_spot_tick_task(
     return _spot_tick_task
 
 
-def _require_ws_auth(token: Optional[str]) -> None:
-    """Require a valid access JWT, else raise 401 before ``accept()``.
-
-    Raising ``HTTPException(401)`` pre-accept makes Starlette deny the
-    upgrade with a real HTTP 401 handshake response. Mirrors the checks in
-    ``api.auth.get_current_user`` that are expressible without a DB user
-    lookup (signature/expiry via ``decode_token``, plus access type).
-    """
-    payload = None
-    if token:
-        try:
-            from api.auth import decode_token
-
-            payload = decode_token(token)
-        except Exception:
-            payload = None
-    if not payload or payload.get("type") != "access":
-        raise HTTPException(
-            status_code=401,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-
 async def _resolve_ws_tf(websocket: WebSocket, tf: Optional[str]) -> Optional[str]:
     """Canonical ``?tf=`` grid, or ``None`` after rejecting the socket.
 
@@ -466,7 +444,7 @@ async def ws_nifty_report(
     tf: Optional[str] = None,
     token: Optional[str] = None,
 ):
-    _require_ws_auth(token)
+    await require_ws_auth(token)
     await websocket.accept()
     try:
         canonical_tf = await _resolve_ws_tf(websocket, tf)
@@ -610,7 +588,7 @@ async def ws_nifty_bursts(
     websocket: WebSocket,
     token: Optional[str] = None,
 ):
-    _require_ws_auth(token)
+    await require_ws_auth(token)
     await websocket.accept()
     try:
         queue = nifty_stream.subscribe()

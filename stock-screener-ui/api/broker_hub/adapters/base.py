@@ -90,6 +90,14 @@ _BEARER_TOKEN_RE = re.compile(r"(?i)\b(Bearer)\s+[A-Za-z0-9._~+/=\-]+")
 #: (``Authorization: Bearer [redacted]`` -> ``Authorization: [redacted]
 #: [redacted]``); collapse that doubled placeholder back to one.
 _DOUBLED_REDACTED_RE = re.compile(r"(\[redacted\])(\s+\1)+")
+#: Bare tokens in a URL query string. Uvicorn access logs include the
+#: WebSocket handshake query, and browsers put the app JWT there because the
+#: WebSocket API cannot set an Authorization header (``?token=`` on the nifty
+#: and fyers streams). Only ``?``/``&``-anchored parameters match, so prose
+#: like "token=unknown" is left alone.
+_QUERY_TOKEN_RE = re.compile(
+    r"(?i)([?&](?:token|access_token|refresh_token|id_token)=)[^&\s\"'#]+"
+)
 
 
 def redact_sensitive(text: object) -> str:
@@ -102,6 +110,7 @@ def redact_sensitive(text: object) -> str:
     out = _BEARER_TOKEN_RE.sub(r"\1 [redacted]", str(text or ""))
     out = _BLOB_RE.sub(" [redacted] ", out)
     out = _HEADER_RE.sub(r"\1\2[redacted]", out)
+    out = _QUERY_TOKEN_RE.sub(r"\1[redacted]", out)
     out = re.sub(r"\s+", " ", out).strip()
     return _DOUBLED_REDACTED_RE.sub(r"\1", out)
 

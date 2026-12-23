@@ -39,12 +39,13 @@ import threading
 import time
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 import config
 from api.broker_hub import get_hub
 from api.broker_hub import from_broker_symbol
 from api.reports_api._time import now_iso as _now_iso
+from api.reports_api.ws_auth import require_ws_auth
 
 logger = logging.getLogger(__name__)
 
@@ -127,30 +128,6 @@ async def _resolve_token() -> tuple[Optional[str], Optional[str]]:
         return None, "no_token"
     token = f"{config.FYERS_CLIENT_ID}:{access}" if config.FYERS_CLIENT_ID else access
     return token, None
-
-
-def _require_ws_auth(token: Optional[str]) -> None:
-    """Require a valid access JWT, else raise 401 before ``accept()``.
-
-    Raising ``HTTPException(401)`` pre-accept makes Starlette deny the
-    upgrade with a real HTTP 401 handshake response. Mirrors the checks in
-    ``api.auth.get_current_user`` that are expressible without a DB user
-    lookup (signature/expiry via ``decode_token``, plus access type).
-    """
-    payload = None
-    if token:
-        try:
-            from api.auth import decode_token
-
-            payload = decode_token(token)
-        except Exception:
-            payload = None
-    if not payload or payload.get("type") != "access":
-        raise HTTPException(
-            status_code=401,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
 
 
 def _register(session: "_ClientSession") -> None:
@@ -451,7 +428,7 @@ async def ws_fyers_ticks(
     token: Optional[str] = None,
 ):
     """Stream normalized Fyers ticks for one chart underlying over the hub."""
-    _require_ws_auth(token)
+    await require_ws_auth(token)
     await websocket.accept()
     try:
         target = _resolve_symbol(symbol)

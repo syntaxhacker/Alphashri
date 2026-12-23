@@ -93,6 +93,49 @@ class TestWsHandshakeGate:
         assert frame["state"] == "disconnected"
 
 
+class TestWsSessionRevocation:
+    """The WS handshake must honour session revocation like get_current_user.
+
+    Access tokens are tied to a refresh session (``sid``); logout, rotation and
+    replay revoke that row. A live stream must not outlive it.
+    """
+
+    def test_revoked_session_token_rejected_at_handshake(self, monkeypatch):
+        token, _ = create_access_token(1, session_id="revoked-sid")
+        seen = []
+
+        def _inactive(sid):
+            seen.append(sid)
+            return False
+
+        monkeypatch.setattr("api.auth.session_is_active", _inactive)
+        client = _make_client()
+        with pytest.raises(Exception) as exc_info:
+            with client.websocket_connect(f"/ws/nifty/report?token={token}") as ws:
+                ws.receive_json()
+        assert getattr(exc_info.value, "status_code", None) == 401
+        assert seen == ["revoked-sid"]
+
+    def test_active_session_token_accepted(self, monkeypatch):
+        token, _ = create_access_token(1, session_id="active-sid")
+        monkeypatch.setattr("api.auth.session_is_active", lambda sid: sid == "active-sid")
+        client = _make_client()
+        with client.websocket_connect(f"/ws/nifty/bursts?token={token}") as ws:
+            frame = ws.receive_json()
+        assert frame["type"] == "snapshot"
+
+    def test_legacy_token_without_sid_skips_db_lookup(self, monkeypatch):
+        token, _ = create_access_token(1)
+        monkeypatch.setattr(
+            "api.auth.session_is_active",
+            lambda sid: pytest.fail("no sid must not touch the session table"),
+        )
+        client = _make_client()
+        with client.websocket_connect(f"/ws/nifty/bursts?token={token}") as ws:
+            frame = ws.receive_json()
+        assert frame["type"] == "snapshot"
+
+
 class TestNewsSentimentGate:
     @pytest.fixture(autouse=True)
     def _app(self):

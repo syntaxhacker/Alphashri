@@ -136,6 +136,45 @@ class TestBearerTokenRedaction:
         assert "[redacted]" in message
 
 
+class TestQueryTokenRedaction:
+    """The app JWT travels in WS query strings; access logs must not keep it."""
+
+    @pytest.mark.parametrize(
+        "text,expected",
+        [
+            (
+                "GET /ws/nifty/report?token=FAKEJWT123 HTTP/1.1",
+                "GET /ws/nifty/report?token=[redacted] HTTP/1.1",
+            ),
+            (
+                "ws://h/ws/fyers/ticks?symbol=NIFTY&token=FAKEJWT123",
+                "ws://h/ws/fyers/ticks?symbol=NIFTY&token=[redacted]",
+            ),
+            ("?access_token=FAKEJWT123", "?access_token=[redacted]"),
+            ("?expiry=2026-10-29&tf=5m", "?expiry=2026-10-29&tf=5m"),
+        ],
+    )
+    def test_query_tokens_are_redacted(self, text, expected):
+        out = log_redact_sensitive(text)
+        assert out == expected
+        assert "FAKEJWT123" not in out
+
+    def test_query_redaction_is_idempotent(self):
+        once = log_redact_sensitive("ws://h/ws/nifty/report?token=FAKEJWT123")
+        assert log_redact_sensitive(once) == once
+
+    def test_filter_redacts_uvicorn_access_args(self):
+        rec = _record(
+            '%s - "%s %s HTTP/%s" %s',
+            ("1.2.3.4:9999", "GET", "/ws/nifty/report?token=FAKEJWT123", "1.1", 101),
+            name="uvicorn.access",
+        )
+        assert RedactBrokerErrorBlob().filter(rec) is True
+        message = rec.getMessage()
+        assert "FAKEJWT123" not in message
+        assert "token=[redacted]" in message
+
+
 class TestRedactFilter:
     def test_rewrites_a_record_carrying_the_blob(self):
         rec = _record(RAW)
