@@ -6,6 +6,7 @@
  */
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { createSignal } from "solid-js";
 import { cleanup, render, screen, within } from "@solidjs/testing-library";
 import type { PatternHitDTO, PatternMatrixHitDTO, PatternMatrixRow } from "@/types/chartPatterns";
 import {
@@ -154,5 +155,30 @@ describe("PatternTfColumnsMatrix live overlay", () => {
     const cell = screen.getByTestId("patterns-tfcell-AAA-5m");
     expect(within(cell).queryAllByRole("button")).toHaveLength(0);
     expect(within(cell).getByTestId("patterns-tflive-AAA-5m")).toHaveTextContent("Bull Flag");
+  });
+
+  test("an overlay arriving after mount badges its cell, and expiry removes it", () => {
+    const [liveHits, setLiveHits] = createSignal<LiveHitEntry[]>([]);
+    const [liveNow, setLiveNow] = createSignal(NOW);
+    render(() => (
+      <PatternTfColumnsMatrix
+        sections={[section("5m", [makeRow("AAA", [makeHit({ id: 1 })])])]}
+        onSelect={vi.fn()}
+        liveHits={liveHits()}
+        liveNow={liveNow()}
+      />
+    ));
+    const cell = screen.getByTestId("patterns-tfcell-AAA-5m");
+    expect(cell).not.toHaveAttribute("data-live");
+
+    setLiveHits([liveEntry(makeHit({ id: 2, pattern_name: "Bull Flag" }), NOW - 1_000)]);
+    expect(cell).toHaveAttribute("data-live");
+    expect(within(cell).getByTestId("patterns-tflive-AAA-5m")).toHaveTextContent("Bull Flag");
+
+    // Freshness window passes: the badge drops, the batch chip stays.
+    setLiveNow(NOW + LIVE_HIT_TTL_MS);
+    expect(cell).not.toHaveAttribute("data-live");
+    expect(within(cell).queryByTestId("patterns-tflive-AAA-5m")).not.toBeInTheDocument();
+    expect(within(cell).getByRole("button")).toHaveTextContent("Double Bottom");
   });
 });

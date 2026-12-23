@@ -6,6 +6,7 @@ import { Box, Button, Text } from "@/ui";
 import * as palette from "@/ui/palette";
 import type {
   PatternDirection,
+  PatternMatrixCell,
   PatternMatrixHitDTO,
   PatternMatrixRow,
   PatternStatus,
@@ -287,9 +288,66 @@ function sameStringList(previous: string[], next: string[]): boolean {
 }
 
 /**
+ * Structural equality for DTO values: identity is the fast path, primitives
+ * compare by value, arrays/objects by JSON (DTOs are plain serializable data).
+ */
+function sameContent(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a == null || b == null || typeof a !== typeof b) return false;
+  if (typeof a !== "object") return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Content equality for two hits. The page re-creates every DTO on a poll, so
+ * object identity cannot gate a cell: compare the fields instead (generic over
+ * the record, so a new display field is covered without a hand-kept list).
+ */
+function sameHitContent<T extends object>(a: T | null | undefined, b: T | null | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  const aRecord = a as Record<string, unknown>;
+  const bRecord = b as Record<string, unknown>;
+  for (const key of bKeys) {
+    if (!sameContent(aRecord[key], bRecord[key])) return false;
+  }
+  return true;
+}
+
+/** One TF summary cell, compared by the fields `cellHits` reads from it. */
+function sameCellEntry(
+  previous: PatternMatrixCell | undefined,
+  next: PatternMatrixCell | undefined,
+): boolean {
+  if (previous === next) return true;
+  if (!previous || !next) return false;
+  if (
+    previous.best_id !== next.best_id ||
+    previous.direction !== next.direction ||
+    previous.status !== next.status ||
+    previous.confidence !== next.confidence ||
+    previous.count !== next.count
+  ) {
+    return false;
+  }
+  const previousPatterns = previous.patterns ?? [];
+  const nextPatterns = next.patterns ?? [];
+  if (previousPatterns.length !== nextPatterns.length) return false;
+  for (let i = 0; i < previousPatterns.length; i += 1) {
+    if (previousPatterns[i] !== nextPatterns[i]) return false;
+  }
+  return true;
+}
+
+/**
  * Whether one TF cell's output is unchanged. Compares exactly what cellHits
  * reads for this column: the slim hits, the row best and this TF's cell map
- * entry (other TFs' cells cannot change this cell).
+ * entry (other TFs' cells cannot change this cell) — by content, because the
+ * page memo re-creates every row wrapper and DTO array on an unrelated
+ * dependency.
  */
 function sameCellRow(
   previous: PatternMatrixRow | undefined,
@@ -298,15 +356,30 @@ function sameCellRow(
 ): boolean {
   if (previous === next) return true;
   if (!previous) return false;
-  if (previous.name !== next.name || previous.best !== next.best) return false;
-  if ((previous.timeframes?.[timeframe] ?? undefined) !== (next.timeframes?.[timeframe] ?? undefined)) {
+  if (previous.name !== next.name) return false;
+  if (!sameHitContent(previous.best, next.best)) return false;
+  if (!sameCellEntry(previous.timeframes?.[timeframe], next.timeframes?.[timeframe])) {
     return false;
   }
   const previousHits = previous.hits ?? [];
   const nextHits = next.hits ?? [];
   if (previousHits.length !== nextHits.length) return false;
   for (let i = 0; i < previousHits.length; i += 1) {
-    if (previousHits[i] !== nextHits[i]) return false;
+    if (!sameHitContent(previousHits[i], nextHits[i])) return false;
+  }
+  return true;
+}
+
+/** Live overlay entries are re-spread every tick (`ageMs` moves); content is what renders. */
+function sameLiveCells(
+  previous: Map<string, LiveHitCell>,
+  next: Map<string, LiveHitCell>,
+): boolean {
+  if (previous === next) return true;
+  if (previous.size !== next.size) return false;
+  for (const [key, cell] of next) {
+    const before = previous.get(key);
+    if (!before || before.at !== cell.at || !sameHitContent(before.hit, cell.hit)) return false;
   }
   return true;
 }
@@ -322,7 +395,22 @@ function MatrixCell(props: {
 }) {
   const row = () => cellSignal(props.cells, props.symbol, props.timeframe)[0]();
   const meta = () => props.state.meta[props.timeframe];
-  const live = () => props.liveCells().get(liveCellKey(props.symbol, props.timeframe));
+  // Content-equal ticks keep the previous overlay object, so only the cells
+  // whose badge text/time actually changed re-run their `data-live` binding and
+  // badge. The map is rebuilt on every clock tick, so identity alone would
+  // wake every cell.
+  const live = createMemo(
+    () => props.liveCells().get(liveCellKey(props.symbol, props.timeframe)),
+    undefined,
+    {
+      equals: (previous, next) =>
+        previous === next ||
+        (previous != null &&
+          next != null &&
+          previous.at === next.at &&
+          sameHitContent(previous.hit, next.hit)),
+    },
+  );
   // One computation per cell, not one per JSX read: the old cell called
   // cellHits ~5x per render and re-filtered row.hits each time.
   const hits = createMemo(() => cellHits(row(), props.timeframe));
@@ -604,9 +692,15 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
 
   const displaySections = createMemo(() => [...props.sections].reverse());
   // One overlay entry per symbol × TF; entries past the 5-minute window are
-  // dropped here so a stale badge can never paint over the batch value.
-  const liveCells = createMemo(() =>
-    liveHitCells(props.liveHits ?? [], props.liveNow ?? Date.now()),
+  // dropped here so a stale badge can never paint over the batch value. The
+  // map keeps its identity when the tick changed only `ageMs` (not rendered),
+  // so a no-op tick never wakes the cells.
+  const liveCells = createMemo(
+    (previous: Map<string, LiveHitCell>) => {
+      const next = liveHitCells(props.liveHits ?? [], props.liveNow ?? Date.now());
+      return sameLiveCells(previous, next) ? previous : next;
+    },
+    new Map<string, LiveHitCell>(),
   );
   const displayTimeframes = createMemo(() => {
     const next = displaySections().map((section) => section.timeframe);
