@@ -11,12 +11,15 @@ import zlib
 from sys import path as sys_path
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from starlette.responses import Response
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys_path:
     sys_path.insert(0, str(ROOT))
+
+pytestmark = pytest.mark.unit
 
 from api.gzip_middleware import (  # noqa: E402
     LARGE_BODY_COMPRESSLEVEL,
