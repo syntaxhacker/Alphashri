@@ -396,6 +396,13 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
               getRowTestId={(row) => `stock-row-${row.symbol}`}
               onRowClick={(row) => props.onSymbolClick(row.symbol)}
               rowWindowSize={props.stocks.length > 120 ? 80 : undefined}
+              // Past the window threshold the append window would keep every
+              // row it ever showed mounted (one tick then re-renders all of
+              // them); true windowing keeps the mounted set at one page.
+              // Past the window threshold the append window would keep every
+              // row it ever showed mounted (one tick then re-renders all of
+              // them); true windowing keeps the mounted set at one page.
+              virtualize={props.stocks.length > 120}
             />
           </Box>
         </Box>
