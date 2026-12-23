@@ -98,7 +98,7 @@
     "@solidjs/testing-library": "^0.8.10",
     "animejs": "^5.1.0",
     "dayjs": "^1.11.20",
-    "echarts": "^6.0.0",
+    "echarts": "^6.1.0",
     "lightweight-charts": "^5.2.1",
     "lz-string": "^1.5.0",
     "solid-js": "^1.9.20",
