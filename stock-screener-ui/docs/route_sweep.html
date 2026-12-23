@@ -39,6 +39,9 @@
   .route-path code, code { font-family: var(--mono); font-size: 11px; color: #c8cdd5; background: var(--raised); padding: 1px 5px; border-radius: 3px; }
   .note { color: var(--muted); font-size: 11px; margin-top: 3px; }
   .reason { color: var(--warn); font-size: 11px; margin-top: 3px; }
+  .resolution { color: #9fd3a7; font-size: 11px; margin-top: 5px; padding-left: 8px; border-left: 2px solid rgba(22,163,74,.5); }
+  .resolution.prereq { color: #d8c39a; border-left-color: rgba(217,119,6,.5); }
+  .resolution strong { letter-spacing: .04em; text-transform: uppercase; }
   .muted { color: var(--muted); font-size: 11px; }
   .num { white-space: nowrap; font-family: var(--mono); font-size: 11px; }
   .shot a { font-family: var(--mono); font-size: 10px; color: var(--accent); text-decoration: none; word-break: break-all; }
@@ -282,6 +285,7 @@
         <div class="route-path"><code>/bots</code></div>
         <div class="note">All 3 bots report status UNKNOWN from /api/bots (is_running null) - stopped vs crashed is indistinguishable. No console/API errors.</div>
         <div class="reason">/api/bots returns status=UNKNOWN for all 3 bots; runtime state unavailable.</div>
+        <div class="resolution prereq"><strong>Resolution:</strong> local env prerequisite (not a code bug): Redis is not running, so the cross-process bot status store is unavailable (<code>REDIS_URL</code> &rarr; <code>localhost:6379</code>). Start Redis to get RUNNING/STOPPED. Hardened in code: a bot process this API started now records its exit code, so a crash is reported as <code>CRASHED</code> (with the exit code) instead of collapsing into UNKNOWN/STOPPED.</div>
       </td>
       <td><span class="badge degraded">DEGRADED</span></td>
       <td class="num">
@@ -318,6 +322,7 @@
         <div class="route-path"><code>/report/index</code></div>
         <div class="note">Chart + walls rendered; close-attribution panel shows 503 with Retry.</div>
         <div class="reason">GET /api/reports/close-attribution?index=NIFTY&amp;date=2026-12-23&amp;window=cas -&gt; 503.</div>
+        <div class="resolution prereq"><strong>Resolution:</strong> local data prerequisite (not a code bug): the dev DB <code>instruments</code> table is empty (0 rows), so no NSE_EQ constituent keys resolve and coverage is 0/50. Populate it with <code>.venv/bin/python scripts/fetch_instruments.py</code> then <code>.venv/bin/python scripts/seed_instruments.py</code> against the dev DB. The structured 503 with Retry is the honest degradation until then.</div>
       </td>
       <td><span class="badge degraded">DEGRADED</span></td>
       <td class="num">
@@ -336,6 +341,7 @@
         <div class="route-path"><code>/orderflow</code></div>
         <div class="note">Rendered with honest banners: Fyers token expired/missing (Settings: DISCONNECTED) and market closed - no recorded session.</div>
         <div class="reason">Order-flow feed unavailable: Fyers broker token expired/missing (Settings shows DISCONNECTED). Honest banner, no crash.</div>
+        <div class="resolution prereq"><strong>Resolution:</strong> local token prerequisite (not a code bug): Fyers OAuth is not connected. Set <code>FYERS_CLIENT_ID</code>/<code>FYERS_SECRET_ID</code>, connect Fyers in Settings &rarr; Brokers, and run the recorder while the market is open. <code>/api/orderflow/status</code> itself returns 200; the banner is the honest degradation.</div>
       </td>
       <td><span class="badge degraded">DEGRADED</span></td>
       <td class="num">
@@ -390,6 +396,7 @@
         <div class="route-path"><code>/admin</code></div>
         <div class="note">Page renders; LLM stats panel shows 503 Service Unavailable with Retry.</div>
         <div class="reason">GET /api/admin/llm-stats -&gt; 503 (LLM stats unavailable panel).</div>
+        <div class="resolution"><strong>Resolution:</strong> real bug, fixed. The endpoint imported <code>_llm_available</code>/<code>article_analyzer</code> from the <code>api.news_routes</code> compatibility shim, whose globals are never refreshed at runtime, so it 503'd even with the analyzer loaded. It now reads the live <code>api.news.news_poller</code> runtime (takes effect on app restart). Actual article analysis still needs <code>OPENROUTER_API_KEY</code>.</div>
       </td>
       <td><span class="badge degraded">DEGRADED</span></td>
       <td class="num">
