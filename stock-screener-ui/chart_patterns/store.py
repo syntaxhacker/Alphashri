@@ -9,7 +9,8 @@ from __future__ import annotations
 import json
 import logging
 import math
-from datetime import datetime, timezone
+import os
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
 from sqlalchemy import case, exists, func, literal, or_
@@ -770,6 +771,44 @@ def delete_hits_for_job(job_id: str) -> int:
         session.close()
 
 
+def _build_hit_row(job_id: str, hit: dict):
+    """``PatternHit`` for one hit dict; columns unchanged from the legacy path."""
+    payload = {
+        "trendlines": hit.get("trendlines") or [],
+        "notes": hit.get("notes") or "",
+        "pivots": hit.get("pivots") or [],
+        "source_sig": hit.get("source_sig") or "",
+        "provisional": bool(hit.get("provisional")),
+    }
+    return PatternHit(
+        job_id=job_id,
+        symbol=(hit.get("symbol") or "").upper(),
+        name=hit.get("name"),
+        timeframe=str(hit.get("timeframe") or ""),
+        pattern_id=hit.get("pattern_id") or "",
+        pattern_name=hit.get("pattern_name") or "",
+        family=hit.get("family") or "",
+        direction=hit.get("direction") or "",
+        status=hit.get("status") or "",
+        quality=hit.get("quality"),
+        confidence=_num(hit.get("confidence")),
+        start_date=_str(hit.get("start_date")),
+        end_date=_str(hit.get("end_date")),
+        start_price=_num(hit.get("start_price")),
+        end_price=_num(hit.get("end_price")),
+        breakout_level=_num(hit.get("breakout_level")),
+        target=_num(hit.get("target")),
+        stop=_num(hit.get("stop")),
+        rr=_num(hit.get("rr")),
+        bars_ago=_int(hit.get("bars_ago")),
+        volume_confirmed=bool(hit.get("volume_confirmed")),
+        base_days=_int(hit.get("base_days")),
+        range_pct=_num(hit.get("range_pct")),
+        range_pos=_num(hit.get("range_pos")),
+        payload_json=json.dumps(payload),
+    )
+
+
 def _add_hit_rows(session, job_id: str, hits: Iterable[dict]) -> int:
     """Add ``PatternHit`` rows for ``hits`` to an open session (no commit).
 
@@ -779,43 +818,292 @@ def _add_hit_rows(session, job_id: str, hits: Iterable[dict]) -> int:
     """
     saved = 0
     for hit in hits:
-        payload = {
-            "trendlines": hit.get("trendlines") or [],
-            "notes": hit.get("notes") or "",
-            "pivots": hit.get("pivots") or [],
-            "source_sig": hit.get("source_sig") or "",
-            "provisional": bool(hit.get("provisional")),
-        }
-        row = PatternHit(
-            job_id=job_id,
-            symbol=(hit.get("symbol") or "").upper(),
-            name=hit.get("name"),
-            timeframe=str(hit.get("timeframe") or ""),
-            pattern_id=hit.get("pattern_id") or "",
-            pattern_name=hit.get("pattern_name") or "",
-            family=hit.get("family") or "",
-            direction=hit.get("direction") or "",
-            status=hit.get("status") or "",
-            quality=hit.get("quality"),
-            confidence=_num(hit.get("confidence")),
-            start_date=_str(hit.get("start_date")),
-            end_date=_str(hit.get("end_date")),
-            start_price=_num(hit.get("start_price")),
-            end_price=_num(hit.get("end_price")),
-            breakout_level=_num(hit.get("breakout_level")),
-            target=_num(hit.get("target")),
-            stop=_num(hit.get("stop")),
-            rr=_num(hit.get("rr")),
-            bars_ago=_int(hit.get("bars_ago")),
-            volume_confirmed=bool(hit.get("volume_confirmed")),
-            base_days=_int(hit.get("base_days")),
-            range_pct=_num(hit.get("range_pct")),
-            range_pos=_num(hit.get("range_pos")),
-            payload_json=json.dumps(payload),
-        )
-        session.add(row)
+        session.add(_build_hit_row(job_id, hit))
         saved += 1
     return saved
+
+
+# --- Bounded live-hit storage ----------------------------------------------
+# The live loop flushes every poll under one daily job per timeframe
+# (``cpj_live_<YYYYMMDD>_<tf>``, universe ``"live"``). An 8-hour session
+# re-detects the same setup on every poll, so without bounds the table grows
+# with polls, not with distinct setups. Two bounds apply to live rows only
+# (every other universe keeps its exact write path):
+#
+# * short-window dedupe -- an identical
+#   ``(symbol, timeframe, pattern_id, direction)`` seen again within
+#   ``LIVE_HIT_DEDUPE_WINDOW_SEC`` returns the existing row id instead of
+#   inserting a duplicate; the existing row is kept as-is;
+# * per-IST-day cap -- at most ``LIVE_HIT_DAILY_CAP`` live rows per day,
+#   pruned oldest-first (row id ascending) so the newest detections survive.
+#
+# Both limits are read per call from the environment so an operator can tune
+# them without a restart; a value <= 0 disables that bound. The dedupe only
+# looks at rows stored by earlier flushes: inside one flush the live caller's
+# upsert-by-identity already governs, and two different instances of a pattern
+# in the same batch must both be kept.
+
+LIVE_HIT_DEDUPE_WINDOW_SEC = 300
+LIVE_HIT_DAILY_CAP = 2000
+LIVE_HIT_DEDUPE_ENV = "PATTERN_LIVE_HIT_DEDUPE_SEC"
+LIVE_HIT_DAILY_CAP_ENV = "PATTERN_LIVE_HIT_DAILY_CAP"
+
+#: IST is a fixed +05:30 offset (no DST) -- same arithmetic as config.IST.
+_IST_OFFSET = timedelta(hours=5, minutes=30)
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not str(raw).strip():
+        return default
+    try:
+        return int(str(raw).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def live_hit_limits() -> tuple[int, int]:
+    """``(dedupe_window_sec, daily_cap)``; a value <= 0 disables that bound."""
+    return (
+        _env_int(LIVE_HIT_DEDUPE_ENV, LIVE_HIT_DEDUPE_WINDOW_SEC),
+        _env_int(LIVE_HIT_DAILY_CAP_ENV, LIVE_HIT_DAILY_CAP),
+    )
+
+
+def _utc_naive(moment: Optional[datetime] = None) -> datetime:
+    """Naive UTC (``pattern_hits.created_at`` is a naive-UTC DateTime)."""
+    moment = moment or datetime.now(timezone.utc)
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+    return moment
+
+
+def _ist_day_key(moment: datetime) -> str:
+    return (_utc_naive(moment) + _IST_OFFSET).strftime("%Y%m%d")
+
+
+def _ist_day_window_utc(day: str) -> tuple[datetime, datetime]:
+    """``[start, end)`` in naive UTC for an IST calendar day (``YYYYMMDD``)."""
+    start = datetime.strptime(day, "%Y%m%d") - _IST_OFFSET
+    return start, start + timedelta(days=1)
+
+
+def _live_job_day(job_id: str, now_utc: datetime) -> str:
+    """IST day of a live job: the ``cpj_live_<YYYYMMDD>_<tf>`` id, else today."""
+    prefix = "cpj_live_"
+    if job_id.startswith(prefix):
+        part = job_id[len(prefix):].split("_", 1)[0]
+        if len(part) == 8 and part.isdigit():
+            return part
+    return _ist_day_key(now_utc)
+
+
+def _live_hit_key(hit: dict) -> tuple[str, str, str, str]:
+    return (
+        str(hit.get("symbol") or "").strip().upper(),
+        str(hit.get("timeframe") or ""),
+        str(hit.get("pattern_id") or ""),
+        str(hit.get("direction") or ""),
+    )
+
+
+def _live_job_ids(session, job_ids: Iterable[str]) -> set[str]:
+    """The subset of ``job_ids`` whose job row is ``universe="live"``."""
+    ids = [str(j) for j in job_ids if j]
+    if not ids or PatternComputeJob is None:
+        return set()
+    rows = (
+        session.query(PatternComputeJob.id)
+        .filter(
+            PatternComputeJob.id.in_(ids),
+            PatternComputeJob.universe == "live",
+        )
+        .all()
+    )
+    return {row[0] for row in rows}
+
+
+def _live_job_symbol_count(session, job_id: str) -> int:
+    return int(
+        session.query(func.count(func.distinct(PatternHit.symbol)))
+        .filter(PatternHit.job_id == job_id)
+        .scalar()
+        or 0
+    )
+
+
+def _refresh_live_job_totals(session, job_ids: Iterable[str]) -> None:
+    """Re-sync ``total``/``done`` after pruning: distinct symbols still stored.
+
+    The live job counters mean "distinct symbols with hits flushed today",
+    so rows removed by the cap must stop being counted (and symbols whose
+    other rows remain keep counting once).
+    """
+    for job_id in sorted({str(j) for j in job_ids if j}):
+        row = session.query(PatternComputeJob).filter(PatternComputeJob.id == job_id).first()
+        if row is None:
+            continue
+        count = _live_job_symbol_count(session, job_id)
+        row.total = count
+        row.done = count
+
+
+def _chunks(values: list, size: int = 500):
+    for start in range(0, len(values), size):
+        yield values[start:start + size]
+
+
+def _recent_live_row_ids(session, hits: list[dict], cutoff: datetime) -> dict[tuple, int]:
+    """Newest live row id per identity seen at/after ``cutoff``.
+
+    Symbols are looked up in chunks so a large flush never exceeds SQLite's
+    bound-parameter limit; rows are newest-first per chunk.
+    """
+    keys = {_live_hit_key(hit) for hit in hits}
+    symbols = sorted({key[0] for key in keys if key[0]})
+    if not symbols:
+        return {}
+    found: dict[tuple, int] = {}
+    for chunk in _chunks(symbols):
+        rows = (
+            session.query(
+                PatternHit.id,
+                PatternHit.symbol,
+                PatternHit.timeframe,
+                PatternHit.pattern_id,
+                PatternHit.direction,
+            )
+            .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+            .filter(
+                PatternComputeJob.universe == "live",
+                PatternHit.created_at >= cutoff,
+                PatternHit.symbol.in_(chunk),
+            )
+            .order_by(PatternHit.id.desc())
+            .all()
+        )
+        for row_id, symbol, timeframe, pattern_id, direction in rows:
+            key = (symbol, timeframe, pattern_id, direction or "")
+            found.setdefault(key, row_id)
+    return found
+
+
+def _save_live_hits_in_session(
+    session, job_id: str, hits: Iterable[dict], *, now: Optional[datetime] = None
+) -> dict:
+    """Apply the live bounds to one job's hits in an open session (no commit).
+
+    Returns ``{stored, deduped, pruned, ids, job_total}``: ``stored`` rows were
+    inserted and kept, ``deduped`` hits collapsed onto an existing row,
+    ``pruned`` rows were removed (existing) or dropped (incoming) by the daily
+    cap, ``ids`` holds one row id per input hit in input order (the existing
+    id when deduped, ``None`` when dropped by the cap), and ``job_total`` is
+    the job's distinct-symbol count after the prune.
+    """
+    hits = [hit for hit in hits if isinstance(hit, dict)]
+    stats = {"stored": 0, "deduped": 0, "pruned": 0, "ids": [], "job_total": 0}
+    if not hits:
+        return stats
+    window_sec, daily_cap = live_hit_limits()
+    now_utc = _utc_naive(now)
+    day = _live_job_day(job_id, now_utc)
+    day_start, day_end = _ist_day_window_utc(day)
+
+    ids: list[Optional[int]] = [None] * len(hits)
+    pending: list[tuple[int, dict]] = []
+    if window_sec > 0:
+        cutoff = max(now_utc - timedelta(seconds=window_sec), day_start)
+        existing = _recent_live_row_ids(session, hits, cutoff)
+        for index, hit in enumerate(hits):
+            row_id = existing.get(_live_hit_key(hit))
+            if row_id is None:
+                pending.append((index, hit))
+            else:
+                ids[index] = row_id
+                stats["deduped"] += 1
+    else:
+        pending = list(enumerate(hits))
+
+    affected_jobs: set[str] = set()
+    if daily_cap > 0:
+        existing_count = int(
+            session.query(func.count(PatternHit.id))
+            .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+            .filter(
+                PatternComputeJob.universe == "live",
+                PatternHit.created_at >= day_start,
+                PatternHit.created_at < day_end,
+            )
+            .scalar()
+            or 0
+        )
+        excess = existing_count + len(pending) - daily_cap
+        if excess > 0:
+            oldest = (
+                session.query(PatternHit.id, PatternHit.job_id)
+                .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+                .filter(
+                    PatternComputeJob.universe == "live",
+                    PatternHit.created_at >= day_start,
+                    PatternHit.created_at < day_end,
+                )
+                .order_by(PatternHit.id.asc())
+                .limit(min(excess, existing_count))
+                .all()
+            )
+            if oldest:
+                old_ids = [row[0] for row in oldest]
+                for chunk in _chunks(old_ids):
+                    session.query(PatternHit).filter(PatternHit.id.in_(chunk)).delete(
+                        synchronize_session=False
+                    )
+                affected_jobs.update(str(row[1]) for row in oldest)
+                stats["pruned"] += len(old_ids)
+                excess -= len(old_ids)
+            if excess > 0:
+                # Oldest incoming hits go first; the newest detections survive.
+                drop = min(excess, len(pending))
+                pending = pending[drop:]
+                stats["pruned"] += drop
+
+    inserted: list[tuple[int, Any]] = []
+    for index, hit in pending:
+        row = _build_hit_row(job_id, hit)
+        session.add(row)
+        inserted.append((index, row))
+    if inserted:
+        session.flush()
+    for index, row in inserted:
+        ids[index] = row.id
+    stats["stored"] = len(inserted)
+    stats["ids"] = ids
+    if stats["stored"]:
+        affected_jobs.add(job_id)
+    if affected_jobs:
+        _refresh_live_job_totals(session, affected_jobs)
+    stats["job_total"] = _live_job_symbol_count(session, job_id)
+    return stats
+
+
+def save_live_hits(
+    job_id: str, hits: Iterable[dict], *, now: Optional[datetime] = None
+) -> dict:
+    """Persist one live-loop job's hits under the bounded live policy.
+
+    Owns its session/commit. See :func:`_save_live_hits_in_session` for the
+    returned stats; a repeat of the same ``(symbol, timeframe, pattern_id,
+    direction)`` inside the dedupe window returns the existing row id.
+    """
+    session = _new_session()
+    try:
+        stats = _save_live_hits_in_session(session, job_id, hits, now=now)
+        session.commit()
+        return stats
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
 
 
 def save_hits(job_id: str, hits: Iterable[dict]) -> int:
@@ -842,12 +1130,26 @@ def save_hits_batch(entries: list[tuple[str, list[dict]]]) -> int:
     ``entries`` is a list of ``(job_id, hits)`` pairs. All rows are inserted
     and committed in one transaction, so a batch of symbols costs one session
     and one commit instead of one per symbol. Returns the total rows saved.
+
+    Entries under a ``universe="live"`` job go through the bounded live
+    policy (:func:`_save_live_hits_in_session`): short-window dedupe and the
+    per-day cap apply there, while every other universe keeps the plain
+    insert path. The live caller needs no change -- this is the same function
+    it already flushes through.
     """
     session = _new_session()
     saved = 0
     try:
+        entries = list(entries)
+        # Live job ids are always ``cpj_live_*``; the prefix check keeps the
+        # extra universe lookup off every regular scan batch.
+        candidates = [jid for jid, _hits in entries if str(jid).startswith("cpj_live_")]
+        live_ids = _live_job_ids(session, candidates) if candidates else set()
         for job_id, hits in entries:
-            saved += _add_hit_rows(session, job_id, hits)
+            if job_id in live_ids:
+                saved += _save_live_hits_in_session(session, job_id, hits)["stored"]
+            else:
+                saved += _add_hit_rows(session, job_id, hits)
         session.commit()
         return saved
     except Exception:
