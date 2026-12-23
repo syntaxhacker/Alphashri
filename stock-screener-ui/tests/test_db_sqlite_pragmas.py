@@ -25,6 +25,7 @@ def file_engine(tmp_path):
 class TestPragmaSet:
     def test_every_connection_gets_wal_and_timeouts(self, file_engine):
         with file_engine.connect() as conn:
+            assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
             assert conn.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
             assert conn.exec_driver_sql("PRAGMA busy_timeout").scalar() == db_database.SQLITE_BUSY_TIMEOUT_MS
             # NORMAL == 1
@@ -119,6 +120,7 @@ class TestPragmaStatements:
         db_database.apply_sqlite_pragmas(FakeConnection(), None)
 
         assert executed == [
+            "PRAGMA foreign_keys=ON",
             "PRAGMA journal_mode=WAL",
             f"PRAGMA busy_timeout={db_database.SQLITE_BUSY_TIMEOUT_MS}",
             "PRAGMA synchronous=NORMAL",

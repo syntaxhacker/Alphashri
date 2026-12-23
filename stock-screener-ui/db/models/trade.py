@@ -1,5 +1,5 @@
 import json
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, UniqueConstraint, Index
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, UniqueConstraint, Index, text
 from sqlalchemy.orm import relationship
 
 from .base import Base, PaperTradingMixin, PythonUpdatedAtMixin
@@ -28,6 +28,31 @@ class Trade(PaperTradingMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("bot_id", "strategy_id", "symbol", "entry_time", name="uq_trade_bot_strategy_symbol_entry"),
+        # NULL-safe identity guards: SQL treats NULLs as distinct in a UNIQUE
+        # constraint, so uq_trade_bot_strategy_symbol_entry never fired for
+        # journal-imported/legacy rows without a bot or strategy. Partial
+        # unique indexes cover each NULL pattern, scoped to the owning user.
+        Index(
+            "uq_trades_user_strategy_symbol_entry_no_bot",
+            "user_id", "strategy_id", "symbol", "entry_time",
+            unique=True,
+            sqlite_where=text("bot_id IS NULL AND strategy_id IS NOT NULL"),
+            postgresql_where=text("bot_id IS NULL AND strategy_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_trades_user_bot_symbol_entry_no_strategy",
+            "user_id", "bot_id", "symbol", "entry_time",
+            unique=True,
+            sqlite_where=text("bot_id IS NOT NULL AND strategy_id IS NULL"),
+            postgresql_where=text("bot_id IS NOT NULL AND strategy_id IS NULL"),
+        ),
+        Index(
+            "uq_trades_user_symbol_entry_no_bot_no_strategy",
+            "user_id", "symbol", "entry_time",
+            unique=True,
+            sqlite_where=text("bot_id IS NULL AND strategy_id IS NULL"),
+            postgresql_where=text("bot_id IS NULL AND strategy_id IS NULL"),
+        ),
         # Matches the trades-history query: user/test equality then an exit_time
         # range scanned in DESC order (SQLite walks the index backwards, so no
         # TEMP B-TREE sort). Plain composite so SQLite and Postgres share it.
@@ -102,6 +127,15 @@ class Position(PaperTradingMixin, PythonUpdatedAtMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("bot_id", "strategy_id", "symbol", name="uq_bot_strategy_symbol"),
+        # NULL-safe guard for the open-position (double exposure) case:
+        # uq_bot_strategy_symbol does not fire when strategy_id is NULL.
+        Index(
+            "uq_positions_bot_symbol_no_strategy",
+            "bot_id", "symbol",
+            unique=True,
+            sqlite_where=text("strategy_id IS NULL"),
+            postgresql_where=text("strategy_id IS NULL"),
+        ),
         # Position lookup by user + symbol (optional strategy_id filter).
         Index("ix_positions_user_symbol", "user_id", "symbol"),
         # Bot-state open positions filter bot_id + is_test together; the plain

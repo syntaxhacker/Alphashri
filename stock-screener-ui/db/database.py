@@ -92,6 +92,11 @@ SQLITE_WAL_CHECKPOINT_INTERVAL_SEC = _positive_int_env(
 )
 
 SQLITE_PRAGMAS: tuple[tuple[str, str | int], ...] = (
+    # SQLite defaults foreign_keys to OFF on every connection, which made
+    # every ForeignKey and ON DELETE CASCADE decorative at runtime (only ORM
+    # cascades worked). The connect event runs outside a transaction, which is
+    # where this pragma takes effect - inside one it is silently a no-op.
+    ("foreign_keys", "ON"),
     ("journal_mode", "WAL"),
     ("busy_timeout", SQLITE_BUSY_TIMEOUT_MS),
     ("synchronous", "NORMAL"),
