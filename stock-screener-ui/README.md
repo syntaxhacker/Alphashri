@@ -307,7 +307,7 @@ After migration:
 | `NIFTY_SPOT_V3_UNAVAILABLE_TTL_SEC` | `300` | After a NIFTY spot v3 404, skip v3 for this many seconds and fall back to v2/ws; `0` disables the cache |
 | `RESOURCE_LOG_INTERVAL_SEC` | `300` | Seconds between `[resources]` RSS/threads/fds log samples; `0` disables (skipped in CI) |
 | `OPTIONS_PAPER_PASSWORD` | legacy default in `options_paper/book.py` | Password for the dedicated options-paper account created by `python -m options_paper.runner setup` |
-| `BACKTEST_ENGINE` | `candle` (unset) | Backtest engine; `sim` forces the legacy rollback (restart required) |
+| `BACKTEST_ENGINE` | `candle` (unset) | Retired engine selector: candle is the only engine. Explicit `candle` is accepted for one release; any other value errors |
 
 ### Recordings Archive
 

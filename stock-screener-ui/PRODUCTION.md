@@ -21,7 +21,7 @@ Production infrastructure, deployment, and debugging docs. See [AGENTS.md](./AGE
 - **Redis**: on Upstash — used for bot heartbeat (90s TTL key `bot:{bot_id}:heartbeat`). NOT on Railway.
 - **Deploy**: frontend builds to Cloudflare Pages via Wrangler, backend runs on Railway as FastAPI
 - **Env vars**: see `.env.example` — `DATABASE_URL`, `UPSTOX_API_KEY/SECRET`, `REDIS_URL`, `BACKEND_JWT_SECRET`, `VITE_API_BASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_ENABLED`
-- **Backtest engine**: `BACKTEST_ENGINE` unset = `candle` default; `BACKTEST_ENGINE=sim` is the legacy rollback and requires a restart (no reload).
+- **Backtest engine**: candle only; `BACKTEST_ENGINE` is retired (explicit `candle` accepted for one release, any other value errors).
 
 ### Cloudflare Pages Build
 - Build command: `bun install && bun run build` (Cloudflare Pages build image does **not** have `bun`; it silently falls back to `npm install`)

@@ -2,8 +2,7 @@
 
 Adapters are opt-in per strategy: a strategy only runs on the fast
 array-based candle engine once an adapter is registered for its id.
-The default engine is the candle path (explicit ``BACKTEST_ENGINE=sim``
-remains the legacy fallback), and ``get_adapter`` performs no engine gating.
+Candle is the only engine, and ``get_adapter`` performs no engine gating.
 
 This module imports no strategy modules and no external trading
 engine, so it cannot create import cycles with the strategy lanes that
@@ -49,7 +48,7 @@ class StrategyPort(Protocol):
 
 _REGISTRY: dict[str, StrategyPort] = {}
 
-_ALLOWED_ENGINES = ("candle", "sim")
+_ALLOWED_ENGINES = ("candle",)
 
 
 def register_adapter(strategy_id: str, adapter) -> None:
@@ -86,7 +85,7 @@ def get_engine_name() -> str:
     engine = os.environ.get("BACKTEST_ENGINE", "candle")
     if engine not in _ALLOWED_ENGINES:
         raise ValueError(
-            "BACKTEST_ENGINE must be 'sim' or 'candle', "
+            "BACKTEST_ENGINE must be 'candle' (the only engine), "
             f"got {engine!r}"
         )
     return engine

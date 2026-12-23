@@ -243,7 +243,7 @@ def test_week42_no_signal_frame_produces_no_row(monkeypatch):
     )
     frame["_sess"] = w42._ist_session_dates(frame)
     frame = frame.sort_index()
-    monkeypatch.setenv("BACKTEST_ENGINE", "sim")
+    monkeypatch.setenv("BACKTEST_ENGINE", "candle")
     monkeypatch.setattr(w42, "fetch_daily", lambda sym: frame.copy())
     out = w42.AccumBreakoutStrategy().run(["AAA"], days=400, params={})
     assert out["results"] == []

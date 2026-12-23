@@ -123,8 +123,6 @@ jobs:
           JWT_SECRET_KEY: test-secret
           DATABASE_URL: sqlite:///./test.db
           PYTHONPATH: ${{ github.workspace }}/stock-screener-ui
-          # Pin sim until legacy-bound suites are subprocess-converted; remove per wave-4 plan.
-          BACKTEST_ENGINE: "sim"
           SKIP_ALEMBIC: "1"
       # Tiered selection. PRs to develop/main run the fast known-green set
       # (`unit and not slow`, ~660 tests) so the branch gate stays quick and
@@ -177,8 +175,6 @@ jobs:
           JWT_SECRET_KEY: test-secret
           DATABASE_URL: sqlite:///./test.db
           PYTHONPATH: ${{ github.workspace }}/stock-screener-ui
-          # Pin sim until legacy-bound suites are subprocess-converted; remove per wave-4 plan.
-          BACKTEST_ENGINE: "sim"
           SKIP_ALEMBIC: "1"
       - name: Run unit tests (shard)
         run: |
@@ -200,8 +196,6 @@ jobs:
           JWT_SECRET_KEY: test-secret
           DATABASE_URL: sqlite:///./test.db
           PYTHONPATH: ${{ github.workspace }}/stock-screener-ui
-          # Pin sim until legacy-bound suites are subprocess-converted; remove per wave-4 plan.
-          BACKTEST_ENGINE: "sim"
           SKIP_ALEMBIC: "1"
       - name: Validate migration file integrity
         if: matrix.shard == 1

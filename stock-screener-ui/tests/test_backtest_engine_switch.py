@@ -1,20 +1,13 @@
-"""BACKTEST_ENGINE flag switch tests (post-flip converted draft).
+"""BACKTEST_ENGINE retirement tests.
 
-Each case runs in its own interpreter: the shim swaps ``nautilus_trader`` modules
-in ``sys.modules`` and ``backtest.strategies`` caches its engine choice at import,
-so in-process resets cannot give the cases a clean slate. No network, no DB, no
-market data — the imports never reach an Upstox client.
+Each case runs in its own interpreter: ``backtest.strategies`` validates the env
+at import, so in-process resets cannot give the cases a clean slate. No network,
+no DB, no market data — the imports never reach an Upstox client.
 
-DRAFT CHANGES vs pre-flip file (flipcopy REPORT §7 step 2 +
-normalize-dispatch Patches 6/8):
-  - Default child (engine=None) now expects candle: NO shim installed,
-    'nautilus_trader' absent from sys.modules, strategies list OK.
-    (Was: default is sim and installs the shim.)
-  - New explicit-candle child with the same no-shim expectation.
-  - Explicit-sim child unchanged: sim still installs the shim.
-  - test_invalid_engine_is_rejected: robust assert per Patch 6
-    (prefix + both quoted allowed values + exact got-'bogus',
-    order-insensitive) instead of pinning one message wording.
+- Default child (engine=None) and explicit candle both run the candle path and
+  register zero ``nautilus_trader`` modules.
+- ``sim`` is retired and must fail loudly.
+- Any bogus value fails loudly.
 """
 
 import os
@@ -52,27 +45,11 @@ def _assert_ok(proc: subprocess.CompletedProcess, label: str) -> None:
     )
 
 
-_SIM_CHILD = r'''
-import backtest.sim as sim
-
-assert not sim.is_installed(), "shim must start uninstalled in a fresh interpreter"
-from backtest.strategies import list_strategies
-
-assert sim.is_installed(), "the explicit sim engine must install the shim"
-ids = [row["id"] for row in list_strategies()]
-assert len(ids) >= 18, f"expected >=18 strategies, got {len(ids)}: {ids}"
-print("SIM_OK", len(ids))
-'''
-
 _CANDLE_CHILD = r'''
 import sys
 
-import backtest.sim as sim
-
-assert not sim.is_installed(), "shim must start uninstalled in a fresh interpreter"
 from backtest.strategies import list_strategies
 
-assert not sim.is_installed(), "candle (default or explicit) must NOT install the shim"
 assert 'nautilus_trader' not in sys.modules, "candle must not register nautilus_trader"
 assert not [m for m in sys.modules if m.startswith('nautilus_trader')], "no nautilus modules"
 ids = [row["id"] for row in list_strategies()]
@@ -80,39 +57,35 @@ assert len(ids) >= 18, f"expected >=18 strategies, got {len(ids)}: {ids}"
 print("CANDLE_OK", len(ids))
 '''
 
-def test_default_engine_is_candle_without_shim():
-    """No env var: candle is the default; it must install no shim and
-    need no external package. (Renamed from test_default_engine_installs_shim.)"""
+def test_default_engine_is_candle():
+    """No env var: candle is the default and needs no external package."""
     proc = _run_child(_CANDLE_CHILD, engine=None)
     _assert_ok(proc, "default")
     assert "CANDLE_OK" in proc.stdout
 
 
-def test_candle_engine_does_not_install_shim():
+def test_explicit_candle_is_accepted():
     proc = _run_child(_CANDLE_CHILD, engine="candle")
     _assert_ok(proc, "candle")
     assert "CANDLE_OK" in proc.stdout
 
 
-def test_sim_engine_installs_shim_and_exposes_strategies():
-    proc = _run_child(_SIM_CHILD, engine="sim")
-    _assert_ok(proc, "sim")
-    assert "SIM_OK" in proc.stdout
+def test_sim_engine_is_rejected():
+    proc = _run_child("import backtest.strategies", engine="sim")
+    assert proc.returncode != 0, "retired sim BACKTEST_ENGINE must fail the import"
+    assert "BACKTEST_ENGINE must be" in proc.stderr
+    assert "got 'sim'" in proc.stderr
 
 
 def test_invalid_engine_is_rejected():
-    # Robust assert (normalize-dispatch Patch 6): prefix + both quoted
-    # allowed values + exact got-'bogus' suffix; order-insensitive between
-    # values, so aligning the adapters-layer message (Patch 8) cannot break it.
     proc = _run_child("import backtest.strategies", engine="bogus")
     assert proc.returncode != 0, "bogus BACKTEST_ENGINE must fail the import"
     assert "BACKTEST_ENGINE must be" in proc.stderr, (
         f"expected BACKTEST_ENGINE validation error in stderr, got:\n{proc.stderr}"
     )
-    for allowed in ("'candle'", "'sim'"):
-        assert allowed in proc.stderr, (
-            f"expected {allowed} among allowed engines in stderr, got:\n{proc.stderr}"
-        )
+    assert "'candle'" in proc.stderr, (
+        f"expected 'candle' among allowed engines in stderr, got:\n{proc.stderr}"
+    )
     assert ", got 'bogus'" in proc.stderr, (
         f"expected exact got-'bogus' suffix in stderr, got:\n{proc.stderr}"
     )

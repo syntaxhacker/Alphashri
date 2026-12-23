@@ -167,9 +167,8 @@ def _flat_daily(n=120):
     return df.sort_index()
 
 
-@pytest.mark.parametrize("engine", ["sim", "candle"])
-def test_week42_counts_zero_signal_symbols_as_tested(monkeypatch, engine):
-    monkeypatch.setenv("BACKTEST_ENGINE", engine)
+def test_week42_counts_zero_signal_symbols_as_tested(monkeypatch):
+    monkeypatch.setenv("BACKTEST_ENGINE", "candle")
     frame = _flat_daily()
     monkeypatch.setattr(w42, "fetch_daily", lambda sym: frame.copy())
     out = w42.AccumBreakoutStrategy().run(["AAA", "BBB"], days=400, params={})
@@ -181,7 +180,7 @@ def test_week42_counts_zero_signal_symbols_as_tested(monkeypatch, engine):
 
 
 def test_week42_fetch_failure_counts_skipped_not_tested(monkeypatch):
-    monkeypatch.setenv("BACKTEST_ENGINE", "sim")
+    monkeypatch.setenv("BACKTEST_ENGINE", "candle")
     frame = _flat_daily()
     monkeypatch.setattr(
         w42, "fetch_daily", lambda sym: frame.copy() if sym == "AAA" else None

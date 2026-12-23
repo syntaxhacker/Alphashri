@@ -13,25 +13,17 @@ Available strategies:
 
 import os
 
-# The engine must be chosen before any strategy module is imported: the sim shim
-# injects nautilus_trader stand-ins into sys.modules, and each strategy binds its
-# base classes at import time. candle is the default and needs no external package.
-# This import-time RuntimeError is the canonical guard for a bogus
-# BACKTEST_ENGINE at process start. backtest.adapters.get_engine_name
-# re-reads the env dynamically and raises ValueError (same message) for
-# values changed after import; the two layers are intentionally distinct.
+# BACKTEST_ENGINE is retired: candle is the only engine. The env var is still
+# read so an explicit BACKTEST_ENGINE=candle keeps working for one release;
+# any other value fails loudly instead of silently running candle.
+# This import-time RuntimeError is the canonical guard at process start;
+# backtest.adapters.get_engine_name re-reads the env dynamically and raises
+# ValueError (same message) for values changed after import.
 _ENGINE = os.environ.get("BACKTEST_ENGINE", "candle")
-if _ENGINE not in ("sim", "candle"):
+if _ENGINE != "candle":
     raise RuntimeError(
-        f"BACKTEST_ENGINE must be 'sim' or 'candle', got {_ENGINE!r}"
+        f"BACKTEST_ENGINE must be 'candle' (the only engine), got {_ENGINE!r}"
     )
-# "candle" is the default per-strategy adapter path and must NOT install the
-# sim shim. sim (explicit only) installs the shim as legacy fallback (and the
-# compat shim for on_bar-poking tests during migration).
-if _ENGINE == "sim":
-    from backtest.sim import install as _install_sim
-
-    _install_sim()
 
 from .base import BaseStrategy, StrategyParam
 

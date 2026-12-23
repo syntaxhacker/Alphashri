@@ -52,7 +52,7 @@ tests/
 
 | Category | Location | What it covers | Requirements |
 | --- | --- | --- | --- |
-| Unit | `tests/test_*.py` (246) | trading, strategies, backtest sim, DB models, indicators, security, mutation checks | none (in-memory SQLite / mocks) |
+| Unit | `tests/test_*.py` (246) | trading, strategies, backtest adapters, DB models, indicators, security, mutation checks | none (in-memory SQLite / mocks) |
 | API | `tests/api/**` (141) | FastAPI routes via `TestClient`, JWT/auth, bots, chart patterns, value scan | none; no live broker/API calls |
 | Integration | `tests/integration/*.py` (4) | multi-step flows (auth, trading, bots, trade persistence) | none beyond API fixtures |
 | Contract | `tests/contract/` (2) | OpenAPI spec drift vs `app.openapi()`, missing tags, path-count floor | app import; no server |

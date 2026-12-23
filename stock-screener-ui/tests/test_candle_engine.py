@@ -502,12 +502,9 @@ def test_register_adapter_rejects_bad_adapter(_clean_registry):
 
 
 def test_get_engine_name_reads_env_dynamically(monkeypatch):
-    monkeypatch.setenv("BACKTEST_ENGINE", "sim")
-    assert get_engine_name() == "sim"
     monkeypatch.setenv("BACKTEST_ENGINE", "candle")
     assert get_engine_name() == "candle"
     monkeypatch.delenv("BACKTEST_ENGINE")
-    # CHANGED-1 (flip): default is candle now (was "sim" pre-flip).
     assert get_engine_name() == "candle"
 
 
@@ -516,8 +513,8 @@ def test_get_engine_name_invalid_raises(monkeypatch):
     with pytest.raises(ValueError) as excinfo:
         get_engine_name()
     message = str(excinfo.value)
-    for allowed in ("candle", "sim"):
-        assert allowed in message
+    assert "candle" in message
+    assert "bogus" in message
 
 
 def _run_child(script, *, engine):
@@ -548,16 +545,12 @@ def test_candle_engine_imports_without_nautilus_in_fresh_interpreter():
 
 
 def test_strategies_import_ok_with_candle_engine_env():
-    # CHANGED-2 (flip): candle must NOT install the sim shim. Fresh-child
-    # probe (same _run_child pattern as the candle_engine import test
-    # above): shim/base-class binding is import-time, so only a fresh
-    # interpreter can prove absence. Pre-flip this asserted the opposite.
+    # Fresh-child probe (same _run_child pattern as the candle_engine import
+    # test above): only a clean interpreter can prove no nautilus modules are
+    # registered by importing the strategy package.
     script = (
         "import sys\n"
-        "import backtest.sim as sim\n"
-        "assert not sim.is_installed(), 'shim must start uninstalled'\n"
         "import backtest.strategies\n"
-        "assert not sim.is_installed(), 'candle engine must NOT install the sim shim'\n"
         "assert 'nautilus_trader' not in sys.modules, 'candle must not register nautilus_trader'\n"
         "assert not [m for m in sys.modules if m.startswith('nautilus_trader')], 'no nautilus modules'\n"
         "print('CANDLE_STRATEGIES_OK')\n"
