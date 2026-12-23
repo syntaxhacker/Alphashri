@@ -90,6 +90,16 @@ function hitIsAged(hit: PatternHitDTO, nowMs: number): boolean {
   return nowMs - endMs > Math.max(15, 3 * minutes) * 60_000;
 }
 
+/**
+ * Fresh live hit: the shared freshness bucket says the hit is fresh (≤2 bars
+ * old, never a raw-failed hit). Scope is the caller's concern - the grid
+ * filters/sorts on it while in the live pseudo-universe, and PatternCard adds
+ * its own `live` prop for the badge.
+ */
+export function isFreshLiveHit(hit: PatternHitDTO): boolean {
+  return patternFreshnessBucket(hit) === "fresh";
+}
+
 function Metric(props: { label: string; value: string; testId?: string }) {
   return (
     <Box className="flex min-w-0 flex-1 items-center justify-between gap-2 px-1.5">
@@ -154,9 +164,7 @@ export function PatternCard(props: PatternCardProps) {
   // fresh (the shared freshness bucket: ≤2 bars, never a raw-failed hit). The
   // memo depends on this card's own hit + the scope boolean, so a neighbouring
   // card's update never invalidates it.
-  const liveFresh = createMemo(
-    () => (props.live ?? false) && patternFreshnessBucket(hit()) === "fresh",
-  );
+  const liveFresh = createMemo(() => (props.live ?? false) && isFreshLiveHit(hit()));
   // One-shot glow: entering the fresh-live state pulses the border once, then
   // the ring unmounts (the badge stays). Reduced motion drops the pulse via
   // `motion-reduce:animate-none`, so the glow is decoration, never information.

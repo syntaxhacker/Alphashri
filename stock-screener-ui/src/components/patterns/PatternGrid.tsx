@@ -1,10 +1,10 @@
-import { createMemo, For } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { Box } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { useSymbolDock } from "@/components/common/symbolDockContext";
 import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import { getChartPatternsState, isLiveUniverse, subscribeToFields } from "@/state/chartPatterns";
-import { PatternCard } from "./PatternCard";
+import { isFreshLiveHit, PatternCard } from "./PatternCard";
 
 export interface PatternGridProps {
   hits: PatternHitDTO[];
@@ -43,6 +43,41 @@ function sameHit(a: PatternHitDTO, b: PatternHitDTO): boolean {
   return true;
 }
 
+/**
+ * Newest-first rank for the live sort: a fresh hit's displayed age (bars ago),
+ * or null for everything else. Non-fresh cards sort after every fresh one and
+ * keep their source order through the comparator's `order` tie-break.
+ */
+function liveNewestRank(hit: PatternHitDTO): number | null {
+  if (!isFreshLiveHit(hit)) return null;
+  return typeof hit.bars_ago === "number" && Number.isFinite(hit.bars_ago)
+    ? hit.bars_ago
+    : Number.MAX_SAFE_INTEGER;
+}
+
+function compareLiveNewest(
+  a: { hit: PatternHitDTO; order: number },
+  b: { hit: PatternHitDTO; order: number },
+): number {
+  const rankA = liveNewestRank(a.hit);
+  const rankB = liveNewestRank(b.hit);
+  if (rankA !== rankB) {
+    if (rankA === null) return 1;
+    if (rankB === null) return -1;
+    return rankA - rankB;
+  }
+  return a.order - b.order;
+}
+
+/** Compact chip chrome shared by the grid's live controls (one line, no reflow). */
+function liveChipClass(active: boolean): string {
+  return `inline-flex h-6 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-fin border px-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-fin-primary ${
+    active
+      ? "border-fin-primary bg-fin-primary/12 font-semibold text-fin-primary"
+      : "border-fin-border bg-fin-surface text-fin-text-muted hover:border-fin-primary hover:text-fin-text"
+  }`;
+}
+
 export function PatternGrid(props: PatternGridProps) {
   const dock = useSymbolDock();
   // Live pseudo-universe scope, read through the store's public API (the grid
@@ -53,6 +88,30 @@ export function PatternGrid(props: PatternGridProps) {
     (callback) => subscribeToFields(["universe"], callback),
     () => isLiveUniverse(getChartPatternsState().universe),
   );
+  // Local view controls: "Live only" narrows to fresh live cards and "Newest
+  // live first" reorders them. Both are scoped to the live pseudo-universe
+  // (the controls only render there), so leaving live always shows the full
+  // list again without touching the page's filters or the store.
+  const [liveOnly, setLiveOnly] = createSignal(false);
+  const [liveFirst, setLiveFirst] = createSignal(false);
+  // Turning the live filter off restores the pre-filter scroll offset: the
+  // filtered list is shorter, so the browser clamps the region while filtered.
+  // The scroll region belongs to the results page, so find it from the clicked
+  // control instead of taking a ref into a parent we do not own.
+  let rememberedScrollTop = 0;
+  const toggleLiveOnly = (event: MouseEvent) => {
+    const button = event.currentTarget as HTMLElement;
+    const region =
+      button.closest<HTMLElement>('[data-scroll="vertical"]') ??
+      button.closest<HTMLElement>('[data-testid="patterns-grid-scroll-region"]');
+    if (!liveOnly()) {
+      rememberedScrollTop = region?.scrollTop ?? 0;
+      setLiveOnly(true);
+      return;
+    }
+    setLiveOnly(false);
+    if (region) queueMicrotask(() => { region.scrollTop = rememberedScrollTop; });
+  };
   const activeIdentity = createMemo(() => {
     const hit = props.activeHit ?? null;
     return hit
@@ -93,7 +152,7 @@ export function PatternGrid(props: PatternGridProps) {
   let previousByKey = new Map<string, PatternHitDTO>();
   const rows = createMemo(() => {
     const seen = new Map<string, number>();
-    const keys: string[] = [];
+    const entries: Array<{ key: string; hit: PatternHitDTO; order: number }> = [];
     const byKey = new Map<string, PatternHitDTO>();
     for (const hit of props.hits) {
       const base = hitIdentity(hit);
@@ -101,11 +160,21 @@ export function PatternGrid(props: PatternGridProps) {
       seen.set(base, occurrence + 1);
       const key = occurrence === 0 ? base : `${base}#${occurrence}`;
       const previous = previousByKey.get(key);
-      keys.push(key);
-      byKey.set(key, previous && sameHit(previous, hit) ? previous : hit);
+      const resolved = previous && sameHit(previous, hit) ? previous : hit;
+      entries.push({ key, hit: resolved, order: entries.length });
+      byKey.set(key, resolved);
     }
+    // Every key keeps its resolved hit even while filtered out, so turning the
+    // filter off restores the exact same objects (and card state) for rows that
+    // did not change meanwhile.
     previousByKey = byKey;
-    return { keys, byKey };
+
+    const live = liveScope();
+    const visible =
+      liveOnly() && live ? entries.filter((entry) => isFreshLiveHit(entry.hit)) : entries;
+    const ordered =
+      liveFirst() && live ? [...visible].sort(compareLiveNewest) : visible;
+    return { keys: ordered.map((entry) => entry.key), byKey };
   });
 
   // Column count follows the grid's own width, not the viewport: opening the
@@ -120,6 +189,36 @@ export function PatternGrid(props: PatternGridProps) {
   // sibling in its grid row (grid items stretch by default).
   return (
     <Box className="min-w-0" data-testid="patterns-grid-container">
+      {/* Live controls: one compact line using the same chip recipe as the live
+          status chips in ResultsView. The line exists for the whole live scope
+          (not per filter state), so toggling never reflows the header. */}
+      <Show when={liveScope()}>
+        <Box
+          data-testid="patterns-grid-controls"
+          className="mb-1 flex min-w-0 flex-wrap items-center gap-1.5"
+        >
+          <button
+            type="button"
+            data-testid="patterns-grid-live-only"
+            aria-pressed={liveOnly()}
+            title="Show only cards with a fresh live hit"
+            onClick={toggleLiveOnly}
+            className={liveChipClass(liveOnly())}
+          >
+            Live only
+          </button>
+          <button
+            type="button"
+            data-testid="patterns-grid-live-sort"
+            aria-pressed={liveFirst()}
+            title="Newest live hit first; other cards keep their order"
+            onClick={() => setLiveFirst((on) => !on)}
+            className={liveChipClass(liveFirst())}
+          >
+            Newest live first
+          </button>
+        </Box>
+      </Show>
       <Box
         data-testid="patterns-grid"
         className="grid min-w-0 items-start gap-2 grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))]"

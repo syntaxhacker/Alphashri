@@ -331,10 +331,74 @@ describe("PatternGrid live scope", () => {
       />
     ));
     expect(screen.getByTestId("patterns-card-live-AAA")).toHaveTextContent("5m");
+    expect(screen.getByTestId("patterns-grid-controls")).toBeInTheDocument();
 
     setUniverse("nifty50");
     await flush();
     expect(screen.queryByTestId("patterns-card-live-AAA")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-grid-controls")).not.toBeInTheDocument();
+  });
+
+  test("Live only filters to fresh live cards; turning it off restores list, selection and scroll", async () => {
+    setUniverse("live");
+    const selected = makeHit({ id: 9, symbol: "KEEP", timeframe: "5m", bars_ago: 1 });
+    const hits = [
+      makeHit({ id: 1, symbol: "AAA", timeframe: "5m", bars_ago: 1 }),
+      selected,
+      makeHit({ id: 2, symbol: "OLD", timeframe: "5m", bars_ago: 16 }),
+    ];
+    render(() => (
+      <div data-scroll="vertical" data-testid="scroll-region">
+        <PatternGrid hits={hits} onSelect={vi.fn()} activeHit={selected} />
+      </div>
+    ));
+    const region = screen.getByTestId("scroll-region");
+    region.scrollTop = 240;
+    const selectedFlag = (symbol: string) =>
+      within(screen.getByTestId(`patterns-card-${symbol}-falling_wedge`))
+        .getByTestId("patterns-card")
+        .getAttribute("data-selected");
+
+    fireEvent.click(screen.getByTestId("patterns-grid-live-only"));
+    expect(screen.getByTestId("patterns-grid-live-only")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByTestId("patterns-card-OLD-falling_wedge")).not.toBeInTheDocument();
+    expect(selectedFlag("KEEP")).toBe("true");
+    // The browser clamps the shorter filtered list while it is filtered.
+    region.scrollTop = 0;
+
+    fireEvent.click(screen.getByTestId("patterns-grid-live-only"));
+    await flush();
+    expect(screen.getByTestId("patterns-card-OLD-falling_wedge")).toBeInTheDocument();
+    expect(region.scrollTop).toBe(240);
+    expect(selectedFlag("KEEP")).toBe("true");
+  });
+
+  test("Newest live first orders fresh hits by age, stable for non-live cards", () => {
+    setUniverse("live");
+    const hits = [
+      makeHit({ id: 1, symbol: "N1", timeframe: "5m", bars_ago: 16 }),
+      makeHit({ id: 2, symbol: "F2", timeframe: "5m", bars_ago: 2 }),
+      makeHit({ id: 3, symbol: "N2", timeframe: "5m", bars_ago: 16 }),
+      makeHit({ id: 4, symbol: "F0", timeframe: "5m", bars_ago: 0 }),
+      makeHit({ id: 5, symbol: "F1", timeframe: "5m", bars_ago: 1 }),
+    ];
+    render(() => <PatternGrid hits={hits} onSelect={vi.fn()} />);
+    const order = () =>
+      screen
+        .getAllByTestId(/^patterns-card-intent-/)
+        .map((el) => el.getAttribute("data-testid")!.replace("patterns-card-intent-", "").split("-")[0]);
+    expect(order()).toEqual(["N1", "F2", "N2", "F0", "F1"]);
+
+    const nonLiveCard = screen.getByTestId("patterns-card-intent-N2-falling_wedge");
+    fireEvent.click(screen.getByTestId("patterns-grid-live-sort"));
+    expect(screen.getByTestId("patterns-grid-live-sort")).toHaveAttribute("aria-pressed", "true");
+    // Fresh by the age the badge shows, then non-fresh in their original order.
+    expect(order()).toEqual(["F0", "F1", "F2", "N1", "N2"]);
+    // Reordering moved the non-live card instead of remounting it.
+    expect(screen.getByTestId("patterns-card-intent-N2-falling_wedge")).toBe(nonLiveCard);
+
+    fireEvent.click(screen.getByTestId("patterns-grid-live-sort"));
+    expect(order()).toEqual(["N1", "F2", "N2", "F0", "F1"]);
   });
 
   test("one hit update re-renders only the card whose hit changed", async () => {
@@ -356,6 +420,13 @@ describe("PatternGrid live scope", () => {
     await flush();
     // Unchanged rows keep their previous hit object, so their cards never see
     // a prop notification: only the aged-out card re-runs.
+    expect(cardProbe.runs.get("AAA")).toBe(1);
+    expect(cardProbe.runs.get("BBB")).toBe(2);
+    expect(cardProbe.runs.get("CCC")).toBe(1);
+
+    // Reordering moves the keyed cards but must not re-render any of them.
+    fireEvent.click(screen.getByTestId("patterns-grid-live-sort"));
+    await flush();
     expect(cardProbe.runs.get("AAA")).toBe(1);
     expect(cardProbe.runs.get("BBB")).toBe(2);
     expect(cardProbe.runs.get("CCC")).toBe(1);
