@@ -218,10 +218,14 @@ class SharedPortfolioManager:
             tp_price=position.take_profit or 0.0,
         )
 
-        exit_value = exit_price * position.quantity
-        self.cash += exit_value - costs
-
         entry_value = position.entry_price * position.quantity
+        # Opening reserved the entry notional from cash for both sides, so
+        # closing releases it and settles the trade's P&L:
+        # cash += entry_value + pnl - costs. For a long that is the exit
+        # proceeds; for a short it credits (entry - exit) * qty instead of
+        # moving cash opposite to the short's P&L.
+        self.cash += entry_value + pnl - costs
+
         if strategy_id in self.strategy_allocations:
             self.strategy_allocations[strategy_id].capital_used -= entry_value
             self.strategy_allocations[strategy_id].positions_count -= 1
@@ -401,7 +405,13 @@ class SharedPortfolioManager:
             for pos in self.positions.values()
         )
 
-        total_value = self.cash + total_position_value
+        # Equity = cash + reserved entry notional + unrealized P&L. For a long
+        # this equals cash + position_value; for a short the position's market
+        # value is a liability, so adding it as an asset inverted the P&L.
+        reserved_margin = sum(
+            pos.entry_price * pos.quantity for pos in self.positions.values()
+        )
+        total_value = self.cash + reserved_margin + total_unrealized_pnl
         realized_pnl = self._realized_total
 
         # Canonical daily definition: realized today (session net) +

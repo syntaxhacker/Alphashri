@@ -568,6 +568,31 @@ class TestClosePosition:
         )
         assert trade.pnl == -5_000  # (3500 - 3600) * 50
 
+    def test_close_sell_position_profit_credits_cash(self, portfolio):
+        """A profitable short must raise cash, not drain it."""
+        portfolio.open_position(
+            strategy_id=1, strategy_name="ORB", symbol="TCS",
+            side=OrderSide.SELL, quantity=50, entry_price=3500.0,
+            stop_loss=3600.0, take_profit=3300.0,
+        )
+        assert portfolio.cash == 1_000_000 - 50 * 3500.0
+        trade = portfolio.close_position(
+            strategy_id=1, symbol="TCS", exit_price=3300.0, exit_reason="TP",
+        )
+        assert portfolio.cash == 1_000_000 + trade.net_pnl
+
+    def test_close_sell_position_loss_debits_cash(self, portfolio):
+        portfolio.open_position(
+            strategy_id=1, strategy_name="ORB", symbol="TCS",
+            side=OrderSide.SELL, quantity=50, entry_price=3500.0,
+            stop_loss=3600.0, take_profit=3300.0,
+        )
+        trade = portfolio.close_position(
+            strategy_id=1, symbol="TCS", exit_price=3600.0, exit_reason="SL",
+        )
+        assert trade.net_pnl < 0
+        assert portfolio.cash == 1_000_000 + trade.net_pnl
+
     def test_close_position_with_costs(self, portfolio):
         portfolio.open_position(
             strategy_id=1,
@@ -823,6 +848,15 @@ class TestPortfolioStatus:
         assert status['position_value'] == 210_000
         assert status['unrealized_pnl'] == 10_000
         assert status['total_value'] == 1_010_000
+
+    def test_get_portfolio_status_open_short_equity(self, portfolio):
+        """Open-short equity is initial + unrealized, not initial - unrealized."""
+        portfolio.open_position(1, "ORB", "TCS", OrderSide.SELL, 100, 100.0, 105.0, 90.0)
+        portfolio.update_prices({"TCS": 95.0})
+        status = portfolio.get_portfolio_status()
+        assert status['unrealized_pnl'] == 500.0
+        assert status['total_value'] == pytest.approx(1_000_500.0)
+        assert status['total_pnl'] == pytest.approx(500.0)
 
     def test_get_portfolio_status_with_trades(self, portfolio):
         portfolio.open_position(1, "ORB", "RELIANCE", OrderSide.BUY, 100, 2000.0, 1900.0, 2200.0)
