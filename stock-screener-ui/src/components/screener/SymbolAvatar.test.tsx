@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
+import { createSignal } from "solid-js";
 import type { JSX } from "solid-js";
 
 import { contrastRatio } from "@/utils/contrast";
@@ -55,6 +56,19 @@ describe("SymbolAvatar", () => {
       const span = avatar.querySelector("span")!;
       expect(contrastRatio(span.style.color, avatar.style.backgroundColor), symbol).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("keeps the logo image node across a same-symbol re-render (no re-fetch)", () => {
+    const [name, setName] = createSignal("Reliance");
+    renderWithProvider(
+      <SymbolAvatar symbol="RELIANCE" name={name()} logo="https://example.com/logo.svg" />,
+    );
+    const img = screen.getByTestId("symbol-avatar").querySelector("img")!;
+    setName("Reliance Industries");
+    // The src is unchanged, so the browser keeps the decoded logo: no new
+    // <img> element and no second network request per row tick.
+    expect(screen.getByTestId("symbol-avatar").querySelector("img")).toBe(img);
+    expect(img).toHaveAttribute("src", "https://example.com/logo.svg");
   });
 
   it("respects the size prop", () => {
