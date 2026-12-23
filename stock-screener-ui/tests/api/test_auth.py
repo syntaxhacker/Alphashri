@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Optional
+import bcrypt
 import jwt
 
 import pytest
@@ -1262,6 +1263,148 @@ class TestLoginThrottle:
             "email": test_user.email, "password": test_password,
         }).status_code == 200
         assert ("account", test_user.email.lower()) not in auth._login_failures
+
+
+class TestAuthWriteThrottle:
+    """Register and refresh reuse the login sliding window, in their own scopes.
+
+    Both endpoints spend real work per call (bcrypt for register, a JWT decode
+    plus session rotation for refresh), so they reserve a slot per request
+    instead of counting failures like login.
+    """
+
+    @pytest.fixture
+    def counted_hash(self, monkeypatch):
+        """Spy on register's bcrypt call, hashing at cost 4 to keep tests fast."""
+        from api import auth
+
+        hashed: list[str] = []
+
+        def counting_hash(password):
+            hashed.append(password)
+            return bcrypt.hashpw(
+                password.encode("utf-8"), bcrypt.gensalt(rounds=4)
+            ).decode("utf-8")
+
+        monkeypatch.setattr(auth, "hash_password", counting_hash)
+        return hashed
+
+    @staticmethod
+    def _register(client, email):
+        return client.post("/api/auth/register", json={
+            "email": email,
+            "password": VALID_PASSWORD,
+        })
+
+    def test_rapid_registrations_hit_429_and_stop_hashing(
+        self, client: TestClient, monkeypatch, counted_hash
+    ):
+        from api import auth
+
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 3)
+
+        for i in range(3):
+            response = self._register(client, f"burst-{i}@example.com")
+            assert response.status_code == 201, response.text
+        assert len(counted_hash) == 3
+
+        limited = self._register(client, "burst-extra@example.com")
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
+        # Rejected before bcrypt: the CPU-exhaustion path is closed.
+        assert len(counted_hash) == 3
+
+    def test_register_limit_is_per_client_ip(
+        self, client: TestClient, monkeypatch, counted_hash
+    ):
+        from api import auth
+
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 2)
+        current = {"ip": "198.51.100.1"}
+        monkeypatch.setattr(auth, "_client_ip", lambda request: current["ip"])
+
+        for i in range(2):
+            assert self._register(client, f"ip-a-{i}@example.com").status_code == 201
+        assert self._register(client, "ip-a-extra@example.com").status_code == 429
+
+        current["ip"] = "198.51.100.2"
+        assert self._register(client, "ip-b-0@example.com").status_code == 201
+
+    def test_register_lockout_does_not_lock_login_or_refresh(
+        self, client: TestClient, test_user: User, test_password: str,
+        monkeypatch, counted_hash
+    ):
+        from api import auth
+
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 2)
+        for i in range(2):
+            assert self._register(client, f"scope-{i}@example.com").status_code == 201
+        assert self._register(client, "scope-extra@example.com").status_code == 429
+
+        login = client.post("/api/auth/login", json={
+            "email": test_user.email,
+            "password": test_password,
+        })
+        assert login.status_code == 200, login.text
+
+        refreshed = client.post("/api/auth/refresh", json={
+            "refresh_token": login.json()["refresh_token"],
+        })
+        assert refreshed.status_code == 200, refreshed.text
+
+    def test_rapid_refreshes_hit_429_before_rotation(
+        self, client: TestClient, db: Session, test_user: User, monkeypatch
+    ):
+        from api import auth
+
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 3)
+        rotated: list[str] = []
+        real_rotate = auth._rotate_refresh_session
+
+        def counting_rotate(session, jti, user_id):
+            rotated.append(jti)
+            return real_rotate(session, jti, user_id)
+
+        monkeypatch.setattr(auth, "_rotate_refresh_session", counting_rotate)
+
+        for _ in range(3):
+            token = auth.create_refresh_token(test_user.id, db)
+            response = client.post("/api/auth/refresh", json={"refresh_token": token})
+            assert response.status_code == 200, response.text
+        assert len(rotated) == 3
+
+        extra = auth.create_refresh_token(test_user.id, db)
+        limited = client.post("/api/auth/refresh", json={"refresh_token": extra})
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
+        # Rejected before the session is consumed.
+        assert len(rotated) == 3
+
+    def test_refresh_limit_is_per_client_ip(
+        self, client: TestClient, db: Session, test_user: User, monkeypatch
+    ):
+        from api import auth
+
+        monkeypatch.setattr(auth, "LOGIN_MAX_ATTEMPTS", 2)
+        current = {"ip": "203.0.113.1"}
+        monkeypatch.setattr(auth, "_client_ip", lambda request: current["ip"])
+
+        for _ in range(2):
+            token = auth.create_refresh_token(test_user.id, db)
+            assert client.post(
+                "/api/auth/refresh", json={"refresh_token": token}
+            ).status_code == 200
+
+        token = auth.create_refresh_token(test_user.id, db)
+        assert client.post(
+            "/api/auth/refresh", json={"refresh_token": token}
+        ).status_code == 429
+
+        current["ip"] = "203.0.113.2"
+        token = auth.create_refresh_token(test_user.id, db)
+        assert client.post(
+            "/api/auth/refresh", json={"refresh_token": token}
+        ).status_code == 200
 
 
 class TestClientIpTrust:

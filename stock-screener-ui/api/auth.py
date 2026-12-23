@@ -42,10 +42,11 @@ REFRESH_TOKEN_EXPIRE_DAYS = config.REFRESH_TOKEN_EXPIRE_DAYS
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_BYTES = 72
 
-# Login throttling: a sliding window of failures per client IP and per account.
-# Both counters are incremented by one failure and either one can lock the
-# attempt, so rotating the email does not bypass the IP limit and rotating the
-# IP does not bypass the account limit.
+# Auth throttling: one sliding-window counter per key, shared by every auth
+# endpoint that can be made to spend real CPU. Login counts failures per client
+# IP and per account; register and refresh reserve a slot per request under
+# their own scopes. Same window, lock and 429 + Retry-After shape everywhere,
+# so exhausting one endpoint never locks the others.
 def _env_int(name: str, default: int) -> int:
     try:
         return max(1, int(os.getenv(name, "") or default))
@@ -181,7 +182,7 @@ def invalidate_user_cache(user_id: Optional[int] = None, db: Optional[Session] =
                     bucket.pop(key, None)
 
 
-# --- Login throttling --------------------------------------------------------
+# --- Auth throttling ---------------------------------------------------------
 _login_failures: dict[tuple[str, str], list[float]] = {}
 _login_lock = threading.Lock()
 _LOGIN_FAILURES_MAX_KEYS = 10_000
@@ -249,34 +250,81 @@ def _recent_failures(key: tuple[str, str], now: float) -> list[float]:
     return fresh
 
 
-def _login_retry_after(ip: str, email: str) -> int:
-    """Seconds until a locked IP/account may retry, or 0 when not locked."""
-    now = time.monotonic()
-    with _login_lock:
-        retry = 0.0
-        for key in (("ip", ip), ("account", email)):
-            entries = _recent_failures(key, now)
-            if len(entries) >= LOGIN_MAX_ATTEMPTS:
-                retry = max(retry, entries[0] + LOGIN_ATTEMPT_WINDOW_SECONDS - now)
-        return max(0, math.ceil(retry))
+def _prune_failures(now: float) -> None:
+    """Bound the counter dict; call with ``_login_lock`` held."""
+    if len(_login_failures) <= _LOGIN_FAILURES_MAX_KEYS:
+        return
+    for key in [
+        k for k, v in _login_failures.items()
+        if not v or now - v[-1] >= LOGIN_ATTEMPT_WINDOW_SECONDS
+    ]:
+        _login_failures.pop(key, None)
+    if len(_login_failures) > _LOGIN_FAILURES_MAX_KEYS:
+        _login_failures.clear()
 
 
-def _record_login_failure(ip: str, email: str) -> None:
+def _locked_retry_after(now: float, keys: tuple[tuple[str, str], ...]) -> int:
+    """Seconds until any of ``keys`` may retry, 0 when none is locked."""
+    retry = 0.0
+    for key in keys:
+        entries = _recent_failures(key, now)
+        if len(entries) >= LOGIN_MAX_ATTEMPTS:
+            retry = max(retry, entries[0] + LOGIN_ATTEMPT_WINDOW_SECONDS - now)
+    return max(0, math.ceil(retry))
+
+
+def _retry_after(*keys: tuple[str, str]) -> int:
     now = time.monotonic()
     with _login_lock:
-        for key in (("ip", ip), ("account", email)):
+        return _locked_retry_after(now, keys)
+
+
+def _record(*keys: tuple[str, str]) -> None:
+    now = time.monotonic()
+    with _login_lock:
+        for key in keys:
             entries = _recent_failures(key, now)
             entries.append(now)
             _login_failures[key] = entries
-        # Credential stuffing with random emails must not grow this forever.
-        if len(_login_failures) > _LOGIN_FAILURES_MAX_KEYS:
-            for key in [
-                k for k, v in _login_failures.items()
-                if not v or now - v[-1] >= LOGIN_ATTEMPT_WINDOW_SECONDS
-            ]:
-                _login_failures.pop(key, None)
-            if len(_login_failures) > _LOGIN_FAILURES_MAX_KEYS:
-                _login_failures.clear()
+        _prune_failures(now)
+
+
+def _admit(*keys: tuple[str, str]) -> int:
+    """Reserve one slot for an expensive auth request, atomically.
+
+    Returns the Retry-After seconds (>= 1) when any key is already at the
+    limit, so the caller rejects with 429 before spending bcrypt; returns 0
+    after recording the attempt. Check and record share one lock hold, so
+    simultaneous requests cannot all pass a limit none of them has hit yet.
+    """
+    now = time.monotonic()
+    with _login_lock:
+        retry = _locked_retry_after(now, keys)
+        if retry:
+            return retry
+        for key in keys:
+            entries = _recent_failures(key, now)
+            entries.append(now)
+            _login_failures[key] = entries
+        _prune_failures(now)
+        return 0
+
+
+def _too_many_attempts(retry_after: int, detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail=detail,
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
+def _login_retry_after(ip: str, email: str) -> int:
+    """Seconds until a locked IP/account may retry, or 0 when not locked."""
+    return _retry_after(("ip", ip), ("account", email))
+
+
+def _record_login_failure(ip: str, email: str) -> None:
+    _record(("ip", ip), ("account", email))
 
 
 def _clear_login_failures(email: str) -> None:
@@ -285,7 +333,7 @@ def _clear_login_failures(email: str) -> None:
 
 
 def reset_login_throttle() -> None:
-    """Drop every counter (tests, or an operator after fixing a lockout)."""
+    """Drop every auth throttle counter (tests, or an operator after a lockout)."""
     with _login_lock:
         _login_failures.clear()
 
@@ -701,12 +749,25 @@ def require_admin(user=Depends(get_current_user)):
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(
     user_data: UserRegister,
+    request: Request,
     db: Session = Depends(get_db)
 ):
     """Register a new user."""
     from db.models import User as _User
 
     _validate_password(user_data.password)
+
+    # Both branches below spend bcrypt (insert, or duplicate check): reserve a
+    # slot first, keyed like login on client IP + account, so a burst is a 429
+    # instead of unbounded hashing. The reservation is per request because
+    # every admitted call costs the same CPU whether or not it succeeds.
+    ip = _client_ip(request)
+    email = user_data.email.lower()
+    retry_after = _admit(("register-ip", ip), ("register-account", email))
+    if retry_after:
+        raise _too_many_attempts(
+            retry_after, "Too many registration attempts. Try again later."
+        )
 
     existing_user = db.query(_User).filter(_User.email == user_data.email).first()
     if existing_user:
@@ -755,10 +816,8 @@ def login(
 
     retry_after = _login_retry_after(ip, email)
     if retry_after:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many login attempts. Try again later.",
-            headers={"Retry-After": str(retry_after)},
+        raise _too_many_attempts(
+            retry_after, "Too many login attempts. Try again later."
         )
 
     def _login_once():
@@ -805,6 +864,7 @@ def login(
 @router.post("/refresh", response_model=TokenResponse)
 def refresh_token(
     refresh_data: RefreshRequest,
+    request: Request,
     db: Session = Depends(get_db)
 ):
     """Refresh access token using refresh token.
@@ -814,6 +874,14 @@ def refresh_token(
     means the token leaked (or the client raced itself) and none of them can
     be trusted.
     """
+    # Every call decodes a JWT and most do a DB rotation: same per-IP window as
+    # login, in its own scope, before any of that work.
+    retry_after = _admit(("refresh-ip", _client_ip(request)))
+    if retry_after:
+        raise _too_many_attempts(
+            retry_after, "Too many refresh attempts. Try again later."
+        )
+
     payload = decode_token(refresh_data.refresh_token)
 
     if payload is None or payload.get("type") != "refresh":
