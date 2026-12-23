@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Box } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { useSymbolDock } from "@/components/common/symbolDockContext";
@@ -25,6 +25,51 @@ export interface PatternGridProps {
  */
 function hitIdentity(hit: PatternHitDTO): string {
   return `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date ?? ""}|${hit.end_date ?? ""}`;
+}
+
+/**
+ * Mounted-row budget floor for the grid window. The window slides with the
+ * results scroll container, so this is how many rows mount at once when the
+ * viewport is unmeasured (first paint, hidden panel), not a cap on how far the
+ * grid can be browsed.
+ */
+export const GRID_ROW_WINDOW_BUDGET = 8;
+/** Extra rows mounted on each side of the visible range. */
+const GRID_ROW_WINDOW_OVERSCAN = 2;
+/** Card width floor of the grid template below; keep the two in sync. */
+const GRID_CARD_MIN_WIDTH = 310;
+/** `gap-2` between grid cells, in px. */
+const GRID_GAP = 8;
+/** Row height assumed before anything has been measured. */
+const DEFAULT_ROW_HEIGHT = 240;
+
+/**
+ * Nearest scrollable ancestor of the grid. The results page owns the scroll
+ * region, so the grid finds it instead of taking a ref into a parent it does
+ * not own. `data-scroll` is the explicit hook the page already sets;
+ * computed overflow catches any other embedding.
+ */
+function findScrollParent(from: HTMLElement | null): HTMLElement | null {
+  for (let node = from?.parentElement ?? null; node; node = node.parentElement) {
+    if (node.dataset.scroll === "vertical") return node;
+    if (typeof getComputedStyle === "function") {
+      const overflowY = getComputedStyle(node).overflowY;
+      if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") return node;
+    }
+  }
+  return null;
+}
+
+/** First row whose bottom edge is past `target` (binary search over prefix offsets). */
+function rowAtOffset(offsets: Float64Array, target: number): number {
+  let lo = 0;
+  let hi = offsets.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (offsets[mid + 1] <= target) lo = mid + 1;
+    else hi = mid;
+  }
+  return Math.max(0, lo);
 }
 
 /**
@@ -161,6 +206,181 @@ export function PatternGrid(props: PatternGridProps) {
     return { keys: ordered.map((entry) => entry.key), byKey };
   });
 
+  // Row window. The server returns up to 1000 hits and every card mounts a
+  // chart, so rows mount around the results viewport instead of all at once.
+  // The scroll container belongs to the results page; it is resolved at mount.
+  // Prefix offsets over measured row heights drive the slice and spacer rows
+  // keep the scrollbar honest. Until the container is resolved the grid stays
+  // windowed (bounded first paint); with no scrollable ancestor it falls back
+  // to the pre-window full mount.
+  let gridEl: HTMLDivElement | undefined;
+  const [scrollOwner, setScrollOwner] = createSignal<HTMLElement | null | undefined>(undefined);
+  const [scrollTop, setScrollTop] = createSignal(0);
+  const [viewportHeight, setViewportHeight] = createSignal(0);
+  const [gridWidth, setGridWidth] = createSignal(0);
+  const [heightsVersion, setHeightsVersion] = createSignal(0);
+  const [focusKey, setFocusKey] = createSignal<string | null>(null);
+  const cardHeights = new Map<string, number>();
+  let averageCardHeight = DEFAULT_ROW_HEIGHT;
+  let geometryFrame = 0;
+  let measureFrame = 0;
+  let measureForce = false;
+  const windowed = () => scrollOwner() !== null;
+
+  // Column count follows the width auto-fill resolves: a column appears
+  // exactly when a >=310px card plus the gap fits.
+  const columns = createMemo(() => {
+    const width = gridWidth();
+    if (!(width > 0)) return 1;
+    return Math.max(1, Math.floor((width + GRID_GAP) / (GRID_CARD_MIN_WIDTH + GRID_GAP)));
+  });
+
+  /** Prefix pixel offsets per row: measured card heights win, the average fills the rest. */
+  const rowOffsets = createMemo(() => {
+    heightsVersion();
+    const keys = rows().keys;
+    const cols = columns();
+    const rowCount = Math.ceil(keys.length / cols);
+    const offsets = new Float64Array(rowCount + 1);
+    let y = 0;
+    for (let row = 0; row < rowCount; row += 1) {
+      offsets[row] = y;
+      let height = 0;
+      for (let i = row * cols; i < Math.min((row + 1) * cols, keys.length); i += 1) {
+        height = Math.max(height, cardHeights.get(keys[i]) ?? averageCardHeight);
+      }
+      y += height > 0 ? height : averageCardHeight;
+    }
+    offsets[rowCount] = y;
+    return offsets;
+  });
+
+  // The visible range plus overscan, never fewer than the mounted budget (so
+  // the first paint and a hidden container still mount a page).
+  const rowWindow = createMemo(() => {
+    const offsets = rowOffsets();
+    const total = offsets.length - 1;
+    if (!windowed() || total === 0) return { start: 0, end: total, top: 0, bottom: 0 };
+    const budget = Math.min(GRID_ROW_WINDOW_BUDGET, total);
+    const scroll = scrollTop();
+    const viewport = viewportHeight();
+    const first = rowAtOffset(offsets, scroll);
+    const last = viewport > 0 ? rowAtOffset(offsets, scroll + viewport) + 1 : first + 1;
+    const start = Math.max(0, Math.min(first - GRID_ROW_WINDOW_OVERSCAN, total - budget));
+    const end = Math.min(total, Math.max(last + GRID_ROW_WINDOW_OVERSCAN, start + budget));
+    return { start, end, top: offsets[start], bottom: offsets[total] - offsets[end] };
+  });
+
+  const windowedKeys = createMemo(() => {
+    const keys = rows().keys;
+    const cols = columns();
+    const window = rowWindow();
+    return keys.slice(window.start * cols, Math.min(keys.length, window.end * cols));
+  });
+
+  // A focused card owns the tab stop; once the window slides past it the card
+  // unmounts and focus would fall to the body. Hand focus to the scroll region
+  // (the results page's own tab stop) before that happens.
+  createEffect(() => {
+    const key = focusKey();
+    if (!key || windowedKeys().includes(key)) return;
+    setFocusKey(null);
+    scrollOwner()?.focus?.({ preventScroll: true });
+  });
+
+  // Scroll/resize only record geometry; reads happen once per frame so a fast
+  // scroll never interleaves layout reads with DOM writes.
+  const flushGeometry = () => {
+    geometryFrame = 0;
+    const scroll = scrollOwner();
+    if (!scroll) return;
+    setScrollTop(scroll.scrollTop);
+    setViewportHeight(scroll.clientHeight);
+    if (gridEl) setGridWidth(gridEl.clientWidth);
+  };
+  const scheduleGeometry = () => {
+    if (geometryFrame !== 0) return;
+    if (typeof requestAnimationFrame !== "function") {
+      flushGeometry();
+      return;
+    }
+    geometryFrame = requestAnimationFrame(flushGeometry);
+  };
+
+  // One batched read pass over mounted cards, then a single signal write. Only
+  // unmeasured cards are read on scroll; a hit update forces a re-measure
+  // because a card can change height (details opened, live badge).
+  const measureMountedCards = (force: boolean) => {
+    if (!gridEl) return;
+    let changed = false;
+    let sum = 0;
+    let count = 0;
+    for (const card of gridEl.querySelectorAll<HTMLElement>("[data-window-card]")) {
+      const key = card.dataset.windowCard;
+      if (!key) continue;
+      if (!force && cardHeights.has(key)) continue;
+      const height = card.getBoundingClientRect().height;
+      if (!(height > 0)) continue;
+      sum += height;
+      count += 1;
+      const previous = cardHeights.get(key);
+      if (previous === undefined || Math.abs(previous - height) >= 0.5) {
+        cardHeights.set(key, height);
+        changed = true;
+      }
+    }
+    if (count > 0) averageCardHeight = sum / count;
+    if (changed) setHeightsVersion((version) => version + 1);
+  };
+  const scheduleMeasure = (force = false) => {
+    measureForce = measureForce || force;
+    if (measureFrame !== 0) return;
+    const run = () => {
+      measureFrame = 0;
+      const forced = measureForce;
+      measureForce = false;
+      measureMountedCards(forced);
+    };
+    if (typeof requestAnimationFrame !== "function") {
+      run();
+      return;
+    }
+    measureFrame = requestAnimationFrame(run);
+  };
+
+  createEffect(on(windowedKeys, () => scheduleMeasure(), { defer: true }));
+  createEffect(on(() => props.hits, () => scheduleMeasure(true), { defer: true }));
+  createEffect(on(columns, () => scheduleMeasure(true), { defer: true }));
+
+  onMount(() => {
+    const grid = gridEl;
+    const scroll = findScrollParent(grid ?? null);
+    setScrollOwner(scroll);
+    if (!grid || !scroll) return;
+    setScrollTop(scroll.scrollTop);
+    setViewportHeight(scroll.clientHeight);
+    setGridWidth(grid.clientWidth);
+    scroll.addEventListener("scroll", scheduleGeometry, { passive: true });
+    window.addEventListener("resize", scheduleGeometry);
+    const resize =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(scheduleGeometry) : null;
+    resize?.observe(scroll);
+    resize?.observe(grid);
+    onCleanup(() => {
+      scroll.removeEventListener("scroll", scheduleGeometry);
+      window.removeEventListener("resize", scheduleGeometry);
+      resize?.disconnect();
+    });
+  });
+
+  onCleanup(() => {
+    if (typeof cancelAnimationFrame !== "function") return;
+    if (geometryFrame !== 0) cancelAnimationFrame(geometryFrame);
+    if (measureFrame !== 0) cancelAnimationFrame(measureFrame);
+    geometryFrame = 0;
+    measureFrame = 0;
+  });
+
   // Column count follows the grid's own width, not the viewport: opening the
   // docked chart shrinks the region this grid sits in, and a viewport-based
   // count kept 4 columns there, crushing cards to initials. auto-fill keeps
@@ -203,11 +423,25 @@ export function PatternGrid(props: PatternGridProps) {
           </button>
         </Box>
       </Show>
-      <Box
+      <div
+        ref={(el) => (gridEl = el)}
         data-testid="patterns-grid"
+        onFocusIn={(event) => {
+          const card = (event.target as HTMLElement | null)?.closest<HTMLElement>(
+            "[data-window-card]",
+          );
+          setFocusKey(card?.dataset.windowCard ?? null);
+        }}
         className="grid min-w-0 items-start gap-2 grid-cols-[repeat(auto-fill,minmax(min(310px,100%),1fr))]"
       >
-        <For each={rows().keys}>
+        <Show when={rowWindow().top > 0}>
+          <div
+            aria-hidden="true"
+            data-testid="patterns-grid-spacer-top"
+            style={{ height: `${rowWindow().top}px`, "grid-column": "1 / -1" }}
+          />
+        </Show>
+        <For each={windowedKeys()}>
           {(key) => {
             // Keeps the last hit while a row is being removed, so card effects
             // never read undefined during the `<For>` teardown.
@@ -221,6 +455,7 @@ export function PatternGrid(props: PatternGridProps) {
               // warm is shared with the dock; the data warm joins downstream.
               <Box
                 className="flex min-w-0 flex-col [&>*]:flex-1"
+                data-window-card={key}
                 data-testid={`patterns-card-intent-${hit()!.symbol}-${hit()!.pattern_id}`}
                 onMouseEnter={() => {
                   dock.prefetchChartModule?.();
@@ -241,7 +476,14 @@ export function PatternGrid(props: PatternGridProps) {
             );
           }}
         </For>
-      </Box>
+        <Show when={rowWindow().bottom > 0}>
+          <div
+            aria-hidden="true"
+            data-testid="patterns-grid-spacer-bottom"
+            style={{ height: `${rowWindow().bottom}px`, "grid-column": "1 / -1" }}
+          />
+        </Show>
+      </div>
     </Box>
   );
 }
