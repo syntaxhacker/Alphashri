@@ -69,11 +69,21 @@ async function chooseMode(page: Page, mode: string, width: number) {
   await expect(page.getByTestId(`agri-mode-${mode}`)).toHaveClass(/font-semibold/);
 }
 
+/**
+ * The ECharts canvas renderer can stack several canvases inside one chart
+ * (one per zlevel plus a hover layer once the element count crosses
+ * `hoverLayerThreshold`), so a bare `canvas` locator is not strict-mode safe.
+ * The first canvas is the main zlevel layer that draws the chart.
+ */
+function agriCanvas(page: Page) {
+  return page.locator('[data-testid="agri-chart"] canvas').first();
+}
+
 async function openAgri(page: Page, query = "") {
   await page.goto(`/agri${query}`);
   await expect(page.getByTestId("agri-page")).toBeVisible();
   await expect(page.getByTestId("agri-chart")).toBeVisible();
-  await expect(page.locator('[data-testid="agri-chart"] canvas')).toBeVisible();
+  await expect(agriCanvas(page)).toBeVisible();
 }
 
 /** Quotes live in the on-demand Data view, not the default Overview. */
@@ -253,7 +263,7 @@ test.describe("Agri prices redesign", () => {
       if (mode === "seasonality") {
         await expect(page.getByTestId("agri-seasonality-weak")).toBeVisible();
       } else {
-        await expect(page.locator('[data-testid="agri-chart"] canvas')).toBeVisible();
+        await expect(agriCanvas(page)).toBeVisible();
       }
       if (mode === "compare") {
         await expect(page.getByTestId("agri-compare-strip")).toBeVisible();
@@ -269,7 +279,7 @@ test.describe("Agri prices redesign", () => {
 
     await expect(page.getByTestId("agri-mode-band")).toHaveClass(/font-semibold/);
     await expect(page.getByTestId("agri-mode-ohlc")).toHaveCount(0);
-    await expect(page.locator('[data-testid="agri-chart"] canvas')).toBeVisible();
+    await expect(agriCanvas(page)).toBeVisible();
   });
 
   test("normalises the legacy ?mode=arrivals URL to supplyDemand", async ({ page }) => {
@@ -277,7 +287,7 @@ test.describe("Agri prices redesign", () => {
 
     await expect(page.getByTestId("agri-mode-supplyDemand")).toHaveClass(/font-semibold/);
     await expect(page.getByTestId("agri-mode-arrivals")).toHaveCount(0);
-    await expect(page.locator('[data-testid="agri-chart"] canvas')).toBeVisible();
+    await expect(agriCanvas(page)).toBeVisible();
   });
 
   test("cascades state → district → market and echoes the selection", async ({ page }) => {
@@ -433,7 +443,7 @@ for (const viewport of [
       if (mode === "seasonality") {
         await expect(page.getByTestId("agri-seasonality-weak")).toBeVisible();
       } else {
-        await expect(page.locator('[data-testid="agri-chart"] canvas')).toBeVisible();
+        await expect(agriCanvas(page)).toBeVisible();
       }
       const file = resolve(REPORT_DIR, `agri-${viewport.label}-${mode}.png`);
       await page.screenshot({ path: file });
