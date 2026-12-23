@@ -1,8 +1,8 @@
 /**
  * Minimal ECharts registration for the mini/preview/trend consumers, loaded
  * only via the dynamic `import("./echartsRegistrationMini")` in
- * `loadEchartsMini`, so Vite keeps it (and only the pieces below) in the
- * lazy `echarts-minis` chunk instead of the full registry.
+ * `loadEchartsMini`, so Vite keeps it (and only the pieces below) in a lazy
+ * chunk instead of the full registry.
  *
  * Inventory (grep-verified series `type:` literals + top-level option keys):
  * - PatternMiniChart (compact): candlestick + line (`buildPatternChartOption`
