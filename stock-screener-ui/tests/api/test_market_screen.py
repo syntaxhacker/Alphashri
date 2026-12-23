@@ -34,6 +34,7 @@ pytestmark = pytest.mark.unit
 
 from api_server_fastapi import app  # noqa: E402
 from api.auth import get_current_user  # noqa: E402
+from db.database import get_db  # noqa: E402
 from api.market_screen import snapshot as snapshot_mod  # noqa: E402
 from api.market_screen.router import _COOKIES_RETRY_AFTER_SEC, _reset_encoded_cache  # noqa: E402
 from api.market_screen.config import (  # noqa: E402
@@ -198,17 +199,32 @@ def _worker_stale_dir(tmp_path_factory):
         _STALE_DIR = original
 
 
-@pytest.fixture(scope="module")
-def client():
+@pytest.fixture
+def client(db):
     # /api/market/snapshot is now protected; override the dependency so the
     # existing (authenticated) calls keep working. Cleared in teardown so the
     # override does not leak into other test modules sharing this app object.
+    def override_get_db():
+        yield db
+
     app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
         id=1, email="qa@test.com", uuid="00000000-0000-0000-0000-000000000001"
     )
-    with TestClient(app) as test_client:
+    # Route DB access to the per-test in-memory schema clone. Without this the
+    # app used the process-wide file-backed engine (CI: sqlite:///./test.db) --
+    # the same scratch file other xdist workers create/migrate concurrently.
+    app.dependency_overrides[get_db] = override_get_db
+    # No `with`: entering the lifespan starts the background stack (notifier,
+    # recorders, prewarms) against that shared file DB. This module tests the
+    # route, not startup; a background limb failing on a half-created schema
+    # used to land its traceback in caplog (notifier_detector_states).
+    test_client = TestClient(app)
+    try:
         yield test_client
-    app.dependency_overrides.pop(get_current_user, None)
+    finally:
+        test_client.close()
+        app.dependency_overrides.pop(get_current_user, None)
+        app.dependency_overrides.pop(get_db, None)
 
 
 @pytest.fixture(autouse=True)

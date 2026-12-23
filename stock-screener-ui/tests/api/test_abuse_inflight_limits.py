@@ -16,6 +16,7 @@ from unittest import mock
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -83,6 +84,66 @@ class TestInFlightLimiter:
         assert limiter.in_flight("u1") == 3
 
 
+@pytest.fixture
+def threaded_auth_client(_schema_template, tmp_path):
+    """TestClient whose request threads never share a Session or a User.
+
+    ``auth_client`` hands one Session-bound ``User`` to every concurrent
+    request thread; concurrent refreshes/commits on that single Session
+    surfaced as ``ObjectDeletedError``. Here each request dependency opens its
+    own Session against a file-backed clone (a shared StaticPool connection
+    would still interleave transactions across threads).
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from api.auth import get_current_user
+    from api_server_fastapi import app
+    from db.database import get_db
+    from db.models import User
+
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'inflight.db'}",
+        connect_args={"check_same_thread": False},
+    )
+    with _schema_template.raw_connection() as src:
+        with engine.raw_connection() as dst:
+            src.driver_connection.backup(dst.driver_connection)
+    SessionLocal = sessionmaker(bind=engine, autoflush=False)
+
+    seed = SessionLocal()
+    seed.add(User(
+        id=1, email="burst@example.com", hashed_password="x",
+        display_name="Burst User", is_active=True,
+    ))
+    seed.commit()
+    seed.close()
+
+    def override_get_db():
+        session = SessionLocal()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    def override_get_current_user():
+        session = SessionLocal()
+        try:
+            yield session.get(User, 1)
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_user] = override_get_current_user
+    test_client = TestClient(app)
+    try:
+        yield test_client
+    finally:
+        test_client.close()
+        app.dependency_overrides.clear()
+        engine.dispose()
+
+
 def _run_payload(symbol="SYNTH"):
     return {"strategy": "orb", "symbols": [symbol], "params": {}, "days": 30}
 
@@ -117,9 +178,11 @@ class TestBacktestRunAdmission:
         assert resp.status_code == 200, resp.text
         assert _backtest_in_flight.in_flight("1") == 0
 
-    def test_burst_is_bounded_and_the_rest_get_a_structured_429(self, auth_client):
+    def test_burst_is_bounded_and_the_rest_get_a_structured_429(
+        self, threaded_auth_client,
+    ):
         from api.backtest_routes import (
-            BACKTEST_MAX_IN_FLIGHT, _backtest_in_flight,
+            BACKTEST_MAX_IN_FLIGHT, _backtest_in_flight, _inflight_runs,
         )
 
         release = threading.Event()
@@ -136,36 +199,49 @@ class TestBacktestRunAdmission:
             return _quick_result()
 
         p1, p2, p3, p4 = self._patches()
-        with p1, p2, p3, p4, mock.patch(
-            "api.backtest_routes.handle_run_backtest", side_effect=blocking_handler,
-        ):
-            pool = ThreadPoolExecutor(max_workers=8)
-            futures = [
-                pool.submit(
-                    auth_client.post, "/api/backtest/run", json=_run_payload(f"S{i}")
+        # A leaked task from an earlier test would belong to a closed loop.
+        _inflight_runs.clear()
+        pool = ThreadPoolExecutor(max_workers=8)
+        codes = []
+        try:
+            with p1, p2, p3, p4, mock.patch(
+                "api.backtest_routes.handle_run_backtest", side_effect=blocking_handler,
+            ):
+                futures = [
+                    pool.submit(
+                        threaded_auth_client.post,
+                        "/api/backtest/run",
+                        json=_run_payload(f"S{i}"),
+                    )
+                    for i in range(8)
+                ]
+                assert both_entered.wait(5), "two runs should start"
+                # Everything beyond the cap is refused immediately, not queued.
+                assert _wait_until(
+                    lambda: sum(1 for f in futures if f.done())
+                    == 8 - BACKTEST_MAX_IN_FLIGHT
                 )
-                for i in range(8)
-            ]
-            assert both_entered.wait(5), "two runs should start"
-            # Everything beyond the cap is refused immediately, not queued.
-            assert _wait_until(
-                lambda: sum(1 for f in futures if f.done())
-                == 8 - BACKTEST_MAX_IN_FLIGHT
-            )
-            for fut in futures:
-                if not fut.done():
-                    continue
-                resp = fut.result()
-                assert resp.status_code == 429
-                assert resp.json()["detail"]["code"] == "too_many_runs"
-                assert resp.json()["detail"]["max_in_flight"] == BACKTEST_MAX_IN_FLIGHT
-                assert resp.headers["Retry-After"] == "10"
+                for fut in futures:
+                    if not fut.done():
+                        continue
+                    resp = fut.result()
+                    assert resp.status_code == 429
+                    assert resp.json()["detail"]["code"] == "too_many_runs"
+                    assert resp.json()["detail"]["max_in_flight"] == BACKTEST_MAX_IN_FLIGHT
+                    assert resp.headers["Retry-After"] == "10"
+                release.set()
+                codes = [f.result().status_code for f in futures]
+        finally:
+            # Always unblock and join every request thread (even on an
+            # assertion failure): a request outliving the test used to hit the
+            # torn-down client/loop as "cannot schedule new futures after
+            # shutdown" and reuse the fixture's deleted ORM User.
             release.set()
-            codes = [f.result().status_code for f in futures]
-            assert codes.count(200) == BACKTEST_MAX_IN_FLIGHT
-            assert codes.count(429) == 8 - BACKTEST_MAX_IN_FLIGHT
-            pool.shutdown()
+            pool.shutdown(wait=True)
+        assert codes.count(200) == BACKTEST_MAX_IN_FLIGHT
+        assert codes.count(429) == 8 - BACKTEST_MAX_IN_FLIGHT
         assert _backtest_in_flight.in_flight("1") == 0
+        assert _wait_until(lambda: _inflight_runs == {})
 
     def test_family_shares_one_cap(self, auth_client):
         from api.backtest_routes import (
