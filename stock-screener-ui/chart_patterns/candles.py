@@ -65,6 +65,44 @@ _EMPTY_CACHE_MAX = 512
 #: scans and replay must keep this default so they never serve an old frame.
 DEFAULT_MAX_LAG_SESSIONS = 1
 
+
+def _env_number(name: str, default: float) -> float:
+    """Env override for a cache-policy knob; garbage falls back to default."""
+    try:
+        return float(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return float(default)
+
+
+# --- Bounded disk-cache policy ---------------------------------------------
+# The cache is keyed by (symbol, timeframe, variant, as-of date): a full
+# universe with a handful of lookback variants and daily as-of namespaces grows
+# without bound. Entries are re-fetchable (completed-session bars are
+# immutable but never irreplaceable), so the oldest entries are evicted on
+# write. Both caps are independent; 0 disables one. Env knobs follow the
+# PATTERN_* convention of chart_patterns/scan.py and jobs.py.
+#: Age cap in days (mtime): entries untouched for longer are evicted.
+CACHE_MAX_AGE_DAYS = _env_number("PATTERN_CANDLE_CACHE_MAX_AGE_DAYS", 14.0)
+#: Size cap for the whole CACHE_DIR tree (pkl + meta bytes).
+CACHE_MAX_BYTES = int(_env_number("PATTERN_CANDLE_CACHE_MAX_BYTES", 2 * 1024**3))
+#: Minimum seconds between two prune scans: writes happen per symbol/TF, and
+#: a full scan per write would dominate the fetch. 0 prunes on every write.
+CACHE_PRUNE_INTERVAL_SECONDS = _env_number(
+    "PATTERN_CANDLE_CACHE_PRUNE_INTERVAL_SECONDS", 300.0
+)
+#: Files modified more recently than this are never evicted: a concurrent
+#: reader/writer may hold them right now. Mirrors the intraday freshness TTL.
+_CACHE_PRUNE_GRACE_SECONDS = float(TODAY_TTL_SECONDS)
+
+_PRUNE_LOCK = threading.Lock()
+_last_prune_monotonic = 0.0
+
+
+def _monotonic() -> float:
+    """``time.monotonic()`` behind a seam so tests can pin the clock."""
+    return time.monotonic()
+
+
 def _attr(spec: Any, name: str, default=None):
     if spec is None:
         return default
@@ -628,6 +666,9 @@ def _write_cached(
             stamp = session_pin or _last_completed_session().isoformat()
             with open(path.with_suffix(".meta"), "w") as f:
                 json.dump({"ts": time.time(), "session": stamp}, f)
+        # Bounded growth: evict oldest entries after a successful write
+        # (throttled; the entry just written is always kept).
+        prune_cache(keep=path)
     except Exception:
         pass
 
@@ -723,6 +764,184 @@ def clear_cache(
     except Exception:
         return removed
     return removed
+
+
+def cache_stats() -> dict:
+    """Current ``{"files", "bytes"}`` under :data:`CACHE_DIR` (pkl + meta).
+
+    Best effort: an absent/unreadable cache reports zeros.
+    """
+    files = total = 0
+    try:
+        entries = list(CACHE_DIR.rglob("*"))
+    except Exception:
+        return {"files": 0, "bytes": 0}
+    for path in entries:
+        try:
+            if not path.is_file() or path.suffix not in (".pkl", ".meta"):
+                continue
+            files += 1
+            total += path.stat().st_size
+        except Exception:
+            continue
+    return {"files": files, "bytes": total}
+
+
+def _cache_entries() -> list[dict]:
+    """One dict per cache entry: path, meta, size (pkl+meta), mtime."""
+    entries: list[dict] = []
+    seen: set[str] = set()
+    try:
+        pkls = [p for p in CACHE_DIR.glob("*/*.pkl") if p.is_file()]
+        pkls += [p for p in CACHE_DIR.glob("*.pkl") if p.is_file()]
+    except Exception:
+        return entries
+    for pkl in pkls:
+        try:
+            key = str(pkl)
+            if key in seen:
+                continue
+            seen.add(key)
+            meta = pkl.with_suffix(".meta")
+            meta = meta if meta.exists() else None
+            size = pkl.stat().st_size
+            if meta is not None:
+                size += meta.stat().st_size
+            entries.append(
+                {
+                    "path": pkl,
+                    "meta": meta,
+                    "size": size,
+                    "mtime": pkl.stat().st_mtime,
+                }
+            )
+        except Exception:
+            continue
+    try:
+        metas = [p for p in CACHE_DIR.glob("*/*.meta") if p.is_file()]
+        metas += [p for p in CACHE_DIR.glob("*.meta") if p.is_file()]
+    except Exception:
+        metas = []
+    for meta in metas:
+        try:
+            if meta.with_suffix(".pkl").exists():
+                continue  # counted with its pkl above
+            entries.append(
+                {
+                    "path": meta,
+                    "meta": None,
+                    "size": meta.stat().st_size,
+                    "mtime": meta.stat().st_mtime,
+                }
+            )
+        except Exception:
+            continue
+    return entries
+
+
+def prune_cache(
+    keep: Optional[Path] = None,
+    *,
+    force: bool = False,
+    now: Optional[float] = None,
+) -> dict:
+    """Enforce the age/size caps on :data:`CACHE_DIR`; returns prune stats.
+
+    Runs after every successful cache write, throttled by
+    ``CACHE_PRUNE_INTERVAL_SECONDS`` (``force``/``now`` are the deterministic
+    test seams). Entries (a ``.pkl`` plus its ``.meta``) are evicted oldest
+    mtime first until both ``CACHE_MAX_AGE_DAYS`` and ``CACHE_MAX_BYTES``
+    hold. ``keep`` - the entry just written - and anything modified within
+    the grace window are never deleted, so a concurrent read/write is never
+    unlinked out from under itself; leftover over-cap bytes in that window
+    are reclaimed by a later pass. Best effort: never raises.
+
+    Returns ``{"removed_files", "freed_bytes", "remaining_files",
+    "remaining_bytes", "skipped"}`` (``skipped`` is True when throttled,
+    ``"disabled"`` when both caps are off).
+    """
+    global _last_prune_monotonic
+    stats = {
+        "removed_files": 0,
+        "freed_bytes": 0,
+        "remaining_files": 0,
+        "remaining_bytes": 0,
+        "skipped": False,
+    }
+    max_age = max(0.0, float(CACHE_MAX_AGE_DAYS)) * 86400.0
+    max_bytes = max(0, int(CACHE_MAX_BYTES))
+    if max_age <= 0 and max_bytes <= 0:
+        stats.update(cache_stats())
+        stats["skipped"] = "disabled"
+        return stats
+    now_ts = time.time() if now is None else float(now)
+    with _PRUNE_LOCK:
+        mono = _monotonic()
+        interval = max(0.0, float(CACHE_PRUNE_INTERVAL_SECONDS))
+        if not force and mono - _last_prune_monotonic < interval:
+            stats["skipped"] = True
+            return stats
+        _last_prune_monotonic = mono
+
+        keep_path = Path(keep) if keep is not None else None
+        protected = set()
+        if keep_path is not None:
+            protected.add(keep_path)
+            protected.add(keep_path.with_suffix(".meta"))
+
+        removed_paths: set[Path] = set()
+
+        def _is_protected(entry: dict) -> bool:
+            return entry["path"] in protected or (
+                entry["meta"] is not None and entry["meta"] in protected
+            )
+
+        def _remove(entry: dict) -> None:
+            for path in (entry["path"], entry["meta"]):
+                if path is None:
+                    continue
+                try:
+                    size = path.stat().st_size
+                except Exception:
+                    size = 0
+                try:
+                    path.unlink()
+                except Exception:
+                    continue
+                removed_paths.add(path)
+                stats["removed_files"] += 1
+                stats["freed_bytes"] += size
+
+        grace_cutoff = now_ts - _CACHE_PRUNE_GRACE_SECONDS
+        age_cutoff = now_ts - max_age if max_age > 0 else None
+        survivors: list[dict] = []
+        for entry in _cache_entries():
+            if _is_protected(entry) or entry["mtime"] > grace_cutoff:
+                survivors.append(entry)
+                continue
+            if age_cutoff is not None and entry["mtime"] < age_cutoff:
+                _remove(entry)
+            else:
+                survivors.append(entry)
+
+        total = sum(entry["size"] for entry in survivors)
+        if max_bytes > 0 and total > max_bytes:
+            for entry in sorted(
+                survivors, key=lambda item: (item["mtime"], str(item["path"]))
+            ):
+                if total <= max_bytes:
+                    break
+                if _is_protected(entry) or entry["mtime"] > grace_cutoff:
+                    continue
+                _remove(entry)
+                total -= entry["size"]
+
+        remaining = [e for e in survivors if e["path"] not in removed_paths]
+        stats["remaining_files"] = sum(
+            1 + (1 if e["meta"] is not None else 0) for e in remaining
+        )
+        stats["remaining_bytes"] = sum(e["size"] for e in remaining)
+        return stats
 
 
 def _resample(df: pd.DataFrame, tf_minutes: int) -> pd.DataFrame:

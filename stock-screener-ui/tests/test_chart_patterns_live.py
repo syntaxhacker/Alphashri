@@ -11,7 +11,9 @@ import dataclasses
 import inspect
 import json
 import logging
+import os
 import threading
+import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -1163,6 +1165,28 @@ def test_seed_from_fetch_ignores_dated_cache_entries(monkeypatch, seed_cache):
 
     assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
     assert calls == [("AAA", "5m", 375)]
+
+
+def test_prune_keeps_stale_entry_as_seed_last_resort(monkeypatch, seed_cache):
+    """Retention (age/size) is not the freshness TTL: an expired-but-readable
+    entry survives prune and still seeds without an upstream call."""
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    candles_mod = live_mod._candle_cache_module()
+    path = _write_seed_cache("AAA", "5m", _tf_frame("5m", 60), meta=False)
+    old_mtime = time.time() - 86400  # stale for seeding, well inside retention
+    os.utime(path, (old_mtime, old_mtime))
+    monkeypatch.setattr(candles_mod, "CACHE_MAX_AGE_DAYS", 14.0)
+    monkeypatch.setattr(candles_mod, "CACHE_MAX_BYTES", 0)
+    monkeypatch.setattr(candles_mod, "_last_prune_monotonic", 0.0)
+    monkeypatch.setattr(candles_mod, "CACHE_PRUNE_INTERVAL_SECONDS", 0.0)
+
+    candles_mod.prune_cache(force=True)
+    assert path.exists()
+
+    def fetch(*_a, **_k):
+        raise AssertionError("stale-but-readable cache must be the last resort")
+
+    assert seed_from_fetch(RingStore(), "AAA", ["5m"], fetch) is True
 
 
 # ---------------------------------------------------------------------------
