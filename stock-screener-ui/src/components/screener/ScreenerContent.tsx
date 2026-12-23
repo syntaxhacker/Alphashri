@@ -20,6 +20,65 @@ import type { Stock } from "../../types";
 
 const WEEK52_PROFILE_IDS = new Set(["52w_high", "near_52w_breakout", "touched_52w_high"]);
 
+/**
+ * Structural equality for re-parsed DTOs. A poll replaces the payload with
+ * fresh objects (and fresh nested objects/arrays), so value equality must
+ * recurse through plain containers; `Object.is` keeps NaN equal to itself
+ * instead of marking a row changed forever. Only plain objects and arrays are
+ * compared structurally: a Date/Map/class instance compares by identity, so an
+ * enriched row is treated as changed rather than falsely reused.
+ */
+function contentEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a == null || b == null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (!Array.isArray(a)) {
+    const proto = Object.getPrototypeOf(a);
+    if ((proto !== Object.prototype && proto !== null) || Object.getPrototypeOf(b) !== proto) return false;
+  }
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+    if (!contentEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) return false;
+  }
+  return true;
+}
+
+/**
+ * Identity-preserving reconcile for a stock list across ticks. The table keys
+ * row slots by object identity, so handing it fresh instances rebuilt every
+ * mounted row (all its cells) even when no field changed. A row keeps its
+ * previous instance while content-equal; the previous array is returned when
+ * the whole sequence is reused, so downstream memos do not even re-run. One
+ * row's real update still arrives as a new object and renders.
+ */
+function createStableStocks() {
+  const cache = new Map<string, Stock>();
+  let last: Stock[] = [];
+  return (rows: Stock[]): Stock[] => {
+    const seen = new Set<string>();
+    const next = rows.map((row, index) => {
+      // Same key scheme as the table's row slots: symbol, then symbol#index
+      // for a duplicate symbol.
+      const base = row.symbol;
+      const key = seen.has(base) ? `${base}#${index}` : base;
+      seen.add(key);
+      const previous = cache.get(key);
+      const kept = previous && previous !== row && contentEqual(previous, row) ? previous : row;
+      cache.set(key, kept);
+      return kept;
+    });
+    // Rows that left the result set must not pin their payload forever.
+    if (cache.size > seen.size) {
+      for (const key of cache.keys()) if (!seen.has(key)) cache.delete(key);
+    }
+    if (last.length === next.length && next.every((row, i) => row === last[i])) return last;
+    last = next;
+    return next;
+  };
+}
+
 function CopySymbolsAction(props: { stocks: Stock[]; testId: string }) {
   const value = () => props.stocks.map((s) => s.symbol).join(",");
   return (
@@ -130,11 +189,16 @@ export function ScreenerContent(props: Props) {
   // retest); a missing rank keeps the backend's own order (stable sort, all
   // equal). The backend sorts approaching by has_live_data/to_52w_high, not by
   // rank, so this ordering lives here.
+  const keepApproachingStocks = createStableStocks();
+  const keepTouchedStocks = createStableStocks();
   const orderedApproaching = createMemo(() =>
-    [...props.approachingStocks].sort((a, b) => (a.approach_rank ?? 1) - (b.approach_rank ?? 1)),
+    keepApproachingStocks(
+      [...props.approachingStocks].sort((a, b) => (a.approach_rank ?? 1) - (b.approach_rank ?? 1)),
+    ),
   );
+  const stableTouched = createMemo(() => keepTouchedStocks(props.touchedStocks));
   const touchedSymbols = createMemo(
-    () => new Set(props.touchedStocks.map((stock) => stock.symbol)),
+    () => new Set(stableTouched().map((stock) => stock.symbol)),
   );
   const noTouchedSymbols = new Set<string>();
 
@@ -224,11 +288,11 @@ export function ScreenerContent(props: Props) {
                 title={`${meta()?.section_labels?.secondary || "Secondary"} (${props.touchedStocks.length})`}
                 description={meta()?.section_descriptions?.secondary || ""}
                 testId="screener-touched-section"
-                stocks={props.touchedStocks}
+                stocks={stableTouched()}
                 columns={touchedColumns()}
                 badgeLabel={undefined}
                 scoreFormula={scoreFormula()}
-                action={<CopySymbolsAction stocks={props.touchedStocks} testId="copy-touched-symbols" />}
+                action={<CopySymbolsAction stocks={stableTouched()} testId="copy-touched-symbols" />}
                 touchedSymbols={touchedSymbols()}
                 onSymbolClick={props.onSymbolClick}
                 onSymbolHover={props.onSymbolHover}
