@@ -69,7 +69,7 @@ def test_migration_chain_matches_models_and_roundtrips(tmp_path):
     # one revision at a time, ending below the revisions that create the
     # queue/surge tables. Newer head revisions must be listed first.
     for expected in (
-        "ixhyg1a2b3c4d5e", "nug1a2b3c4d5e", "fk1a2b3c4d5e", "tcidx1a2b3c4d5e",
+        "sif1a2b3c4d5e", "ixhyg1a2b3c4d5e", "nug1a2b3c4d5e", "fk1a2b3c4d5e", "tcidx1a2b3c4d5e",
         "ridx2a2b3c4d5e", "rdi1a2b3c4d5e", "adr1a2b3c4d5e",
         "ps1a2b3c4d5e", "nq1a2b3c4d5e", "dbp1a2b3c4d5e",
     ):

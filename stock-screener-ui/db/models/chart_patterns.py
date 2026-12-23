@@ -127,6 +127,22 @@ class PatternHit(Base):
             "id",
             "job_id",
         ),
+        # Timeframe-scoped dedupe pages/summaries: same identity walk as above
+        # but with the timeframe filter leading, so SQLite never scans every
+        # hit of the timeframe into a temp B-tree.
+        Index(
+            "ix_ph_tf_dedupe",
+            "timeframe",
+            "symbol",
+            "pattern_id",
+            "start_date",
+            "id",
+            "job_id",
+        ),
+        # Live-storage readers take one created_at window of a job's hits and
+        # walk it by id; (job_id, timeframe, confidence, id) still visited every
+        # hit of every live job.
+        Index("ix_ph_job_created", "job_id", "created_at", "id"),
     )
 
     def to_dict(self, payload=None) -> dict:
