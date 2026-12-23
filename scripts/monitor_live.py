@@ -34,6 +34,9 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from html import escape
+from pathlib import Path
+from typing import NamedTuple
 
 #: IST fixed offset - the repo's trading clock (no DST in India).
 IST = timezone(timedelta(hours=5, minutes=30), name="IST")
@@ -50,6 +53,9 @@ DEFAULT_TIMEOUT_S = 10.0
 #: Poll window - the poll gate's market hours plus its 15:30-15:38 grace.
 POLL_WINDOW_START = (9, 15)
 POLL_WINDOW_END = (15, 39)
+
+#: Rows kept on the HTML dashboard (and in the terminal mirror).
+HTML_LOG_LINES = 30
 
 
 # --- clock / parsing -------------------------------------------------------
@@ -291,6 +297,16 @@ def format_line(
     )
 
 
+class Check(NamedTuple):
+    """One probe round: terminal line, stall verdict, and the data behind it."""
+
+    line: str
+    stalled: bool
+    stall_count: int
+    status: dict | None
+    label: str
+
+
 def check_once(
     base_url: str,
     *,
@@ -300,8 +316,8 @@ def check_once(
     stall_count: int,
     max_stalls: int,
     now: datetime | None = None,
-) -> tuple[str, bool, int]:
-    """Run one probe round -> ``(line, stalled, consecutive_stall_count)``."""
+) -> Check:
+    """Run one probe round and return the assembled :class:`Check`."""
     moment = now or now_ist()
     health_ok = check_health(base_url, timeout)
     status = fetch_status(base_url, timeout)
@@ -321,7 +337,138 @@ def check_once(
         max_stalls=max_stalls,
         label=label,
     )
-    return line, stalled, count
+    return Check(line=line, stalled=stalled, stall_count=count, status=status, label=label)
+
+
+# --- HTML dashboard --------------------------------------------------------
+
+#: Status strip, in display order: (chip label, css class).
+_HTML_CHIPS = (("OK", "ok"), ("SEEDING", "warn"), ("POLL-STALL", "bad"), ("STALL", "bad"))
+
+_HTML_STYLE = """
+:root{--ink:#14171a;--muted:#5b6570;--line:#dde2e7;--bg:#f6f8fa;--ok:#0a7a3d;--warn:#9a5b00;--bad:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:960px;margin:0 auto;padding:20px}
+h1{font-size:1.4rem;margin:0 0 4px}
+.sub{color:var(--muted);font-size:.85rem;margin:0 0 14px}
+.strip{display:flex;gap:8px;margin:0 0 14px}
+.chip{flex:1;text-align:center;padding:8px 6px;border-radius:8px;border:1px solid var(--line);background:#fff;font-weight:650;font-size:.8rem;letter-spacing:.04em}
+.chip.ok.active{background:var(--ok);border-color:var(--ok);color:#fff}
+.chip.warn.active{background:var(--warn);border-color:var(--warn);color:#fff}
+.chip.bad.active{background:var(--bad);border-color:var(--bad);color:#fff}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:0 0 14px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+.tile-label{display:block;color:var(--muted);font-size:.7rem;text-transform:uppercase;letter-spacing:.05em}
+.tile-value{display:block;font-size:1.05rem;font-weight:650;margin-top:2px;word-break:break-word}
+table.log{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+table.log td{padding:5px 9px;border-bottom:1px solid var(--line);white-space:pre-wrap;word-break:break-word}
+table.log tr:last-child td{border-bottom:0}
+tr.ok td{color:var(--ok)}
+tr.warn td{color:var(--warn)}
+tr.bad td{color:var(--bad)}
+""".strip()
+
+
+def strip_state(label: str) -> str:
+    """Chip key for a check label: ``OK``/``SEEDING``/``POLL-STALL``/``STALL``."""
+    text = str(label or "")
+    if text.startswith("STALL"):
+        return "STALL"
+    if text in ("POLL-STALL", "SEEDING"):
+        return text
+    return "OK"
+
+
+def _row_class(line: str) -> str:
+    if "STALL" in line:
+        return "bad"
+    if "SEEDING" in line:
+        return "warn"
+    return "ok"
+
+
+def _tile(name: str, value) -> str:
+    return (
+        '<div class="tile">'
+        f'<span class="tile-label">{escape(str(name))}</span>'
+        f'<span class="tile-value">{escape(str(value))}</span>'
+        "</div>"
+    )
+
+
+def _last_success_text(now: datetime, status: dict) -> str:
+    """Poll and seed ages side by side - poll is not hidden by a seed pass."""
+    poll_at = poll_cycle_at(status)
+    seed_at = seed_pass_at(status)
+    poll_age = format_age((now - poll_at).total_seconds()) if poll_at is not None else "-"
+    seed_age = format_age((now - seed_at).total_seconds()) if seed_at is not None else "-"
+    return f"poll {poll_age} · seed {seed_age}"
+
+
+def render_html(
+    *,
+    lines: list[str],
+    status: dict | None,
+    label: str,
+    stall_count: int,
+    max_stalls: int,
+    now: datetime,
+    refresh_s: int = 60,
+) -> str:
+    """Self-contained dashboard: tiles, colour strip, last 30 lines, auto-refresh."""
+    body = status or {}
+    active = strip_state(label)
+    chips = "".join(
+        f'<span class="chip {css}{" active" if key == active else ""}">{escape(key)}</span>'
+        for key, css in _HTML_CHIPS
+    )
+    seeded = (
+        f"{_count(body.get('seeded_symbols'))}/{_count(body.get('total_symbols'))}"
+        if body
+        else "-/-"
+    )
+    tiles = "".join(
+        _tile(name, value)
+        for name, value in (
+            ("State", label),
+            ("Seeded", seeded),
+            ("Detections/min", _rate(body.get("detections_per_min")) if body else "-"),
+            ("Stalls", f"{stall_count}/{max_stalls}"),
+            ("Last success", _last_success_text(now, body)),
+            ("Pause reason", str(body.get("seed_pause_reason") or "-")),
+        )
+    )
+    rows = "".join(
+        f'<tr class="{_row_class(line)}"><td>{escape(str(line))}</td></tr>'
+        for line in list(lines)[-HTML_LOG_LINES:]
+    )
+    refreshed = max(1, int(refresh_s))
+    return (
+        "<!doctype html>\n"
+        '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        f'<meta http-equiv="refresh" content="{refreshed}">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>Live patterns - {escape(str(label))}</title>\n"
+        f"<style>{_HTML_STYLE}</style>\n"
+        "</head>\n<body>\n<main>\n"
+        "<h1>Live patterns monitor</h1>\n"
+        f'<p class="sub">{now.astimezone(IST):%H:%M:%S} IST · refresh {refreshed}s · '
+        f"stalls {stall_count}/{max_stalls}</p>\n"
+        f'<div class="strip">{chips}</div>\n'
+        f'<div class="tiles">{tiles}</div>\n'
+        f'<table class="log"><tbody>{rows}</tbody></table>\n'
+        "</main>\n</body>\n</html>\n"
+    )
+
+
+def write_html(path: str, content: str) -> None:
+    """Atomically write the dashboard so a browser refresh never sees half a page."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    os.replace(tmp, target)
 
 
 # --- loop ------------------------------------------------------------------
@@ -335,6 +482,7 @@ def run(
     timeout_s: float = DEFAULT_TIMEOUT_S,
     once: bool = False,
     until: tuple[int, int] | None = None,
+    html_path: str | None = None,
 ) -> int:
     """Monitor loop; returns the process exit code (see module docstring)."""
     started = now_ist()
@@ -343,9 +491,30 @@ def run(
         print(f"{started:%H:%M:%S IST}  monitor window already ended (until {until[0]:02d}:{until[1]:02d})")
         return 0
 
+    history: list[str] = []
+    refresh_s = max(5, int(round(interval_s)))
     stall_count = 0
+
+    def publish(line: str, result: Check) -> None:
+        history.append(line)
+        del history[:-HTML_LOG_LINES]
+        if not html_path:
+            return
+        write_html(
+            html_path,
+            render_html(
+                lines=history,
+                status=result.status,
+                label=result.label,
+                stall_count=result.stall_count,
+                max_stalls=max_stalls,
+                now=now_ist(),
+                refresh_s=refresh_s,
+            ),
+        )
+
     while True:
-        line, stalled, stall_count = check_once(
+        result = check_once(
             base_url,
             timeout=timeout_s,
             stall_after_s=stall_after_s,
@@ -353,16 +522,19 @@ def run(
             stall_count=stall_count,
             max_stalls=max_stalls,
         )
-        print(line, flush=True)
+        stall_count = result.stall_count
+        print(result.line, flush=True)
+        publish(result.line, result)
 
         if once:
-            return 1 if stalled else 0
+            return 1 if result.stalled else 0
         if stall_count >= max_stalls:
-            print(
+            note = (
                 f"{now_ist():%H:%M:%S IST}  {stall_count} consecutive stalls - "
-                "exiting non-zero for supervisor restart",
-                flush=True,
+                "exiting non-zero for supervisor restart"
             )
+            print(note, flush=True)
+            publish(note, result)
             return 1
 
         sleep_s = interval_s
@@ -388,6 +560,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_S, help="per-request HTTP timeout in seconds")
     parser.add_argument("--once", action="store_true", help="one check, then exit (1 when stalled)")
     parser.add_argument("--until", type=parse_until, default=None, metavar="HH:MM", help="stop at this IST wall-clock time")
+    parser.add_argument("--html", metavar="PATH", default=None, help="also write a self-contained HTML dashboard after each poll")
     return parser
 
 
@@ -405,6 +578,7 @@ def main(argv: list[str] | None = None) -> int:
             timeout_s=args.timeout,
             once=args.once,
             until=args.until,
+            html_path=args.html,
         )
     except KeyboardInterrupt:
         print(f"\n{now_ist():%H:%M:%S IST}  interrupted")

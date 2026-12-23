@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import threading
 from datetime import datetime, timedelta, timezone
@@ -112,13 +113,13 @@ def test_seed_progress_does_not_mask_a_stale_poll(api):
         WED_11, poll_age=20 * 60, seed_age=30, seed_pause_reason=None
     )
 
-    line, stalled, count = _check(api, WED_11)
+    result = _check(api, WED_11)
 
-    assert stalled is True
-    assert count == 1
-    assert "POLL-STALL" in line
-    assert "seed_last 30s" in line
-    assert "poll 20m" in line
+    assert result.stalled is True
+    assert result.stall_count == 1
+    assert "POLL-STALL" in result.line
+    assert "seed_last 30s" in result.line
+    assert "poll 20m" in result.line
 
 
 def test_poll_progress_is_healthy_even_with_a_stale_seed(api):
@@ -126,11 +127,11 @@ def test_poll_progress_is_healthy_even_with_a_stale_seed(api):
         WED_11, poll_age=2 * 60, poll_duration=30, seed_age=45 * 60
     )
 
-    line, stalled, count = _check(api, WED_11)
+    result = _check(api, WED_11)
 
-    assert stalled is False
-    assert count == 0
-    assert line.endswith(" OK")
+    assert result.stalled is False
+    assert result.stall_count == 0
+    assert result.line.endswith(" OK")
 
 
 @pytest.mark.parametrize("duration,stalled", [(0, True), (120, False)])
@@ -138,39 +139,39 @@ def test_poll_freshness_includes_last_poll_duration(api, duration, stalled):
     # 11 min since the stamp; a 2 min cycle brings the cycle end under 10 min.
     api.state["status"] = _status_at(WED_11, poll_age=11 * 60, poll_duration=duration, seed_age=30)
 
-    _line, observed, _count = _check(api, WED_11)
+    result = _check(api, WED_11)
 
-    assert observed is stalled
+    assert result.stalled is stalled
 
 
 def test_seeding_label_before_the_first_poll(api):
     api.state["status"] = _status_at(WED_11, poll_age=None, seed_age=30)
 
-    line, stalled, _count = _check(api, WED_11, baseline=WED_11 - timedelta(minutes=1))
+    result = _check(api, WED_11, baseline=WED_11 - timedelta(minutes=1))
 
-    assert stalled is False
-    assert "SEEDING" in line
-    assert "poll -" in line
+    assert result.stalled is False
+    assert "SEEDING" in result.line
+    assert "poll -" in result.line
 
 
 def test_after_hours_seeding_is_not_a_stall(api):
     after_hours = WED_11.replace(hour=18)
     api.state["status"] = _status_at(after_hours, poll_age=2 * 60 * 60, seed_age=30)
 
-    line, stalled, _count = _check(api, after_hours)
+    result = _check(api, after_hours)
 
-    assert stalled is False
-    assert "SEEDING" in line
+    assert result.stalled is False
+    assert "SEEDING" in result.line
 
 
 def test_after_hours_dead_loop_is_a_stall(api):
     after_hours = WED_11.replace(hour=18)
     api.state["status"] = _status_at(after_hours, poll_age=2 * 60 * 60, seed_age=20 * 60)
 
-    line, stalled, _count = _check(api, after_hours)
+    result = _check(api, after_hours)
 
-    assert stalled is True
-    assert "STALL no-cycle" in line
+    assert result.stalled is True
+    assert "STALL no-cycle" in result.line
 
 
 # --- line + exit codes against the mocked server ---------------------------
@@ -226,6 +227,103 @@ def test_loop_exits_nonzero_after_max_consecutive_stalls(api, capsys):
     assert code == 1
     assert len(stalls) == 2
     assert "stalls 2/2" in stalls[-1]
+
+
+# --- HTML dashboard --------------------------------------------------------
+
+def _read(path) -> str:
+    return Path(path).read_text(encoding="utf-8")
+
+
+def test_html_dashboard_has_tiles_strip_and_recent_lines(api, tmp_path, capsys):
+    path = tmp_path / "nested" / "dash.html"
+
+    assert mon.main(["--url", _url(api), "--once", "--html", str(path)]) == 0
+    page = _read(path)
+    terminal = capsys.readouterr().out.strip().splitlines()[-1]
+
+    assert '<meta http-equiv="refresh" content="60">' in page
+    for tile in ("State", "Seeded", "Detections/min", "Stalls", "Last success", "Pause reason"):
+        assert tile in page
+    assert "1200/3637" in page
+    assert "2.4/min" in page
+    assert "api_budget_reserve" in page
+    for chip in ("OK", "SEEDING", "POLL-STALL", "STALL"):
+        assert f">{chip}</span>" in page
+    assert terminal in page
+
+
+@pytest.mark.parametrize(
+    "label,active",
+    [
+        ("OK", "OK"),
+        ("SEEDING", "SEEDING"),
+        ("POLL-STALL", "POLL-STALL"),
+        ("STALL health", "STALL"),
+        ("STALL no-cycle", "STALL"),
+    ],
+)
+def test_html_marks_the_active_state(label, active):
+    page = mon.render_html(
+        lines=["x"], status={}, label=label, stall_count=1, max_stalls=3, now=WED_11
+    )
+
+    match = re.search(r'<span class="chip [^"]*active[^"]*">([^<]+)</span>', page)
+
+    assert match is not None
+    assert match.group(1) == active
+
+
+def test_html_escapes_status_text(api, tmp_path):
+    api.state["status"]["seed_pause_reason"] = '<script>alert("x")</script>&'
+    path = tmp_path / "dash.html"
+
+    assert mon.main(["--url", _url(api), "--once", "--html", str(path)]) == 0
+    page = _read(path)
+
+    assert "&lt;script&gt;" in page
+    assert "&amp;" in page
+    assert "<script>alert" not in page
+
+
+def test_html_escapes_log_lines():
+    page = mon.render_html(
+        lines=["<b>hit</b> & done"],
+        status={},
+        label="OK",
+        stall_count=0,
+        max_stalls=3,
+        now=WED_11,
+    )
+    assert "&lt;b&gt;hit&lt;/b&gt; &amp; done" in page
+
+
+def test_html_keeps_only_the_last_30_lines():
+    lines = [f"line {i:02d}" for i in range(40)]
+
+    page = mon.render_html(
+        lines=lines, status={}, label="OK", stall_count=0, max_stalls=3, now=WED_11
+    )
+
+    assert "line 09" not in page
+    assert "line 10" in page
+    assert "line 39" in page
+
+
+def test_html_is_rewritten_after_each_poll_and_on_exit(api, tmp_path):
+    old = _iso(datetime.now(timezone.utc) - timedelta(minutes=15))
+    api.state["status"].update(last_poll_at=old, seed_last_pass_at=old)
+    path = tmp_path / "dash.html"
+
+    code = mon.main(
+        ["--url", _url(api), "--interval", "0.05", "--max-stalls", "2", "--html", str(path)]
+    )
+    page = _read(path)
+
+    assert code == 1
+    assert "stalls 1/2" in page
+    assert "stalls 2/2" in page
+    assert "consecutive stalls" in page
 
 
 # --- pure helpers ----------------------------------------------------------
