@@ -172,8 +172,13 @@ class TestEnforcement:
         assert fyers_pacer.blocked_calls() == 0
 
     def test_env_disable_allows_acquire(self, monkeypatch):
+        before = fyers_pacer.blocked_calls()
+        # The autouse fixture armed the gate (frozen clock is 16:00 IST).
+        with pytest.raises(fyers_pacer.FyersOffHoursBlocked):
+            fyers_pacer.acquire()
         monkeypatch.setenv("FYERS_OFFHOURS_BLOCK", "0")
-        fyers_pacer.acquire()  # must not raise
+        fyers_pacer.acquire()  # env disarms the gate
+        assert fyers_pacer.blocked_calls() == before + 1
 
 
 def _stale_scan_payload() -> dict:

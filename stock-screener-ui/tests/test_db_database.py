@@ -404,6 +404,9 @@ class TestErrorHandling:
         from db.database import SessionLocal
         session = SessionLocal()
         session.close()
+        session.close()  # second close is a no-op, not an error
+        # close() returns the connection but keeps the session usable.
+        assert session.execute(text("SELECT 1")).scalar() == 1
         session.close()
 
     def test_session_operations_after_close(self):
@@ -491,7 +494,10 @@ class TestEdgeCases:
     def test_session_with_no_operations(self):
         from db.database import SessionLocal
         session = SessionLocal()
+        # Opening a session starts no transaction; close() leaves none open.
+        assert session.in_transaction() is False
         session.close()
+        assert session.in_transaction() is False
 
     def test_multiple_get_db_generators(self):
         from db.database import get_db

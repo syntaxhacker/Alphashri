@@ -2,7 +2,7 @@
 
 Current as of the 2026-11-22 quality audit. Older counts in this file (1,614 total / 19 E2E tests) were stale; the numbers below come from live discovery commands, not from a hand-maintained tally. Re-run those commands rather than editing the numbers by hand.
 
-> Selection note: a bare `pytest` collects **9,213** Python cases, but CI currently executes only **662** (`-m "unit and not slow"`, 6 shards) because most tests are unmarked. The CI/marker fix is owned by another lane — do not change marker selection from this file or from the guards here.
+> Selection note: the PR fast tier (`-m "unit and not slow"`, 6 shards) runs **11,975** Python cases and the push/nightly full sweep runs **15,685** (measured 2026-12-22; see [TEST_DEBT.md](../docs/TEST_DEBT.md)). Older "662" figures in this file were stale. Re-run the collection command rather than editing counts by hand.
 
 ## Scale at a glance
 
@@ -13,8 +13,8 @@ Current as of the 2026-11-22 quality audit. Older counts in this file (1,614 tot
 | — under `tests/api/` | 141 | `find tests/api -name 'test_*.py' \| wc -l` |
 | — under `tests/test_candle_alert/`, `integration/`, `contract/`, `indicators/` | 8, 7, 2, 2 | `find <dir> -name 'test_*.py' \| wc -l` |
 | Collected Python cases (all) | 9,213 | `.venv/bin/python -m pytest -o addopts="" --collect-only -q \| tail -1` |
-| Python cases CI executes | 662 | `-m "unit and not slow"` in CI collection; see shard recipe below |
-| Playwright E2E | **701 tests in 58 spec files** | `npx playwright test --list \| tail -1` (collect-only, no browser needed) |
+| Python cases CI executes | 11,975 PR fast tier / 15,685 full sweep | `-m "unit and not slow"` / full exclusion marker; measured 2026-12-22, see [TEST_DEBT.md](../docs/TEST_DEBT.md) |
+| Playwright E2E | **1,182 tests in 111 spec files** | `npx playwright test --list \| tail -1` (collect-only, no browser needed) |
 
 Frontend vitest specs live in `src/**/*.test.ts(x)` and are driven by `bun run test` / `npx vitest run <file>`. They are **not** part of this directory's Python suite.
 
@@ -36,7 +36,7 @@ tests/
 ├── contract/                   # 2 modules: OpenAPI drift + API contract
 ├── indicators/                 # 2 modules + fixtures/expected.json, ohlcv.csv
 ├── test_candle_alert/          # 8 modules + own conftest.py
-├── e2e/                        # 58 Playwright *.spec.ts (701 tests); playwright.config.ts testDir
+├── e2e/                        # 111 Playwright *.spec.ts (1,182 tests); playwright.config.ts testDir
 │   ├── helpers/                # TS page/navigation/mock helpers for specs
 │   └── fixtures/               # tooltip harness (.html/.tsx)
 ├── fixtures/                   # shared data: agri CSV, sample JSON
@@ -58,7 +58,7 @@ tests/
 | Contract | `tests/contract/` (2) | OpenAPI spec drift vs `app.openapi()`, missing tags, path-count floor | app import; no server |
 | Testcontainers | `tests/integration/testcontainers/` (3) | real PostgreSQL behaviour | Docker; excluded from normal collection by `norecursedirs` |
 | Indicator parity | `tests/indicators/` (2) | expected values + CSV/JSON golden fixtures | none |
-| E2E | `tests/e2e/*.spec.ts` (701 cases) | browser flows, mocked network via `tests/mocks` + `e2e/helpers` | Chromium; optionally `CI_MODE=1` + backend on :8765 |
+| E2E | `tests/e2e/*.spec.ts` (1,182 cases) | browser flows, mocked network via `tests/mocks` + `e2e/helpers` | Chromium; optionally `CI_MODE=1` + backend on :8765 |
 
 `pytest.ini` also ignores `tests/test_orb_conservative_integration.py`, `tests/test_week52_chaser_integration.py`, and `tests/test_week52_target_integration.py` (external-credential dependencies). They exist but are not collected.
 

@@ -8,8 +8,8 @@ pivot as neckline with a wick tolerance, ``+2`` confirmation-delay grace and
 neckline, no grace, outer 0.20) are pinned from the pre-regeneration oracle,
 which this module reproduced exactly before the other lane overwrote it.
 
-The report directory is gitignored, so the module skips when the artifacts
-are not checked out.
+The report directory is tracked test data but is not checked out in every
+worktree (sparse checkout), so the module skips when the artifacts are absent.
 
 Causal contract: the enriched record is emitted at the confirmation close, so
 every field must be decidable from bars <= conf. The post-confirmation hold is
@@ -42,7 +42,7 @@ pytestmark = [
     pytest.mark.unit,
     pytest.mark.skipif(
         not EVENTS_CSV.exists() or not DATA.is_dir(),
-        reason="MNQ report artifacts are not present (reports/ is gitignored)",
+        reason="MNQ report artifacts not checked out (reports/ is optional test data)",
     ),
 ]
 

@@ -418,10 +418,18 @@ class TestSummarize:
         _stub_fyers(monkeypatch, lambda chain: {"rows": []})
         chain = _chain([row for row in _symmetric_chain()["strikes"]], spot=None)
         out = greeks_data.summarize("NIFTY", chain, hv20=0.15)
+        assert out["spot"] is None
+        assert out["iv"]["atm_iv"] == pytest.approx(0.20)
+        assert out["iv"]["atm_strike"] == 100.0
+        assert out["vrp"]["verdict"] == "EXPENSIVE"  # iv 0.20 vs hv 0.15
         json.dumps(out)
 
     def test_garbage_chain_does_not_raise(self, monkeypatch):
         _stub_fyers(monkeypatch, lambda chain: {"rows": []})
         for bad in (None, [], "nonsense", {"strikes": "x", "spot": "y"}):
             out = greeks_data.summarize("NIFTY", bad)
+            assert out["ticker"] == "NIFTY"
+            assert out["spot"] is None
+            assert out["iv"]["reason"] == "empty_chain"
+            assert out["gex"]["reason"] == "empty_chain"
             json.dumps(out)

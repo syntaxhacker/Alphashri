@@ -34,7 +34,17 @@ function writeSummary(lines) {
   console.log(text);
 }
 
-const uiChangedFiles = (process.env.UI_CHANGED_FILES ?? "")
+const uiChangedFilesEnv = process.env.UI_CHANGED_FILES;
+if (uiChangedFilesEnv === undefined) {
+  // Fail closed: an unset list means the workflow could not produce one, not
+  // that the PR changes no UI files. Treating it as empty used to accept a
+  // bypass on a UI PR when `gh pr diff` failed.
+  console.error(
+    "::error title=Screenshot gate misconfigured::UI_CHANGED_FILES is not set; refusing to guess the changed UI files.",
+  );
+  process.exit(1);
+}
+const uiChangedFiles = uiChangedFilesEnv
   .split(",")
   .map((f) => f.trim())
   .filter(Boolean);
