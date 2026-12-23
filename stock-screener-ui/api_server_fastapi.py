@@ -1991,9 +1991,10 @@ async def _pattern_live_seed_pass(
     for the live status payload: ``budget_reason`` (None when the slice fully
     covered the queue, budget was not what stopped the drain, or the cache-only
     cap ended the walk; otherwise the limiting reason, ``live_seed_reserve``
-    when the slice ran out above the reserve), ``queue_depth`` (symbols still
-    missing a ring after the pass) and ``fetches`` (upstream fetch units
-    attempted by ``seed_from_fetch``; cache-hit seeds are not counted).
+    when the slice ran out above the reserve, or ``seed_failed`` when every
+    attempted seed failed), ``queue_depth`` (symbols still missing a ring
+    after the pass) and ``fetches`` (upstream fetch units attempted by
+    ``seed_from_fetch``; cache-hit seeds are not counted).
 
     ``retry`` (optional mutable set) rotates failed symbols to the back of the
     next pass's queue: with a one-fetch slice, a symbol whose seed keeps
@@ -2003,6 +2004,7 @@ async def _pattern_live_seed_pass(
     if retry is not None:
         retry.intersection_update(set(tiers or {}))
     seeded = skipped = spent = 0
+    failed_seeds = 0
     budget_limited = False
     # Cache-only recovery: once the slice is spent (or was 0 on entry) the
     # walk continues for symbols the candle cache can serve without an
@@ -2113,6 +2115,7 @@ async def _pattern_live_seed_pass(
             else:
                 # One line per (symbol, pending set): the rescan retries every
                 # minute and used to re-print the same failure for every symbol.
+                failed_seeds += 1
                 key = (sym, tuple(pending))
                 failed = _pattern_seed_log_state["failed"]
                 if key not in failed:
@@ -2152,6 +2155,11 @@ async def _pattern_live_seed_pass(
         # The cache-only cap, not the budget, ended the walk: warm symbols may
         # remain, so do not claim an upstream budget pause.
         reason = None
+    elif queue_depth and reason is None and failed_seeds and not seeded:
+        # Attempts were made but every one failed (upstream down, credential
+        # missing, cache unwritable, ...): report that instead of a healthy-
+        # looking queue that never fills.
+        reason = "seed_failed"
     if status is not None:
         status.update(
             {
@@ -2176,6 +2184,8 @@ def _log_seed_budget_state(budget_reason: str | None) -> None:
         return
     if budget_reason == "api_budget_exhausted":
         print("[PatternsLive] seed paused: api budget exhausted")
+    elif budget_reason == "seed_failed":
+        print("[PatternsLive] seed paused: every upstream seed attempt failed")
     else:
         print(f"[PatternsLive] seed throttled: {budget_reason}")
 
@@ -3771,11 +3781,31 @@ async def _unhandled_exception_handler(request: Request, exc: Exception):
     """Catch-all: structured JSON error instead of Starlette's plain-text page.
 
     Exception text is logged server-side only - it can carry internal paths,
-    upstream bodies and token-shaped strings. Upstream timeouts get a 504 with
-    a retry hint; everything else is a generic 500.
+    upstream bodies and token-shaped strings. A database that is unreachable
+    or read-only is an availability problem, not a bug: it answers a retryable
+    503 instead of a 500. Upstream timeouts get a 504 with a retry hint;
+    everything else is a generic 500.
     """
-    _server_logger.exception("unhandled error on %s %s", request.method, request.url.path)
     cors_headers = _cors_headers_for(request)
+    try:
+        from db.database import is_db_unavailable_error
+    except Exception:  # pragma: no cover - db module is a core dependency
+        is_db_unavailable_error = lambda _exc: False  # noqa: E731
+    if is_db_unavailable_error(exc):
+        # One warning line, no traceback: a read-only/unreachable data dir is an
+        # operator-visible condition, and every DB request would repeat it.
+        _server_logger.warning(
+            "database unavailable on %s %s: %s", request.method, request.url.path, exc
+        )
+        return _error(
+            503,
+            "database_unavailable",
+            "The database is unavailable right now.",
+            hint="Retry shortly; if it persists, check the server's data directory.",
+            retryable=True,
+            headers={**cors_headers, "Retry-After": "5"},
+        )
+    _server_logger.exception("unhandled error on %s %s", request.method, request.url.path)
     if _is_timeout_exception(exc):
         return _error(
             504,

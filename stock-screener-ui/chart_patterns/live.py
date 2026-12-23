@@ -431,9 +431,9 @@ def record_seed_stats(
     ``total_symbols`` honest instead of the registry staying at 0/0.
     ``seed_pause_reason`` is None when the pass had budget for the whole
     queue, else the limiting reason (``live_seed_reserve`` /
-    ``api_budget_reserve`` / ``api_budget_exhausted``); ``seed_queue_depth``
-    counts symbols still missing a ring; ``seed_last_pass_at`` stamps the
-    recording. Poll counters are untouched.
+    ``api_budget_reserve`` / ``api_budget_exhausted`` / ``seed_failed``);
+    ``seed_queue_depth`` counts symbols still missing a ring;
+    ``seed_last_pass_at`` stamps the recording. Poll counters are untouched.
     """
     with _LIVE_STATUS_LOCK:
         for key, value in _LIVE_STATUS_DEFAULTS.items():

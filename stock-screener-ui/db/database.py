@@ -191,6 +191,49 @@ def is_sqlite_locked_error(exc: BaseException) -> bool:
     return "database is locked" in message or "database table is locked" in message
 
 
+#: Driver messages that mean the database cannot serve requests *right now*
+#: (unreachable, read-only, out of space, overloaded) as opposed to a schema or
+#: query bug. Matched as substrings against the DBAPI error text.
+_DB_UNAVAILABLE_FRAGMENTS = (
+    "attempt to write a readonly database",
+    "unable to open database file",
+    "database is locked",
+    "database table is locked",
+    "disk i/o error",
+    "database or disk is full",
+    "database disk image is malformed",
+    "connection refused",
+    "could not connect",
+    "connection reset by peer",
+    "server closed the connection",
+    "the database system is starting up",
+    "too many connections",
+    "connection already closed",
+    "connection is closed",
+)
+
+
+def is_db_unavailable_error(exc: BaseException) -> bool:
+    """True when ``exc`` means the database cannot serve requests right now.
+
+    Covers SQLite's read-only/missing/locked file errors and driver-level
+    connection failures (Postgres included), so the HTTP layer can answer a
+    retryable 503 instead of a generic 500. Schema errors ("no such
+    table/column") are deliberately not matched: those are bugs, not
+    availability. A pool checkout timeout is included: every pooled
+    connection is busy or broken.
+    """
+    from sqlalchemy.exc import DBAPIError, TimeoutError as PoolTimeoutError
+
+    if isinstance(exc, PoolTimeoutError):
+        return True
+    if not isinstance(exc, DBAPIError):
+        return False
+    orig = getattr(exc, "orig", exc)
+    message = str(orig).lower()
+    return any(fragment in message for fragment in _DB_UNAVAILABLE_FRAGMENTS)
+
+
 def retry_on_sqlite_lock(
     fn,
     *,

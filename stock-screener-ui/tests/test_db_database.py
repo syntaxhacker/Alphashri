@@ -428,6 +428,60 @@ class TestErrorHandling:
             next(gen)
 
 
+class TestDbUnavailableDetection:
+    """``is_db_unavailable_error`` separates availability from real bugs."""
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "attempt to write a readonly database",
+            "unable to open database file",
+            "database is locked",
+            "disk I/O error",
+            "database or disk is full",
+            "could not connect to server: Connection refused",
+            "server closed the connection unexpectedly",
+        ],
+    )
+    def test_availability_errors_match(self, message):
+        from sqlalchemy.exc import OperationalError
+
+        from db.database import is_db_unavailable_error
+
+        assert is_db_unavailable_error(OperationalError("SELECT 1", {}, Exception(message)))
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            "no such table: users",
+            "no such column: users.nope",
+            "UNIQUE constraint failed: users.email",
+            "syntax error",
+        ],
+    )
+    def test_schema_and_query_errors_do_not_match(self, message):
+        from sqlalchemy.exc import OperationalError
+
+        from db.database import is_db_unavailable_error
+
+        assert not is_db_unavailable_error(OperationalError("SELECT 1", {}, Exception(message)))
+
+    def test_non_db_errors_do_not_match(self):
+        from db.database import is_db_unavailable_error
+
+        assert not is_db_unavailable_error(RuntimeError("attempt to write a readonly database"))
+        assert not is_db_unavailable_error(TimeoutError("slow upstream"))
+
+    def test_pool_checkout_timeout_matches(self):
+        from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+
+        from db.database import is_db_unavailable_error
+
+        assert is_db_unavailable_error(
+            PoolTimeoutError("QueuePool limit of size 5 overflow 10 reached, connection timed out")
+        )
+
+
 class TestModuleImports:
 
     def test_can_import_database_module(self):
