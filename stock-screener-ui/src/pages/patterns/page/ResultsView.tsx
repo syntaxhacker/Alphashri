@@ -68,6 +68,7 @@ export type ResultsViewModel = Pick<
   setListSorting?: PatternsPageModel["setListSorting"];
   matrixAllActive?: PatternsPageModel["matrixAllActive"];
   matrixAllSections?: PatternsPageModel["matrixAllSections"];
+  liveMatrixHits?: PatternsPageModel["liveMatrixHits"];
   retryMatrixSection?: PatternsPageModel["retryMatrixSection"];
   retryFailedSections?: PatternsPageModel["retryFailedSections"];
   resetFilters?: PatternsPageModel["resetFilters"];
@@ -275,6 +276,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
                 m.resetFilters ? () => m.resetFilters?.() : undefined
               }
               activeSymbol={m.fullscreen()?.hit?.symbol ?? null}
+              liveHits={m.liveMatrixHits?.() ?? []}
             />
           </Box>
         ) : m.view() === "matrix" ? (

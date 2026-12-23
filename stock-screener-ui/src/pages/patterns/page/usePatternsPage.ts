@@ -5,12 +5,12 @@ import { buildAppliedFilterChips } from "@/components/patterns/AppliedFilters";
 import { formatTfLabel, lastNHitsPerTimeframe, matrixTfOrder, type PatternMatrixRow } from "@/components/patterns/symbolMatrix";
 import { ALL_TIMEFRAMES_VALUE, FALLBACK_TIMEFRAMES, TIMEFRAME_ORDER } from "@/config/patterns";
 import { filterByIndexGroup, type IndexGroup } from "@/config/indexGroups";
-import { DEFAULT_PATTERN_FILTERS, getChartPatternsState, hasRestrictiveFilter, isLiveUniverse, loadLiveFallbackHits, loadMoreResults, normalizeSearchQuery, subscribeToFields, availableUsPatternUniverses, isUsPatternUniverse, preferredUsPatternUniverse } from "@/state/chartPatterns";
+import { DEFAULT_PATTERN_FILTERS, getChartPatternsState, hasRestrictiveFilter, isLiveUniverse, LIVE_UNIVERSE, loadLiveFallbackHits, loadMoreResults, normalizeSearchQuery, subscribeToFields, availableUsPatternUniverses, isUsPatternUniverse, preferredUsPatternUniverse } from "@/state/chartPatterns";
 import { useCopyFeedback } from "@/hooks/useCopyFeedback";
 import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import type { PatternFullscreenViewProps } from "@/components/patterns/PatternFullscreenView";
 import type { PatternFilters, PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
-import { getSharedPatternMatrixCache, usePatternMatrix, usePatternMatrixAll } from "../patternMatrix";
+import { getSharedPatternMatrixCache, useLiveMatrixHits, usePatternMatrix, usePatternMatrixAll } from "../patternMatrix";
 import {
   fullscreenDedupeKey,
   usePatternFullscreen,
@@ -55,6 +55,23 @@ export const PATTERNS_WATCH_INDIA_ONLY_GUIDANCE =
  * crossed; only the row the user rests on is worth warming.
  */
 export const PREFETCH_HOVER_DEBOUNCE_MS = 150;
+
+/**
+ * Transport for the live matrix overlay. The API module is imported lazily so
+ * the page's static graph is unchanged when the overlay is off (the live scope
+ * has its own results feed) and a partial API double cannot break the page at
+ * import time. Failures resolve empty: the overlay ages out instead of
+ * surfacing an error beside the batch matrix.
+ */
+async function loadLiveMatrixHits(): Promise<PatternHitDTO[]> {
+  try {
+    const api = await import("@/api/chartPatterns");
+    const page = await api.fetchResults({ universe: LIVE_UNIVERSE });
+    return page?.items ?? [];
+  } catch {
+    return [];
+  }
+}
 
 /** True for the USA spellings of the home market (`us`/`usa`/`america`, any case). */
 export function isUsaPatternUniverse(value: unknown): boolean {
@@ -634,6 +651,14 @@ export function usePatternsPage(props: PatternsPageProps) {
       if (props.setTab) props.setTab(value);
       else setInternalTab(value);
     };
+  // Live overlay for the All-timeframes matrix: the matrix is the last batch
+  // scan, so poll the live pseudo-universe while it is actually on screen
+  // (Scan tab) and badge fresh detections over the batch cells. A hidden
+  // matrix disables the hook, which clears its pollers.
+  const liveMatrix = useLiveMatrixHits({
+    enabled: () => matrixAllActive() && activeTab() === "scan",
+    load: loadLiveMatrixHits,
+  });
   const [draftFilters, setDraftFilters] = createSignal<PatternFilters>(filters());
   // Sort is seeded from the lifted header sort, not copied from the rail:
   // header clicks are table-local (never `filters.sort`), so a rail copy
@@ -1086,6 +1111,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     setMatrixAllTimeframes,
     matrixAllActive,
     matrixAllSections,
+    liveMatrixHits: liveMatrix.entries,
     matrixAllLoading: () => (usaUnavailable() ? false : matrixAllLoading()),
     filteredLatest,
     filteredMatrixRows,
