@@ -202,9 +202,15 @@ export async function gotoBacktest(page: Page) {
 }
 
 export async function selectSymbolAndRun(page: Page, symbol: string = "RELIANCE") {
-  await page.waitForLoadState("networkidle");
-
+  // Do not wait for load-state "networkidle": the app shell keeps SSE streams
+  // and background pollers open, so the page can stay non-idle forever even
+  // though it is fully usable (CI proved it: networkidle timed out after 30s
+  // with the Backtest form rendered). Wait for the real state the next step
+  // needs - the symbol input present and editable - and let Playwright's
+  // actionability checks cover the rest.
   const searchInput = page.locator('[data-testid="symbol-multiselect"] input');
+  await expect(searchInput).toBeVisible();
+  await expect(searchInput).toBeEditable();
   await searchInput.click();
   await expect(page.locator('[data-part="multiselect-listbox"]')).toBeVisible({ timeout: 5000 });
 
