@@ -6,7 +6,7 @@
  * same real routes and shared mocks used by `design-evidence.spec.ts` (plus the
  * Screener evidence mock) — app pages, not Storybook substitutes.
  *
- * The audit is desktop-only (1600×1000) across all eight routes. Options has
+ * The audit is desktop-only (1600×1000) across all eleven routes. Options has
  * its own feature spec. All routes reuse the same mocks, navigation and
  * honesty guards, and only serious/critical violations block.
  *
@@ -32,8 +32,11 @@ import {
   setupNiftyReportMocks,
   setupOptionDockMocks,
   setupOptionsMocks,
+  setupPaperTradingMocks,
+  setupMultiStrategyBotMocks,
   setupUserConfigMocks,
   setupSectorMocks,
+  testUser,
 } from "../mocks/apiResponses";
 import {
   SCREENER_EVIDENCE_PATH,
@@ -47,6 +50,7 @@ import {
 import { apiRoute } from "../mocks/routeHelper";
 import { collectConsoleErrors } from "./helpers/flowsB";
 import { setupNewsMocks } from "./helpers/newsHelpers";
+import { mockBacktestStrategies } from "./helpers/backtestHelpers";
 
 const A11Y = process.env.APP_A11Y === "1";
 const A11Y_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
@@ -82,7 +86,11 @@ async function auditPage(page: Page): Promise<AxeSummary> {
   // Read lazily: with APP_A11Y unset the spec never touches this file, so a
   // missing optional bundle cannot break the normal CI run at import time.
   const axeSource = readFileSync(AXE_PATH, "utf8");
-  await page.addScriptTag({ content: axeSource });
+  // The dev server sends DEV_CSP, whose script-src only allows 'self' plus the
+  // two index.html bootstrap hashes - an injected inline <script> tag is
+  // refused. CDP evaluation (page.evaluate) is not subject to page CSP, and a
+  // preview/production server without the header accepts it just the same.
+  await page.evaluate(axeSource);
 
   return page.evaluate(async (tags) => {
     type RuleResult = {
@@ -316,6 +324,100 @@ async function setupRange52Mocks(page: Page): Promise<void> {
   );
 }
 
+// The three audit routes below reuse the shared API mocks and only add the
+// feeds each page reads on mount. None of them depends on a live backend.
+
+async function setupBacktestAuditMocks(page: Page): Promise<void> {
+  // Table prefs (`backtest.trades`) hydrate from user-configs on mount.
+  await setupUserConfigMocks(page);
+  await mockBacktestStrategies(page);
+  await page.route(apiRoute("holidays"), (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ holidays: [] }),
+    }),
+  );
+}
+
+const PAPER_BOT_ID = "550e8400-e29b-41d4-a716-446655440000";
+
+async function setupPaperAuditMocks(page: Page): Promise<void> {
+  await setupUserConfigMocks(page);
+  await setupPaperTradingMocks(page);
+  await setupMultiStrategyBotMocks(page);
+  // setupMultiStrategyBotMocks covers the bot sub-resources but not the bare
+  // GET /api/bots/<id> that refreshBotLiveData reads first. Anchor the regex so
+  // it cannot shadow /portfolio, /positions or /scan.
+  await page.route(new RegExp(`${apiRoute("bots/[a-f0-9-]+").source}$`), (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: PAPER_BOT_ID,
+        name: "Multi-Strategy Bot",
+        is_active: true,
+        is_running: false,
+        pid: null,
+        strategies: [],
+      }),
+    }),
+  );
+}
+
+const LLM_STATS_FIXTURE = {
+  aggregate: {
+    total_runs: 2,
+    total_tokens: 5400,
+    total_cost_usd: 0.0123,
+    avg_response_time_ms: 820,
+    models_used: [{ model: "openai/gpt-5-mini", count: 2 }],
+  },
+  recent_runs: [
+    {
+      id: 1,
+      url: "https://example.com/news/article-a",
+      model: "openai/gpt-5-mini",
+      input_tokens: 2000,
+      output_tokens: 400,
+      cost_usd: 0.008,
+      response_time_ms: 900,
+      status: "success",
+      created_at: "2026-12-23T09:00:00Z",
+    },
+    {
+      id: 2,
+      url: "https://example.com/news/article-b",
+      model: "openai/gpt-5-mini",
+      input_tokens: 2500,
+      output_tokens: 500,
+      cost_usd: 0.0043,
+      response_time_ms: 740,
+      status: "error",
+      created_at: "2026-12-23T08:30:00Z",
+    },
+  ],
+};
+
+async function setupAdminAuditMocks(page: Page): Promise<void> {
+  // The console renders only for an admin; the shared login user is not one.
+  // Registered after loginAsTestUser so this handler wins for /api/auth/me.
+  await page.route(apiRoute("auth/me"), (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ...testUser, is_admin: true }),
+    }),
+  );
+  await page.route(apiRoute("admin/llm-stats"), (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(LLM_STATS_FIXTURE),
+    }),
+  );
+}
+
 const ROUTES: readonly AuditRoute[] = [
   {
     name: "report",
@@ -477,6 +579,63 @@ const ROUTES: readonly AuditRoute[] = [
     verify: async (page) => {
       await expect(page.locator('[data-testid^="range52-row-"]').first()).toBeVisible();
       await expect(page.getByTestId("range52-histogram-panel")).toBeVisible();
+    },
+  },
+  {
+    name: "backtest",
+    path: "/backtest",
+    ready: '[data-testid="backtest-view"]',
+    // The shell keeps streams open and the page polls progress while a run is
+    // active; readiness is the loaded console below.
+    waitForNetworkIdle: false,
+    setup: setupBacktestAuditMocks,
+    verify: async (page) => {
+      // Chart is the default stage, so the empty-state card is the loaded body.
+      await expect(page.getByTestId("backtest-empty-state")).toBeVisible();
+      await expect(page.getByTestId("backtest-toolbar")).toBeVisible();
+      await expect(page.getByTestId("run-card")).toBeVisible();
+      await expect(page.getByTestId("config-band")).toBeVisible();
+      await expect(page.getByTestId("symbol-multiselect")).toBeVisible();
+      // Strategies mock resolved: the run card names the strategy, not the raw
+      // slug and not the "No strategy" fallback.
+      await expect(page.getByTestId("run-card-strategy")).toHaveText("ORB Strategy");
+      await expect(page.getByTestId("backtest-error")).toHaveCount(0);
+    },
+  },
+  {
+    name: "paper",
+    path: "/paper",
+    ready: '[data-testid="live-view-grid"]',
+    // LivePriceUpdater keeps an SSE stream open, so networkidle never settles.
+    waitForNetworkIdle: false,
+    setup: setupPaperAuditMocks,
+    verify: async (page) => {
+      await expect(page.getByTestId("paper-header")).toBeVisible();
+      await expect(page.getByTestId("tab-live")).toBeVisible();
+      // Bot mocks resolved: the positions table replaced its loading panel and
+      // the portfolio card carries real numbers.
+      await expect(page.getByTestId("positions-table-container")).toBeVisible();
+      await expect(page.getByTestId("portfolio-card")).toBeVisible();
+      await expect(page.getByTestId("paper-chart-empty")).toBeVisible();
+      await expect(page.getByTestId("watchlist-scan-card").first()).toBeVisible();
+      await expect(page.getByTestId("paper-error")).toHaveCount(0);
+      await expect(page.getByTestId("paper-view-loading")).toHaveCount(0);
+    },
+  },
+  {
+    name: "admin",
+    path: "/admin",
+    ready: '[data-testid="admin-llm-panel"]',
+    // The shell keeps its notification stream open; readiness is the panel.
+    waitForNetworkIdle: false,
+    setup: setupAdminAuditMocks,
+    verify: async (page) => {
+      await expect(page.getByTestId("admin-page")).toBeVisible();
+      await expect(page.getByTestId("admin-toolbar")).toBeVisible();
+      await expect(page.getByTestId("admin-llm-panel")).toBeVisible();
+      await expect(page.getByTestId("runs-table")).toBeVisible();
+      await expect(page.getByTestId("admin-llm-loading")).toHaveCount(0);
+      await expect(page.getByTestId("admin-llm-error")).toHaveCount(0);
     },
   },
 ];
