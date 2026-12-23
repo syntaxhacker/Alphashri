@@ -519,3 +519,131 @@ class TestInstall:
             logger.setLevel(logging.NOTSET)
             logging.Logger.manager.loggerDict.pop(name, None)
             mod._reset_for_tests()
+
+
+class TestJwtRedaction:
+    """A bare JWT has no ``Bearer``/``token=`` context, but is still a credential."""
+
+    JWT = (
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0."
+        "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+    )
+
+    @pytest.mark.parametrize(
+        "template",
+        [
+            "upstream said {jwt}",
+            "ValueError('{jwt}')",
+            '{{"token": "{jwt}"}}',
+            "cookie value {jwt}",
+            "x-unknown-header {jwt} end",
+        ],
+    )
+    def test_bare_jwt_is_redacted(self, template):
+        text = template.format(jwt=self.JWT)
+        out = log_redact_sensitive(text)
+        assert self.JWT not in out
+        assert "[redacted]" in out
+
+    def test_base_redactor_covers_jwt_too(self):
+        # Adapters call the base redactor directly (no log wrapper).
+        out = redact_sensitive(f"failed for {self.JWT}")
+        assert self.JWT not in out
+        assert "[redacted]" in out
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "job cpj_e11e7e83f4334a1da81709ce884b7d0d",
+            "SBIN 812.35 NIFTY 20987.65",
+            "M&M.NS RELIANCE.NS 2026-12-23T15:30:00+05:30",
+            "alpha.beta.gamma",
+            "eyJnotajwt",
+        ],
+    )
+    def test_non_jwt_values_are_kept(self, text):
+        assert log_redact_sensitive(text) == text
+
+    def test_jwt_redaction_is_idempotent(self):
+        once = log_redact_sensitive(f"x {self.JWT} y")
+        assert log_redact_sensitive(once) == once
+
+    def test_filter_redacts_jwt(self):
+        rec = _record(f"auth failed for {self.JWT}")
+        assert RedactBrokerErrorBlob().filter(rec) is True
+        assert self.JWT not in rec.getMessage()
+        assert "[redacted]" in rec.getMessage()
+
+
+class TestCookieValueRedaction:
+    """Cookie header values (TradingView session ids, cf cookies) must not leak."""
+
+    @pytest.mark.parametrize(
+        "text,expected",
+        [
+            ("Cookie: a=SECRET1; b=SECRET2", "Cookie: a=[redacted]; b=[redacted]"),
+            (
+                "Set-Cookie: __cf_bm=SECRET1; HttpOnly; Path=/",
+                "Set-Cookie: [redacted]; HttpOnly; Path=[redacted]",
+            ),
+            ("'Cookie': 'a=SECRET1; b=SECRET2'", "'Cookie': 'a=[redacted]; b=[redacted]'"),
+            ("sessionid=SECRET1", "sessionid=[redacted]"),
+            ("sessionid_sign=v1:SECRET1", "sessionid_sign=[redacted]"),
+            ("csrftoken=SECRET1", "csrftoken=[redacted]"),
+        ],
+    )
+    def test_cookie_values_are_redacted(self, text, expected):
+        out = log_redact_sensitive(text)
+        assert out == expected
+        assert "SECRET1" not in out
+        assert "SECRET2" not in out
+
+    @pytest.mark.parametrize(
+        "text",
+        ["cookie_present=True", "cookie: refreshed for user 5", "cookies changed: True"],
+    )
+    def test_cookie_prose_is_kept(self, text):
+        assert log_redact_sensitive(text) == text
+
+    def test_cookie_redaction_is_idempotent(self):
+        once = log_redact_sensitive("Cookie: a=SECRET1; b=SECRET2")
+        assert log_redact_sensitive(once) == once
+
+
+class TestApiKeyRedaction:
+    """Key/secret assignments and provider key shapes are credentials too."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "api_key=SECRETKEY123",
+            "x-api-key: SECRETKEY123",
+            "client_secret=SECRETKEY123",
+            "UPSTOX_ANALYTICS_TOKEN=SECRETKEY123",
+            "FYERS_SECRET_ID=SECRETKEY123",
+            "OPENROUTER_API_KEY=SECRETKEY123",
+            "JWT_SECRET_KEY=SECRETKEY123",
+            "sk-live-SECRETKEY1234567890",
+            "GET /api/x?api_key=SECRETKEY123",
+            "GET /api/x?auth_code=SECRETKEY123&state=abc",
+            "GET /api/x?password=SECRETKEY123",
+        ],
+    )
+    def test_key_values_are_redacted(self, text):
+        out = log_redact_sensitive(text)
+        assert "SECRETKEY123" not in out
+        assert "[redacted]" in out
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "max_tokens=512",
+            "token_type=bearer",
+            "expires_in=3600",
+            "symbol=SBIN&tf=5m",
+            "cpj_e11e7e83f4334a1da81709ce884b7d0d",
+            "812.35",
+        ],
+    )
+    def test_legitimate_values_are_kept(self, text):
+        assert log_redact_sensitive(text) == text

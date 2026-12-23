@@ -3402,6 +3402,29 @@ def _detail_message(detail) -> str | None:
     return None
 
 
+def _redact_client_value(value):
+    """Scrub credential-shaped strings from a value echoed to clients.
+
+    Clean text is returned byte-for-byte: ``redact_sensitive`` also
+    normalizes whitespace, so a string is only rewritten when a credential
+    pattern actually matches (multi-line clean details keep their shape).
+    """
+    if isinstance(value, str):
+        try:
+            from api.log_redaction import redact_sensitive
+        except Exception:  # pragma: no cover - redaction is optional
+            return value
+        redacted = redact_sensitive(value)
+        if redacted == " ".join(value.split()):
+            return value
+        return redacted
+    if isinstance(value, dict):
+        return {key: _redact_client_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return [_redact_client_value(item) for item in value]
+    return value
+
+
 def _cors_headers_for(request: Request) -> dict:
     """CORS headers for an allowed Origin.
 
@@ -3494,14 +3517,14 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
             if isinstance(raw_code, str) and raw_code.strip()
             else ("internal_error" if status >= 500 else "http_error")
         )
-        message = _detail_message(detail)
-        hint = detail.get("hint")
+        message = _redact_client_value(_detail_message(detail))
+        hint = _redact_client_value(detail.get("hint"))
         retryable = detail.get("retryable")
-        details = detail.get("details")
+        details = _redact_client_value(detail.get("details"))
         # Context keys stay available to clients on 4xx; 5xx drops them.
         extra = (
             {
-                key: value
+                key: _redact_client_value(value)
                 for key, value in detail.items()
                 if key not in _ERROR_ENVELOPE_KEYS
             }
@@ -3560,9 +3583,13 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
                 _GENERIC_INTERNAL_ERROR_MESSAGE,
                 headers=exc.headers,
             )
-        # Plain string details below 500 keep their existing shape.
+        # Plain string details below 500 keep their existing shape, but
+        # credential-shaped values (Bearer tokens, JWTs, cookies) are scrubbed:
+        # routes forward upstream exception text here.
         return JSONResponse(
-            status_code=status, content={"detail": detail}, headers=exc.headers
+            status_code=status,
+            content={"detail": _redact_client_value(detail)},
+            headers=exc.headers,
         )
 
     # Lists/numbers/objects: keep the legacy shape, but JSON-safe.
@@ -3585,7 +3612,9 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
             headers=exc.headers,
         )
     return JSONResponse(
-        status_code=status, content={"detail": safe_detail}, headers=exc.headers
+        status_code=status,
+        content={"detail": _redact_client_value(safe_detail)},
+        headers=exc.headers,
     )
 
 

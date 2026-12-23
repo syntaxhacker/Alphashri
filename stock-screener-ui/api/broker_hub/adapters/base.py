@@ -74,8 +74,35 @@ def is_auth_error(message: object) -> bool:
 #: A delimited blob or a bare header/cookie assignment.
 _BLOB_RE = re.compile(re.escape("-+-+-") + r".*" + re.escape("-+-+-"), re.S)
 _HEADER_RE = re.compile(
-    r"(?i)(set-cookie|__cf_bm|_cfuvid|cf-ray|cf-cache-status|authorization|access_token|bearer)"
-    r"(['\"]?\s*[:=]\s*['\"]?)[^\s,;}'\"]+"
+    r"(?i)(set-cookie|__cf_bm|_cfuvid|cf-ray|cf-cache-status|authorization|"
+    r"access_token|refresh_token|id_token|bearer|x-api-key|api[_-]?key|client_secret|"
+    r"sessionid_sign|sessionid|csrftoken|password|passwd|auth[_-]?token)"
+    r"(['\"]?\s*[:=]\s*['\"]?)[^\s,;&}'\"]+"
+)
+#: A full ``Cookie:``/``Set-Cookie:`` header line (quoted dict-repr form
+#: included). ``_HEADER_RE`` only redacts the first pair, so unknown cookie
+#: names after it would stay in clear text; here every pair is redacted and
+#: non-pair prose is kept.
+_COOKIE_HEADER_RE = re.compile(r"(?i)(set-cookie|cookie)(['\"]?\s*:\s*)([^\r\n]+)")
+#: One ``name=value`` cookie pair inside a cookie header value. Quotes are
+#: excluded so a surrounding quoted repr keeps its delimiters.
+_COOKIE_PAIR_RE = re.compile(r"([^\s=;'\"]+)=([^;\s'\"]+)")
+
+#: A bare JWT/JWS (or JWE): dot-separated base64url segments whose header
+#: starts with ``eyJ`` (``{"``). Cookie values, exception reprs and JSON
+#: fields carry them with no ``Bearer``/``token=`` context to anchor on.
+_JWT_RE = re.compile(
+    r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]+){1,4}"
+)
+#: Provider keys that are self-identifying (OpenAI-style ``sk-``).
+_SK_KEY_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{16,}")
+#: ``NAME=value`` assignments for env/config-style credentials
+#: (``UPSTOX_ANALYTICS_TOKEN=…``, ``OPENROUTER_API_KEY=…``).
+#: Uppercase on purpose: env/config names are written uppercase, and the
+#: case-insensitive form ate the rest of a URL after ``access_token=…``.
+_ENV_SECRET_RE = re.compile(
+    r"\b([A-Z0-9_]*(?:TOKEN|SECRET(?:_ID|_KEY)?|API_KEY|PASSWORD))"
+    r"\s*=\s*[^\s,;'\"&]+"
 )
 
 
@@ -96,8 +123,14 @@ _DOUBLED_REDACTED_RE = re.compile(r"(\[redacted\])(\s+\1)+")
 #: and fyers streams). Only ``?``/``&``-anchored parameters match, so prose
 #: like "token=unknown" is left alone.
 _QUERY_TOKEN_RE = re.compile(
-    r"(?i)([?&](?:token|access_token|refresh_token|id_token)=)[^&\s\"'#]+"
+    r"(?i)([?&](?:token|access_token|refresh_token|id_token|api_key|apikey|access_key|"
+    r"client_secret|secret|password|auth_code|signature|sig)=)[^&\s\"'#]+"
 )
+
+
+def _redact_cookie_header(match: re.Match) -> str:
+    value = _COOKIE_PAIR_RE.sub(r"\1=[redacted]", match.group(3))
+    return f"{match.group(1)}{match.group(2)}{value}"
 
 
 def redact_sensitive(text: object) -> str:
@@ -107,10 +140,15 @@ def redact_sensitive(text: object) -> str:
     the Fyers SDK) log the raw HTTP handshake themselves — those lines never
     pass through our error handling, so only a filter can catch them.
     """
-    out = _BEARER_TOKEN_RE.sub(r"\1 [redacted]", str(text or ""))
+    out = str(text or "")
+    out = _BEARER_TOKEN_RE.sub(r"\1 [redacted]", out)
     out = _BLOB_RE.sub(" [redacted] ", out)
+    out = _COOKIE_HEADER_RE.sub(_redact_cookie_header, out)
     out = _HEADER_RE.sub(r"\1\2[redacted]", out)
     out = _QUERY_TOKEN_RE.sub(r"\1[redacted]", out)
+    out = _JWT_RE.sub("[redacted]", out)
+    out = _SK_KEY_RE.sub("[redacted]", out)
+    out = _ENV_SECRET_RE.sub(r"\1=[redacted]", out)
     out = re.sub(r"\s+", " ", out).strip()
     return _DOUBLED_REDACTED_RE.sub(r"\1", out)
 
