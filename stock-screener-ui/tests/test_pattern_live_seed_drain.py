@@ -8,12 +8,15 @@ caps 120/min and 900/30 min, the 70% live-seed reserve), a fake ring store and
 no sleeps, network or Redis:
 
 * an exhausted budget fetches nothing and reports the pause reason;
-* a reset drains exactly the budget slice, highest tier first, and clears it;
+* a reset drains exactly the budget slice, highest tier first, and reports
+  what still limits it (the live-seed reserve) while the queue is deep;
 * re-exhausting mid-drain pauses again, and the next reset resumes at the same
   head without losing or re-fetching the remainder;
 * resetting every pass drains all 3,651 symbols exactly once in priority order;
 * multi-TF tiers finish a symbol's timeframes across passes (partial seeds),
-  and a failing symbol rotates behind the queue instead of starving it.
+  and a failing symbol rotates behind the queue instead of starving it;
+* after every pass ``seeded + queued == total``: a partially seeded symbol is
+  queued, never also counted as seeded.
 """
 from __future__ import annotations
 
@@ -182,6 +185,9 @@ async def _run_pass(
         live_mod, store, fetch, tier_tfs, tiers,
         seeded_done=done, status=status, retry=retry,
     )
+    # The counters are mutually exclusive: a symbol missing a ring is queued,
+    # never also counted as seeded.
+    assert len(done) + status["queue_depth"] == len(tiers)
     return seeded, skipped, status
 
 
@@ -237,14 +243,37 @@ async def test_reset_drains_exactly_the_slice_once_in_priority_order(monkeypatch
     assert [sym for sym, _tf in store.seed_log] == order[:_FULL_SLICE]
     assert store.duplicates == []
     assert len(store.rings) == _FULL_SLICE
-    # The pause reason clears, and the counters agree with the store.
+    # Every seeded symbol is complete; the 36-fetch slice ran out above the
+    # live-seed reserve, so that reserve -- not a lack of work -- is the reason.
     assert status == {
-        "budget_reason": None,
+        "budget_reason": "live_seed_reserve",
         "queue_depth": _UNIVERSE - _FULL_SLICE,
         "fetches": _FULL_SLICE,
     }
     assert len(done) + status["queue_depth"] == _UNIVERSE
     assert budget.spent == _FULL_SLICE
+
+
+async def test_headroom_slice_reports_reserve_reason_when_slice_runs_out(monkeypatch):
+    """A pass with headroom above the reserve is still budget-stopped: the
+    slice function says None, but the reported reason names the reserve."""
+    import api_server_fastapi as srv
+
+    _offline(monkeypatch)
+    budget = _SimBudget(120, 900)
+    _patch_budget(monkeypatch, budget)
+    fetch = _SimFetch(budget)
+    done: set[str] = set()
+
+    assert srv._pattern_live_seed_budget_slice() == (_FULL_SLICE, None)
+    seeded, _skipped, status = await _run_pass(
+        srv, _SimLiveMod(), _SimStore(), fetch, _ONE_TF, _universe(), done=done
+    )
+
+    assert seeded == _FULL_SLICE
+    assert status["queue_depth"] == _UNIVERSE - _FULL_SLICE
+    assert status["budget_reason"] == "live_seed_reserve"
+    assert len(done) + status["queue_depth"] == _UNIVERSE
 
 
 async def test_re_exhaustion_mid_drain_pauses_again_and_resumes_the_remainder(monkeypatch):
@@ -285,7 +314,7 @@ async def test_re_exhaustion_mid_drain_pauses_again_and_resumes_the_remainder(mo
     assert [sym for sym, _tf in store.seed_log] == order[: 2 * _FULL_SLICE]
     assert len(set(store.seed_log)) == 2 * _FULL_SLICE
     assert store.duplicates == []
-    assert status["budget_reason"] is None
+    assert status["budget_reason"] == "live_seed_reserve"
     assert status["queue_depth"] == _UNIVERSE - 2 * _FULL_SLICE
     assert len(done) + status["queue_depth"] == _UNIVERSE
 
@@ -315,6 +344,9 @@ async def test_repeated_resets_drain_the_whole_queue_exactly_once(monkeypatch):
         passes += 1
         assert seeded == status["fetches"]
         assert seeded <= _MINUTE_CAP
+        if status["queue_depth"]:
+            # The slice, not the work, ends every non-final pass.
+            assert status["budget_reason"] is not None
         if status["queue_depth"] == 0:
             assert status["budget_reason"] is None
             break
@@ -362,6 +394,9 @@ async def test_multi_tf_partial_seed_finishes_across_passes_without_duplicates(m
         assert store.seed_log[-1] == ("AAA", tf)
         assert status["queue_depth"] == (0 if tf == "1D" else 1)
         assert status["budget_reason"] == (None if tf == "1D" else "live_seed_reserve")
+        # A partial seed is queued, not seeded: the poll gate opens only once
+        # every timeframe of the symbol has a ring.
+        assert ("AAA" in done) == (tf == "1D")
 
     assert [tf for _sym, tf in store.seed_log] == tier_tfs["T0"]
     assert store.duplicates == []

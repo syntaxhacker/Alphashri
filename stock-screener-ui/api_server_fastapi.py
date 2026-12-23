@@ -1935,22 +1935,22 @@ async def _pattern_live_seed_pass(
     rest of the queue is left for the next pass, which resumes from the same
     T0-first order because the rings and ``seeded_done`` carry the progress.
 
-    A symbol joins ``seeded_done`` only when its seed actually landed:
-    ``seed_from_fetch`` returned ``True`` (at least one TF seeded), or all
-    its rings were already present without a fetch. A ``False`` return
-    (every TF failed/skipped inside ``live.py``, which swallows per-TF
-    errors) or a raising call leaves it unmarked so the next pass retries
-    it and polls keep excluding it meanwhile. Note ``True`` with some TFs
-    still missing still marks -- rescan passes keep attempting the missing
-    TFs regardless of the done-set (which only gates polling). Paces
-    fetches with a 0.1s sleep (the fetch path's limiter throttles too).
+    A symbol joins ``seeded_done`` only when every TF ring is present: all
+    were already there without a fetch, or the seed landed the last missing
+    ones. A partial seed (the slice ran out mid-symbol, or some TFs failed
+    inside ``live.py``) stays queued, so ``seeded + queued == total`` holds.
+    ``False``/raising leaves it unmarked so the next pass retries it and
+    polls keep excluding it meanwhile. Paces fetches with a 0.1s sleep (the
+    fetch path's limiter throttles too).
     ``CancelledError`` always propagates. Always seeds with ``bars=None`` so
     ``live.SEED_BARS_BY_TF`` per-TF lookbacks apply.
 
     ``status`` (optional mutable dict) is filled with this pass's queue state
     for the live status payload: ``budget_reason`` (None when the slice fully
-    covered the queue), ``queue_depth`` (symbols still missing a ring after
-    the pass) and ``fetches`` (fetch units handed to ``seed_from_fetch``).
+    covered the queue or budget was not what stopped the drain; otherwise the
+    limiting reason, ``live_seed_reserve`` when the slice ran out above the
+    reserve), ``queue_depth`` (symbols still missing a ring after the pass)
+    and ``fetches`` (fetch units handed to ``seed_from_fetch``).
 
     ``retry`` (optional mutable set) rotates failed symbols to the back of the
     next pass's queue: with a one-fetch slice, a symbol whose seed keeps
@@ -1960,6 +1960,7 @@ async def _pattern_live_seed_pass(
     if retry is not None:
         retry.intersection_update(set(tiers or {}))
     seeded = skipped = spent = 0
+    budget_limited = False
     # Retry rotation matters only when the slice is too small to reach the
     # whole queue: with an unlimited pass every symbol is attempted anyway.
     deprioritize = retry if allowance is not None else None
@@ -1974,14 +1975,20 @@ async def _pattern_live_seed_pass(
             if seeded_done is not None:
                 seeded_done.add(sym)
             continue
+        if seeded_done is not None:
+            # A tier change can add timeframes to an already-resolved symbol:
+            # it is queued again, so keep it out of the poll gate until they land.
+            seeded_done.discard(sym)
         if allowance is not None:
             left = allowance - spent
             if left <= 0:
                 # Slice used up: keep the rest of the queue for the next pass.
+                budget_limited = True
                 continue
             if len(pending) > left:
                 # Partial seed: finish the head symbol before moving on.
                 pending = pending[:left]
+                budget_limited = True
         try:
             seeded_ok = await asyncio.to_thread(
                 # bars=None: per-TF SEED_BARS_BY_TF in live.py is authoritative.
@@ -1996,7 +2003,11 @@ async def _pattern_live_seed_pass(
         else:
             if seeded_ok:
                 seeded += len(pending)
-                if seeded_done is not None:
+                # Only a symbol with every TF ringed joins the poll gate: a
+                # partial seed stays queued, so seeded + queued == total.
+                if seeded_done is not None and not _pattern_live_seed_pending(
+                    store, sym, tfs
+                ):
                     seeded_done.add(sym)
                 if retry is not None:
                     retry.discard(sym)
@@ -2027,15 +2038,20 @@ async def _pattern_live_seed_pass(
             tfs = []
         if _pattern_live_seed_pending(store, sym, tfs):
             queue_depth += 1
+    reason = budget_reason
+    if queue_depth and reason is None and budget_limited:
+        # The slice ran out while work remained: the live-seed reserve
+        # allotment is what stopped the drain, not a lack of work.
+        reason = "live_seed_reserve"
     if status is not None:
         status.update(
             {
-                "budget_reason": budget_reason if queue_depth else None,
+                "budget_reason": reason if queue_depth else None,
                 "queue_depth": queue_depth,
                 "fetches": spent,
             }
         )
-    _log_seed_budget_state(budget_reason if queue_depth else None)
+    _log_seed_budget_state(reason if queue_depth else None)
     return seeded, skipped
 
 
@@ -2103,13 +2119,16 @@ async def _pattern_live_seed_task(
             live_mod, store, fetch_fn, tier_tfs, current,
             seeded_done=seeded_done, status=status, retry=seed_retry,
         )
-        done = len(seeded_done) if seeded_done is not None else 0
+        depth = int(status.get("queue_depth", 0) or 0)
+        # Mutually exclusive with queue_depth: a symbol missing a ring is
+        # queued, never also counted as seeded.
+        done = len(current) - depth
         _pattern_live_record_seed_status(
             live_mod,
             seeded_done_count=done,
             total_symbols=len(current),
             pause_reason=status.get("budget_reason"),
-            queue_depth=status.get("queue_depth", 0),
+            queue_depth=depth,
         )
         summary = (seeded, skipped, done, status.get("budget_reason"))
         if summary != _pattern_seed_log_state["last_summary"]:
