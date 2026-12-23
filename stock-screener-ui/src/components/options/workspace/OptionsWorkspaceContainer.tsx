@@ -37,6 +37,7 @@ import {
   readOptionsWorkspaceParamFromLocation,
 } from "@/utils/optionsWorkspaceUrl";
 import type { PaperOrderRequest } from "@/components/options-paper/optionOrder.spec";
+import { createStableRows } from "@/utils/stableRows";
 import { OPTIONS_VIEWS } from "./shell/WorkspaceViewTabs";
 import { OptionsWorkspaceShell, WorkspaceToolbar } from "./shell";
 import { LegEditor } from "./common/LegEditor";
@@ -274,7 +275,12 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
   // switching stock → tab clears the field without clobbering typed text.
   const stockSearchValue = () => (indexTabs().includes(symbol()) ? "" : symbol());
   const legs = () => store.state().strategy.legs;
-  const gridRows = createMemo(() => toChainGridRows(frameRows()));
+  // A refresh re-parses every chain row, so without this reconcile each tick
+  // handed the grid a brand-new object per strike and it rebuilt every mounted
+  // row (and every cell in it). Rows keep their identity while content-equal;
+  // one strike's real tick still arrives as a new object and renders.
+  const keepGridRows = createStableRows<ChainGridRow>((row) => String(row.strike));
+  const gridRows = createMemo(() => keepGridRows(toChainGridRows(frameRows())));
   const strategyRows = createMemo(() => toStrategyRows(frameRows()));
   const spot = () => (frameSpot() > 0 ? frameSpot() : listing()?.spot ?? 0);
   const iv = () => (frameIv() != null && frameIv()! > 0 ? frameIv()! / 100 : null);
