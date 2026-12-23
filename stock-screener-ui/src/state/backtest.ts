@@ -300,7 +300,22 @@ export function setRunning(isRunning: boolean) {
 }
 
 export function setProgress(progress: Partial<BacktestProgress>) {
-  state = { ...state, progress: { ...state.progress, ...progress } };
+  const current = state.progress;
+  const next = { ...current, ...progress };
+  // The progress poll runs every second while the backend only advances per
+  // symbol, so most frames repeat the previous one. A no-op write still fans
+  // out to every subscriber and re-runs the page's whole reactive graph
+  // (progress panel, run card, live region); content equality at the store
+  // boundary keeps duplicate frames silent.
+  if (
+    next.current === current.current &&
+    next.total === current.total &&
+    next.message === current.message &&
+    next.running === current.running
+  ) {
+    return;
+  }
+  state = { ...state, progress: next };
   notify();
 }
 
