@@ -2419,10 +2419,26 @@ async def _warm_screener_cache(cache_key, provider, mode, screener, profile_filt
         _WARMING_SCREENERS.discard(cache_key)
 
 
+def _observe_task(label: str, task) -> None:
+    """Log an unretrieved exception from a long-running background task."""
+
+    def _done(t):
+        if t.cancelled():
+            return
+        exc = t.exception()
+        if exc is not None:
+            _server_logger.error(
+                "⚠️ Background task %s crashed: %s", label, exc, exc_info=exc
+            )
+
+    task.add_done_callback(_done)
+
+
 def _spawn_task(label: str, factory, *, started: str = "🔄 {label} started", failed: str = "⚠️ {label} failed: {e}"):
     """Create a background task; return None on failure (matches existing fail-soft startup)."""
     try:
         task = asyncio.create_task(factory())
+        _observe_task(label, task)
         print(started.format(label=label))
         return task
     except Exception as e:
@@ -2644,6 +2660,7 @@ async def lifespan(app: FastAPI):
                 _server_logger.exception("⚠️ News module init failed")
             try:
                 news_poller = asyncio.create_task(_lazy("news_poller_task")())
+                _observe_task("News poller", news_poller)
                 print("📰 News poller started")
             except Exception:
                 _server_logger.exception("News poller failed")
@@ -2678,6 +2695,7 @@ async def lifespan(app: FastAPI):
 
             try:
                 _touch_task = asyncio.create_task(touch_recorder_task())
+                _observe_task("52W touch recorder", _touch_task)
                 print("👆 52W touch recorder started")
             except Exception as e:
                 _server_logger.exception("⚠️ Touch recorder failed")
@@ -2734,6 +2752,7 @@ async def lifespan(app: FastAPI):
                     _maybe_task = start_nifty_md_task()
                     if asyncio.iscoroutine(_maybe_task):
                         _maybe_task = asyncio.create_task(_maybe_task)
+                        _observe_task("Nifty MD WS", _maybe_task)
                     _nifty_md_task = _maybe_task
                     print("🔌 Nifty MD WS task started")
                 else:
@@ -2751,6 +2770,7 @@ async def lifespan(app: FastAPI):
 
                 if _oi_enabled:
                     _nifty_oi_task = asyncio.create_task(nifty_oi_stream_task())
+                    _observe_task("Nifty OI stream", _nifty_oi_task)
                     print("🔌 Nifty OI websocket stream started")
                 else:
                     _nifty_oi_task = None
@@ -2772,6 +2792,7 @@ async def lifespan(app: FastAPI):
                 from api.fyers_refresh import fyers_refresh_task
 
                 _fyers_refresh_task = asyncio.create_task(fyers_refresh_task())
+                _observe_task("Fyers refresh", _fyers_refresh_task)
                 print("🔄 Fyers refresh task started")
             except Exception as e:
                 _server_logger.exception("⚠️ Fyers refresh task failed")
@@ -2786,66 +2807,40 @@ async def lifespan(app: FastAPI):
     except Exception:
         _server_logger.exception("Startup failed")
     yield
-    if prewarm:
-        prewarm.cancel()
-    if _release_sync_task:
-        _release_sync_task.cancel()
-    if _notifier_task:
-        _notifier_task.cancel()
-    if news_poller:
-        news_poller.cancel()
-    if _prefetch_task:
-        _prefetch_task.cancel()
-    if _recovery_task:
-        _recovery_task.cancel()
-    if _db_backup_task:
-        _db_backup_task.cancel()
-    if _patterns_task:
-        _patterns_task.cancel()
-    if _watch_task:
-        _watch_task.cancel()
-    if _dashboard_task:
-        _dashboard_task.cancel()
-    if _market_snapshot_task:
-        _market_snapshot_task.cancel()
-    # These tasks had no individual cancel above. Cancel and await them
-    # within a bounded budget so a stuck to_thread worker cannot hang shutdown.
-    # ``_live_patterns_task`` belongs here (not a bare cancel): its finally
-    # flushes buffered hits off-loop, and the bounded wait gives that drain --
-    # plus any detached save thread -- up to the budget to finish.
+    # Every background task goes through one bounded cancel+await: a bare
+    # cancel() schedules cancellation but never lets a task's finally-block
+    # flush/close run. ``_live_patterns_task`` in particular flushes buffered
+    # hits off-loop in its finally; the bounded wait gives that drain (and any
+    # detached save thread) up to the budget to finish. A stuck to_thread
+    # worker cannot hang shutdown because the wait is capped.
     await _shutdown_cancel_and_wait(
+        prewarm,
+        _release_sync_task,
+        _notifier_task,
+        news_poller,
+        _prefetch_task,
+        _recovery_task,
+        _db_backup_task,
+        _patterns_task,
         _live_patterns_task,
+        _watch_task,
+        _dashboard_task,
+        _market_snapshot_task,
         _nifty_futures_task,
         _sensex_futures_task,
         _options_recorder_task,
         _tick_tape_task,
+        _orderflow_auto_task,
+        _fyers_refresh_task,
+        _resource_task,
+        _touch_task,
+        _nifty_tape_task,
+        _nifty_snapshot_task,
+        _chain10s_task,
+        _nifty_stream_task,
+        _nifty_spot_task,
+        _nifty_oi_task,
     )
-    if _orderflow_auto_task:
-        _orderflow_auto_task.cancel()
-        try:
-            await _orderflow_auto_task
-        except asyncio.CancelledError:  # pragma: no cover - cancellation is the point
-            pass
-    if _fyers_refresh_task:
-        _fyers_refresh_task.cancel()
-        try:
-            await _fyers_refresh_task
-        except asyncio.CancelledError:  # pragma: no cover
-            pass
-    if _resource_task:
-        _resource_task.cancel()
-    if _touch_task:
-        _touch_task.cancel()
-    if _nifty_tape_task:
-        _nifty_tape_task.cancel()
-    if _nifty_snapshot_task:
-        _nifty_snapshot_task.cancel()
-    if _chain10s_task:
-        _chain10s_task.cancel()
-    if _nifty_stream_task:
-        _nifty_stream_task.cancel()
-    if _nifty_spot_task:
-        _nifty_spot_task.cancel()
     if _nifty_md_task is not None:
         try:
             _nifty_md_task.cancel()
@@ -2857,8 +2852,6 @@ async def lifespan(app: FastAPI):
         stop_nifty_md_task()
     except Exception:
         pass
-    if _nifty_oi_task:
-        _nifty_oi_task.cancel()
 
     try:
         from api.bots_api.bots_router import stop_bot_process, _bot_processes

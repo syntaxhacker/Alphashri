@@ -18,6 +18,11 @@ from config import IST
 
 router = APIRouter(tags=["admin"])
 
+# Serialises "is a 52W batch running?" + spawn. The running status is written
+# by the child process after Popen, so without this two concurrent admin
+# requests both see idle and both start a batch.
+_52W_START_LOCK = asyncio.Lock()
+
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _EXPECTED_NSE_EQ = 2466
 _IST = IST
@@ -404,17 +409,18 @@ async def run_52w_range_batch(
 ):
     """Start the LevelBook refresh batch in background (admin only)."""
     _require_admin(current_user)
-    blocking = _blocking_52w_job()
-    if blocking is not None:
-        raise HTTPException(status_code=409, detail="LevelBook refresh is already running")
+    async with _52W_START_LOCK:
+        blocking = _blocking_52w_job()
+        if blocking is not None:
+            raise HTTPException(status_code=409, detail="LevelBook refresh is already running")
 
-    skip_existing = body.skip_existing and not body.full_refresh
-    await asyncio.to_thread(
-        _run_52w_batch_subprocess,
-        skip_existing,
-        body.redis,
-        body.limit,
-    )
+        skip_existing = body.skip_existing and not body.full_refresh
+        await asyncio.to_thread(
+            _run_52w_batch_subprocess,
+            skip_existing,
+            body.redis,
+            body.limit,
+        )
     return {
         "status": "started",
         "message": "LevelBook refresh started in background. Poll GET /api/admin/levels/status for progress.",
@@ -588,9 +594,10 @@ async def invalidate_screener_cache_endpoint(
         deleted = invalidate_screener_cache()
         batch_started = False
         if refresh_52w:
-            if _blocking_52w_job() is None:
-                await asyncio.to_thread(_run_52w_batch_subprocess, True, True, 0)
-                batch_started = True
+            async with _52W_START_LOCK:
+                if _blocking_52w_job() is None:
+                    await asyncio.to_thread(_run_52w_batch_subprocess, True, True, 0)
+                    batch_started = True
         msg = f"Invalidated {deleted} screener cache entries"
         if batch_started:
             msg += "; 52W Upstox batch started"
