@@ -2065,6 +2065,16 @@ def seed_frame_from_cache(
     return best_fresh if best_fresh is not None else best_stale
 
 
+def _bump_seed_stat(stats: dict | None, key: str) -> None:
+    """Increment ``stats[key]`` when a stats out-param was passed (never raises)."""
+    if stats is None:
+        return
+    try:
+        stats[key] = int(stats.get(key, 0) or 0) + 1
+    except Exception:
+        pass
+
+
 def seed_from_fetch(
     store: RingStore,
     symbol: str,
@@ -2072,6 +2082,7 @@ def seed_from_fetch(
     fetch_for_timeframe_fn: Callable,
     bars: int | None = None,
     cache_fn: Callable | None = None,
+    stats: dict | None = None,
 ) -> bool:
     """Warm ``store`` for ``symbol`` from cache first, then a historical fetch.
 
@@ -2086,6 +2097,14 @@ def seed_from_fetch(
     :data:`SEED_BARS_BY_TF` lookbacks, which are authoritative; an explicit
     ``int`` overrides every TF uniformly. ``cache_fn(symbol, tf)`` overrides
     the cache probe (tests inject a fake or a ``None``-returning one).
+
+    ``stats`` (optional mutable dict) is filled with per-TF ``cached`` and
+    ``fetched`` counts: ``cached`` when the frame came from the cache probe
+    (no upstream call), ``fetched`` when the upstream fetcher was called -
+    including when it raised or returned nothing, so callers can charge a
+    budget for every attempt. The seed pass charges only ``fetched`` to the
+    api slice, which lets a warm restart rebuild rings from the persisted
+    candle cache without consuming the fetch budget.
 
     Frames below the TF's ``min_bars`` are NOT seeded (a today-only fallback
     frame would poison the store and wedge the caller's retry-skip);
@@ -2105,7 +2124,10 @@ def seed_from_fetch(
                 df = None
         else:
             df = seed_frame_from_cache(symbol, tf, min_bars=min_bars)
-        if not isinstance(df, pd.DataFrame) or df.empty or len(df) < min_bars:
+        from_cache = (
+            isinstance(df, pd.DataFrame) and not df.empty and len(df) >= min_bars
+        )
+        if not from_cache:
             try:
                 df = fetch_for_timeframe_fn(symbol, tf, lookback_bars=use_bars)
             except Exception:
@@ -2115,7 +2137,11 @@ def seed_from_fetch(
                     tf,
                     exc_info=True,
                 )
+                _bump_seed_stat(stats, "fetched")
                 continue
+            _bump_seed_stat(stats, "fetched")
+        else:
+            _bump_seed_stat(stats, "cached")
         if df is None or (isinstance(df, pd.DataFrame) and df.empty):
             continue
         n_bars = len(df)

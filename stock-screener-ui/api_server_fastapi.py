@@ -1907,6 +1907,26 @@ def _pattern_live_seed_queue(tiers, deprioritize=None) -> list[tuple[str, str]]:
     )
 
 
+def _pattern_live_seed_supports_stats(live_mod) -> bool:
+    """True when ``live.seed_from_fetch`` accepts the ``stats`` out-param.
+
+    The stats out-param is how a seed reports which TFs came from the candle
+    cache (no upstream call) versus the fetcher, so the pass can charge the
+    api slice for real fetches only. Older live modules -- and test fakes
+    without the parameter -- keep the legacy one-unit-per-pending-TF
+    accounting.
+    """
+    try:
+        import inspect
+
+        params = inspect.signature(live_mod.seed_from_fetch).parameters
+    except (TypeError, ValueError, AttributeError):
+        return False
+    return "stats" in params or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+
+
 def _pattern_live_seed_pending(store, symbol: str, tfs) -> list[str]:
     """Timeframes of ``symbol`` with no ring yet (a store error counts as missing)."""
     pending = []
@@ -1928,20 +1948,28 @@ async def _pattern_live_seed_pass(
 
     The queue is ordered T0..T4 then symbol (``_pattern_live_seed_queue``) and
     spends at most the api budget slice available to live seeding
-    (``_pattern_live_seed_budget_slice``) -- the highest-priority unseeded
-    symbols always get the slice, so a tight budget throttles the walk instead
-    of pausing it forever. A symbol whose pending TFs exceed what is left of
-    the slice is seeded partially (its first TFs now, the rest next pass); the
-    rest of the queue is left for the next pass, which resumes from the same
-    T0-first order because the rings and ``seeded_done`` carry the progress.
+    (``_pattern_live_seed_budget_slice``) on upstream fetches -- the
+    highest-priority unseeded symbols always get the slice, so a tight budget
+    throttles the walk instead of pausing it forever. A symbol whose pending
+    TFs exceed what is left of the slice is seeded partially (its first TFs
+    now, the rest next pass); the rest of the queue is left for the next pass,
+    which resumes from the same T0-first order because the rings and
+    ``seeded_done`` carry the progress.
+
+    A seed served from the candle disk cache spends no api budget (it is not
+    an upstream call), so a process restart -- which loses the in-memory rings
+    and ``seeded_done`` while the candle cache persists -- rebuilds the
+    already-seeded symbols for free and reaches the unseeded remainder in the
+    same pass instead of re-walking the done symbols at slice pace.
 
     A symbol joins ``seeded_done`` only when every TF ring is present: all
     were already there without a fetch, or the seed landed the last missing
     ones. A partial seed (the slice ran out mid-symbol, or some TFs failed
     inside ``live.py``) stays queued, so ``seeded + queued == total`` holds.
     ``False``/raising leaves it unmarked so the next pass retries it and
-    polls keep excluding it meanwhile. Paces fetches with a 0.1s sleep (the
-    fetch path's limiter throttles too).
+    polls keep excluding it meanwhile. Paces upstream fetches with a 0.1s
+    sleep (the fetch path's limiter throttles too); cache-hit seeds run
+    unpaced because they never touch the api.
     ``CancelledError`` always propagates. Always seeds with ``bars=None`` so
     ``live.SEED_BARS_BY_TF`` per-TF lookbacks apply.
 
@@ -1950,7 +1978,8 @@ async def _pattern_live_seed_pass(
     covered the queue or budget was not what stopped the drain; otherwise the
     limiting reason, ``live_seed_reserve`` when the slice ran out above the
     reserve), ``queue_depth`` (symbols still missing a ring after the pass)
-    and ``fetches`` (fetch units handed to ``seed_from_fetch``).
+    and ``fetches`` (upstream fetch units attempted by ``seed_from_fetch``;
+    cache-hit seeds are not counted).
 
     ``retry`` (optional mutable set) rotates failed symbols to the back of the
     next pass's queue: with a one-fetch slice, a symbol whose seed keeps
@@ -1961,6 +1990,7 @@ async def _pattern_live_seed_pass(
         retry.intersection_update(set(tiers or {}))
     seeded = skipped = spent = 0
     budget_limited = False
+    seed_stats_supported = _pattern_live_seed_supports_stats(live_mod)
     # Retry rotation matters only when the slice is too small to reach the
     # whole queue: with an unlimited pass every symbol is attempted anyway.
     deprioritize = retry if allowance is not None else None
@@ -1989,10 +2019,16 @@ async def _pattern_live_seed_pass(
                 # Partial seed: finish the head symbol before moving on.
                 pending = pending[:left]
                 budget_limited = True
+        seed_stats: dict = {}
+        seed_kwargs = {"bars": None}
+        if seed_stats_supported:
+            # Lets live.seed_from_fetch report cache hits vs upstream calls.
+            seed_kwargs["stats"] = seed_stats
         try:
             seeded_ok = await asyncio.to_thread(
                 # bars=None: per-TF SEED_BARS_BY_TF in live.py is authoritative.
-                live_mod.seed_from_fetch, store, sym, pending, fetch_fn, bars=None
+                live_mod.seed_from_fetch, store, sym, pending, fetch_fn,
+                **seed_kwargs,
             )
         except asyncio.CancelledError:
             raise
@@ -2027,8 +2063,15 @@ async def _pattern_live_seed_pass(
                     failed.add(key)
                 if retry is not None:
                     retry.add(sym)
-        spent += len(pending)
-        await asyncio.sleep(0.1)
+        # Charge the api slice for upstream attempts only: a seed rebuilt
+        # from the candle cache spends no budget, so a restart does not
+        # re-walk the done symbols at slice pace. Empty stats (an older live
+        # module, or a seed that failed before reporting) keeps the legacy
+        # one-unit-per-pending-TF accounting.
+        fetched = int(seed_stats.get("fetched", 0) or 0) if seed_stats else len(pending)
+        spent += fetched
+        if fetched:
+            await asyncio.sleep(0.1)
 
     queue_depth = 0
     for sym, tier in _pattern_live_seed_queue(tiers):
@@ -2086,10 +2129,12 @@ async def _pattern_live_seed_task(
     ``seed_pause_reason``/``seed_queue_depth`` into the live status registry.
 
     ``seeded_done`` is deliberately in-memory only, like the RingStore it
-    gates: a restart rebuilds the rings from the historical fetcher, so a
-    persisted done-set would mark symbols pollable before their rings exist.
-    Persisting the rings themselves is a memory/disk design decision outside
-    this task; the rescan already re-attempts every missing ring.
+    gates: a restart rebuilds the rings from the persisted candle cache (then
+    the fetcher for cache misses), so a persisted done-set would mark symbols
+    pollable before their rings exist. Persisting the rings themselves is a
+    memory/disk design decision outside this task; the rescan already
+    re-attempts every missing ring, and cache-hit seeds are not charged to
+    the api slice, so the rebuild does not throttle the unseeded remainder.
 
     Startup tradeoff: seeding ~3.6k symbols takes a while; the poll loop
     covers only the seeded-done subset meanwhile, progressively T0 first.
