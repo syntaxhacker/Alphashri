@@ -1,6 +1,6 @@
 """Parity guards for the canonical 52W Chaser/Target defaults.
 
-The live generators, the Nautilus/sim backtest strategies and the UI defaults
+The live generators, the candle backtest adapters and the UI defaults
 all have to agree with trading.week52.defaults. This module also parses the
 TypeScript sources with Path/re so a frontend-only drift fails the Python gate.
 """
@@ -23,23 +23,17 @@ from trading.week52.defaults import (
 )
 from trading.week52_chaser_signals import Week52ChaserSignalGenerator
 from trading.week52_target_signals import Week52TargetSignalGenerator
+from backtest.adapters.week52_chaser import _resolve_params as resolve_chaser_params
+from backtest.adapters.week52_target import Week52TargetCandleAdapter
+
+import backtest.strategies.week52_chaser as chaser_bt
+import backtest.strategies.week52_target as target_bt
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # Defaults are generated from backend get_params() into this artifact;
 # src/config/backtestDefaults.ts re-exports/consumes it.
 TS_DEFAULTS = PROJECT_ROOT / "src/config/backtestDefaults.generated.ts"
 TS_REPLAY_CHASER = PROJECT_ROOT / "src/components/replay/strategies/week52Chaser.tsx"
-
-try:
-    import nautilus_trader  # noqa: F401
-except ImportError:
-    from backtest.sim import install as _install_sim
-
-    _install_sim()
-
-import backtest.strategies.week52_chaser as chaser_bt  # noqa: E402
-import backtest.strategies.week52_target as target_bt  # noqa: E402
-from nautilus_trader.model import BarType, InstrumentId  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
@@ -64,15 +58,6 @@ TARGET_BACKTEST_DEFAULTS = {
     "cooldown_days": TargetDefaults.cooldown_days,
     "trade_size": 100,
 }
-
-
-def _configs():
-    instrument_id = InstrumentId.from_str("TEST.SIMULATED")
-    bar_type = BarType.from_str("TEST.SIMULATED-1-DAY-LAST-EXTERNAL")
-    return (
-        chaser_bt.Week52ChaserConfig(instrument_id=instrument_id, bar_type=bar_type),
-        target_bt.Week52TargetConfig(instrument_id=instrument_id, bar_type=bar_type),
-    )
 
 
 def _resolve_default(expr, namespace):
@@ -188,14 +173,18 @@ class TestLiveGeneratorDefaults:
 
 
 class TestBacktestDefaults:
-    def test_config_defaults(self):
-        chaser_config, target_config = _configs()
-        assert {
-            key: getattr(chaser_config, key) for key in CHASER_BACKTEST_DEFAULTS
-        } == CHASER_BACKTEST_DEFAULTS
-        assert {
-            key: getattr(target_config, key) for key in TARGET_BACKTEST_DEFAULTS
-        } == TARGET_BACKTEST_DEFAULTS
+    def test_candle_adapter_defaults(self):
+        assert (
+            _params_get_defaults(resolve_chaser_params, {"ChaserDefaults": ChaserDefaults})
+            == CHASER_BACKTEST_DEFAULTS
+        )
+        assert (
+            _params_get_defaults(
+                Week52TargetCandleAdapter.run_on_candles,
+                {"TargetDefaults": TargetDefaults},
+            )
+            == TARGET_BACKTEST_DEFAULTS
+        )
 
     def test_get_params_defaults(self):
         chaser_params = {
