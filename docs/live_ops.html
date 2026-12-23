@@ -64,6 +64,15 @@
 
   <h1>Live patterns ops</h1>
   <p class="lead">Keep the live loop running until 20:00 IST.</p>
+  <table>
+    <thead>
+      <tr><th>Verified</th><th>Commit</th><th>Environment</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>2026-12-23</td><td><code>4ac17845c</code></td><td>Running dev app: API <code>:8765</code> + Vite UI <code>:5173</code>, local SQLite, QA login</td></tr>
+    </tbody>
+  </table>
+  <p class="muted">Checked: <code>/api/health</code> (<code>status</code>, <code>timestamp</code>), <code>/api/chart-patterns/live/status</code> (all 19 fields), <code>/api/admin/cache-stats</code> (<code>pattern_candles.files</code>, <code>bytes</code>, <code>oldest_age_seconds</code>, <code>newest_age_seconds</code>, <code>max_age_days</code>, <code>max_bytes</code>).</p>
 
   <h2>Start the app</h2>
   <pre><code>cd stock-screener-ui
@@ -96,6 +105,7 @@
 
   <h2>Monitor</h2>
   <pre><code>python scripts/monitor_live.py --until 20:00</code></pre>
+  <p class="muted">Run from the repo root (the parent of <code>stock-screener-ui</code>); from inside the app dir the script is <code>../scripts/monitor_live.py</code>.</p>
   <ul>
     <li>One shot: <code>python scripts/monitor_live.py --once</code></li>
     <li>Other host: <code>--url http://127.0.0.1:8765</code></li>
@@ -152,6 +162,7 @@
   <h2>Status fields (<code>/live/status</code>)</h2>
   <pre><code>curl -s localhost:8765/api/chart-patterns/live/status | python3 -m json.tool</code></pre>
   <p class="muted">In-memory snapshot, resets on restart. ISO stamps are UTC. The five fields below are the live-health additions.</p>
+  <p class="muted">Full payload (all fields verified present): <code>enabled</code>, <code>last_poll_at</code>, <code>last_poll_duration_s</code>, <code>seeded_symbols</code>, <code>total_symbols</code>, <code>appended_last</code>, <code>detections_last</code>, <code>detections_per_min</code>, <code>gaps_total</code>, <code>stale_total</code>, <code>executor_fallback_total</code>, <code>pool_workers</code>, <code>seed_pause_reason</code>, <code>seed_queue_depth</code>, <code>seed_last_pass_at</code>, <code>last_success_at</code>, <code>stall_count</code>, <code>ws_last_tick_at</code>, <code>updated_at</code>. Stamps are ISO-8601 UTC strings (or <code>null</code>); counters are ints, <code>last_poll_duration_s</code> and <code>detections_per_min</code> are floats.</p>
   <table>
     <thead>
       <tr><th>Field</th><th>Means</th><th>Bad look</th><th>Do</th></tr>
@@ -215,7 +226,7 @@
     <ul>
       <li>One log line per episode; after a recovery the full window starts again.</li>
       <li>Two different counters: <code>/live/status</code> <code>stall_count</code> is cumulative for the process; the monitor's <code>stalls n/3</code> is consecutive stalled checks and resets on a healthy one.</li>
-      <li>Monitor exits <code>1</code> after <code>--max-stalls</code> consecutive stalled checks (default <code>3</code>). Supervisor restarts the API; <code>./start.sh restart</code> is the same recovery by hand.</li>
+      <li>Monitor exits <code>1</code> after <code>--max-stalls</code> consecutive stalled checks (default <code>3</code>) &mdash; that exit code is the restart signal. Restart the API yourself with <code>./start.sh restart</code>; the API supervisor only restarts a dead uvicorn.</li>
     </ul>
   </div>
 
