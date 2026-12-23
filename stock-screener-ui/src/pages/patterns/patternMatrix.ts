@@ -1,7 +1,9 @@
 
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import { fetchPatternMatrix } from "@/api/chartPatterns";
-import type { PatternMatrixResponse } from "@/types/chartPatterns";
+import type { PatternHitDTO, PatternMatrixResponse } from "@/types/chartPatterns";
+import { formatChartTimeLabel } from "@/utils/chart/time";
+import { parseUtcTimestampMs } from "@/utils/ui-helpers";
 
 /**
  * Per-timeframe matrix cache (mirrors the 60s registry / fullscreen-chart
@@ -360,4 +362,205 @@ export function usePatternMatrixAll(
   };
 
   return { sections, loading, retrySection, retryFailedSections };
+}
+
+// ---------------------------------------------------------------------------
+// Live overlay
+//
+// The matrix payload is the last batch scan; the live pseudo-universe keeps
+// detecting setups in between. These helpers pin each fresh live detection to
+// its symbol × timeframe cell for a short window so the matrix can badge it
+// over the batch value (never replace it). Transport is injected: the page
+// owns the live query, this hook owns freshness, dedupe and expiry.
+// ---------------------------------------------------------------------------
+
+/** Freshness window for a live detection; at 5 minutes the badge drops. */
+export const LIVE_HIT_TTL_MS = 5 * 60_000;
+/** Re-poll cadence for the live pseudo-universe feed. */
+export const LIVE_HIT_POLL_MS = 30_000;
+/** Expiry sweep cadence: a badge drops within this window of ageing out. */
+export const LIVE_HIT_TICK_MS = 15_000;
+
+/** One live detection pinned to a matrix cell (symbol × timeframe). */
+export interface LiveHitEntry {
+  /** `${symbol}|${timeframe}`: the dedupe key, one overlay per cell. */
+  key: string;
+  hit: PatternHitDTO;
+  /**
+   * Freshness anchor (epoch ms): the hit's own detection stamp when the
+   * payload carries a parseable one (`created_at` is on the wire but not in
+   * the DTO), else the receipt time. Never ahead of receipt.
+   */
+  at: number;
+}
+
+/** A still-fresh live entry with its age at read time. */
+export interface LiveHitCell extends LiveHitEntry {
+  ageMs: number;
+}
+
+/** Cell key for the live overlay: one key per symbol × timeframe. */
+export function liveCellKey(symbol: string, timeframe: string): string {
+  return `${symbol}|${timeframe}`;
+}
+
+export function liveHitKey(hit: Pick<PatternHitDTO, "symbol" | "timeframe">): string {
+  return liveCellKey(hit.symbol, hit.timeframe);
+}
+
+/**
+ * Identity of one detection across re-deliveries: the stored id when present,
+ * else the natural key the live bell also uses. A poll returning the same
+ * detection again must not reset its freshness anchor.
+ */
+function liveHitIdentity(hit: PatternHitDTO): string {
+  if (hit.id != null && hit.id >= 0) return `id:${hit.id}`;
+  return `${hit.pattern_id}|${hit.start_date ?? ""}|${hit.end_date ?? ""}|${hit.status}`;
+}
+
+/**
+ * Detection stamp for the freshness window. The live DTO carries no typed
+ * timestamp, but stored hits serialize `created_at`; trust it only when it
+ * parses and is not ahead of the receipt clock (a skewed server clock must not
+ * keep a badge alive).
+ */
+export function liveHitAt(hit: PatternHitDTO, receivedAt: number): number {
+  const raw = (hit as PatternHitDTO & { created_at?: unknown }).created_at;
+  const parsed = typeof raw === "string" ? parseUtcTimestampMs(raw) : NaN;
+  return Number.isFinite(parsed) ? Math.min(parsed, receivedAt) : receivedAt;
+}
+
+/**
+ * Fold a live poll into the overlay. Deduped by symbol × timeframe: the newest
+ * detection per cell wins and an older re-delivery never refreshes the badge,
+ * so a recurring hit ages out instead of pulsing forever.
+ *
+ * Entries past the freshness window are kept as anchors (the cell map is
+ * bounded by symbols × timeframes): dropping them here would let the next poll
+ * re-add the same old detection as if it were new. Read freshness through
+ * {@link liveHitCells} / {@link expireLiveHits}.
+ */
+export function mergeLiveHits(
+  previous: readonly LiveHitEntry[],
+  incoming: readonly PatternHitDTO[],
+  receivedAt: number,
+): LiveHitEntry[] {
+  const byKey = new Map<string, LiveHitEntry>(previous.map((entry) => [entry.key, entry]));
+  for (const hit of incoming) {
+    const key = liveHitKey(hit);
+    const existing = byKey.get(key);
+    if (existing) {
+      // Same detection re-delivered: refresh its content but keep the anchor,
+      // so a hit the feed keeps returning still ages out instead of pulsing
+      // forever. A genuinely newer detection resets the window.
+      const sameDetection = liveHitIdentity(existing.hit) === liveHitIdentity(hit);
+      const at = sameDetection ? existing.at : liveHitAt(hit, receivedAt);
+      if (!sameDetection && existing.at > at) continue;
+      byKey.set(key, { key, hit, at });
+      continue;
+    }
+    byKey.set(key, { key, hit, at: liveHitAt(hit, receivedAt) });
+  }
+  return [...byKey.values()].sort((a, b) => b.at - a.at || a.key.localeCompare(b.key));
+}
+
+/** Drop entries past the freshness window. */
+export function expireLiveHits(
+  entries: readonly LiveHitEntry[],
+  now: number,
+  ttlMs: number = LIVE_HIT_TTL_MS,
+): LiveHitEntry[] {
+  return entries.filter((entry) => now - entry.at < ttlMs);
+}
+
+/** Fresh live entries keyed by cell, carrying their age for display. */
+export function liveHitCells(
+  entries: readonly LiveHitEntry[],
+  now: number,
+  ttlMs: number = LIVE_HIT_TTL_MS,
+): Map<string, LiveHitCell> {
+  const cells = new Map<string, LiveHitCell>();
+  for (const entry of entries) {
+    const ageMs = Math.max(0, now - entry.at);
+    if (ageMs >= ttlMs) continue;
+    cells.set(entry.key, { ...entry, ageMs });
+  }
+  return cells;
+}
+
+/** IST HH:MM for the live badge; "" when the anchor is unusable. */
+export function formatLiveHitTime(at: number): string {
+  return formatChartTimeLabel(at, "HM");
+}
+
+export interface LiveMatrixHitsOptions {
+  /** Poll only while true; flipping false clears the overlay. */
+  enabled: () => boolean;
+  /**
+   * Transport for the live pseudo-universe page. Injected so this hook never
+   * imports the API module: the page passes
+   * `() => fetchResults({ universe: LIVE_UNIVERSE, limit }).then((r) => r.items)`.
+   */
+  load: () => Promise<PatternHitDTO[]>;
+  now?: () => number;
+  ttlMs?: number;
+  pollMs?: number;
+}
+
+/**
+ * Polls the live pseudo-universe feed and keeps one fresh overlay entry per
+ * symbol × timeframe. A failed poll keeps the previous overlay (it ages out
+ * naturally); a disabled scope clears it.
+ */
+export function useLiveMatrixHits(options: LiveMatrixHitsOptions): {
+  entries: () => LiveHitEntry[];
+  cells: () => Map<string, LiveHitCell>;
+} {
+  const now = options.now ?? (() => Date.now());
+  const ttlMs = options.ttlMs ?? LIVE_HIT_TTL_MS;
+  const pollMs = options.pollMs ?? LIVE_HIT_POLL_MS;
+  const [entries, setEntries] = createSignal<LiveHitEntry[]>([]);
+  const [clock, setClock] = createSignal(now());
+
+  createEffect(() => {
+    if (!options.enabled()) {
+      setEntries([]);
+      return;
+    }
+    let disposed = false;
+    let generation = 0;
+    const sweep = () => {
+      // Only the clock moves: expired entries stay as anchors so a re-delivered
+      // old detection cannot look new (see mergeLiveHits).
+      setClock(now());
+    };
+    const load = () => {
+      const mine = ++generation;
+      options.load().then(
+        (hits) => {
+          if (disposed || mine !== generation) return;
+          const at = now();
+          setClock(at);
+          setEntries((prev) => mergeLiveHits(prev, hits, at));
+        },
+        () => {
+          // Keep the last overlay: a failed poll must not blank a live badge.
+        },
+      );
+    };
+    // The effect keys off `enabled` only; loader/clock reads must not re-run it.
+    untrack(load);
+    const poll = window.setInterval(load, pollMs);
+    const prune = window.setInterval(sweep, Math.min(LIVE_HIT_TICK_MS, pollMs));
+    onCleanup(() => {
+      disposed = true;
+      window.clearInterval(poll);
+      window.clearInterval(prune);
+    });
+  });
+
+  return {
+    entries: createMemo(() => expireLiveHits(entries(), clock(), ttlMs)),
+    cells: createMemo(() => liveHitCells(entries(), clock(), ttlMs)),
+  };
 }

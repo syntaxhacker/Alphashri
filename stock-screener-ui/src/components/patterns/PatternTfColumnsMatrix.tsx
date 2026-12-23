@@ -21,6 +21,13 @@ import { compositeOver } from "@/utils/contrast";
 import { PatternsErrorCopy } from "./PatternsErrorCopy";
 import { PATTERNS_EMPTY_COPY, patternFreshnessBucket } from "./patternFormat";
 import { PatternFreshnessDot } from "./PatternFreshnessDot";
+import {
+  formatLiveHitTime,
+  liveCellKey,
+  liveHitCells,
+  type LiveHitCell,
+  type LiveHitEntry,
+} from "@/pages/patterns/patternMatrix";
 
 /** One timeframe's matrix payload (the derived section shape from usePatternsPage). */
 export interface PatternTfColumnsSection {
@@ -45,6 +52,14 @@ export interface PatternTfColumnsMatrixProps {
   /** Clear-all handler for the restrictive empty state (toolbar/AppliedFilters reset); absent = no recovery row. */
   onClearAllFilters?: () => void;
   activeSymbol?: string | null;
+  /**
+   * Fresh live detections (one per symbol × timeframe, from
+   * `useLiveMatrixHits`). They badge their cell over the batch value; stale
+   * entries are ignored. Absent = batch-only matrix.
+   */
+  liveHits?: readonly LiveHitEntry[];
+  /** Clock for expiring `liveHits`; defaults to `Date.now()` (the hook already ticks). */
+  liveNow?: number;
 }
 
 /** Mounted-row window, mirroring PatternSymbolMatrix's rowWindowSize. */
@@ -301,11 +316,13 @@ function MatrixCell(props: {
   timeframe: string;
   state: TfColumnsState;
   cells: CellSignals;
+  liveCells: () => Map<string, LiveHitCell>;
   onSelect: (hit: PatternMatrixHitDTO) => void;
   isDivider: () => boolean;
 }) {
   const row = () => cellSignal(props.cells, props.symbol, props.timeframe)[0]();
   const meta = () => props.state.meta[props.timeframe];
+  const live = () => props.liveCells().get(liveCellKey(props.symbol, props.timeframe));
   // One computation per cell, not one per JSX read: the old cell called
   // cellHits ~5x per render and re-filtered row.hits each time.
   const hits = createMemo(() => cellHits(row(), props.timeframe));
@@ -321,8 +338,28 @@ function MatrixCell(props: {
     <td
       data-testid={`patterns-tfcell-${props.symbol}-${props.timeframe}`}
       data-tf-group-start={props.isDivider() ? "true" : undefined}
-      className={`min-w-40 max-w-40 border-b ${props.isDivider() ? "border-l-2" : "border-l"} border-fin-border px-1 py-1 text-center align-top`}
+      data-live={live() ? "true" : undefined}
+      className={`relative min-w-40 max-w-40 border-b ${props.isDivider() ? "border-l-2" : "border-l"} border-fin-border px-1 py-1 text-center align-top`}
     >
+      {/* Absolute so a live badge never reflows the matrix; opacity-only
+          pulse and motion-reduce opt-out keep it calm. */}
+      <Show when={live()}>
+        {(cell) => (
+          <span
+            data-testid={`patterns-tflive-${props.symbol}-${props.timeframe}`}
+            data-live-at={cell().at}
+            class="pointer-events-none absolute right-0.5 top-0.5 inline-flex items-center gap-1 rounded-[3px] border border-fin-positive/50 bg-fin-surface px-1 text-ui-micro leading-none text-fin-positive"
+            title={`Live: ${cell().hit.pattern_name} · ${formatTfLabel(props.timeframe)} · detected ${formatLiveHitTime(cell().at)} IST`}
+          >
+            <span
+              aria-hidden="true"
+              class="size-1.5 shrink-0 animate-pulse rounded-full bg-fin-positive motion-reduce:animate-none"
+            />
+            <span aria-hidden="true" class="tabular-nums">{`LIVE ${formatLiveHitTime(cell().at)}`}</span>
+            <span class="sr-only">{`Live ${cell().hit.pattern_name} on ${formatTfLabel(props.timeframe)} at ${formatLiveHitTime(cell().at)} IST`}</span>
+          </span>
+        )}
+      </Show>
       <Show
         when={!meta()?.error}
         fallback={
@@ -416,6 +453,7 @@ function MatrixRow(props: {
   symbol: string;
   state: TfColumnsState;
   cells: CellSignals;
+  liveCells: () => Map<string, LiveHitCell>;
   timeframes: string[];
   dividerTimeframe: string | undefined;
   activeSymbol?: string | null;
@@ -464,6 +502,7 @@ function MatrixRow(props: {
             timeframe={timeframe}
             state={props.state}
             cells={props.cells}
+            liveCells={props.liveCells}
             onSelect={props.onSelect}
             isDivider={() => props.dividerTimeframe === timeframe}
           />
@@ -564,6 +603,11 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
   let lastEmpty: string[] = [];
 
   const displaySections = createMemo(() => [...props.sections].reverse());
+  // One overlay entry per symbol × TF; entries past the 5-minute window are
+  // dropped here so a stale badge can never paint over the batch value.
+  const liveCells = createMemo(() =>
+    liveHitCells(props.liveHits ?? [], props.liveNow ?? Date.now()),
+  );
   const displayTimeframes = createMemo(() => {
     const next = displaySections().map((section) => section.timeframe);
     if (sameStringList(lastDisplay, next)) return lastDisplay;
@@ -731,6 +775,7 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
         <span style={{ color: palette.POSITIVE }}>●</span> fresh{" "}
         <span style={{ color: palette.WARNING }}>●</span> recent{" "}
         <span style={{ color: palette.TEXT_MUTED }}>●</span> stale
+        <Show when={liveCells().size > 0}>{` · LIVE = live hit (<5m)`}</Show>
       </Text>
       <Show when={emptyTimeframes().length > 0}>
         <Button
@@ -884,6 +929,7 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                   symbol={symbol}
                   state={state}
                   cells={cellSignals}
+                  liveCells={() => liveCells()}
                   timeframes={visibleTimeframes()}
                   dividerTimeframe={dividerTimeframe()}
                   activeSymbol={props.activeSymbol}
