@@ -14,6 +14,33 @@ export interface PatternGridProps {
   onChartPrefetch?: (symbol: string) => void;
 }
 
+/**
+ * Stable identity of a grid row: the fields the dock already uses to decide
+ * which hit is open. Mutable enrichment (confidence, status, last_close, …) is
+ * deliberately excluded - an updated row keeps its identity, and therefore its
+ * card and chart instance, instead of being torn down and rebuilt.
+ */
+function hitIdentity(hit: PatternHitDTO): string {
+  return `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date ?? ""}|${hit.end_date ?? ""}`;
+}
+
+/**
+ * Shallow content check for a row: same field values (nested arrays by
+ * reference). A refreshed payload that repeats a row can then keep the
+ * previous object, so downstream memos see no change at all.
+ */
+function sameHit(a: PatternHitDTO, b: PatternHitDTO): boolean {
+  if (a === b) return true;
+  const keys = new Set<keyof PatternHitDTO>([
+    ...(Object.keys(a) as Array<keyof PatternHitDTO>),
+    ...(Object.keys(b) as Array<keyof PatternHitDTO>),
+  ]);
+  for (const key of keys) {
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
+}
+
 export function PatternGrid(props: PatternGridProps) {
   const dock = useSymbolDock();
   const activeIdentity = createMemo(() => {
@@ -46,6 +73,31 @@ export function PatternGrid(props: PatternGridProps) {
     );
   };
 
+  // `<For>` keys by reference, so a results refresh that sends a new array
+  // with fresh objects for every row used to remount every card (and dispose +
+  // re-init every mini chart). Key the rows by stable identity and resolve the
+  // current hit reactively instead: unchanged rows keep their card, and an
+  // updated row updates its card in place. Duplicate identities get an
+  // occurrence suffix so keys stay unique. A row whose payload is unchanged
+  // keeps its previous object, so not even its chart option is rebuilt.
+  let previousByKey = new Map<string, PatternHitDTO>();
+  const rows = createMemo(() => {
+    const seen = new Map<string, number>();
+    const keys: string[] = [];
+    const byKey = new Map<string, PatternHitDTO>();
+    for (const hit of props.hits) {
+      const base = hitIdentity(hit);
+      const occurrence = seen.get(base) ?? 0;
+      seen.set(base, occurrence + 1);
+      const key = occurrence === 0 ? base : `${base}#${occurrence}`;
+      const previous = previousByKey.get(key);
+      keys.push(key);
+      byKey.set(key, previous && sameHit(previous, hit) ? previous : hit);
+    }
+    previousByKey = byKey;
+    return { keys, byKey };
+  });
+
   // Column count follows the grid container's own width, not the viewport:
   // opening the docked chart shrinks the region this grid sits in, and a
   // viewport-based count kept 4 columns there, crushing cards to initials.
@@ -57,30 +109,38 @@ export function PatternGrid(props: PatternGridProps) {
         data-testid="patterns-grid"
         className="grid min-w-0 grid-cols-1 gap-2 @2xl:grid-cols-2 @5xl:grid-cols-3 @7xl:grid-cols-4"
       >
-        <For each={props.hits}>
-          {(hit) => (
-            // Hover intent wrapper: the card itself stays presentational, and
-            // mouseenter (not mousemove) fires once per card entry. The module
-            // warm is shared with the dock; the data warm joins downstream.
-            <Box
-              className="flex min-w-0 flex-col [&>*]:flex-1"
-              data-testid={`patterns-card-intent-${hit.symbol}-${hit.pattern_id}`}
-              onMouseEnter={() => {
-                dock.prefetchChartModule?.();
-                props.onChartPrefetch?.(hit.symbol);
-              }}
-            >
-              <PatternCard
-                hit={hit}
-                selected={isActive(hit)}
-                onClick={props.onSelect}
-                onExpand={props.onExpand}
-                onShowMembers={props.onShowMembers}
-                onSymbolOpen={props.onSymbolOpen}
-                onChartPrefetch={props.onChartPrefetch}
-              />
-            </Box>
-          )}
+        <For each={rows().keys}>
+          {(key) => {
+            // Keeps the last hit while a row is being removed, so card effects
+            // never read undefined during the `<For>` teardown.
+            const hit = createMemo<PatternHitDTO | undefined>(
+              (previous) => rows().byKey.get(key) ?? previous,
+              undefined,
+            );
+            return (
+              // Hover intent wrapper: the card itself stays presentational, and
+              // mouseenter (not mousemove) fires once per card entry. The module
+              // warm is shared with the dock; the data warm joins downstream.
+              <Box
+                className="flex min-w-0 flex-col [&>*]:flex-1"
+                data-testid={`patterns-card-intent-${hit()!.symbol}-${hit()!.pattern_id}`}
+                onMouseEnter={() => {
+                  dock.prefetchChartModule?.();
+                  props.onChartPrefetch?.(hit()!.symbol);
+                }}
+              >
+                <PatternCard
+                  hit={hit()!}
+                  selected={isActive(hit()!)}
+                  onClick={props.onSelect}
+                  onExpand={props.onExpand}
+                  onShowMembers={props.onShowMembers}
+                  onSymbolOpen={props.onSymbolOpen}
+                  onChartPrefetch={props.onChartPrefetch}
+                />
+              </Box>
+            );
+          }}
         </For>
       </Box>
     </Box>

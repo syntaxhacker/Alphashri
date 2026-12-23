@@ -338,13 +338,14 @@ describe("PatternCard grid render counts", () => {
     const oneHit = delta(before, snap());
     const domOneHit = takeWrites();
 
-    // (b2) whole-array refresh with new object identities (what an immutable
-    // results refresh does): every card is re-created.
+    // (b2) whole-array refresh: new array with fresh objects for every row and
+    // one row's content changed (what an immutable results refresh sends).
     before = snap();
-    setHits((prev) => prev.map((hit) => ({ ...hit })));
+    setHits((prev) => prev.map((hit, i) => (i === 9 ? { ...hit, confidence: 90 } : { ...hit })));
     await flush();
     const wholeArray = delta(before, snap());
     const domWholeArray = takeWrites();
+    expect(screen.getAllByTestId("patterns-card")).toHaveLength(CARD_COUNT);
 
     // (c) resize: one ResizeObserver frame for every chart element.
     const observer = MockResizeObserver.instances[0]!;
@@ -384,10 +385,22 @@ describe("PatternCard grid render counts", () => {
     expect(selectSecond.dispose).toBe(0);
     expect(domSelectSecond.attrCards).toBeLessThanOrEqual(2);
 
-    // (b) One hit update re-creates that card only (For keys by reference),
-    // never the whole grid.
-    expect(oneHit.card).toBeLessThanOrEqual(1);
-    expect(oneHit.mini).toBeLessThanOrEqual(1);
+    // (b) One hit update keeps that card too: the row resolves to the new hit
+    // reactively, so only its option is rebuilt.
+    expect(oneHit.card).toBe(0);
+    expect(oneHit.mini).toBe(0);
+    expect(oneHit.init).toBe(0);
+    expect(oneHit.dispose).toBe(0);
+    expect(oneHit.setOption).toBe(1);
+
+    // (b2) Rows refresh keeps every card and chart instance: no remounts, no
+    // re-inits; only the one changed row repaints its option.
+    expect(wholeArray.card).toBe(0);
+    expect(wholeArray.mini).toBe(0);
+    expect(wholeArray.init).toBe(0);
+    expect(wholeArray.dispose).toBe(0);
+    expect(wholeArray.optionBuild).toBe(1);
+    expect(wholeArray.setOption).toBe(1);
 
     // (c) Resize resizes the existing chart instances; it must not rebuild
     // options, remount cards or re-init charts.

@@ -7,7 +7,8 @@ vi.mock("@/ui", async () => {
   return { ...mockSolidUi(), typeSize };
 });
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { PatternGrid } from "./PatternGrid";
 
@@ -261,4 +262,21 @@ describe("PatternGrid missing coverage", () => {
     expect(screen.getByTestId("patterns-card-S0-falling_wedge")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-card-S199-falling_wedge")).toBeInTheDocument();
   }, 20000);
+
+  test("a refreshed rows array updates cards in place instead of remounting them", () => {
+    const hits = [makeHit({ id: 1, symbol: "AAA" }), makeHit({ id: 2, symbol: "BBB" })];
+    const [rows, setRows] = createSignal(hits);
+    render(() => <PatternGrid hits={rows()} onSelect={vi.fn()} />);
+    const first = screen.getByTestId("patterns-card-AAA-falling_wedge");
+    const second = screen.getByTestId("patterns-card-BBB-falling_wedge");
+
+    // Fresh objects for every row, one row's content changed.
+    setRows([{ ...hits[0], last_close: 111 }, { ...hits[1] }]);
+
+    // Same DOM nodes: the row identity kept the cards (and their charts).
+    expect(screen.getByTestId("patterns-card-AAA-falling_wedge")).toBe(first);
+    expect(screen.getByTestId("patterns-card-BBB-falling_wedge")).toBe(second);
+    // The changed row still updated its card.
+    expect(within(first).getByText("₹111.00")).toBeInTheDocument();
+  });
 });
