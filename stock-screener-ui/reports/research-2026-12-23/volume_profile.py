@@ -769,78 +769,90 @@ html = f"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MNQ volume by time of day \u2014 the non-NY hours</title>
+<title>MNQ volume profile</title>
 <style>
   :root {{ color-scheme: dark; }}
   body {{ margin: 0; background: {BG}; color: {TXT}; font: 14px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }}
-  .wrap {{ max-width: 1180px; margin: 0 auto; padding: 22px 20px 8px; }}
-  h1 {{ font-size: 25px; margin: 0 0 4px; }}
-  h2 {{ font-size: 17px; margin: 16px 0 6px; border-bottom: 1px solid {GRID}; padding-bottom: 5px; }}
-  p {{ margin: 6px 0; }}
-  .sub, .note, .cap {{ color: {MUTED}; font-size: 12px; }}
-  .cap {{ margin: 2px 0 2px; }}
+  .wrap {{ max-width: 1180px; margin: 0 auto; padding: 22px 20px 28px; }}
+  h1 {{ font-size: 25px; margin: 0 0 12px; }}
+  h2 {{ font-size: 17px; margin: 20px 0 6px; border-bottom: 1px solid {GRID}; padding-bottom: 5px; }}
+  .tiles {{ display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 10px 0 6px; }}
+  .tile {{ background: {PANEL}; border: 1px solid {GRID}; border-radius: 6px; padding: 10px 12px; }}
+  .tile .big {{ font-size: 18px; font-weight: 700; color: {TXT}; letter-spacing: -.02em; }}
+  .tile .big.sm {{ font-size: 13.5px; }}
+  .tile .lab {{ font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: {MUTED}; margin-top: 2px; }}
+  .chip {{ display: inline-block; border: 1px solid {GRID}; border-radius: 999px; padding: 2px 9px; font-size: 11px; color: {MUTED}; margin: 2px 0 4px; }}
+  .cap {{ color: {MUTED}; font-size: 12px; margin: 2px 0 8px; }}
   .chart {{ background: {PANEL}; border: 1px solid {GRID}; border-radius: 6px; padding: 6px; margin: 6px 0 2px; }}
-  .warn {{ border-left: 3px solid {ORANGE}; background: {PANEL}; padding: 9px 13px; border-radius: 0 6px 6px 0; margin: 10px 0; font-size: 13px; }}
-  .tz {{ border-left: 3px solid {BLUE}; background: {PANEL}; padding: 8px 13px; border-radius: 0 6px 6px 0; margin: 12px 0; font-size: 12.5px; }}
+  details {{ margin: 30px 0 8px; border-top: 1px solid {GRID}; padding-top: 10px; color: {MUTED}; font-size: 12px; }}
+  summary {{ cursor: pointer; font-weight: 600; color: {TXT}; }}
+  details li {{ margin: 3px 0; }}
   code {{ background: #1a2432; padding: 1px 5px; border-radius: 4px; font-size: 12px; }}
-  footer {{ margin-top: 22px; border-top: 1px solid {GRID}; padding-top: 8px; color: {MUTED}; font-size: 12px; }}
-  footer li {{ margin: 3px 0; }}
-  ul {{ padding-left: 20px; margin: 4px 0; }}
+  @media (max-width: 760px) {{ .tiles {{ grid-template-columns: repeat(2, 1fr); }} }}
 </style>
 </head>
 <body><div class="wrap">
 
-<h1>MNQ volume by time of day \u2014 the non-NY hours</h1>
-<p class="sub">5m MNQ \u00b7 {n_full} full CME sessions (of {n_sessions}) \u00b7 {full_start} \u2192 {full_end} \u00b7 median across sessions \u00b7 ET and IST on every axis \u00b7 generated 2026-12-23</p>
+<h1>MNQ volume profile</h1>
 
-<div class="tz"><strong>Timezones.</strong> ET = America/New_York (DST: UTC\u22125 EST / UTC\u22124 EDT); IST = Asia/Kolkata (UTC+5:30, no DST), always derived from UTC via tzdata. ET\u2192IST gap {GAP_EST} (EST) / {GAP_EDT} (EDT). Sample crosses 2026-11-01; IST labels use the EST mapping unless noted. <code>+1</code> = next IST day.</div>
+<div class="tiles">
+  <div class="tile"><div class="big">{n_full} / {n_sessions}</div><div class="lab">sessions</div></div>
+  <div class="tile"><div class="big sm">{full_start} &rarr; {full_end}</div><div class="lab">data window</div></div>
+  <div class="tile"><div class="big sm">{ist_of(CROSS_NN[0.5])} IST</div><div class="lab">50% window</div></div>
+  <div class="tile"><div class="big sm">{top30_nn[0][2]}</div><div class="lab">peak 30m</div></div>
+  <div class="tile"><div class="big">{pct(night_share)}</div><div class="lab">non-NY share</div></div>
+</div>
+<div class="chip">MGC: no data</div>
 
-<h2>1. The full day</h2>
+<h2>1. Full day</h2>
 <div class="chart">{profile_chart}</div>
-<p class="cap">Median 5m volume, 24h CME day from 18:00 ET (IST axis first). Band = NYSE RTH {etist_span('09:30', '16:00')}.</p>
+<p class="cap">Median 5m volume &middot; 24h</p>
 
 <div class="chart">{weekday_multiples}</div>
-<p class="cap">Same profile split by weekday (n in each row), shared y-scale.</p>
+<p class="cap">Weekday split</p>
 
 <div class="chart">{dispersion_chart}</div>
-<p class="cap">Per-bucket dispersion across days: IQR whisker + median dot \u2014 only the open is wide.</p>
+<p class="cap">IQR + median</p>
 
-<h2>2. Named sessions</h2>
+<h2>2. Sessions</h2>
 <div class="chart">{session_panel}</div>
-<p class="cap">Share bars + each session's shape (normalised to its own peak). Asia = {pct(sess_stats[0]['share'])} \u00b7 London/Europe = {pct(sess_stats[1]['share'])} \u00b7 NY RTH = {pct(sess_stats[2]['share'])} (baseline) \u00b7 post-RTH = {pct(sess_stats[3]['share'])} of the day.</p>
+<p class="cap">Session shares</p>
 
-<h2>3. Outside NY RTH</h2>
+<h2>3. Non-NY</h2>
 <div class="chart">{nn_profile_chart}</div>
-<p class="cap">The {pct(night_share)} outside RTH renormalised to 100%; busiest 30m = {top30_nn[0][2]} ET / {span_ist_on(top30_nn[0][2], REG_EST_DATE)}.</p>
+<p class="cap">Busiest {top30_nn[0][2]} ET</p>
 
 <div class="chart">{hbar_chart}</div>
-<p class="cap">Top 30 non-NY 5m buckets by median contracts, log x-axis, ET \u00b7 IST.</p>
+<p class="cap">Top 30 &middot; log scale</p>
 
 <div class="chart">{nn_cum_chart}</div>
-<p class="cap">Cumulative non-NY share (IST axis): 50% by {ist_of(CROSS_NN[0.5])} IST, 80% by {ist_of(CROSS_NN[0.8])} IST.</p>
+<p class="cap">50% by {ist_of(CROSS_NN[0.5])} IST</p>
 
 <div class="chart">{quiet_chart}</div>
-<p class="cap">Six quietest disjoint 60m windows (windows crossing the 17:00\u201318:00 halt excluded).</p>
+<p class="cap">Quietest 60m windows</p>
 
-<h2>4. Weekday matrix</h2>
+<h2>4. Matrix</h2>
 <div class="chart">{mat_chart}</div>
-<p class="cap">Weekday \u00d7 30-min matrix, full day, median share \u2014 the NY open dominates.</p>
+<p class="cap">Median share</p>
 <div class="chart">{mat_rank_chart}</div>
-<p class="cap">Same matrix, percentile-rank colour: ordering without magnitude.</p>
+<p class="cap">Percentile rank</p>
 
-<h2>5. EST vs EDT</h2>
+<h2>5. DST</h2>
 <div class="chart">{align_et_chart}</div>
-<p class="cap">EST (n={n_est}) vs EDT (n={n_edt}) on one ET axis: TVD {pct(dst_et['tvd'])}, r = {dst_et['r']:.3f}. IST axis = EST mapping; EDT reads 1h earlier (19:00 vs 20:00 IST at 09:30).</p>
+<p class="cap">EST vs EDT &middot; r {dst_et['r']:.3f}</p>
 <div class="chart">{align_utc_chart}</div>
-<p class="cap">Same data on UTC: EDT leads by 1h (TVD {pct(dst_utc['tvd'])}, r = {dst_utc['r']:.3f}) \u2014 the pattern follows ET; IST (no DST) sees the 1h shift.</p>
+<p class="cap">UTC axis &middot; r {dst_utc['r']:.3f}</p>
 
-<div class="warn"><strong>MGC (Micro Gold): no local OHLCV data \u2014 no profile, matrix, session split or IST timing is shown, and nothing is fabricated.</strong> Only gold report output exists in the checkout (<code>TRENDLINE_FVG/GOLD/GC=F_trendline_fvg_report.html</code>, <code>GOLD_6AM_RANGE/GOLD_6AM_RANGE_report.html</code> \u2014 Dukascopy cache absent \u2014 <code>GOLD_ARB_STUDY.md</code>); no bars.</div>
-
-<footer><ul>
-  <li><strong>Data &amp; limits:</strong> <code>MNQ_W_PATTERN/data/MNQ_5m_UTC.csv</code>, {n_full} full sessions (of {n_sessions}), {full_start} \u2192 {full_end}. Full checkout search (reports/, experiments/data/, db/, historical_sector_cycles/): no longer MNQ/MGC history \u2014 1\u20132 years impossible with real data. Excluded: {', '.join(str(pd.Timestamp(d).date()) for d in excluded.index)}.</li>
-  <li><strong>Method:</strong> CME day from 18:00 ET; median per 5m bucket; non-NY shares renormalised over the {pct(night_share)} outside RTH; matrix = weekday medians (rank = percentile across cells).</li>
-  <li><strong>IST:</strong> from UTC via tzdata (UTC+5:30, no DST), EST reference day {REF_DATE.date()}; ET has DST, IST does not.</li>
-</ul></footer>
+<details>
+<summary>Method &amp; data limits</summary>
+<ul>
+  <li><code>MNQ_5m_UTC.csv</code> &middot; {n_full}/{n_sessions} full CME sessions &middot; {full_start} &rarr; {full_end} &middot; excluded {', '.join(str(pd.Timestamp(d).date()) for d in excluded.index)}.</li>
+  <li>CME day from 18:00 ET &middot; median per 5m bucket &middot; non-NY shares renormalised over the {pct(night_share)} outside RTH.</li>
+  <li>ET = America/New_York (DST) &middot; IST = Asia/Kolkata (UTC+5:30, no DST) &middot; IST derived from UTC via tzdata &middot; <code>+1</code> = next IST day.</li>
+  <li>MGC (Micro Gold): no local OHLCV bars &mdash; no profile, matrix, session split or IST timing &mdash; nothing fabricated.</li>
+  <li>Limits: no longer MNQ/MGC history in the checkout &mdash; 1&ndash;2 years impossible with real data.</li>
+</ul>
+</details>
 
 </div></body></html>
 """

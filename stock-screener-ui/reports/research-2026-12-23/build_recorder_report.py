@@ -543,17 +543,17 @@ def main():
     def p(name):
         return D["windows"][name]["share"]
 
+    first_hour = sum(v for m, v in D["shares"]["nifty_futures"].items() if 555 <= int(m) < 615) * 100
     cards = [
-        (f"{counts['days_total']}", "recorded sessions", f"{counts['days_tape']} NIFTY tape · {counts['days_ticks']} ticks · {counts['days_sensex_options']} SENSEX options · {counts['days_nifty_futures']} futures"),
-        (f"{total_ticks/1e3:.0f}k", "NIFTY ticks parsed", f"{total_tape/1e3:.1f}k option-tape lines · {total_sx/1e3:.1f}k SENSEX option-tape lines"),
-        (f"{p('ticks')['p50']} / {p('ticks')['p80']}", "50% / 80% of ticks (IST)", "the feed is a flat ~40 ticks/min after 09:30 - a cadence, not activity"),
-        (f"{p('nifty_futures')['p50']} / {p('nifty_futures')['p80']}", "50% / 80% of futures volume", "real traded volume is front-loaded; 32.8% lands in the first hour"),
-        (f"r {fv['corr_proxy_vs_futures_bin5_pearson']:+.2f}", "Yahoo proxy vs real futures", f"ex-open r {fv['corr_proxy_vs_futures_bin5_ex_open15_pearson']:+.2f}; proxy vs tick-sampled move r {y['corr_range_vs_ticks_move_pearson']:+.2f}"),
-        ("1 quarter", "of real tick data", "recordings start 2026-10-13; 2024-09..2026-09 releases carry only chain snapshots"),
+        (f"{counts['days_total']}", "sessions · NIFTY tape"),
+        (f"{counts['first_tape']} → {counts['last_tape']}", "data window"),
+        (f"{p('nifty_futures')['p50']} / {p('nifty_futures')['p80']}", "50% / 80% futures volume"),
+        (f"{first_hour:.1f}%", "peak hour"),
+        (f"r {fv['corr_proxy_vs_futures_bin5_pearson']:+.2f}", "proxy vs futures"),
     ]
     cards_html = "".join(
-        f"<div class='card'><div class='big'>{esc(a)}</div><div class='lab'>{esc(b)}</div><div class='why'>{esc(c)}</div></div>"
-        for a, b, c in cards)
+        f"<div class='card'><div class='big{' sm' if len(str(a)) > 12 else ''}'>{esc(a)}</div><div class='lab'>{esc(b)}</div></div>"
+        for a, b in cards)
 
     page = f"""<!DOCTYPE html>
 <html lang="en">
@@ -570,11 +570,11 @@ header.top{{border-bottom:2px solid var(--text);padding-bottom:18px;margin-botto
 h1{{font-size:29px;line-height:1.18;margin:0 0 8px;letter-spacing:-.02em}}
 .sub{{color:var(--muted);font-size:15px;margin:0}}
 .meta{{color:var(--muted);font-size:12px;margin-top:10px}}
-.cards{{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:22px 0 32px}}
+.cards{{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:22px 0 32px}}
 .card{{border:1px solid var(--grid);border-radius:10px;padding:12px 14px;background:var(--panel)}}
 .card .big{{font-size:22px;font-weight:750;letter-spacing:-.02em}}
 .card .lab{{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-top:2px}}
-.card .why{{font-size:11.5px;color:var(--muted);margin-top:6px}}
+.card .big.sm{{font-size:13.5px;padding-top:5px}}
 section{{margin:0 0 42px}}
 h2{{font-size:20px;margin:0 0 4px;letter-spacing:-.01em}}
 h2 .no{{color:var(--muted);font-weight:600;margin-right:8px}}
@@ -609,75 +609,58 @@ a{{color:{C_TICK}}}
 <body>
 <main>
 <header class="top">
-  <h1>NIFTY &amp; SENSEX intraday activity - rebuilt from the real market recordings</h1>
-  <p class="sub">Every number here is parsed from the published Market recordings JSONL (GitHub releases <code>recordings-2026-10</code> / <code>-11</code> / <code>-12</code>), not from Yahoo. The Yahoo proxy appears only as the thing being tested.</p>
-  <div class="meta">recorder data: {counts['first_tape']} - {counts['last_tape']} · generated {D['generated_at']} · scripts <code>parse_recordings.py</code> + <code>build_recorder_report.py</code> · all times IST (Asia/Kolkata) · companion: <a href="nifty-sensex-volume.html">Yahoo-proxy report</a></div>
+  <h1>NIFTY &amp; SENSEX recordings</h1>
 </header>
 
 <div class="cards">{cards_html}</div>
 
 <section>
-<h2><span class="no">01</span>What was actually recorded</h2>
-<p class="lede">The recorder publishes one archive per session. Only the tape / ticks / SENSEX options-tape / futures files were downloaded (not the 1-1.3 GB/month snapshot or chain10s files), then archives were deleted. Coverage is the whole real-data period, not a subsample: the 2026-Q4 releases are the only ones that contain these streams.</p>
+<h2><span class="no">01</span>Recorded data</h2>
 <div class="fig">{coverage_matrix()}</div>
 <div class="fig">{coverage_table(stats)}</div>
-<div class="callout warn"><b>Sampling limit, stated honestly:</b> the task asked for 4-6 months across 1-2 years. Manifests spot-checked across the whole 2024-09 → 2026-12 range (14 releases) show the tick/option-tape recorder only exists from 2026-10-13 onward (ticks 10-26, SENSEX option tape 10-29, futures 11-18). Earlier releases contain only NIFTY option-chain snapshots (<code>nifty_hist</code>/<code>nifty_hist2</code>), <code>duka_cache</code> or a SENSEX 1-minute cache. There is therefore <b>no cross-quarter seasonal comparison possible</b> - the month comparison below is Oct vs Nov vs Dec of 2026-Q4 only.</div>
 </section>
 
 <section>
-<h2><span class="no">02</span>Minute-of-day profiles - cadence vs activity</h2>
-<p class="lede">Share of each day's total by IST minute, averaged across sessions. Tick and tape counts are flat because they are fixed polling cadences (~40 ticks/min, ~1 tape line/min), not a measure of market activity. Points travelled, futures volume and option OI updates are the real activity measures.</p>
+<h2><span class="no">02</span>Cadence vs activity</h2>
 {profile_section()}
-<div class="callout"><b>Read this before the correlations:</b> a "tick count" profile says when the feed was alive, not when the market moved. The feed ramps up during the first 15 minutes then sits at ~40/min all day. That is why tick count correlates <i>negatively</i> with the front-loaded Yahoo and futures shapes.</div>
+<p class="cap">Tick counts = cadence, not activity</p>
 </section>
 
 <section>
-<h2><span class="no">03</span>Cumulative curves and 50% / 80% IST windows</h2>
-<p class="lede">Pooled average-day cumulative share. The 50% / 80% crossing is the time by which that share of the day's measured activity has happened.</p>
+<h2><span class="no">03</span>Cumulative</h2>
 <div class="fig">{cumulative_section()}</div>
 <div class="fig">{windows_table()}</div>
-<p class="note">"Pooled shape" averages each day's share first; "median day" computes the crossing per day and takes the median. Both agree within a few minutes except where a handful of days dominate (SENSEX OI, futures).</p>
 </section>
 
 <section>
-<h2><span class="no">04</span>Weekday small multiples</h2>
-<p class="lede">Median day share per weekday. With 4-5 weeks per weekday the lines are noisy; no weekday stands out for ticks, while futures volume keeps its opening spike every day.</p>
+<h2><span class="no">04</span>Weekdays</h2>
 {weekday_section()}
 </section>
 
 <section>
-<h2><span class="no">05</span>Month comparison (2026-Q4 only)</h2>
-<p class="lede">Same average-day share, split by release month. Tick and tape medians per day drift down Oct → Dec (15.1k → 13.3k → 11.8k ticks) while the shape barely changes - consistent with a feed/recorder change, not a market regime.</p>
+<h2><span class="no">05</span>Months</h2>
 {month_section()}
-<div class="fig">{daily_section()}</div>
+{daily_section()}
 </section>
 
 <section>
-<h2><span class="no">06</span>Does the Yahoo proxy agree with the real recordings?</h2>
-<p class="lede">Pearson r over the 75 five-minute IST buckets, using the same days. The Yahoo range proxy is a good stand-in for <b>futures volume</b> (r {fv['corr_proxy_vs_futures_bin5_pearson']:+.2f}, {fv['corr_proxy_vs_futures_bin5_ex_open15_pearson']:+.2f} without the first 15 minutes) but not for the tick-sampled path ({y['corr_range_vs_ticks_move_pearson']:+.2f}). Day totals do agree better than shape for ticks (r {y['daily_corr_range_vs_ticks_move_pearson']:+.2f}).</p>
+<h2><span class="no">06</span>Proxy check</h2>
 <div class="fig">{corr_chart()}</div>
-<div class="callout bad"><b>The honest verdict:</b> the Yahoo points-travelled proxy carries real information about when NIFTY activity is concentrated - it matches genuine NIFTY futures volume shape at r {fv['corr_proxy_vs_futures_bin5_pearson']:+.2f} - but a uniformly-polled LTP feed cannot reproduce it: the recorded tick path is nearly flat, so proxy-vs-ticks r is {y['corr_range_vs_ticks_move_pearson']:+.2f}. Use the proxy for futures-like activity, not as a tick-level truth.</div>
+<p class="cap">Futures r {fv['corr_proxy_vs_futures_bin5_pearson']:+.2f} &middot; ticks {y['corr_range_vs_ticks_move_pearson']:+.2f}</p>
 </section>
 
-<section>
-<h2><span class="no">07</span>Fields found in the recorder JSONL</h2>
-<p class="lede">Exact top-level keys observed while parsing (union across sampled records). No malformed lines were found in the {counts['days_total']} sampled sessions, but the parser skips bad lines defensively. <b>No turnover / traded-value field exists</b> - only volumes: <code>ce_vol</code>/<code>pe_vol</code> (option contracts) and futures <code>volume</code>. The <code>chain</code> object maps strike → a 6-number array with no embedded field names.</p>
-<div class="fig">{fields_table()}</div>
-</section>
-
-<section>
-<h2><span class="no">08</span>Method and limits</h2>
+<details class="appx">
+<summary>Method, limits &amp; fields</summary>
 <ul class="tight">
-<li><b>Source.</b> <code>gh release download recordings-YYYY-MM -R syntaxhacker/Alphashri</code> for 2026-10, 2026-11, 2026-12; manifests spot-checked across 14 releases spanning 2024-09 → 2026-12 to establish coverage. Extracted files live under <code>/tmp/opencode/recordings/data</code>; archives were deleted after extraction.</li>
-<li><b>Exact days used.</b> All sessions with a stream: NIFTY tape 44 ({counts['first_tape']} → {counts['last_tape']}), ticks 36 (from {counts['first_ticks']}), SENSEX option tape 33 (from {counts['first_sensex_options']}), NIFTY/SENSEX futures 21 (from {counts['first_nifty_futures']}). Full list in the coverage matrix.</li>
-<li><b>Parsing.</b> Streaming line-by-line JSON, malformed lines skipped; session filter 09:15-15:30 IST. Per minute: tick count, |Δspot|, high-low; tape lines and |Δ(ce_oi+pe_oi)| / |Δ(ce_vol+pe_vol)| between snapshots; futures per-minute volume.</li>
-<li><b>Yahoo proxy.</b> <code>^NSEI</code> 5-minute bars from <code>data/nsei_5m.pkl</code> (60 sessions, 2026-09-25 → 2026-12-23): per-bucket high-low range, summed/meaned by minute-of-day and compared only on days that also have recordings.</li>
-<li><b>Sampling limit.</b> One quarter of real recorder data, 33-44 sessions per stream, no prior-year tick data - so no seasonal claim beyond Oct/Nov/Dec 2026 can be made. SENSEX has no index tick feed at all; its "activity" here is option-tape OI/volume updates plus futures volume.</li>
-<li><b>No fabrication.</b> Every figure is generated from <code>data/recorder_analysis.json</code> by the two scripts above; the report is a single self-contained HTML file with inline SVG.</li>
+<li><b>Source.</b> <code>syntaxhacker/Alphashri</code> recordings releases 2026-10/11/12.</li>
+<li><b>Days.</b> Tape {counts['days_tape']} &middot; ticks {counts['days_ticks']} &middot; SENSEX options {counts['days_sensex_options']} &middot; futures {counts['days_nifty_futures']}.</li>
+<li><b>Parsing.</b> JSONL stream &middot; malformed lines skipped &middot; 09:15&ndash;15:30 IST.</li>
+<li><b>Yahoo proxy.</b> ^NSEI 5m range &middot; 60 sessions &middot; overlap days only.</li>
+<li><b>Sampling limit.</b> One quarter only &middot; no prior-year tick data &middot; no seasonal claim.</li>
+<li><b>No fabrication.</b> From <code>data/recorder_analysis.json</code> &middot; inline SVG.</li>
 </ul>
-</section>
-
-<footer>Real recorder data from syntaxhacker/Alphashri Market recordings releases · Yahoo proxy data fetched 2026-12-23 (yfinance 1.9.0, ^NSEI/^BSESN) · all times IST · built by SubQ Savant 1.4 Free in OpenCode</footer>
+<div style="margin-top:10px">{fields_table()}</div>
+</details>
 </main>
 </body>
 </html>

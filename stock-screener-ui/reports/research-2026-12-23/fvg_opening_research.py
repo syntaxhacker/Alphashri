@@ -389,6 +389,54 @@ def _nice_ticks(lo: float, hi: float, count: int = 5) -> list[float]:
     return ticks
 
 
+def _txt(x: float, y: float, text, fill: str = "#AEB6C2", size: float = 10.5,
+         anchor: str = "start", weight: int | None = None) -> str:
+    """Plain SVG text label (no outline)."""
+    w = f' font-weight="{weight}"' if weight else ""
+    return (f'<text x="{x:.1f}" y="{y:.1f}" fill="{fill}" font-size="{size}" '
+            f'text-anchor="{anchor}"{w}>{_esc(text)}</text>')
+
+
+def _bar(v: float, vmin: float, vmax: float, x0: float, x1: float, color: str,
+         cy: float, h: float = 10.0, opacity: float = 0.82) -> str:
+    """Horizontal bar from zero (or from x0 when the range is one-sided)."""
+    xz = _scale(0.0, vmin, vmax, x0, x1) if vmin < 0 < vmax else x0
+    xv = _scale(v, vmin, vmax, x0, x1)
+    lo, hi = min(xv, xz), max(xv, xz)
+    return (f'<rect x="{lo:.1f}" y="{cy - h / 2:.1f}" width="{max(hi - lo, 1.2):.1f}" '
+            f'height="{h:.1f}" fill="{color}" fill-opacity="{opacity}" rx="2"/>')
+
+
+def _ci(lo, hi, vmin: float, vmax: float, x0: float, x1: float, cy: float,
+        color: str = "#E8E8E8", cap: float = 3.5) -> str:
+    """Horizontal error bar with end caps."""
+    if lo is None or hi is None or not (np.isfinite(lo) and np.isfinite(hi)):
+        return ""
+    xl = _scale(lo, vmin, vmax, x0, x1)
+    xh = _scale(hi, vmin, vmax, x0, x1)
+    return (
+        f'<line x1="{xl:.1f}" y1="{cy:.1f}" x2="{xh:.1f}" y2="{cy:.1f}" stroke="{color}" stroke-width="1.1"/>'
+        f'<line x1="{xl:.1f}" y1="{cy - cap:.1f}" x2="{xl:.1f}" y2="{cy + cap:.1f}" stroke="{color}" stroke-width="1.1"/>'
+        f'<line x1="{xh:.1f}" y1="{cy - cap:.1f}" x2="{xh:.1f}" y2="{cy + cap:.1f}" stroke="{color}" stroke-width="1.1"/>'
+    )
+
+
+def _grid(x0: float, x1: float, ytop: float, ybot: float, vmin: float, vmax: float,
+          ticks: list[float], tick_fmt) -> str:
+    out = []
+    for t in ticks:
+        xx = _scale(t, vmin, vmax, x0, x1)
+        out.append(f'<line x1="{xx:.1f}" y1="{ytop:.1f}" x2="{xx:.1f}" y2="{ybot:.1f}" stroke="#1E242C"/>')
+        out.append(_txt(xx, ybot + 11, tick_fmt(t), "#6F7785", 8.5, "middle"))
+    return "".join(out)
+
+
+def pfmt_plain(p) -> str:
+    if p is None or not np.isfinite(p):
+        return "–"
+    return "<0.001" if p < 0.001 else f"{p:.3f}"
+
+
 def svg_fill_rate(groups: list[dict]) -> str:
     W, H = 760, 300
     L, R, T, B = 56, 20, 34, 84
@@ -737,7 +785,7 @@ def svg_candles(frame: pd.DataFrame, sig: dict, n_before: int = 4, n_after: int 
 def render_examples(frames: dict[str, pd.DataFrame], signals: list[dict]) -> str:
     picks = pick_examples(signals)
     if not picks:
-        return "<p class='sub'>No usable examples.</p>"
+        return '<div class="grp-m">no usable examples</div>'
     cards = []
     for pick in picks:
         sig = pick["signal"]
@@ -745,13 +793,13 @@ def render_examples(frames: dict[str, pd.DataFrame], signals: list[dict]) -> str
         dt_et = sig["time_utc"].tz_convert(ET)
         filled = bool(sig["filled_5m"])
         if filled:
-            outcome_txt = "FILLED within 5m"
+            outcome_txt = "filled"
             pill = "filled"
         elif sig["touch_5m"]:
-            outcome_txt = "NOT filled (touched zone)"
+            outcome_txt = "touched"
             pill = "unfilled"
         else:
-            outcome_txt = "NOT filled within 5m"
+            outcome_txt = "not filled"
             pill = "unfilled"
         entry = float(sig["entry_price"])
         exit_price = float(sig["exit_price"])
@@ -767,17 +815,17 @@ def render_examples(frames: dict[str, pd.DataFrame], signals: list[dict]) -> str
         cards.append(
             f'<div class="ex"><div class="ex-head">'
             f'<span class="ex-sym">{sig["symbol"]}</span>'
-            f'<span>{DIR_LABEL[sig["direction"]]} · {dt_et:%Y-%m-%d %H:%M} ET</span>'
+            f'<span>{dt_et:%Y-%m-%d %H:%M} ET</span>'
+            f'<span>{DIR_SHORT[sig["direction"]]}</span>'
+            f'<span class="mono">{entry:,.2f} → {exit_price:,.2f}</span>'
+            f'<span>R <b class="{r_cls}">{r:+.2f}</b></span>'
             f'<span class="pill {pill}">{outcome_txt}</span></div>'
             f'<div class="ex-trade">'
-            f'<span>entry <b>{entry:,.2f}</b> → exit <b>{exit_price:,.2f}</b></span>'
-            f'<span class="reason">{sig["exit_reason"]}</span>'
             f'<span>PnL <b class="{pnl_cls}">{pnl:+,.2f} pts</b></span>'
-            f'<span>R <b class="{r_cls}">{r:+.2f}</b></span>'
-            f'<span>{sig["bars_held"]} bar held</span></div>'
+            f'<span class="reason">{sig["exit_reason"]}</span>'
+            f'<span>{sig["bars_held"]} bar</span></div>'
             f'{svg_candles(frame, sig)}'
-            f'<div class="ex-cap">zone {sig["bottom"]:,.2f} – {sig["top"]:,.2f} · '
-            f'gap {sig["size"]:.2f} pts · signal close {sig["close"]:,.2f} · {extreme_txt}</div></div>'
+            f'<div class="ex-cap">gap {sig["size"]:.2f} pts · {extreme_txt}</div></div>'
         )
     return f'<div class="examples">{"".join(cards)}</div>'
 
@@ -1216,6 +1264,108 @@ def _conditioner_table(blocks: list[tuple[str, list[dict]]]) -> str:
     return f"<table class='tbl'><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
 
 
+SHORT_CONDITIONER = {
+    "1h trend (EMA20/50 order + price side)": "1h trend",
+    "1h EMA20 slope": "EMA20 slope",
+    "Previous completed 1h candle": "Prev 1h candle",
+    "Day trend (close vs 09:30 open)": "Day trend",
+    "Price vs session VWAP": "VWAP side",
+    "Position in session range so far": "Range position",
+    "Gap direction vs 1h trend": "HTF alignment",
+    "Distance to prior RTH close": "Prior RTH close",
+    "Gap size / ATR14": "Gap / ATR",
+    "Time within opening hour": "Time in hour",
+    "ATR14 regime": "ATR regime",
+    "Overlap dedupe": "Overlap dedupe",
+}
+
+
+def svg_conditioner_rows(rows: list[dict]) -> str:
+    """Two rate bars (A′ continuation, B fill) plus a mono label line per group."""
+    W, row_h, top = 760, 54, 6
+    X0, X1 = 122, 432
+    H = top + row_h * len(rows) + 4
+    out = [f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" '
+           f'aria-label="Conditioner rates">']
+    for k, row in enumerate(rows):
+        y0 = top + row_h * k
+        cy1, cy2 = y0 + 12, y0 + 29
+        out.append(_txt(96, y0 + 21, row["label"], "#AEB6C2", 10, "end"))
+        for cy, key, color, tag in ((cy1, "a", "#63B3FF", "A′"), (cy2, "b", "#FFB020", "B")):
+            v = 100 * row[key]
+            out.append(_txt(104, cy + 3.5, tag, color, 9))
+            out.append(_bar(v, 0, 100, X0, X1, color, cy))
+            out.append(_ci(100 * row[key + "_lo"], 100 * row[key + "_hi"], 0, 100, X0, X1, cy))
+            out.append(_txt(X1 + 8, cy + 3.5, f"{v:.1f}%", "#E8E8E8", 9.5, weight=600))
+            out.append(_txt(X1 + 52, cy + 3.5,
+                            f'{100 * row[key + "_lo"]:.1f}–{100 * row[key + "_hi"]:.1f}',
+                            "#6F7785", 8.5))
+        out.append(_txt(X1 + 124, cy1 + 3.5, f'n={row["n"]}', "#6F7785", 8.5))
+        out.append(_txt(126, y0 + 46,
+                        f'A {100 * row["a_lit"]:.0f}% · MFE {row["mfe"]:.2f} · MAE {row["mae"]:.2f} · '
+                        f'E[R]A′ {row["e_a"]:+.2f} · E[R]B {row["e_b"]:+.2f} · '
+                        f'pA′ {pfmt_plain(row["p_a"])} · pB {pfmt_plain(row["p_b"])}',
+                        "#6F7785", 8.5))
+    out.append("</svg>")
+    return "".join(out)
+
+
+def render_conditioner_blocks(blocks: list[tuple[str, list[dict]]]) -> str:
+    out = []
+    for k, (title, rows) in enumerate(blocks):
+        legend = ('<span class="grp-m">A′ extreme break · B gap fill · Wilson 95%</span>'
+                  if k == 0 else "")
+        out.append(
+            f'<div class="grp"><div class="grp-h">'
+            f'<span class="grp-t">{_esc(SHORT_CONDITIONER.get(title, title))}</span>'
+            f'{legend}</div>{svg_conditioner_rows(rows)}</div>'
+        )
+    return "".join(out)
+
+
+def svg_base_rates(rows: list[dict]) -> str:
+    W, L, X0, X1 = 760, 96, 104, 464
+    row_h, top = 28, 22
+    H = top + row_h * len(rows) + 14
+    out = [f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="Base rates">']
+    out.append(_grid(X0, X1, top - 12, top + row_h * len(rows) - 10, 0, 100,
+                     [0, 25, 50, 75, 100], lambda t: f"{t:g}%"))
+    for k, row in enumerate(rows):
+        cy = top + row_h * k + 6
+        out.append(_txt(L - 6, cy + 3.5, row["name"], "#AEB6C2", 10, "end"))
+        out.append(_bar(100 * row["rate"], 0, 100, X0, X1, row["color"], cy))
+        out.append(_ci(100 * row["lo"], 100 * row["hi"], 0, 100, X0, X1, cy))
+        out.append(_txt(X1 + 8, cy + 3.5, f'{100 * row["rate"]:.1f}%', "#E8E8E8", 10.5, weight=600))
+        out.append(_txt(X1 + 58, cy + 3.5,
+                        f'{100 * row["lo"]:.1f}–{100 * row["hi"]:.1f} · {row["k"]}/{row["n"]} · '
+                        f'E[R] {2 * row["rate"] - 1:+.2f}', "#6F7785", 9))
+    out.append("</svg>")
+    return "".join(out)
+
+
+def render_integrity(checks: list[dict]) -> str:
+    rows = []
+    for c in checks:
+        cls = {"PASS": "pass", "FAIL": "fail", "INFO": "info", "WARN": "warn"}.get(c["status"], "info")
+        rows.append(
+            f'<div class="chk"><span class="dot {cls}"></span>'
+            f'<span class="chk-n">{_esc(c["check"])}</span>'
+            f'<span class="chk-d">{_esc(c["detail"])}</span>'
+            f'<span class="chk-s {cls}">{c["status"]}</span></div>'
+        )
+    return "".join(rows)
+
+
+def render_hypotheses(rows: list[tuple]) -> str:
+    out = []
+    for rank, name, verdict, vcls, chips in rows:
+        out.append(f'<div class="hyp"><span class="rank">{rank}</span><b>{_esc(name)}</b>'
+                   f'<span class="verdict {vcls}">{verdict}</span></div>')
+        out.append('<div class="chips">'
+                   + "".join(f'<span class="chip">{c}</span>' for c in chips) + '</div>')
+    return "".join(out)
+
+
 def why_section(signals: list[dict], info: dict, checks: list[dict]) -> str:
     n = len(signals)
     base_a = float(np.mean([s["a_strict"] for s in signals]))
@@ -1231,29 +1381,24 @@ def why_section(signals: list[dict], info: dict, checks: list[dict]) -> str:
     pnl_lo, pnl_hi = mean_pnl - 1.96 * se_pnl, mean_pnl + 1.96 * se_pnl
     pnl_t = mean_pnl / se_pnl if se_pnl else float("nan")
 
-    def base_row(name: str, definition: str, flags, note: str = "") -> str:
+    def brow(name: str, flags, color: str) -> dict:
         arr = np.asarray(flags, dtype=bool)
         k = int(arr.sum())
         lo, hi = wilson(k, n)
-        return (f"<tr><td>{name}</td><td>{definition}</td><td class='r'>{k}/{n}</td>"
-                f"<td class='r'>{_rate(k / n, lo, hi)}</td><td class='r'>{2 * k / n - 1:+.2f}</td>"
-                f"<td class='sub'>{note}</td></tr>")
+        return {"name": name, "k": k, "n": n, "rate": k / n, "lo": lo, "hi": hi, "color": color}
 
-    base_table = (
-        "<table class='tbl'><thead><tr><th>Outcome</th><th>Definition (next 5m bar)</th>"
-        "<th class='r'>Events</th><th class='r'>Rate · Wilson 95%</th><th class='r'>E[R]</th>"
-        "<th>Note</th></tr></thead><tbody>"
-        + base_row("A (specified)", "bullish: high &gt; zone top · bearish: low &lt; zone bottom",
-                   [s["a_lit"] for s in signals],
-                   "degenerate: the close already starts beyond the zone")
-        + base_row("A′ (sensitivity)", "bullish: high &gt; signal-bar high · bearish: low &lt; signal-bar low",
-                   [s["a_strict"] for s in signals], "used as the informative continuation column")
-        + base_row("A″ (sensitivity)", "close beyond the signal-bar close, gap direction",
-                   [s["a_close"] for s in signals], "close-only continuation")
-        + base_row("B (current scoring)", "full gap traversal: long low &lt;= bottom · short high &gt;= top",
-                   [s["filled_5m"] for s in signals], "the report's ±1R score")
-        + "</tbody></table>"
-    )
+    base_rows = [
+        brow("A zone", [s["a_lit"] for s in signals], "#5A6472"),
+        brow("A′ extreme", [s["a_strict"] for s in signals], "#63B3FF"),
+        brow("A″ close", [s["a_close"] for s in signals], "#B79CFF"),
+        brow("B fill", [s["filled_5m"] for s in signals], "#FFB020"),
+    ]
+    base_chips = [
+        f'MFE med <b>{np.median(mfe):.2f}R</b> · mean <b>{mfe.mean():.2f}R</b>',
+        f'MAE med <b>{np.median(mae):.2f}R</b> · mean <b>{mae.mean():.2f}R</b>',
+        f'share MFE&gt;MAE <b>{100 * np.mean(mfe > mae):.1f}%</b>',
+        f'far edge <b>{np.median(dist):.2f}R</b> med · <b>{dist.mean():.2f}R</b> mean',
+    ]
 
     htf_blocks = [(title, conditioner_stats(signals, key, order, base_a, base_b))
                   for key, title, order in CONDITIONERS]
@@ -1263,110 +1408,88 @@ def why_section(signals: list[dict], info: dict, checks: list[dict]) -> str:
     align_rows = {r["label"]: r for r in align_block}
     gap_rows = next((rows for title, rows in sec_blocks if title == "Gap size / ATR14"), [])
 
-    integrity_table = (
-        "<table class='tbl'><thead><tr><th>Check</th><th>Result</th><th>Status</th></tr></thead><tbody>"
-        + "".join(
-            f"<tr><td>{_esc(c['check'])}</td><td class='sub'>{_esc(c['detail'])}</td>"
-            f"<td class='{'ok' if c['status'] == 'PASS' else ('warn' if c['status'] in ('INFO', 'WARN') else 'neg')}'>"
-            f"{c['status']}</td></tr>"
-            for c in checks
-        )
-        + "</tbody></table>"
-    )
-
     def grp(label: str, key: str = "align_1h") -> dict:
         return align_rows[label]
 
     al, ne, co = grp("aligned"), grp("neutral"), grp("counter")
     hyp_rows = [
-        ("1", "H3 · Gap-fill definition / R scaling",
-         "The ±1R score is mis-scaled: the fill target is farther than 1R and a fill is an adverse retracement.",
-         f"median target distance {np.median(dist):.2f}R (mean {dist.mean():.2f}R); every filled trade exits at a loss in points; E[R] B = {-0.74:+.2f} while the actual 1-bar trade averages {mean_pnl:+.1f} pts.",
-         "No mechanical counter-evidence: the score rewards the very move that loses points.",
-         f"Strongest. Filled trades are structurally negative in points; +1R is a definition, not a payoff."),
-        ("2", "H4 · No edge",
-         "Next-bar outcomes sit at base rates; no conditioner explains them.",
-         f"A″ {100 * base_ac:.1f}%; MFE median {np.median(mfe):.2f}R vs MAE {np.median(mae):.2f}R; B {100 * base_b:.1f}% vs matched baseline 18.5% (CI overlaps); no HTF split is both significant and adequately powered (the only p&lt;0.01 cell is 5/13 mid-range fills).",
-         f"Gap/ATR does split B: 0/32 fills for gaps ≥ 1× ATR - structure in the target distance, not in direction.",
-         "Strong. No directional edge in the next 5m; B is governed by distance to target."),
-        ("3", "H1 · HTF misalignment",
-         "Gaps against the higher-timeframe trend should lose more.",
-         f"Counter-trend A′ {100 * co['a']:.1f}% vs aligned {100 * al['a']:.1f}% (n={co['n']} vs {al['n']}, p={pfmt(co['p_a'])}); counter-trend B {100 * co['b']:.1f}% vs aligned {100 * al['b']:.1f}%.",
-         "Under the fill score the effect is reversed (counter-trend fills more, not less) and n is small; MFE/MAE are both higher for counter-trend signals (more volatility, not better direction).",
-         "Weak. Does not explain the losing score; if anything alignment helps continuation and hurts fills."),
-        ("4", "H2 · No stop / payoff asymmetry",
-         "Without a stop the MAE tail dominates the MFE.",
-         f"max MAE {mae.max():.1f}R and no stop, so the tail is unbounded; timeout exit is one bar.",
-         f"MFE vs MAE is symmetric: medians {np.median(mfe):.2f}R vs {np.median(mae):.2f}R, means {mfe.mean():.2f} vs {mae.mean():.2f}, share MFE&gt;MAE {100 * np.mean(mfe > mae):.1f}%.",
-         "Not supported as the cause. Tail risk is a real caveat, not the driver."),
+        ("1", "H3 · Gap-fill / R scaling", "strongest", "hot", [
+            f'target <b>{np.median(dist):.2f}R</b> med',
+            f'mean <b>{dist.mean():.2f}R</b>',
+            '<b>E[R] B -0.74</b>',
+            f'1-bar mean <b>{mean_pnl:+.1f} pts</b>',
+        ]),
+        ("2", "H4 · No edge", "strong", "warm", [
+            f'A″ <b>{100 * base_ac:.1f}%</b>',
+            f'MFE <b>{np.median(mfe):.2f}R</b>',
+            f'MAE <b>{np.median(mae):.2f}R</b>',
+            f'B <b>{100 * base_b:.1f}%</b> vs base <b>18.5%</b>',
+            'p&lt;0.01 <b>5/13</b>',
+            '<b>0/32</b> fills · ≥1× ATR',
+        ]),
+        ("3", "H1 · HTF misalignment", "weak", "cold", [
+            f'A′ counter <b>{100 * co["a"]:.1f}%</b>',
+            f'aligned <b>{100 * al["a"]:.1f}%</b>',
+            f'n=<b>{co["n"]}</b> vs <b>{al["n"]}</b>',
+            f'p=<b>{pfmt_plain(co["p_a"])}</b>',
+            f'B <b>{100 * co["b"]:.1f}%</b> vs <b>{100 * al["b"]:.1f}%</b>',
+        ]),
+        ("4", "H2 · No stop / payoff asymmetry", "not supported", "cold", [
+            f'max MAE <b>{mae.max():.1f}R</b>',
+            f'MFE <b>{np.median(mfe):.2f}R</b> vs MAE <b>{np.median(mae):.2f}R</b>',
+            f'means <b>{mfe.mean():.2f}</b> vs <b>{mae.mean():.2f}</b>',
+            f'MFE&gt;MAE <b>{100 * np.mean(mfe > mae):.1f}%</b>',
+        ]),
     ]
-    hyp_table = (
-        "<table class='tbl'><thead><tr><th>Rank</th><th>Hypothesis</th><th>Prediction</th>"
-        "<th>Evidence for</th><th>Evidence against</th><th>Verdict</th></tr></thead><tbody>"
-        + "".join(
-            f"<tr><td>{r}</td><td><b>{_esc(h)}</b></td><td class='sub'>{_esc(pr)}</td>"
-            f"<td class='sub'>{ev}</td><td class='sub'>{_esc(ag)}</td><td class='sub'>{_esc(vd)}</td></tr>"
-            for r, h, pr, ev, ag, vd in hyp_rows
-        )
-        + "</tbody></table>"
-    )
-
+    extra_chips = [
+        f'1-bar <b>{mean_pnl:+.1f} pts</b>',
+        f'CI <b>{pnl_lo:+.1f} … {pnl_hi:+.1f}</b>',
+        f't <b>{pnl_t:.1f}</b>',
+        f'win <b>{100 * np.mean(pnl > 0):.1f}%</b>',
+        '<b>50</b> sessions',
+        f'<b>{n}</b> signals',
+        f'<b>{len({s.get("cluster_id") for s in signals})}</b> clusters',
+    ]
     return f"""
 <div class="panel">
-<h2>Why it loses</h2>
-<p>A statistical breakdown of the same {n} opening-hour signals. <b>A (continuation)</b> and
-<b>B (mitigation/fill)</b> are reported separately; A as specified (next bar beyond the zone edge) is
-100% here by construction, because the signal close already sits beyond the zone, so the informative
-continuation variants A′ (next bar takes out the signal-bar extreme) and A″ (close beyond the signal
-close) are shown alongside. MFE/MAE are in R units with R = gap size. Conditional p-values are exact
-binomial tests against the unconditional base rate (A′ {100 * base_a:.1f}%, B {100 * base_b:.1f}%);
-with ~2–3 groups across 12 conditioners they are not multiple-testing corrected, so only p ≪ 0.01
-should be read as more than suggestive.</p>
-
-<h3>Base rates</h3>
-{base_table}
-<p class="caption">MFE median {np.median(mfe):.2f}R (mean {mfe.mean():.2f}R) · MAE median
-{np.median(mae):.2f}R (mean {mae.mean():.2f}R) · share MFE &gt; MAE {100 * np.mean(mfe > mae):.1f}% ·
-median distance from close to the far gap edge {np.median(dist):.2f}R (mean {dist.mean():.2f}R).</p>
-
-<h3>HTF context at signal time</h3>
-{_conditioner_table(htf_blocks)}
-<p class="caption">EMA warmup signals: {info.get('warmup', 0)} (excluded from the 1h groups).
-Each rate cell is <b>rate</b> with its Wilson 95% interval underneath. Amber p = &lt; 0.05.
-Groups with missing context (e.g. no prior RTH close on the first date) are omitted.</p>
-
-<h3>Expectancy by HTF alignment</h3>
+<h2>Conditioner rates</h2>
+{render_conditioner_blocks(htf_blocks)}
+<h3>Expectancy by alignment</h3>
 {svg_expectancy_align([align_rows[g] for g in ("aligned", "neutral", "counter") if g in align_rows])}
-<p class="caption">E[R] = 2·rate − 1 for A′ (next bar breaks the signal extreme) and B (gap filled);
-whiskers are the Wilson 95% interval mapped to R. Alignment = gap direction vs the 1h trend label.</p>
-
+<p class="caption">A′ extreme break · B gap fill · Wilson 95%</p>
 <h3>Secondary conditioners</h3>
-{_conditioner_table(sec_blocks)}
-<p class="caption">Gap/ATR uses the 5m ATR14 at the signal. “First of cluster” keeps one signal per
-overlapping/nested gap cluster (same zone or ≤ 10 min apart).</p>
+{render_conditioner_blocks(sec_blocks)}
+</div>
 
-<h3>Fill rate by gap size / ATR</h3>
-{svg_gap_atr(gap_rows)}
-<p class="caption">B fill rate with Wilson 95% intervals. Wide gaps have a farther target and almost never fill within one bar.</p>
+<div class="panel">
+<h2>Base rates</h2>
+{svg_base_rates(base_rows)}
+<div class="chips">{"".join(f'<span class="chip">{c}</span>' for c in base_chips)}</div>
+</div>
 
-<h3>MFE / MAE distribution (R units)</h3>
+<div class="panel">
+<h2>MFE / MAE</h2>
 {svg_mfe_mae(signals)}
-<p class="caption">Next-bar maximum favourable and adverse excursion in gap-size units. The two
-distributions are near mirror images, i.e. no directional asymmetry at this horizon.</p>
+<p class="caption">next-bar excursion · R units</p>
+</div>
 
-<h3>Data-integrity checks</h3>
-{integrity_table}
+<div class="panel">
+<h2>Fill by gap / ATR</h2>
+{svg_gap_atr(gap_rows)}
+<p class="caption">B fill rate · Wilson 95% CI</p>
+</div>
 
-<h3>Hypotheses for the loss, ranked</h3>
-{hyp_table}
-<p class="caption">Actual 1-bar trade (entry at signal close, target far edge, timeout next close):
-mean {mean_pnl:+.1f} pts, 95% CI {pnl_lo:+.1f} … {pnl_hi:+.1f} (t≈{pnl_t:.1f}), win rate
-{100 * np.mean(pnl > 0):.1f}% - not statistically distinguishable from zero either.</p>
+<div class="panel">
+<h2>Hypothesis ranking</h2>
+{render_hypotheses(hyp_rows)}
+<div class="chips">{"".join(f'<span class="chip">{c}</span>' for c in extra_chips)}</div>
+</div>
 
-<p class="sub"><b>Sample-size honesty:</b> 50 opening sessions, {n} raw signals but only
-{len({s.get('cluster_id') for s in signals})} independent-ish gap clusters; per-conditioner cells are
-as small as a handful of signals. Treat every split as exploratory.</p>
-</div>"""
+<div class="panel">
+<h2>Integrity checks</h2>
+{render_integrity(checks)}
+</div>
+"""
 
 
 # ----------------------------------------------------------------------- report
@@ -1406,91 +1529,185 @@ def ci_r(lo, hi) -> str:
     return f"{lo:+.2f} … {hi:+.2f}"
 
 
-def render_table_a(groups: list[dict], coverage: dict[str, dict] | None = None) -> str:
-    head = (
-        "<tr><th>Symbol</th><th>Direction</th><th class='r'>Signals</th><th class='r'>Usable</th>"
-        "<th class='r'>Fill 5m</th><th class='r'>95% CI</th><th class='r'>p vs 50%</th>"
-        "<th class='r'>Matched base</th><th class='r'>Touch 5m</th><th class='r'>Fill 1h</th>"
-        "<th class='r'>Median tt (1h)</th></tr>"
-    )
-    rows = []
+def svg_rate_group(g: dict) -> str:
+    """Four horizontal rate bars for one symbol/direction group (0-100%)."""
+    W, L, X0, X1 = 760, 116, 124, 506
+    rows = [
+        ("Fill 5m", 100 * g["fill_rate"], 100 * g["fill_lo"], 100 * g["fill_hi"], "#63B3FF"),
+        ("Matched base", 100 * g["matched_base"], None, None, "#5A6472"),
+        ("Touch 5m", 100 * g["touch_rate"], None, None, "#B79CFF"),
+        ("Fill 1h", 100 * g["fill_rate_1h"] if g.get("fill_rate_1h") is not None else float("nan"),
+         None, None, "#FFB020"),
+    ]
+    row_h, top = 26, 22
+    H = top + row_h * len(rows) + 14
+    out = [f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" '
+           f'aria-label="Rate bars for {_esc(g["symbol"])} {DIR_SHORT[g["direction"]]}">']
+    out.append(_grid(X0, X1, top - 12, top + row_h * len(rows) - 10, 0, 100,
+                     [0, 25, 50, 75, 100], lambda t: f"{t:g}%"))
+    for k, (name, v, lo, hi, color) in enumerate(rows):
+        cy = top + row_h * k + 6
+        out.append(_txt(L - 6, cy + 3.5, name, "#AEB6C2", 10, "end"))
+        if not np.isfinite(v):
+            out.append(_txt(X1 + 8, cy + 3.5, "–", "#6F7785", 10))
+            continue
+        out.append(_bar(v, 0, 100, X0, X1, color, cy))
+        out.append(_ci(lo, hi, 0, 100, X0, X1, cy))
+        out.append(_txt(X1 + 8, cy + 3.5, f"{v:.1f}%", "#E8E8E8", 10.5, weight=600))
+        if lo is not None:
+            out.append(_txt(X1 + 62, cy + 3.5, f"{lo:.1f}–{hi:.1f}%", "#6F7785", 9))
+    out.append("</svg>")
+    return "".join(out)
+
+
+def render_direction_rates(groups: list[dict], coverage: dict[str, dict] | None = None) -> str:
+    out = []
     for g in groups:
         tt = g.get("median_tt_1h_bars")
         tt_txt = f"{tt:g} bars / {tt * 5:g} min" if tt is not None else "–"
-        cls = " class='pooled'" if g["direction"] == 0 else ""
-        rows.append(
-            f"<tr{cls}><td>{g['symbol']}</td><td>{DIR_LABEL[g['direction']]}</td>"
-            f"<td class='r'>{g['n_signals']}</td><td class='r'>{g['n_usable']}</td>"
-            f"<td class='r'>{pct(g['fill_rate'])}</td><td class='r'>{ci_pct(g['fill_lo'], g['fill_hi'])}</td>"
-            f"<td class='r'>{pfmt(g['p_binom'])}</td><td class='r'>{pct(g['matched_base'])}</td>"
-            f"<td class='r'>{pct(g['touch_rate'])}</td><td class='r'>{pct(g.get('fill_rate_1h'))}</td>"
-            f"<td class='r'>{tt_txt}</td></tr>"
+        meta = (f'{g["n_signals"]} signals · {g["n_usable"]} usable · '
+                f'p vs 50% {pfmt(g["p_binom"])} · tt {tt_txt}')
+        out.append(
+            f'<div class="grp"><div class="grp-h">'
+            f'<span class="grp-t">{g["symbol"]} · {DIR_SHORT[g["direction"]]}</span>'
+            f'<span class="grp-m">{meta}</span></div>{svg_rate_group(g)}</div>'
         )
-    if coverage is not None:
-        for symbol in SYMBOLS:
-            if coverage.get(symbol, {}).get("file") is None:
-                rows.append(
-                    f"<tr><td>{symbol}</td><td colspan='10' class='warn'>no local 5m/1h data "
-                    f"in this checkout — nothing computed</td></tr>"
-                )
-    return f"<table class='tbl'><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
+    if coverage is not None and coverage.get("MGC", {}).get("file") is None:
+        out.append('<div class="grp"><div class="grp-h"><span class="grp-t">MGC</span>'
+                   '<span class="grp-m" style="color:var(--primary)">no local 5m/1h data</span></div></div>')
+    return "".join(out)
 
 
-def render_table_b(groups: list[dict]) -> str:
-    head = (
-        "<tr><th>Symbol</th><th>Direction</th><th class='r'>Median gap (pts)</th>"
-        "<th class='r'>Median dist to far edge</th><th class='r'>MFE med</th><th class='r'>MAE med</th>"
-        "<th class='r'>E[R]</th><th class='r'>E[R] 95% CI</th><th class='r'>E[pts]</th>"
-        "<th class='r'>E[pts] 95% CI</th></tr>"
-    )
-    rows = []
+def svg_expectancy_r(groups: list[dict]) -> str:
+    W, L, X0, X1 = 760, 116, 124, 476
+    row_h, top = 24, 20
+    H = top + row_h * len(groups) + 16
+    out = [f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" '
+           f'aria-label="Expectancy in R by direction">']
+    out.append(_grid(X0, X1, top - 10, top + row_h * len(groups) - 8, -1, 1,
+                     [-1, -0.5, 0, 0.5, 1], lambda t: "0" if t == 0 else f"{t:+.1f}"))
+    for k, g in enumerate(groups):
+        cy = top + row_h * k + 6
+        color = SERIES_COLOR.get((g["symbol"], g["direction"]), "#FFB020")
+        out.append(_txt(L - 6, cy + 3.5, f'{g["symbol"]} · {DIR_SHORT[g["direction"]]}',
+                        "#AEB6C2", 10, "end"))
+        out.append(_bar(g["e_r"], -1, 1, X0, X1, color, cy))
+        out.append(_ci(g["e_r_lo"], g["e_r_hi"], -1, 1, X0, X1, cy))
+        out.append(_txt(X1 + 8, cy + 3.5, f'{g["e_r"]:+.2f}', "#E8E8E8", 10.5, weight=600))
+        out.append(_txt(X1 + 58, cy + 3.5, ci_r(g["e_r_lo"], g["e_r_hi"]), "#6F7785", 9))
+        out.append(_txt(X1 + 158, cy + 3.5, f'n={g["n_usable"]}', "#6F7785", 9))
+    out.append("</svg>")
+    return "".join(out)
+
+
+def svg_expectancy_pts(groups: list[dict]) -> str:
+    W, L, X0, X1 = 760, 116, 124, 476
+    vals = [0.0]
     for g in groups:
-        cls = " class='pooled'" if g["direction"] == 0 else ""
-        rows.append(
-            f"<tr{cls}><td>{g['symbol']}</td><td>{DIR_LABEL[g['direction']]}</td>"
-            f"<td class='r'>{fmt(g['median_gap_pts'])}</td><td class='r'>{fmt(g['median_dist_far_pts'])}</td>"
-            f"<td class='r'>{fmt(g['median_mfe_pts'])}</td><td class='r'>{fmt(g['median_mae_pts'])}</td>"
-            f"<td class='r'>{g['e_r']:+.2f}</td><td class='r'>{ci_r(g['e_r_lo'], g['e_r_hi'])}</td>"
-            f"<td class='r'>{g['e_pts']:+.1f}</td><td class='r'>{ci_r(g['e_pts_lo'], g['e_pts_hi'])}</td></tr>"
-        )
-    return f"<table class='tbl'><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
+        vals += [g["e_pts"], g["e_pts_lo"], g["e_pts_hi"]]
+    lo, hi = min(vals), max(vals)
+    pad = (hi - lo) * 0.12 or 1.0
+    vmin, vmax = lo - pad, hi + pad
+    row_h, top = 24, 20
+    H = top + row_h * len(groups) + 16
+    out = [f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" '
+           f'aria-label="Expectancy in points by direction">']
+    out.append(_grid(X0, X1, top - 10, top + row_h * len(groups) - 8, vmin, vmax,
+                     _nice_ticks(vmin, vmax, 5), lambda t: f"{t:+.0f}" if t else "0"))
+    y0 = _scale(0.0, vmin, vmax, X0, X1)
+    out.append(f'<line x1="{y0:.1f}" y1="{top - 10}" x2="{y0:.1f}" '
+               f'y2="{top + row_h * len(groups) - 8}" stroke="#5A6472"/>')
+    for k, g in enumerate(groups):
+        cy = top + row_h * k + 6
+        color = SERIES_COLOR.get((g["symbol"], g["direction"]), "#FFB020")
+        out.append(_txt(L - 6, cy + 3.5, f'{g["symbol"]} · {DIR_SHORT[g["direction"]]}',
+                        "#AEB6C2", 10, "end"))
+        out.append(_bar(g["e_pts"], vmin, vmax, X0, X1, color, cy))
+        out.append(_ci(g["e_pts_lo"], g["e_pts_hi"], vmin, vmax, X0, X1, cy))
+        out.append(_txt(X1 + 8, cy + 3.5, f'{g["e_pts"]:+.1f}', "#E8E8E8", 10.5, weight=600))
+        out.append(_txt(X1 + 58, cy + 3.5, ci_r(g["e_pts_lo"], g["e_pts_hi"]), "#6F7785", 9))
+        out.append(_txt(X1 + 178, cy + 3.5, f'n={g["n_usable"]}', "#6F7785", 9))
+    out.append("</svg>")
+    return "".join(out)
+
+
+def render_excursions(groups: list[dict]) -> str:
+    out = [
+        '<div class="grp-h"><span class="grp-t">E[R]</span>'
+        '<span class="grp-m">fill = +1R · else −1R</span></div>',
+        svg_expectancy_r(groups),
+        '<div class="grp-h"><span class="grp-t">E[pts]</span>'
+        '<span class="grp-m">bootstrap 95% CI · 5,000 resamples</span></div>',
+        svg_expectancy_pts(groups),
+    ]
+    chips = [
+        f'<span class="chip"><b>{g["symbol"]} {DIR_SHORT[g["direction"]]}</b> '
+        f'gap {fmt(g["median_gap_pts"])} · far {fmt(g["median_dist_far_pts"])} · '
+        f'MFE {fmt(g["median_mfe_pts"])} · MAE {fmt(g["median_mae_pts"])}</span>'
+        for g in groups
+    ]
+    out.append(f'<div class="chips">{"".join(chips)}</div>')
+    return "".join(out)
+
+
+def svg_split_rows(parts: list[dict], color: str) -> str:
+    W, L, X0, X1 = 760, 116, 124, 476
+    vmax = max(20.0, float(np.ceil(max(p["fill_rate"] for p in parts) * 100 / 5.0) * 5.0))
+    row_h, top = 26, 20
+    H = top + row_h * len(parts) + 14
+    out = [f'<svg class="chart" viewBox="0 0 {W} {H}" role="img" aria-label="Fill rate by gap-size bucket">']
+    out.append(_grid(X0, X1, top - 10, top + row_h * len(parts) - 8, 0, vmax,
+                     _nice_ticks(0, vmax, 4), lambda t: f"{t:g}%"))
+    for k, p in enumerate(parts):
+        cy = top + row_h * k + 6
+        label = "small" if p["label"].startswith("small") else "large"
+        out.append(_txt(L - 6, cy + 3.5, label, "#AEB6C2", 10, "end"))
+        v = 100 * p["fill_rate"]
+        out.append(_bar(v, 0, vmax, X0, X1, color, cy))
+        out.append(_txt(X1 + 8, cy + 3.5, f"{v:.1f}%", "#E8E8E8", 10.5, weight=600))
+        out.append(_txt(X1 + 58, cy + 3.5,
+                        f'n={p["n"]} · gap {fmt(p["median_gap_pts"])} · E[R] {p["e_r"]:+.2f}',
+                        "#6F7785", 9))
+    out.append("</svg>")
+    return "".join(out)
 
 
 def render_splits(splits: list[dict]) -> str:
     if not splits:
-        return "<p class='sub'>Not enough signals for a median-size split.</p>"
-    head = ("<tr><th>Symbol</th><th>Direction</th><th>Gap bucket</th><th class='r'>n</th>"
-            "<th class='r'>Median gap (pts)</th><th class='r'>Fill 5m</th><th class='r'>E[R]</th></tr>")
-    rows = []
+        return '<div class="grp-m">not enough signals for a median-size split</div>'
+    out = []
     for item in splits:
         g = item["group"]
-        for part in item["parts"]:
-            rows.append(
-                f"<tr><td>{g['symbol']}</td><td>{DIR_LABEL[g['direction']]}</td><td>{part['label']}</td>"
-                f"<td class='r'>{part['n']}</td><td class='r'>{fmt(part['median_gap_pts'])}</td>"
-                f"<td class='r'>{pct(part['fill_rate'])}</td><td class='r'>{part['e_r']:+.2f}</td></tr>"
-            )
-    return f"<table class='tbl'><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
+        color = SERIES_COLOR.get((g["symbol"], g["direction"]), "#FFB020")
+        out.append(
+            f'<div class="grp"><div class="grp-h">'
+            f'<span class="grp-t">{g["symbol"]} · {DIR_SHORT[g["direction"]]}</span>'
+            f'<span class="grp-m">small &lt; median · large ≥ median</span></div>'
+            f'{svg_split_rows(item["parts"], color)}</div>'
+        )
+    return "".join(out)
 
 
 def render_coverage(coverage: dict[str, dict]) -> str:
-    head = ("<tr><th>Symbol</th><th>File</th><th class='r'>Bars</th><th>First bar (UTC)</th>"
-            "<th>Last bar (UTC)</th><th class='r'>Session dates</th><th class='r'>Opening bars</th>"
-            "<th>Status</th></tr>")
-    rows = []
-    for symbol in SYMBOLS:
-        c = coverage[symbol]
-        if c.get("file") is None:
-            rows.append(f"<tr><td>{symbol}</td><td>–</td><td class='r'>–</td><td>–</td><td>–</td>"
-                        f"<td class='r'>–</td><td class='r'>–</td><td class='warn'>no local data</td></tr>")
-            continue
-        rows.append(
-            f"<tr><td>{symbol}</td><td class='mono'>{_esc(c['file'])}</td><td class='r'>{c['bars']:,}</td>"
-            f"<td class='mono'>{c['first_utc']}</td><td class='mono'>{c['last_utc']}</td>"
-            f"<td class='r'>{c['sessions']}</td><td class='r'>{c['opening_bars']}</td>"
-            f"<td class='ok'>loaded</td></tr>"
-        )
-    return f"<table class='tbl'><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
+    """Coverage as a compact badge strip (the numbers) + a mono source label."""
+    mnq = coverage.get("MNQ", {})
+    mgc = coverage.get("MGC", {})
+    bits = []
+    if mnq.get("file"):
+        bits += [
+            f'<span class="badge hot">MNQ 5m · {mnq["bars"]:,} bars · {mnq["sessions"]} sessions · '
+            f'{mnq["opening_bars"]} opening bars</span>',
+            f'<span class="badge">{mnq["first_utc"]} → {mnq["last_utc"]} UTC</span>',
+        ]
+        src = f'<div class="grp-m" style="margin:2px 0 0">{_esc(mnq["file"])}</div>'
+    else:
+        bits.append('<span class="badge red">MNQ: no local data</span>')
+        src = ""
+    if mgc.get("file") is None:
+        bits.append('<span class="badge red">MGC: no local data</span>')
+    bits.append('<span class="badge">No costs / slippage</span>')
+    bits.append('<span class="badge">No lookahead</span>')
+    return f'<div class="badges">{"".join(bits)}</div>{src}'
 
 
 def verdict_text(groups: list[dict]) -> str:
@@ -1586,79 +1803,59 @@ svg text{font-family:var(--sans)}
 @media(max-width:900px){.grid2{grid-template-columns:1fr}}
 code{font-family:var(--mono);font-size:11.5px;color:var(--info);background:#101319;padding:1px 4px;border-radius:3px}
 .foot{color:#6F7785;font-size:11.5px;margin-top:22px;line-height:1.6}
+.grp{margin:12px 0 6px}
+.grp-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:0 0 2px}
+.grp-t{font:600 12px var(--mono);letter-spacing:.06em;color:var(--text)}
+.grp-m{color:#6F7785;font:10px var(--mono)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0 2px}
+.chip{font:9.5px/1.5 var(--mono);color:var(--dim);border:1px solid var(--border);border-radius:4px;
+  padding:3px 6px;background:#0E1116}
+.chip b{color:var(--text);font-weight:600}
+.chk{display:grid;grid-template-columns:12px 200px 1fr 52px;gap:8px;align-items:baseline;
+  padding:5px 0;border-bottom:1px solid #1B1F27;font-size:10.5px}
+.chk:last-child{border-bottom:none}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.dot.pass{background:var(--green)}.dot.info,.dot.warn{background:var(--primary)}.dot.fail{background:var(--red)}
+.chk-n{color:var(--dim)}
+.chk-d{color:#6F7785;font:9.5px/1.45 var(--mono)}
+.chk-s{font:600 8.5px/1 var(--mono);letter-spacing:.08em;text-align:right}
+.chk-s.pass{color:var(--green)}.chk-s.info,.chk-s.warn{color:var(--primary)}.chk-s.fail{color:var(--red)}
+.hyp{display:flex;align-items:baseline;gap:8px;margin:12px 0 2px;flex-wrap:wrap}
+.hyp .rank{font:600 10px var(--mono);color:#6F7785}
+.hyp b{font-size:12px}
+.hyp .verdict{font:600 8.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;
+  padding:3px 5px;border-radius:3px;border:1px solid var(--border);color:var(--muted)}
+.hyp .verdict.hot{color:var(--primary);border-color:rgba(255,176,32,.5)}
+.hyp .verdict.warm{color:var(--info);border-color:rgba(99,179,255,.4)}
+.hyp .verdict.cold{color:#6F7785}
+details.method{margin-top:16px;border:1px solid var(--border);border-radius:10px;
+  background:var(--surface);padding:10px 14px}
+details.method summary{cursor:pointer;color:var(--muted);font:600 10px/1 var(--mono);
+  letter-spacing:.12em;text-transform:uppercase}
+details.method .inner{padding-top:6px}
+details.method h3{margin-top:14px}
+details.method p,details.method li{color:var(--muted);font-size:12px;max-width:110ch}
 """
 
 
-def render_html(coverage: dict[str, dict], groups: list[dict], splits: list[dict],
-                series_equity: list[dict], series_tt: list[dict], examples_html: str,
-                why_html: str) -> str:
-    by_key = {(g["symbol"], g["direction"]): g for g in groups}
-    mnq_pool = by_key.get(("MNQ", 0))
-    kpis = []
-    if mnq_pool:
-        kpis = [
-            ("Signals (MNQ)", f"{mnq_pool['n_usable']}", "opening-hour 5m FVGs with a next bar", "amber"),
-            ("Fill within 5m", pct(mnq_pool["fill_rate"]), f"95% CI {ci_pct(mnq_pool['fill_lo'], mnq_pool['fill_hi'])}", "blue"),
-            ("E[R]", f"{mnq_pool['e_r']:+.2f}", "fill = +1R, else −1R", "green" if mnq_pool["e_r"] > 0 else "red"),
-            ("Median gap", f"{fmt(mnq_pool['median_gap_pts'])} pts", "MNQ index points", "amber"),
-            ("Sessions", f"{mnq_pool['sessions']}", "09:30–10:30 ET windows", "blue"),
-        ]
-    kpi_html = "".join(
-        f'<div class="kpi {cls}"><div class="k">{k}</div><div class="v">{v}</div><div class="d">{d}</div></div>'
-        for k, v, d, cls in kpis
-    )
-
-    fill_groups = [g for g in groups if g["direction"] in DIRECTIONS]
-    chart_fill = svg_fill_rate(fill_groups) if fill_groups else "<p class='sub'>No data.</p>"
-    chart_equity = svg_equity(series_equity) if series_equity else "<p class='sub'>No data.</p>"
-    chart_tt = svg_tt_dist(series_tt) if series_tt else "<p class='sub'>No data.</p>"
-
-    mgc_cov = coverage.get("MGC", {})
-    mgc_note = ("MGC: no local 5m/1h CSV exists in this checkout under <code>reports/</code> or "
-                "<code>experiments/data</code>, so no MGC row is computed. The gold reports present "
-                "(<code>GOLD_6AM_RANGE</code>, <code>TRENDLINE_FVG/GOLD</code>) ship HTML/figures only, "
-                "and their XAUUSD spot source is a different instrument from MGC futures. "
-                "If an MGC 5m CSV is later placed under <code>reports/</code> or "
-                "<code>experiments/data</code>, the script picks it up automatically."
-                if mgc_cov.get("file") is None else "")
-
+def method_details(coverage: dict[str, dict], info: dict) -> str:
+    """One collapsed <details> holding all the prose: method, definitions, caveats."""
     mnq_cov = coverage.get("MNQ", {})
-    mnq_badge = (
-        f"{mnq_cov['bars']:,} bars · {mnq_cov['sessions']} opening-hour sessions"
-        if mnq_cov.get("file") else "MNQ: no local data"
+    mgc_cov = coverage.get("MGC", {})
+    mgc_note = (
+        "MGC: no local 5m/1h CSV exists in this checkout under <code>reports/</code> or "
+        "<code>experiments/data</code>, so no MGC row is computed. The gold reports present "
+        "(<code>GOLD_6AM_RANGE</code>, <code>TRENDLINE_FVG/GOLD</code>) ship HTML/figures only, "
+        "and their XAUUSD spot source is a different instrument from MGC futures. If an MGC 5m "
+        "CSV is later placed under <code>reports/</code> or <code>experiments/data</code>, the "
+        "script picks it up automatically."
+        if mgc_cov.get("file") is None else ""
     )
-    mnq_span = (
-        f"{mnq_cov['first_utc'][:10]} → {mnq_cov['last_utc'][:10]}"
-        if mnq_cov.get("file") else "–"
-    )
-    html_doc = f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Opening-hour 5m FVG follow-through — MNQ / MGC</title>
-<style>{CSS}</style></head>
-<body><div class="page">
-<div class="kicker">Research · Opening hour · Fair value gaps</div>
-<h1>Opening-hour 5m FVG follow-through: MNQ / MGC</h1>
-<div class="lede">First hour of the US regular session (<b>09:30–10:30 ET</b>) · 5m three-candle FVG ·
-direction = gap direction (bullish → long, bearish → short) · did price move fully back through the
-gap in the <b>next 5 minutes</b>, judged on intrabar high/low · MNQ 5m continuous futures,
-<b>{mnq_span}</b> ({mnq_cov.get('sessions', 0)} opening-hour session dates) · MGC: <b>no local data</b></div>
-<div class="badges">
-  <span class="badge hot">MNQ 5m · {mnq_badge}</span>
-  <span class="badge red">MGC: no local data</span>
-  <span class="badge">No costs / slippage</span>
-  <span class="badge">No lookahead</span>
-</div>
-
-<div class="kpis">{kpi_html}</div>
-
-<div class="panel callout">
-<h2>Bottom line</h2>
-<p>{verdict_text(groups)}</p>
-</div>
-
-<div class="panel">
-<h2>Methodology</h2>
+    return f"""
+<details class="method">
+<summary>Method &amp; caveats</summary>
+<div class="inner">
+<h3>Methodology</h3>
 <p><b>Interpretation implemented.</b> “1h opening” = the first hour of the US regular session,
 09:30–10:30 America/New_York, i.e. the 09:30 bar through the 10:25 bar (12 five-minute bars per
 session). This follows the repo's RTH convention at
@@ -1688,82 +1885,26 @@ signal's distance from entry close to the far gap edge.</p>
 (<code>tests/test_backtest_wm_mnq_integration.py:53–64</code>): <code>read_csv</code>, UTC parse,
 lower-case columns, <code>chart_patterns.features.normalize_ohlcv</code>. Timestamps are treated as
 bar-open (Dukascopy convention); sessions use <code>America/New_York</code> so DST is handled.</p>
-</div>
 
-<div class="panel">
-<h2>Data coverage</h2>
-{render_coverage(coverage)}
-<p class="sub" style="margin-top:8px">{mgc_note}</p>
-</div>
+<h3>Definitions</h3>
+<p><b>A (specified)</b> bullish: high &gt; zone top · bearish: low &lt; zone bottom; degenerate, the
+close already starts beyond the zone. <b>A′ (sensitivity)</b> bullish: high &gt; signal-bar high ·
+bearish: low &lt; signal-bar low; the informative continuation column. <b>A″ (sensitivity)</b> close
+beyond the signal-bar close, gap direction; close-only continuation. <b>B (current scoring)</b> full gap
+traversal: long low &lt;= bottom · short high &gt;= top; the report's ±1R score.</p>
+<p>EMA warmup signals: {info.get('warmup', 0)} (excluded from the 1h groups). Amber p = &lt; 0.05.
+Groups with missing context (e.g. no prior RTH close on the first date) are omitted. Gap/ATR uses the
+5m ATR14 at the signal. “First of cluster” keeps one signal per overlapping/nested gap cluster (same
+zone or ≤ 10 min apart). Sensitivity buckets: small (&lt; median) / large (≥ median).</p>
 
-<div class="panel">
-<h2>Results A — signal count, 5m fill rate, time-to-fill</h2>
-{render_table_a(groups, coverage)}
-<p class="caption">Fill 5m is the primary outcome (next bar only). Under that horizon every fill
-happens in the single next bar, so the median time-to-fill is 5 min by construction; the tt column is
-therefore the secondary 12-bar horizon. Matched base is not a p-value; compare it with the fill rate
-and its CI. Pooled rows combine both gap directions.</p>
-</div>
-
-<div class="panel">
-<h2>Results B — excursions and expectancy</h2>
-{render_table_b(groups)}
-<p class="caption">MFE/MAE are in the FVG-direction trade (long for bullish gaps, short for bearish),
-next-bar horizon, in MNQ index points. “Median dist to far edge” is the move actually needed from the
-signal close for a full fill; it is always ≥ the gap size used as R.</p>
-</div>
-
-<div class="panel">
-<h2>Sensitivity — gap size split at each group's median</h2>
-{render_splits(splits)}
-</div>
-
-<div class="panel">
-<h2>Chart 1 — 5m fill rate per symbol and direction</h2>
-{chart_fill}
-<p class="caption">Bars are fill rates; whiskers are Wilson 95% CIs. Dashed line = 50%.</p>
-</div>
-
-<div class="panel">
-<h2>Chart 2 — cumulative expectancy (equity) over the signal sequence</h2>
-{chart_equity}
-<p class="caption">Chronological cumulative sum of +1R (filled within 5m) / −1R (not filled), one
-step per signal. End labels give the final cumulative R.</p>
-</div>
-
-<div class="panel">
-<h2>Chart 3 — distribution of time-to-fill</h2>
-{chart_tt}
-<p class="caption">Counts of signals by the bar in which the gap was fully filled, within the 12-bar
-(1h) horizon; the last bucket is “not filled within 1h”. Same signals as the tables.</p>
-</div>
-
-<div class="panel">
-<h2>Candlestick examples</h2>
-<p>Each chart is one real trade drawn from the same 5m OHLC bars and the same signal list as the
-tables. <b>Entry</b> = market at the close of the FVG signal bar (the repo candle engine's fill
-convention); <b>target</b> = the far FVG edge (zone bottom for longs, zone top for shorts);
-<b>timeout</b> = close of the next 5m bar when the target is not hit; <b>no stop</b>. The amber outline
-is the signal bar, the shaded slot is the outcome bar, the dashed box is the FVG zone (top/bottom
-prices labelled), the dotted line is the target, and the diamond marks the exit (green = target,
-amber = timeout). <b>R</b> is the report's normalised score (+1R if the gap was fully filled within 5m,
-else −1R, R = gap size); <b>PnL</b> is the actual entry→exit point difference, so a filled trade can
-show negative points while scoring +1R (a fill is a retracement against the gap-direction entry).
-Each example is from a different session date; MGC has no local data, so every example is MNQ.</p>
-{examples_html}
-</div>
-
-{why_html}
-
-<div class="panel">
-<h2>Caveats</h2>
+<h3>Caveats</h3>
 <ul>
 <li><b>5m granularity of a 1h window.</b> Only twelve 5m bars per session are eligible, and “next 5
 minutes” is a single bar, so the primary fill rate is coarse (one bar decides) and per-direction
 samples are small.</li>
-<li><b>Data coverage.</b> MNQ only: {coverage.get('MNQ', {}).get('bars', 0):,} bars,
-{coverage.get('MNQ', {}).get('first_utc', '–')} → {coverage.get('MNQ', {}).get('last_utc', '–')} UTC,
-{coverage.get('MNQ', {}).get('sessions', 0)} session dates. MGC has no local 5m/1h data in this
+<li><b>Data coverage.</b> MNQ only: {mnq_cov.get('bars', 0):,} bars,
+{mnq_cov.get('first_utc', '–')} → {mnq_cov.get('last_utc', '–')} UTC,
+{mnq_cov.get('sessions', 0)} session dates. MGC has no local 5m/1h data in this
 checkout, so nothing is claimed for MGC.</li>
 <li><b>No costs or slippage</b> are modelled, and the ±1R expectancy is not a tradable P&amp;L: R is the
 gap size, while the move needed to fill is the distance from the signal close to the far edge
@@ -1778,14 +1919,96 @@ out-of-sample split; the matched baseline pools overlapping windows.</li>
 <li><b>Timestamp assumption.</b> Bars are treated as bar-open stamped; a close-stamped file would
 shift the opening window by one bar.</li>
 </ul>
-</div>
 
-<div class="foot">
-Generated by <code>fvg_opening_research.py</code> (deterministic, seed 42). Rerun:
+<h3>Data &amp; generation</h3>
+<p>{mgc_note}</p>
+<p>Generated by <code>fvg_opening_research.py</code> (deterministic, seed 42). Rerun:
 <code>stock-screener-ui/.venv/bin/python /workspaces/fvg-research/fvg_opening_research.py</code>.
 Machine-readable outputs: <code>out/summary.json</code>, <code>out/signals.csv</code>.
-FVG rule: <code>backtest/trendline_fvg.py:504–532</code>; data: <code>reports/MNQ_W_PATTERN/data/MNQ_5m_UTC.csv</code>.
+FVG rule: <code>backtest/trendline_fvg.py:504–532</code>;
+data: <code>reports/MNQ_W_PATTERN/data/MNQ_5m_UTC.csv</code>.</p>
 </div>
+</details>"""
+
+
+def render_html(coverage: dict[str, dict], groups: list[dict], splits: list[dict],
+                series_equity: list[dict], series_tt: list[dict], examples_html: str,
+                why_html: str, details_html: str) -> str:
+    by_key = {(g["symbol"], g["direction"]): g for g in groups}
+    mnq_pool = by_key.get(("MNQ", 0))
+    kpis = []
+    if mnq_pool:
+        kpis = [
+            ("Signals (MNQ)", f"{mnq_pool['n_usable']}", "next-bar FVGs", "amber"),
+            ("Fill within 5m", pct(mnq_pool["fill_rate"]), f"95% CI {ci_pct(mnq_pool['fill_lo'], mnq_pool['fill_hi'])}", "blue"),
+            ("E[R]", f"{mnq_pool['e_r']:+.2f}", "fill = +1R, else −1R", "green" if mnq_pool["e_r"] > 0 else "red"),
+            ("Median gap", f"{fmt(mnq_pool['median_gap_pts'])} pts", "MNQ index points", "amber"),
+            ("Sessions", f"{mnq_pool['sessions']}", "09:30–10:30 ET windows", "blue"),
+        ]
+    kpi_html = "".join(
+        f'<div class="kpi {cls}"><div class="k">{k}</div><div class="v">{v}</div><div class="d">{d}</div></div>'
+        for k, v, d, cls in kpis
+    )
+
+    fill_groups = [g for g in groups if g["direction"] in DIRECTIONS]
+    chart_fill = svg_fill_rate(fill_groups) if fill_groups else "<p class='sub'>No data.</p>"
+    chart_equity = svg_equity(series_equity) if series_equity else "<p class='sub'>No data.</p>"
+    chart_tt = svg_tt_dist(series_tt) if series_tt else "<p class='sub'>No data.</p>"
+
+    html_doc = f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Opening-hour 5m FVG follow-through — MNQ / MGC</title>
+<style>{CSS}</style></head>
+<body><div class="page">
+<div class="kicker">Research · Opening hour · Fair value gaps</div>
+<h1>Opening-hour 5m FVG follow-through</h1>
+{render_coverage(coverage)}
+
+<div class="kpis">{kpi_html}</div>
+
+<div class="panel">
+<h2>Direction rates</h2>
+{render_direction_rates(groups, coverage)}
+</div>
+
+<div class="panel">
+<h2>Excursions &amp; expectancy</h2>
+{render_excursions(groups)}
+</div>
+
+<div class="panel">
+<h2>Gap-size sensitivity</h2>
+{render_splits(splits)}
+</div>
+
+<div class="panel">
+<h2>Fill rate</h2>
+{chart_fill}
+<p class="caption">bars = fill rate · whiskers = Wilson 95% CI</p>
+</div>
+
+<div class="panel">
+<h2>Equity curve</h2>
+{chart_equity}
+<p class="caption">cumulative ±1R per signal</p>
+</div>
+
+<div class="panel">
+<h2>Time to fill</h2>
+{chart_tt}
+<p class="caption">signals per 5m bucket · 1h horizon</p>
+</div>
+
+<div class="panel">
+<h2>Candlestick examples</h2>
+<p class="caption">amber = signal · shaded = outcome · dashed = zone · diamond = exit</p>
+{examples_html}
+</div>
+
+{why_html}
+
+{details_html}
 </div></body></html>"""
     return html_doc
 
@@ -1881,7 +2104,8 @@ def main(argv=None) -> int:
 
     report = render_html(coverage, groups, splits, series_equity, series_tt,
                          render_examples(frames, all_signals),
-                         why_section(all_signals, context_info, checks) if all_signals else "")
+                         why_section(all_signals, context_info, checks) if all_signals else "",
+                         method_details(coverage, context_info))
     (outdir / "report.html").write_text(report, encoding="utf-8")
 
     sig_rows = []

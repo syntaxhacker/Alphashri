@@ -604,12 +604,14 @@ run80s = run_windows(c80s["runs"])
 fc5 = FC["NIFTY_5m"]["range"]
 fcs = FC["SENSEX_5m"]["range"]
 
+cov5 = next(c for c in COV if c["interval"] == "5m")
+cov1h = next(c for c in COV if c["interval"] == "1h")
 cards = [
-    ("0", "index volume on Yahoo", f"verified on all {sum(c['bars'] for c in COV):,} bars \u2014 no volume exists for ^NSEI/^BSESN"),
-    (f"{fc5['pearson_shape']:.2f}", "proxy vs futures volume", f"Pearson r of the 5m shape across 75 buckets, 23 overlapping sessions (Spearman \u03c1 {fc5['spearman_shape']:.2f})"),
-    (f"{S['NIFTY_1h']['top_slots'][0]['share']*100:.0f}%", "of NIFTY activity in the first hour", "09:15\u201310:15 bar share of duration-normalized activity, 2-year 1h sample"),
-    ("3/7", "hourly slots carry 50%", f"{run50} \u2014 80% needs 6/7 (NIFTY) or 5/7 (SENSEX)"),
-    ("Jul\u2013Sep", "quietest months", f"median daily range {min(m['median_daily_range'] for m in S['NIFTY_1h']['seasonal_month']):.0f} pts vs {max(m['median_daily_range'] for m in S['NIFTY_1h']['seasonal_month']):.0f} at the peak"),
+    (f"{cov5['days_covered']} / {cov1h['days_covered']}", "sessions \u00b7 5m / 1h"),
+    (f"{min(c['first'] for c in COV)[:10]} \u2192 {max(c['last'] for c in COV)[:10]}", "data window"),
+    (run50, "50% window"),
+    (hhmm(S["NIFTY_1h"]["top_slots"][0]["mod"]), "peak slot"),
+    (f"{fc5['pearson_shape']:.2f}", "proxy vs futures"),
 ]
 
 CSS = """
@@ -625,7 +627,12 @@ h1{font-size:30px;line-height:1.2;margin:0 0 8px;letter-spacing:-.02em}
 .card{border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:#f8fafc}
 .card .big{font-size:22px;font-weight:750;letter-spacing:-.02em}
 .card .lab{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-top:2px}
-.card .why{font-size:11.5px;color:var(--muted);margin-top:6px}
+.card .big.sm{font-size:13.5px;padding-top:5px}
+.statline{border-left:3px solid var(--nifty);background:#eff6ff;padding:8px 12px;border-radius:0 8px 8px 0;font-size:13px;margin:10px 0}
+.statline b{font-size:18px;margin-right:6px}
+.flab{font-size:13px}
+details.appx{margin-top:34px;background:#f8fafc}
+details.appx summary{font-size:13.5px}
 section{margin:0 0 44px}
 h2{font-size:20px;margin:0 0 4px;letter-spacing:-.01em}
 h2 .no{color:var(--muted);font-weight:600;margin-right:8px}
@@ -664,132 +671,107 @@ HTML = f"""<!DOCTYPE html>
 <body>
 <main>
 <header class="top">
-  <h1>NIFTY &amp; SENSEX \u2014 when does the Indian session actually move?</h1>
-  <p class="sub">A rebuild on a much larger Yahoo Finance sample: 5-minute bars for 60 sessions and 1-hour bars for 728 sessions per index, all in IST.</p>
-  <div class="meta">Source: yfinance 1.9.0 \u00b7 <code>^NSEI</code> \u00b7 <code>^BSESN</code> \u00b7 fetched 2026-12-23 \u00b7 report built by SubQ Savant 1.4 Free in OpenCode \u00b7 all times IST (Asia/Kolkata)</div>
+  <h1>NIFTY &amp; SENSEX intraday activity</h1>
 </header>
 
 <div class="cards">
-{''.join(f'<div class="card"><div class="big">{b}</div><div class="lab">{l}</div><div class="why">{w}</div></div>' for b, l, w in cards)}
+{''.join(f'<div class="card"><div class="big{" sm" if len(str(b)) > 12 else ""}">{b}</div><div class="lab">{l}</div></div>' for b, l in cards)}
 </div>
 
 <section>
 <h2><span class="no">01</span>Data actually returned</h2>
-<p class="lede">Yahoo was reachable from here. Each request was fetched with retry/backoff; the table records what came back, not what was asked for.</p>
 <div class="fig">
 {coverage_table()}
-<div class="cap">Requested <span class="mono">60d</span>/<span class="mono">730d</span>; Yahoo returned <b>60 sessions</b> of 5m bars and <b>728 sessions spanning 2024-01-09 \u2192 2026-12-23</b> for 1h (more calendar time than the 730d request \u2014 recorded as returned). Saved under <span class="mono">data/*.pkl</span>.</div>
+<div class="cap">60d/730d requested</div>
 </div>
-<div class="callout warn"><b>Index volume is zero on Yahoo.</b> The Volume column is <b>0</b> on every one of the {sum(c['bars'] for c in COV):,} bars (NIFTY 5m 4,497; NIFTY 1h 5,084; SENSEX 5m 4,497; SENSEX 1h 5,087). Nothing in this report is volume for an index \u2014 every activity number is a price-based proxy, stated as such.</div>
+<div class="statline"><b>0</b> Yahoo index volume &middot; all {sum(c['bars'] for c in COV):,} bars</div>
 </section>
 
 <section>
-<h2><span class="no">02</span>Activity proxies per 24h IST clock</h2>
-<p class="lede">Median bar range (H\u2013L, area) and median body |C\u2013O| (dashed line) per time-of-day slot. Activity lives only inside the shaded 09:15\u201315:30 session, so the 24h axis is the honest frame: the session is a quarter of the clock.</p>
+<h2><span class="no">02</span>Proxies</h2>
 <div class="fig">
 {fig_profiles()}
-<div class="cap">Same shape at both granularities: a sharp open burst that decays by ~11:00, a mild lift into the close. NIFTY 5m bars at 15:15\u201315:20 are stale (53%/78% zero-range) and are excluded from the medians \u2014 the 2-year 1h panel is the trustworthy close view. SENSEX 5m y-axis is clipped at 200 pts (the 15:20 bar is 357).</div>
 </div>
 </section>
 
 <section>
-<h2><span class="no">03</span>Concentration of movement</h2>
-<p class="lede">Slots ranked by activity (median range per \u221aminute). The curve answers: how few minutes of the session carry half of the movement?</p>
+<h2><span class="no">03</span>Concentration</h2>
 <div class="fig">
 {fig_concentration()}
-<div class="cap"><b>2-year 1h:</b> NIFTY 50% after 3 of 7 slots ({run50}), 80% after 6 of 7 (all but 12:15). SENSEX: same 50% set, 80% after 5 of 7 ({run80s}). <b>5m:</b> NIFTY 50% after {S['NIFTY_5m']['conc_range_50']['minutes_needed']} of 75 slots, 80% after {S['NIFTY_5m']['conc_range_80']['minutes_needed']} \u2014 front-loaded at both granularities.</div>
+<div class="cap">50% = {run50}</div>
 </div>
 </section>
 
 <section>
-<h2><span class="no">04</span>Open ramp vs close ramp</h2>
+<h2><span class="no">04</span>Open vs close</h2>
 <div class="fig">
 {fig_ramp()}
-<div class="cap">On 5m bars the opening 30 min is ~2\u00d7 its uniform share of daily movement for both indices; the SENSEX close also ramps (last 30 min 16.9%). NIFTY's 5m close is underestimated by stale bars \u2014 on the 2-year 1h data the final 15 min still carries 6.2% of movement vs 4.0% uniform.</div>
 </div>
 </section>
 
 <section>
 <h2><span class="no">05</span>Weekday split</h2>
-<p class="lede">Five-weekday profile, normalized to each index's own session median so blue and orange are directly comparable. One Saturday session exists in the sample (n=1) and is excluded.</p>
 <div class="fig">
 {fig_weekday()}
-<div class="cap">Weekdays are remarkably flat: median daily range NIFTY 496\u2013535 pts, SENSEX 1,561\u20131,778 pts across Mon\u2013Fri. The intraday shape repeats identically every weekday \u2014 no single day owns the open or the close. The 15:15 bar is 15 minutes, hence its low bars.</div>
 </div>
 </section>
 
 <section>
-<h2><span class="no">06</span>Volatility heatmap \u00b7 30-min \u00d7 weekday</h2>
-<p class="lede">Median 5m range per 30-minute block and weekday, divided by the session median (1.0 = a typical 5-minute bar).</p>
+<h2><span class="no">06</span>Volatility heatmap</h2>
 <div class="fig">
 {fig_heatmap()}
-<div class="cap">The open block is 2\u20133\u00d7 a typical bar on every weekday for both indices; the mid-day blocks sit near or below 1.0. Weekday columns are near-identical \u2014 the time-of-day effect dwarfs the weekday effect. The NIFTY 15:15 row understates the close (stale bars); SENSEX's last row is erratic.</div>
+<div class="cap">30m &times; weekday &divide; session median</div>
 </div>
 </section>
 
 <section>
-<h2><span class="no">07</span>Realized volatility per \u221aminute</h2>
+<h2><span class="no">07</span>Realized vol</h2>
 <div class="fig">
 {fig_rv()}
-<div class="cap">Duration-fair realized vol (RMS of 1h log returns \u221aminute): NIFTY \u2248 {next(p['rms_ret_bps_sqrtmin'] for p in S['NIFTY_1h']['profile'] if p['mod'] == 555):.1f} bps/\u221amin at the open vs {min(p['rms_ret_bps_sqrtmin'] for p in S['NIFTY_1h']['profile']):.1f} at the quietest slot. Average daily realized vol: NIFTY {n1_rv:.2f}% (2y 1h), SENSEX {S['SENSEX_1h']['avg_daily_rv_pct']:.2f}%. The 15:15 bar is 15 min, normalized accordingly.</div>
 </div>
 </section>
 
 <section>
-<h2><span class="no">08</span>Does the proxy track real volume?</h2>
-<p class="lede">Cross-check against genuine NIFTY futures 1-minute volume already on disk (23 sessions, 2026-11-16 \u2192 2026-12-17, 8,625 minutes). If the range proxy is honest, its minute-of-day shape should follow the real volume shape on the overlapping days.</p>
+<h2><span class="no">08</span>Proxy vs volume</h2>
 <div class="fig">
 {fig_scatter()}
-<div class="cap"><b>Validated for NIFTY:</b> shape r = {fc5['pearson_shape']:.2f} (Spearman {fc5['spearman_shape']:.2f}), within-day r = {fc5['pearson_within_day']:.2f}, daily totals r = {FC['NIFTY_5m']['day_totals']['pearson']:.2f}. SENSEX is weaker as expected (r = {fcs['pearson_shape']:.2f}, \u03c1 = {fcs['spearman_shape']:.2f}) \u2014 it is a different index from the NIFTY futures. The 1h shape uses only 7 buckets, so treat it as weak evidence; its day-total r = {FC['NIFTY_1h']['day_totals']['pearson']:.2f}.</div>
+<div class="cap">Shape r {fc5['pearson_shape']:.2f} &middot; within-day {fc5['pearson_within_day']:.2f}</div>
 </div>
 </section>
 
 <section>
-<h2><span class="no">09</span>Monthly and seasonal variation</h2>
+<h2><span class="no">09</span>Seasonal</h2>
 <div class="fig">
 {fig_seasonal()}
-<div class="cap">Every calendar month has n = 56\u201368 sessions (2.9 years), so the July\u2013September dip is not a small-sample artefact \u2014 for NIFTY the median daily range falls to ~{min(m['median_daily_range'] for m in S['NIFTY_1h']['seasonal_month']):.0f} pts from ~{max(m['median_daily_range'] for m in S['NIFTY_1h']['seasonal_month']):.0f} in the active months.</div>
 </div>
 <div class="fig">
 {fig_monthly_ts()}
-<div class="cap">Month-by-month view of the same data: the summer lull recurs each year rather than coming from a single episode.</div>
 </div>
 </section>
 
 <section>
-<h2><span class="no">10</span>Top activity slots</h2>
+<h2><span class="no">10</span>Top slots</h2>
 <div class="grid2">
-<div class="fig"><b style="font-size:13px">NIFTY \u00b7 1h slots (2-year sample)</b>{top_table("NIFTY")}
-<div class="cap">* 15-minute bar. Share = slot's part of duration-normalized activity.</div></div>
-<div class="fig"><b style="font-size:13px">SENSEX \u00b7 1h slots (2-year sample)</b>{top_table("SENSEX")}
-<div class="cap">Same ranking, same shape.</div></div>
+<div class="fig"><b class="flab">NIFTY &middot; 1h</b>{top_table("NIFTY")}
+<div class="cap">* 15-min bar</div></div>
+<div class="fig"><b class="flab">SENSEX &middot; 1h</b>{top_table("SENSEX")}</div>
 </div>
 </section>
 
-<section>
-<h2><span class="no">11</span>Methodology &amp; caveats</h2>
+<details class="appx">
+<summary>Method &amp; caveats</summary>
 <ul class="tight">
-<li><b>Proxies, not volume.</b> Yahoo carries no volume for indices, so activity is measured as bar range (H\u2013L), body |C\u2013O|, bar-to-bar |\u0394C| and realized volatility. None of these is presented as volume anywhere in this report.</li>
-<li><b>Barbed wire on the close.</b> NIFTY 5m bars at 15:15 and 15:20 are zero-range 53%/78% of the time \u2014 stale prints, excluded from medians. SENSEX 5m has no zero bars but its close is erratic (15:20 median range 357 pts) \u2014 treat 5m close detail with care; the 2-year 1h panel is the stable view. 1h bars have 3\u20135 zero-range bars in 5,000.</li>
-<li><b>1h granularity.</b> Only 7 slots per session (the last is 15 min), so 1h concentration and correlation numbers are coarse; they are quoted as such and never over-interpreted.</li>
-<li><b>Futures cross-check.</b> The NIFTY futures pkl is a 23-session sample from a different instrument (futures, with real volume) \u2014 it validates the shape, not the level. Correlation uses bucket means; within-day uses day-demeaned bars.</li>
-<li><b>Timezone.</b> All slot arithmetic is IST wall-clock (Asia/Kolkata); every session is 09:15\u201315:30 inclusive.</li>
-<li><b>No fabrication.</b> Every number in this report is read from the pickled Yahoo frames under <span class="mono">data/</span> or the futures pkl; the scripts are <span class="mono">fetch_yf_indices.py</span>, <span class="mono">analyze_indices.py</span> and <span class="mono">build_report.py</span>.</li>
+<li><b>Proxies, not volume.</b> Range (H&ndash;L), body |C&ndash;O|, |&Delta;C|, realized vol.</li>
+<li><b>Yahoo index volume = 0</b> on all {sum(c['bars'] for c in COV):,} bars; futures pkl = real volume, 23 sessions.</li>
+<li><b>Stale close:</b> NIFTY 5m 15:15/15:20 zero-range 53%/78%; SENSEX 15:20 = 357 pts.</li>
+<li><b>1h:</b> 7 slots per session (last 15 min).</li>
+<li><b>IST:</b> Asia/Kolkata wall-clock; 09:15&ndash;15:30.</li>
+<li>Generated by fetch_yf_indices.py &middot; analyze_indices.py &middot; build_report.py.</li>
 </ul>
-</section>
-
-<section>
-<h2><span class="no">A</span>Appendix \u2014 the old single-session illustration</h2>
-<details class="appx" open>
-<summary>SENSEX futures 1m volume, 2026-12-22 (n = 1 session, illustrative only \u2014 kept from the previous report, not used for any statistic)</summary>
-<div style="margin-top:10px">{appendix_svg()}</div>
-<div class="cap">This is the only locally available true SENSEX volume: one session. It is shown for continuity only; no median, window or generalisation is computed from it.</div>
+<div style="margin-top:12px"><b class="flab">SENSEX futures 1m &middot; 2026-12-22 (n=1)</b>
+{appendix_svg()}
+<div class="cap">Illustrative only &middot; not used</div></div>
 </details>
-</section>
-
-<footer>
-yfinance 1.9.0 data fetched 2026-12-23 \u00b7 NIFTY = ^NSEI, SENSEX = ^BSESN \u00b7 futures reference: reports/NIFTY_OPEN_CLOSE_EDA/data/futures_1m.pkl \u00b7 generated by build_report.py \u00b7 all figures inline SVG, no external assets.
-</footer>
 </main>
 </body>
 </html>
