@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from typing import Dict, List, Optional
-import asyncio
+import functools
+import threading
 
 import config
 
@@ -18,6 +19,28 @@ from .portfolio_risk import validate_can_open_position
 from .portfolio_state import restore_state, restore_position, reset_daily
 
 console = Console()
+
+
+def _synchronized(method):
+    """Run a SharedPortfolioManager method under the instance lock.
+
+    Every strategy in a bot shares one portfolio, and status/monitor paths
+    read it too, so check-then-act sequences (risk gate -> cash debit ->
+    position insert, position pop -> cash credit -> trade record) must be one
+    atomic section. The lock is re-entrant because public methods call each
+    other (open_position -> can_open_position, close_position ->
+    _record_trade).
+    """
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        lock = getattr(self, "_lock", None)
+        if lock is None:
+            # Tolerate instances built via object.__new__ (tests, restores).
+            lock = threading.RLock()
+            self._lock = lock
+        with lock:
+            return method(self, *args, **kwargs)
+    return wrapper
 
 
 class SharedPortfolioManager:
@@ -59,7 +82,7 @@ class SharedPortfolioManager:
         self._strategy_trade_counts: Dict[int, int] = {}
 
         self._trade_counter = 0
-        self._lock = asyncio.Lock()
+        self._lock = threading.RLock()
 
         self.daily_pnl = 0.0
         self.daily_trades = 0
@@ -68,10 +91,12 @@ class SharedPortfolioManager:
         # appends then keep it exact in trade order until the day rolls over.
         self._realized_split_day = self.day_start
 
+    @_synchronized
     def _generate_trade_id(self) -> str:
         self._trade_counter += 1
         return f"TRADE-{self._trade_counter:06d}"
 
+    @_synchronized
     def set_strategy_allocation(
         self,
         strategy_id: int,
@@ -86,12 +111,14 @@ class SharedPortfolioManager:
             max_positions=max_positions,
         )
 
+    @_synchronized
     def get_strategy_capital(self, strategy_id: int) -> float:
         if strategy_id not in self.strategy_allocations:
             return 0.0
         alloc = self.strategy_allocations[strategy_id]
         return self.initial_capital * alloc.allocation_pct
 
+    @_synchronized
     def get_strategy_available_capital(self, strategy_id: int) -> float:
         if strategy_id not in self.strategy_allocations:
             return 0.0
@@ -99,16 +126,20 @@ class SharedPortfolioManager:
         allocated = self.initial_capital * alloc.allocation_pct
         return max(0, allocated - alloc.capital_used)
 
+    @_synchronized
     def get_total_capital_used(self) -> float:
         return sum(alloc.capital_used for alloc in self.strategy_allocations.values())
 
+    @_synchronized
     def get_total_positions(self) -> int:
         return sum(alloc.positions_count for alloc in self.strategy_allocations.values())
 
+    @_synchronized
     def get_symbol_exposure(self, symbol: str) -> float:
         from .portfolio_risk import get_symbol_exposure as _get_symbol_exposure
         return _get_symbol_exposure(self, symbol)
 
+    @_synchronized
     def can_open_position(
         self,
         strategy_id: int,
@@ -117,6 +148,7 @@ class SharedPortfolioManager:
     ) -> tuple:
         return validate_can_open_position(self, strategy_id, symbol, trade_value)
 
+    @_synchronized
     def open_position(
         self,
         strategy_id: int,
@@ -170,6 +202,7 @@ class SharedPortfolioManager:
         console.print(f"[green]✓ Position opened: {strategy_name} - {side.value} {quantity} {symbol} @ ₹{entry_price:.2f}[/green]")
         return position
 
+    @_synchronized
     def close_position(
         self,
         strategy_id: int,
@@ -244,6 +277,7 @@ class SharedPortfolioManager:
 
         return trade
 
+    @_synchronized
     def update_prices(self, prices: Dict[str, float]):
         for key, position in self.positions.items():
             if position.symbol in prices:
@@ -336,6 +370,7 @@ class SharedPortfolioManager:
         except Exception:
             return None
 
+    @_synchronized
     def _record_trade(self, trade: CompletedTrade):
         """Append a completed trade and update the rolling aggregates.
 
@@ -390,6 +425,7 @@ class SharedPortfolioManager:
             self._realized_today = realized_today
         return self._realized_before_today, self._realized_today
 
+    @_synchronized
     def get_portfolio_status(self) -> dict:
         total_position_value = sum(
             pos.current_price * pos.quantity
@@ -444,6 +480,7 @@ class SharedPortfolioManager:
             'strategies_count': len(self.strategy_allocations),
         }
 
+    @_synchronized
     def get_strategy_status(self, strategy_id: int) -> Optional[dict]:
         if strategy_id not in self.strategy_allocations:
             return None
@@ -476,12 +513,14 @@ class SharedPortfolioManager:
             'trades_count': trades_count,
         }
 
+    @_synchronized
     def get_all_strategy_statuses(self) -> List[dict]:
         return [
             self.get_strategy_status(strategy_id)
             for strategy_id in self.strategy_allocations.keys()
         ]
 
+    @_synchronized
     def get_positions_by_strategy(self, strategy_id: int) -> List[dict]:
         return [
             {**position_to_dict(pos), **self._position_pnl_fields(pos)}
@@ -489,6 +528,7 @@ class SharedPortfolioManager:
             if pos.strategy_id == strategy_id
         ]
 
+    @_synchronized
     def get_all_positions(self) -> List[dict]:
         return [
             {
@@ -502,12 +542,15 @@ class SharedPortfolioManager:
             for pos in self.positions.values()
         ]
 
+    @_synchronized
     def restore_state(self, state: dict):
         restore_state(self, state)
 
+    @_synchronized
     def restore_position(self, pos_data: dict):
         restore_position(self, pos_data)
 
+    @_synchronized
     def reset_daily(self):
         reset_daily(self)
 
