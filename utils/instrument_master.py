@@ -30,6 +30,11 @@ DEFAULT_INSTRUMENT_PATH = (
 
 _LOCK = threading.Lock()
 _ENTRIES: dict[tuple[str, int, int], "_Entry"] = {}
+#: Versions being parsed right now, keyed like ``_ENTRIES``.  The first caller
+#: for a key decodes outside the lock; the rest wait for it instead of each
+#: decoding the same ~48 MB file, and readers of an already-cached version
+#: never touch this.
+_INFLIGHT: dict[tuple[str, int, int], threading.Event] = {}
 
 
 class _Entry:
@@ -49,6 +54,9 @@ def _resolved(path) -> Path:
 def _entry(path, strict: bool = False) -> "_Entry | None":
     """Return the cached entry for ``path``, parsing it once if needed.
 
+    The JSON decode runs outside ``_LOCK``: one caller per file version parses
+    while the others wait on that version's in-flight event, so a slow parse
+    never blocks readers of an already-cached version and never runs twice.
     ``strict`` re-raises read/parse errors (for callers that had their own
     error branch) instead of reporting the file as unavailable.
     """
@@ -59,11 +67,22 @@ def _entry(path, strict: bool = False) -> "_Entry | None":
         return None
 
     key = (str(resolved), stat.st_mtime_ns, stat.st_size)
-    with _LOCK:
-        entry = _ENTRIES.get(key)
-        if entry is not None:
-            return entry
+    while True:
+        with _LOCK:
+            entry = _ENTRIES.get(key)
+            if entry is not None:
+                return entry
+            inflight = _INFLIGHT.get(key)
+            if inflight is None:
+                inflight = threading.Event()
+                _INFLIGHT[key] = inflight
+                break  # this caller owns the parse; the rest wait below
+        # Never hold the lock while waiting for (or doing) the decode.
+        inflight.wait()
+        # The owner either published the entry or failed without caching; a
+        # failure leaves the next waiter free to retry.
 
+    try:
         try:
             with open(resolved, encoding="utf-8") as fh:
                 rows = json.load(fh)
@@ -77,12 +96,23 @@ def _entry(path, strict: bool = False) -> "_Entry | None":
             return None
 
         entry = _Entry(rows)
-        # Keep only the newest version of this path: the file is huge and old
-        # versions must not pin memory for the process lifetime.
-        for old_key in [k for k in _ENTRIES if k[0] == key[0]]:
-            _ENTRIES.pop(old_key, None)
-        _ENTRIES[key] = entry
+        with _LOCK:
+            # Keep only the newest version of this path: the file is huge and
+            # old versions must not pin memory for the process lifetime.  A
+            # stale parse that finishes late must not evict a newer entry.
+            for old_key in [
+                k
+                for k in _ENTRIES
+                if k[0] == key[0] and k != key and k[1] <= key[1]
+            ]:
+                _ENTRIES.pop(old_key, None)
+            _ENTRIES[key] = entry
         return entry
+    finally:
+        with _LOCK:
+            if _INFLIGHT.get(key) is inflight:
+                del _INFLIGHT[key]
+        inflight.set()
 
 
 def load_instruments(path=None, strict: bool = False) -> list:

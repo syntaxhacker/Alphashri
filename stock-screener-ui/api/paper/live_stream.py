@@ -250,19 +250,58 @@ class _Feed:
         self.token = token
         self.key_to_sym = key_to_sym
         self.subscribers: dict[int, _Subscriber] = {}
+        # Guards ``subscribers``: SSE connect/disconnect threads mutate it while
+        # the Upstox callback thread iterates it in broadcast().
+        self._subscribers_lock = threading.Lock()
+        # Guards start(): concurrent first subscribers must not start two threads.
+        self._start_lock = threading.Lock()
+        self._started = False
         self.closed = threading.Event()
         self.thread = threading.Thread(
             target=self._run, name="paper-live-feed", daemon=True
         )
 
     def start(self) -> None:
-        self.thread.start()
+        with self._start_lock:
+            if self._started or self.closed.is_set():
+                return
+            self._started = True
+            self.thread.start()
 
     def stop(self) -> None:
         self.closed.set()
 
+    def is_dead(self) -> bool:
+        """True once this feed can no longer deliver to anyone."""
+        if self.closed.is_set():
+            return True
+        with self._start_lock:
+            return self._started and not self.thread.is_alive()
+
+    def add_subscriber(self, subscriber: _Subscriber) -> bool:
+        """Attach ``subscriber``; False when the feed is already dead."""
+        with self._subscribers_lock:
+            if self.closed.is_set():
+                return False
+            self.subscribers[id(subscriber)] = subscriber
+            return True
+
+    def remove_subscriber(self, subscriber: _Subscriber) -> bool:
+        """Detach ``subscriber``; True when no subscriber is left."""
+        with self._subscribers_lock:
+            self.subscribers.pop(id(subscriber), None)
+            return not self.subscribers
+
+    def subscriber_count(self) -> int:
+        with self._subscribers_lock:
+            return len(self.subscribers)
+
     def broadcast(self, event: dict) -> None:
-        for subscriber in list(self.subscribers.values()):
+        # Snapshot under the lock, then hand out: subscribe/unsubscribe run on
+        # other threads and must never mutate the dict mid-delivery.
+        with self._subscribers_lock:
+            subscribers = tuple(self.subscribers.values())
+        for subscriber in subscribers:
             subscriber.offer(event)
 
     def _run(self) -> None:
@@ -336,6 +375,9 @@ class _Feed:
                     streamer_instance.disconnect()
                 except Exception:
                     pass
+            # Mark the feed dead so the next subscribe replaces it instead of
+            # reusing a handle whose thread has exited.
+            self.closed.set()
 
 
 class _Subscription:
@@ -363,30 +405,52 @@ class _LiveFeedHub:
     ) -> _Subscription:
         keys = tuple(sorted(set(instrument_keys)))
         key_to_sym = {v: k for k, v in sym_to_key.items()}
-        with self._lock:
-            feed = self._feeds.get(keys)
-            if feed is None:
-                feed = _Feed(keys, token, key_to_sym)
-                self._feeds[keys] = feed
-                feed.start()
-            subscriber = _Subscriber(loop, maxsize)
-            feed.subscribers[id(subscriber)] = subscriber
+        while True:
+            stale = None
+            with self._lock:
+                feed = self._feeds.get(keys)
+                if feed is not None and feed.is_dead():
+                    # The upstream thread exited; a later subscriber must get
+                    # a live feed, never this dead handle.
+                    self._feeds.pop(keys, None)
+                    stale = feed
+                    feed = None
+                if feed is None:
+                    feed = _Feed(keys, token, key_to_sym)
+                    self._feeds[keys] = feed
+                subscriber = _Subscriber(loop, maxsize)
+                added = feed.add_subscriber(subscriber)
+                if not added:
+                    # Lost a race with the feed closing: replace and retry.
+                    if self._feeds.get(keys) is feed:
+                        self._feeds.pop(keys, None)
+                    stale = feed
+            if stale is not None:
+                # Never start/stop a thread while holding the hub lock.
+                stale.stop()
+            if added:
+                break
+        # start() is idempotent and runs outside the hub lock.
+        feed.start()
         return _Subscription(feed, subscriber)
 
     def unsubscribe(self, subscription: _Subscription) -> None:
         subscription.subscriber.close()
         feed = subscription.feed
         with self._lock:
-            feed.subscribers.pop(id(subscription.subscriber), None)
-            if not feed.subscribers and self._feeds.get(feed.keys) is feed:
+            empty = feed.remove_subscriber(subscription.subscriber)
+            if empty and self._feeds.get(feed.keys) is feed:
                 del self._feeds[feed.keys]
-                feed.stop()
+            else:
+                empty = False
+        if empty:
+            feed.stop()
 
     def subscriber_count(self, instrument_keys: list[str]) -> int:
         keys = tuple(sorted(set(instrument_keys)))
         with self._lock:
             feed = self._feeds.get(keys)
-            return len(feed.subscribers) if feed else 0
+            return feed.subscriber_count() if feed else 0
 
 
 _hub = _LiveFeedHub()

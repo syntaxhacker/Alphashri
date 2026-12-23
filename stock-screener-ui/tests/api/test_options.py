@@ -319,6 +319,30 @@ class TestOptionsEndpoints:
         assert data["underlying"] == "NIFTY"
         assert [e["date"] for e in data["expiries"]] == dates
 
+    def test_get_expiries_resolves_instrument_key_off_the_event_loop(
+        self, client: TestClient, monkeypatch
+    ):
+        """The stock-level key lookup can decode the 48 MB master: never inline."""
+        import threading
+        from unittest.mock import patch
+
+        threads = {}
+
+        def fake_key(underlying):
+            threads["key"] = threading.current_thread()
+            return "NSE_INDEX|Nifty 50"
+
+        async def fake_fetch(*args, **kwargs):
+            threads["loop"] = threading.current_thread()
+            return {"status": "success", "data": []}
+
+        monkeypatch.setattr("api.options.get_instrument_key", fake_key)
+        with patch("api.options.fetch_upstox", new=fake_fetch):
+            response = client.get("/api/options/expiries/OFFLOOP")
+
+        assert response.status_code == 200
+        assert threads["key"] is not threads["loop"]
+
     def test_get_expiries_missing_token_is_503(self, client: TestClient, monkeypatch):
         """
         No UPSTOX_ANALYTICS_TOKEN and no cached listing -> structured 503.

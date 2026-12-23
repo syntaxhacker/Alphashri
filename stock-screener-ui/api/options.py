@@ -555,7 +555,9 @@ async def get_expiries(underlying: str):
     expiries = []
 
     try:
-        instrument_key = get_instrument_key(underlying)
+        # The stock-level lookup may decode the ~48 MB instrument master; keep
+        # it off the event loop.
+        instrument_key = await asyncio.to_thread(get_instrument_key, underlying)
         data = await fetch_upstox("/option/contract", {"instrument_key": instrument_key})
 
         if data.get("status") == "success" and data.get("data"):
@@ -1214,7 +1216,9 @@ async def get_spot_price(underlying: str):
     # preferred REST version falls through to the other so a single bad
     # endpoint cannot blank the report's ticker. ``ws`` is resolved by
     # :mod:`api.reports_api.nifty_ws` — a direct caller here gets the REST path.
-    instrument_key = get_instrument_key(underlying)
+    # The key lookup can touch the ~48 MB instrument master, so resolve it off
+    # the event loop.
+    instrument_key = await asyncio.to_thread(get_instrument_key, underlying)
     source = spot_source()
     if source == "v2":
         rest_sources = ["v2"]

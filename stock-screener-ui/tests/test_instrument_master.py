@@ -161,6 +161,45 @@ def test_concurrent_first_calls_parse_once(master_file, monkeypatch):
     assert all(result is results[0] for result in results)
 
 
+def test_cached_reader_is_not_blocked_by_a_slow_parse(tmp_path, monkeypatch):
+    """The decode runs outside the lock: a cached master stays readable while
+    another thread is parsing a different (slow) one."""
+    cached = tmp_path / 'cached.json'
+    cached.write_text(json.dumps([_row('CACHED')]), encoding='utf-8')
+    slow = tmp_path / 'slow.json'
+    slow.write_text(json.dumps([_row('SLOW')]), encoding='utf-8')
+    assert instrument_master.load_instruments(cached)
+
+    parse_started = threading.Event()
+    release = threading.Event()
+    real_load = json.load
+
+    def controlled_load(handle):
+        if Path(handle.name).resolve() == slow.resolve():
+            parse_started.set()
+            release.wait(5)
+        return real_load(handle)
+
+    monkeypatch.setattr(instrument_master.json, 'load', controlled_load)
+    parsed = []
+    worker = threading.Thread(
+        target=lambda: parsed.append(instrument_master.load_instruments(slow))
+    )
+    worker.start()
+    try:
+        assert parse_started.wait(5), 'slow parse never started'
+        started = time.monotonic()
+        rows = instrument_master.load_instruments(cached)
+        elapsed = time.monotonic() - started
+    finally:
+        release.set()
+        worker.join(10)
+
+    assert rows and rows[0]['trading_symbol'] == 'CACHED'
+    assert elapsed < 1.0, f'cached reader waited {elapsed:.2f}s behind the parse'
+    assert parsed and parsed[0][0]['trading_symbol'] == 'SLOW'
+
+
 def test_view_is_built_once_per_file_version(master_file):
     builds = []
 

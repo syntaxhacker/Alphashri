@@ -383,6 +383,77 @@ def fake_streamers(monkeypatch):
         streamer.disconnected.set()
 
 
+class TestSubscriberRegistryConcurrency:
+    """C4: the registry is mutated by SSE threads while the Upstox callback
+    thread broadcasts; that must never lose a tick or kill the feed."""
+
+    KEYS = ["NSE_EQ|INE002A01018"]
+    MAPPING = {"RELIANCE": "NSE_EQ|INE002A01018"}
+
+    async def test_concurrent_subscribe_unsubscribe_during_broadcast_loses_nothing(
+        self,
+    ):
+        import api.paper.live_stream as mod
+
+        loop = asyncio.get_running_loop()
+        feed = mod._Feed(tuple(self.KEYS), "tok", {})
+        stable = mod._Subscriber(loop, maxsize=10_000)
+        assert feed.add_subscriber(stable)
+
+        stop = threading.Event()
+        errors = []
+
+        def churn():
+            try:
+                while not stop.is_set():
+                    sub = mod._Subscriber(loop, maxsize=8)
+                    if feed.add_subscriber(sub):
+                        feed.remove_subscriber(sub)
+            except BaseException as exc:  # noqa: BLE001 - asserted below
+                errors.append(exc)
+
+        churn_thread = threading.Thread(target=churn)
+        churn_thread.start()
+        total = 500
+        try:
+            for i in range(total):
+                feed.broadcast({"type": "price", "i": i})
+        finally:
+            stop.set()
+            churn_thread.join(10)
+
+        assert not errors
+        assert not churn_thread.is_alive()
+        await _wait_until(lambda: stable.queue.qsize() == total)
+        received = [stable.queue.get_nowait()["i"] for _ in range(total)]
+        assert received == list(range(total))
+        assert stable.dropped == 0
+
+    async def test_dead_feed_is_replaced_instead_of_reused(self, fake_streamers):
+        import api.paper.live_stream as mod
+
+        hub = mod._LiveFeedHub()
+        loop = asyncio.get_running_loop()
+        first = hub.subscribe(self.KEYS, self.MAPPING, "tok", loop)
+        try:
+            await _wait_until(lambda: fake_streamers and fake_streamers[0].subscribed)
+            dead_feed = first.feed
+            dead_feed.stop()  # what a streamer exception does to the thread
+            await asyncio.to_thread(dead_feed.thread.join, 3)
+            assert not dead_feed.thread.is_alive()
+
+            second = hub.subscribe(self.KEYS, self.MAPPING, "tok", loop)
+            try:
+                # A dead handle must never be handed out again: a fresh
+                # upstream connection is started for the new subscriber.
+                await _wait_until(lambda: len(fake_streamers) == 2)
+                assert second.feed is not dead_feed
+            finally:
+                hub.unsubscribe(second)
+        finally:
+            hub.unsubscribe(first)
+
+
 class TestSharedUpstreamFanOut:
     """One upstream feed per key-set, fanned out to every SSE subscriber."""
 
