@@ -33,6 +33,186 @@ export const BOUNDARY_COLORS = PATTERN_BOUNDARY;
  */
 const PATTERN_COLORS = PATTERN_SERIES_COLORS;
 
+// ----- Stable option leaves ------------------------------------------------
+// ECharts deep-clones the whole option on every `setOption` and re-creates the
+// model for components whose option object changed identity, even when the
+// content is identical. Price ticks rebuild this option from fresh arrays, so
+// every leaf that does not depend on the data is shared: unchanged references
+// let a merge-mode host diff the tick down to the series data only.
+const AXIS_FONT_SIZE = typeSize("micro");
+
+const COMPACT_TOOLTIP = { show: false } as const;
+const HIDE_OVERLAP = { hideOverlap: true } as const;
+
+const CANDLE_ITEM_STYLE = {
+  color: MARKER_BORDER,
+  color0: SCALE_BLUE[6],
+  borderColor: MARKER_BORDER,
+  borderColor0: SCALE_BLUE[6],
+} as const;
+const HIGH_PIVOT_STYLE = { color: NEGATIVE } as const;
+const LOW_PIVOT_STYLE = { color: POSITIVE } as const;
+
+const COMPACT_Y_AXIS = { type: "value", scale: true, show: false } as const;
+const FULL_Y_AXIS = {
+  type: "value",
+  scale: true,
+  show: true,
+  axisLabel: { fontSize: AXIS_FONT_SIZE, color: CHART_MUTED },
+  splitLine: { lineStyle: { color: CHART_SPLIT } },
+} as const;
+
+const formatAxisTick = (value: string) => formatChartTick(value);
+const formatAxisPointerLabel = (p: { value?: unknown }) =>
+  formatChartTimestamp(String(p.value ?? ""));
+
+const gridCache = new Map<string, Record<string, unknown>>();
+function gridFor(compact: boolean, large: boolean, showZoom: boolean): Record<string, unknown> {
+  const key = `${compact}|${large}|${showZoom}`;
+  const cached = gridCache.get(key);
+  if (cached) return cached;
+  const grid = compact
+    ? { left: 2, right: 2, top: 6, bottom: 2 }
+    : {
+        left: large ? 64 : 54,
+        right: large ? 96 : 64,
+        top: large ? 48 : 32,
+        bottom: showZoom ? (large ? 64 : 52) : 42,
+      };
+  gridCache.set(key, grid);
+  return grid;
+}
+
+const tooltipCache = new Map<string, Record<string, unknown>>();
+function tooltipFor(market?: ChartMarket): Record<string, unknown> {
+  // `undefined` and an explicit "india" format identically, so they share.
+  const key = market ?? "india";
+  const cached = tooltipCache.get(key);
+  if (cached) return cached;
+  const tooltip = chartTooltip(
+    "axis",
+    (params: unknown) => formatPatternTooltip(params, market),
+    {
+      axisPointer: { type: "cross", label: { formatter: formatAxisPointerLabel } },
+    },
+  );
+  tooltipCache.set(key, tooltip);
+  return tooltip;
+}
+
+const EMPTY_LEGEND = {
+  show: false,
+  top: 0,
+  left: "center",
+  itemWidth: 14,
+  itemHeight: 8,
+  textStyle: { color: CHART_MUTED, fontSize: AXIS_FONT_SIZE },
+  data: [] as string[],
+} as const;
+
+const dataZoomCache = new Map<boolean, Array<Record<string, unknown>>>();
+function dataZoomFor(large: boolean): Array<Record<string, unknown>> {
+  const cached = dataZoomCache.get(large);
+  if (cached) return cached;
+  const zoom = [
+    { type: "inside", throttle: 50 },
+    {
+      type: "slider",
+      height: large ? 22 : 18,
+      bottom: large ? 12 : 6,
+      borderColor: CHART_SPLIT,
+      textStyle: { color: CHART_MUTED, fontSize: AXIS_FONT_SIZE },
+    },
+  ];
+  dataZoomCache.set(large, zoom);
+  return zoom;
+}
+
+const xAxisCache = new WeakMap<ChartCandle[], Map<boolean, XAxisEntry>>();
+interface XAxisEntry {
+  length: number;
+  last: string | undefined;
+  axis: Record<string, unknown>;
+}
+function xAxisFor(candles: ChartCandle[], compact: boolean): Record<string, unknown> {
+  let byCompact = xAxisCache.get(candles);
+  if (!byCompact) {
+    byCompact = new Map();
+    xAxisCache.set(candles, byCompact);
+  }
+  const last = candles.length > 0 ? candles[candles.length - 1]!.t : undefined;
+  const cached = byCompact.get(compact);
+  // Length/last-bar guard: an appended candle invalidates even though the
+  // array identity stayed the same. Price-only edits keep the axis valid.
+  if (cached && cached.length === candles.length && cached.last === last) return cached.axis;
+  const axis = {
+    type: "category",
+    data: candles.map((c) => c.t),
+    show: !compact,
+    boundaryGap: true,
+    axisLabel: { fontSize: AXIS_FONT_SIZE, color: CHART_MUTED, formatter: formatAxisTick },
+    axisLine: { lineStyle: { color: CHART_SPLIT } },
+  };
+  byCompact.set(compact, { length: candles.length, last, axis });
+  return axis;
+}
+
+const lineStyleCache = new Map<string, Record<string, unknown>>();
+function lineStyleFor(
+  color: string,
+  selected: boolean,
+  large: boolean,
+  singlePoint: boolean,
+): Record<string, unknown> {
+  const key = `${color}|${selected ? 1 : 0}|${large ? 1 : 0}|${singlePoint ? 1 : 0}`;
+  const cached = lineStyleCache.get(key);
+  if (cached) return cached;
+  const style = {
+    width: selected ? (large ? 3 : 2.5) : large ? 2 : 1.5,
+    color,
+    type: selected ? "solid" : "dashed",
+    opacity: singlePoint ? 0 : selected ? 1 : 0.8,
+  };
+  lineStyleCache.set(key, style);
+  return style;
+}
+
+const endLabelCache = new Map<string, Record<string, unknown>>();
+function endLabelFor(name: string, color: string, selected: boolean): Record<string, unknown> {
+  const key = `${name}|${color}|${selected ? 1 : 0}`;
+  const cached = endLabelCache.get(key);
+  if (cached) return cached;
+  const label = {
+    show: true,
+    formatter: name,
+    color,
+    fontSize: AXIS_FONT_SIZE,
+    fontWeight: selected ? 600 : 400,
+    distance: 6,
+    padding: [2, 4],
+    borderRadius: 3,
+    backgroundColor: CHART_OVERLAY,
+  };
+  endLabelCache.set(key, label);
+  return label;
+}
+
+interface OptionMemoEntry {
+  args: readonly unknown[];
+  option: Record<string, unknown>;
+}
+// Keyed by the candles array so one chart's rebuild cannot evict another's and
+// the entry dies with the data it was built from.
+const optionMemo = new WeakMap<ChartCandle[], OptionMemoEntry>();
+
+function sameArgs(a: readonly unknown[], b: readonly unknown[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 const candleAxisCache = new WeakMap<ChartCandle[], AxisIndex>();
 
 /** Axis parsing is O(n); repeated builds over the same candles reuse it. */
@@ -134,8 +314,33 @@ export interface PatternChartOptionInput {
  * the detector's boundary trendlines, and breakout/target/stop guides. Used by
  * the card sparkline, the detail chart, and the fullscreen view so the geometry
  * is identical everywhere.
+ *
+ * Memoised on the identity of its inputs (one entry): a parent re-render that
+ * forwards the same candles/hit/flags reuses the previous option object, so
+ * identity-keyed hosts and effects do not repaint for nothing.
  */
-export function buildPatternChartOption({
+export function buildPatternChartOption(input: PatternChartOptionInput): Record<string, unknown> {
+  const args: readonly unknown[] = [
+    input.candles,
+    input.trendlines,
+    input.hit,
+    input.overlays,
+    input.selectedPatternId,
+    input.selectedStartDate,
+    input.selectedInstanceKey,
+    input.compact,
+    input.showZoom,
+    input.large,
+    input.market,
+  ];
+  const cached = optionMemo.get(input.candles);
+  if (cached && sameArgs(cached.args, args)) return cached.option;
+  const option = buildPatternChartOptionUncached(input);
+  optionMemo.set(input.candles, { args, option });
+  return option;
+}
+
+function buildPatternChartOptionUncached({
   candles,
   trendlines,
   hit,
@@ -183,12 +388,7 @@ export function buildPatternChartOption({
       type: "candlestick",
       name: hit?.symbol ?? "Price",
       data: candles.map((c) => [c.o, c.c, c.l, c.h]),
-      itemStyle: {
-        color: MARKER_BORDER,
-        color0: SCALE_BLUE[6],
-        borderColor: MARKER_BORDER,
-        borderColor0: SCALE_BLUE[6],
-      },
+      itemStyle: CANDLE_ITEM_STYLE,
       barMaxWidth: compact ? 5 : 12,
       silent: compact,
       z: 1,
@@ -268,31 +468,16 @@ export function buildPatternChartOption({
         connectNulls: true,
         silent: true,
         data: pointsToSparseSeriesData(points, times.length),
-        lineStyle: {
-          width: group.selected ? (large ? 3 : 2.5) : large ? 2 : 1.5,
-          color,
-          type: group.selected ? "solid" : "dashed",
-          opacity: singlePoint ? 0 : group.selected ? 1 : 0.8,
-        },
+        lineStyle: lineStyleFor(color, group.selected, large, singlePoint),
         // Inline pattern name at the end of the first boundary line, so each
         // dashed/solid line is labelled on the chart itself (not just the legend).
         endLabel:
           !compact && lineIndex === 0
-            ? {
-                show: true,
-                formatter: seriesName,
-                color,
-                fontSize: typeSize("micro"),
-                fontWeight: group.selected ? 600 : 400,
-                distance: 6,
-                padding: [2, 4],
-                borderRadius: 3,
-                backgroundColor: CHART_OVERLAY,
-              }
+            ? endLabelFor(seriesName, color, group.selected)
             : undefined,
         // Overlapping end labels (sibling instances close together) hide
         // instead of painting over each other.
-        labelLayout: !compact && lineIndex === 0 ? { hideOverlap: true } : undefined,
+        labelLayout: !compact && lineIndex === 0 ? HIDE_OVERLAP : undefined,
         z: group.selected ? 3 : 2,
       });
     });
@@ -326,7 +511,7 @@ export function buildPatternChartOption({
         symbol: "triangle",
         symbolRotate: 180,
         symbolSize: markerSize,
-        itemStyle: { color: NEGATIVE },
+        itemStyle: HIGH_PIVOT_STYLE,
         z: 4,
         data: highs.map((p) => [p.index, p.price]),
       });
@@ -339,64 +524,33 @@ export function buildPatternChartOption({
         symbol: "triangle",
         symbolRotate: 0,
         symbolSize: markerSize,
-        itemStyle: { color: POSITIVE },
+        itemStyle: LOW_PIVOT_STYLE,
         z: 4,
         data: lows.map((p) => [p.index, p.price]),
       });
     }
   }
 
-  const fontSize = typeSize("micro");
-
   return {
     animation: false,
-    grid: compact
-      ? { left: 2, right: 2, top: 6, bottom: 2 }
-      : { left: large ? 64 : 54, right: large ? 96 : 64, top: large ? 48 : 32, bottom: showZoom ? (large ? 64 : 52) : 42 },
-    tooltip: compact
-      ? { show: false }
-      : chartTooltip(
-          "axis",
-          (params: unknown) => formatPatternTooltip(params, market),
-          {
-            axisPointer: {
-              type: "cross",
-              label: { formatter: (p: { value?: unknown }) => formatChartTimestamp(String(p.value ?? "")) },
-            },
-          },
-        ),
+    grid: gridFor(compact, large, showZoom),
+    tooltip: compact ? COMPACT_TOOLTIP : tooltipFor(market),
     legend: compact
       ? undefined
-      : {
-          show: legendData.length > 0,
-          top: 0,
-          left: "center",
-          itemWidth: 14,
-          itemHeight: 8,
-          textStyle: { color: CHART_MUTED, fontSize },
-          data: legendData,
-        },
-    dataZoom: showZoom
-      ? [
-          { type: "inside", throttle: 50 },
-          { type: "slider", height: large ? 22 : 18, bottom: large ? 12 : 6, borderColor: CHART_SPLIT, textStyle: { color: CHART_MUTED, fontSize } },
-        ]
-      : undefined,
-    xAxis: {
-      type: "category",
-      data: times,
-      show: !compact,
-      boundaryGap: true,
-      axisLabel: { fontSize, color: CHART_MUTED, formatter: (value: string) => formatChartTick(value) },
-      axisLine: { lineStyle: { color: CHART_SPLIT } },
-    },
-    yAxis: {
-      type: "value",
-      scale: true,
-      show: !compact,
-      axisLabel: { fontSize, color: CHART_MUTED },
-      splitLine: { lineStyle: { color: CHART_SPLIT } },
-    },
+      : legendData.length > 0
+        ? {
+            show: true,
+            top: 0,
+            left: "center",
+            itemWidth: 14,
+            itemHeight: 8,
+            textStyle: { color: CHART_MUTED, fontSize: AXIS_FONT_SIZE },
+            data: legendData,
+          }
+        : EMPTY_LEGEND,
+    dataZoom: showZoom ? dataZoomFor(large) : undefined,
+    xAxis: xAxisFor(candles, compact),
+    yAxis: compact ? COMPACT_Y_AXIS : FULL_Y_AXIS,
     series: series as never,
   };
 }
