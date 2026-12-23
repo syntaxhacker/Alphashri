@@ -24,11 +24,17 @@ VERSIONS = ROOT / "db" / "migrations" / "versions"
 REVISION = "rdi1a2b3c4d5e"
 
 TABLE = "pattern_hits"
-# dropped index -> column it served (and the wider indexes that still lead with it)
+# dropped index -> column it served (and the wider indexes that still lead with it).
+# ix_ph_job_created / ix_ph_tf_dedupe were added later (phi1a2b3c4d5e) and also
+# lead with job_id / timeframe, so the planner is free to pick them for the
+# prefix lookup instead of the older wider indexes.
 REDUNDANT = {
-    "ix_pattern_hits_job_id": ("job_id", ("ix_pattern_hits_job_status", "ix_ph_job_tf_conf")),
+    "ix_pattern_hits_job_id": (
+        "job_id",
+        ("ix_pattern_hits_job_status", "ix_ph_job_tf_conf", "ix_ph_job_created"),
+    ),
     "ix_pattern_hits_symbol": ("symbol", ("ix_pattern_hits_symbol_timeframe", "ix_ph_dedupe_identity")),
-    "ix_pattern_hits_timeframe": ("timeframe", ("ix_ph_tf_conf",)),
+    "ix_pattern_hits_timeframe": ("timeframe", ("ix_ph_tf_conf", "ix_ph_tf_dedupe")),
 }
 
 
