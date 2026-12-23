@@ -88,15 +88,19 @@ describe("chartPatterns patch notification", () => {
       finished_at: null,
       data_through: null,
       error: null,
-      provenance: { scan_reused: false, detector_version: "v1" },
-    } as JobDTO;
+      provenance: { scan_reused: false, candles_cached: 0, candles_fetched: 0, prefilter_dropped: null, detector_version: 1, data_through: null },
+    };
     const onJob = vi.fn();
     const off = subscribeToFields(["job"], onJob);
     try {
       setJob(job);
       expect(onJob).toHaveBeenCalledTimes(1);
       // The 2-10s poll rebuilds the DTO every tick; equal content must stay quiet.
-      setJob({ ...job, provenance: { ...job.provenance } } as JobDTO);
+      const reDelivered: JobDTO = {
+        ...job,
+        provenance: job.provenance ? { ...job.provenance } : job.provenance,
+      };
+      setJob(reDelivered);
       expect(onJob).toHaveBeenCalledTimes(1);
       // A real progress step still reaches the panel.
       setJob({ ...job, done: 3 });
