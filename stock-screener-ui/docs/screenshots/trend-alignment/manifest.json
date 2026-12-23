@@ -1,7 +1,7 @@
 {
   "feature": "trend-alignment",
   "route": "/screener?view=vis&vis=trend",
-  "head": "beffd018ed76e9659ab2c0614a32a35b4082e2f6",
+  "head": "612e51d8a3125420976623f0d9f5b549d24d45e5",
   "viewports": [1600],
   "capture": "Primary chart capture: live app QA capture from the MAIN tree (.artifacts-pr658/qa-trend-viz-nolabels.png, 1600x1000, night theme, qa@test.com, Nifty 50 universe, 'Trend alignment · 50 stocks · as of 23:59') taken AFTER symbol label chips were removed per user request, transplanted byte-for-byte as trend-alignment-chart-1600.png and read back (no label chips; logos/circles only). The clicked-dock capture (.artifacts-pr658/qa-trend-viz-clicked.png, as of 23:48) pre-dates label removal and is kept as click-through evidence; its visible chips are removed in the shipped code. Touched source files are byte-identical between MAIN and this worktree after transplant (sha256-verified). No route mocking evident in the frames (real snapshot values). The other five PNGs in this folder pre-date this PR on develop (moved here by 0d356fb10); they are listed so the manifest covers every PNG in the folder, and each was read back when this manifest was written. Follow-up (fix/trend-x-domain-clamp): trend-alignment-xclamp-1600.png added as the new primary state (chart-xclamp-initial) for the p2-p98 initial-X-window clamp; its manifest head is that fix's src commit.",
   "sha256": {

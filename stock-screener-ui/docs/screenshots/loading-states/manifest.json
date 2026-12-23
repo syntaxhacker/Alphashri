@@ -1,7 +1,7 @@
 {
   "feature": "loading-states",
   "route": "/patterns",
-  "head": "beffd018ed76e9659ab2c0614a32a35b4082e2f6",
+  "head": "612e51d8a3125420976623f0d9f5b549d24d45e5",
   "captured": "2026-12-23T02:12:00+05:30..2026-12-23T02:17:00+05:30",
   "viewports": [1600],
   "note": "PR #867 loading-state evidence at 1600x1000 dark theme, captured against the running dev app (vite :5173, API :8765) logged in as qa@test.com. Loading frames are produced by Playwright route holds (the matched chart-patterns request is delayed, never fulfilled) so the real app code paints its own placeholder; nothing in the app is stubbed or edited. Every PNG was read back and checked: dark shell, the named state visible, no console errors during capture.",
