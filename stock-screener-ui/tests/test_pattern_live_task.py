@@ -1364,6 +1364,73 @@ def test_prune_failure_still_saves_hits(monkeypatch, tmp_path):
     assert len(batches) == 2
 
 
+def test_db_persist_failure_jsonl_fallback_is_bounded(monkeypatch, tmp_path, capsys):
+    """A broken DB for many flushes rotates the fallback instead of filling disk."""
+    from api_server_fastapi import _pattern_live_save_hits_sync
+
+    def _boom(job):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr("chart_patterns.store.save_job", _boom)
+    monkeypatch.setattr("api_server_fastapi._PATTERN_LIVE_JSONL_MAX_BYTES", 1024)
+
+    for index in range(40):
+        hits = [
+            {"symbol": f"S{index:03d}{part}", "pattern_id": "bull_flag", "note": "x" * 120}
+            for part in range(3)
+        ]
+        assert _pattern_live_save_hits_sync("15m", hits, tmp_path) == 0
+
+    segments = list(tmp_path.glob("hits-*.jsonl*"))
+    assert 1 < len(segments) <= 3  # active + at most two backups
+    assert all(path.stat().st_size <= 1024 for path in segments)
+    active = next(path for path in segments if path.name.endswith(".jsonl"))
+    assert "S0392" in active.read_text()  # newest batch retained
+    assert capsys.readouterr().out.count("DB hit persist failed") == 1
+
+
+def test_bounded_jsonl_oversized_batch_keeps_newest(tmp_path):
+    from api_server_fastapi import _pattern_live_append_bounded_jsonl
+
+    path = tmp_path / "hits.jsonl"
+    records = [{"i": index, "pad": "x" * 100} for index in range(50)]
+
+    written = _pattern_live_append_bounded_jsonl(path, records, max_bytes=500, keep=2)
+
+    assert 0 < written < len(records)
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    assert lines[-1]["i"] == 49  # newest kept
+    assert path.stat().st_size <= 500
+
+
+def test_jsonl_fallback_warns_once_per_episode(monkeypatch, tmp_path, capsys):
+    from api_server_fastapi import _pattern_live_save_hits_sync
+
+    state = {"fail": True}
+
+    def save_job(job):
+        if state["fail"]:
+            raise RuntimeError("db down")
+        return dict(job)
+
+    monkeypatch.setattr("chart_patterns.store.save_job", save_job)
+    monkeypatch.setattr("chart_patterns.store.delete_hits_for", lambda *a, **k: 0)
+    monkeypatch.setattr(
+        "chart_patterns.store.save_hits_batch",
+        lambda entries: sum(len(hits) for _job, hits in entries),
+    )
+
+    for _ in range(5):
+        _pattern_live_save_hits_sync("15m", [_hit("AAA")], tmp_path)
+    assert capsys.readouterr().out.count("DB hit persist failed") == 1
+
+    state["fail"] = False
+    _pattern_live_save_hits_sync("15m", [_hit("BBB")], tmp_path)  # success ends episode
+    state["fail"] = True
+    _pattern_live_save_hits_sync("15m", [_hit("CCC")], tmp_path)
+    assert capsys.readouterr().out.count("DB hit persist failed") == 1
+
+
 def test_live_job_counters_track_distinct_symbols_today(monkeypatch, tmp_path):
     """total/done on the daily job = distinct symbols flushed today per tf."""
     from api_server_fastapi import _pattern_live_save_hits_sync

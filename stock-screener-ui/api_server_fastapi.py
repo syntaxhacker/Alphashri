@@ -774,17 +774,81 @@ def _pattern_live_make_hit_sink(buffer: list):
     return _sink
 
 
-def _pattern_live_append_hits_jsonl(hits, log_dir) -> int:
-    """Append hits as JSONL to ``{log_dir}/hits-YYYYMMDD.jsonl`` (DB fallback)."""
+#: DB-fallback hit JSONL bounds: rotate at 50 MB and keep the active file plus
+#: two previous segments (same tail-keeping convention as start.sh's API log
+#: rotation). A broken DB during a long live session therefore cannot fill the
+#: disk: worst case is (backups + active) * cap = 150 MB per day.
+_PATTERN_LIVE_JSONL_MAX_BYTES = 50 * 1024 * 1024
+_PATTERN_LIVE_JSONL_BACKUPS = 2
+
+
+def _pattern_live_rotate_jsonl(path, keep: int) -> None:
+    """Shift ``path`` -> ``path.1`` -> ... -> ``path.keep``, dropping the oldest."""
+    oldest = path.with_name(f"{path.name}.{keep}")
+    try:
+        oldest.unlink()
+    except FileNotFoundError:
+        pass
+    for index in range(keep - 1, 0, -1):
+        source = path.with_name(f"{path.name}.{index}")
+        if source.exists():
+            source.replace(path.with_name(f"{path.name}.{index + 1}"))
+    if path.exists():
+        path.replace(path.with_name(f"{path.name}.1"))
+
+
+def _pattern_live_append_bounded_jsonl(path, records, *, max_bytes=None, keep=None) -> int:
+    """Append JSONL ``records`` to ``path``, rotating at ``max_bytes``.
+
+    Keeps ``keep`` previous segments. Newest data wins: a single batch larger
+    than the cap keeps only its newest whole lines that fit. Returns the
+    number of records actually written (``0`` when even one line exceeds the
+    cap). Never raises for an oversized batch -- callers still handle I/O
+    errors as before.
+    """
     import json
 
+    max_bytes = _PATTERN_LIVE_JSONL_MAX_BYTES if max_bytes is None else max_bytes
+    keep = _PATTERN_LIVE_JSONL_BACKUPS if keep is None else keep
+    lines = [json.dumps(record, default=str) + "\n" for record in records]
+    if not lines:
+        return 0
+    if max_bytes <= 0:
+        with path.open("a", encoding="utf-8") as fh:
+            fh.writelines(lines)
+        return len(lines)
+    size = path.stat().st_size if path.exists() else 0
+    if size + sum(len(line.encode("utf-8")) for line in lines) > max_bytes:
+        _pattern_live_rotate_jsonl(path, keep)
+        size = 0
+    kept: list[str] = []
+    used = size
+    for line in reversed(lines):  # newest first: drop the oldest overflow
+        length = len(line.encode("utf-8"))
+        if used + length > max_bytes:
+            break
+        kept.append(line)
+        used += length
+    kept.reverse()
+    if kept:
+        with path.open("a", encoding="utf-8") as fh:
+            fh.writelines(kept)
+    return len(kept)
+
+
+def _pattern_live_append_hits_jsonl(hits, log_dir) -> int:
+    """Append hits as JSONL to ``{log_dir}/hits-YYYYMMDD.jsonl`` (DB fallback).
+
+    Size-bounded (see :func:`_pattern_live_append_bounded_jsonl`): the daily
+    file rotates instead of growing without limit while the DB is down.
+    """
     directory = PathlibPath(log_dir)
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"hits-{datetime.now(config.IST).strftime('%Y%m%d')}.jsonl"
-    with path.open("a", encoding="utf-8") as fh:
-        for hit in hits:
-            fh.write(json.dumps(hit, default=str) + "\n")
-    return len(hits)
+    # Serialize rotation+append: concurrent timeframe flushes must not
+    # interleave a rename with another writer's append.
+    with _PATTERN_LIVE_SINK_LOCK:
+        return _pattern_live_append_bounded_jsonl(path, hits)
 
 
 # Live-sink retention/counter state (process-local; a restart simply
@@ -796,6 +860,9 @@ _PATTERN_LIVE_DAY_SYMBOLS: dict[tuple[str, str], set[str]] = {}  # (date, tf) ->
 _PATTERN_LIVE_SYMBOL_NAMES: dict[str, str | None] | None = None  # symbol -> name; None = queued, "" = no name
 # Alert dedupe keys: (IST date, symbol, timeframe, pattern_id, direction, start_date).
 _PATTERN_LIVE_ALERT_SEEN: set = set()
+# Timeframes already warned about in the current DB-failure episode (a
+# successful save clears the tf, so the next episode warns once again).
+_PATTERN_LIVE_JSONL_WARNED: set[str] = set()
 
 
 def _pattern_live_reset_sink_state() -> None:
@@ -806,6 +873,7 @@ def _pattern_live_reset_sink_state() -> None:
         _PATTERN_LIVE_DAY_SYMBOLS.clear()
         _PATTERN_LIVE_SYMBOL_NAMES = None
         _PATTERN_LIVE_ALERT_SEEN.clear()
+        _PATTERN_LIVE_JSONL_WARNED.clear()
 
 
 def _pattern_live_load_symbol_names() -> dict[str, str]:
@@ -1027,7 +1095,9 @@ def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
     ``name`` are enriched from the cached instruments name map (fail-soft:
     nameless hits still save). A prune failure only logs (and retries next
     flush) -- it never blocks saving. On any other DB failure the same hits
-    are appended to JSONL and 0 is returned -- this never raises.
+    are appended to the size-bounded JSONL fallback and 0 is returned --
+    this never raises, and the failure warns once per episode (a successful
+    save ends the episode).
     """
     tf = str(timeframe or "1m")[:8]
     normalized = []
@@ -1124,9 +1194,19 @@ def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
                 print(f"[PatternsLive] hit dedupe failed tf={tf}: {de}; continuing")
         # Alerts are driven by the poll loop from a pre-flush snapshot, not
         # here -- the finally-flush path must never alert.
-        return int(_cp_store.save_hits_batch([(job_id, normalized)]) or 0)
+        saved = int(_cp_store.save_hits_batch([(job_id, normalized)]) or 0)
+        with _PATTERN_LIVE_SINK_LOCK:
+            _PATTERN_LIVE_JSONL_WARNED.discard(tf)  # episode over
+        return saved
     except Exception as e:
-        print(f"[PatternsLive] DB hit persist failed tf={tf}: {e}; falling back to JSONL")
+        with _PATTERN_LIVE_SINK_LOCK:
+            first = tf not in _PATTERN_LIVE_JSONL_WARNED
+            _PATTERN_LIVE_JSONL_WARNED.add(tf)
+        if first:
+            print(
+                f"[PatternsLive] DB hit persist failed tf={tf}: {e}; "
+                "falling back to bounded JSONL"
+            )
         try:
             _pattern_live_append_hits_jsonl(normalized, log_dir)
         except Exception as je:
