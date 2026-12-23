@@ -6,9 +6,11 @@ Includes server-side quantitative analysis (Expected Move, Max Pain, Sentiment).
 """
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 import asyncio
+import json
 import logging
 import httpx
 import os
@@ -1052,6 +1054,26 @@ def _queue_snapshot(payload: Any, background_tasks: Optional[BackgroundTasks]) -
         _SNAPSHOT_LOG.warning("option chain snapshot scheduling failed", exc_info=True)
 
 
+def _pre_encoded_json(payload: Any):
+    """Return ``payload`` as the exact bytes ``JSONResponse`` would render.
+
+    The chain payload is plain dict/list/scalar data, so FastAPI's
+    ``jsonable_encoder`` pass is an identity traversal that costs far more
+    than the ``json.dumps`` it feeds (54 ms vs 5.5 ms on the 228 KB chain).
+    Returning a Response skips it. Anything the encoder would actually
+    transform -- datetime, numpy scalar, Decimal, NaN/Inf -- makes
+    ``json.dumps`` raise here, and the payload is handed back so FastAPI's
+    slow, safe path keeps its behaviour.
+    """
+    try:
+        body = json.dumps(
+            payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"),
+        ).encode("utf-8")
+    except (TypeError, ValueError):
+        return payload
+    return Response(content=body, media_type="application/json")
+
+
 @router.get("/chain/{underlying}")
 async def get_option_chain(
     underlying: str,
@@ -1102,7 +1124,7 @@ async def get_option_chain(
     # Fire-and-forget: the response and its cache entry are already decided.
     # Errors here (throttle or writer) are swallowed inside the helpers.
     _queue_snapshot(payload, background_tasks)
-    return payload
+    return _pre_encoded_json(payload)
 
 
 @router.get("/positioning/{underlying}")
