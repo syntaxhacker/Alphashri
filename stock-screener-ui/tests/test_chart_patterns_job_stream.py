@@ -537,3 +537,83 @@ def test_jobs_stream_reaches_stream_handler_and_job_lookup_still_works(
         assert client.get("/api/chart-patterns/jobs/unknown").status_code == 404
     finally:
         release.set()
+
+
+# --------------------------------------------------------------------------- #
+# Lifecycle: disconnect mid-stream, concurrent streams
+# --------------------------------------------------------------------------- #
+def test_stream_early_client_disconnect_unsubscribes(cp_store, monkeypatch):
+    """A disconnect mid-stream cancels the generator and drops the subscriber.
+
+    Drives the response with real ASGI semantics (uvicorn advertises spec
+    2.3, so Starlette races the stream against ``http.disconnect`` and
+    cancels it). The generator's ``finally`` is the only cleanup for the
+    registry entry; a leaked subscriber would keep consuming publishes.
+    """
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+    job_id, release = _seed_running_job()
+    try:
+        async def _scenario():
+            response = await job_stream.job_status_stream(job_id=job_id)
+            assert job_stream.subscriber_count(job_id) == 1
+            disconnected = asyncio.Event()
+            sent: list[str] = []
+
+            async def receive():
+                await disconnected.wait()
+                return {"type": "http.disconnect"}
+
+            async def send(message):
+                sent.append(message["type"])
+
+            scope = {
+                "type": "http", "method": "GET", "path": "/api/chart-patterns/jobs/stream",
+                "headers": [], "query_string": b"job_id=" + job_id.encode(),
+                "asgi": {"version": "3.0", "spec_version": "2.3"},
+            }
+            task = asyncio.create_task(response(scope, receive, send))
+            # The connected frame is sent, then the generator waits for events.
+            for _ in range(50):
+                if sent:
+                    break
+                await asyncio.sleep(0.01)
+            assert sent
+            disconnected.set()  # client gone mid-stream, no terminal status
+            await asyncio.wait_for(task, timeout=5)
+            assert job_stream.subscriber_count(job_id) == 0
+
+        asyncio.run(_scenario())
+    finally:
+        release.set()
+
+
+def test_many_concurrent_streams_fan_out_and_cleanup(monkeypatch):
+    """25 streams for one job each get the terminal frame, then unregister."""
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+
+    async def _scenario():
+        subs = [job_stream.subscribe("cpj_many") for _ in range(25)]
+        gens = [
+            job_stream.event_stream(
+                sub,
+                {"job_id": "cpj_many", "status": "running", "done": 0, "total": 10},
+                heartbeat_sec=1.0, max_sec=5.0,
+            )
+            for sub in subs
+        ]
+        first = await asyncio.gather(*(anext(gen) for gen in gens))
+        assert all("event: connected" in frame for frame in first)
+        job_stream.publish_status({
+            "job_id": "cpj_many", "status": "completed", "done": 10, "total": 10,
+        })
+        rest = await asyncio.wait_for(
+            asyncio.gather(*(anext(gen) for gen in gens)), timeout=5,
+        )
+        assert all('"status": "completed"' in frame for frame in rest)
+        # The next iteration returns; every generator runs its finally.
+        for gen in gens:
+            with pytest.raises(StopAsyncIteration):
+                await gen.__anext__()
+        assert job_stream.subscriber_count("cpj_many") == 0
+
+    asyncio.run(_scenario())
