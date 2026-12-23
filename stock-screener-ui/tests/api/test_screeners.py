@@ -9,34 +9,16 @@ from unittest.mock import patch, MagicMock
 from datetime import datetime
 import sys
 from pathlib import Path
-import types
 import random
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-# Setup stub for tradingview_screener before importing api_server
-if 'tradingview_screener' not in sys.modules:
-    stub = types.ModuleType('tradingview_screener')
-    # Permissive stubs: scanner profiles build their filters at import time
-    # (e.g. Column('close') >= 10), so plain `object` would raise
-    # TypeError('object() takes no arguments') and MagicMock lacks ordering.
-    class _StubColumn:
-        def __init__(self, *args, **kwargs):
-            pass
+# One consistent stub across the suite (see tests/tv_stub.py) before
+# importing api_server: scanner profiles build Column filters at import time.
+from tests.tv_stub import install as _install_tv_stub
 
-        def __getattr__(self, name):
-            return lambda *args, **kwargs: self
-
-        def _compare(self, other):
-            return self
-
-        __eq__ = __ne__ = __lt__ = __le__ = __gt__ = __ge__ = _compare
-        __hash__ = object.__hash__
-
-    stub.Query = MagicMock()
-    stub.Column = _StubColumn
-    sys.modules['tradingview_screener'] = stub
+_install_tv_stub()
 
 from api_server_fastapi import (
     PREWARM_SCREENERS,

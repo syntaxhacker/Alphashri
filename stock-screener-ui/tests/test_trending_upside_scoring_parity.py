@@ -23,6 +23,10 @@ for _p in (str(_ROOT), str(_UI_DIR), str(_ROOT / "scanners")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from tests.tv_stub import install as _install_tv_stub  # noqa: E402
+
+_install_tv_stub()
+
 import trending_upside as tu  # noqa: E402
 
 pytestmark = pytest.mark.unit
