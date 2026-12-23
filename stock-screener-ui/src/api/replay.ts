@@ -1,6 +1,7 @@
 import type { ReplayConfig, ReplayEvent, ReplaySavedConfig } from "../types/replay";
 import { fetchWithAuth } from "../state/auth";
 import { readSseStream } from "./sse";
+import { errorMessageFromBody } from "./apiError";
 
 import { API_BASE } from "@/api/config";
 
@@ -80,8 +81,10 @@ export async function saveReplayConfig(name: string, config: ReplayConfig, descr
     body: JSON.stringify({ name, description: description || null, config }),
   });
   if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.detail || `Failed to save config: ${response.status}`);
+    const err: unknown = await response.json().catch(() => null);
+    throw new Error(
+      errorMessageFromBody(err, `Failed to save config: ${response.status}`),
+    );
   }
   return response.json();
 }

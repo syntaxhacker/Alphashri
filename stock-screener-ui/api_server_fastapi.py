@@ -3344,10 +3344,12 @@ def _error(
     retryable: bool | None = None,
     details=None,
     headers: dict | None = None,
+    extra: dict | None = None,
 ) -> JSONResponse:
     """Build the global error envelope, guaranteed to be JSON-safe.
 
-    Envelope: ``{"detail": {"code", "message", "hint"?, "retryable"?, "details"?}}``.
+    Envelope: ``{"detail": {"code", "message", "hint"?, "retryable"?, "details"?}}``
+    plus any client-facing context keys passed in ``extra`` (never for 5xx).
     Arbitrary detail objects are coerced to JSON-safe values; if that still
     fails we fall back to a generic body instead of letting the handler crash.
     """
@@ -3362,6 +3364,8 @@ def _error(
             payload["retryable"] = bool(retryable)
         if details is not None:
             payload["details"] = _json_safe_validation_value(details)
+        for key, value in (extra or {}).items():
+            payload.setdefault(key, value)
         content = {"detail": _json_safe_validation_value(payload)}
         # Validate with the strict encoder now: JSONResponse renders lazily,
         # so a bad value would otherwise blow up while sending the response.
@@ -3440,15 +3444,25 @@ async def _request_validation_exception_handler(
     )
 
 
+# Keys the envelope itself consumes; every other dict-detail key is client
+# context (``is_trading_day``, ``date``, ``symbol``, …) and is passed through
+# on 4xx only.
+_ERROR_ENVELOPE_KEYS = frozenset(
+    {"code", "message", "msg", "detail", "error", "hint", "retryable", "details"}
+)
+
+
 @app.exception_handler(HTTPException)
 async def _structured_http_exception_handler(request: Request, exc: HTTPException):
     """Normalize every HTTPException to one readable envelope.
 
     Legacy dict details ``{code, detail|message}`` become
     ``{code, message}`` and plain-string details below 500 keep FastAPI's
-    ``{"detail": ...}`` body byte-for-byte. 5xx text is never echoed: it can
-    carry internal paths, upstream bodies and token-shaped strings, so it is
-    logged server-side and replaced with a generic message.
+    ``{"detail": ...}`` body byte-for-byte. Additional dict keys survive as
+    context fields on 4xx bodies (clients read e.g. ``detail.is_trading_day``).
+    5xx text is never echoed: it can carry internal paths, upstream bodies and
+    token-shaped strings, so it is logged server-side and replaced with a
+    generic message.
     """
     status = exc.status_code
     detail = exc.detail
@@ -3474,6 +3488,16 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
         hint = detail.get("hint")
         retryable = detail.get("retryable")
         details = detail.get("details")
+        # Context keys stay available to clients on 4xx; 5xx drops them.
+        extra = (
+            {
+                key: value
+                for key, value in detail.items()
+                if key not in _ERROR_ENVELOPE_KEYS
+            }
+            if status < 500
+            else None
+        )
 
         if status >= 500:
             _server_logger.error(
@@ -3501,6 +3525,7 @@ async def _structured_http_exception_handler(request: Request, exc: HTTPExceptio
             retryable=retryable,
             details=details,
             headers=exc.headers,
+            extra=extra,
         )
 
     if isinstance(detail, str):

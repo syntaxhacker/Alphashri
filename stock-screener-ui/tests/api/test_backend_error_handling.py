@@ -443,6 +443,56 @@ class TestGlobalErrorEnvelope:
         assert resp.status_code == 400
         assert _body(resp) == {"detail": {"code": "legacy", "message": "text"}}
 
+    async def test_4xx_dict_detail_keeps_client_context_fields(self):
+        # reportNifty.ts reads detail.is_trading_day/detail.date to classify a
+        # "no snapshot" 404; the normalizer must not strip them.
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(),
+            HTTPException(
+                status_code=404,
+                detail={
+                    "is_trading_day": False,
+                    "date": "2026-12-23",
+                    "message": "no NIFTY snapshot for 2026-12-23",
+                },
+            ),
+        )
+        detail = _body(resp)["detail"]
+        assert detail["code"] == "http_error"
+        assert detail["message"] == "no NIFTY snapshot for 2026-12-23"
+        assert detail["is_trading_day"] is False
+        assert detail["date"] == "2026-12-23"
+
+    async def test_5xx_dict_detail_drops_context_fields(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(),
+            HTTPException(
+                status_code=502,
+                detail={"code": "upstream_unavailable", "detail": SECRET, "debug": SECRET},
+            ),
+        )
+        assert SECRET not in resp.body.decode()
+        detail = _body(resp)["detail"]
+        assert detail["code"] == "upstream_unavailable"
+        assert "debug" not in detail
+
+    async def test_options_history_missing_envelope_survives_handler(self):
+        from api.reports_api.options_history import _missing
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(), _missing("2026-12-23", "no NIFTY snapshot for 2026-12-23")
+        )
+        assert resp.status_code == 404
+        detail = _body(resp)["detail"]
+        assert detail["is_trading_day"] is False
+        assert detail["date"] == "2026-12-23"
+        assert detail["message"] == "no NIFTY snapshot for 2026-12-23"
+
     async def test_plain_string_detail_is_preserved_below_500(self):
         from api_server_fastapi import _structured_http_exception_handler
 

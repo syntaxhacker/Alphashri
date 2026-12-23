@@ -131,6 +131,28 @@ describe("lookupPatterns", () => {
     );
   });
 
+  test("unwraps a structured validation envelope instead of rendering an object", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          detail: {
+            code: "validation_error",
+            message: "Request validation failed. Fix the highlighted fields and retry.",
+            details: [{ field: "body.symbols", message: "List should have at most 500 items" }],
+          },
+        },
+        false,
+        422,
+      ),
+    );
+
+    const error = await lookupPatterns({ symbols: ["RELIANCE"] }).catch((e: unknown) => e);
+    expect((error as Error).message).toBe(
+      "Request validation failed. Fix the highlighted fields and retry.",
+    );
+    expect((error as Error).message).not.toContain("[object Object]");
+  });
+
   test("throws the status when the error body carries no detail", async () => {
     mockedFetch.mockResolvedValueOnce(jsonResponse({}, false, 503));
 

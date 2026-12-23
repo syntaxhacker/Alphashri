@@ -4,6 +4,7 @@ import {
   CREDENTIAL_MISSING_MESSAGE,
   apiErrorFromResponse,
   asApiError,
+  errorMessageFromBody,
   formatErrorDetail,
   humanMessageForApiCode,
   isAbortError,
@@ -283,6 +284,53 @@ describe("formatErrorDetail", () => {
     expect(formatErrorDetail("")).toBeNull();
     expect(formatErrorDetail(422)).toBe("422");
     expect(formatErrorDetail(null)).toBeNull();
+  });
+});
+
+describe("errorMessageFromBody", () => {
+  test("reads a plain string detail", () => {
+    expect(errorMessageFromBody({ detail: "unknown scope" }, "fallback")).toBe("unknown scope");
+  });
+
+  test("unwraps the global {code, message} envelope", () => {
+    expect(
+      errorMessageFromBody(
+        { detail: { code: "too_many_symbols", message: "symbols accepts at most 20 symbols" } },
+        "fallback",
+      ),
+    ).toBe("symbols accepts at most 20 symbols");
+  });
+
+  test("unwraps a legacy {code, detail} envelope", () => {
+    expect(
+      errorMessageFromBody({ detail: { code: "invalid_format", detail: "bad format" } }, "fallback"),
+    ).toBe("bad format");
+  });
+
+  test("renders validation arrays as field sentences", () => {
+    expect(
+      errorMessageFromBody(
+        { detail: [{ loc: ["body", "symbols"], msg: "List should have at most 500 items" }] },
+        "fallback",
+      ),
+    ).toBe("symbols: List should have at most 500 items");
+  });
+
+  test("falls back to a top-level error code body", () => {
+    expect(errorMessageFromBody({ error: "us_no_data", symbol: "AAPL" }, "fallback")).toBe(
+      "us_no_data",
+    );
+  });
+
+  test("never renders an object as [object Object]", () => {
+    const text = errorMessageFromBody({ detail: { code: "x", hint: "retry" } }, "fallback");
+    expect(text).toBe("fallback");
+    expect(text).not.toContain("[object Object]");
+  });
+
+  test("uses the fallback for an empty or unreadable body", () => {
+    expect(errorMessageFromBody(null, "fallback")).toBe("fallback");
+    expect(errorMessageFromBody({}, "fallback")).toBe("fallback");
   });
 });
 

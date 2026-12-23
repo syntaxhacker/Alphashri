@@ -1,6 +1,7 @@
 import { fetchWithAuth } from "../state/auth";
 import { API_BASE } from "@/api/config";
 import { finiteNumber, finiteText } from "./wireParse";
+import { errorMessageFromBody } from "./apiError";
 import type { PatternDirection, PatternQuality, PatternStatus } from "@/types/chartPatterns";
 
 const LOOKUP_API = `${API_BASE}/api/chart-patterns/patterns/lookup`;
@@ -102,8 +103,10 @@ export async function lookupPatterns(
     }),
   });
   if (!response.ok) {
-    const err = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(err?.detail || `Pattern lookup failed (HTTP ${response.status})`);
+    const err: unknown = await response.json().catch(() => null);
+    throw new Error(
+      errorMessageFromBody(err, `Pattern lookup failed (HTTP ${response.status})`),
+    );
   }
   return mapPatternLookup(await response.json());
 }

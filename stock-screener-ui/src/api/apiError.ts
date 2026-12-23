@@ -273,6 +273,23 @@ export function formatErrorDetail(detail: unknown, maxDepth = 2, depth = 0): str
 }
 
 /**
+ * Prose for any error body: FastAPI `detail` first (string, validation array,
+ * envelope object or stringified object), then a top-level `error`/`message`
+ * (the US chart routes answer `{error: "us_no_data", …}`). Always returns a
+ * string, so a caller can never render `[object Object]`.
+ */
+export function errorMessageFromBody(body: unknown, fallback: string): string {
+  if (Array.isArray(body)) return formatErrorDetail(body) ?? fallback;
+  const row = plainObject(body);
+  return (
+    formatErrorDetail(row?.detail) ??
+    formatErrorDetail(row?.error) ??
+    formatErrorDetail(row?.message) ??
+    fallback
+  );
+}
+
+/**
  * Read `{code, detail|message|hint}` from an error body, unwrapping FastAPI's
  * nested `detail` and stringified objects. The message is always a string:
  * an object is never returned (or stringified) as the user-facing detail.
