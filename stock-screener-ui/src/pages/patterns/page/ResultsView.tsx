@@ -382,6 +382,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
               {...m.chartViewProps}
               opened
               docked
+              deferBody
               onAsOfChange={undefined}
               onLive={() => m.changeFullscreenAsOf(null, null)}
               onPrev={() => m.stepChart(-1)}

@@ -315,7 +315,10 @@ function record(name: string, sample: Sample): void {
  */
 const BUDGETS: Record<string, { syncMs: number; totalMs: number }> = {
   "open-card-details": { syncMs: 50, totalMs: 300 },
-  "open-card-chart": { syncMs: 500, totalMs: 1500 },
+  // The dock header mounts inside the click; the chart body (chart init,
+  // legend, panel) mounts on the next painted frame. Measured after the split:
+  // sync ~12-30ms (was ~36-83 with the body inside the click), total ~25-240.
+  "open-card-chart": { syncMs: 120, totalMs: 1000 },
   // The one budget this probe exists for: before the two-phase mount the
   // rail mounted inside the click (~200-265ms sync).
   "open-filters-modal": { syncMs: 100, totalMs: 2000 },
@@ -394,15 +397,16 @@ describe("INTERACTION LATENCY PROBE — Patterns page", () => {
       ),
     );
 
-    // 1b) Open a card's chart (dock or modal depending on viewport).
+    // 1b) Open a card's chart (dock or modal depending on viewport). The chart
+    // body is deferred to the next painted frame, so the probe waits for it:
+    // measuring only the header would let the deferred mount escape the clock.
     const cardOpen = screen.getByTestId("patterns-card-open-SYM1-ascending_triangle");
+    const chartBody = () => document.querySelector('[data-testid="patterns-chart-body"]');
     record(
       "open-card-chart",
       await measure(
         () => fireEvent.click(cardOpen),
-        () =>
-          document.querySelector('[data-testid="patterns-chart-dock"]') != null ||
-          document.querySelector('[data-testid="patterns-fullscreen-modal"]') != null,
+        () => chartBody() != null,
         async () => {
           const close = document.querySelector<HTMLElement>(
             '[data-testid="patterns-chart-close"], [data-testid="patterns-fullscreen-modal"] [aria-label*="close" i]',
@@ -412,6 +416,14 @@ describe("INTERACTION LATENCY PROBE — Patterns page", () => {
         },
       ),
     );
+    // Structural invariant, not a clock: the click paints the dock header
+    // synchronously and must not mount the chart body in the same task.
+    fireEvent.click(cardOpen);
+    expect(document.querySelector('[data-testid="patterns-chart-dock"]')).not.toBeNull();
+    expect(chartBody()).toBeNull();
+    await waitFor(() => expect(chartBody()).not.toBeNull(), { interval: 1 });
+    fireEvent.click(screen.getByTestId("patterns-chart-close"));
+    await settle();
 
     // 2) Open filters modal. The structural assertion is the point: the
     // dialog shell is painted by the click; the ~150-control rail is not.
