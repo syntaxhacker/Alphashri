@@ -52,7 +52,7 @@ class SrBreakoutCandleAdapter:
             prev = session_hlc.get(d)
             if prev is not None:
                 ph, pl, _pc = prev
-                session_hlc[d] = (max(ph, h), min(pl, l), c)
+                session_hlc[d] = (h if h > ph else ph, l if l < pl else pl, c)
             else:
                 session_hlc[d] = (h, l, c)
         sorted_dates = sorted(session_hlc)
@@ -70,6 +70,7 @@ class SrBreakoutCandleAdapter:
         trades: list[dict] = []
         current_date = None
         pivot_points = None
+        buffer_multiplier = breakout_buffer_pct / 100
         position_side = None
         entry_price = None
         sl_price = None
@@ -173,7 +174,6 @@ class SrBreakoutCandleAdapter:
             if last_exit_bar is not None and cooldown_bars > 0 and (bar_number - last_exit_bar) < cooldown_bars:
                 continue
 
-            buffer_multiplier = breakout_buffer_pct / 100
             long_trigger = pivot_points.r1 * (1 + buffer_multiplier)
             long_entry = close_f > long_trigger
             short_trigger = pivot_points.s1 * (1 - buffer_multiplier)

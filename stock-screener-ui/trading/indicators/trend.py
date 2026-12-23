@@ -1,6 +1,7 @@
 """Trend indicators: EMA / SMA. One responsibility, delegates to the engine."""
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from . import _engine
@@ -38,22 +39,24 @@ def ema_sma_seed(values: SeriesLike, period: int, *, full: bool = False):
     """
     s, was_series = as_series(values)
     n = len(s)
-    out = pd.Series(float("nan"), index=s.index, dtype="float64")
     if period <= 0 or n == 0:
-        return shape(out, was_series, full, n)
-    valid = [i for i, v in enumerate(s.tolist()) if not pd.isna(v)]
-    if len(valid) < period:
-        return shape(out, was_series, full, n)
+        return shape(pd.Series(float("nan"), index=s.index, dtype="float64"), was_series, full, n)
+    arr = s.to_numpy(dtype="float64", copy=False)
+    valid_idx = np.flatnonzero(~np.isnan(arr))
+    if len(valid_idx) < period:
+        return shape(pd.Series(float("nan"), index=s.index, dtype="float64"), was_series, full, n)
     k = 2.0 / (period + 1.0)
-    vals = [float(s.iloc[i]) for i in valid]
-    e = sum(vals[:period]) / period
+    vals = arr[valid_idx].tolist()
+    # np.mean matches pandas' Series.mean bit-for-bit (pandas-ta seeds with it);
+    # a sequential Python sum/period differs by 1 ulp on some inputs.
+    e = float(np.mean(vals[:period]))
     seq = [e]
     for v in vals[period:]:
         e = v * k + e * (1.0 - k)
         seq.append(e)
-    for pos, idx in enumerate(valid[period - 1:]):
-        out.iloc[idx] = seq[pos]
-    return shape(out, was_series, full, n)
+    out = np.full(n, np.nan, dtype="float64")
+    out[valid_idx[period - 1:]] = seq
+    return shape(pd.Series(out, index=s.index), was_series, full, n)
 
 
 def ema_first_close(values: SeriesLike, period: int, *, full: bool = False):

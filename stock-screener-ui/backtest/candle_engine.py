@@ -21,7 +21,8 @@ into one shape. Strategy lanes implement trailing locally over arrays.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -37,6 +38,7 @@ __all__ = [
 ]
 
 _IST_TZ = "Asia/Kolkata"
+_IST = ZoneInfo(_IST_TZ)
 
 # Fixed +05:30 equals Asia/Kolkata for every instant >= _IST_FIXED_MIN_NS_UTC
 # (1945-10-14T17:30:00Z, zoneinfo-verified); earlier instants take the pandas
@@ -133,8 +135,14 @@ class CandleData:
 
     def ist_datetime(self, i: int) -> datetime:
         """IST datetime of bar ``i`` (for trade records)."""
-        ts = pd.Timestamp(int(self.ts_ns[i]), unit="ns", tz="UTC")
-        return ts.tz_convert(_IST_TZ).to_pydatetime()
+        # Pure datetime arithmetic instead of a per-call pd.Timestamp +
+        # tz_convert (the hottest call in trade-heavy adapters): the UTC
+        # instant is split exactly, converted with zoneinfo, and the
+        # sub-microsecond remainder truncated like pandas' to_pydatetime.
+        sec, nanos = divmod(int(self.ts_ns[i]), 1_000_000_000)
+        dt = datetime.fromtimestamp(sec, tz=timezone.utc).astimezone(_IST)
+        micros = nanos // 1000
+        return dt + timedelta(microseconds=micros) if micros else dt
 
     def session_end(self, i: int) -> int:
         """First index > ``i`` with a different IST date, else ``len``."""

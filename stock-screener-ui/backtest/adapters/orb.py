@@ -98,6 +98,9 @@ class OrbCandleAdapter:
         cooldown_bars = int(params.get("cooldown_bars", 3))
         breakout_buffer_pct = float(params.get("breakout_buffer_pct", 0.3))
 
+        mkt_open = 9 * 60 + 15
+        or_end = mkt_open + or_minutes
+
         trades: list[dict] = []
 
         # Plain-Python lists once: per-bar ndarray indexing allocates a numpy
@@ -208,15 +211,14 @@ class OrbCandleAdapter:
                 or_defined = False
                 last_exit_bar = None
 
-            mkt_open = 9 * 60 + 15
-            or_end = mkt_open + or_minutes
-
             if cur_min < or_end:
-                # ist_datetime builds a pandas Timestamp + tz_convert per call,
-                # so compute it lazily only where read (here, entries); most bars discard it.
+                # Naive IST wall time: exactly what calculate_or_levels derives
+                # from the old tz-aware isoformat string (pre-open bars are
+                # appended as before and filtered out inside it), without
+                # building a pandas Timestamp per opening-range bar.
                 or_candles.append(
                     {
-                        "time": candles.ist_datetime(i).isoformat(),
+                        "time": datetime(date.year, date.month, date.day, hours[i], minutes[i]),
                         "open": opens[i],
                         "high": highs[i],
                         "low": lows[i],
