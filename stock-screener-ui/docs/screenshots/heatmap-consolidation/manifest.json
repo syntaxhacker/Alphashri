@@ -1,7 +1,7 @@
 {
   "feature": "heatmap-consolidation",
   "route": "/screener/market?view=vis",
-  "head": "0a9083f0ac42c33c7c3c3313dc607fd5f1ae3040",
+  "head": "beffd018ed76e9659ab2c0614a32a35b4082e2f6",
   "viewports": [
     1600
   ],
