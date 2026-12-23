@@ -20,7 +20,8 @@ import {
   PIVOT_S1,
   PIVOT_52W_HIGH,
 } from "../../config/colors";
-import { candlePriceSpan, dedupeNearLevels, mapTrades, RSI_STRATEGIES } from "./BacktestChart";
+import { candlePriceSpan, dedupeNearLevels, RSI_STRATEGIES } from "./BacktestChart";
+import { mapTrades } from "./chartTrades";
 import { DEFAULT_TRADE_FILTERS, canonicalSide, filterTrades, type TradeFilters } from "./tradeFilters";
 import { tradePatternLabel } from "./tradePattern";
 import {
