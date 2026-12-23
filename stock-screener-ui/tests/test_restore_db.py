@@ -93,3 +93,22 @@ def test_restore_refuses_while_a_writer_holds_the_db(tmp_path):
         holder.close()
 
     assert _value(db) == "original"
+
+
+def test_restored_db_is_readable_by_the_app_engine(tmp_path):
+    from db import database
+
+    db = tmp_path / "app.db"
+    _make_db(db, "original")
+    backup = run_backup(db=str(db), backup_dir=tmp_path / "bk", quiet=True)
+    _mutate(db, "mutated")
+
+    restore(backup, db=str(db), backup_dir=tmp_path / "bk", yes=True)
+
+    engine = database._build_engine(f"sqlite:///{db}")
+    try:
+        with engine.connect() as conn:
+            assert conn.exec_driver_sql("select v from t").scalar() == "original"
+            assert conn.exec_driver_sql("PRAGMA integrity_check").scalar() == "ok"
+    finally:
+        engine.dispose()

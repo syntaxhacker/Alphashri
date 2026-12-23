@@ -9,11 +9,17 @@ Defaults:
   - DB:            config.DATABASE_URL (falls back to db/alphashri.db)
   - Backup dir:    <stock-screener-ui>/backups/db   (env DB_BACKUP_DIR)
   - Retention:     7 days                           (env DB_BACKUP_RETENTION_DAYS)
+  - Keep:          newest 7 backups                  (env DB_BACKUP_KEEP, 0/-1 = off)
+
+A backup is written to a temporary file and only renamed to its final
+timestamped name after SQLite's backup API succeeds, so a failed run (disk
+full, busy source) can never truncate or delete an existing backup.
 
 Usage:
     python scripts/backup_db.py
     python scripts/backup_db.py --retention-days 3
     python scripts/backup_db.py --db db/alphashri.db --backup-dir /tmp/bk
+    python scripts/backup_db.py --keep 14
     python scripts/backup_db.py --skip-if-today
 """
 from __future__ import annotations
@@ -32,6 +38,9 @@ if str(_UI_DIR) not in sys.path:
 
 BACKUP_PREFIX = "alphashri_"
 DEFAULT_RETENTION_DAYS = int(os.getenv("DB_BACKUP_RETENTION_DAYS", "7"))
+#: Newest N timestamped backups kept regardless of age (env DB_BACKUP_KEEP).
+#: 0 or a negative value disables the count bound.
+DEFAULT_KEEP = int(os.getenv("DB_BACKUP_KEEP", "7"))
 
 
 def default_backup_dir() -> Path:
@@ -89,6 +98,27 @@ def prune(backup_dir: Path, retention_days: int) -> list[Path]:
     return removed
 
 
+def prune_keep(backup_dir: Path, keep: int) -> list[Path]:
+    """Keep only the newest ``keep`` backups (by mtime); 0/negative disables."""
+    if keep <= 0 or not backup_dir.exists():
+        return []
+    files: list[tuple[float, Path]] = []
+    for f in backup_dir.glob(f"{BACKUP_PREFIX}*.db"):
+        try:
+            files.append((f.stat().st_mtime, f))
+        except OSError:
+            pass
+    files.sort(key=lambda item: (item[0], item[1].name), reverse=True)
+    removed: list[Path] = []
+    for _, f in files[keep:]:
+        try:
+            f.unlink()
+            removed.append(f)
+        except OSError:
+            pass
+    return removed
+
+
 def has_backup_today(backup_dir: Path) -> bool:
     today = datetime.now().strftime("%Y%m%d")
     return backup_dir.exists() and any(backup_dir.glob(f"{BACKUP_PREFIX}{today}_*.db"))
@@ -98,6 +128,7 @@ def run_backup(
     db: str | None = None,
     backup_dir: Path | None = None,
     retention_days: int = DEFAULT_RETENTION_DAYS,
+    keep: int = DEFAULT_KEEP,
     skip_if_today: bool = False,
     quiet: bool = False,
 ) -> Path | None:
@@ -118,20 +149,29 @@ def run_backup(
     backup_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     dest = backup_dir / f"{BACKUP_PREFIX}{ts}.db"
+    # Write to a private temp name first: a failure (disk full, busy source)
+    # removes only the partial temp file and leaves every existing backup -
+    # including one from the same second - untouched.
+    tmp = backup_dir / f".{BACKUP_PREFIX}{ts}_{os.getpid()}.tmp"
 
     try:
-        _snapshot(source, dest)
+        _snapshot(source, tmp)
+        os.replace(tmp, dest)
     except Exception:
-        if dest.exists():
-            dest.unlink()
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
         raise
 
     removed = prune(backup_dir, retention_days)
+    removed += prune_keep(backup_dir, keep)
     if not quiet:
         size_mb = dest.stat().st_size / (1024 * 1024)
         print(f"✅ DB backup: {dest} ({size_mb:.1f} MB)")
         if removed:
-            print(f"🧹 Pruned {len(removed)} backup(s) older than {retention_days}d")
+            print(f"🧹 Pruned {len(removed)} backup(s) (retention {retention_days}d, keep {keep})")
     return dest
 
 
@@ -140,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", help="SQLite DB path (default: config.DATABASE_URL)")
     parser.add_argument("--backup-dir", help="Destination dir (default: backups/db)")
     parser.add_argument("--retention-days", type=int, default=DEFAULT_RETENTION_DAYS)
+    parser.add_argument("--keep", type=int, default=DEFAULT_KEEP, help="Newest N backups to keep")
     parser.add_argument("--skip-if-today", action="store_true", help="No-op if a backup already exists for today")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
@@ -149,6 +190,7 @@ def main(argv: list[str] | None = None) -> int:
             db=args.db,
             backup_dir=Path(args.backup_dir) if args.backup_dir else None,
             retention_days=args.retention_days,
+            keep=args.keep,
             skip_if_today=args.skip_if_today,
             quiet=args.quiet,
         )
