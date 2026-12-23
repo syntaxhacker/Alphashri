@@ -807,31 +807,30 @@ def _level_exit(
     """Gap-aware ``(reason, exit_price)`` for stop/target levels.
 
     A bar that opens beyond a level fills at the open -- the first traded
-    price of the bar -- instead of the level the bar gapped through.  Stops
-    are checked before targets on the same bar (conservative).
+    price of the bar -- instead of the level the bar gapped through. The
+    open is the first print, so a gap through *either* level is decided
+    before any intrabar touch (a target gapped through cannot be undone by
+    a later dip to the stop). Only when the open is inside both levels is
+    the intrabar path unknown; there the stop wins (conservative).
     """
     if side == "LONG":
-        if sl_price is not None:
-            if open_price <= sl_price:
-                return "SL", open_price
-            if low <= sl_price:
-                return "SL", sl_price
-        if tp_price is not None:
-            if open_price >= tp_price:
-                return "TP", open_price
-            if high >= tp_price:
-                return "TP", tp_price
+        if sl_price is not None and open_price <= sl_price:
+            return "SL", open_price
+        if tp_price is not None and open_price >= tp_price:
+            return "TP", open_price
+        if sl_price is not None and low <= sl_price:
+            return "SL", sl_price
+        if tp_price is not None and high >= tp_price:
+            return "TP", tp_price
     else:
-        if sl_price is not None:
-            if open_price >= sl_price:
-                return "SL", open_price
-            if high >= sl_price:
-                return "SL", sl_price
-        if tp_price is not None:
-            if open_price <= tp_price:
-                return "TP", open_price
-            if low <= tp_price:
-                return "TP", tp_price
+        if sl_price is not None and open_price >= sl_price:
+            return "SL", open_price
+        if tp_price is not None and open_price <= tp_price:
+            return "TP", open_price
+        if sl_price is not None and high >= sl_price:
+            return "SL", sl_price
+        if tp_price is not None and low <= tp_price:
+            return "TP", tp_price
     return None, None
 
 

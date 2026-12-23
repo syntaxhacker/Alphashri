@@ -209,27 +209,28 @@ def _exit_for_bar(
     """``(reason, exit_price)`` for this bar, or ``(None, None)`` to hold.
 
     Levels are gap-aware: when the bar opens through a level the fill is the
-    open (honest, possibly worse for the stop and better for the target),
-    otherwise an intrabar touch fills at the exact level. The stop side is
-    evaluated first, so it wins when both levels are touched on one bar.
-    Time exits fill at the close.
+    open (honest, possibly worse for the stop and better for the target).
+    The open is the first print, so a gap through either level is decided
+    before any intrabar touch; only when the open is inside both levels does
+    the unknown path make the stop win a same-bar tie. Time exits fill at
+    the close.
     """
     if side == "LONG":
         if open_price <= stop:
             return "SL", open_price
-        if low <= stop:
-            return "SL", stop
         if open_price >= target:
             return "TP", open_price
+        if low <= stop:
+            return "SL", stop
         if high >= target:
             return "TP", target
     else:
         if open_price >= stop:
             return "SL", open_price
-        if high >= stop:
-            return "SL", stop
         if open_price <= target:
             return "TP", open_price
+        if high >= stop:
+            return "SL", stop
         if low <= target:
             return "TP", target
     if bars_held >= max_hold_bars:

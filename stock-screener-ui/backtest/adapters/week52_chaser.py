@@ -176,6 +176,18 @@ class Week52ChaserCandleAdapter:
                         bar_date,
                     )
                     return False
+                # A non-positive baseline would make the ratio check below
+                # vacuously true on volume-less data; the live gate vetoes it
+                # (trading/week52_chaser_signals.py:_check_filters), so fail
+                # closed here too.
+                if vol_avg_val <= 0:
+                    _log_veto_once(
+                        "volume_nonpositive",
+                        "chaser backtest filter veto: volume baseline %s at %s",
+                        vol_avg_val,
+                        bar_date,
+                    )
+                    return False
                 if volume_val < vol_avg_val * CHASER_VOLUME_MULT:
                     return False
                 return True

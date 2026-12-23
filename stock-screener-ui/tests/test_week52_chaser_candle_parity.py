@@ -876,6 +876,36 @@ def test_adapter_direct_matches_golden(fake_fetch, monkeypatch):
     assert len(trades) == 33
 
 
+def test_candle_filters_veto_zero_volume_baseline():
+    """Volume-less data fails closed, like the live gate's non-positive veto.
+
+    The volume filter is a lower bound (volume >= 1.8 x 20d average); with an
+    all-zero baseline the comparison is vacuously true and every bar passes.
+    The live signal generator vetoes a non-positive ``avg_volume_20d``
+    (``trading/week52_chaser_signals.py:_check_filters``), so the backtest
+    must too -- otherwise a volume-less frame trades freely.
+    """
+    from backtest.adapters.week52_chaser import CandleData, Week52ChaserCandleAdapter
+    from backtest.utils import normalize_ohlcv_utc
+
+    frame = _make_frame()
+    params = dict(PARAMS, enable_filters=True)
+    adapter = Week52ChaserCandleAdapter()
+
+    with_volume = adapter.run_on_candles(
+        CandleData.from_frame(normalize_ohlcv_utc(frame)), dict(params), SYMBOL
+    )
+    assert with_volume, "fixture must produce a filtered trade with real volume"
+
+    zero_volume = frame.assign(volume=0.0)
+    assert (
+        adapter.run_on_candles(
+            CandleData.from_frame(normalize_ohlcv_utc(zero_volume)), dict(params), SYMBOL
+        )
+        == []
+    )
+
+
 def _make_volume_nan_probe_frame() -> pd.DataFrame:
     # Logging-lane probe (seed 3): at bar 19, the first candidate-eligible bar,
     # ADX>=25 and RSI<=75 pass but the shifted 20d volume average is still NaN.
