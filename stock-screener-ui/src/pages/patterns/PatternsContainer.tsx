@@ -228,6 +228,7 @@ export function PatternsContainer() {
   const streaming = useField(subscribeToFields, "streaming");
   const loading = useField(subscribeToFields, "loading");
   const error = useField(subscribeToFields, "error");
+  const apiError = useField(subscribeToFields, "apiError");
   const lastScanAsOf = useField(subscribeToFields, "lastScanAsOf");
 
   const [tab, setTab] = createSignal<"scan" | "watch">("scan");
@@ -442,6 +443,7 @@ export function PatternsContainer() {
       streaming={streaming()}
       loading={loading()}
       error={error()}
+      scanRetryAfterMs={apiError()?.retryAfterMs ?? null}
       scan={() => void triggerScan()}
       refresh={refresh}
       forceRefresh={forceRefresh}

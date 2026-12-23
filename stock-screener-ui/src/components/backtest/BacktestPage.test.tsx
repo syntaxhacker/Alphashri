@@ -460,6 +460,17 @@ describe("BacktestPage error surfacing", () => {
     expect(alert).toHaveTextContent("Invalid parameters: min_touches must be >= 1");
     expect(screen.queryByTestId("backtest-error-retry")).not.toBeInTheDocument();
   });
+
+  it("offers a 429 Retry that stays disabled until its wait elapses", async () => {
+    setError("Too many backtests are already running (2 at a time). Try again in 10s.", 10_000);
+    mountPage(false);
+
+    const alert = await screen.findByTestId("backtest-error");
+    expect(alert).toHaveTextContent("Too many backtests are already running (2 at a time).");
+    const retry = screen.getByTestId("backtest-error-retry");
+    expect(retry).toBeDisabled();
+    expect(retry).toHaveTextContent("Retry in 10s");
+  });
 });
 
 describe("BacktestPage progress polling", () => {

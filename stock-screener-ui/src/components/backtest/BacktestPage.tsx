@@ -55,6 +55,7 @@ const BacktestMonteCarloSection = lazy(() =>
 );
 
 import { DEFAULT_TRADE_FILTERS, filterTrades, type TradeFilters } from "./tradeFilters";
+import { createRetryCountdown } from "@/hooks/useRetryCountdown";
 import { classifyRunError } from "./runErrorClass";
 import { useBacktestLayout } from "./useBacktestLayout";
 import type { BacktestRobustnessTab } from "./useBacktestLayout";
@@ -373,6 +374,9 @@ export function describeBacktestError(message: string): {
     case "candles":
       return { text: message, retryable: false, hint: "Pick another timeframe or symbol." };
     default:
+      // A 429's copy is actionable once the Retry-After wait has passed, so
+      // it keeps a Retry (gated by the countdown at the alert).
+      if (/try again in \d/i.test(message)) return { text: message, retryable: true };
       return { text: message, retryable: false };
   }
 }
@@ -1086,6 +1090,8 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
   const tradeHistory = slice((s) => s.tradeHistory);
   const tradeHistorySymbol = slice((s) => s.tradeHistorySymbol);
   const error = slice((s) => s.error);
+  const errorRetryAfterMs = slice((s) => s.errorRetryAfterMs);
+  const errorRetryCountdown = createRetryCountdown(errorRetryAfterMs);
   const queryParams = useBacktestQueryParams();
   const [activeTab, setActiveTab] = createSignal<string>("results");
   const [tradeFilters, setTradeFilters] = createSignal<TradeFilters>(DEFAULT_TRADE_FILTERS);
@@ -1619,12 +1625,13 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                       size="xs"
                       variant="white"
                       data-testid="backtest-error-retry"
+                      disabled={errorRetryCountdown.blocked()}
                       onClick={() => {
                         setError(null);
                         void actions.handleRunBacktest();
                       }}
                     >
-                      Retry
+                      {errorRetryCountdown.label("Retry")}
                     </Button>
                   ) : info().fix === "settings" ? (
                     <Button

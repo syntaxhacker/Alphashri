@@ -56,6 +56,7 @@ export function makeStoryAuth(
     isAuthenticated: user !== null,
     loading: overrides.loading ?? false,
     error: overrides.error ?? null,
+    retryAfterMs: null,
     login: async () => ({ success: false, error: "Story stub: sign-in is not driven in Storybook." }),
     register: async () => ({
       success: false,

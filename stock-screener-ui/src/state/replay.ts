@@ -50,6 +50,7 @@ const initialState = {
   selectedSymbol: "",
   strategyFilter: "ALL",
   error: null as string | null,
+  retryAfterMs: null as number | null,
   totalCandles: 0,
   totalSymbols: 0,
   chartOptions: defaultChartOptions,
@@ -128,6 +129,7 @@ export function startRunning() {
     summary: null,
     progress: null,
     error: null,
+    retryAfterMs: null,
     candlesBySymbol: {},
     selectedSymbol: "",
   });
@@ -226,8 +228,8 @@ export function autoToggleOverlays(_strategy: string) {
   });
 }
 
-export function setError(error: string | null) {
-  update({ error, isRunning: false });
+export function setError(error: string | null, retryAfterMs: number | null = null) {
+  update({ error, retryAfterMs, isRunning: false });
 }
 
 export function setTotals(symbols: number, candles: number) {

@@ -199,6 +199,24 @@ describe("ReplayConfig", () => {
     expect(screen.getByTestId("replay-run-btn")).toBeDisabled();
   });
 
+  it("Run Replay stays disabled with the 429 countdown until its wait elapses", () => {
+    render(() => <UIProvider>
+        <ReplayConfigBar
+          config={defaultConfig}
+          isRunning={false}
+          retryAfterMs={10_000}
+          setConfig={vi.fn()}
+          startReplay={vi.fn()}
+          stopReplay={vi.fn()}
+          reset={vi.fn()}
+        />
+      </UIProvider>,
+    );
+    const run = screen.getByTestId("replay-run-btn");
+    expect(run).toBeDisabled();
+    expect(run).toHaveTextContent("Run in 10s");
+  });
+
   it("Run button calls startReplay", async () => {
     const startReplay = vi.fn();
     render(() => <UIProvider>

@@ -474,8 +474,31 @@ describe("runBacktest", () => {
     );
   });
 
-  it("passes a 400 string detail through unchanged", async () => {
+  it("renders the structured 429 with the wait and the in-flight cap", async () => {
     const { setError } = await import("../state/backtest");
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: { get: (name: string) => (name === "Retry-After" ? "10" : null) },
+      json: async () => ({
+        detail: {
+          code: "too_many_runs",
+          detail: "Too many backtests are already running for this account. Wait for one to finish and retry.",
+          max_in_flight: 2,
+        },
+      }),
+    } as unknown as Response);
+
+    const result = await runBacktest();
+
+    expect(result).toBeNull();
+    expect(setError).toHaveBeenCalledWith(
+      "Too many backtests are already running (2 at a time). Try again in 10s.",
+      10_000,
+    );
+  });
+
+  it("passes a 400 string detail through unchanged", async () => {    const { setError } = await import("../state/backtest");
     mockedFetch.mockResolvedValue({
       ok: false,
       status: 400,

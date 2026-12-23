@@ -6,6 +6,7 @@ import {
   asApiError,
   errorMessageFromBody,
   formatErrorDetail,
+  formatRetryWait,
   humanMessageForApiCode,
   isAbortError,
   kindFromStatus,
@@ -228,6 +229,117 @@ describe("dict-shaped error payloads", () => {
     );
     expect(message).toBe("Request failed (HTTP 502)");
     expect(message).not.toMatch(/[{}[\]]/);
+  });
+});
+
+describe("structured 429s", () => {
+  const CASES = [
+    {
+      name: "login throttle (no code, Retry-After)",
+      body: { detail: "Too many login attempts. Try again later." },
+      retryAfter: "30",
+      message: "Too many login attempts. Try again in 30s.",
+      code: null,
+      maxInFlight: null,
+    },
+    {
+      name: "backtest too_many_runs",
+      body: {
+        detail: {
+          code: "too_many_runs",
+          detail: "Too many backtests are already running for this account. Wait for one to finish and retry.",
+          max_in_flight: 2,
+        },
+      },
+      retryAfter: "10",
+      message: "Too many backtests are already running (2 at a time). Try again in 10s.",
+      code: "too_many_runs",
+      maxInFlight: 2,
+    },
+    {
+      name: "scan per-user limit",
+      body: {
+        detail: "too many concurrent chart-pattern scans for this user",
+        code: "user_scan_limit",
+        in_flight: 3,
+        max_in_flight: 3,
+      },
+      retryAfter: "10",
+      message: "Too many pattern scans are already running (3 at a time). Try again in 10s.",
+      code: "user_scan_limit",
+      maxInFlight: 3,
+    },
+    {
+      name: "/detect limit",
+      body: {
+        detail: "too many synchronous pattern checks for this user",
+        code: "too_many_detects",
+        in_flight: 2,
+        max_in_flight: 2,
+      },
+      retryAfter: "5",
+      message: "Too many pattern checks are already running (2 at a time). Try again in 5s.",
+      code: "too_many_detects",
+      maxInFlight: 2,
+    },
+    {
+      name: "replay limit",
+      body: {
+        detail: {
+          code: "replay_in_progress",
+          detail: "A replay is already running for this account.",
+          max_in_flight: 1,
+        },
+      },
+      retryAfter: "10",
+      message: "A replay is already running (1 at a time). Try again in 10s.",
+      code: "replay_in_progress",
+      maxInFlight: 1,
+    },
+  ] as const;
+
+  for (const c of CASES) {
+    test(`${c.name}: calm message, wait and metadata`, async () => {
+      const response = new Response(JSON.stringify(c.body), {
+        status: 429,
+        headers: { "Retry-After": c.retryAfter },
+      });
+      const err = await apiErrorFromResponse(response, "Request failed");
+      expect(err.status).toBe(429);
+      expect(err.kind).toBe("rate_limited");
+      expect(err.message).toBe(c.message);
+      expect(err.message).not.toContain("[object Object]");
+      expect(err.message).not.toContain("{");
+      expect(err.retryAfterMs).toBe(Number(c.retryAfter) * 1000);
+      expect(err.code).toBe(c.code);
+      expect(err.maxInFlight).toBe(c.maxInFlight);
+    });
+  }
+
+  test("without Retry-After the message carries no invented wait", async () => {
+    const response = new Response(JSON.stringify({ detail: "Too many login attempts." }), {
+      status: 429,
+    });
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.retryAfterMs).toBeNull();
+    expect(err.message).toBe("Too many login attempts.");
+    expect(err.message).not.toContain("Try again in");
+  });
+
+  test("a 500 keeps the pre-429 contract (server detail, no rate-limit copy)", async () => {
+    const response = new Response(JSON.stringify({ detail: "database is locked" }), {
+      status: 500,
+    });
+    const err = await apiErrorFromResponse(response, "Request failed");
+    expect(err.message).toBe("database is locked");
+    expect(err.retryAfterMs).toBeNull();
+    expect(err.kind).toBe("server");
+  });
+
+  test("formatRetryWait is human at both scales", () => {
+    expect(formatRetryWait(5_000)).toBe("5s");
+    expect(formatRetryWait(65_000)).toBe("1m 5s");
+    expect(formatRetryWait(120_000)).toBe("2m");
   });
 });
 

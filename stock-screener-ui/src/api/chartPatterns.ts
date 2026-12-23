@@ -35,6 +35,9 @@ import {
   humanMessageForApiCode,
   isAbortError,
   parseErrorBody,
+  rateLimitMessage,
+  rateLimitMetaOf,
+  retryAfterMsOf,
 } from "./apiError";
 import { API_BASE } from "./config";
 import { readSseStream } from "./sse";
@@ -90,13 +93,21 @@ async function cachedRegistry<T>(
   }
 }
 
-/** Thrown by `startScan` when the bounded compute queue is full (HTTP 429). */
-export class QueueFullError extends Error {
+/** Thrown by `startScan` when the compute queue or the per-user share is full (HTTP 429). */
+export class QueueFullError extends ApiError {
   readonly queueSize: number | null;
   readonly maxQueue: number | null;
 
-  constructor(detail: string, queueSize: number | null = null, maxQueue: number | null = null) {
-    super(detail);
+  constructor(
+    detail: string,
+    queueSize: number | null = null,
+    maxQueue: number | null = null,
+    retryAfterMs: number | null = null,
+    code: string | null = null,
+    maxInFlight: number | null = null,
+    inFlight: number | null = null,
+  ) {
+    super(detail, 429, retryAfterMs, "rate_limited", code, maxInFlight, inFlight);
     this.name = "QueueFullError";
     this.queueSize = queueSize;
     this.maxQueue = maxQueue;
@@ -320,10 +331,16 @@ export async function startScan(req: ScanRequest): Promise<ScanResponse> {
   if (response.status === 429) {
     const body = (await response.json().catch(() => null)) as ErrorBody | null;
     const { code, detail } = parseErrorBody(body);
+    const retryAfterMs = retryAfterMsOf(response);
+    const { maxInFlight, inFlight } = rateLimitMetaOf(body);
     throw new QueueFullError(
-      humanMessageForApiCode(code, detail, response.status, "Pattern scan queue is full"),
+      rateLimitMessage(code, detail, retryAfterMs, maxInFlight, "Pattern scan queue is full"),
       body?.queue_size ?? null,
       body?.max_queue ?? null,
+      retryAfterMs,
+      code,
+      maxInFlight,
+      inFlight,
     );
   }
   if (!response.ok) {

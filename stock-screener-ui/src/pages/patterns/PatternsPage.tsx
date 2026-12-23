@@ -7,6 +7,7 @@ import { PatternChartSkeleton, PatternSkeleton } from "@/components/patterns/Pat
 import { formatNumberIN } from "@/utils/ui-helpers";
 import { UNIVERSE_LABELS } from "@/components/patterns/universeLabels";
 import { usePatternsPage } from "./page/usePatternsPage";
+import { createRetryCountdown } from "@/hooks/useRetryCountdown";
 import { PageShell } from "./page/PageShell";
 import { PageHeader } from "./page/PageHeader";
 import { ScanToolbar } from "./page/ScanToolbar";
@@ -38,6 +39,10 @@ const PatternFullscreenView = lazy(() =>
 
 function PatternsWorkspace(props: PatternsPageProps) {
   const vm = usePatternsPage(props);
+  // A scan 429's Retry-After gates both Scan controls: firing again inside the
+  // window would only hit the same per-user limit.
+  const scanCountdown = createRetryCountdown(() => props.scanRetryAfterMs ?? null);
+  const scanDisabled = () => vm.usaUnavailable() || scanCountdown.blocked();
   // The inline alert owns failure copy; the scope band's status line must not
   // repeat the same message a second time.
   const toolbarError = () => null;
@@ -98,7 +103,7 @@ function PatternsWorkspace(props: PatternsPageProps) {
             selectSymbols={vm.selectSymbols}
             scan={vm.scan}
             scanning={vm.scanning}
-            scanDisabled={vm.usaUnavailable}
+            scanDisabled={scanDisabled}
             job={vm.job}
             queuePosition={vm.queuePosition}
             error={toolbarError}
@@ -139,7 +144,7 @@ function PatternsWorkspace(props: PatternsPageProps) {
                 }
                 rawResultCount={() => vm.results().length}
                 scanning={vm.scanning}
-                scanDisabled={vm.usaUnavailable}
+                scanDisabled={scanDisabled}
                 emptyCustom={vm.emptyCustom}
                 forceRefresh={vm.forceRefresh}
                 copyMsg={vm.copyMsg}

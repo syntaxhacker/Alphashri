@@ -1,7 +1,7 @@
 import type { ReplayConfig, ReplayEvent, ReplaySavedConfig } from "../types/replay";
 import { fetchWithAuth } from "../state/auth";
 import { readSseStream } from "./sse";
-import { errorMessageFromBody } from "./apiError";
+import { errorMessageFromBody, apiErrorFromResponse } from "./apiError";
 
 import { API_BASE } from "@/api/config";
 
@@ -34,6 +34,11 @@ export function runReplay(
       });
 
       if (!response.ok) {
+        // Only 429 gains the structured copy; other statuses keep the
+        // long-standing "Replay failed: <status>" contract.
+        if (response.status === 429) {
+          throw await apiErrorFromResponse(response, "Replay failed (429)");
+        }
         throw new Error(`Replay failed: ${response.status}`);
       }
 

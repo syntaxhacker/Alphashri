@@ -62,6 +62,7 @@ function ReplayPageContent(
         <ReplayConfigBar
           config={state().config}
           isRunning={state().isRunning}
+          retryAfterMs={state().retryAfterMs ?? null}
           setConfig={props.handle.setConfig}
           startReplay={props.handle.startReplay}
           stopReplay={props.handle.stopReplay}

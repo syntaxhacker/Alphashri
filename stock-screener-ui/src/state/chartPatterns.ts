@@ -1923,9 +1923,9 @@ async function triggerScanImpl(
       patch({
         scanning: false,
         error: error.message,
-        // The API raises QueueFullError only for 429; carry that status without
-        // changing the message the panel already renders.
-        apiError: new ApiError(error.message, 429),
+        // QueueFullError is an ApiError (429) carrying Retry-After and the
+        // capacity metadata, so the surface can gate its Retry honestly.
+        apiError: error,
         job: state.job
           ? { ...state.job, queue_position: null }
           : null,

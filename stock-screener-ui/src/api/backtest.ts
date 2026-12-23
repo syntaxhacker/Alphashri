@@ -27,7 +27,7 @@ import {
 import { buildChartData } from "./chartBuilder";
 import { fetchWithAuth } from "../state/auth";
 import { API_BASE } from "@/api/config";
-import { formatErrorDetail } from "./apiError";
+import { apiErrorFromResponse, formatErrorDetail } from "./apiError";
 
 /**
  * Absent totals, not zero totals. Totals are canonical backend stats and are
@@ -180,6 +180,13 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
     });
 
     if (!response.ok) {
+      if (response.status === 429) {
+        // Capacity refusals carry Retry-After and structured metadata; the
+        // shared reader turns them into calm, specific copy.
+        const apiError = await apiErrorFromResponse(response, `Request failed (${response.status})`);
+        setError(apiError.message, apiError.retryAfterMs);
+        return null;
+      }
       let msg = `Request failed (${response.status})`;
       try {
         const errBody = await response.json();

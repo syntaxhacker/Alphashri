@@ -58,6 +58,8 @@ export interface BacktestState {
   tradeHistorySymbol: string | null;
 
   error: string | null;
+  /** Retry-After of a 429 that produced `error`; null for every other failure. */
+  errorRetryAfterMs: number | null;
 }
 
 const initialBacktestState: BacktestState = {
@@ -103,6 +105,7 @@ const initialBacktestState: BacktestState = {
   tradeHistorySymbol: null,
 
   error: null,
+  errorRetryAfterMs: null,
 };
 
 let state: BacktestState = { ...initialBacktestState };
@@ -319,8 +322,8 @@ export function setProgress(progress: Partial<BacktestProgress>) {
   notify();
 }
 
-export function setError(error: string | null) {
-  state = { ...state, error, isRunning: false };
+export function setError(error: string | null, errorRetryAfterMs: number | null = null) {
+  state = { ...state, error, errorRetryAfterMs, isRunning: false };
   notify();
 }
 

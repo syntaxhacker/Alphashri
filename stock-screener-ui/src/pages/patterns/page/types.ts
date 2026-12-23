@@ -42,6 +42,8 @@ export interface PatternsPageProps {
   streaming?: boolean;
   loading: boolean;
   error: string | null;
+  /** Retry-After carried by a scan 429, so Scan stays disabled until it clears. */
+  scanRetryAfterMs?: number | null;
   scan: () => void;
   refresh: () => void;
   /** Clear cached candles for the scope + timeframe and re-scan fresh. */

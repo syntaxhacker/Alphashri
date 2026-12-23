@@ -212,8 +212,28 @@ describe("AuthProvider2", () => {
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 
-  it("login shows the backend detail verbatim on a 401", async () => {
+  it("login shows the throttle wait on a 429 and clears it with ClearError", async () => {
     mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      headers: { get: (name: string) => (name === "Retry-After" ? "30" : null) },
+      json: async () => ({ detail: "Too many login attempts. Try again later." }),
+    });
+
+    renderWithProvider();
+    await fireEvent.click(screen.getByTestId("btn-login"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-error")).toHaveTextContent(
+        "Too many login attempts. Try again in 30s.",
+      );
+    });
+
+    await fireEvent.click(screen.getByTestId("btn-clear-error"));
+    await waitFor(() => expect(screen.getByTestId("auth-error")).toHaveTextContent("null"));
+  });
+
+  it("login shows the backend detail verbatim on a 401", async () => {    mockFetch.mockResolvedValueOnce({
       ok: false,
       status: 401,
       json: async () => ({ detail: "Invalid email or password" }),

@@ -3,6 +3,7 @@ import type { ReplayCandle } from "@/types/replay";
 import type { PatternOverlayLine } from "./niftyPatternOverlay";
 import type { ChartSource } from "./niftyReportStore";
 import { useNiftyPatternScan } from "./useNiftyPatternScan";
+import { createRetryCountdown } from "@/hooks/useRetryCountdown";
 import type { ChartTimeframe } from "./NiftyChartPanel.constants";
 import {
   computePatternOverlay,
@@ -24,6 +25,12 @@ interface PatternInputs {
  *  which timeframe was examined. */
 export function createChartPatterns(inputs: PatternInputs) {
   const { state: patternScan, scan: scanPatterns } = useNiftyPatternScan();
+  // One gate for the PATTERNS button: after a 429 it stays disabled until the
+  // server's Retry-After has elapsed instead of re-firing into the limit.
+  const scanCountdown = createRetryCountdown(() => {
+    const scan = patternScan();
+    return scan.status === "error" ? scan.retryAfterMs : null;
+  });
   // Default ON: a scan that returns a pattern should draw it. The chip toggles.
   const [drawPattern, setDrawPattern] = createSignal(true);
 
@@ -63,6 +70,8 @@ export function createChartPatterns(inputs: PatternInputs) {
   return {
     patternScan,
     scanPatterns,
+    scanBlocked: scanCountdown.blocked,
+    scanRetryLabel: () => scanCountdown.label("PATTERNS"),
     drawPattern,
     setDrawPattern,
     patternOverlay,

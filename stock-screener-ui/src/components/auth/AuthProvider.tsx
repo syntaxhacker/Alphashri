@@ -111,6 +111,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   loading: boolean;
   error: string | null;
+  /** Retry-After carried by the last 429 (login/register throttle), else null. */
+  retryAfterMs: number | null;
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   register: (
     email: string,
@@ -183,6 +185,7 @@ export function AuthProvider(props: { children?: JSX.Element }) {
   const [user, setUser] = createSignal<User | null>(getStoredUser());
   const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
+  const [retryAfterMs, setRetryAfterMs] = createSignal<number | null>(null);
   const authed = () => !!user() && !!getStoredToken();
   // The URL this app booted at, captured before any router can normalise it.
   // If the session turns out to be missing or expired, this is where login
@@ -249,6 +252,7 @@ export function AuthProvider(props: { children?: JSX.Element }) {
     ): Promise<{ success: boolean; error?: string }> => {
       setLoading(true);
       setError(null);
+      setRetryAfterMs(null);
       try {
         const res = await fetch(`${API_BASE}${endpoint}`, {
           method: "POST",
@@ -267,6 +271,7 @@ export function AuthProvider(props: { children?: JSX.Element }) {
               ? `${fallback} — the server could not be reached or returned an unexpected response. Please try again.`
               : apiError.message;
           setError(msg);
+          setRetryAfterMs(apiError.retryAfterMs);
           return { success: false, error: msg };
         }
         let data: { access_token: string; refresh_token: string };
@@ -289,6 +294,7 @@ export function AuthProvider(props: { children?: JSX.Element }) {
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Network error";
         setError(msg);
+        setRetryAfterMs(null);
         return { success: false, error: msg };
       } finally {
         setLoading(false);
@@ -323,7 +329,10 @@ export function AuthProvider(props: { children?: JSX.Element }) {
     setUser(null);
   };
 
-  const clearError = () => setError(null);
+  const clearError = () => {
+    setError(null);
+    setRetryAfterMs(null);
+  };
 
   // Accessor properties, not snapshots: Solid JSX reads these lazily, so
   // consumers always see the live session without extra subscriptions.
@@ -339,6 +348,9 @@ export function AuthProvider(props: { children?: JSX.Element }) {
     },
     get error() {
       return error();
+    },
+    get retryAfterMs() {
+      return retryAfterMs();
     },
     login,
     register,
