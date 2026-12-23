@@ -6,10 +6,13 @@ Polls ``GET /api/chart-patterns/live/status`` and ``GET /api/health`` every
 flags ``STALL`` when either probe fails or the live loop has not completed a
 successful cycle for ``--stall-after`` seconds (default 600 = 10 min).
 
-A successful cycle is the newest of ``last_poll_at`` (a poll cycle finished)
-and ``seed_last_pass_at`` (a seed pass finished) - seeding keeps running
-outside market hours, so the monitor does not cry STALL after 15:39 IST just
-because polling is gated off.
+Poll freshness is judged on the poll cycle alone: ``last_poll_at`` plus
+``last_poll_duration_s``. A fresh seed pass is reported separately and never
+masks a dead poll loop inside the market-hours poll window (weekday
+09:15-15:39 IST, mirroring the poll gate; trading holidays are not known to
+this standalone monitor). Outside that window polling is gated off, so a
+fresh seed pass there labels the check ``SEEDING`` instead of ``STALL`` -
+seeding is what keeps running after 15:39 IST.
 
 After ``--max-stalls`` consecutive stalled checks (default 3) the monitor
 exits with code 1 so a supervisor can restart the API. ``--once`` runs a
@@ -24,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -42,6 +46,10 @@ DEFAULT_INTERVAL_S = 60.0
 DEFAULT_STALL_AFTER_S = 600.0
 DEFAULT_MAX_STALLS = 3
 DEFAULT_TIMEOUT_S = 10.0
+
+#: Poll window - the poll gate's market hours plus its 15:30-15:38 grace.
+POLL_WINDOW_START = (9, 15)
+POLL_WINDOW_END = (15, 39)
 
 
 # --- clock / parsing -------------------------------------------------------
@@ -105,19 +113,48 @@ def _iso_to_dt(value) -> datetime | None:
     return stamp
 
 
-def last_success_at(status: dict | None) -> datetime | None:
-    """Newest successful live-loop cycle: latest poll or seed pass stamp."""
+def _seconds(value) -> float:
+    """Finite, non-negative float or 0.0 (garbage durations count as 0)."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return number if math.isfinite(number) and number > 0 else 0.0
+
+
+def poll_cycle_at(status: dict | None) -> datetime | None:
+    """End of the last poll cycle: ``last_poll_at + last_poll_duration_s``."""
     if not isinstance(status, dict):
         return None
-    stamps = [
-        stamp
-        for stamp in (
-            _iso_to_dt(status.get("last_poll_at")),
-            _iso_to_dt(status.get("seed_last_pass_at")),
-        )
-        if stamp is not None
-    ]
-    return max(stamps) if stamps else None
+    stamp = _iso_to_dt(status.get("last_poll_at"))
+    if stamp is None:
+        return None
+    return stamp + timedelta(seconds=_seconds(status.get("last_poll_duration_s")))
+
+
+def seed_pass_at(status: dict | None) -> datetime | None:
+    """Last completed seed pass, or None (reported separately from polls)."""
+    if not isinstance(status, dict):
+        return None
+    return _iso_to_dt(status.get("seed_last_pass_at"))
+
+
+def poll_window(now: datetime) -> tuple[datetime, datetime] | None:
+    """The IST poll window (weekday 09:15-15:39), or None outside it.
+
+    Mirrors the poll gate's market-hours + session-end grace. Trading
+    holidays are not known here, so a holiday reads as a normal weekday.
+    """
+    moment = now.astimezone(IST)
+    if moment.weekday() >= 5:
+        return None
+    start = moment.replace(
+        hour=POLL_WINDOW_START[0], minute=POLL_WINDOW_START[1], second=0, microsecond=0
+    )
+    end = moment.replace(
+        hour=POLL_WINDOW_END[0], minute=POLL_WINDOW_END[1], second=0, microsecond=0
+    )
+    return (start, end) if start <= moment <= end else None
 
 
 def format_age(seconds: float | None) -> str:
@@ -184,23 +221,50 @@ def _rate(value) -> str:
         return "-"
 
 
-def stall_reason(
+def assess(
     *,
     now: datetime,
     status: dict | None,
     health_ok: bool,
     baseline: datetime,
     stall_after_s: float,
-) -> str | None:
-    """Why this check is stalled, or None. Health first, then freshness."""
+) -> tuple[str, str | None]:
+    """Return ``(label, stall_reason)`` for one check.
+
+    Inside the poll window, poll freshness is judged on its own - a fresh
+    seed pass never hides a dead poll loop. Outside it, seeding is the
+    liveness signal because polling is gated off.
+    """
     if not health_ok:
-        return "health"
+        return "STALL health", "health"
     if status is None:
-        return "status"
-    reference = last_success_at(status) or baseline
+        return "STALL status", "status"
+
+    poll_at = poll_cycle_at(status)
+    seed_at = seed_pass_at(status)
+    seed_fresh = seed_at is not None and (now - seed_at).total_seconds() < stall_after_s
+    window = poll_window(now)
+
+    if window is not None:
+        # Grace only for a loop that has not polled yet (or whose last poll
+        # predates today's window open): a poll stamp that is already stale is
+        # never re-based on the monitor start.
+        if poll_at is not None:
+            reference = max(poll_at, window[0])
+        else:
+            reference = max(window[0], baseline)
+        if (now - reference).total_seconds() >= stall_after_s:
+            return "POLL-STALL", "poll"
+        if poll_at is None and seed_fresh:
+            return "SEEDING", None
+        return "OK", None
+
+    if seed_fresh:
+        return "SEEDING", None
+    reference = seed_at if seed_at is not None else baseline
     if (now - reference).total_seconds() >= stall_after_s:
-        return "no-cycle"
-    return None
+        return "STALL no-cycle", "no-cycle"
+    return "OK", None
 
 
 def format_line(
@@ -209,23 +273,21 @@ def format_line(
     status: dict | None,
     stall_count: int,
     max_stalls: int,
-    reason: str | None,
+    label: str,
 ) -> str:
-    """One compact ops line: time, seed progress, rate, pause, last ok, stalls."""
+    """One compact ops line: time, seed progress, rate, pause, ages, stalls."""
     body = status or {}
     seeded = f"{_count(body.get('seeded_symbols'))}/{_count(body.get('total_symbols'))}" if body else "-/-"
     detections = _rate(body.get("detections_per_min")) if body else "-"
     pause = str(body.get("seed_pause_reason") or "-")
-    last_ok = last_success_at(body)
-    if last_ok is not None:
-        age = format_age((now - last_ok).total_seconds())
-        last_text = f"{last_ok.astimezone(IST):%H:%M} ({age})"
-    else:
-        last_text = "-"
-    state = f"STALL {reason}" if reason else "OK"
+    poll_at = poll_cycle_at(body)
+    seed_at = seed_pass_at(body)
+    poll_text = format_age((now - poll_at).total_seconds()) if poll_at is not None else "-"
+    seed_text = format_age((now - seed_at).total_seconds()) if seed_at is not None else "-"
     return (
-        f"{now.astimezone(IST):%H:%M:%S IST}  seed {seeded}  det {detections}  "
-        f"pause {pause}  last_ok {last_text}  stalls {stall_count}/{max_stalls}  {state}"
+        f"{now.astimezone(IST):%H:%M:%S IST}  seeded {seeded}  det {detections}  "
+        f"pause {pause}  poll {poll_text}  seed_last {seed_text}  "
+        f"stalls {stall_count}/{max_stalls}  {label}"
     )
 
 
@@ -243,7 +305,7 @@ def check_once(
     moment = now or now_ist()
     health_ok = check_health(base_url, timeout)
     status = fetch_status(base_url, timeout)
-    reason = stall_reason(
+    label, reason = assess(
         now=moment,
         status=status,
         health_ok=health_ok,
@@ -257,7 +319,7 @@ def check_once(
         status=status,
         stall_count=count,
         max_stalls=max_stalls,
-        reason=reason,
+        label=label,
     )
     return line, stalled, count
 

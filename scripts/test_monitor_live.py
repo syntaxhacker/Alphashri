@@ -19,6 +19,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import monitor_live as mon  # noqa: E402
 
+# Wednesday 11:00 IST - inside the poll window (today's date in the repo clock).
+WED_11 = datetime(2026, 12, 23, 11, 0, tzinfo=mon.IST)
+
 
 # --- mocked API server -----------------------------------------------------
 
@@ -51,16 +54,17 @@ def _iso(stamp: datetime) -> str:
     return stamp.astimezone(timezone.utc).isoformat()
 
 
-def _fresh_status(**overrides) -> dict:
-    now = datetime.now(timezone.utc)
+def _status_at(now: datetime, *, poll_age=None, poll_duration=0, seed_age=None, **overrides) -> dict:
+    """Status payload whose stamps are ages relative to ``now``."""
     status = {
         "enabled": True,
-        "last_poll_at": _iso(now - timedelta(seconds=5)),
-        "seed_last_pass_at": _iso(now - timedelta(seconds=3)),
+        "last_poll_at": _iso(now - timedelta(seconds=poll_age)) if poll_age is not None else None,
+        "last_poll_duration_s": poll_duration,
+        "seed_last_pass_at": _iso(now - timedelta(seconds=seed_age)) if seed_age is not None else None,
         "seeded_symbols": 1200,
         "total_symbols": 3637,
         "detections_per_min": 2.4,
-        "seed_pause_reason": "api_budget_reserve",
+        "seed_pause_reason": None,
     }
     status.update(overrides)
     return status
@@ -69,7 +73,11 @@ def _fresh_status(**overrides) -> dict:
 @pytest.fixture
 def api():
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
-    server.state = {"health_ok": True, "status": _fresh_status()}  # type: ignore[attr-defined]
+    now = datetime.now(timezone.utc)
+    server.state = {  # type: ignore[attr-defined]
+        "health_ok": True,
+        "status": _status_at(now, poll_age=5, seed_age=3, seed_pause_reason="api_budget_reserve"),
+    }
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -85,18 +93,99 @@ def _url(server) -> str:
     return f"http://{host}:{port}"
 
 
+def _check(server, now: datetime, *, stall_after=600.0, baseline=None, stall_count=0):
+    return mon.check_once(
+        _url(server),
+        timeout=5.0,
+        stall_after_s=stall_after,
+        baseline=baseline or (now - timedelta(minutes=30)),
+        stall_count=stall_count,
+        max_stalls=3,
+        now=now,
+    )
+
+
+# --- the masking rule: poll freshness is judged on polls alone -------------
+
+def test_seed_progress_does_not_mask_a_stale_poll(api):
+    api.state["status"] = _status_at(
+        WED_11, poll_age=20 * 60, seed_age=30, seed_pause_reason=None
+    )
+
+    line, stalled, count = _check(api, WED_11)
+
+    assert stalled is True
+    assert count == 1
+    assert "POLL-STALL" in line
+    assert "seed_last 30s" in line
+    assert "poll 20m" in line
+
+
+def test_poll_progress_is_healthy_even_with_a_stale_seed(api):
+    api.state["status"] = _status_at(
+        WED_11, poll_age=2 * 60, poll_duration=30, seed_age=45 * 60
+    )
+
+    line, stalled, count = _check(api, WED_11)
+
+    assert stalled is False
+    assert count == 0
+    assert line.endswith(" OK")
+
+
+@pytest.mark.parametrize("duration,stalled", [(0, True), (120, False)])
+def test_poll_freshness_includes_last_poll_duration(api, duration, stalled):
+    # 11 min since the stamp; a 2 min cycle brings the cycle end under 10 min.
+    api.state["status"] = _status_at(WED_11, poll_age=11 * 60, poll_duration=duration, seed_age=30)
+
+    _line, observed, _count = _check(api, WED_11)
+
+    assert observed is stalled
+
+
+def test_seeding_label_before_the_first_poll(api):
+    api.state["status"] = _status_at(WED_11, poll_age=None, seed_age=30)
+
+    line, stalled, _count = _check(api, WED_11, baseline=WED_11 - timedelta(minutes=1))
+
+    assert stalled is False
+    assert "SEEDING" in line
+    assert "poll -" in line
+
+
+def test_after_hours_seeding_is_not_a_stall(api):
+    after_hours = WED_11.replace(hour=18)
+    api.state["status"] = _status_at(after_hours, poll_age=2 * 60 * 60, seed_age=30)
+
+    line, stalled, _count = _check(api, after_hours)
+
+    assert stalled is False
+    assert "SEEDING" in line
+
+
+def test_after_hours_dead_loop_is_a_stall(api):
+    after_hours = WED_11.replace(hour=18)
+    api.state["status"] = _status_at(after_hours, poll_age=2 * 60 * 60, seed_age=20 * 60)
+
+    line, stalled, _count = _check(api, after_hours)
+
+    assert stalled is True
+    assert "STALL no-cycle" in line
+
+
 # --- line + exit codes against the mocked server ---------------------------
 
 def test_healthy_once_prints_compact_line_and_exits_zero(api, capsys):
     assert mon.main(["--url", _url(api), "--once"]) == 0
     line = capsys.readouterr().out.strip().splitlines()[-1]
 
-    assert line.endswith(" OK")
     assert "IST" in line
-    assert "seed 1200/3637" in line
+    assert "seeded 1200/3637" in line
     assert "det 2.4/min" in line
     assert "pause api_budget_reserve" in line
+    assert "poll " in line and "seed_last " in line
     assert "stalls 0/3" in line
+    assert "STALL" not in line
 
 
 def test_stale_cycle_flags_stall_and_once_exits_nonzero(api, capsys):
@@ -106,7 +195,7 @@ def test_stale_cycle_flags_stall_and_once_exits_nonzero(api, capsys):
     assert mon.main(["--url", _url(api), "--once"]) == 1
     out = capsys.readouterr().out
 
-    assert "STALL no-cycle" in out
+    assert "STALL" in out
     assert "stalls 1/3" in out
 
 
@@ -124,16 +213,14 @@ def test_empty_status_payload_is_a_status_stall(api, capsys):
     out = capsys.readouterr().out
 
     assert "STALL status" in out
-    assert "seed -/-" in out
+    assert "seeded -/-" in out
 
 
 def test_loop_exits_nonzero_after_max_consecutive_stalls(api, capsys):
     old = _iso(datetime.now(timezone.utc) - timedelta(minutes=15))
     api.state["status"].update(last_poll_at=old, seed_last_pass_at=old)
 
-    code = mon.main(
-        ["--url", _url(api), "--interval", "0.05", "--max-stalls", "2"]
-    )
+    code = mon.main(["--url", _url(api), "--interval", "0.05", "--max-stalls", "2"])
     stalls = [ln for ln in capsys.readouterr().out.splitlines() if "STALL" in ln]
 
     assert code == 1
@@ -143,18 +230,25 @@ def test_loop_exits_nonzero_after_max_consecutive_stalls(api, capsys):
 
 # --- pure helpers ----------------------------------------------------------
 
-def test_last_success_at_picks_newest_cycle_signal():
-    now = datetime.now(timezone.utc)
-    status = {
-        "last_poll_at": _iso(now - timedelta(minutes=20)),
-        "seed_last_pass_at": _iso(now - timedelta(minutes=1)),
-    }
-    assert mon.last_success_at(status) == now - timedelta(minutes=1)
+def test_poll_cycle_at_adds_the_recorded_duration():
+    stamp = datetime.now(timezone.utc) - timedelta(minutes=5)
+    status = {"last_poll_at": _iso(stamp), "last_poll_duration_s": 90}
+    assert mon.poll_cycle_at(status) == stamp + timedelta(seconds=90)
 
 
-def test_last_success_at_ignores_garbage():
-    assert mon.last_success_at({"last_poll_at": "junk", "seed_last_pass_at": None}) is None
-    assert mon.last_success_at(None) is None
+def test_poll_cycle_at_ignores_garbage():
+    assert mon.poll_cycle_at(None) is None
+    assert mon.poll_cycle_at({"last_poll_at": "junk"}) is None
+    stamp = datetime.now(timezone.utc) - timedelta(minutes=5)
+    status = {"last_poll_at": _iso(stamp), "last_poll_duration_s": "junk"}
+    assert mon.poll_cycle_at(status) == stamp
+
+
+def test_poll_window_is_weekday_market_hours_only():
+    assert mon.poll_window(WED_11) is not None
+    assert mon.poll_window(WED_11.replace(hour=20)) is None
+    saturday = datetime(2026, 12, 26, 11, 0, tzinfo=mon.IST)
+    assert mon.poll_window(saturday) is None
 
 
 @pytest.mark.parametrize(

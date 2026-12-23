@@ -101,17 +101,22 @@
     <li>Other host: <code>--url http://127.0.0.1:8765</code></li>
     <li>Poll every 60s: <code>--interval 60</code></li>
     <li>Tune stall: <code>--stall-after 10m --max-stalls 3</code></li>
+    <li><code>poll</code> = last poll cycle age (incl. its duration)</li>
+    <li><code>seed_last</code> = last seed pass age, reported separately</li>
   </ul>
-  <pre><code>17:54:46 IST  seed 1200/3637  det 2.4/min  pause api_budget_reserve  last_ok 17:52 (2m)  stalls 0/3  OK</code></pre>
+  <pre><code>11:02:46 IST  seeded 1200/3637  det 2.4/min  pause -  poll 3m  seed_last 1m  stalls 1/3  POLL-STALL</code></pre>
 
   <h2>Read the state</h2>
+  <p class="muted">Poll freshness is judged only inside the poll window: weekdays 09:15-15:39 IST.</p>
   <table>
     <thead>
       <tr><th>State</th><th>Means</th><th>Do</th></tr>
     </thead>
     <tbody>
-      <tr><td class="ok">OK</td><td>Health ok. Cycle under 10 min.</td><td>Nothing.</td></tr>
-      <tr><td class="bad">STALL no-cycle</td><td>No poll or seed cycle for 10 min.</td><td>Check log. Restart.</td></tr>
+      <tr><td class="ok">OK</td><td>Health ok. Poll cycle under 10 min.</td><td>Nothing.</td></tr>
+      <tr><td class="ok">SEEDING</td><td>Seed pass is progressing. No poll expected yet or market closed.</td><td>Nothing.</td></tr>
+      <tr><td class="bad">POLL-STALL</td><td>Market hours. No poll cycle for 10 min, even if seeding runs.</td><td>Restart API.</td></tr>
+      <tr><td class="bad">STALL no-cycle</td><td>Market closed. Seed passes also stopped.</td><td>Restart API.</td></tr>
       <tr><td class="bad">STALL health</td><td><code>/api/health</code> failed.</td><td>Restart API.</td></tr>
       <tr><td class="bad">STALL status</td><td>Status endpoint empty or down.</td><td>Restart API.</td></tr>
       <tr><td class="warn">pause live_seed_reserve</td><td>Seed throttled to 1 fetch per pass.</td><td>Wait.</td></tr>
