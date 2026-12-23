@@ -2700,10 +2700,9 @@ export function PatternTradingViewChart(props: PatternTradingViewChartProps) {
     // The label column names the IM/OI lines; repaint it once they exist.
     scheduleOverlayDraw();
 
-    // Cleanup function
-    return () => {
+    onCleanup(() => {
       clearImpliedOverlays();
-    };
+    });
   });
 
   /** Build the data/hidden/locale-scoped label metadata once, then reuse it. */

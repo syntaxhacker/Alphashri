@@ -900,9 +900,9 @@ export function usePatternsPage(props: PatternsPageProps) {
       .catch(() => {
         /* non-fatal: tiles fall back to placeholders */
       });
-    return () => {
+    onCleanup(() => {
       active = false;
-    };
+    });
   });
 
   // ---- Docked chart sequence: prev/next + keyboard -----------------------
