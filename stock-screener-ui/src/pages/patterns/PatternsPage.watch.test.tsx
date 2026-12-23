@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { UIProvider } from "@/ui";
 import type { PatternHitDTO, PatternSummary } from "@/types/chartPatterns";
-import { For, Show } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "solid-js";
 import { PatternsPage, type PatternsPageProps } from "./PatternsPage";
 
@@ -248,7 +248,23 @@ describe("PatternsPage watch tab", () => {
   test("controlled tab=watch renders the WatchView directly", async () => {
     r(() => <PatternsPage {...makeProps({ tab: "watch" })} />);
     await waitFor(() => expect(screen.getByTestId("watch-view")).toBeInTheDocument());
-    expect(screen.queryByTestId("patterns-grid")).not.toBeInTheDocument();
+    // The scan panel stays mounted (hidden) so switching back keeps its scroll.
+    expect(screen.getByTestId("patterns-panel-scan")).toHaveAttribute("hidden");
+    expect(screen.getByTestId("patterns-panel-watch")).not.toHaveAttribute("hidden");
+  });
+
+  test("keeps the scan panel mounted across tabs so its scroll survives the round trip", async () => {
+    const [tab, setTab] = createSignal<"scan" | "watch">("scan");
+    r(() => <PatternsPage {...makeProps({ tab: tab(), setTab })} />);
+    const scanPanel = await screen.findByTestId("patterns-panel-scan");
+    fireEvent.click(screen.getByTestId("patterns-tab-watch"));
+    await waitFor(() => expect(screen.getByTestId("watch-view")).toBeInTheDocument());
+    // Same DOM node, hidden - not a remount that would reset the table's scroll.
+    expect(screen.getByTestId("patterns-panel-scan")).toBe(scanPanel);
+    expect(scanPanel).toHaveAttribute("hidden");
+    fireEvent.click(screen.getByTestId("patterns-tab-scan"));
+    expect(screen.getByTestId("patterns-panel-scan")).toBe(scanPanel);
+    expect(scanPanel).not.toHaveAttribute("hidden");
   });
 
   test("watch tab exposes universe and timeframe controls wired to the page scope", async () => {
@@ -291,7 +307,9 @@ describe("PatternsPage watch tab", () => {
     expect(screen.queryByTestId("patterns-filter-modal")).not.toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: "/" });
     const search = document.querySelector('[data-testid="patterns-results-search"]');
-    expect(document.activeElement).not.toBe(search);
+    // The scan panel stays mounted for scroll retention but is hidden on
+    // Watch, so its search box is unreachable there.
+    expect(search).not.toBeVisible();
   });
 
   test("controlled tab change calls setTab", async () => {

@@ -75,6 +75,7 @@ function PatternsWorkspace(props: PatternsPageProps) {
       scanPanel={
         <Tabs.Panel
           value="scan"
+          keepMounted
           data-testid="patterns-panel-scan"
           className="flex flex-1 min-h-0 flex-col overflow-hidden"
           style={{ "padding-top": 0, "padding-bottom": 0 }}

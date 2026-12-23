@@ -26,7 +26,7 @@ export function PageHeader(props: PageHeaderProps) {
           Watch
         </Tabs.Tab>
       </Tabs.List>
-      <Box className="ml-auto flex shrink-0 items-center">
+      <Box className="ml-auto flex min-w-0 items-center">
         <ScanStats
           summary={props.displaySummary()}
           job={props.job}

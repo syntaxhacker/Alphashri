@@ -48,4 +48,20 @@ describe("Patterns PageHeader", () => {
     ));
     expect(screen.getByTestId("patterns-stats")).toHaveAttribute("data-universe", "live");
   });
+
+  test("the stat strip can shrink and scroll instead of clipping past the page edge", () => {
+    render(() => (
+      <UIProvider>
+        <Tabs value="scan">
+          <PageHeader displaySummary={() => null} job={null} onSelectStat={() => undefined} />
+        </Tabs>
+      </UIProvider>
+    ));
+    // Below ~1024px the 673px strip no longer fits beside the tabs: without a
+    // shrinkable cell it overflows the panel and the page's overflow-hidden
+    // cuts the last counters off with no way to reach them.
+    const cell = screen.getByTestId("patterns-stats").parentElement!;
+    expect(cell.className).toContain("min-w-0");
+    expect(cell.className).not.toContain("shrink-0");
+  });
 });

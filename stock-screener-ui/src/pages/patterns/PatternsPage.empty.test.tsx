@@ -48,6 +48,15 @@ describe("PatternsPage empty and error states", () => {
     expect(props.refresh).toHaveBeenCalledTimes(1);
   });
 
+  test("idle empty state fills the results surface like the loading skeleton", () => {
+    r(() => <PatternsPage {...makeProps({ results: [], total: 0 })} />);
+    // A 110px card pinned to the top of an 800px surface reads as a collapsed
+    // skeleton: the empty state owns the same box the loading placeholder did.
+    const empty = screen.getByTestId("patterns-empty");
+    expect(empty.className).toContain("flex-1");
+    expect(empty.className).toContain("min-h-0");
+  });
+
   test("empty state offers a scan CTA for the current universe/timeframe", async () => {
     const props = makeProps({ results: [], total: 0, timeframe: "15m", universe: "nifty500" });
     r(() => <PatternsPage {...props} />);

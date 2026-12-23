@@ -203,7 +203,7 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
       ) : (
         <Box
           data-testid="patterns-empty"
-          className="flex flex-col items-center justify-center gap-2 rounded-fin border border-dashed border-fin-border bg-fin-surface px-2 py-4 text-center"
+          className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 rounded-fin border border-dashed border-fin-border bg-fin-surface px-2 py-4 text-center"
         >
           <Text size="sm" c="dimmed">
             {headline()}
