@@ -1,0 +1,99 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, test, vi } from "vitest";
+
+// Anime binds performance.now at module load, so the clock must be faked
+// before the imports below are evaluated (hoisted runs first).
+vi.hoisted(() => {
+  vi.useFakeTimers({
+    toFake: [
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+      "requestAnimationFrame",
+      "cancelAnimationFrame",
+      "performance",
+    ],
+  });
+});
+
+import {
+  FEED_ENTRANCE_MAX_ROWS,
+  playFeedEntrance,
+  prefersReducedMotion,
+} from "./feedEntrance";
+
+function row(): HTMLElement {
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  return element;
+}
+
+describe("feedEntrance", () => {
+  afterEach(() => {
+    vi.clearAllTimers();
+    document.body.innerHTML = "";
+  });
+
+  test("a batch ends fully visible after the timeline runs", async () => {
+    const first = row();
+    const second = row();
+    const handle = playFeedEntrance([first, second], { reducedMotion: false });
+
+    // Hidden synchronously so the row never flashes at its final paint first.
+    expect(first.style.opacity).toBe("0");
+    expect(first.style.transform).toContain("translateY(8px)");
+
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(handle.finished).toBe(true);
+    expect(first.style.opacity).toBe("1");
+    expect(second.style.opacity).toBe("1");
+  });
+
+  test("reduced motion jumps to the final state without a timeline", () => {
+    const onComplete = vi.fn();
+    const element = row();
+    const handle = playFeedEntrance([element], { reducedMotion: true, onComplete });
+
+    expect(handle.finished).toBe(true);
+    expect(element.style.opacity).toBe("1");
+    expect(element.style.transform).toBe("");
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
+
+  test("reads the prefers-reduced-motion media query", () => {
+    const original = window.matchMedia;
+    try {
+      window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
+      expect(prefersReducedMotion()).toBe(true);
+      window.matchMedia = vi.fn().mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
+      expect(prefersReducedMotion()).toBe(false);
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  test("caps the animated rows and settles the overflow instantly", () => {
+    const rows = Array.from({ length: FEED_ENTRANCE_MAX_ROWS + 3 }, row);
+    playFeedEntrance(rows, { reducedMotion: false });
+
+    expect(rows[0]!.style.opacity).toBe("0");
+    expect(rows[FEED_ENTRANCE_MAX_ROWS]!.style.opacity).toBe("1");
+    expect(rows[FEED_ENTRANCE_MAX_ROWS + 2]!.style.opacity).toBe("1");
+  });
+
+  test("cancel settles every row and stops later updates", async () => {
+    const element = row();
+    const handle = playFeedEntrance([element], {
+      reducedMotion: false,
+      finalOpacity: () => 0.75,
+    });
+    handle.cancel();
+
+    expect(element.style.opacity).toBe("0.75");
+    expect(element.style.transform).toBe("");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(element.style.opacity).toBe("0.75");
+  });
+});

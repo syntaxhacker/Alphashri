@@ -7,6 +7,7 @@ import { PatternGridSkeleton } from "@/components/patterns/PatternSkeleton";
 import { normalizeSearchQuery } from "@/state/chartPatterns";
 import type { PatternsPageModel } from "./usePatternsPage";
 import { livePlaceholderCopy } from "./livePlaceholder";
+import { LiveHitsFeed } from "./LiveHitsFeed";
 
 export type ResultsPlaceholderModel = Pick<
   PatternsPageModel,
@@ -260,30 +261,7 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
               <Text size="xs" c="dimmed" fw={600}>
                 Recent stored hits · read-only
               </Text>
-              <For each={fallbackHits()}>
-                {(hit) => (
-                  <div
-                    data-testid="patterns-live-fallback-row"
-                    className="flex min-w-0 items-center gap-2 rounded-fin border border-fin-border bg-fin-surface-alt px-2 py-1"
-                  >
-                    <Text size="xs" fw={600}>
-                      {hit.symbol}
-                    </Text>
-                    <Text size="xs" c="dimmed" className="truncate">
-                      {hit.pattern_name ?? hit.pattern_id}
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      {hit.timeframe}
-                    </Text>
-                    <Text size="xs" c="dimmed">
-                      {hit.direction}
-                    </Text>
-                    <Text size="xs" c="dimmed" className="ml-auto shrink-0">
-                      {hit.bars_ago != null ? `${hit.bars_ago} bars ago` : ""}
-                    </Text>
-                  </div>
-                )}
-              </For>
+              <LiveHitsFeed hits={fallbackHits()} />
             </Box>
           </Show>
           {props.model.activeChips().length > 0 ? (
