@@ -318,6 +318,12 @@ export function OrderFlowPage() {
     return "token expired/missing · reconnect";
   });
   const stats = () => payload()?.session;
+  // A missing change is a missing reading, not a flat day: only a finite
+  // backend value earns a signed percentage and a success/error tone.
+  const dayChangePct = () => {
+    const value = stats()?.change_pct;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
   const sessionOptions = () => [
     { value: "", label: "Live / newest" },
     ...(status()?.sessions ?? []).map((row) => ({
@@ -420,8 +426,12 @@ export function OrderFlowPage() {
           <CompactStat
             dense
             label="DAY Δ"
-            value={`${(stats()?.change_pct ?? 0) >= 0 ? "+" : ""}${(stats()?.change_pct ?? 0).toFixed(2)}%`}
-            tone={(stats()?.change_pct ?? 0) >= 0 ? "success" : "error"}
+            value={
+              dayChangePct() == null
+                ? "—"
+                : `${dayChangePct()! >= 0 ? "+" : ""}${dayChangePct()!.toFixed(2)}%`
+            }
+            tone={dayChangePct() == null ? "default" : dayChangePct()! >= 0 ? "success" : "error"}
             hint={`H ${formatPrice(stats()?.high)} · L ${formatPrice(stats()?.low)}`}
             testId="orderflow-stat-change"
           />
