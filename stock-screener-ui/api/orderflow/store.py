@@ -12,6 +12,8 @@ import re
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from api.market_data_retention import maybe_prune
+
 ROOT = Path("experiments/data/orderflow")
 
 _SAFE = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -41,6 +43,10 @@ def append_events(handle, events: Iterable[dict[str, Any]]) -> int:
         written += 1
     if written:
         handle.flush()
+        # Throttled, fail-soft retention scan of the recorded tree.
+        name = getattr(handle, "name", None)
+        if isinstance(name, str) and name:
+            maybe_prune(Path(name))
     return written
 
 
