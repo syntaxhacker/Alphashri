@@ -231,9 +231,10 @@ jobs:
           uv run --python 3.12 alembic upgrade head
         env:
           CI_MODE: "1"
-          # Throwaway DB: without this the step upgrades the shipped
-          # db/alphashri.db (the default URL) instead of a test database.
-          DATABASE_URL: sqlite:///./test.db
+          # Dedicated throwaway DB: without this the step upgrades the shipped
+          # db/alphashri.db (the default URL); sharing test.db with the test run
+          # could hit tables created outside alembic.
+          DATABASE_URL: sqlite:///${{ runner.temp }}/migration_check.db
       - name: Validate migration status
         if: matrix.shard == 1
         run: |
@@ -245,7 +246,7 @@ jobs:
           uv run --python 3.12 alembic check
         env:
           CI_MODE: "1"
-          DATABASE_URL: sqlite:///./test.db
+          DATABASE_URL: sqlite:///${{ runner.temp }}/migration_check.db
       - name: Check OpenAPI spec is up to date
         if: matrix.shard == 1
         run: |
