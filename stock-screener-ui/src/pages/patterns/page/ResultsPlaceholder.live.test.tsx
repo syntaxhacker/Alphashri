@@ -87,8 +87,11 @@ describe("Live placeholder states", () => {
     expect(screen.getAllByTestId("patterns-live-fallback-row")).toHaveLength(2);
     expect(fallback).toHaveTextContent("AAA");
     expect(fallback).toHaveTextContent("Bull Flag");
-    // Read-only: no action inside the fallback list.
-    expect(within(fallback).queryByRole("button")).not.toBeInTheDocument();
+    // The stored-hits fallback has no scan/chart action, only one disclosure
+    // toggle per row (collapsed until the user expands it).
+    const toggles = within(fallback).getAllByRole("button");
+    expect(toggles).toHaveLength(2);
+    expect(toggles[0]).toHaveAttribute("aria-expanded", "false");
   });
 
   test("a disabled live loop explains the kill switch and still lists stored hits", () => {

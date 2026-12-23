@@ -54,6 +54,79 @@ export interface FeedEntranceHandle {
   cancel(): void;
 }
 
+/**
+ * Animate one row's detail disclosure open or closed with a height/fade
+ * transition. `element` is the always-mounted detail wrapper: its content
+ * height is measured at play time, so a long pattern name is not clipped.
+ * One handle per toggle; the caller cancels the previous one first.
+ */
+export const FEED_DISCLOSURE_DURATION_MS = 240;
+export const FEED_DISCLOSURE_OFFSET_Y = 4;
+
+export interface FeedDisclosureOptions {
+  reducedMotion?: boolean;
+  duration?: number;
+  onComplete?: () => void;
+}
+
+export interface FeedDisclosureHandle {
+  readonly finished: boolean;
+  cancel(): void;
+}
+
+/** Final paint for a disclosure wrapper. */
+export function settleDisclosure(element: HTMLElement, expanded: boolean): void {
+  element.style.height = expanded ? "auto" : "0px";
+  element.style.opacity = expanded ? "1" : "0";
+  element.style.transform = "";
+  element.style.overflow = "hidden";
+}
+
+export function playFeedDisclosure(
+  element: HTMLElement,
+  expanded: boolean,
+  options: FeedDisclosureOptions = {},
+): FeedDisclosureHandle {
+  if (options.reducedMotion ?? prefersReducedMotion()) {
+    settleDisclosure(element, expanded);
+    options.onComplete?.();
+    return { finished: true, cancel() {} };
+  }
+
+  element.style.overflow = "hidden";
+  // Collapsing from `auto` needs a concrete start height; expanding starts at
+  // the current (0px) height and grows to the measured content height.
+  const contentHeight = element.scrollHeight;
+  if (!expanded) element.style.height = `${contentHeight}px`;
+  const targetHeight = expanded ? contentHeight : 0;
+
+  let finished = false;
+  const timeline = createTimeline({
+    onComplete: () => {
+      finished = true;
+      settleDisclosure(element, expanded);
+      options.onComplete?.();
+    },
+  });
+  timeline.add(element, {
+    height: targetHeight,
+    opacity: expanded ? 1 : 0,
+    translateY: expanded ? 0 : -FEED_DISCLOSURE_OFFSET_Y,
+    duration: options.duration ?? FEED_DISCLOSURE_DURATION_MS,
+    ease: "outCubic",
+  });
+
+  return {
+    get finished() {
+      return finished;
+    },
+    cancel() {
+      timeline.cancel();
+      settleDisclosure(element, expanded);
+    },
+  };
+}
+
 /** Final paint for one row: visible at `opacity`, no transform. */
 export function settleRow(element: HTMLElement, opacity = 1): void {
   element.style.opacity = String(opacity);

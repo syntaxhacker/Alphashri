@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { LIVE_FEED_LIMIT, LiveHitsFeed, agedHitOpacity } from "./LiveHitsFeed";
 
@@ -75,7 +75,6 @@ describe("LiveHitsFeed", () => {
   afterEach(() => {
     cleanup();
     timelines.length = 0;
-    vi.clearAllTimers();
   });
 
   test("a new hit runs one batch timeline and ends visible", async () => {
@@ -129,5 +128,117 @@ describe("LiveHitsFeed", () => {
     view.unmount();
 
     expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  test("clicking a hit expands its detail and clicking again collapses it", async () => {
+    render(() => <LiveHitsFeed hits={[hit("AAA")]} />);
+    await vi.advanceTimersByTimeAsync(2000);
+    const toggle = screen.getByTestId("live-hit-toggle-AAA");
+    const detail = screen.getByTestId("live-hit-detail");
+
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(detail).toHaveAttribute("aria-hidden", "true");
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(detail).toHaveAttribute("aria-hidden", "false");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(detail.style.height).toBe("auto");
+    expect(detail.style.opacity).toBe("1");
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(detail.style.height).toBe("0px");
+    expect(detail.style.opacity).toBe("0");
+  });
+
+  test("Enter and Space toggle the detail for keyboard users", async () => {
+    render(() => <LiveHitsFeed hits={[hit("AAA")]} />);
+    await vi.advanceTimersByTimeAsync(2000);
+    const toggle = screen.getByTestId("live-hit-toggle-AAA");
+
+    fireEvent.keyDown(toggle, { key: "Enter" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.keyDown(toggle, { key: " " });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("only one row stays expanded at a time", async () => {
+    render(() => <LiveHitsFeed hits={[hit("AAA"), hit("BBB")]} />);
+    await vi.advanceTimersByTimeAsync(2000);
+    const first = screen.getByTestId("live-hit-toggle-AAA");
+    const second = screen.getByTestId("live-hit-toggle-BBB");
+
+    fireEvent.click(first);
+    expect(first).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(second);
+    expect(first).toHaveAttribute("aria-expanded", "false");
+    expect(second).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen
+        .getAllByRole("button")
+        .filter((element) => element.getAttribute("aria-expanded") === "true"),
+    ).toHaveLength(1);
+  });
+
+  test("expanding a row never re-runs the entrance timeline", async () => {
+    render(() => <LiveHitsFeed hits={[hit("AAA")]} />);
+    await vi.advanceTimersByTimeAsync(2000);
+    const entranceTimeline = timelines[0];
+    expect(timelines).toHaveLength(1);
+
+    fireEvent.click(screen.getByTestId("live-hit-toggle-AAA"));
+    await vi.advanceTimersByTimeAsync(1000);
+    fireEvent.click(screen.getByTestId("live-hit-toggle-AAA"));
+    await vi.advanceTimersByTimeAsync(1000);
+
+    // 1 entrance + 2 disclosure timelines; no extra entrance batch.
+    expect(timelines).toHaveLength(3);
+    expect(timelines[0]).toBe(entranceTimeline);
+  });
+
+  test("a poll with equal hit fields keeps the expanded row open", async () => {
+    const original = hit("AAA");
+    const [hits, setHits] = createSignal([original]);
+    render(() => <LiveHitsFeed hits={hits()} />);
+    await vi.advanceTimersByTimeAsync(2000);
+    fireEvent.click(screen.getByTestId("live-hit-toggle-AAA"));
+    await vi.advanceTimersByTimeAsync(1000);
+
+    setHits([{ ...original }]);
+    await Promise.resolve();
+
+    expect(screen.getByTestId("live-hit-toggle-AAA")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("live-hit-detail").style.height).toBe("auto");
+  });
+
+  test("reduced motion expands and collapses instantly", () => {
+    render(() => <LiveHitsFeed hits={[hit("AAA")]} reducedMotion />);
+    const toggle = screen.getByTestId("live-hit-toggle-AAA");
+    const detail = screen.getByTestId("live-hit-detail");
+
+    fireEvent.click(toggle);
+    expect(detail.style.height).toBe("auto");
+    expect(detail.style.opacity).toBe("1");
+
+    fireEvent.click(toggle);
+    expect(detail.style.height).toBe("0px");
+    expect(detail.style.opacity).toBe("0");
+  });
+
+  test("cleanup cancels an in-flight disclosure timeline", async () => {
+    const view = render(() => <LiveHitsFeed hits={[hit("AAA")]} />);
+    await vi.advanceTimersByTimeAsync(2000);
+    fireEvent.click(screen.getByTestId("live-hit-toggle-AAA"));
+    const entranceCancel = vi.spyOn(timelines[0]!, "cancel");
+    const disclosureCancel = vi.spyOn(timelines[1]!, "cancel");
+
+    view.unmount();
+
+    expect(entranceCancel).toHaveBeenCalledTimes(1);
+    expect(disclosureCancel).toHaveBeenCalledTimes(1);
   });
 });

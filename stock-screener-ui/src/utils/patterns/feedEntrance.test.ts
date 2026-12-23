@@ -19,6 +19,7 @@ vi.hoisted(() => {
 
 import {
   FEED_ENTRANCE_MAX_ROWS,
+  playFeedDisclosure,
   playFeedEntrance,
   prefersReducedMotion,
 } from "./feedEntrance";
@@ -31,7 +32,6 @@ function row(): HTMLElement {
 
 describe("feedEntrance", () => {
   afterEach(() => {
-    vi.clearAllTimers();
     document.body.innerHTML = "";
   });
 
@@ -95,5 +95,37 @@ describe("feedEntrance", () => {
     expect(element.style.transform).toBe("");
     await vi.advanceTimersByTimeAsync(2000);
     expect(element.style.opacity).toBe("0.75");
+  });
+
+  test("disclosure expands and collapses to a settled state", async () => {
+    const detail = row();
+    playFeedDisclosure(detail, true);
+    expect(detail.style.overflow).toBe("hidden");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(detail.style.height).toBe("auto");
+    expect(detail.style.opacity).toBe("1");
+
+    playFeedDisclosure(detail, false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(detail.style.height).toBe("0px");
+    expect(detail.style.opacity).toBe("0");
+  });
+
+  test("disclosure respects reduced motion", () => {
+    const detail = row();
+    const handle = playFeedDisclosure(detail, true, { reducedMotion: true });
+
+    expect(handle.finished).toBe(true);
+    expect(detail.style.height).toBe("auto");
+    expect(detail.style.opacity).toBe("1");
+  });
+
+  test("cancelling a disclosure settles its target state", () => {
+    const detail = row();
+    const handle = playFeedDisclosure(detail, true);
+    handle.cancel();
+
+    expect(detail.style.height).toBe("auto");
+    expect(detail.style.opacity).toBe("1");
   });
 });
