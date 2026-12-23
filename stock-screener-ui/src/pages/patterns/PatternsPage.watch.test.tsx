@@ -39,6 +39,12 @@ vi.mock("@/api/patternImages", () => ({
   fetchPatternImages: (...args: unknown[]) => fetchPatternImages(...args),
 }));
 
+// The watch toolbar polls live-loop health; unit tests keep it offline.
+vi.mock("@/components/patterns/useLiveStatus", () => ({
+  LIVE_STATUS_POLL_MS: 60000,
+  useLiveStatus: () => () => null,
+}));
+
 vi.mock("@/components/patterns/PatternGrid", () => ({
   PatternGrid: (props: any) => (
     <div data-testid="patterns-grid">

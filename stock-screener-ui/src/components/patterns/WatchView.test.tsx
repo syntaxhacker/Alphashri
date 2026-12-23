@@ -547,8 +547,49 @@ describe("WatchView", () => {
     }
   });
 
-  test("does not auto-poll while market-status reports open (auto-refresh disabled)", async () => {
+  test("names the seed-loop pause with its reason and time next to the market pause", async () => {
     mockFetchMarketStatus.mockResolvedValue({
+      open: false,
+      holiday: false,
+      now_ist: "2026-12-24T01:10:00+05:30",
+      reason: "closed",
+    });
+    render(() => (
+      <WatchView
+        universe="nifty500"
+        timeframe="1D"
+        liveStatus={() => ({
+          enabled: true,
+          seed_pause_reason: "api_budget_exhausted",
+          updated_at: "2026-12-24T01:09:00+05:30",
+          seeded_symbols: 0,
+          total_symbols: 3651,
+        })}
+      />
+    ));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("watch-live-indicator")).toHaveTextContent("paused"),
+    );
+    const badge = await screen.findByTestId("watch-seed-paused");
+    expect(badge).toHaveTextContent("seeding paused · 01:09");
+    expect(screen.getByTitle("API budget exhausted · status 01:09 IST")).toBeInTheDocument();
+  });
+
+  test("keeps the seed badge absent while the live loop has no pause reason", async () => {
+    render(() => (
+      <WatchView
+        universe="nifty500"
+        timeframe="1D"
+        liveStatus={() => ({ enabled: true, seed_pause_reason: null })}
+      />
+    ));
+
+    await waitFor(() => expect(screen.getByTestId("watch-view")).toBeInTheDocument());
+    expect(screen.queryByTestId("watch-seed-paused")).not.toBeInTheDocument();
+  });
+
+  test("does not auto-poll while market-status reports open (auto-refresh disabled)", async () => {    mockFetchMarketStatus.mockResolvedValue({
       open: true,
       holiday: false,
       now_ist: "2026-09-30T10:00:00+05:30",

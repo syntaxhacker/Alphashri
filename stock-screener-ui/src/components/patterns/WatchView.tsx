@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, untrack, type Accessor } from "solid-js";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import {
   ActionIcon,
@@ -36,6 +36,8 @@ import { PatternScrollRegion } from "./PatternScrollRegion";
 import { PATTERNS_NARROW_QUERY } from "./narrowLayout";
 import { formatChartPrice } from "./chartFormat";
 import { universeLabel } from "./universeLabels";
+import type { LiveLoopStatus } from "@/state/chartPatterns";
+import { liveLoopPhase, liveSeedReasonLabel } from "@/pages/patterns/page/livePlaceholder";
 
 export { universeLabel };
 
@@ -157,6 +159,12 @@ export interface WatchViewProps {
   minBaseDays?: number | null;
   onOpenSymbol?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
+  /**
+   * Live-loop health (`/live/status`), polled by the page shell. When the seed
+   * loop is paused the watch toolbar names the reason and its timestamp next
+   * to the market pause instead of leaving "paused" unexplained.
+   */
+  liveStatus?: Accessor<LiveLoopStatus | null>;
 }
 
 function stateColor(state: WatchRow["state"]): "success" | "default" | "dimmed" {
@@ -992,6 +1000,17 @@ export function WatchView(props: WatchViewProps) {
     streamTotal() != null
       ? `${formatNumberIN(filtered().length)} / ${formatNumberIN(streamTotal()!)}`
       : `${formatNumberIN(filtered().length)} / ${formatNumberIN(items().length)}`;
+  // Seed-loop pause comes from the live-loop snapshot, not the market clock:
+  // the market can be open while seeding is throttled by the API budget. Both
+  // the reason and the snapshot time ride the badge so "paused" is never bare.
+  const seedPause = createMemo(() => {
+    const status = props.liveStatus?.() ?? null;
+    if (!status || liveLoopPhase(status) !== "paused") return null;
+    const reason = liveSeedReasonLabel(status.seed_pause_reason) ?? "seeding paused";
+    const at = status.updated_at ?? status.seed_last_pass_at ?? null;
+    const time = at ? formatTimeOnlyIst(at) : null;
+    return { reason, time, title: `${reason}${time ? ` · status ${time} IST` : ""}` };
+  });
 
   const { copyMsg, copyFailed, copyRows, copySymbols } = useCopyFeedback();
   const handleCopyCsv = () => {
@@ -1155,6 +1174,20 @@ export function WatchView(props: WatchViewProps) {
                 {WATCH_AUTO_REFRESH ? "live" : "market open"}
               </Badge>
             </Tooltip>
+          </Show>
+          <Show when={seedPause()}>
+            {(pause) => (
+              <Tooltip label={pause().title}>
+                <Badge
+                  color="warning"
+                  size="xs"
+                  className="shrink-0 whitespace-nowrap"
+                  data-testid="watch-seed-paused"
+                >
+                  {`seeding paused${pause().time ? ` · ${pause().time}` : ""}`}
+                </Badge>
+              </Tooltip>
+            )}
           </Show>
         </ToolbarRow>
       </ToolbarRow>
