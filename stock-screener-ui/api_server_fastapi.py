@@ -158,6 +158,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
+
+from api.security_headers import SecurityHeadersMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 import uvicorn
@@ -3735,6 +3737,11 @@ app.add_middleware(
 # Added last so it wraps CORS/GZip and measures the full request path. It is a
 # pure ASGI middleware, so SSE is observed by TTFB rather than body lifetime.
 app.add_middleware(_lazy("SlowAPIMiddleware"))
+
+# Outermost (added last): pure ASGI, it only edits response-start headers, so
+# it also covers the CORS preflight short-circuit and SlowAPI 429s without
+# touching streamed bodies. Route-set headers always win.
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 @app.get("/health", tags=["health"], summary="Liveness probe")
