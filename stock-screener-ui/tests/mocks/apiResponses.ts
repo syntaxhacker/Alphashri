@@ -609,6 +609,22 @@ export const mockIdleOrderFlowStatus = {
 export async function setupApiMocks(page: import("@playwright/test").Page) {
   authStateByPage.set(page, false);
 
+  // Hermetic fallback on the CONTEXT, not the page: page-level mocks always
+  // take precedence over context routes, so every specific mock (registered
+  // before or after this call, by a spec or helper) still wins. Unmocked calls
+  // get the same 404 they get in CI, where no backend sits behind the Vite
+  // proxy. Without it they reach the running dev backend, whose 401 carries a
+  // Bearer challenge and ends the mocked session, bouncing the page to /login.
+  await page.context().route(
+    (url) => url.pathname.startsWith("/api/"),
+    (route) =>
+      route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Not Found" }),
+      }),
+  );
+
   // Mock auth endpoints
   await page.route(apiRoute("auth/me"), async (route) => {
     const isAuthenticated = authStateByPage.get(page) ?? false;
