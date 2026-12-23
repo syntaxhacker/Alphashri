@@ -30,6 +30,7 @@ vi.mock("@/components/charts/EChartsHost", async () => {
 import type { MarketRow } from "@/types/marketScreener";
 import type { MarketSnapshotAggregates } from "./marketTreemap";
 import {
+  flowTooltip,
   formatAmount,
   MarketFlowView,
   sectorFlowFromAggregates,
@@ -543,5 +544,26 @@ describe("MarketFlowView — poll reuse", () => {
     // A real change still reaches the host.
     setRows(rows().map((row) => (row.symbol === "A1" ? { ...row, valueTraded: 5000 } : { ...row })));
     await vi.waitFor(() => expect(hostOptions.values.length).toBeGreaterThan(0));
+  });
+});
+
+describe("flowTooltip", () => {
+  test("escapes the sector name instead of rendering it as HTML", () => {
+    const html = flowTooltip(
+      {
+        sector: `<img src=x onerror="alert(1)">`,
+        turnover: 1,
+        signedTurnover: 1,
+        positiveTurnover: 1,
+        negativeTurnover: 0,
+        change: 1,
+        advances: 1,
+        declines: 0,
+        missingTurnover: 0,
+      },
+      "INR",
+    );
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
   });
 });

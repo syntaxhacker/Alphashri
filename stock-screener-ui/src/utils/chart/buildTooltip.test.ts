@@ -399,4 +399,68 @@ describe("buildTooltip", () => {
       expect(result).toContain("Trade #1");
     });
   });
+
+  describe("HTML escaping (tooltip is innerHTML)", () => {
+    const payload = `<img src=x onerror="alert(1)">`;
+
+    it("escapes the live-position side", () => {
+      const formatter = buildTooltip(mockCandles);
+      const html = formatter([
+        {
+          data: {
+            isLive: true,
+            trade: {
+              side: payload,
+              entry_price: 100,
+              current_price: 101,
+              quantity: 1,
+              pnl: 1,
+              pnl_pct: 1,
+            },
+          },
+        },
+      ]);
+      expect(html).not.toContain("<img");
+      expect(html).toContain("&lt;img");
+    });
+
+    it("escapes the trade side and exit reason", () => {
+      const formatter = buildTooltip(mockCandles);
+      const html = formatter([
+        { data: { trade: { id: 7, side: payload, exit_reason: payload, entry_price: 100 } } },
+      ]);
+      expect(html).not.toContain("<img");
+      expect(html.match(/&lt;img/g)).toHaveLength(2);
+    });
+
+    it("escapes the candle time label", () => {
+      const formatter = buildTooltip([
+        {
+          open: 100,
+          high: 110,
+          low: 95,
+          close: 105,
+          volume: 1000,
+          time: "2025-01-15T09:30:00",
+          date: payload,
+          time_str: "09:30",
+        },
+      ]);
+      const html = formatter([{ seriesType: "candlestick", dataIndex: 0 }]);
+      expect(html).not.toContain("<img");
+      expect(html).toContain("&lt;img");
+    });
+
+    it("escapes the holiday date and description", () => {
+      const holidayDate = `"><script>alert(1)</script>`;
+      const extendedTimeData = [`${holidayDate} [H]`];
+      const holidays = [{ date: holidayDate, type: "trading", description: payload }];
+      const formatter = buildTooltip(mockCandles, holidays, extendedTimeData, true, buildHolidayMap(holidays));
+      const html = formatter([{ seriesType: "candlestick", dataIndex: 0 }]);
+      expect(html).not.toContain("<script>");
+      expect(html).not.toContain("<img");
+      expect(html).toContain("&lt;script&gt;");
+      expect(html).toContain("&lt;img");
+    });
+  });
 });

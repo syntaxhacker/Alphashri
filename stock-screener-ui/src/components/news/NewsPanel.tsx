@@ -11,6 +11,7 @@ import { useNavigate } from "@solidjs/router";
 import { Box, Button, Divider, Indicator, Overlay, ScrollArea, Stack } from "@/ui";
 import { IconNews } from "../common/Icons";
 import { chartHrefForSymbol, isUsMarket, useSymbolDock } from "../common/symbolDockContext";
+import { safeExternalUrl } from "@/utils/safeUrl";
 import type { NewsItem, NewsSource, ArticleResponse, NewsSymbol } from "./news-types";
 import { fetchNews, fetchArticle, fetchNewsSources } from "../../api/news";
 import { useNewsWebSocket } from "../../state/newsWebSocket";
@@ -380,7 +381,8 @@ function useNewsPanelHandlers(
       return;
     }
     if (symbol.url) {
-      window.open(symbol.url, "_blank", "noopener,noreferrer");
+      const url = safeExternalUrl(symbol.url);
+      if (url) window.open(url, "_blank", "noopener,noreferrer");
     }
   };
 

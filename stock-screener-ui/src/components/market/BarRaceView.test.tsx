@@ -526,3 +526,13 @@ describe("BarRaceView — composed render", () => {
     );
   });
 });
+
+describe("bar race tooltip escaping", () => {
+  test("escapes the sector name (tooltip content is innerHTML)", () => {
+    const frame = selectRaceFrame([row("AAA", { relativeVolume: 5, sector: `<img src=x onerror="alert(1)">` })], "relvol", 3);
+    const option: any = buildBarRaceOption(frame, { animate: false, reducedMotion: false });
+    const html = option.tooltip.formatter({ data: option.series[0].data[0] });
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
+  });
+});

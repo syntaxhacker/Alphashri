@@ -174,6 +174,24 @@ describe("buildStockTreemapOption", () => {
     expect(html).not.toContain("+0.00%");
   });
 
+  it("escapes stock name and metric text in the tooltip", () => {
+    const payload = `<img src=x onerror="alert(1)">`;
+    const poisoned: HeatmapStock = { ...stock, name: payload, symbol: payload };
+    const option = buildStockTreemapOption(
+      [poisoned],
+      "change_pct",
+      SECTOR_STOCK_METRICS,
+      false,
+      STYLE,
+    ) as unknown as {
+      tooltip: { formatter: (p: { data: Record<string, unknown> }) => string };
+      series: Array<{ data: Array<Record<string, unknown>> }>;
+    };
+    const html = option.tooltip.formatter({ data: option.series[0]!.data[0]! });
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
+  });
+
   it("renders no tooltip text at all for an empty datum (hover off-tile)", () => {
     const option = buildStockTreemapOption(
       [stock],

@@ -433,7 +433,7 @@ describe("ConnectionsView", () => {
     // Tooltip and drill panel format the USD values as $B, never ₹Cr.
     const formatter = (captured.option as any).tooltip.formatter as (p: unknown) => string;
     expect(formatter({ data: byTitle.get("S&P 500 ∩ Energy") })).toBe(
-      "S&P 500 ∩ Energy<br/>shared mcap $40B",
+      "S&amp;P 500 ∩ Energy<br/>shared mcap $40B",
     );
     captured.onEvents.click({ data: byTitle.get("S&P 500 ∩ Energy"), dataType: "edge" });
     await waitFor(() => expect(drillRows()).toEqual(["BBB", "AAA"]));
@@ -983,7 +983,7 @@ describe("ConnectionsView builders", () => {
     const countFormatter = (count.option as any).tooltip.formatter as (p: unknown) => string;
     const countPair = count.data.find((c) => c.rowId === "SP500" && c.colId === "Energy")!;
     expect(countFormatter({ data: countPair })).toBe(
-      "S&P 500 ∩ Energy<br/>shared members 2 · 66.7% of smaller node",
+      "S&amp;P 500 ∩ Energy<br/>shared members 2 · 66.7% of smaller node",
     );
   });
 
@@ -1255,5 +1255,33 @@ describe("ConnectionsView builders", () => {
     const j = nodes.findIndex((node) => node.id === "NIFTY50");
     // Edge keeps shared_mcap_cr (300) ahead of shared_usd_b (999).
     expect(matrix[i]![j]).toBe(300);
+  });
+});
+
+describe("connection label escaping (tooltip is innerHTML)", () => {
+  const payload = `<img src=x onerror="alert(1)">`;
+  const poisoned: MarketConnectionsResponse = {
+    ...GRAPH,
+    nodes: GRAPH.nodes.map((node) => (node.id === "NIFTY500" ? { ...node, label: payload } : node)),
+  };
+
+  test("sankey tooltip escapes node labels", () => {
+    const { option, links } = buildConnectionsSankey(poisoned, "NIFTY500");
+    const formatter = (option as any).tooltip.formatter as (p: unknown) => string;
+    const poisonedLink = links.find((link) => link.drillTitle.includes(payload));
+    expect(poisonedLink).toBeDefined();
+    const html = formatter({ data: poisonedLink });
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
+  });
+
+  test("matrix tooltip escapes node labels", () => {
+    const { option, data } = buildConnectionsMatrix(poisoned);
+    const formatter = (option as any).tooltip.formatter as (p: unknown) => string;
+    const cell = data.find((datum) => datum.isDiagonal && datum.rowLabel.includes(payload));
+    expect(cell).toBeDefined();
+    const html = formatter({ data: cell });
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
   });
 });

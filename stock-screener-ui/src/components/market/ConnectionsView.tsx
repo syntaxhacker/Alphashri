@@ -34,6 +34,7 @@ import { EChart } from "@/components/common/EChart";
 import { TreeSelect } from "@/components/common/TreeSelect";
 import type { IndiaTreeNode } from "@/config/indianMarketTree";
 import { EmptyState } from "@/components/common/states";
+import { escapeHtml } from "@/utils/html";
 import {
   fetchMarketConnections,
   type ConnectionEdge,
@@ -560,7 +561,7 @@ export function buildConnectionsSankey(
         value?: number;
       }) => {
         const datum = params.data;
-        const title = datum?.drillTitle ?? "";
+        const title = escapeHtml(datum?.drillTitle ?? "");
         const value = datum?.value ?? datum?.sharedValue ?? params.value;
         if (!title || typeof value !== "number") return title;
         const unit =
@@ -570,7 +571,7 @@ export function buildConnectionsSankey(
               ? `shared members ${value}`
               : `shared mcap ${formatMcapCr(value)}`;
         const includes = datum?.collapsedLabels?.length
-          ? `<br/>Includes: ${datum.collapsedLabels.join(", ")}`
+          ? `<br/>Includes: ${escapeHtml(datum.collapsedLabels.join(", "))}`
           : "";
         return `${title}<br/>${unit}${includes}`;
       },
@@ -799,7 +800,7 @@ export function buildConnectionsMatrix(
             weightMode === "count"
               ? `total members ${total}`
               : `total mcap ${formatSharedValue(total, weightMode)}`;
-          return `${datum.rowLabel}<br/>self-overlap masked<br/>${unit}`;
+          return `${escapeHtml(datum.rowLabel)}<br/>self-overlap masked<br/>${unit}`;
         }
         const unit =
           weightMode === "count"
@@ -809,7 +810,7 @@ export function buildConnectionsMatrix(
           typeof datum.pctOfSmaller === "number"
             ? ` · ${formatSharePct(datum.pctOfSmaller, 1)} of smaller node`
             : "";
-        return `${datum.rowLabel} ∩ ${datum.colLabel}<br/>${unit}${pct}`;
+        return `${escapeHtml(datum.rowLabel)} ∩ ${escapeHtml(datum.colLabel)}<br/>${unit}${pct}`;
       },
     },
     grid: { left: leftMargin, right: gridRight, top: gridTop, bottom: gridBottom },

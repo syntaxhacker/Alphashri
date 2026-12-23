@@ -12,6 +12,7 @@ import { typeSize } from "@/ui";
 import { MARKER_BORDER, SCALE_BLUE, VIZ_PANEL, VIZ_TEXT } from "@/ui/palette";
 import { contrastRatio } from "@/utils/contrast";
 import { buildPivotSeries } from "../../utils/chartLineBuilders";
+import { escapeHtml } from "@/utils/html";
 import { formatTimeLabel } from "@/utils/chart/time";
 import { getCandleFromParams } from "../../utils/chartUtils";
 import {
@@ -450,7 +451,7 @@ export function formatTooltip(params: any, candles: PreviewCandle[], isDark: boo
 
   return `
     <div style="padding: 4px 6px; font-family: ${fontFamily}; font-size: ${fontSizes.sm}; line-height: 1.3; color: ${textColor};">
-      <div style="font-weight: bold; margin-bottom: 2px;">${c.date} ${c.time_str}</div>
+      <div style="font-weight: bold; margin-bottom: 2px;">${escapeHtml(c.date)} ${escapeHtml(c.time_str)}</div>
       <div>O: ₹${c.open.toFixed(0)} H: ₹${c.high.toFixed(0)} L: ₹${c.low.toFixed(0)} C: ₹${c.close.toFixed(0)}</div>
       <div style="color: ${changeColor};">${c.close >= c.open ? "+" : ""}${change}%</div>
     </div>

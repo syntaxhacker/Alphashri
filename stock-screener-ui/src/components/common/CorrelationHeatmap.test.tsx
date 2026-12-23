@@ -118,4 +118,15 @@ describe("CorrelationHeatmap", () => {
     );
   });
 
+  it("escapes symbol names in the tooltip", async () => {
+    const payload = `<img src=x onerror="alert(1)">`;
+    renderWithProvider(
+      <CorrelationHeatmap matrix={[[1]]} symbols={[payload]} testId="correlation-heatmap" />,
+    );
+    const option = await capturedOption();
+    const html = option.tooltip.formatter({ data: { value: [0, 0, 0.5] } });
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
+  });
+
 });

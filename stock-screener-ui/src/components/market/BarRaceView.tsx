@@ -13,6 +13,7 @@ import { CHART_AXIS, CHART_GRID, CHART_LABEL, CHART_MUTED, VIZ_BG, VIZ_PANEL } f
 import { displaySymbol } from "@/config/tvSymbols";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { loadEcharts } from "@/utils/loadEcharts";
+import { escapeHtml } from "@/utils/html";
 import { formatCurrencyCompact, formatTimeOnlyIst } from "@/utils/ui-helpers";
 import { prefersReducedMotion } from "@/pages/options-replay/replayMotion";
 import type { CurrencyCode } from "@/config/currency";
@@ -406,7 +407,7 @@ export function buildBarRaceOption(frame: RaceFrame, opts: BarRaceOptionOpts): R
         const d = params?.data;
         if (!d) return "";
         const sector = d.sector ?? "—";
-        return `${displaySymbol(d.symbol)} · ${sector} · ${formatRaceValue(d.displayValue, frame.metric, d.currency)} · change ${formatSignedPct(d.change)}`;
+        return `${escapeHtml(displaySymbol(d.symbol))} · ${escapeHtml(sector)} · ${formatRaceValue(d.displayValue, frame.metric, d.currency)} · change ${formatSignedPct(d.change)}`;
       },
     },
     xAxis: {

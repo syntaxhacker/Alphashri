@@ -36,6 +36,7 @@ import type { NewsItem, NewsSymbol, ArticleResponse } from "./news-types";
 import { AUTO_REFRESH_INTERVALS } from "./NewsLocalStorage";
 import { normalizeSourceName } from "./news-constants";
 import { formatTimeAgo } from "../../utils/ui-helpers";
+import { safeExternalUrl } from "../../utils/safeUrl";
 
 export function ArticleSymbols(props: { symbols: NewsSymbol[]; onSymbolClick: (s: NewsSymbol) => void }) {
   return (
@@ -134,6 +135,7 @@ export function ArticleView(props: {
   onSymbolClick: (s: NewsSymbol) => void;
   onRetryArticle?: () => void;
 }) {
+  const sourceHref = () => safeExternalUrl(props.article.sourceUrl);
   return (
     <Stack gap={0} h="100%" className="news-article-view" data-testid="news-article-view">
       <Group
@@ -188,9 +190,9 @@ export function ArticleView(props: {
             </Group>
           </Show>
 
-          <Show when={props.article.sourceUrl}>
+          <Show when={sourceHref()}>
             <Anchor
-              href={props.article.sourceUrl}
+              href={sourceHref()!}
               target="_blank"
               rel="noopener noreferrer"
               size="sm"

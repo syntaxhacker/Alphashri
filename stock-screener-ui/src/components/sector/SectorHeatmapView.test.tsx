@@ -11,6 +11,7 @@ import {
   SECTOR_HEATMAP_FILLS,
   SECTOR_HEATMAP_INK,
   SectorHeatmapView,
+  buildSectorTreemapOption,
   buildStockLogoOverlaySeries,
   fitStockLogoVisibility,
   fitTreemapLabelVisibility,
@@ -1172,5 +1173,21 @@ describe("SectorHeatmapView narrow decodable default", () => {
       "No sectors available yet",
     );
     expect(screen.queryByTestId("sector-heatmap-chart")).not.toBeInTheDocument();
+  });
+});
+
+describe("buildSectorTreemapOption tooltip escaping", () => {
+  test("escapes sector names and top movers (tooltip content is innerHTML)", () => {
+    const payload = `<img src=x onerror="alert(1)">`;
+    const option = buildSectorTreemapOption(
+      [{ ...sector, sector: payload, top_movers: payload }],
+      true,
+    ) as {
+      tooltip: { formatter: (p: { data?: Record<string, unknown> }) => string };
+      series: Array<{ data: Array<Record<string, unknown>> }>;
+    };
+    const html = option.tooltip.formatter({ data: option.series[0]!.data[0]! });
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img");
   });
 });
