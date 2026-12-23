@@ -15,7 +15,7 @@ import bisect
 
 from trading.pivot_utils import calculate_pivot_points
 
-from backtest.candle_engine import CandleData, build_trade_record
+from backtest.candle_engine import CandleData, build_trade_record, is_daily_bar_frame
 
 
 class SrBreakoutCandleAdapter:
@@ -30,6 +30,12 @@ class SrBreakoutCandleAdapter:
         trade_size = int(params.get("trade_size", 100))
         enable_shorts = bool(params.get("enable_shorts", False))
         cooldown_bars = int(params.get("cooldown_bars", 3))
+
+        # Intraday-only: entries/exits sit on the 09:15-15:30 session clock.
+        # A daily frame can otherwise trade when its stamp happens to fall in
+        # that window, which is not an intraday backtest.
+        if is_daily_bar_frame(candles):
+            return []
 
         n = len(candles)
 

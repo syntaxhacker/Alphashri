@@ -72,6 +72,23 @@ SMOKE_WORKLOAD_GOLDEN = {
 }
 
 
+# One-symbol daily slice (three years of IST-midnight bars through the two
+# daily swing adapters). ORB/SR/EMA are intraday-only and are not part of the
+# daily workload - they no-op explicitly (see test below).
+DAILY_SMOKE_WORKLOAD_GOLDEN = {
+    "week52_chaser": {
+        "trades": 9,
+        "sha256": "884fcc8801e7aad2a45efbf18cecb92ffed6f0adbbe9d57ca014c188cf871bb1",
+        "net_pnl": -2005.12,
+    },
+    "week52_target": {
+        "trades": 16,
+        "sha256": "1f261c977d2b63a2951d7c1ed96a6faafc5d770b633cf287e35d6d861130c9d8",
+        "net_pnl": -2490.66,
+    },
+}
+
+
 @pytest.fixture(scope="module")
 def bench():
     spec = importlib.util.spec_from_file_location("bench_candle_backtest", _MODULE_PATH)
@@ -176,3 +193,44 @@ def test_ema_cross_uses_shared_sma_seed_on_clean_sessions(bench, monkeypatch):
         CandleData.from_frame(bench.make_symbol_frame(0)), {}, "SYM0"
     )
     assert trades
+
+
+# --- daily workload ---------------------------------------------------------
+
+def test_daily_workload_trades_swing_strategies(bench):
+    trades = bench.run_workload(1, "daily")
+    got = {sid: bench.signature(t) for sid, t in trades.items()}
+    assert got == DAILY_SMOKE_WORKLOAD_GOLDEN
+    for sid, sig in got.items():
+        # A daily swing strategy must produce trades; a zero would mean the
+        # fixture or the adapter silently no-ops.
+        assert sig["trades"] > 0, sid
+
+
+def test_daily_workload_is_deterministic(bench):
+    first = bench.make_daily_symbol_frame(3)
+    assert first.equals(bench.make_daily_symbol_frame(3))
+    assert not first.equals(bench.make_daily_symbol_frame(4))
+    assert bench.workload_descriptor(1, "daily")["bar_frequency"] == "1D"
+
+
+def test_intraday_only_adapters_noop_on_daily_bars(bench):
+    from backtest.adapters import INTRADAY_ONLY_IDS
+    from backtest.adapters.ema_cross import EmaCrossCandleAdapter
+    from backtest.adapters.orb import OrbCandleAdapter
+    from backtest.adapters.smc import SmcCandleAdapter
+    from backtest.adapters.sr_breakout import SrBreakoutCandleAdapter
+    from backtest.candle_engine import CandleData, is_daily_bar_frame
+
+    candles = CandleData.from_frame(bench.make_daily_symbol_frame(0))
+    # Explicit reason: one bar per IST session means there is no intraday
+    # session clock (opening range, EMA warm-up, pivot break) to act on.
+    assert is_daily_bar_frame(candles)
+    assert INTRADAY_ONLY_IDS == {"orb", "sr_breakout", "ema_cross", "smc"}
+    for adapter in (
+        OrbCandleAdapter(),
+        SrBreakoutCandleAdapter(),
+        EmaCrossCandleAdapter(),
+        SmcCandleAdapter(),
+    ):
+        assert adapter.run_on_candles(candles, {}, "SYM0") == []

@@ -7,17 +7,21 @@ Run from ``stock-screener-ui`` with the project venv::
     PYTHONPATH=. python scripts/perf/bench_candle_backtest.py capture --out golden.json
     PYTHONPATH=. python scripts/perf/bench_candle_backtest.py compare --golden golden.json
 
-Workload: ``--symbols`` seeded symbols (default 120), each a two-year
-(504 business-day) 5-minute session frame (75 bars/day, 09:15-15:25 IST), run
-through three registered candle adapters - ORB, SR Breakout and EMA Cross - with
-their default/typical parameters. Frames are generated from a fixed seed, so the
-exact same bars (and therefore trades) reproduce on every host; nothing reads
-the real database, the network or the wall clock.
+Two workloads, selected with ``--workload``:
 
-Why 5-minute bars instead of daily: on real daily bars (stamped IST midnight)
-the intraday adapters never enter their 09:15-15:30 session window, so they
-trade nothing and a golden diff would prove nothing. Session bars are the
-realistic workload for the intraday engine (and still 2 years of history).
+* ``intraday`` (default): ``--symbols`` seeded symbols (default 120), each a
+  two-year (504 business-day) 5-minute session frame (75 bars/day, 09:15-15:25
+  IST), run through three registered candle adapters - ORB, SR Breakout and EMA
+  Cross - with their default/typical parameters.
+* ``daily``: seeded symbols (default 120) of three years (756 business days) of
+  daily bars stamped IST midnight, run through the daily swing adapters - 52W
+  Chaser and 52W Target. ORB/SR/EMA are intraday-only by design: on daily bars
+  they return [] explicitly (``is_daily_bar_frame`` guard), so they are not
+  part of this workload.
+
+Frames are generated from a fixed seed, so the exact same bars (and therefore
+trades) reproduce on every host; nothing reads the real database, the network
+or the wall clock.
 
 Each mode runs ``--warmups`` times first, then ``--reps`` measured runs timed
 with ``time.process_time`` (CPU only, immune to other processes on the host);
@@ -50,14 +54,25 @@ if str(UI_ROOT) not in sys.path:
 from backtest.adapters.ema_cross import EmaCrossCandleAdapter  # noqa: E402
 from backtest.adapters.orb import OrbCandleAdapter  # noqa: E402
 from backtest.adapters.sr_breakout import SrBreakoutCandleAdapter  # noqa: E402
+from backtest.adapters.week52_chaser import Week52ChaserCandleAdapter  # noqa: E402
+from backtest.adapters.week52_target import Week52TargetCandleAdapter  # noqa: E402
 from backtest.candle_engine import CandleData  # noqa: E402
 
-# --- workload descriptor (also written into every report) -------------------
+# --- workload descriptors (also written into every report) ------------------
 SYMBOLS = 120
 DAYS = 504  # two years of business days
 BARS_PER_DAY = 75  # 5-minute bars, 09:15..15:25 IST
 SEED = 20261223
 START_PRICE = 100.0
+
+# Daily workload: one bar per business day, the shape the 52W swing family
+# and the chart-pattern strategies consume. ORB/SR/EMA are intraday-only by
+# design and return [] here (see their adapters' is_daily_bar_frame guard),
+# so they are not part of this workload.
+DAILY_SYMBOLS = 120
+DAILY_DAYS = 756  # three years: 252-bar 52W warm-up + turnover
+DAILY_SEED = 20261224
+DAILY_START_PRICE = 100.0
 
 STRATEGIES = (
     (
@@ -101,8 +116,24 @@ STRATEGIES = (
     ),
 )
 
+DAILY_STRATEGIES = (
+    ("week52_chaser", Week52ChaserCandleAdapter, {"trade_size": 100}),
+    ("week52_target", Week52TargetCandleAdapter, {"trade_size": 100}),
+)
 
-def workload_descriptor(symbols: int = SYMBOLS) -> dict:
+
+def workload_descriptor(symbols: int = SYMBOLS, workload: str = "intraday") -> dict:
+    if workload == "daily":
+        return {
+            "workload": "daily",
+            "symbols": symbols,
+            "days": DAILY_DAYS,
+            "bars_per_day": 1,
+            "bar_frequency": "1D",
+            "session": "daily (IST midnight)",
+            "seed": DAILY_SEED,
+            "strategies": [s[0] for s in DAILY_STRATEGIES],
+        }
     return {
         "symbols": symbols,
         "days": DAYS,
@@ -122,28 +153,80 @@ def _session_index() -> pd.DatetimeIndex:
     ).tz_localize("Asia/Kolkata")
 
 
+def _daily_index() -> pd.DatetimeIndex:
+    # IST-midnight stamps are the real daily-bar instant (Upstox stamps daily
+    # bars at 18:30 UTC, i.e. IST midnight of the session).
+    return pd.bdate_range("2023-01-02", periods=DAILY_DAYS).tz_localize("Asia/Kolkata")
+
+
 _INDEX = None
+_DAILY_INDEX = None
+
+
+def _random_walk_frame(
+    index: pd.DatetimeIndex,
+    rng: np.random.Generator,
+    *,
+    start_price: float,
+    drift: float,
+    vol: float,
+    spread_mean: float,
+    spread_sd: float,
+    vol_low: int,
+    vol_high: int,
+) -> pd.DataFrame:
+    """Seeded random-walk OHLCV frame; the draw order is the golden contract."""
+    n = len(index)
+    returns = rng.normal(drift, vol, n)
+    close = start_price * np.exp(np.cumsum(returns))
+    open_ = np.empty(n, dtype=np.float64)
+    open_[0] = start_price
+    open_[1:] = close[:-1]
+    spread = np.abs(rng.normal(spread_mean, spread_sd, n))
+    high = np.maximum(open_, close) * (1 + spread)
+    low = np.minimum(open_, close) * (1 - spread)
+    volume = rng.integers(vol_low, vol_high, n).astype(np.float64)
+    return pd.DataFrame(
+        {"open": open_, "high": high, "low": low, "close": close, "volume": volume},
+        index=index,
+    )
 
 
 def make_symbol_frame(sym: int) -> pd.DataFrame:
-    """Seeded random-walk OHLCV frame for one symbol (deterministic per index)."""
+    """Seeded 5-minute OHLCV frame for one symbol (deterministic per index)."""
     global _INDEX
     if _INDEX is None:
         _INDEX = _session_index()
     rng = np.random.default_rng(SEED + sym)
-    n = DAYS * BARS_PER_DAY
-    returns = rng.normal(0.00005, 0.0015, n)
-    close = START_PRICE * np.exp(np.cumsum(returns))
-    open_ = np.empty(n, dtype=np.float64)
-    open_[0] = START_PRICE
-    open_[1:] = close[:-1]
-    spread = np.abs(rng.normal(0.0008, 0.0003, n))
-    high = np.maximum(open_, close) * (1 + spread)
-    low = np.minimum(open_, close) * (1 - spread)
-    volume = rng.integers(1_000, 100_000, n).astype(np.float64)
-    return pd.DataFrame(
-        {"open": open_, "high": high, "low": low, "close": close, "volume": volume},
-        index=_INDEX,
+    return _random_walk_frame(
+        _INDEX,
+        rng,
+        start_price=START_PRICE,
+        drift=0.00005,
+        vol=0.0015,
+        spread_mean=0.0008,
+        spread_sd=0.0003,
+        vol_low=1_000,
+        vol_high=100_000,
+    )
+
+
+def make_daily_symbol_frame(sym: int) -> pd.DataFrame:
+    """Seeded daily OHLCV frame for one symbol (deterministic per index)."""
+    global _DAILY_INDEX
+    if _DAILY_INDEX is None:
+        _DAILY_INDEX = _daily_index()
+    rng = np.random.default_rng(DAILY_SEED + sym)
+    return _random_walk_frame(
+        _DAILY_INDEX,
+        rng,
+        start_price=DAILY_START_PRICE,
+        drift=0.0006,
+        vol=0.012,
+        spread_mean=0.01,
+        spread_sd=0.004,
+        vol_low=100_000,
+        vol_high=1_000_000,
     )
 
 
@@ -158,12 +241,24 @@ def _jsonable(value):
     return value
 
 
-def run_workload(symbols: int = SYMBOLS) -> dict:
-    """Run every strategy over ``symbols`` frames; returns id -> per-symbol trades."""
-    out = {sid: [] for sid, _cls, _params in STRATEGIES}
-    adapters = [(sid, cls(), params) for sid, cls, params in STRATEGIES]
+def _workload_spec(workload: str):
+    if workload == "intraday":
+        return STRATEGIES, make_symbol_frame
+    if workload == "daily":
+        return DAILY_STRATEGIES, make_daily_symbol_frame
+    raise ValueError(f"unknown workload {workload!r}")
+
+
+def run_workload(symbols: int = SYMBOLS, workload: str = "intraday") -> dict:
+    """Run every strategy of ``workload`` over ``symbols`` frames.
+
+    Returns id -> per-symbol trades.
+    """
+    strategies, make_frame = _workload_spec(workload)
+    out = {sid: [] for sid, _cls, _params in strategies}
+    adapters = [(sid, cls(), params) for sid, cls, params in strategies]
     for sym in range(symbols):
-        frame = make_symbol_frame(sym)
+        frame = make_frame(sym)
         for sid, adapter, params in adapters:
             trades = adapter.run_on_candles(CandleData.from_frame(frame), params, f"SYM{sym}")
             out[sid].append(_jsonable(trades))
@@ -184,14 +279,14 @@ def signature(trades_by_symbol: list) -> dict:
     return {"trades": len(flat), "sha256": digest, "net_pnl": round(net, 2)}
 
 
-def measure(symbols: int, warmups: int, reps: int) -> dict:
+def measure(symbols: int, warmups: int, reps: int, workload: str = "intraday") -> dict:
     for _ in range(warmups):
-        run_workload(symbols)
+        run_workload(symbols, workload)
     samples = []
     trades = None
     for _ in range(reps):
         start = time.process_time()
-        trades = run_workload(symbols)
+        trades = run_workload(symbols, workload)
         samples.append(round(time.process_time() - start, 3))
     return {
         "min_seconds": min(samples),
@@ -230,12 +325,12 @@ def compare(golden: dict, trades: dict) -> list:
     return problems
 
 
-def _report(benchmark: str, symbols: int, timing: dict) -> dict:
+def _report(benchmark: str, symbols: int, timing: dict, workload: str = "intraday") -> dict:
     return {
         "benchmark": benchmark,
         "python": platform.python_version(),
         "platform": platform.platform(),
-        "workload": workload_descriptor(symbols),
+        "workload": workload_descriptor(symbols, workload),
         "timing": timing,
     }
 
@@ -243,20 +338,24 @@ def _report(benchmark: str, symbols: int, timing: dict) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("mode", nargs="?", default="bench", choices=("bench", "capture", "compare"))
-    parser.add_argument("--symbols", type=int, default=SYMBOLS)
+    parser.add_argument("--workload", choices=("intraday", "daily"), default="intraday")
+    parser.add_argument("--symbols", type=int, default=None)
     parser.add_argument("--warmups", type=int, default=1)
     parser.add_argument("--reps", type=int, default=3)
     parser.add_argument("--out", type=Path, default=None, help="capture output path")
     parser.add_argument("--golden", type=Path, default=None, help="compare golden path")
     parser.add_argument("--json", action="store_true", help="bench: print the report as JSON")
     args = parser.parse_args(argv)
+    symbols = args.symbols
+    if symbols is None:
+        symbols = DAILY_SYMBOLS if args.workload == "daily" else SYMBOLS
 
     if args.mode == "capture":
         if args.out is None:
             parser.error("capture requires --out")
-        trades = run_workload(args.symbols)
+        trades = run_workload(symbols, args.workload)
         payload = {
-            "workload": workload_descriptor(args.symbols),
+            "workload": workload_descriptor(symbols, args.workload),
             "strategies": {sid: signature(t) for sid, t in trades.items()},
             "trades": trades,
         }
@@ -269,10 +368,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.golden is None:
             parser.error("compare requires --golden")
         golden = json.loads(args.golden.read_text(encoding="utf-8"))
-        if golden.get("workload") != workload_descriptor(args.symbols):
-            print(f"workload mismatch: golden {golden.get('workload')} vs current {workload_descriptor(args.symbols)}")
+        descriptor = workload_descriptor(symbols, args.workload)
+        if golden.get("workload") != descriptor:
+            print(f"workload mismatch: golden {golden.get('workload')} vs current {descriptor}")
             return 2
-        trades = run_workload(args.symbols)
+        trades = run_workload(symbols, args.workload)
         problems = compare(golden, trades)
         if problems:
             print(f"PARITY FAIL: {len(problems)} mismatch(es)")
@@ -282,12 +382,16 @@ def main(argv: list[str] | None = None) -> int:
         print("PARITY OK: trade output bit-identical to the golden")
         return 0
 
-    timing = measure(args.symbols, args.warmups, args.reps)
-    report = _report("candle-backtest", args.symbols, timing)
+    timing = measure(symbols, args.warmups, args.reps, args.workload)
+    report = _report("candle-backtest", symbols, timing, args.workload)
     if args.json:
         print(json.dumps(report, indent=2))
     else:
-        print(f"candle backtest workload: {args.symbols} symbols x {DAYS} days x {BARS_PER_DAY} bars")
+        descriptor = report["workload"]
+        print(
+            f"candle backtest workload ({args.workload}): {symbols} symbols x "
+            f"{descriptor['days']} days x {descriptor['bars_per_day']} bars"
+        )
         print(f"  median {timing['median_seconds']}s  min {timing['min_seconds']}s  max {timing['max_seconds']}s  ({timing['reps']} reps)")
         for sid, sig in timing["strategies"].items():
             print(f"  {sid:14s} trades={sig['trades']:6d}  net_pnl={sig['net_pnl']:12.2f}  sha256={sig['sha256'][:16]}")

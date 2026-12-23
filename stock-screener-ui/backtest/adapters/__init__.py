@@ -30,6 +30,9 @@ from typing import Protocol, runtime_checkable
 __all__ = [
     "StrategyPort",
     "_REGISTRY",
+    "CORE_STRATEGY_IDS",
+    "INTRADAY_ONLY_IDS",
+    "WEEK42_STRATEGY_IDS",
     "register_adapter",
     "get_adapter",
     "registered_ids",
@@ -105,6 +108,13 @@ CORE_STRATEGY_IDS = frozenset({
     "orb", "sr_breakout", "ema_cross", "smc", "week52_chaser", "week52_target",
     "pattern_trade", "trendline_fvg",
 })
+
+# Session-clock strategies: their entry logic needs several bars inside the
+# 09:15-15:30 IST session (opening range, EMA warm-up, pivot breakouts, intraday
+# swings). On daily (one-bar-per-session) frames they return [] explicitly via
+# ``candle_engine.is_daily_bar_frame``; the API skips a daily timeframe for them
+# rather than reporting a 0-trade success.
+INTRADAY_ONLY_IDS = frozenset({"orb", "sr_breakout", "ema_cross", "smc"})
 
 WEEK42_STRATEGY_IDS = frozenset({
     "accum_breakout", "accum_adx_gated", "gap_and_go", "high52w_vol",

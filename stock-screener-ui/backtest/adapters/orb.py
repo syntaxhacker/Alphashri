@@ -18,7 +18,7 @@ from datetime import datetime, timedelta
 
 from trading.orb_utils import calculate_or_levels as utils_calculate_or_levels
 
-from backtest.candle_engine import build_trade_record
+from backtest.candle_engine import build_trade_record, is_daily_bar_frame
 
 
 def _normalise_days(value):
@@ -97,6 +97,11 @@ class OrbCandleAdapter:
         enable_shorts = bool(params.get("enable_shorts", False))
         cooldown_bars = int(params.get("cooldown_bars", 3))
         breakout_buffer_pct = float(params.get("breakout_buffer_pct", 0.3))
+
+        # Intraday-only: a daily bar never fills an opening range, so return
+        # the empty result explicitly rather than skipping every bar silently.
+        if is_daily_bar_frame(candles):
+            return []
 
         mkt_open = 9 * 60 + 15
         or_end = mkt_open + or_minutes

@@ -16,7 +16,7 @@ confirmation-lag and priority-order drift, so they stay sequential.
 
 from typing import List
 
-from backtest.candle_engine import CandleData, build_trade_record
+from backtest.candle_engine import CandleData, build_trade_record, is_daily_bar_frame
 
 
 class SmcCandleAdapter:
@@ -30,6 +30,11 @@ class SmcCandleAdapter:
         trade_size = int(params.get("trade_size", 100))
         # sl_pct/tp_pct were stored on the legacy config but never used by
         # the SMC entry/manage logic; accept and ignore them as before.
+
+        # Intraday-only: swing history is the current IST day's bars and the
+        # session clock gates entries, so daily bars cannot form a setup.
+        if is_daily_bar_frame(candles):
+            return []
 
         trades: list[dict] = []
         bar_number = 0

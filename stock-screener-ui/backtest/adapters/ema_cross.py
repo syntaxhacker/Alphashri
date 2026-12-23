@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Optional
 
-from ..candle_engine import build_trade_record
+from ..candle_engine import build_trade_record, is_daily_bar_frame
 from ..costs import calculate_trading_costs
 from trading.indicators import ema as _ema_values
 from trading.indicators import ema_sma_seed as _ema_sma_seed
@@ -81,6 +81,11 @@ class EmaCrossCandleAdapter:
         trade_size = int(params.get("trade_size", 100))
         enable_shorts = bool(params.get("enable_shorts", False))
         cooldown_bars = int(params.get("cooldown_bars", 3))
+
+        # Intraday-only: EMA history resets per session and only 09:15-14:45
+        # bars are eligible, so one bar per session can never warm up.
+        if is_daily_bar_frame(candles):
+            return []
 
         n = len(candles)
         closes = candles.close.tolist()

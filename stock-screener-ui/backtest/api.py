@@ -11,6 +11,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from typing import Dict, Any, Optional, List
 
+from .adapters import INTRADAY_ONLY_IDS
 from .costs import get_cost_breakdown
 from .chart_data import build_chart_data_for_symbol
 
@@ -557,7 +558,7 @@ def handle_run_backtest(body: Dict, progress_state: Dict = None) -> Dict:
         if isinstance(_tf, bool):
             return {'error': 'Invalid parameters', 'details': [f'Invalid timeframe: {_tf!r}']}
         _tf_token = str(_tf).strip().lower() if not isinstance(_tf, bool) else ''
-        if _tf_token in {'1d', '1day', '1440', 'daily', 'd'} and strategy_id in {'orb', 'sr_breakout', 'ema_cross', 'smc'}:
+        if _tf_token in {'1d', '1day', '1440', 'daily', 'd'} and strategy_id in INTRADAY_ONLY_IDS:
             _skipped_tf = [{'symbol': s, 'error': f"daily timeframe {_tf!r} is not supported for intraday strategy {strategy_id!r}"} for s in symbols]
             _detail_tf = "; ".join(f"{s.get('symbol')}: {s.get('error')}" for s in _skipped_tf)
             return {'error': f'Backtest failed for all symbols: {_detail_tf}',

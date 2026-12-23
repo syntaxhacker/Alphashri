@@ -34,6 +34,7 @@ __all__ = [
     "build_trade_record",
     "ema_array",
     "first_hit",
+    "is_daily_bar_frame",
     "sma_array",
 ]
 
@@ -152,6 +153,21 @@ class CandleData:
         if not different.any():
             return len(self)
         return i + 1 + int(np.argmax(different))
+
+
+def is_daily_bar_frame(candles) -> bool:
+    """True when the frame has at most one bar per IST session date.
+
+    Daily (and weekly/monthly) bars carry a single bar per session; a real
+    intraday frame always has several. Intraday-only strategies (ORB, SR
+    breakout, EMA cross, SMC) key off the 09:15-15:30 session clock and need
+    multiple bars per session, so they check this and return no trades
+    explicitly instead of silently skipping every bar of a daily frame.
+    """
+    n = len(candles)
+    if n < 2:
+        return False
+    return bool(np.unique(np.asarray(candles.ist_date)).size == n)
 
 
 def ema_array(values, span: int) -> np.ndarray:
