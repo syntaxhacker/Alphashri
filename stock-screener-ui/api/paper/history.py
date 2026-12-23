@@ -3,7 +3,7 @@ History endpoints for Paper Trading API.
 """
 
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Annotated, Optional
 
 import pandas as pd
 
@@ -63,7 +63,9 @@ def get_trades(
     date: Optional[str] = None,
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
-    days_back: int = 7,
+    # Bounded: days_back feeds datetime arithmetic and a swallowed OverflowError
+    # used to surface as a silent empty trade list.
+    days_back: Annotated[int, Query(ge=0, le=36500)] = 7,
     symbol: Optional[str] = None,
     strategy_id: Optional[int] = None,
     bot_id: Optional[str] = None,

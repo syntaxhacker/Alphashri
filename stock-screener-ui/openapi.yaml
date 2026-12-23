@@ -7468,6 +7468,8 @@ paths:
         required: false
         schema:
           default: 30
+          maximum: 36500
+          minimum: 1
           title: Days
           type: integer
       - in: query
@@ -7560,6 +7562,8 @@ paths:
         required: false
         schema:
           default: 100
+          maximum: 500
+          minimum: 1
           title: Limit
           type: integer
       - in: query
@@ -12676,6 +12680,8 @@ paths:
         required: false
         schema:
           default: 90
+          maximum: 36500
+          minimum: 1
           title: Days Back
           type: integer
       responses:
@@ -13379,6 +13385,8 @@ paths:
         required: false
         schema:
           default: 7
+          maximum: 36500
+          minimum: 0
           title: Days Back
           type: integer
       - in: query
@@ -16741,6 +16749,8 @@ paths:
         required: false
         schema:
           default: 50
+          maximum: 500
+          minimum: 1
           title: Limit
           type: integer
       - in: query
@@ -16804,6 +16814,8 @@ paths:
         required: false
         schema:
           default: 30
+          maximum: 36500
+          minimum: 1
           title: Days
           type: integer
       responses:

@@ -5,13 +5,17 @@ Holidays API - Endpoints for market holiday queries.
 from datetime import date, datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from db.database import get_db
 from db.models.holiday import MarketHoliday, HolidayType
 
 router = APIRouter(prefix="/api/holidays", tags=["holidays"])
+
+#: A calendar range is a UI query, not a bulk export. Ten years keeps every
+#: real client working while refusing spans that materialise millions of dates.
+MAX_TRADING_DATES_SPAN_DAYS = 3660
 
 
 @router.get("")
@@ -79,6 +83,15 @@ def get_trading_dates(
         end = date.fromisoformat(to_date)
     except ValueError:
         return {"trading_dates": [], "total": 0}
+
+    if (end - start).days > MAX_TRADING_DATES_SPAN_DAYS:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"date span too large; at most {MAX_TRADING_DATES_SPAN_DAYS} days "
+                "between from_date and to_date"
+            ),
+        )
 
     holiday_dates = {
         h.date

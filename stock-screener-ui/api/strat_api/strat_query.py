@@ -1,7 +1,7 @@
 import asyncio
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from db.database import get_db
@@ -212,7 +212,7 @@ async def get_strategy_performance(
 
 async def get_strategy_trades(
     strategy_id: int,
-    limit: int = 50,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
     include_test: bool = True,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),

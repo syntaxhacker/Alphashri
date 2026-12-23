@@ -1,9 +1,9 @@
 import asyncio
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional, Dict
+from typing import Annotated, Optional, Dict
 
-from fastapi import HTTPException, Depends
+from fastapi import HTTPException, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -252,7 +252,7 @@ def get_bot_positions(
 def get_bot_trades(
     bot_id: str,
     strategy_id: Optional[str] = None,
-    limit: int = 100,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
     include_test: bool = True,
     user_id_query: Optional[int] = None,
     user=Depends(get_current_user),
@@ -670,7 +670,7 @@ def get_bot_trade_count(
 @router.get("/{bot_id}/strategy-performance")
 def get_strategy_performance(
     bot_id: str,
-    days: int = 30,
+    days: Annotated[int, Query(ge=1, le=36500)] = 30,
     include_test: bool = True,
     user_id_query: Optional[int] = None,
     user=Depends(get_current_user),
