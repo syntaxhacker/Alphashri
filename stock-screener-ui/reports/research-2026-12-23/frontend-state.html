@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Frontend correctness &amp; state audit — Alphashri @ f14fb0a3e</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --ink: #1b1f24;
+    --muted: #5b6570;
+    --line: #dfe3e8;
+    --accent: #0b5cad;
+    --crit: #7a1010;
+    --high: #a3320b;
+    --med: #8a5a00;
+    --low: #3d5a80;
+    --ok: #1c6b3c;
+    --code-bg: #f2f4f7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
+  h1 { font-size: 25px; line-height: 1.25; margin: 0 0 6px; letter-spacing: -0.01em; }
+  h2 { font-size: 18px; margin: 34px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 15px; margin: 0 0 4px; }
+  p { margin: 8px 0; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  .meta {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px 16px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 14px 16px; margin: 0 0 20px;
+  }
+  .meta div { min-width: 0; }
+  .meta dt { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 2px; }
+  .meta dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 16px 0 8px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .card .n { font-size: 26px; font-weight: 700; line-height: 1.1; }
+  .card .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; }
+  .card.crit .n { color: var(--crit); } .card.high .n { color: var(--high); }
+  .card.med .n { color: var(--med); } .card.low .n { color: var(--low); }
+  .card.ok .n { color: var(--ok); }
+  .badge {
+    display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em;
+    text-transform: uppercase; border-radius: 4px; padding: 1px 7px; vertical-align: 1px;
+    border: 1px solid currentColor; white-space: nowrap;
+  }
+  .b-crit { color: var(--crit); } .b-high { color: var(--high); }
+  .b-med { color: var(--med); } .b-low { color: var(--low); } .b-ok { color: var(--ok); }
+  .finding {
+    background: var(--panel); border: 1px solid var(--line); border-left-width: 4px;
+    border-radius: 6px; padding: 14px 16px; margin: 12px 0;
+  }
+  .finding.med { border-left-color: var(--med); }
+  .finding.low { border-left-color: var(--low); }
+  .finding .head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between; }
+  .finding .where { color: var(--muted); font-size: 12px; margin: 2px 0 8px; overflow-wrap: anywhere; }
+  .finding ul { margin: 6px 0 8px; padding-left: 20px; }
+  .finding li { margin: 3px 0; }
+  .lbl { font-weight: 700; }
+  code {
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 3px;
+    padding: 0 4px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    overflow-wrap: anywhere;
+  }
+  .ev { margin: 6px 0 0; padding: 0; list-style: none; }
+  .ev li { margin: 4px 0; padding-left: 14px; position: relative; font-size: 13px; }
+  .ev li::before { content: "▸"; position: absolute; left: 0; color: var(--muted); }
+  .note {
+    background: #fffbe9; border: 1px solid #e7d9a8; border-radius: 8px;
+    padding: 14px 16px; margin: 14px 0;
+  }
+  .note.ok { background: #f0f8f2; border-color: #b9d8c3; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 11px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  th { background: #eef1f4; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  tr:last-child td { border-bottom: none; }
+  .tag-ok { color: var(--ok); font-weight: 700; }
+  .tag-gap { color: var(--med); font-weight: 700; }
+  .tag-mix { color: var(--low); font-weight: 700; }
+  footer { margin-top: 36px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .toc { font-size: 13px; }
+  .toc a { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>Frontend correctness &amp; state audit</h1>
+  <p class="sub">Read-only audit of the SolidJS frontend in <code>stock-screener-ui/</code> with emphasis on subscriptions, lifecycle cleanup, stale closures, generation guards, store fan-out, error/loading honesty, module-level memory and accessibility.</p>
+
+  <dl class="meta">
+    <div><dt>Repository</dt><dd>Alphashri</dd></div>
+    <div><dt>Worktree</dt><dd>/workspaces/perf-lanes/lane-31</dd></div>
+    <div><dt>Commit</dt><dd>f14fb0a3e — “fix(patterns): keep scan results mounted across tabs, contain shell overflow”</dd></div>
+    <div><dt>Date</dt><dd>2026-12-23</dd></div>
+    <div><dt>Source size</dt><dd>2,850 TS/TSX files under <code>src/</code>; state layer ≈ 7.9k lines in the core stores alone</dd></div>
+    <div><dt>Mode</dt><dd>Read-only. No tracked file edited, no git write, no commit. Only this report was written.</dd></div>
+  </dl>
+
+  <div class="cards">
+    <div class="card crit"><div class="n">0</div><div class="k">Critical</div></div>
+    <div class="card high"><div class="n">0</div><div class="k">High</div></div>
+    <div class="card med"><div class="n">3</div><div class="k">Medium</div></div>
+    <div class="card low"><div class="n">10</div><div class="k">Low</div></div>
+    <div class="card ok"><div class="n">9</div><div class="k">Categories verified</div></div>
+  </div>
+
+  <div class="note ok">
+    <strong>Claimed keydown listener leak in <code>usePatternsPage.ts</code> — NOT REPRODUCED at f14fb0a3e.</strong>
+    Both window listeners are paired with removals: the bubble-phase shortcut listener at
+    <code>src/pages/patterns/page/usePatternsPage.ts:743-744</code> and the capture-phase dock/chart listener at
+    <code>:944-945</code>. A repo-wide sweep of every <code>addEventListener</code>/<code>removeEventListener</code> pair found no unpaired listener
+    (only deliberate module-lifetime singletons guarded by <code>visibilityBound</code>: <code>src/state/optionsDock.ts:889</code>,
+    <code>src/components/window/panels/sectorPanelStore.ts:90</code>, <code>src/components/window/panels/marketSnapshotHub.ts:101</code>).
+    History agrees: <code>git log -S</code> shows the add and the remove were introduced together in the module-split commit <code>229f96719</code>.
+    Sibling patterns files (<code>PatternsContainer.tsx:403-404</code>, <code>patternsFullscreen.ts:687/712</code>, <code>PatternScrollRegion.tsx:101-102/169-171/303-309</code>,
+    <code>UniverseBar.tsx:218-222</code>, <code>ChartIndicatorsMenu.tsx:105-109</code>) all pair their removals too.
+  </div>
+
+  <h2 id="findings">Findings (ranked)</h2>
+  <p class="toc">Severity: <span class="badge b-med">Medium</span> wrong data in a plausible sequence / unbounded growth on ordinary navigation · <span class="badge b-low">Low</span> robustness, minor a11y, slow-growth or fragile-by-construction.</p>
+
+  <!-- 1 -->
+  <article class="finding med">
+    <div class="head"><h3>1. Unbounded module-level cache in <code>useImpliedMove</code></h3><span class="badge b-med">Medium</span></div>
+    <div class="where">src/hooks/useImpliedMove.ts:43, 46, 152–157, 169–230</div>
+    <ul class="ev">
+      <li><code>:43</code> <code>const cache = new Map&lt;string, CacheEntry&gt;();</code> — keyed by symbol only.</li>
+      <li><code>:152–157</code> reads the entry and compares age against the TTL, but an expired entry is never deleted, only overwritten when the same key is read again.</li>
+      <li><code>:169, :175, :181, :190, :199, :230</code> every outcome (including <code>null</code> misses) calls <code>cache.set(upperSymbol, …)</code>.</li>
+      <li><code>:46</code> <code>__clearImpliedMoveCache</code> is the only removal path and is test-only.</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> every symbol ever viewed in the options dock or chart keeps a full <code>ImpliedMove</code> (including OI levels) for the lifetime of the tab. TTL gives the illusion of eviction; nothing ever evicts. A desk left open all day across many symbols grows without bound.</p>
+    <p><span class="lbl">Fix:</span> delete the entry on an expired read and add an LRU cap — the same shape as <code>src/api/chartPreview.ts:47–52</code> (<code>PREVIEW_CACHE_MAX</code> + oldest-first eviction).</p>
+  </article>
+
+  <!-- 2 -->
+  <article class="finding med">
+    <div class="head"><h3>2. Market switch can paint the previous market’s sections (no generation guard)</h3><span class="badge b-med">Medium</span></div>
+    <div class="where">src/components/market/MarketScreenerPanel.tsx:362–385</div>
+    <ul class="ev">
+      <li><code>:362</code> <code>const load = async () =&gt; { … }</code> with no request id and no abort controller.</li>
+      <li><code>:373</code> <code>const next = await fetchSectionScan(props.market, definitions, untrack(allowDelayed));</code></li>
+      <li><code>:375</code> <code>if (!disposed) setResult(next);</code> — only an unmount flag, not an ordering guard.</li>
+      <li><code>:385</code> <code>createEffect(on(() =&gt; props.market, () =&gt; void load()));</code> starts a second fetch on every switch.</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> rapid India → USA → India switching leaves overlapping requests. The older response can settle last and overwrite the newer market’s section scan, showing Indian sections under the US market (or vice versa) until the next refresh. Sibling views already guard this: <code>ConnectionsView.tsx:1030–1065</code> uses <code>requestSeq</code> + <code>AbortController</code>, and <code>CorrelationMatrixView.tsx:222</code> documents that overlapping loads are safe because of its guard.</p>
+    <p><span class="lbl">Fix:</span> capture a monotonically increasing request id (or an AbortController) at the top of <code>load()</code> and drop the response when superseded.</p>
+  </article>
+
+  <!-- 3 -->
+  <article class="finding med">
+    <div class="head"><h3>3. Symbol typeahead in <code>ReplayConfig</code> has no stale-response guard</h3><span class="badge b-med">Medium</span></div>
+    <div class="where">src/components/replay/ReplayConfig.tsx:55–76</div>
+    <ul class="ev">
+      <li><code>:55–61</code> effect + 300 ms debounce timer, cleaned up on re-run.</li>
+      <li><code>:62–64</code> <code>searchSymbols(q, 20).then((results) =&gt; setSymbolOptions(…))</code> — no cancellation token.</li>
+      <li><code>:71–73</code> failure only logs; the dropdown silently stays empty.</li>
+      <li>Siblings that got it right: <code>SymbolFilter.tsx:50–66</code> (<code>active</code> flag), <code>StrategyRunnerConfig.tsx:65–77</code> (<code>cancelled</code> flag), <code>StrategyForm.tsx:92–101</code> (<code>cancelled</code> flag).</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> the debounce cancels the timer, not the in-flight request. Type “RE” then “RELIANCE”; if the first response is slower it lands last and the dropdown lists RE matches for a RELIANCE query, so the user can pick a symbol they did not search for.</p>
+    <p><span class="lbl">Fix:</span> add the same <code>let cancelled = false</code> + <code>onCleanup(() =&gt; { cancelled = true; })</code> the sibling typeaheads use (or an AbortController).</p>
+  </article>
+
+  <!-- 4 -->
+  <article class="finding low">
+    <div class="head"><h3>4. Tick stream notifies every consumer and rebuilds the whole snapshot per tick</h3><span class="badge b-low">Low</span></div>
+    <div class="where">src/hooks/useFyersTickStream.ts:114–135, 382–386, 420</div>
+    <ul class="ev">
+      <li><code>:118–121</code> <code>notify()</code> fans out to every subscriber with no field/symbol scope.</li>
+      <li><code>:124–135</code> <code>snapshot()</code> rebuilds <code>states</code> for <em>all</em> sessions on each notify.</li>
+      <li><code>:383–386</code> each consumer does <code>subscribe(() =&gt; setView(snapshot()))</code>.</li>
+      <li><code>:420</code> <code>ticks: () =&gt; view().ticks</code> exposes the whole record, so any reader re-runs on any symbol’s tick.</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> a consumer watching one symbol wakes on every other symbol’s tick. With N symbols and M consumers this is O(N×M) snapshot work per tick. Values are small so it is a fan-out/CPU smell rather than a leak.</p>
+    <p><span class="lbl">Fix:</span> notify per symbol (e.g. <code>createFieldSubscriber</code> keyed by symbol) or keep per-symbol signals and let <code>ticks</code> read only the requested key.</p>
+  </article>
+
+  <!-- 5 -->
+  <article class="finding low">
+    <div class="head"><h3>5. <code>lastFlashedValue</code> module map grows forever</h3><span class="badge b-low">Low</span></div>
+    <div class="where">src/components/common/tableCells.tsx:76, 96, 113</div>
+    <ul class="ev">
+      <li><code>:76</code> <code>const lastFlashedValue = new Map&lt;string, number&gt;();</code></li>
+      <li><code>:96</code> read by <code>flashKey</code>; <code>:113</code> written for every flashed cell.</li>
+      <li>No delete, no cap, no reset on table unmount.</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> one entry per distinct flash key for the tab’s lifetime; live position/trade tables mint keys as rows come and go. Values are tiny, but the key set is unbounded.</p>
+    <p><span class="lbl">Fix:</span> cap by insertion order (LRU) or clear entries when their owning table unmounts.</p>
+  </article>
+
+  <!-- 6 -->
+  <article class="finding low">
+    <div class="head"><h3>6. <code>liveBellSeen</code> set only cleared when the bell is disabled</h3><span class="badge b-low">Low</span></div>
+    <div class="where">src/state/chartPatterns.ts:139, 156–158, 178, 183</div>
+    <ul class="ev">
+      <li><code>:139</code> <code>const liveBellSeen = new Set&lt;string&gt;();</code></li>
+      <li><code>:156–158</code> cleared only in <code>setLiveBellEnabled(false)</code>.</li>
+      <li><code>:178 / :183</code> one identity added per confirmed hit, across every universe/timeframe scanned in the session.</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> slow unbounded growth in a long scanning session; identities are ~60-char strings so a heavy day can accumulate tens of thousands of entries.</p>
+    <p><span class="lbl">Fix:</span> prune against the retained results window (the <code>toastedEventIds</code> pattern in <code>notifierStore.ts:189–196</code>) or cap the set.</p>
+  </article>
+
+  <!-- 7 -->
+  <article class="finding low">
+    <div class="head"><h3>7. <code>fetchPositions</code> has no generation guard and shares the chain’s <code>loading</code> field</h3><span class="badge b-low">Low</span></div>
+    <div class="where">src/state/optionsStore.ts:104–107, 214–250 (compare fetchChain :173–185, :204)</div>
+    <ul class="ev">
+      <li><code>:214–215</code> <code>fetchPositions</code> calls <code>setLoading(true)</code>; <code>:223/:246</code> write <code>loading: false</code> on settle.</li>
+      <li><code>:173–185/:204</code> <code>fetchChain</code> has a <code>chainRequestId</code> guard; positions has none.</li>
+      <li><code>:104–107</code> <code>loading</code> is one shared field for both reads.</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> a slow positions read can clear the spinner of an in-flight chain fetch (and vice versa), and two positions calls can land out of order, showing an older list.</p>
+    <p><span class="lbl">Fix:</span> a <code>positionsRequestId</code> guard plus a separate <code>positionsLoading</code> field.</p>
+  </article>
+
+  <!-- 8 -->
+  <article class="finding low">
+    <div class="head"><h3>8. Chart components assign to <code>props.ref</code> and never clear it</h3><span class="badge b-low">Low</span></div>
+    <div class="where">src/components/replay/core/ReplayChartHost.tsx:73–74 · src/components/replay/tick/NtChart.tsx:43–45</div>
+    <ul class="ev">
+      <li><code>:73–74</code> <code>if (typeof props.ref === "function") props.ref(handle); else if (props.ref) props.ref = handle;</code> (same shape at NtChart <code>:43–45</code>).</li>
+      <li>No cleanup nulls the parent’s ref when the chart unmounts.</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> props are read-only in Solid; writing one violates the contract (getter-only props can throw in strict mode) and a parent object ref keeps a handle to a disposed chart after unmount. All current callers pass functions, so the write branch is currently dead — fragile, not broken.</p>
+    <p><span class="lbl">Fix:</span> support only callback refs, or keep a local handle and clear it in <code>onCleanup</code>.</p>
+  </article>
+
+  <!-- 9 -->
+  <article class="finding low">
+    <div class="head"><h3>9. Loading fallbacks replace whole panels (layout collapse)</h3><span class="badge b-low">Low</span></div>
+    <div class="where">src/components/paper-trading/PaperHistoryTable.tsx:655–661 · src/components/paper-trading/PaperPositionsTable.tsx:20–27, 156</div>
+    <ul class="ev">
+      <li>PaperHistoryTable <code>:655–661</code> the first-load fallback is a <code>py-2</code> spinner that replaces the header, filters and list.</li>
+      <li>PaperPositionsTable <code>:20–27</code> fallback is a single <code>min-h-40</code> message; <code>:156</code> wraps the whole table in it, so “Positions (n)” and Close All vanish while loading.</li>
+      <li>Contrast: the patterns surface keeps the full height for both states (<code>ResultsPlaceholder.tsx:152–206</code>; commit f14fb0a3e fixed the empty-state collapse).</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> content jumps and controls disappear between loading and loaded, exactly the class of shift the patterns work just fixed.</p>
+    <p><span class="lbl">Fix:</span> skeleton rows sized like the final table and keep the header/controls mounted.</p>
+  </article>
+
+  <!-- 10 -->
+  <article class="finding low">
+    <div class="head"><h3>10. Option-chain value cells are mouse-only</h3><span class="badge b-low">Low</span></div>
+    <div class="where">src/components/options/OptionChain/OptionChainTable.tsx:370 vs :710–722</div>
+    <ul class="ev">
+      <li><code>:370</code> <code>&lt;Box style={cellStyle} onClick={() =&gt; d().contract &amp;&amp; props.onRowClick(d().contract)}&gt;</code> — no role, tabIndex or key handler.</li>
+      <li><code>:710–722</code> the row is a proper <code>role="button"</code> with Enter/Space, but it only opens <code>row().ce ?? row().pe</code>.</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> keyboard and assistive-tech users can open the row’s default contract but cannot choose the PE side or a specific cell target that mouse users get.</p>
+    <p><span class="lbl">Fix:</span> render cells as real buttons (or expose CE/PE actions in the row’s keyboard menu).</p>
+  </article>
+
+  <!-- 11 -->
+  <article class="finding low">
+    <div class="head"><h3>11. Always-mounted global hosts sit outside the ErrorBoundary</h3><span class="badge b-low">Low</span></div>
+    <div class="where">src/App.tsx:86–92</div>
+    <ul class="ev">
+      <li><code>:87</code> <code>&lt;ErrorBoundary label="Page"&gt;{props.children}&lt;/ErrorBoundary&gt;</code> wraps only the routed page.</li>
+      <li><code>:89</code> <code>&lt;NotificationContainer /&gt;</code> and <code>:90–92</code> the lazy <code>GlobalSpotlightHost</code> render outside it.</li>
+      <li><code>:90</code> <code>&lt;Suspense fallback={null}&gt;</code> for the spotlight: a suspended overlay shows nothing.</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> a render error in the always-mounted overlay/notification tree blanks the entire app, while a page error is contained. The spotlight is the most complex lazy host and has no boundary at all.</p>
+    <p><span class="lbl">Fix:</span> wrap each global host in its own <code>ErrorBoundary</code> and give the spotlight a real fallback.</p>
+  </article>
+
+  <!-- 12 -->
+  <article class="finding low">
+    <div class="head"><h3>12. Imperative zoom timers in <code>TradingChart</code> outlive the component</h3><span class="badge b-low">Low</span></div>
+    <div class="where">src/components/chart/TradingChart.tsx:158–185, 187–192</div>
+    <ul class="ev">
+      <li><code>:159–161</code> <code>setTimeout(() =&gt; { if (!instance …) return; … }, 100)</code> in <code>zoomToTradeByTime</code>.</li>
+      <li><code>:188–190</code> same in <code>zoomToTradeByIndex</code> (<code>150 ms</code>).</li>
+      <li>The unmount cleanup at <code>:111–121</code> handles the resize frame but not these two timers; rapid calls stack them.</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> callbacks fire after disposal, holding closures and chart data alive; the <code>instance</code> check prevents a crash but not the retention or the stacking.</p>
+    <p><span class="lbl">Fix:</span> track the timer id and clear it in the existing cleanup (or schedule through <code>requestAnimationFrame</code> guarded by <code>disposed</code>).</p>
+  </article>
+
+  <!-- 13 -->
+  <article class="finding low">
+    <div class="head"><h3>13. <code>PnLDisplay</code> snapshots its props once</h3><span class="badge b-low">Low</span></div>
+    <div class="where">src/components/paper-trading/PositionsHelpers.tsx:95–97, 388</div>
+    <ul class="ev">
+      <li><code>:96–97</code> <code>const pnl = props.pnl; const pnlClass = getPnLTextColor(pnl);</code> in the component body.</li>
+      <li><code>:388</code> rendered from a TanStack cell: <code>&lt;PnLDisplay … pnl={row.original.pnl} … /&gt;</code>.</li>
+    </ul>
+    <p><span class="lbl">Why it matters:</span> Solid component bodies run once; the P&amp;L text and its colour are not reactive by construction. It currently updates only because the table recreates the cell on row replacement — any change that reuses the cell (or a future caller passing a live prop) freezes the number silently.</p>
+    <p><span class="lbl">Fix:</span> read <code>props.pnl</code> inside the JSX (or a <code>createMemo</code>) so the cell tracks its input.</p>
+  </article>
+
+  <h2 id="verification">Category verification matrix</h2>
+  <table>
+    <thead><tr><th>Category</th><th>Result</th><th>Evidence</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Subscriptions / listeners / timers without cleanup</td>
+        <td><span class="tag-ok">CLEAN</span></td>
+        <td>Repo-wide add/remove sweep: no unpaired listener outside deliberate module singletons (<code>optionsDock.ts:889</code>, <code>sectorPanelStore.ts:90</code>, <code>marketSnapshotHub.ts:101</code>). Every <code>setInterval</code> site has a paired clear in cleanup/stop (e.g. <code>useLiveStatus.ts:30–33</code>, <code>WatchView.tsx:675–676/868–871/884–887</code>, <code>niftyReportStore.effectsReplay.ts:441–456</code>). The claimed <code>usePatternsPage</code> keydown leak does not exist at this head (see box above).</td>
+      </tr>
+      <tr>
+        <td>Stale closures &amp; generation guards</td>
+        <td><span class="tag-mix">MOSTLY</span></td>
+        <td>Strong guards in the core: <code>optionsStore.ts:173–185</code>, <code>ChartView.tsx:457–527</code>, <code>chartPatterns.ts:1080–1273</code>, <code>WatchView.tsx:730–798</code>, <code>patternsFullscreen.ts</code> chart token, <code>useValueScanSolid.ts:124–142</code>, <code>marketSnapshotHub.ts:326–451</code>. Gaps: findings 2, 3, 7; <code>BacktestHistory.tsx:156–176</code> also lacks an ordering token.</td>
+      </tr>
+      <tr>
+        <td>Stores that notify the whole tree</td>
+        <td><span class="tag-mix">MOSTLY</span></td>
+        <td>Field-scoped notify is the norm: <code>chartPatterns.ts:567–580</code> drops unchanged fields, <code>paperTrading.ts:104–118</code>, <code>replay.ts:89–101</code>, <code>optionsStore.ts:104–164</code>, <code>state/index.ts:75–137</code>. Outlier: the tick stream (finding 4).</td>
+      </tr>
+      <tr>
+        <td>Error boundaries &amp; honest error states</td>
+        <td><span class="tag-ok">GOOD</span></td>
+        <td><code>ErrorBoundary.tsx:43–54/104–161</code> has an honest classifier, retry and reload; <code>ChartErrorBoundary.tsx:18–40</code> keeps chart failures local. API errors flow through the typed <code>ApiError</code> (<code>auth.ts:381–402</code>). Coverage gap: finding 11.</td>
+      </tr>
+      <tr>
+        <td>Loading states that collapse layouts</td>
+        <td><span class="tag-mix">MOSTLY</span></td>
+        <td>Patterns loading and empty both fill the surface (<code>ResultsPlaceholder.tsx:152–206</code>), ThemeBoard and Profitability keep skeleton height. Gaps: finding 9.</td>
+      </tr>
+      <tr>
+        <td>Memory growth in module-level maps</td>
+        <td><span class="tag-mix">MOSTLY</span></td>
+        <td>~30 module-level maps/sets inventoried: most capped or settle-cleared (<code>chartPreview.ts:47–52</code>, <code>notifier.ts:149–165</code>, <code>marketScreener.ts:781</code>, <code>optionsDock.ts:120–133</code>, <code>levels.ts:73–90</code>, <code>createSingleFlightStore.ts:126–134</code>, <code>patternsFullscreen.ts:197–206</code>). Unbounded: findings 1, 5, 6.</td>
+      </tr>
+      <tr>
+        <td>Accessibility (live regions, focus)</td>
+        <td><span class="tag-ok">GOOD</span></td>
+        <td>Live regions: <code>ResultsView.tsx:216–224</code>, <code>ResultsPlaceholder.tsx:155–166</code>, <code>PatternSkeleton.tsx:34–42</code>. Focus: <code>Modal.tsx:184–239</code> (trap, Escape layering, opener restore), <code>NotificationsDrawer</code> panel at <code>NotificationsDrawer.tsx:1314–1363</code>, dock focus restore in <code>usePatternsPage.ts:886–902</code>. Gap: finding 10.</td>
+      </tr>
+      <tr>
+        <td>Effect dependencies that re-run per render</td>
+        <td><span class="tag-ok">CLEAN</span></td>
+        <td>No self-triggering effect (read-and-write the same signal) found in the state layer. Callback-ref patterns deliberately avoid rebinding: <code>useDeskHotkeys.ts:46–57</code>, <code>MarketMapView.tsx:1046–1050</code>, <code>usePolling.ts:48–54</code>. Debounce effects track their input inside the effect (<code>ui/hooks.ts:61–68</code>).</td>
+      </tr>
+      <tr>
+        <td>In-place mutation of store objects</td>
+        <td><span class="tag-ok">CLEAN</span></td>
+        <td>Stores use immutable replacement or <code>produce()</code> inside the setter: <code>notifierStore.ts:326–510</code>, <code>optionsDock.ts:396–801</code>, <code>createSingleFlightStore.ts:166–254</code>, <code>auth.ts:37–40</code>. Legacy exception: <code>state/index.ts:140–142</code> <code>notifications.push(…)</code> with no notify — the array has no live consumer (only <code>utils/notifications.ts</code> writes it), so it is dead rather than wrong; the toast system is the separate <code>notificationsSlice</code>.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2 id="method">Method &amp; coverage</h2>
+  <p>Static review of <code>stock-screener-ui/src</code> at <code>f14fb0a3e</code>: the full state layer (<code>src/state/</code>), shared hooks (<code>src/hooks/</code>), API caches (<code>src/api/</code>), the app shell, and the Patterns, Options, Market, Paper-trading and Report surfaces that carry the most state. The listener/timer sweep is mechanical (per-file add/remove and interval/clear pairing, then manual reading of mismatches); the remaining categories were read and cross-checked against the repo’s own guards and tests. Where a claim came from the brief and did not reproduce (the <code>usePatternsPage</code> keydown leak), the negative result is reported with the evidence instead of being repeated. No performance profiling was run; severities reflect correctness/retention risk, not measured wall-clock cost.</p>
+
+  <footer>Read-only audit at /workspaces/perf-lanes/lane-31 (f14fb0a3e) · no tracked files changed · generated 2026-12-23</footer>
+</main>
+</body>
+</html>

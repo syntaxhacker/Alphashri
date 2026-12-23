@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Testing &amp; CI quality audit — Alphashri @ f14fb0a3e</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: #13161c;
+    --panel-2: #191d25;
+    --border: #2c313b;
+    --text: #e6e9ef;
+    --muted: #9aa3b2;
+    --high: #ff5c5c;
+    --high-bg: rgba(255, 92, 92, 0.12);
+    --med: #f5b942;
+    --med-bg: rgba(245, 185, 66, 0.12);
+    --low: #59a6ff;
+    --low-bg: rgba(89, 166, 255, 0.12);
+    --ok: #2fd18b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body {
+    margin: 0;
+    padding: 40px 24px 80px;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  header.hero { border-bottom: 1px solid var(--border); padding-bottom: 24px; margin-bottom: 28px; }
+  .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: 11px; color: var(--muted); margin: 0 0 8px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 12px; font-weight: 650; }
+  .sub { color: var(--muted); margin: 0; }
+  .sub code { color: var(--text); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 26px 0 30px; }
+  .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .stat .n { font: 600 26px/1.1 var(--mono); }
+  .stat .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-top: 4px; }
+  .stat.high .n { color: var(--high); }
+  .stat.med .n { color: var(--med); }
+  .stat.low .n { color: var(--low); }
+  .stat.total .n { color: var(--text); }
+  h2.section { font-size: 13px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); margin: 38px 0 14px; font-weight: 600; }
+  table.index { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  table.index th, table.index td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.index th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+  table.index tr:last-child td { border-bottom: none; }
+  table.index td.r { font-family: var(--mono); color: var(--muted); width: 44px; }
+  table.index a { color: var(--text); text-decoration: none; }
+  table.index a:hover { text-decoration: underline; }
+  .chip { display: inline-block; font: 600 11px/1 var(--mono); letter-spacing: .05em; text-transform: uppercase; padding: 5px 8px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; }
+  .chip.high { color: var(--high); background: var(--high-bg); border-color: rgba(255,92,92,.35); }
+  .chip.med { color: var(--med); background: var(--med-bg); border-color: rgba(245,185,66,.35); }
+  .chip.low { color: var(--low); background: var(--low-bg); border-color: rgba(89,166,255,.35); }
+  article.finding { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; margin: 18px 0; overflow: hidden; }
+  article.finding .top { display: flex; align-items: baseline; gap: 14px; padding: 18px 20px 0; }
+  .rank { font: 600 13px/1 var(--mono); color: var(--muted); min-width: 32px; }
+  .top h3 { margin: 0; font-size: 18px; line-height: 1.35; font-weight: 620; flex: 1; }
+  .meta { padding: 8px 20px 0 66px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .area { color: var(--muted); font-size: 13px; }
+  .body { padding: 10px 20px 20px 66px; }
+  .body p { margin: 12px 0 0; }
+  .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .1em; display: block; margin-bottom: 6px; }
+  ul.evidence { margin: 14px 0 0; padding: 0; list-style: none; }
+  ul.evidence li { padding: 7px 0 7px 14px; border-left: 2px solid var(--border); margin: 0; color: #cdd3de; }
+  ul.evidence li + li { margin-top: 2px; }
+  code { font-family: var(--mono); font-size: 12.5px; color: #ffd9a0; background: rgba(255,255,255,.04); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+  .why { color: #d7dce5; }
+  .fix { color: #cfe8d9; }
+  .fix strong, .why strong { color: var(--ok); font-weight: 600; }
+  .why strong { color: var(--med); }
+  .note { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; color: var(--muted); }
+  .note strong { color: var(--text); }
+  footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
+  @media (max-width: 640px) {
+    body { padding: 24px 14px 60px; }
+    .meta, .body { padding-left: 20px; }
+    .top { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <p class="eyebrow">SubQ Savant audit · testing &amp; CI quality</p>
+  <h1>Testing &amp; CI quality audit — Alphashri</h1>
+  <p class="sub">
+    Worktree <code>/workspaces/perf-lanes/lane-32</code> at head <code>f14fb0a3e</code>
+    (“fix(patterns): keep scan results mounted across tabs, contain shell overflow”).
+    Read-only static audit; no tracked file was modified and no test run was executed.
+    Context docs read first: <code>stock-screener-ui/AGENTS.md</code>, <code>stock-screener-ui/docs/TESTING_SPEED.md</code>.
+  </p>
+</header>
+
+<div class="stats">
+  <div class="stat total"><div class="n">20</div><div class="l">Findings</div></div>
+  <div class="stat high"><div class="n">4</div><div class="l">High</div></div>
+  <div class="stat med"><div class="n">10</div><div class="l">Medium</div></div>
+  <div class="stat low"><div class="n">6</div><div class="l">Low</div></div>
+</div>
+
+<h2 class="section">Ranked index</h2>
+<table class="index">
+  <thead><tr><th>#</th><th>Finding</th><th>Area</th><th>Severity</th></tr></thead>
+  <tbody>
+    <tr><td class="r">1</td><td><a href="#f1">CI path filter lets core tested files merge with zero tests</a></td><td>CI triggers</td><td><span class="chip high">High</span></td></tr>
+    <tr><td class="r">2</td><td><a href="#f2">Production build and bundle budgets never run in CI</a></td><td>CI coverage</td><td><span class="chip high">High</span></td></tr>
+    <tr><td class="r">3</td><td><a href="#f3">Known order-dependent market-screen test, synchronised by sleeps</a></td><td>Flaky tests</td><td><span class="chip high">High</span></td></tr>
+    <tr><td class="r">4</td><td><a href="#f4">Real sleeps across both suites despite the repo’s own ban</a></td><td>Flaky tests / speed</td><td><span class="chip high">High</span></td></tr>
+    <tr><td class="r">5</td><td><a href="#f5">Coverage thresholds are local-only; backend has no coverage gate</a></td><td>Coverage</td><td><span class="chip med">Medium</span></td></tr>
+    <tr><td class="r">6</td><td><a href="#f6">Tier sizes contradict each other by 18×; MIN_COUNT guard is toothless</a></td><td>Markers / tier accuracy</td><td><span class="chip med">Medium</span></td></tr>
+    <tr><td class="r">7</td><td><a href="#f7">Shard assignment ignores measured runtimes; E2E duration manifest is stale</a></td><td>Sharding</td><td><span class="chip med">Medium</span></td></tr>
+    <tr><td class="r">8</td><td><a href="#f8">Perf-budget checks are continue-on-error, a month past the baseline week</a></td><td>CI that cannot fail</td><td><span class="chip med">Medium</span></td></tr>
+    <tr><td class="r">9</td><td><a href="#f9">test.yml declares no permissions block</a></td><td>Workflow permissions</td><td><span class="chip med">Medium</span></td></tr>
+    <tr><td class="r">10</td><td><a href="#f10">Screenshot gate can silently see zero UI files and accept a bypass</a></td><td>CI that cannot fail</td><td><span class="chip med">Medium</span></td></tr>
+    <tr><td class="r">11</td><td><a href="#f11">Changed-frontend tier runs nothing for source-only edits; guard doesn’t match the docs</a></td><td>CI coverage</td><td><span class="chip med">Medium</span></td></tr>
+    <tr><td class="r">12</td><td><a href="#f12">Test data lives in sparse-excluded reports/, so local runs fail or skip differently than CI</a></td><td>Test data / parity</td><td><span class="chip med">Medium</span></td></tr>
+    <tr><td class="r">13</td><td><a href="#f13">Skip debt (~93 sites) is untracked and hides tests in CI</a></td><td>Skip / xfail debt</td><td><span class="chip med">Medium</span></td></tr>
+    <tr><td class="r">14</td><td><a href="#f14">E2E: four parallel workers share one SQLite backend; retries mask flakes</a></td><td>Flaky tests</td><td><span class="chip med">Medium</span></td></tr>
+    <tr><td class="r">15</td><td><a href="#f15">“Validate migration status” never runs under the default SQLite URL</a></td><td>CI that cannot fail</td><td><span class="chip low">Low</span></td></tr>
+    <tr><td class="r">16</td><td><a href="#f16">Duplicated installs, cache gaps and needless full clones</a></td><td>CI cost</td><td><span class="chip low">Low</span></td></tr>
+    <tr><td class="r">17</td><td><a href="#f17">CI tooling tests exist but CI never runs them; the shard planner is untested</a></td><td>CI tooling</td><td><span class="chip low">Low</span></td></tr>
+    <tr><td class="r">18</td><td><a href="#f18">“Must not raise” tests with no behavioural assertion</a></td><td>Weak assertions</td><td><span class="chip low">Low</span></td></tr>
+    <tr><td class="r">19</td><td><a href="#f19">Real-clock dependence in 121 Python test files; only 9 reference a time-freezing tool</a></td><td>Flaky tests</td><td><span class="chip low">Low</span></td></tr>
+    <tr><td class="r">20</td><td><a href="#f20">E2E smoke duplicates E2E full on PR-to-main; smoke counts are stale everywhere</a></td><td>Docs / duplication</td><td><span class="chip low">Low</span></td></tr>
+  </tbody>
+</table>
+
+<article class="finding" id="f1">
+  <div class="top"><span class="rank">#1</span><h3>CI path filter lets core tested files merge with zero tests</h3></div>
+  <div class="meta"><span class="chip high">High</span><span class="area">CI triggers</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>.github/workflows/test.yml:12-56</code> — the <code>paths</code> allowlist (shared by push and pull_request through <code>&amp;ci_paths</code>) lists many sub-packages but omits <code>stock-screener-ui/config.py</code>, <code>stock-screener-ui/api_server_fastapi.py</code>, <code>stock-screener-ui/db/database.py</code>, <code>stock-screener-ui/vitest.config.ts</code>, <code>stock-screener-ui/test-setup.ts</code>, repo-root <code>config.py</code>, and <code>stock-screener-ui/perf/budgets.json</code>.</li>
+      <li><code>stock-screener-ui/config.py:13-20</code> — the UI config explicitly loads the repo-root <code>config.py</code> by path, so a root-config change alters every backend test.</li>
+      <li><code>stock-screener-ui/tests/conftest.py:18</code> — the root conftest imports <code>db.database</code>; only <code>db/models.py</code> and <code>db/migrations/**</code> are in the path filter.</li>
+      <li>119 test files import <code>config</code> (ripgrep over <code>stock-screener-ui/tests/**/*.py</code>).</li>
+      <li>Recent history: <code>77d50a79c</code> changed root <code>config.py</code> (fail-closed JWT secret) together with other files; <code>697345160</code> changed <code>api_server_fastapi.py</code>.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>A PR that touches only one of these files runs no Python tests, no frontend unit tests and no build — only the screenshot gate. A regression in app assembly or shared config lands on <code>main</code>/nightly (which carry known debt) instead of being caught on the PR.</p>
+    <p class="fix"><span class="label">Fix</span>Add the missing paths (or invert to a short ignore-list for docs/assets), and add a guard test that every file imported by <code>tests/conftest.py</code>, <code>stock-screener-ui/config.py</code> and the Vitest setup is covered by a workflow path.</p>
+  </div>
+</article>
+
+<article class="finding" id="f2">
+  <div class="top"><span class="rank">#2</span><h3>Production build and bundle budgets never run in CI</h3></div>
+  <div class="meta"><span class="chip high">High</span><span class="area">CI coverage</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li>No workflow runs <code>bun run build</code> or <code>vite build</code>: ripgrep over <code>.github/workflows/</code> finds only <code>bun run build-storybook</code> (<code>.github/workflows/test.yml:280</code>).</li>
+      <li><code>.github/workflows/test.yml:511</code> and <code>:608</code> start the app with <code>bun run dev</code>, i.e. the Vite dev transform, not the production Rollup bundle.</li>
+      <li>The bundle-budget reporter only runs inside <code>vite build</code>; its output and policy are documented in <code>stock-screener-ui/docs/TESTING_SPEED.md:349-358</code> and <code>stock-screener-ui/perf/budgets.json</code> (“enforcement: warning-only”).</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>Rollup-only failures (chunk cycles, CSS handling, unresolved dynamic imports) and bundle-size regressions can merge unseen. Since the budget check only exists in the build, the warning-only policy is moot in CI: the check never runs at all.</p>
+    <p class="fix"><span class="label">Fix</span>Add a <code>bun run build</code> step (a dedicated job or part of the lint job), upload <code>perf/bundle-sizes.json</code>, and surface budget misses; after a baseline, fail on the two bundle budgets.</p>
+  </div>
+</article>
+
+<article class="finding" id="f3">
+  <div class="top"><span class="rank">#3</span><h3>Known order-dependent market-screen test, synchronised by sleeps</h3></div>
+  <div class="meta"><span class="chip high">High</span><span class="area">Flaky tests</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>stock-screener-ui/docs/TEST_DEBT.md:73</code> names <code>test_market_screen.py::test_snapshot_default_universe</code> as order-dependent and passing only in isolation.</li>
+      <li><code>stock-screener-ui/tests/api/test_market_screen.py:214-230</code> — the autouse reset drains <code>_inflight</code> with a bounded <code>_wait_for(..., timeout=2.0)</code> and the comment admits a CI “spurious warm hit” from a still-running background refresh writing the cache after the clear.</li>
+      <li><code>stock-screener-ui/tests/api/test_market_screen.py:1310-1329</code> and <code>:1352-1385</code> prove single-flight by racing 8 threads against <code>sleep(0.25)</code>/<code>sleep(0.3)</code> scans; <code>:1433</code> uses <code>sleep(0.5)</code> for a background refresh.</li>
+      <li><code>stock-screener-ui/api/market_screen/router.py:110-113</code>, <code>:250-253</code> — a process-global <code>_encoded_cache</code> that the autouse fixture never clears; <code>_reset_encoded_cache()</code> is called only at <code>test_market_screen.py:3106,3137,3161,3186</code>.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>Wall-clock sleeps and a bounded drain are load-sensitive under <code>-n 4</code>; the failure surfaces in an unrelated test with an exact-row assertion, so it trains re-runs instead of diagnosis. The repo’s own rules call a flake a bug, not a fixture.</p>
+    <p class="fix"><span class="label">Fix</span>Replace sleeps with <code>threading.Event</code> handshakes, join the refresh thread (or reset <code>_encoded_cache</code> in the autouse fixture), and make the drain deterministic with a diagnostic deadline rather than a silent 2 s cap.</p>
+  </div>
+</article>
+
+<article class="finding" id="f4">
+  <div class="top"><span class="rank">#4</span><h3>Real sleeps across both suites despite the repo’s own ban</h3></div>
+  <div class="meta"><span class="chip high">High</span><span class="area">Flaky tests / speed</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>stock-screener-ui/TEST_RULES.md:41-48</code> — “No <code>sleep</code>/<code>setTimeout</code> in a test body … Deterministic, not merely tolerant”.</li>
+      <li><code>stock-screener-ui/src/components/market/MarketMapView.test.tsx:1104-1128</code> — fixed 700 ms waits around an idle callback whose timeout is 400 ms (<code>src/components/market/MarketMapView.tsx:553-556</code>), with 10 s per-test timeouts as the only margin.</li>
+      <li>62 frontend test files contain at least 187 <code>await new Promise(… setTimeout …)</code> sites (ripgrep; lower bound).</li>
+      <li>66 Python test files contain 140 <code>sleep(</code> sites (ripgrep), e.g. <code>tests/api/test_market_screen.py:1316</code>, <code>tests/test_backtest_perf_offload.py:114</code>.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>Fixed waits are the classic 2-vCPU-runner flake: they pass locally and fail under parallel load. They also inflate the 11,975-test PR tier’s wall time and hide which condition the test actually awaits.</p>
+    <p class="fix"><span class="label">Fix</span>Replace with fake timers plus settled-state assertions (<code>vi.waitFor</code> on an observable), Python events or <code>freeze_time</code>, and add a lint/guard that rejects new <code>sleep</code> in test bodies with an allowlist that shrinks.</p>
+  </div>
+</article>
+
+<article class="finding" id="f5">
+  <div class="top"><span class="rank">#5</span><h3>Coverage thresholds are local-only; backend has no coverage gate</h3></div>
+  <div class="meta"><span class="chip med">Medium</span><span class="area">Coverage</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>stock-screener-ui/vitest.config.ts:50-64</code> defines a one-way ratchet: lines 88, functions 86, branches 75, statements 86.</li>
+      <li><code>stock-screener-ui/package.json:18-20</code> — only the local <code>test:coverage</code> scripts pass <code>--coverage</code>.</li>
+      <li><code>.github/workflows/test.yml:285-286</code> runs coverage only for <code>src/ui</code>; the full unit shards run plain <code>vitest run</code> (<code>:426-427</code>).</li>
+      <li><code>stock-screener-ui/pytest.ini:82-102</code> configures backend coverage, but <code>pytest-cov</code> is absent from the stock-screener-ui dependencies (only <code>upstox_trader/tests/requirements.txt</code> has it) and no workflow step runs it.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>The documented ratchet can be silently undone by any PR; the highest-risk backend modules have no measured floor at all, and <code>docs/TEST_VALUE.md</code> already records critical-path coverage and mutation scores as unmeasured.</p>
+    <p class="fix"><span class="label">Fix</span>Run <code>bun run test:coverage</code> in one CI job (upload the report; fail on threshold), add <code>pytest-cov</code> to the backend deps with a floor ratchet, and record the baseline artifacts.</p>
+  </div>
+</article>
+
+<article class="finding" id="f6">
+  <div class="top"><span class="rank">#6</span><h3>Tier sizes contradict each other by 18×; MIN_COUNT guard is toothless</h3></div>
+  <div class="meta"><span class="chip med">Medium</span><span class="area">Markers / tier accuracy</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>.github/workflows/test.yml:128</code> describes the develop PR tier as “<code>unit and not slow</code>, ~660 tests”.</li>
+      <li><code>stock-screener-ui/tests/README.md:7</code> says 662; <code>stock-screener-ui/docs/TEST_VALUE.md:14</code> says “894 measured (662 documented)”.</li>
+      <li><code>stock-screener-ui/docs/TEST_DEBT.md:16</code> and <code>stock-screener-ui/AGENTS.md:858</code> say 11,975 in the PR fast tier (measured 2026-12-22).</li>
+      <li><code>.github/workflows/test.yml:173</code> sets <code>MIN_COUNT</code> to 600 for PRs (8000 for the full sweep) while actual PR selection is 11,975.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>Nobody can tell what the PR gate actually costs from the docs, and the guard that exists to catch a broken marker expression would accept a drop to 5% of the real selection.</p>
+    <p class="fix"><span class="label">Fix</span>Take counts from the timing artifacts (one measured source), set <code>MIN_COUNT</code> near a trailing count (e.g. 90% of the last green run), refresh the four docs, and delete the hard-coded numbers.</p>
+  </div>
+</article>
+
+<article class="finding" id="f7">
+  <div class="top"><span class="rank">#7</span><h3>Shard assignment ignores measured runtimes; E2E duration manifest is stale</h3></div>
+  <div class="meta"><span class="chip med">Medium</span><span class="area">Sharding</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>.github/workflows/test.yml:167</code> assigns Python shards by round-robin over collected node ids (<code>awk '((NR-1) % n) == (s-1)'</code>) — test count, never duration.</li>
+      <li><code>.github/workflows/test.yml:241-251</code> uploads per-shard pytest timings and summaries, but nothing ever consumes them for balancing.</li>
+      <li><code>.github/workflows/test.yml:426</code> shards Vitest 4 ways with no duration input either.</li>
+      <li><code>stock-screener-ui/perf/e2e-file-durations.json:2</code> was generated 2026-11-26; 36 of the 109 spec files the planner discovers are absent, so <code>scripts/ci/plan_e2e_shard.py:23</code> assigns them a 5 s default. The planner’s <code>--check</code> mode (<code>:87-105</code>) is never run in CI (<code>test.yml:623</code> calls only <code>--shard</code>).</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>Shard wall time is set by the slowest shard. The E2E planner is duration-aware on paper but undercuts itself with defaults for a third of the suite, and the Python/Vitest shards are count-balanced only, so the 20/15-minute timeouts are sized against an unmeasured distribution.</p>
+    <p class="fix"><span class="label">Fix</span>Feed <code>pytest-summary.json</code> durations into the Python shard assignment; regenerate the E2E manifest from the last green run and fail CI when a discovered spec is missing from it; add a duration manifest for Vitest.</p>
+  </div>
+</article>
+
+<article class="finding" id="f8">
+  <div class="top"><span class="rank">#8</span><h3>Perf-budget checks are continue-on-error, a month past the baseline week</h3></div>
+  <div class="meta"><span class="chip med">Medium</span><span class="area">CI that cannot fail</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>.github/workflows/test.yml:233-240</code>, <code>:377-384</code>, <code>:435-442</code> — all three “Check test budgets” steps set <code>continue-on-error: true</code>.</li>
+      <li><code>stock-screener-ui/docs/TESTING_SPEED.md:332-333</code> — warning-only “until the baseline week is done”; the pipeline was introduced 2026-11-22 (<code>:226</code>).</li>
+      <li><code>stock-screener-ui/perf/budgets.json</code> repeats the warning-only policy in its own text.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>Over a month and an unknown number of CI runs later, no budget has ever been able to fail a build. A slow-test regression is only visible if someone reads a green job’s log.</p>
+    <p class="fix"><span class="label">Fix</span>Collect one baseline week from the uploaded artifacts, then flip the wall/collection budgets to <code>--strict</code> (drop <code>continue-on-error</code>); keep per-test outliers warning-only with an explicit allowlist.</p>
+  </div>
+</article>
+
+<article class="finding" id="f9">
+  <div class="top"><span class="rank">#9</span><h3>test.yml declares no permissions block</h3></div>
+  <div class="meta"><span class="chip med">Medium</span><span class="area">Workflow permissions</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>.github/workflows/test.yml</code> (whole file) has no <code>permissions:</code> key.</li>
+      <li>Every other workflow sets one: <code>pr-screenshot-gate.yml:7-8</code>, <code>refresh-levels.yml:40</code>, <code>refresh-levels-watchdog.yml:24</code>, <code>refresh-agri.yml:42</code>.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>The CI job inherits the repository default token scope, which is frequently read-write. The main test workflow runs third-party actions and fork-influenced code; least privilege should not depend on a repo setting.</p>
+    <p class="fix"><span class="label">Fix</span>Add a top-level <code>permissions: contents: read</code> (plus any narrow extra scope a job proves it needs).</p>
+  </div>
+</article>
+
+<article class="finding" id="f10">
+  <div class="top"><span class="rank">#10</span><h3>Screenshot gate can silently see zero UI files and accept a bypass</h3></div>
+  <div class="meta"><span class="chip med">Medium</span><span class="area">CI that cannot fail</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>.github/workflows/pr-screenshot-gate.yml:7-8</code> grants only <code>contents: read</code>; <code>:28</code> runs <code>gh pr diff … || true</code>, and <code>:29-30</code> append <code>|| true</code> to every grep.</li>
+      <li><code>.github/scripts/check-pr-screenshots.mjs:37-40</code> builds the UI-file list from <code>UI_CHANGED_FILES</code>; <code>:42-57</code> accepts a bypass label or marker whenever that list is empty.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span><code>gh pr diff</code> needs pull-request read access. If the token can’t read it (private repo, or any transient failure), the UI list is empty and a <code>skip-screenshot-gate</code> label bypasses the gate on a UI PR, with no error anywhere.</p>
+    <p class="fix"><span class="label">Fix</span>Grant <code>pull-requests: read</code>, remove <code>|| true</code> around <code>gh pr diff</code>, and fail closed when the changed-file list cannot be produced (or is empty for a PR with a diff).</p>
+  </div>
+</article>
+
+<article class="finding" id="f11">
+  <div class="top"><span class="rank">#11</span><h3>Changed-frontend tier runs nothing for source-only edits; guard doesn’t match the docs</h3></div>
+  <div class="meta"><span class="chip med">Medium</span><span class="area">CI coverage</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>.github/workflows/test.yml:321-337</code> selects only changed <code>*.test.ts(x)</code> files from <code>git diff … -- src</code>; a source-only change yields <code>found=false</code>.</li>
+      <li><code>.github/workflows/test.yml:356-369</code> — the “Guard changed frontend test files run” step is itself gated on <code>steps.changed.outputs.found == 'true'</code>, so it cannot fire when no test file changed.</li>
+      <li><code>stock-screener-ui/docs/TESTING_SPEED.md:213-217</code> claims CI passes <code>--changed=&lt;base SHA&gt;</code> and that “a guard fails the changed tier if it collects zero tests while the PR changes frontend sources/tests”.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>A PR that changes a component but no test runs zero frontend unit tests on the develop gate, and the documented safety net does not exist in that form. The doc also describes a different mechanism than the workflow implements.</p>
+    <p class="fix"><span class="label">Fix</span>Use <code>vitest --changed=&lt;base&gt;</code> as documented, or map changed sources to importing tests; make the zero-collection guard condition on changed sources, not only changed tests; update the doc to match whichever is kept.</p>
+  </div>
+</article>
+
+<article class="finding" id="f12">
+  <div class="top"><span class="rank">#12</span><h3>Test data lives in sparse-excluded reports/, so local runs fail or skip differently than CI</h3></div>
+  <div class="meta"><span class="chip med">Medium</span><span class="area">Test data / parity</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li>The lane-32 worktree is sparse: the sparse-checkout patterns are <code>/*</code>, <code>!/stock-screener-ui/reports/</code>, <code>!/stock-screener-ui/docs/screenshots/</code>. Both trees are tracked (5,357 and 1,395 files in git).</li>
+      <li><code>stock-screener-ui/tests/test_backtest_wm_mnq_integration.py:18</code> marks the module <code>unit</code>, <code>:27-29</code> points at <code>reports/MNQ_W_PATTERN</code>, and <code>:52-58</code> reads the CSV with no existence guard → <code>FileNotFoundError</code> in this lane.</li>
+      <li><code>stock-screener-ui/tests/test_chart_patterns_local_wm.py:37-46</code> reads the same tree but skips with the reason “reports/ is gitignored” — it is tracked, just sparse-excluded.</li>
+      <li><code>stock-screener-ui/tests/test_chart_patterns_consolidation.py:33,238-241</code> skips on the same missing data; <code>bun run audit:evidence</code> (<code>test.yml:297</code>) cannot run at all without <code>docs/screenshots</code>.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>Local lanes get a different suite than CI: one file hard-fails, siblings skip, and the evidence audit is unrunnable. The contradictory skip reasons also make it impossible to know whether the data is supposed to be present.</p>
+    <p class="fix"><span class="label">Fix</span>Use one shared fixture that skips (never fails) on absent optional data with an accurate reason, or include <code>reports/</code> in the lane’s sparse set. Document which trees are optional.</p>
+  </div>
+</article>
+
+<article class="finding" id="f13">
+  <div class="top"><span class="rank">#13</span><h3>Skip debt (~93 sites) is untracked and hides tests in CI</h3></div>
+  <div class="meta"><span class="chip med">Medium</span><span class="area">Skip / xfail debt</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li>~93 <code>skip</code>/<code>skipif</code>/<code>pytest.skip(</code> sites across <code>stock-screener-ui/tests</code> (ripgrep); no <code>xfail</code> anywhere.</li>
+      <li><code>stock-screener-ui/tests/test_options_paper_sim.py:23,121-137,246</code> — four tests skip whenever the gitignored recorded panel is absent.</li>
+      <li><code>stock-screener-ui/tests/test_security.py:932-982</code> — six permanent skips (“BaseHTTPMiddleware not executed in Starlette 1.0 TestClient”).</li>
+      <li>More data-dependent skips: <code>test_trendline_fvg.py:697-706</code>, <code>test_options_walls.py:34</code>, <code>test_signal_emitters.py:338</code>.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>A green CI run silently excludes these tests. There is no owner, expiry or count, so the suite can lose coverage (including security middleware) without any visible number changing.</p>
+    <p class="fix"><span class="label">Fix</span>Track skips in a debt file with owner and expiry, run data-dependent groups in a nightly job that provisions fixtures, and convert or delete permanent skips.</p>
+  </div>
+</article>
+
+<article class="finding" id="f14">
+  <div class="top"><span class="rank">#14</span><h3>E2E: four parallel workers share one SQLite backend; retries mask flakes</h3></div>
+  <div class="meta"><span class="chip med">Medium</span><span class="area">Flaky tests</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>.github/workflows/test.yml:497-507</code> starts exactly one uvicorn per shard with <code>DATABASE_URL: sqlite:///./test.db</code>.</li>
+      <li><code>stock-screener-ui/playwright.config.ts:8</code> sets <code>fullyParallel: true</code> and <code>:11</code> four CI workers against that one process and DB file.</li>
+      <li><code>stock-screener-ui/playwright.config.ts:10</code> retries once in CI; the blob report is written but never uploaded (<code>test.yml:636-641</code> uploads <code>test-results/</code> only on failure), so retry data is discarded.</li>
+      <li><code>docs/TEST_VALUE.md:34</code> records the flake/retry rate as “not baselined”.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>State-mutating specs (bots, paper positions, auth) run concurrently against one SQLite file and one process; SQLite write locks and shared in-memory state are a classic source of one-off red. A retry turns that into a green run with no signal.</p>
+    <p class="fix"><span class="label">Fix</span>Give each worker its own DB/process or serialise state-mutating specs; upload the blob/JSON report always; extract the retry rate from the JSON into the step summary and track it against the quarantine policy.</p>
+  </div>
+</article>
+
+<article class="finding" id="f15">
+  <div class="top"><span class="rank">#15</span><h3>“Validate migration status” never runs under the default SQLite URL</h3></div>
+  <div class="meta"><span class="chip low">Low</span><span class="area">CI that cannot fail</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>.github/workflows/test.yml:212-222</code> — the step runs <code>alembic check</code> only when <code>DATABASE_URL</code> does not start with <code>sqlite</code>.</li>
+      <li><code>.github/workflows/test.yml:222</code> sets <code>DATABASE_URL: ${{ secrets.DATABASE_URL || 'sqlite:///./test.db' }}</code>, so without a secret the check is always skipped.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>Model-vs-migration drift is validated by <code>validate_migrations.py</code> and <code>alembic upgrade head</code>, but the <code>alembic check</code> half is dead in normal CI and reads as covered.</p>
+    <p class="fix"><span class="label">Fix</span>Run <code>alembic check</code> against a temporary Postgres service in CI, or remove the step and document that only upgrade+validator run.</p>
+  </div>
+</article>
+
+<article class="finding" id="f16">
+  <div class="top"><span class="rank">#16</span><h3>Duplicated installs, cache gaps and needless full clones</h3></div>
+  <div class="meta"><span class="chip low">Low</span><span class="area">CI cost</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>bun install --frozen-lockfile</code> runs in five jobs: <code>.github/workflows/test.yml:271,347,421,474,571</code>.</li>
+      <li>The Python dependency block (api requirements + <code>pandas-ta</code>) is repeated three times: <code>:96-106,484-496,581-593</code>; Playwright install three times: <code>:293,476,573</code>.</li>
+      <li>Playwright browser caches have no <code>restore-keys</code>: <code>:287-291,470-473,567-570</code>.</li>
+      <li><code>fetch-depth: 0</code> is used by three frontend jobs (<code>:261,317,411</code>) although only the changed-test diff needs the base history.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>Every PR pays for repeated multi-minute installs and full clones; a lockfile change also cold-misses the browser cache in three jobs.</p>
+    <p class="fix"><span class="label">Fix</span>Extract composite setup actions for bun/Python/Playwright, add restore-keys to the Playwright cache, and use shallow checkouts everywhere except the job that diffs against the PR base.</p>
+  </div>
+</article>
+
+<article class="finding" id="f17">
+  <div class="top"><span class="rank">#17</span><h3>CI tooling tests exist but CI never runs them; the shard planner is untested</h3></div>
+  <div class="meta"><span class="chip low">Low</span><span class="area">CI tooling</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li>Existing node tests are never invoked by CI: <code>scripts/ci/summarize-e2e.test.mjs</code>, <code>scripts/evidence-audit.test.mjs</code>, <code>tests/mocks/*.test.ts</code>; <code>stock-screener-ui/package.json:15-17</code> defines <code>test:mocks</code>/<code>test:scripts</code>/<code>test:evidence-audit</code>, and <code>.github/workflows/test.yml</code> never runs them.</li>
+      <li><code>scripts/ci/plan_e2e_shard.py</code> (113 lines), <code>scripts/ci/check_pytest_tiers.py</code> (271), <code>scripts/perf/check_test_budgets.py</code> (160) and <code>scripts/perf/collect_pytest_timings.py</code> (179) have no tests at all.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>The planner decides which E2E specs each shard runs and the tier guard decides whether changed tests run; a bug in either silently skips tests, and no CI run would notice.</p>
+    <p class="fix"><span class="label">Fix</span>Add unit tests for the planner and tier logic (pure functions over fake manifests), and add a CI step running <code>bun run test:scripts</code> plus the mock tests.</p>
+  </div>
+</article>
+
+<article class="finding" id="f18">
+  <div class="top"><span class="rank">#18</span><h3>“Must not raise” tests with no behavioural assertion</h3></div>
+  <div class="meta"><span class="chip low">Low</span><span class="area">Weak assertions</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>stock-screener-ui/tests/test_nifty_oi_stream_socket.py:48-49</code> and <code>:52-57</code> — only call <code>_disconnect(...)</code> with the comment “must not raise”.</li>
+      <li><code>stock-screener-ui/tests/test_greeks_data.py:417-427</code> — <code>summarize()</code> then <code>json.dumps(out)</code>, no assertion on the output.</li>
+      <li><code>stock-screener-ui/tests/test_db_database.py:403-407</code> and <code>:491-494</code> — close a session twice / once, no assertion.</li>
+      <li><code>stock-screener-ui/tests/test_offhours_block.py:174-176</code> — <code>acquire()</code> with “must not raise”.</li>
+      <li><code>stock-screener-ui/TEST_RULES.md:14-34</code> explicitly forbids “it renders / does not throw” tests.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>These pass on any code that returns something JSON-serialisable; they cannot distinguish a correct fallback from a wrong one, and the repo’s own rule says so.</p>
+    <p class="fix"><span class="label">Fix</span>Assert the observable contract: returned keys/values, fallback reason, exception type and message, or session state after close.</p>
+  </div>
+</article>
+
+<article class="finding" id="f19">
+  <div class="top"><span class="rank">#19</span><h3>Real-clock dependence in 121 Python test files; only 9 reference a time-freezing tool</h3></div>
+  <div class="meta"><span class="chip low">Low</span><span class="area">Flaky tests</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li>121 test files call <code>datetime.now()</code>/<code>date.today()</code>/<code>time.time()</code>; only 9 files reference <code>freeze_time</code>, <code>freezegun</code> or <code>time_machine</code> (ripgrep).</li>
+      <li><code>stock-screener-ui/tests/test_runner_risk.py:50,222,247</code> builds data ranges ending at <code>date.today()</code> and derives expectations from them.</li>
+      <li><code>stock-screener-ui/tests/test_tape_pricing.py:126,137</code> seeds fixtures from <code>dt.date.today()</code>.</li>
+      <li>By contrast <code>tests/api/test_market_screen.py:233-248</code> needs an autouse fixture to pin the market session closed so “running during market hours” does not silently change the TTL branch.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>Tests that straddle midnight, the UTC↔IST date boundary or market hours are date-dependent flakes; the suite already needed a fixture for exactly that in one module.</p>
+    <p class="fix"><span class="label">Fix</span>Freeze time per test (or inject a clock) for any test that reads the clock, and add a guard that flags new direct <code>datetime.now()</code>/<code>date.today()</code> in tests.</p>
+  </div>
+</article>
+
+<article class="finding" id="f20">
+  <div class="top"><span class="rank">#20</span><h3>E2E smoke duplicates E2E full on PR-to-main; smoke counts are stale everywhere</h3></div>
+  <div class="meta"><span class="chip low">Low</span><span class="area">Docs / duplication</span></div>
+  <div class="body">
+    <span class="label">Evidence</span>
+    <ul class="evidence">
+      <li><code>.github/workflows/test.yml:458</code> runs E2E smoke for PRs to <code>develop</code> <em>or</em> <code>main</code>; <code>:551</code> also runs E2E full on PR-to-main, so the smoke subset runs twice there.</li>
+      <li><code>.github/workflows/test.yml:455</code> names the job “E2E Smoke (34 tests)”; there are 36 <code>@smoke</code> test declarations (ripgrep), and <code>stock-screener-ui/AGENTS.md:81</code> says 22.</li>
+      <li><code>stock-screener-ui/tests/README.md:20</code> still says 701 E2E tests in 58 spec files; the tree has 111 spec files.</li>
+    </ul>
+    <p class="why"><span class="label">Why it matters</span>Wasted CI minutes on release PRs, and three different smoke numbers mean the docs cannot be used to reason about the gate.</p>
+    <p class="fix"><span class="label">Fix</span>Restrict smoke to PR-to-develop (or drop it where full runs), and generate the counts from Playwright’s <code>--list</code> output instead of hard-coding them.</p>
+  </div>
+</article>
+
+<h2 class="section">Method and limits</h2>
+<div class="note">
+  <p><strong>What was done.</strong> Static inspection of the lane-32 worktree at <code>f14fb0a3e</code>: workflow YAML, <code>pytest.ini</code>, <code>conftest.py</code>, <code>vitest.config.ts</code>, <code>playwright.config.ts</code>, package scripts, test rules and debt docs, plus ripgrep and AST counts over <code>stock-screener-ui/tests</code> and <code>src</code>. Nothing was edited in the worktree; no git write was made; the only file written is this report.</p>
+  <p><strong>What was not done.</strong> No test suite was executed (the lane has no local venv; the canonical venv is outside the worktree and running 16k tests would be heavy and would write caches). Shard imbalance and tier membership are inferred from the configuration and the documented counts, not measured per-shard wall time. Sleep and skip counts are ripgrep-based and are lower bounds for sleeps (only the <code>await new Promise(… setTimeout …)</code> and <code>sleep(</code> shapes were counted). The counts that come from docs (11,975 / 15,685 / 16,058) are dated 2026-12-22 and were not re-derived here.</p>
+</div>
+
+<footer>
+  Read-only audit · lane-32 @ f14fb0a3e · 2026-12-23 · SubQ Savant 1.4 Free
+</footer>
+
+</div>
+</body>
+</html>

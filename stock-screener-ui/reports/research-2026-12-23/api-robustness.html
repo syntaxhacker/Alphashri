@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API Robustness &amp; Contracts Audit — Alphashri</title>
+<style>
+  :root {
+    --bg: #0b0d12; --panel: #13161c; --panel2: #1a1e26; --border: #2c313b;
+    --text: #e6e9ef; --muted: #9aa3b2; --faint: #6b7382;
+    --red: #f87171; --red-bg: rgba(248,113,113,.12);
+    --amber: #fbbf24; --amber-bg: rgba(251,191,36,.12);
+    --blue: #60a5fa; --blue-bg: rgba(96,165,250,.12);
+    --green: #34d399; --green-bg: rgba(52,211,153,.12);
+    --violet: #c084fc; --violet-bg: rgba(192,132,252,.12);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--blue); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 24px 80px; }
+  header.top { border-bottom: 1px solid var(--border); padding-bottom: 28px; margin-bottom: 28px; }
+  .kicker { color: var(--violet); font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+  h1 { font-size: 32px; line-height: 1.2; margin: 8px 0 10px; letter-spacing: -.02em; }
+  .sub { color: var(--muted); max-width: 820px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 16px; color: var(--faint); font-size: 13px; }
+  .meta b { color: var(--muted); font-weight: 600; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 28px 0; }
+  .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .stat .n { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+  .stat .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-top: 2px; }
+  .stat.high .n { color: var(--red); } .stat.med .n { color: var(--amber); }
+  .stat.low .n { color: var(--blue); } .stat.qw .n { color: var(--green); }
+  h2 { font-size: 20px; margin: 40px 0 14px; letter-spacing: -.01em; }
+  h2 .count { color: var(--faint); font-weight: 500; font-size: 14px; margin-left: 6px; }
+  .toc { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--muted); margin: 6px 0 18px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin: 14px 0; }
+  .card.high { border-left: 3px solid var(--red); }
+  .card.med { border-left: 3px solid var(--amber); }
+  .card.low { border-left: 3px solid var(--blue); }
+  .card h3 { margin: 0 0 4px; font-size: 16.5px; letter-spacing: -.01em; }
+  .card h3 .id { color: var(--faint); font-family: var(--mono); font-size: 12.5px; margin-right: 8px; font-weight: 500; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 14px; }
+  .chip { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+          padding: 3px 8px; border-radius: 999px; border: 1px solid transparent; }
+  .sev-high { color: var(--red); background: var(--red-bg); border-color: rgba(248,113,113,.35); }
+  .sev-med { color: var(--amber); background: var(--amber-bg); border-color: rgba(251,191,36,.35); }
+  .sev-low { color: var(--blue); background: var(--blue-bg); border-color: rgba(96,165,250,.35); }
+  .tag { color: var(--muted); background: var(--panel2); border-color: var(--border); }
+  .qw { color: var(--green); background: var(--green-bg); border-color: rgba(52,211,153,.35); }
+  .card .label { font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 14px 0 6px; }
+  .card p { margin: 6px 0; color: var(--muted); }
+  .card p strong { color: var(--text); }
+  ul.ev { margin: 6px 0; padding: 0; list-style: none; }
+  ul.ev li { padding: 6px 0 6px 14px; border-left: 2px solid var(--border); margin: 4px 0 4px 2px; color: var(--muted); font-size: 14px; }
+  code { font-family: var(--mono); font-size: 12.5px; color: var(--violet); background: rgba(192,132,252,.08);
+         padding: 1px 5px; border-radius: 4px; }
+  pre { background: #0e1117; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px;
+        overflow-x: auto; font-family: var(--mono); font-size: 12.5px; color: #c9d1d9; line-height: 1.5; }
+  .top3 { counter-reset: t3; margin: 0; padding: 0; list-style: none; }
+  .top3 li { display: flex; gap: 14px; padding: 12px 0; border-bottom: 1px dashed var(--border); }
+  .top3 li:last-child { border-bottom: 0; }
+  .top3 .rank { counter-increment: t3; content: counter(t3); flex: 0 0 30px; height: 30px; border-radius: 8px;
+               background: var(--panel2); border: 1px solid var(--border); display: grid; place-items: center;
+               font-weight: 800; color: var(--violet); font-family: var(--mono); }
+  .top3 .rank::before { content: counter(t3); }
+  .top3 b { display: block; }
+  .top3 .why { color: var(--muted); font-size: 14px; }
+  .clean { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 6px 22px; }
+  .clean li { margin: 10px 0; color: var(--muted); }
+  .clean li b { color: var(--text); }
+  .note { background: var(--violet-bg); border: 1px solid rgba(192,132,252,.3); border-radius: 10px; padding: 14px 18px; color: var(--muted); font-size: 14px; }
+  footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--border); color: var(--faint); font-size: 12.5px; }
+  @media (max-width: 640px) { h1 { font-size: 25px; } .wrap { padding: 24px 14px 60px; } .card { padding: 16px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <div class="kicker">Subagent Audit · Read-only</div>
+  <h1>API Robustness &amp; Contracts</h1>
+  <p class="sub">
+    Reliability, contract and security review of the FastAPI surface in <code>stock-screener-ui/api/</code> (~217 Python
+    files, ~105k lines) plus the app wiring in <code>api_server_fastapi.py</code> and the checked-in
+    <code>openapi.yaml</code>. Scope: upstream calls, exception handling, error shapes, validation, authn/authz,
+    pagination, idempotency, rate limits, import behaviour, response models and background-task lifecycle.
+  </p>
+  <div class="meta">
+    <span><b>Repo</b> Alphashri</span>
+    <span><b>Worktree</b> /workspaces/perf-lanes/lane-24</span>
+    <span><b>HEAD</b> f14fb0a3e</span>
+    <span><b>Date</b> 2026-12-23</span>
+    <span><b>Mode</b> read-only (no edits, no git writes)</span>
+  </div>
+</header>
+
+<div class="stats">
+  <div class="stat high"><div class="n">2</div><div class="l">High</div></div>
+  <div class="stat med"><div class="n">9</div><div class="l">Medium</div></div>
+  <div class="stat low"><div class="n">5</div><div class="l">Low</div></div>
+  <div class="stat qw"><div class="n">8</div><div class="l">Quick wins</div></div>
+  <div class="stat"><div class="n">16</div><div class="l">Findings total</div></div>
+</div>
+
+<h2>Top 3</h2>
+<ol class="top3">
+  <li><div class="rank"></div><div>
+    <b>The checked-in OpenAPI contract is stale at HEAD</b>
+    <span class="why"><code>scripts/export_openapi.py --check</code> exits 1 with 23 structural differences: request bodies,
+    bounds, security metadata and a request schema type all disagree with the running app. Generated clients, the docs
+    and the drift guard are all wrong until it is regenerated.</span>
+  </div></li>
+  <li><div class="rank"></div><div>
+    <b>Unauthenticated <code>POST /api/auth/register</code> does bcrypt-12 work with no rate limit</b>
+    <span class="why">While login is throttled per IP and per account, register (and refresh) are not. One anonymous
+    request burns roughly a quarter second of CPU; a trivial flood exhausts the box.</span>
+  </div></li>
+  <li><div class="rank"></div><div>
+    <b>WebSocket auth is inconsistent and bearer tokens travel in the query string</b>
+    <span class="why">The Nifty/Fyers sockets require a JWT passed as <code>?token=</code> (logged everywhere), while
+    <code>/ws/news</code> and <code>/ws/sector</code> require nothing at all and have no connection cap. The JWT check
+    also never re-checks the user or session.</span>
+  </div></li>
+</ol>
+
+<h2>Findings <span class="count">ranked by severity, then blast radius</span></h2>
+<div class="toc">
+  <a href="#f01">F-01 OpenAPI drift</a> · <a href="#f02">F-02 Register DoS</a> · <a href="#f03">F-03 WS auth</a> ·
+  <a href="#f04">F-04 200-error bodies</a> · <a href="#f05">F-05 detail union</a> · <a href="#f06">F-06 task lifecycle</a> ·
+  <a href="#f07">F-07 force bypass</a> · <a href="#f08">F-08 /tmp state</a> · <a href="#f09">F-09 silent excepts</a> ·
+  <a href="#f10">F-10 52W TOCTOU</a> · <a href="#f11">F-11 register commit</a> · <a href="#f12">F-12 NaN params</a> ·
+  <a href="#f13">F-13 untyped responses</a> · <a href="#f14">F-14 email case</a> · <a href="#f15">F-15 session growth</a> ·
+  <a href="#f16">F-16 fail-soft mounts</a>
+</div>
+
+<!-- ===================== HIGH ===================== -->
+<div class="card high" id="f01">
+  <h3><span class="id">F-01</span>Checked-in OpenAPI spec no longer matches the app</h3>
+  <div class="chips">
+    <span class="chip sev-high">High</span><span class="chip tag">Contract</span>
+    <span class="chip qw">Quick win</span>
+  </div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>openapi.yaml:5349-5358</code> — <code>UpdatePricesRequest.prices</code> is <code>additionalProperties: true</code>; the source is <code>api/paper/requests.py:34-39</code> (<code>prices: dict[str, float]</code> + a capped validator).</li>
+    <li><code>openapi.yaml:6445-6457</code> — <code>/api/auth/logout</code> has no <code>requestBody</code>, no 422 and no <code>LogoutRequest</code> schema; the app accepts an optional body (<code>api/auth.py:856-864</code>).</li>
+    <li><code>openapi.yaml:7555-7567</code> vs <code>api/brokers.py:226-229</code> — the <code>/api/brokers/fyers/auth</code> operation's security metadata differs (optional bearer dependency).</li>
+    <li><code>openapi.yaml</code> also lacks the new <code>ResetRequest.capital</code> bounds and <code>/api/paper/trades</code> <code>limit</code> min/max, carries stale non-admin descriptions for <code>/api/news/mappings*</code>, and an old parameter list for <code>DELETE /api/user-configs/{scope}</code>.</li>
+    <li>Verified in-memory: <code>ENVIRONMENT=test .venv/bin/python scripts/export_openapi.py --check</code> → exit 1, 23 structural differences (path sets match; contents do not).</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>The spec is the documented contract for clients, codegen and the drift guard (<code>tests/contract/test_openapi_sync.py</code>). Right now a client generated from it types <code>prices</code> as booleans, believes logout takes no body, and has wrong security metadata. Any consumer trusting the file is trusting a stale contract.</p>
+  <div class="label">Fix</div>
+  <p>Regenerate and commit: <code>.venv/bin/python scripts/export_openapi.py</code>, then run <code>pytest tests/contract/test_openapi_sync.py -q</code>. Add the check to the pre-PR gate output so it cannot silently rot again.</p>
+</div>
+
+<div class="card high" id="f02">
+  <h3><span class="id">F-02</span>Unauthenticated register (and refresh) perform bcrypt-12 with no rate limit</h3>
+  <div class="chips">
+    <span class="chip sev-high">High</span><span class="chip tag">Rate limits · DoS</span>
+    <span class="chip qw">Quick win</span>
+  </div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api/auth.py:701-741</code> — <code>register()</code>: duplicate check runs <code>verify_password</code> (line 716), then <code>hash_password()</code> at line 722 and a blind commit at 730. No limiter dependency.</li>
+    <li><code>api/auth.py:56-57</code> + <code>756-762</code> — login has a sliding-window throttle per IP <em>and</em> per account; register has none.</li>
+    <li><code>api/auth.py:59-62</code> — the dummy hash exists specifically so unauthenticated calls cost a full bcrypt; cost 12 is confirmed by the comment.</li>
+    <li><code>api/auth.py:805-853</code> — <code>refresh</code> is also unthrottled (DB row rotation + JWT mint per call).</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>Any anonymous client can pin the process at ~250 ms CPU per request and create unlimited users/sessions. The existing login throttle shows the team already considers this class of abuse in scope; register is the hole next to it.</p>
+  <div class="label">Fix</div>
+  <p>Apply the same per-IP sliding window (or the existing <code>TokenBucketLimiter</code> from <code>api/rate_limit.py</code>) to <code>/register</code> and <code>/refresh</code>, cap active sessions per user, and consider disabling self-registration outside dev.</p>
+</div>
+
+<!-- ===================== MEDIUM ===================== -->
+<div class="card med" id="f03">
+  <h3><span class="id">F-03</span>WebSocket auth is inconsistent; JWT in the query string; no connection cap</h3>
+  <div class="chips"><span class="chip sev-med">Medium</span><span class="chip tag">AuthN/AuthZ</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api/news/news_ws.py:63-65</code> and <code>83-85</code> — <code>/ws/news</code> and <code>/ws/sector</code> accept every connection, no token, no cap; <code>active_connections</code> is an unbounded set (lines 14-18, 32-36).</li>
+    <li><code>api/reports_api/nifty_ws.py:462-468</code> and <code>608-613</code>; <code>api/reports_api/fyers_ws.py:413-418</code> — these require <code>?token=&lt;JWT&gt;</code> as a query parameter.</li>
+    <li><code>api/reports_api/nifty_ws.py:316-336</code> — <code>_require_ws_auth</code> checks signature/expiry/type only: no user lookup, no active flag, no session revocation.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>Query-string tokens land in uvicorn access logs, proxies, browser history and Referer headers. The two unauthenticated sockets are free resource-exhaustion targets, and a deactivated or logged-out user keeps a working stream until the JWT expires. The same surface has three different auth policies.</p>
+  <div class="label">Fix</div>
+  <p>One shared WS auth dependency that resolves the user and session like <code>get_current_user</code>; prefer a short-lived single-use ticket (or cookie) over a long-lived JWT in the URL; add a global max-connections per user/IP and an idle timeout to the managers.</p>
+</div>
+
+<div class="card med" id="f04">
+  <h3><span class="id">F-04</span>HTTP 200 with an error body on failure paths</h3>
+  <div class="chips"><span class="chip sev-med">Medium</span><span class="chip tag">Error contract</span><span class="chip qw">Quick win</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api/poc_nq.py:320-323</code> — unknown strategy returns <code>{"error": ...}</code> with status 200.</li>
+    <li><code>api/options.py:1159-1162</code> — empty upstream history returns <code>{"status": "error", "message": "No history found"}</code>.</li>
+    <li><code>api/notifications_api.py:113-120</code> — a caught exception is turned into <code>{"status": "error"}</code> with status 200.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>Status codes are the only signal retries, monitoring and generic clients can trust. A 200 error is invisible to all of them and forces the UI to string-match payloads. It is also inconsistent with the rest of the API, which raises proper HTTPExceptions.</p>
+  <div class="label">Fix</div>
+  <p>Raise <code>HTTPException(404/400/502, detail={"code": ..., "message": ...})</code> and let the global handler shape the body.</p>
+</div>
+
+<div class="card med" id="f05">
+  <h3><span class="id">F-05</span><code>detail</code> is a string, object or array depending on the raise site</h3>
+  <div class="chips"><span class="chip sev-med">Medium</span><span class="chip tag">Error contract</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api_server_fastapi.py:2952-2977</code> — a plain-string detail is passed through as <code>{"detail": "..."}</code>.</li>
+    <li><code>api_server_fastapi.py:2912-2950</code> — a dict detail becomes <code>{"detail": {"code", "message", "hint"?, "retryable"?, "details"?}}</code>.</li>
+    <li><code>api_server_fastapi.py:2979-3000</code> — list/number details are JSON-safed and returned as <code>{"detail": &lt;value&gt;}</code>.</li>
+    <li><code>api_server_fastapi.py:2785-2822</code> — the envelope builder that documents the structured branch only.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>A TypeScript client has to type <code>detail</code> as <code>string | object | array</code> and branch at every call site (<code>src/state/auth.ts:172</code> already has a "bare fallback" comment for this). Error codes exist only on some paths, so automatic handling is impossible.</p>
+  <div class="label">Fix</div>
+  <p>Normalise every error to one envelope (<code>detail: {code, message, hint?, retryable?, details?}</code>), migrate plain-string raises, and type the frontend against it.</p>
+</div>
+
+<div class="card med" id="f06">
+  <h3><span class="id">F-06</span>Background tasks are cancelled without being awaited; spawned-task exceptions are never observed</h3>
+  <div class="chips"><span class="chip sev-med">Medium</span><span class="chip tag">Task lifecycle</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api_server_fastapi.py:2567-2640</code> — bare <code>.cancel()</code> for prewarm, news poller, touch recorder, Nifty tape/snapshot/chain10s/stream/spot/OI, dashboard, market snapshot, resource monitor and more.</li>
+    <li><code>api_server_fastapi.py:2594-2600</code> — only five tasks go through <code>_shutdown_cancel_and_wait</code> (bounded gather).</li>
+    <li><code>api_server_fastapi.py:2200-2208</code> — <code>_spawn_task</code> keeps no done-callback, so a crashed task's exception surfaces only as asyncio's "Task exception was never retrieved" at GC.</li>
+    <li><code>api_server_fastapi.py:2589-2593</code> — the file itself explains that a bare cancel loses the finally-drain of <code>_live_patterns_task</code>; the other tasks get the treatment the comment says is wrong.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>Shutdown may skip flushes/closes, and failures in long-running recorders are unattributed. The inconsistency is acknowledged in the same file, which makes it a maintenance trap rather than a deliberate trade-off.</p>
+  <div class="label">Fix</div>
+  <p>Wrap every factory in one supervisor that logs exceptions with the task label, and send every task through the existing <code>_shutdown_cancel_and_wait</code>.</p>
+</div>
+
+<div class="card med" id="f07">
+  <h3><span class="id">F-07</span>Public <code>force=true</code> bypasses cache, single-flight backoff and any rate limit</h3>
+  <div class="chips"><span class="chip sev-med">Medium</span><span class="chip tag">Rate limits · Upstream</span><span class="chip qw">Quick win</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api/sector.py:267-297</code> — <code>force</code> is a public query param; it skips both cache checks and always runs a full upstream scan (concurrent forces still serialise on the per-key lock, but each one scans).</li>
+    <li><code>api/tv/cache.py:411-440</code> — with <code>force</code>, the freshness check <em>and</em> the per-descriptor failure-backoff marker are skipped.</li>
+    <li><code>api/rate_limit.py:88-104</code> — the only limiters are for analytics and US charts; sector/TV reads have none.</li>
+    <li><code>api/sector.py:392-394</code> (and the TV gateway) — each miss is a real Upstox/TradingView HTTP call.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>An anonymous caller can map requests 1:1 onto upstream scans (~0.4-1 s+ each), risking an upstream ban or quota exhaustion, and can also defeat the retry-storm protection while the provider is failing.</p>
+  <div class="label">Fix</div>
+  <p>Require auth for <code>force</code> (or remove it from public routes), meter it with the existing <code>TokenBucketLimiter</code>, and keep the failure backoff active even when forced.</p>
+</div>
+
+<div class="card med" id="f08">
+  <h3><span class="id">F-08</span>Bot runtime state and command queues live in <code>/tmp</code></h3>
+  <div class="chips"><span class="chip sev-med">Medium</span><span class="chip tag">State · Security</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api/bots_api/bots_router.py:144-150</code> — snapshot path <code>/tmp/multi-strategy-bot-{user_id}-{bot_id}.json</code> (written/read as runtime state).</li>
+    <li><code>api/bots_api/bot_operations.py:464</code> and <code>479</code>; <code>api/strat_api/strat_crud.py:174</code>; <code>api/paper/orders.py:275</code> — command dirs <code>/tmp/bot-cmd-{bot.id}</code>.</li>
+    <li>Repo rule: <code>AGENTS.md</code> golden rule 8 (Codespaces <code>/tmp</code> is wiped on restart and must not hold work/state).</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>Snapshots and pending commands silently vanish on container restart, and a shared world-writable <code>/tmp</code> is a symlink/pre-creation attack surface for files the API trusts and parses.</p>
+  <div class="label">Fix</div>
+  <p>Move runtime files under a persistent app-data dir (e.g. <code>experiments/data/bot_runtime/</code>) with 0700 permissions and atomic writes, or keep them in Redis/DB as the bot already does for heartbeat/status.</p>
+</div>
+
+<div class="card med" id="f09">
+  <h3><span class="id">F-09</span>Silent <code>except Exception: pass/continue/return empty</code> in state and data paths</h3>
+  <div class="chips"><span class="chip sev-med">Medium</span><span class="chip tag">Error handling</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api/bots_api/bots_router.py:148-156</code> — a corrupt snapshot JSON becomes <code>None</code>, indistinguishable from "no snapshot".</li>
+    <li><code>api/reports_api/profitability.py:372-375</code>, <code>393-394</code>, <code>421-422</code> — per-item failures are skipped, so a partial report is returned as a complete one.</li>
+    <li><code>api/market_connections.py:212-213</code>, <code>250-251</code>; <code>api/options_rv.py:156-157</code>; <code>api/backtest_routes.py:307-308</code>.</li>
+    <li>Measured across <code>api/</code>: <b>214</b> <code>except Exception</code> blocks that immediately pass/continue, and <b>123</b> that return <code>[]</code>/<code>{}</code>/<code>None</code>.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>Corruption, permission errors and real bugs all look like empty data, so nothing is alertable and debugging starts from a lie. The repo's own <code>AGENTS.md</code> "Failure modes" section forbids exactly this pattern.</p>
+  <div class="label">Fix</div>
+  <p>At minimum log with context (<code>logger.warning(..., exc_info=True)</code>) and, where data is served, return an explicit degraded/partial flag instead of an empty success. Keep the deliberate fail-softs (documented cleanup) but make them visible.</p>
+</div>
+
+<div class="card med" id="f10">
+  <h3><span class="id">F-10</span>52W admin batch can be double-started (check-then-spawn race)</h3>
+  <div class="chips"><span class="chip sev-med">Medium</span><span class="chip tag">Idempotency</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api/admin_routes.py:400-417</code> — <code>POST /api/admin/levels/run</code> checks <code>_blocking_52w_job()</code> then awaits the subprocess spawn.</li>
+    <li><code>api/admin_routes.py:277-303</code> — the check reads the job status from Redis; it does not reserve anything.</li>
+    <li><code>api/admin_routes.py:315-346</code> — the "running" status is written by the child script/watcher, i.e. after <code>Popen</code>.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>Two concurrent admin requests both see "not running" and both spawn a batch hammering Upstox. The endpoint exists specifically to prevent that, so the race defeats its purpose (admin-only limits severity).</p>
+  <div class="label">Fix</div>
+  <p>Hold an in-process <code>asyncio.Lock</code> (or a Redis SETNX lock) across check + spawn, and write the running status before <code>Popen</code>.</p>
+</div>
+
+<div class="card med" id="f11">
+  <h3><span class="id">F-11</span>Register commit has no SQLite-lock retry or duplicate handling (login does)</h3>
+  <div class="chips"><span class="chip sev-med">Medium</span><span class="chip tag">Reliability</span><span class="chip qw">Quick win</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api/auth.py:711-731</code> — check-then-insert then a bare <code>db.commit()</code> after the bcrypt work.</li>
+    <li><code>api/auth.py:788-796</code> — login deliberately wraps its work in <code>retry_on_sqlite_lock</code> for exactly this database.</li>
+    <li><code>db/models/user.py:16</code> — <code>email</code> is <code>unique=True</code>; two concurrent registers both pass the check and one commit raises IntegrityError.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>Under the single SQLite writer, register can 500 with "database is locked", and the duplicate race returns a 500 instead of the intended 400 "Registration failed".</p>
+  <div class="label">Fix</div>
+  <p>Wrap register in <code>retry_on_sqlite_lock</code> and catch <code>IntegrityError</code> → 400/409.</p>
+</div>
+
+<!-- ===================== LOW ===================== -->
+<div class="card low" id="f12">
+  <h3><span class="id">F-12</span>NaN/Inf accepted by float query params</h3>
+  <div class="chips"><span class="chip sev-low">Low</span><span class="chip tag">Validation</span><span class="chip qw">Quick win</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api_server_fastapi.py:3339-3363</code> — ~25 plain <code>float = Query(None)</code> filters; <code>?min_rsi=nan</code> parses fine.</li>
+    <li><code>api/auth.py:938-945</code> — the same codebase explicitly rejects non-finite capital, so the rule exists but is applied in one place only.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>Every comparison with NaN is false, so a NaN filter silently returns an empty screener instead of a 422; non-finite values can also reach the JSON encoder.</p>
+  <div class="label">Fix</div>
+  <p>One shared finite-float dependency (or a validator) reused by screener/backtest params.</p>
+</div>
+
+<div class="card low" id="f13">
+  <h3><span class="id">F-13</span>Routes without response models return ad-hoc or raw ORM dicts</h3>
+  <div class="chips"><span class="chip sev-low">Low</span><span class="chip tag">Response models</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api_server_fastapi.py:3187-3242</code> — <code>GET /api/screeners</code> builds a mixed dict (builtin entries + ORM <code>to_dict()</code>).</li>
+    <li><code>api_server_fastapi.py:3245-3270</code> — <code>POST /api/screeners</code> returns <code>Screener.to_dict()</code> directly.</li>
+    <li><code>api/bots_api/requests.py:31-49</code> — <code>BotResponse.strategies</code> is <code>List[dict]</code>, i.e. untyped pass-through.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>No schema enforcement, and every future column added to a model's <code>to_dict()</code> is automatically exposed to clients (today nothing sensitive is included, but the pattern is one field away from it).</p>
+  <div class="label">Fix</div>
+  <p>Declare Pydantic response models for anything returning ORM <code>to_dict()</code>, keeping the merged payload typed.</p>
+</div>
+
+<div class="card low" id="f14">
+  <h3><span class="id">F-14</span>Login email lookup is case-sensitive while the throttle key is lowercased</h3>
+  <div class="chips"><span class="chip sev-low">Low</span><span class="chip tag">Auth</span><span class="chip qw">Quick win</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api/auth.py:753</code> — <code>email = credentials.email.lower()</code> for throttling.</li>
+    <li><code>api/auth.py:767</code> — the DB query uses raw <code>credentials.email</code>.</li>
+    <li><code>api/auth.py:726</code> — register stores the email as typed.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>A user who registered with an uppercase local part can fail to log in with a differently-cased address even though the throttle treats them as the same account.</p>
+  <div class="label">Fix</div>
+  <p>Normalise email on write and query with <code>func.lower(User.email) == email</code>.</p>
+</div>
+
+<div class="card low" id="f15">
+  <h3><span class="id">F-15</span>Expired <code>UserSession</code> rows are never pruned</h3>
+  <div class="chips"><span class="chip sev-low">Low</span><span class="chip tag">Data growth</span><span class="chip qw">Quick win</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api/auth.py:563-580</code> — every login/register inserts a session row.</li>
+    <li><code>api/auth.py:395-423</code> — refresh rotation inserts a new row and only marks the old one revoked.</li>
+    <li><code>db/models/user.py:32-42</code> — no TTL/cleanup hook on the table.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>The table grows without bound (one row per refresh), slowly bloating the SQLite file and backups.</p>
+  <div class="label">Fix</div>
+  <p>Prune expired/revoked rows opportunistically on login or from a lifespan task.</p>
+</div>
+
+<div class="card low" id="f16">
+  <h3><span class="id">F-16</span>Router mounting is fail-soft: a broken router vanishes while <code>/health</code> stays green</h3>
+  <div class="chips"><span class="chip sev-low">Low</span><span class="chip tag">Startup · Observability</span></div>
+  <div class="label">Evidence</div>
+  <ul class="ev">
+    <li><code>api_server_fastapi.py:3048-3059</code> — <code>_mount_api</code> logs the exception and returns <code>False</code>.</li>
+    <li><code>api_server_fastapi.py:270-287</code> — deferred registrations do the same at first use.</li>
+    <li><code>api_server_fastapi.py:3153-3158</code> — <code>/health</code> always reports ok.</li>
+  </ul>
+  <div class="label">Why it matters</div>
+  <p>A deploy can lose a whole API section (e.g. admin) and still look healthy; the drift test is the only guard and it is currently red (F-01).</p>
+  <div class="label">Fix</div>
+  <p>Fail startup for non-optional routers, or expose the failed-router count in a readiness endpoint.</p>
+</div>
+
+<h2>Checked and clean</h2>
+<ul class="clean">
+  <li><b>Upstream timeouts.</b> Every <code>requests</code>/<code>httpx</code> call reachable from <code>api/</code> carries a timeout (TV client default 40 s, vendored scanner defaults 20 s, Upstox clients 12-30 s with connect timeouts); <code>yfinance</code> work is offloaded with <code>asyncio.to_thread</code> (<code>api/options.py:1178</code>). No missing-timeout call was found in the API layer.</li>
+  <li><b>Route auth coverage.</b> A route-by-route scan found every mutating route gated except the four auth endpoints; admin and debug surfaces consistently call <code>_require_admin</code>, and internal bot routes are admin-gated. Per-user resources checked (bot, trade, position, saved-config) all scope queries by <code>user_id</code>.</li>
+  <li><b>Path traversal.</b> Cache path segments are validated and containment-checked (<code>api/paper/chart_cache.py:36-71</code>), logo ids are validated and rate-limited, and pattern-image filenames are server-derived.</li>
+  <li><b>Pagination bounds.</b> The heavy list endpoints (<code>/api/chart-patterns/results</code>, <code>/api/paper/trades</code>, notifications, market snapshot, matrix) all expose <code>limit</code>/<code>offset</code> with <code>ge</code>/<code>le</code> bounds.</li>
+  <li><b>Paper-trading concurrency.</b> Order/close/reset paths take the per-user trader lock across the risk gate and the mutation (<code>api/paper/orders.py:108-130</code>, <code>178-196</code>, <code>309-316</code>); refresh-token rotation is single-use and replays revoke all sessions (<code>api/auth.py:395-430</code>, <code>805-853</code>).</li>
+  <li><b>Import cycles.</b> No module under <code>api/</code> imports <code>api_server_fastapi</code>; no import-time thread starts or env mutations were found. The lazy/deferred registration in <code>api_server_fastapi.py:230-306</code> is deliberate and documented.</li>
+</ul>
+
+<h2>Method &amp; limits</h2>
+<div class="note">
+  Read-only static review of the API layer at HEAD <code>f14fb0a3e</code>, plus one in-memory execution of the
+  OpenAPI export check (<code>ENVIRONMENT=test</code>, no files written). Pattern scans covered every Python file under
+  <code>api/</code> for upstream calls, exception shapes, route auth, query bounds and import side effects. The tree is
+  ~105k lines, so findings are a prioritised sample of verified defects, not an exhaustive line-by-line proof; every
+  finding above cites exact locations that can be reproduced. No tracked file was modified.
+</div>
+
+<footer>
+  Generated 2026-12-23 by a read-only audit subagent · Alphashri @ f14fb0a3e · Paths are relative to
+  <code>stock-screener-ui/</code> unless noted · Report: <code>/workspaces/perf-audit/api-robustness.html</code>
+</footer>
+
+</div>
+</body>
+</html>

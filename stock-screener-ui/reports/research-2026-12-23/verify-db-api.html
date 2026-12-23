@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Independent verification - DB/API high findings</title>
+<style>
+  :root { --ok:#146c43; --bad:#b42318; --warn:#8a5a00; --ink:#1f2328; --muted:#57606a; --line:#d0d7de; --bg:#f6f8fa; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 20px 64px; font: 15px/1.55 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: #fff; }
+  main { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 19px; margin: 34px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 15px; margin: 20px 0 8px; }
+  p { margin: 8px 0; }
+  .sub { color: var(--muted); margin: 0 0 18px; }
+  .meta { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; font-size: 13.5px; }
+  .meta div { margin: 3px 0; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.8px; background: #eff2f5; border-radius: 4px; padding: 1px 4px; }
+  pre { background: #0d1117; color: #e6edf3; border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg); }
+  .v { font-weight: 700; white-space: nowrap; }
+  .confirmed { color: var(--ok); }
+  .refuted { color: var(--bad); }
+  .unverifiable { color: var(--warn); }
+  .claim { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 16px 0; }
+  .claim h3 { margin: 0 0 6px; }
+  .claim .verdict { font-size: 13px; letter-spacing: .03em; text-transform: uppercase; font-weight: 700; }
+  .nuance { background: #fff8e5; border-left: 4px solid #d4a72c; padding: 8px 12px; margin: 10px 0; font-size: 13.5px; }
+  .fp { background: #fdecea; border-left: 4px solid var(--bad); padding: 8px 12px; margin: 10px 0; font-size: 13.5px; }
+  ul { margin: 6px 0; padding-left: 22px; }
+  li { margin: 4px 0; }
+  .foot { margin-top: 36px; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Independent verification: DB/API high findings</h1>
+<p class="sub">Alphashri &middot; independent re-derivation &middot; read-only audit</p>
+
+<div class="meta">
+  <div><strong>Repo:</strong> /workspaces/perf-lanes/lane-25 (worktree, branch <code>perf/lane-25</code>)</div>
+  <div><strong>HEAD audited:</strong> <code>292301f90</code> &mdash; the brief said <code>e6337aa6d</code>, but that is the head of lane-23/lane-24; this worktree is at 292301f90.</div>
+  <div><strong>Toolchain:</strong> Python 3.12 (stock-screener-ui/.venv), SQLAlchemy 2.1.10, SQLite 3.45.1, FastAPI 0.168.4</div>
+  <div><strong>Method:</strong> claims re-derived from code first; scratch SQLite DBs built under /tmp/opencode/audit-scratch (migrated with the real Alembic chain where relevant) and discarded. No tracked files touched, no git writes. Earlier audit reports were not consulted while deriving verdicts.</div>
+  <div><strong>Result:</strong> 4 CONFIRMED, 1 REFUTED, 0 UNVERIFIABLE</div>
+</div>
+
+<h2>Verdict table</h2>
+<table>
+  <thead>
+    <tr><th style="width:36px">#</th><th>Claim</th><th style="width:130px">Verdict</th><th>Core evidence</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>SQLite <code>foreign_keys</code> is 0 at runtime.</td>
+      <td class="v confirmed">CONFIRMED</td>
+      <td>App engine connection returns <code>PRAGMA foreign_keys = 0</code>; no such pragma in <code>SQLITE_PRAGMAS</code>.</td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>Duplicate trades/positions accepted because <code>bot_id</code>/<code>strategy_id</code> are NULL and the unique guard ignores NULLs.</td>
+      <td class="v confirmed">CONFIRMED</td>
+      <td>2 identical trades (both keys NULL) and 2 identical positions (strategy_id NULL) inserted into a migration-built DB; non-NULL control duplicates raise <code>IntegrityError</code>.</td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td><code>openapi.yaml</code> is stale vs the app schema.</td>
+      <td class="v confirmed">CONFIRMED</td>
+      <td><code>scripts/export_openapi.py --check</code> exits 1: &ldquo;openapi.yaml is out of date&rdquo;. Live schema has <code>LogoutRequest</code> which checked-in lacks; 13 operations differ.</td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td><code>POST /api/auth/register</code> runs bcrypt with no rate limit.</td>
+      <td class="v confirmed">CONFIRMED</td>
+      <td>Register has no limiter dependency or IP throttle (only login does); bcrypt cost 12 measured at ~0.27 s per hash.</td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td>No model&harr;migration drift gate exists.</td>
+      <td class="v refuted">REFUTED</td>
+      <td><code>tests/test_migration_schema.py</code> (unit-marked, PR-tier) builds the DB from migrations and asserts <code>alembic check</code> reports no diff; it passes. The workflow&rsquo;s dedicated <code>alembic check</code> step is skipped on SQLite, but the pytest gate covers it.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Evidence per claim</h2>
+
+<div class="claim">
+<h3>1. SQLite <code>foreign_keys</code> is 0 at runtime &mdash; <span class="verdict confirmed">CONFIRMED</span></h3>
+<p>The engine applies a fixed pragma list on every new connection, and <code>foreign_keys</code> is not in it:</p>
+<ul>
+  <li><code>stock-screener-ui/db/database.py:94-101</code> &mdash; <code>SQLITE_PRAGMAS</code>: <code>journal_mode=WAL</code>, <code>busy_timeout</code>, <code>synchronous=NORMAL</code>, <code>cache_size</code>, <code>wal_autocheckpoint</code>, <code>journal_size_limit</code>.</li>
+  <li><code>db/database.py:113-123</code> &mdash; <code>apply_sqlite_pragmas()</code> executes exactly that tuple; <code>db/database.py:156-159</code> registers it on the engine&rsquo;s <code>connect</code> event.</li>
+</ul>
+<p>Opened a real connection through the app&rsquo;s own engine (scratch copy of the shipped DB, <code>ENVIRONMENT=local</code>):</p>
+<pre><code>SQLITE_PRAGMAS = (('journal_mode', 'WAL'), ('busy_timeout', 30000), ('synchronous', 'NORMAL'),
+                  ('cache_size', -8192), ('wal_autocheckpoint', 1000), ('journal_size_limit', 67108864))
+runtime PRAGMA foreign_keys = 0
+runtime PRAGMA journal_mode = wal
+raw dbapi pragma = 0</code></pre>
+<p>A repo-wide grep finds <code>PRAGMA foreign_keys=ON</code> only in tests, plus an explicit acknowledgement in production code: <code>api/notifier/retention.py:18</code> &mdash; &ldquo;the prod SQLite engine never enables <code>PRAGMA foreign_keys</code>&rdquo;. A direct <code>sqlite3</code> connection to <code>db/alphashri.db</code> also reports 0 (it is a per-connection setting, default off).</p>
+</div>
+
+<div class="claim">
+<h3>2. Duplicate trades/positions accepted with NULL composite keys &mdash; <span class="verdict confirmed">CONFIRMED</span></h3>
+<p>The unique guards are composite constraints whose columns are nullable, and SQLite treats NULLs as distinct in UNIQUE indexes:</p>
+<ul>
+  <li><code>db/models/base.py:86-87</code> &mdash; <code>bot_id</code> nullable=True, <code>strategy_id</code> nullable=True.</li>
+  <li><code>db/models/trade.py:30</code> &mdash; Trade: <code>UniqueConstraint("bot_id","strategy_id","symbol","entry_time")</code>.</li>
+  <li><code>db/models/trade.py:92</code> &mdash; Position overrides <code>bot_id</code> as <code>nullable=False</code>; <code>strategy_id</code> stays nullable. <code>trade.py:104</code> &mdash; Position: <code>UniqueConstraint("bot_id","strategy_id","symbol")</code>.</li>
+</ul>
+<p>Demonstrated on a scratch DB built by the real migration chain (<code>alembic upgrade head</code> &rarr; /tmp/opencode/audit-scratch/mig.db), inserting through the app&rsquo;s ORM:</p>
+<pre><code>trades accepted with bot_id AND strategy_id NULL: 2
+positions accepted with strategy_id NULL: 2
+control: duplicate with non-NULL keys rejected -> IntegrityError
+control position: duplicate with non-NULL keys rejected -> IntegrityError</code></pre>
+<p>This is reachable in normal use, not just a model artifact: <code>api/paper/orders.py:243-245</code> (and <code>api/bots_api/bot_operations.py:497-499</code>) copies <code>strategy_id=pos.strategy_id</code> into each Trade, and Position.strategy_id is nullable &mdash; so repeated closes of a position opened without a strategy all produce the same <code>(bot_id, NULL, symbol, entry_time)</code> tuple and are accepted.</p>
+<div class="nuance"><strong>Nuance:</strong> for <em>positions</em>, <code>bot_id</code> is NOT NULL, so only <code>strategy_id</code> can be NULL. For <em>trades</em>, both can be NULL. The claim&rsquo;s mechanism is correct in both cases, but &ldquo;bot_id/strategy_id are NULL&rdquo; applies literally to trades only.</div>
+<p>Scratch DB discarded after the run.</p>
+</div>
+
+<div class="claim">
+<h3>3. <code>openapi.yaml</code> is stale vs the app schema &mdash; <span class="verdict confirmed">CONFIRMED</span></h3>
+<p>Ran the repo&rsquo;s own drift check (<code>scripts/export_openapi.py:21</code> pins <code>SPEC_PATH = ROOT / "openapi.yaml"</code>; the <code>--check</code> branch reports at line 92):</p>
+<pre><code>$ ENVIRONMENT=local .venv/bin/python scripts/export_openapi.py --check
+openapi.yaml is out of date. Run: python scripts/export_openapi.py
+EXIT=1</code></pre>
+<p>Exported the live schema to a scratch path (<code>266 paths, 292 operations</code>) and compared structurally:</p>
+<pre><code>paths checked-in = 266, live = 266   (same route count)
+diff lines = 89
+schemas only in live: ['LogoutRequest']
+paths only checked-in: []   paths only live: []
+differing operations: 13
+  POST /api/auth/logout, POST /api/auth/refresh, GET /api/brokers/fyers/auth,
+  GET /api/market/snapshot, GET /api/market/snapshot/stream, POST /api/news/mappings,
+  POST /api/news/mappings/blacklist/{code}, DELETE /api/news/mappings/{code},
+  POST /api/paper/bot/start, GET /api/paper/bot/status, POST /api/paper/bot/stop,
+  GET /api/paper/trades, DELETE /api/user-configs/{scope}</code></pre>
+<p>Concrete drift examples: checked-in <code>POST /api/auth/logout</code> has no request body while live accepts <code>LogoutRequest</code> (a schema absent from the checked-in file); a market-snapshot field gains <code>exclusiveMinimum: 0.0</code> / <code>maximum: 1000000000000.0</code> and <code>additionalProperties: true</code> becomes <code>{type: number}</code>; several endpoint descriptions changed. Git history agrees: <code>openapi.yaml</code> was last touched in <code>c540cfc46</code>, while <code>api/auth.py</code> changed later in <code>77d50a79c</code> and <code>898311e0e</code> (logout/refresh/session revocation).</p>
+</div>
+
+<div class="claim">
+<h3>4. <code>POST /api/auth/register</code> runs bcrypt with no rate limit &mdash; <span class="verdict confirmed">CONFIRMED</span></h3>
+<p>Code path: <code>api/auth.py:701-745</code>. The handler validates the password, queries the user, then calls <code>hash_password()</code> (<code>api/auth.py:496-498</code> &mdash; <code>bcrypt.gensalt()</code> + <code>hashpw</code>, default cost 12). There is no limiter dependency, no IP throttle, and no attempt counter on register. The only auth throttle is on login: <code>api/auth.py:756</code> <code>_login_retry_after(ip, email)</code> (constants at <code>:56-57</code>). The in-process <code>TokenBucketLimiter</code> is wired only to public read routes (<code>api/rate_limit.py:93,104</code>, <code>api/logo_routes.py:39</code>, <code>api/chart_patterns.py:71</code>), and the app adds only CORS and GZip middleware (<code>api_server_fastapi.py:3130,3141</code>).</p>
+<p>The duplicate-email branch also runs bcrypt (<code>api/auth.py:713-717</code>) to equalize timing, so every request costs a hash whether or not it inserts.</p>
+<p>Local timing probe (single core, safe, nothing sent over a network):</p>
+<pre><code>hash time (1 core) = 0.272s   rounds prefix: b'$2b$12$'
+verify time = 0.274s</code></pre>
+<p>An unauthenticated caller can therefore force ~0.27 s of CPU per request with no lockout.</p>
+</div>
+
+<div class="claim">
+<h3>5. No model&harr;migration drift gate exists &mdash; <span class="verdict refuted">REFUTED</span></h3>
+<p>What the dedicated CI workflow does (<code>.github/workflows/test.yml</code>):</p>
+<ul>
+  <li><code>:200-204</code> &mdash; <code>scripts/validate_migrations.py</code>: chain integrity only (revision/down_revision IDs, no branches) &mdash; not model drift.</li>
+  <li><code>:205-210</code> &mdash; <code>alembic upgrade head</code> on the test DB.</li>
+  <li><code>:212-220</code> &mdash; <code>alembic check</code>, but guarded by <code>if [[ "$DATABASE_URL" != sqlite* ]]</code>; CI sets <code>DATABASE_URL: sqlite:///./test.db</code> (:199, :219), so this step is indeed a no-op on SQLite. This is the only true part of the claim.</li>
+</ul>
+<p>However, the drift gate exists in the test suite: <code>tests/test_migration_schema.py</code> (<code>:27</code> <code>pytestmark = pytest.mark.unit</code>):</p>
+<ul>
+  <li><code>:55-63</code> &mdash; builds a scratch SQLite DB from the Alembic chain, asserts required tables exist, then runs <code>alembic check</code> and asserts &ldquo;No new upgrade operations detected&rdquo;.</li>
+  <li><code>:65-75</code> &mdash; walks revisions down one at a time and re-upgrades/re-checks, so drift is pinned both ways.</li>
+</ul>
+<p>It is selected by CI&rsquo;s PR marker <code>unit and not slow</code> (<code>.github/workflows/test.yml:154-171</code>):</p>
+<pre><code>$ pytest tests/test_migration_schema.py -m "unit and not slow" --collect-only -q
+tests/test_migration_schema.py::test_migration_chain_matches_models_and_roundtrips
+
+$ pytest tests/test_migration_schema.py -o addopts="" -q
+1 passed, 1 warning in 9.42s</code></pre>
+<div class="fp"><strong>Strongest false positive:</strong> claim 5. The earlier report appears to have looked only at the workflow&rsquo;s <code>alembic check</code> step (which is legitimately skipped on SQLite) and missed the unit-marked pytest gate, which performs the same <code>alembic check</code> against a migration-built SQLite DB on every PR tier.</div>
+</div>
+
+<h2>Summary</h2>
+<table>
+  <thead><tr><th>Verdict</th><th>Count</th><th>Claims</th></tr></thead>
+  <tbody>
+    <tr><td class="v confirmed">CONFIRMED</td><td>4</td><td>1, 2, 3, 4</td></tr>
+    <tr><td class="v refuted">REFUTED</td><td>1</td><td>5</td></tr>
+    <tr><td class="v unverifiable">UNVERIFIABLE</td><td>0</td><td>&mdash;</td></tr>
+  </tbody>
+</table>
+<p>The four DB/API findings reproduce on this worktree. The one false positive is the &ldquo;no migration drift gate&rdquo; claim: the workflow-level <code>alembic check</code> is skipped on SQLite, but <code>tests/test_migration_schema.py</code> runs the same check in the PR test tier and passes.</p>
+
+<p class="foot">Generated by an independent auditor subagent. All commands were read-only against the repo; scratch databases lived under /tmp/opencode/audit-scratch and were deleted. Report file: /workspaces/perf-audit/verify-db-api.html.</p>
+
+</main>
+</body>
+</html>

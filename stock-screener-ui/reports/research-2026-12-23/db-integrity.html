@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DB integrity audit - Alphashri lane-23</title>
+<style>
+  :root {
+    --bg: #0b0d10;
+    --panel: #14181e;
+    --panel2: #1a1f26;
+    --line: #2a313a;
+    --text: #e6e9ee;
+    --muted: #9aa4b2;
+    --high: #ff6b6b;
+    --med: #ffb454;
+    --low: #7fb4ff;
+    --ok: #4cd48a;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 20px 64px;
+    background: var(--bg); color: var(--text);
+    font: 14px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1280px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 6px; letter-spacing: .2px; }
+  h2 { font-size: 17px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 14px; margin: 22px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .8px; }
+  p { margin: 8px 0; }
+  code, .path { font-family: var(--mono); font-size: 12px; color: #cfd6e0; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; }
+  .chip {
+    border: 1px solid var(--line); background: var(--panel);
+    border-radius: 999px; padding: 3px 11px; font-size: 12px; color: var(--muted);
+  }
+  .chip b { color: var(--text); font-weight: 600; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 18px 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .card .n { font-size: 26px; font-weight: 700; line-height: 1.1; }
+  .card .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .7px; }
+  .card.high .n { color: var(--high); } .card.med .n { color: var(--med); } .card.low .n { color: var(--low); } .card.qw .n { color: var(--ok); }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+  th { background: var(--panel2); font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td.ev ul { margin: 0; padding-left: 16px; }
+  td.ev li { margin: 2px 0; }
+  .sev { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; padding: 2px 8px; border-radius: 999px; border: 1px solid; white-space: nowrap; display: inline-block; }
+  .sev.high { color: var(--high); border-color: var(--high); }
+  .sev.med { color: var(--med); border-color: var(--med); }
+  .sev.low { color: var(--low); border-color: var(--low); }
+  .id { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .title { font-weight: 600; display: block; margin-top: 4px; }
+  .qw-yes { color: var(--ok); font-weight: 700; }
+  .qw-no { color: var(--muted); }
+  .verdict-ok { color: var(--ok); font-weight: 600; }
+  .verdict-warn { color: var(--med); font-weight: 600; }
+  .verdict-bad { color: var(--high); font-weight: 600; }
+  .note { border-left: 3px solid var(--med); background: var(--panel); padding: 10px 14px; border-radius: 0 6px 6px 0; margin: 14px 0; color: #d7dce4; }
+  .note.ok { border-left-color: var(--ok); }
+  .method li { margin: 5px 0; }
+  footer { margin-top: 44px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+  @media (max-width: 900px) { table, thead, tbody, th, td, tr { display: block; } th { display: none; } td { border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Data integrity &amp; database engineering audit</h1>
+<p class="meta">Repo <b>Alphashri</b> &middot; worktree <span class="path">/workspaces/perf-lanes/lane-23</span> at <span class="path">f14fb0a3e</span> &middot; audit date 2026-12-23 &middot; read-only (no tracked file changed; this report is the only write).</p>
+<div class="chips">
+  <span class="chip">Scope <b>stock-screener-ui/db, migrations, seeds, SQLite runtime</b></span>
+  <span class="chip">Migrations <b>67</b></span>
+  <span class="chip">Tables at head <b>41</b></span>
+  <span class="chip">Models <b>23 modules</b></span>
+</div>
+
+<div class="cards">
+  <div class="card high"><div class="n">3</div><div class="l">High</div></div>
+  <div class="card med"><div class="n">9</div><div class="l">Medium</div></div>
+  <div class="card low"><div class="n">9</div><div class="l">Low</div></div>
+  <div class="card qw"><div class="n">13</div><div class="l">Quick wins (+1 partial)</div></div>
+</div>
+
+<div class="note ok">
+<b>Headline:</b> the schema is in better shape than the history suggests - a fresh SQLite database upgraded through all 67 migrations matches <span class="path">Base.metadata</span> exactly (no missing/extra tables, columns, nullability flags, foreign keys, unique constraints or indexes). The serious gaps are runtime enforcement (SQLite foreign keys are never enabled), uniqueness that silently stops working on NULL columns, and the absence of any automated drift gate. Connection/session hygiene came out clean.
+</div>
+
+<h2>Findings</h2>
+<p class="meta">Ranked by severity. Every item is a read-only observation with file:line evidence; fixes are concrete and marked as quick wins where they are small, low-risk changes.</p>
+
+<h3>High</h3>
+<table>
+  <thead><tr><th style="width:9%">ID / severity</th><th style="width:7%">Area</th><th style="width:30%">Evidence</th><th style="width:20%">Why it matters</th><th style="width:28%">Fix</th><th style="width:6%">QW</th></tr></thead>
+  <tbody>
+  <tr>
+    <td><span class="id">DB-01</span><br><span class="sev high">High</span><span class="title">SQLite foreign-key enforcement is never enabled</span></td>
+    <td>Constraints / pragmas</td>
+    <td class="ev"><ul>
+      <li><span class="path">db/database.py:94-101</span> - <code>SQLITE_PRAGMAS</code> sets WAL, busy_timeout, synchronous, cache_size, wal_autocheckpoint, journal_size_limit - no <code>foreign_keys</code>.</li>
+      <li>Measured on the app engine: <code>PRAGMA foreign_keys</code> &rarr; <code>0</code>.</li>
+      <li><span class="path">db/models/chat.py:39-43</span> - <code>ForeignKey(..., ondelete="CASCADE")</code>; <span class="path">db/migrations/versions/2026_12_22_0720-adr1a2b3c4d5e_align_schema_drift.py:12</span> explicitly relies on the DB-level cascade.</li>
+      <li><span class="path">tests/test_db_sqlite_pragmas.py:27-38</span> asserts the pragma list but never <code>foreign_keys</code>; <span class="path">tests/conftest.py:143-157</span> builds the test engine with no pragma listeners at all.</li>
+      <li>Demonstrated: a <code>ChatMessage(conversation_id=99999)</code> with no parent conversation commits successfully.</li>
+    </ul></td>
+    <td>SQLite disables FK enforcement per connection by default. Every <code>ForeignKey</code> and every <code>ON DELETE CASCADE</code> is decorative at runtime; only ORM-level cascades work. Raw/bulk deletes (seed scripts), journal imports and partial writes can create orphans and leave children behind.</td>
+    <td>Add <code>("foreign_keys", "ON")</code> to <code>SQLITE_PRAGMAS</code> (the connect hook runs outside a transaction, which is where the pragma takes effect), assert it in <code>test_db_sqlite_pragmas.py</code>, and enable it on the test engine too. Run a one-off orphan sweep on real DBs before/after enabling.</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-02</span><br><span class="sev high">High</span><span class="title">Unique constraints are defeated by NULL columns</span></td>
+    <td>Constraints</td>
+    <td class="ev"><ul>
+      <li><span class="path">db/models/base.py:86-87</span> - <code>bot_id</code> and <code>strategy_id</code> nullable in <code>PaperTradingMixin</code>.</li>
+      <li><span class="path">db/models/trade.py:30</span> - <code>UniqueConstraint("bot_id","strategy_id","symbol","entry_time")</code>.</li>
+      <li><span class="path">db/models/trade.py:104</span> - open-position guard <code>UniqueConstraint("bot_id","strategy_id","symbol")</code>.</li>
+      <li>Demonstrated: two identical trades with <code>bot_id=NULL, strategy_id=NULL</code> both commit; SQL treats NULLs as distinct in UNIQUE.</li>
+    </ul></td>
+    <td>The duplicate guard silently stops working exactly for rows without a bot/strategy (journal-imported trades, manually opened positions, legacy rows). Two open positions for the same symbol double exposure while the risk manager only counts position rows.</td>
+    <td>Make <code>strategy_id</code>/<code>bot_id</code> NOT NULL with a sentinel (0) after backfill, or add partial unique indexes (<code>WHERE strategy_id IS NOT NULL</code>) plus a second guard on <code>(bot_id, symbol)</code> for the NULL case.</td>
+    <td class="qw-no">No</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-03</span><br><span class="sev high">High</span><span class="title">No automated model&harr;migration drift gate; CI never runs migrations</span></td>
+    <td>Migration drift</td>
+    <td class="ev"><ul>
+      <li><span class="path">api_server_fastapi.py:2390-2394</span> - CI mode builds schema with <code>Base.metadata.create_all()</code>; <span class="path">db/database.py:247-252</span> - <code>init_db()</code> returns early under <code>SKIP_ALEMBIC</code>.</li>
+      <li><span class="path">scripts/validate_migrations.py:9-12</span> - only validates the revision chain, not schema vs models.</li>
+      <li><span class="path">db/migrations/versions/2026_12_15_1200-sisc1a2b3c4d5e_add_scan_interval_secs.py:3-6</span> - "column exists on the SQLAlchemy model but no migration ever added it".</li>
+      <li><span class="path">db/migrations/versions/2026_12_22_0720-adr1a2b3c4d5e_align_schema_drift.py:1-22</span> - a whole revision exists only to repair drift found by a manual audit; <span class="path">AGENTS.md:145</span> documents the incident.</li>
+    </ul></td>
+    <td>CI and production build the schema through two different code paths. Drift is invisible until a manual audit, and it already shipped twice - once breaking every <code>/api/strategies*</code> query.</td>
+    <td>Add a pytest that upgrades a temp SQLite DB to <code>head</code> and runs <code>alembic.autogenerate.compare_metadata</code> against <code>Base.metadata</code> (plus a FK/index check), failing on any diff.</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  </tbody>
+</table>
+
+<h3>Medium</h3>
+<table>
+  <thead><tr><th style="width:9%">ID / severity</th><th style="width:7%">Area</th><th style="width:30%">Evidence</th><th style="width:20%">Why it matters</th><th style="width:28%">Fix</th><th style="width:6%">QW</th></tr></thead>
+  <tbody>
+  <tr>
+    <td><span class="id">DB-04</span><br><span class="sev med">Med</span><span class="title">Many <code>*_id</code> columns have no foreign key</span></td>
+    <td>Constraints</td>
+    <td class="ev"><ul>
+      <li><span class="path">db/models/base.py:133</span> - <code>UserOwnedConfigMixin.user_id</code> with no FK (inherited by <span class="path">db/models/screener.py:6</span>, <span class="path">db/models/replay_saved_config.py:9</span>).</li>
+      <li><span class="path">db/models/chat.py:13</span> - <code>chat_conversations.user_id</code> has no FK while <code>chat_messages.conversation_id</code> does.</li>
+      <li><span class="path">db/models/chart_patterns.py:84,88</span> - <code>pattern_hits.job_id</code>, <code>pattern_id</code>; <span class="path">db/models/chart_patterns.py:216</span> - <code>pattern_images.pattern_id</code>.</li>
+      <li><span class="path">db/models/price_surge.py:17</span> - <code>screener_id</code>; <span class="path">db/models/notifier.py:17,28</span> - <code>entity_id</code>, <code>source_job_id</code>; <span class="path">db/models/base.py:87</span> - trades/positions <code>strategy_id</code>.</li>
+    </ul></td>
+    <td>Even after DB-01 these relationships remain unenforced: deleting a user, strategy or screener leaves orphaned rows, and multi-tenant data can outlive its owner.</td>
+    <td>Add the FKs per table in a dedicated migration (<code>batch_alter_table</code> rebuild on SQLite), or document the intentionally decoupled ones and add periodic orphan checks.</td>
+    <td class="qw-no">No</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-05</span><br><span class="sev med">Med</span><span class="title">Zero CHECK constraints - enums live only in comments</span></td>
+    <td>Constraints</td>
+    <td class="ev"><ul>
+      <li>Metadata scan: no <code>CheckConstraint</code> anywhere in <span class="path">db/models/**</span>.</li>
+      <li><span class="path">db/models/base.py:90</span> - <code>side = Column(String(10))</code> ("BUY"/"buy"/"B"/"" all accepted).</li>
+      <li><span class="path">db/models/trade.py:24</span> - <code>source</code>; <span class="path">db/models/options_paper.py:50</span> - <code>status</code> with comment <code>open|closed|expired</code>; <span class="path">db/models/bot.py:284</span> - <code>status</code>.</li>
+    </ul></td>
+    <td>A typo'd status or side is accepted silently and later breaks P&amp;L aggregation, filters and bot state machines - the comment is the only specification.</td>
+    <td>Add <code>CheckConstraint</code> for new tables, and batch-rebuild the hot ones (trades.side, option status, news/notifier status) with a validated enum set; a shared <code>Enum</code>/<code>TypeDecorator</code> avoids repeating the list.</td>
+    <td class="qw-yes">Partial</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-06</span><br><span class="sev med">Med</span><span class="title">Two migrations add the same column; the backfill default is order-dependent</span></td>
+    <td>Migration drift</td>
+    <td class="ev"><ul>
+      <li><span class="path">db/migrations/versions/2026_12_12_1200-sci1a2b3c4d5e_add_scan_interval_secs_to_strategy_configs.py:37-45</span> - adds the column with <code>server_default='5'</code> to backfill existing rows.</li>
+      <li><span class="path">db/migrations/versions/2026_12_15_1200-sisc1a2b3c4d5e_add_scan_interval_secs.py:30-34</span> - adds the same column with no default.</li>
+      <li><span class="path">db/migrations/versions/2026_12_15_1300-mergeheads20261215_merge_main_and_develop_heads.py:30-36</span> - merges the two branches; both upgrades are guarded, so whichever runs first wins.</li>
+      <li><span class="path">db/models/bot.py:122</span> - <code>scan_interval_secs = Column(Integer, default=5)</code> (client-side only, nullable).</li>
+    </ul></td>
+    <td>On an existing DB the branch order decides whether old rows are backfilled with 5 or left NULL; the model default does not touch existing rows, so the runner can read <code>None</code>. Both downgrades also drop the same column.</td>
+    <td>Follow-up migration: <code>UPDATE strategy_configs SET scan_interval_secs=5 WHERE NULL</code>, set <code>server_default='5'</code>, declare it on the model, and remove the duplicate from history going forward (never edit old revisions).</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-07</span><br><span class="sev med">Med</span><span class="title"><code>DateTime(timezone=True)</code> is a no-op on SQLite - callers compensate by hand</span></td>
+    <td>Nullability / types</td>
+    <td class="ev"><ul>
+      <li><span class="path">db/models/base.py:41</span>, <span class="path">db/models/trade.py:16</span> - timezone-aware DateTime columns.</li>
+      <li><span class="path">api/notifier/router.py:766</span> - comment "SQLite drops tzinfo on storage" plus manual <code>replace(tzinfo=None)</code>.</li>
+      <li><span class="path">db/database.py:39-53</span> and <span class="path">tests/conftest.py:150</span> - SQLite is the runtime and test engine.</li>
+    </ul></td>
+    <td>SQLite has no timezone type, so values come back naive. Comparing a stored value with an aware datetime raises, and naive subtraction can silently be off by the UTC/IST offset. The workaround lives in each caller's memory.</td>
+    <td>Standardize UTC-naive storage behind a <code>TypeDecorator</code> (or store ISO strings), use <code>config.IST</code> only at display boundaries, and add a round-trip test for every timestamp field.</td>
+    <td class="qw-no">No</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-08</span><br><span class="sev med">Med</span><span class="title"><code>strategy_id</code> is Integer in most tables but String in backtest_results</span></td>
+    <td>Types</td>
+    <td class="ev"><ul>
+      <li><span class="path">db/models/bot.py:314</span> - <code>BacktestResult.strategy_id = Column(String, nullable=False)</code>.</li>
+      <li><span class="path">db/models/bot.py:27</span> - <code>bot_strategies.strategy_id</code> Integer FK; <span class="path">db/models/bot.py:282</span> - <code>StrategyRuntimeState.strategy_id</code> Integer FK.</li>
+      <li><span class="path">db/models/base.py:87</span> - trades/positions <code>strategy_id</code> Integer.</li>
+    </ul></td>
+    <td>Backtest rows cannot be joined or FK'd to strategy_configs, and comparisons (<code>"3" == 3</code>) depend on what the caller passed - the column happily stores a name, a numeric string or a number.</td>
+    <td>Migrate to Integer (quarantine non-numeric values, cast, then add the FK), or if the string is really a different identifier, rename it (<code>strategy_key</code>) so the mismatch is explicit.</td>
+    <td class="qw-no">No</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-09</span><br><span class="sev med">Med</span><span class="title">Logo pruning deletes parents but leaves mappings dangling (and is an N+1)</span></td>
+    <td>Constraints / N+1</td>
+    <td class="ev"><ul>
+      <li><span class="path">db/models/stock_symbol_logo.py:19</span> - <code>logoid</code> has no FK to <code>stock_logo.logoid</code> (<span class="path">db/models/stock_logo.py:18</span> is the PK).</li>
+      <li><span class="path">api/logo_store.py:258-276</span> - <code>_prune_placeholder_rows</code> deletes <code>StockLogo</code> rows one query per row and never deletes <code>StockSymbolLogo</code> mappings.</li>
+      <li><span class="path">api/logo_store.py:487</span> - a separate write session upserts mappings.</li>
+    </ul></td>
+    <td>After pruning, symbol mappings point at logo rows that no longer exist: the API serves the mapping and the image 404s. Per-row deletes also multiply round trips on the write lock.</td>
+    <td>Collect the pruned logoids, delete mappings in the same transaction (<code>StockSymbolLogo.__table__.delete().where(logoid.in_(...))</code>), then one bulk delete of logos; add <code>FK ON DELETE CASCADE</code>.</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-10</span><br><span class="sev med">Med</span><span class="title">Instrument seed drops the table and reloads non-atomically</span></td>
+    <td>Seed idempotency</td>
+    <td class="ev"><ul>
+      <li><span class="path">scripts/seed_instruments.py:29-31</span> - <code>Instrument.__table__.drop(engine, checkfirst=True)</code> then <code>create()</code>.</li>
+      <li><span class="path">scripts/seed_instruments.py:41-43</span> - a missing JSON file prints and <code>continue</code>s, so the run can end with an empty table.</li>
+      <li>No surrounding transaction - the API reads the gap between drop and reload.</li>
+    </ul></td>
+    <td>A seed run against a live DB is a destructive, non-atomic reload; a missing or corrupt file silently empties symbol search and instrument-key resolution used by trading paths.</td>
+    <td>Parse and validate first, abort on zero rows, then swap atomically (staging table + rename inside one transaction) or upsert by <code>instrument_key</code>.</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-11</span><br><span class="sev med">Med</span><span class="title">QA seed's <code>--clean</code> deletes other users' data; reruns do not update the password</span></td>
+    <td>Seed idempotency</td>
+    <td class="ev"><ul>
+      <li><span class="path">scripts/seed_qa_data.py:599-602</span> - <code>db.query(StrategyConfig).delete()</code> and <code>db.query(BacktestResult).delete()</code> for every user, advertised as "Clean existing QA data".</li>
+      <li><span class="path">scripts/seed_qa_data.py:282-299</span> - an existing QA user is never updated, so a changed <code>QA_USER_PASSWORD</code> silently does not apply.</li>
+      <li><span class="path">scripts/seed_qa_data.py:341</span> - commit inside the template loop leaves a partial seed on failure.</li>
+    </ul></td>
+    <td><code>--clean</code> destroys every user's strategies and backtest history, not only QA's; and the documented QA login can stop working after an env change with no warning.</td>
+    <td>Scope the deletes to the QA user / QA template names, update the password on rerun (or print that it is kept), and wrap the seed in one transaction or per-item savepoints.</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-12</span><br><span class="sev med">Med</span><span class="title">Migration DDL is not transactional on SQLite; failures leave a half-applied schema</span></td>
+    <td>Transactions</td>
+    <td class="ev"><ul>
+      <li>Alembic runtime prints "Will assume non-transactional DDL" for SQLite.</li>
+      <li>25 migrations call <code>op.create_table</code> unguarded, e.g. <span class="path">db/migrations/versions/2026_03_26_1357-e770cdca44e6_initial_schema.py:32,105</span>.</li>
+      <li><span class="path">db/migrations/env.py:83-94</span> - one connection/transaction around the whole upgrade.</li>
+    </ul></td>
+    <td>If a migration fails half-way, earlier DDL is already committed while <code>alembic_version</code> stays behind. The next run replays the revision and can fail on "table already exists" - the exact failure mode the guarded migrations were written to dodge.</td>
+    <td>Keep revisions small and guarded (<code>table_exists</code>/<code>column_exists</code>), take a backup before upgrades, and never rely on rollback for SQLite DDL. A documented "restore backup, fix revision, rerun" runbook closes the gap.</td>
+    <td class="qw-no">No</td>
+  </tr>
+  </tbody>
+</table>
+
+<h3>Low</h3>
+<table>
+  <thead><tr><th style="width:9%">ID / severity</th><th style="width:7%">Area</th><th style="width:30%">Evidence</th><th style="width:20%">Why it matters</th><th style="width:28%">Fix</th><th style="width:6%">QW</th></tr></thead>
+  <tbody>
+  <tr>
+    <td><span class="id">DB-13</span><br><span class="sev low">Low</span><span class="title">Concurrent <code>init_db()</code> callers have no migration lock</span></td>
+    <td>Transactions</td>
+    <td class="ev"><ul>
+      <li><span class="path">api_server_fastapi.py:2370</span> - <code>init_db()</code> at startup.</li>
+      <li><span class="path">scripts/record_52w_touches.py:120</span>, <span class="path">scripts/compute_52w_ranges_upstox.py:1033</span>, <span class="path">scripts/seed_holidays_2026.py:19</span> also call it.</li>
+      <li><span class="path">db/database.py:255-265</span> - <code>_run_alembic_migrations</code> has no file lock or re-check.</li>
+    </ul></td>
+    <td>Two processes starting while a revision is pending can run the same migration concurrently; SQLite serializes writers but the loser hits lock errors or partial DDL.</td>
+    <td>Wrap migrations in an advisory file lock (<code>fcntl.flock</code>) and re-read <code>alembic_version</code> after acquiring it.</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-14</span><br><span class="sev low">Low</span><span class="title">Redundant indexes (prefix duplicates and duplicates of unique constraints)</span></td>
+    <td>Index hygiene</td>
+    <td class="ev"><ul>
+      <li><span class="path">db/models/holiday.py:17</span> unique+index plus <code>UniqueConstraint</code> at <span class="path">:22-24</span>; <span class="path">db/models/stock_52w_touch.py:29-30</span> UniqueConstraint and Index on the same columns.</li>
+      <li><span class="path">db/models/broker.py:73</span> <code>ix_instruments_segment</code> is a prefix of <span class="path">:76-79</span> and <span class="path">:82-85</span>; <span class="path">db/models/news.py:17</span> is a prefix of <span class="path">:37</span>.</li>
+      <li><span class="path">db/models/options_paper.py:48</span> prefix of <span class="path">:78</span>; <span class="path">db/models/replay_saved_config.py:16</span>; <span class="path">db/models/user_saved_config.py:21-23</span> prefix of <span class="path">:34-36</span>.</li>
+      <li><span class="path">db/models/trade.py:34</span> is a prefix of <span class="path">:44-49</span> - deliberately kept for the history query per <span class="path">:50-53</span>.</li>
+    </ul></td>
+    <td>Each extra index costs write time and space on a WAL SQLite DB; duplication of a unique constraint is pure waste.</td>
+    <td>Drop the clearly redundant ones in one migration; keep the documented trades indexes (the <code>ORDER BY id DESC</code> walk relies on the single-column index, whose implicit rowid key is what makes it a no-sort scan).</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-15</span><br><span class="sev low">Low</span><span class="title">FK columns with no leading index</span></td>
+    <td>Index hygiene</td>
+    <td class="ev"><ul>
+      <li><span class="path">db/models/bot.py:23-30</span> - <code>bot_strategies</code> PK is (bot_id, strategy_id), so reverse lookups by strategy_id scan.</li>
+      <li><span class="path">db/models/notifier.py:82-83</span> - <code>notifier_reads</code> PK (user_id, event_id), event_id unindexed.</li>
+      <li><span class="path">db/models/bot.py:137</span> - <code>StrategyConfig.parent</code> on <code>parent_id</code> (no index); <span class="path">db/models/bot.py:282-299</span> - <code>strategy_runtime_states.user_id</code>.</li>
+    </ul></td>
+    <td>SQLite does not auto-index FK columns; once DB-01 is fixed, parent deletes do a scan per child row, and variation listings scan the table.</td>
+    <td>Add the missing indexes for the reverse-lookup columns in the same migration that enables FK enforcement.</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-16</span><br><span class="sev low">Low</span><span class="title"><code>sqlite://</code> in-memory URL crashes engine construction</span></td>
+    <td>Pragmas / config</td>
+    <td class="ev"><ul>
+      <li><span class="path">db/database.py:218-221</span> - <code>if ":memory:" not in url</code> decides whether to pass <code>pool_size</code>/<code>max_overflow</code>.</li>
+      <li>Demonstrated: <code>sqlite://</code> is a valid in-memory URL but does not contain the literal <code>:memory:</code>, so SQLAlchemy raises <code>TypeError: Invalid argument(s) 'max_overflow','pool_timeout' ... SingletonThreadPool</code>.</li>
+      <li>Tests only use <code>sqlite:///:memory:</code> (<span class="path">tests/conftest.py:150</span>), which hides it.</li>
+    </ul></td>
+    <td>Any script or future test using the short in-memory form fails at import with a confusing pool error.</td>
+    <td>Detect in-memory via <code>make_url(url).database in (None, "", ":memory:")</code> instead of a substring check.</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-17</span><br><span class="sev low">Low</span><span class="title">Nullable UUID columns with <code>unique=True</code></span></td>
+    <td>Nullability</td>
+    <td class="ev"><ul>
+      <li><span class="path">db/models/user.py:15</span>, <span class="path">db/models/bot.py:43,211,311</span>, <span class="path">db/models/news.py:125</span>.</li>
+      <li><span class="path">db/models/chart_patterns.py:83</span> and <span class="path">db/models/stock_52w_touch.py:20</span> - explicitly <code>nullable=True</code>.</li>
+      <li><span class="path">db/models/base.py:27-32</span> - the shared <code>UUIDMixin</code> is <code>nullable=False</code>; these redeclarations drop it.</li>
+    </ul></td>
+    <td>NULLs are distinct in a unique index, so unlimited NULL rows are allowed, and <code>to_dict()</code> emits <code>id=None</code> - API consumers cannot address the row.</td>
+    <td>Backfill, then set <code>nullable=False</code> (and the default) on every uuid column.</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-18</span><br><span class="sev low">Low</span><span class="title">Backups exist, restore does not</span></td>
+    <td>Backup / restore</td>
+    <td class="ev"><ul>
+      <li><span class="path">scripts/backup_db.py:1-17</span> - consistent snapshots via the SQLite online backup API, retention pruning.</li>
+      <li><span class="path">api_server_fastapi.py:2066-2085</span> - daily backup task; <span class="path">AGENTS.md:1092-1097</span> documents backup but no restore.</li>
+      <li>Search: no restore script or drill anywhere in the repo.</li>
+    </ul></td>
+    <td>An untested backup is a hypothesis. Backups also live on the same disk/container as the DB, so a container loss takes both.</td>
+    <td>Add <code>scripts/restore_db.py</code> (verify <code>integrity_check</code>, stop writers, copy, sanity-query), document a drill, and ship one copy off-machine.</td>
+    <td class="qw-no">No</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-19</span><br><span class="sev low">Low</span><span class="title">A 20 KB stub SQLite file is tracked in git as <code>db/alphashri.db</code></span></td>
+    <td>Data files vs DB</td>
+    <td class="ev"><ul>
+      <li><code>git ls-files</code> lists <span class="path">db/alphashri.db</span>; HEAD blob is 20,480 bytes (commit <code>37f6dc6f7</code>).</li>
+      <li><code>sqlite3</code>: only <code>news_analysis_queue</code> + <code>sqlite_sequence</code>, and <b>no <code>alembic_version</code></b>.</li>
+      <li><span class="path">db/migrations/versions/2026_12_15_1200-sisc1a2b3c4d5e_add_scan_interval_secs.py:3-6</span> describes the shipped DB as stamped at <code>ntf1a2b3c4d5e</code> - the tracked artifact does not match.</li>
+    </ul></td>
+    <td>A tracked binary is mutated by every local run (dirty tree), has no version stamp (so a fresh clone replays all 67 migrations), and its content contradicts the docs.</td>
+    <td>Stop tracking the runtime DB (it is runtime state); if a seed DB is needed, build it with migrations in post-create or ship it as a release asset.</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-20</span><br><span class="sev low">Low</span><span class="title">Migration validator gives false confidence and reports a filename-like revision id</span></td>
+    <td>Migrations</td>
+    <td class="ev"><ul>
+      <li><span class="path">scripts/validate_migrations.py:9</span> - docstring promises "linear chain (no branches/merges)", yet the repo has a merge revision (<span class="path">db/migrations/versions/2026_12_15_1300-mergeheads20261215_merge_main_and_develop_heads.py:31-36</span>) and the validator passes.</li>
+      <li>Run output: <code>2026_04_25_add_scan_items_to_bot_runtime.py:15: down_revision '2026_04_24_multi_screener_profiles' looks like a filename</code> - the revision id itself is a filename-shaped string, against the repo's own rule.</li>
+    </ul></td>
+    <td>The "OK: All 67 migrations validated" line implies more than chain parsing, and filename-shaped ids are exactly what the rule forbids.</td>
+    <td>Update the validator to understand merge revisions explicitly, and use opaque revision ids for new migrations (history cannot be renamed).</td>
+    <td class="qw-yes">Yes</td>
+  </tr>
+  <tr>
+    <td><span class="id">DB-21</span><br><span class="sev low">Low</span><span class="title">Several datasets have two sources of truth with no parity check</span></td>
+    <td>Data files vs DB</td>
+    <td class="ev"><ul>
+      <li><span class="path">stock-screener-ui/data/themes.json</span> (25 themes / 286 symbols) vs the themes table: <span class="path">AGENTS.md:146</span> - DB is empty until <code>scripts/seed_themes.py</code> runs; the API reads the DB.</li>
+      <li><span class="path">api/symbols.py:143-155</span> - instruments table, then JSON fallback (<code>upstox_trader/config_and_utils/nse_instruments.json</code>).</li>
+      <li><span class="path">api/paper/history.py:72-77</span> - trades from DB, then journal JSON fallback.</li>
+    </ul></td>
+    <td>The two copies can disagree silently (stale JSON, different symbols) and which one wins depends on emptiness, not freshness.</td>
+    <td>Pick one owner per dataset; make the other an explicit import with a parity check (count/hash) in a test or at startup, and log loudly whenever the fallback is used.</td>
+    <td class="qw-no">No</td>
+  </tr>
+  </tbody>
+</table>
+
+<h2>One-line verdicts by area</h2>
+<table>
+  <thead><tr><th style="width:24%">Area</th><th>Verdict</th></tr></thead>
+  <tbody>
+    <tr><td>Model &harr; migration drift</td><td><span class="verdict-ok">CLEAN at head</span> - a fresh SQLite DB upgraded through all 67 migrations matches <code>Base.metadata</code> exactly (41 tables; no missing/extra tables, columns, nullability, FKs, unique constraints or indexes). <span class="verdict-bad">UNGATED</span> - nothing prevents the next drift (DB-03).</td></tr>
+    <tr><td>Migration reversibility</td><td><span class="verdict-ok">ADEQUATE</span> - every revision has a downgrade; the merge is a no-op by design; data-dropping downgrades (event radar, min_rr_ratio, 52W view) cannot restore what they deleted, which is expected but worth knowing.</td></tr>
+    <tr><td>FK / unique / check constraints</td><td><span class="verdict-bad">WEAK</span> - FKs are unenforced at runtime (DB-01) and partly missing (DB-04), unique constraints fail on NULLs (DB-02), and there is not a single CHECK (DB-05).</td></tr>
+    <tr><td>Nullability</td><td><span class="verdict-warn">MOSTLY ALIGNED</span> - model and migrated schema agree at head; nullable uuid columns are the outlier (DB-17).</td></tr>
+    <tr><td>Index hygiene</td><td><span class="verdict-warn">FAIR</span> - recent migrations already dropped some redundant indexes, but 15 prefix/duplicate indexes remain and a few FK columns are unindexed (DB-14, DB-15).</td></tr>
+    <tr><td>SQLite pragmas / WAL</td><td><span class="verdict-ok">STRONG</span> - WAL, 30 s busy_timeout, synchronous=NORMAL, autocheckpoint, throttled passive checkpoint on checkin, journal_size_limit, env-tunable and documented. <span class="verdict-bad">One missing pragma: foreign_keys</span> (DB-01).</td></tr>
+    <tr><td>Backup / restore</td><td><span class="verdict-ok">BACKUP GOOD</span> (online API, retention, daily task) / <span class="verdict-bad">RESTORE MISSING</span> - no restore script or drill (DB-18).</td></tr>
+    <tr><td>Transaction scope</td><td><span class="verdict-warn">WEAK SPOTS</span> - per-row commits in seeds, non-transactional SQLite DDL, no cross-process migration lock (DB-11, DB-12, DB-13).</td></tr>
+    <tr><td>Connection / session leaks</td><td><span class="verdict-ok">NONE FOUND</span> - a static AST scan of <code>api/</code>, <code>utils/</code> and <code>scripts/</code> found every <code>SessionLocal()</code> closed (context manager or finally); <code>_week52_session()</code> is closed by <code>_load_week52</code> (<span class="path">api/levels_api/service.py:145-146</span>).</td></tr>
+    <tr><td>ORM N+1</td><td><span class="verdict-warn">ONE REAL CASE</span> - the logo prune's per-row delete (DB-09); eager loading is used where it matters (<span class="path">api/bots_api/bot_operations.py:809-815</span>) and no other query-in-loop pattern was found in <code>api/</code>.</td></tr>
+    <tr><td>Data files vs DB</td><td><span class="verdict-warn">MIXED</span> - themes, instruments and trade journals each have two sources (DB-21); the band-labels artifact is intentionally file-owned (<span class="path">api/levels_api/service.py:164-171</span>).</td></tr>
+    <tr><td>Seed idempotency</td><td><span class="verdict-warn">MIXED</span> - <code>seed_themes.py</code> is properly idempotent (upsert by slug, one transaction); <code>seed_instruments.py</code> is destructive (DB-10); <code>seed_qa_data.py</code> is partial and over-broad (DB-11).</td></tr>
+  </tbody>
+</table>
+
+<h2>Method &amp; evidence</h2>
+<ul class="method">
+  <li>Read <span class="path">stock-screener-ui/AGENTS.md</span> first, then the models, all 67 migrations, <code>db/database.py</code>, <code>db/maintenance.py</code>, seed and backup scripts.</li>
+  <li>Built a throwaway in-memory SQLite database by running every migration to <code>head</code> (<code>tcidx1a2b3c4d5e</code>), then diffed it against <code>Base.metadata</code> with SQLAlchemy <code>inspect</code>: tables, columns, nullability, foreign keys, unique constraints and indexes.</li>
+  <li>Measured <code>PRAGMA foreign_keys</code> on the real app engine (0) and reproduced two integrity holes with in-memory inserts (orphan child row; duplicate NULL-key trade) - no tracked file touched.</li>
+  <li>Static AST scans over <code>api/</code>, <code>utils/</code>, <code>scripts/</code> for unclosed <code>SessionLocal()</code> assignments and commit/flush-inside-loop patterns.</li>
+  <li>Inspected the tracked <span class="path">db/alphashri.db</span> with <code>sqlite3</code> and <code>git cat-file</code> (20 KB stub, one table, no <code>alembic_version</code>).</li>
+  <li><b>Limits:</b> the tracked DB carries no data, so no data-level checks (orphan counts, duplicate rows, index usage) were possible, and no production database was opened. Everything here is schema- and code-level, verified against a from-scratch migrated DB.</li>
+</ul>
+
+<footer>Read-only audit of Alphashri at f14fb0a3e (lane-23) - written to /workspaces/perf-audit/db-integrity.html. No tracked file was modified, no git state changed.</footer>
+
+</main>
+</body>
+</html>

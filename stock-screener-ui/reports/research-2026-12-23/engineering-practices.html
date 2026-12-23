@@ -1,0 +1,620 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Alphashri · Performance Engineering Practices Audit</title>
+<style>
+  :root{
+    --bg:#000000; --panel:#13161C; --raised:#1F242D; --border:#2C313B;
+    --text:#E7EAF0; --muted:#9AA4B2; --dim:#6B7684;
+    --pos:#16A34A; --warn:#D97706; --neg:#DC2626; --info:#3B82F6; --violet:#8B5CF6;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 var(--sans);}
+  a{color:#7CB3FF;text-decoration:none} a:hover{text-decoration:underline}
+  code,kbd{font-family:var(--mono);font-size:12px;background:var(--raised);border:1px solid var(--border);border-radius:4px;padding:1px 5px;color:#D7DEE8;white-space:nowrap}
+  .wrap{max-width:1180px;margin:0 auto;padding:40px 28px 80px}
+  header.hero{border:1px solid var(--border);background:linear-gradient(180deg,#151A22 0%,var(--panel) 100%);border-radius:10px;padding:28px 30px;margin-bottom:26px;position:relative;overflow:hidden}
+  header.hero::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:linear-gradient(180deg,var(--pos),var(--info))}
+  .eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+  h1{font-size:26px;line-height:1.2;margin:0 0 10px;font-weight:650;letter-spacing:-.01em}
+  .sub{color:var(--muted);max-width:76ch;margin:0}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+  .chip{font-size:11px;border:1px solid var(--border);background:var(--raised);color:var(--muted);border-radius:999px;padding:3px 10px}
+  .chip b{color:var(--text);font-weight:600}
+  .grid{display:grid;gap:14px}
+  .cards{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:22px 0 30px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px 16px}
+  .card .n{font-size:26px;font-weight:650;line-height:1.1}
+  .card .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-top:4px}
+  .n.hi{color:var(--neg)} .n.me{color:var(--warn)} .n.lo{color:var(--info)} .n.ok{color:var(--pos)}
+  h2{font-size:18px;margin:42px 0 6px;letter-spacing:-.005em}
+  h2 .idx{color:var(--dim);font-weight:500;margin-right:8px}
+  .lede{color:var(--muted);margin:0 0 18px;max-width:88ch}
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:8px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{background:var(--raised);text-align:left;font-weight:600;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:9px 12px;border-bottom:1px solid var(--border)}
+  td{padding:9px 12px;border-bottom:1px solid #23272F;vertical-align:top}
+  tr:last-child td{border-bottom:0}
+  td.ref{font-family:var(--mono);font-size:12px;color:#9FC2FF;white-space:nowrap}
+  .tag{display:inline-block;font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-radius:4px;padding:2px 7px;border:1px solid transparent;white-space:nowrap}
+  .t-hi{background:#3B1214;color:#FF8A8A;border-color:#5B1B1E}
+  .t-me{background:#3A2508;color:#FFC06A;border-color:#5A3A0C}
+  .t-lo{background:#0E2438;color:#7CB3FF;border-color:#173B5E}
+  .t-ok{background:#0E2A1A;color:#6EE7A0;border-color:#1A4A2C}
+  .t-qw{background:#0E2438;color:#8FC7FF;border-color:#173B5E}
+  .t-st{background:#241533;color:#C4A5FF;border-color:#3C2455}
+  .t-be{background:#22262E;color:#AEB8C4;border-color:#343A45}
+  .t-fe{background:#0F2A2A;color:#7EE0D4;border-color:#1B4646}
+  .t-pr{background:#2A2310;color:#E5CF7A;border-color:#4A3D18}
+  .finding{background:var(--panel);border:1px solid var(--border);border-radius:8px;margin:14px 0;overflow:hidden}
+  .fhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px;border-bottom:1px solid var(--border);background:linear-gradient(180deg,#171C25,#13161C)}
+  .fhead .id{font-family:var(--mono);font-size:12px;color:var(--dim)}
+  .fhead h3{font-size:15px;margin:0;font-weight:600;flex:1 1 380px;line-height:1.35}
+  .fbody{padding:6px 18px 16px}
+  .fbody h4{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:16px 0 6px}
+  .fbody p{margin:0 0 8px;color:#CDD4DE;max-width:95ch}
+  .kv{display:grid;grid-template-columns:120px 1fr;gap:6px 14px;margin-top:14px;font-size:13px}
+  .kv dt{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding-top:2px}
+  .kv dd{margin:0;color:#D6DCE5}
+  .check{list-style:none;padding:0;margin:0}
+  .check li{display:flex;gap:10px;padding:8px 4px;border-bottom:1px solid #23272F;font-size:13.5px}
+  .check li:last-child{border-bottom:0}
+  .box{flex:0 0 14px;height:14px;margin-top:3px;border:1px solid var(--border);border-radius:3px;background:var(--raised)}
+  .check li b{font-weight:600}
+  .check li .why{color:var(--muted);font-size:12.5px;display:block}
+  .cols{columns:2 340px;column-gap:24px}
+  .cols .grp{break-inside:avoid;margin-bottom:18px}
+  .grp h4{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+  figure{margin:18px 0 8px;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:16px 18px 10px}
+  figcaption{font-size:12px;color:var(--muted);margin-top:8px}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin:4px 0 12px}
+  .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+  .note{background:#121A24;border:1px solid #1E3348;border-left:3px solid var(--info);border-radius:6px;padding:12px 16px;color:#BBD0E6;font-size:13px;margin:18px 0}
+  .note b{color:#DCE9F7}
+  .small{font-size:12px;color:var(--muted)}
+  .rank{font-family:var(--mono);color:var(--dim);font-size:12px}
+  footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--border);color:var(--dim);font-size:12px}
+  @media (max-width:720px){ .kv{grid-template-columns:1fr} .wrap{padding:22px 14px 60px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="eyebrow">Sub-agent audit · read-only · performance engineering practices</div>
+  <h1>Alphashri — what the codebase already does for performance, and what to adopt next</h1>
+  <p class="sub">A practice-level audit of the backend (<code>api/</code>, <code>db/</code>, <code>utils/</code>), the frontend (<code>src/</code>) and the engineering process (<code>perf/</code>, <code>scripts/perf/</code>, CI). It inventories the existing perf culture, ranks the remaining gaps by expected impact, and proposes lightweight guards for each.</p>
+  <div class="meta">
+    <span class="chip">Repo <b>Alphashri</b></span>
+    <span class="chip">Branch <b>perf/next-wave</b> @ <b>3167be80e</b></span>
+    <span class="chip">Audit date <b>2026-12-23</b></span>
+    <span class="chip">Mode <b>READ-ONLY</b></span>
+    <span class="chip">Scale <b>217 API modules · ~2.8k TS/TSX files</b></span>
+  </div>
+</header>
+
+<div class="grid cards">
+  <div class="card"><div class="n">14</div><div class="l">Findings total</div></div>
+  <div class="card"><div class="n hi">2</div><div class="l">High impact</div></div>
+  <div class="card"><div class="n me">7</div><div class="l">Medium</div></div>
+  <div class="card"><div class="n lo">5</div><div class="l">Low</div></div>
+  <div class="card"><div class="n ok">9</div><div class="l">Quick wins</div></div>
+  <div class="card"><div class="n ok">4</div><div class="l">Budget files already defined</div></div>
+</div>
+
+<div class="note">
+  <b>Headline.</b> This is a high-maturity performance codebase: budgets, bench harnesses, probes, single-flight caches, bounded caches and query-matched indexes already exist. The biggest remaining gap is not a missing primitive — it is that the budget system is <b>advisory</b>: every budget check in CI is <code>continue-on-error</code>, and the API, bundle, chart and bench gates are manual. The highest-impact backend finding is an N+1 on the options-paper positions read path.
+</div>
+
+<!-- ============================================================ -->
+<h2><span class="idx">01</span>Already good — the existing performance culture</h2>
+<p class="lede">Inventory only; each row is something a new perf practice should build on rather than replace.</p>
+
+<div class="panel" style="overflow:auto">
+<table>
+  <thead><tr><th style="width:190px">Practice</th><th>What exists</th><th style="width:300px">Precise references</th></tr></thead>
+  <tbody>
+    <tr><td><b>Machine-readable budgets</b></td><td>Four budget files: test/wall, API latency (warm p95 per route + one agreed cold path), interactive chart/UI targets, E2E file durations. Each carries policy text, units and a “never lower silently” rule.</td><td><code>perf/budgets.json</code> · <code>perf/api_budgets.json</code> · <code>perf/chart_ui_budgets.json</code> · <code>perf/e2e-file-durations.json</code></td></tr>
+    <tr><td><b>Measurement methodology</b></td><td>Warm-up before measuring, p50/p95/p99 from measured samples, warm vs cold never averaged, CPU-idle precondition, no concurrent suites, repeat-and-report-spread.</td><td><code>docs/PERFORMANCE.md:35–73</code></td></tr>
+    <tr><td><b>19 deterministic bench harnesses</b></td><td>Network-free benches for levels, agri, indicators, S/R, API reads, backtest chart payload, instrument index, 52W screener/meta, dashboard sparks, value scan, options walls, sector themes, cache stats, tape reads, JSONL cache, SMC engines, scan-history cache, replay datasources.</td><td><code>scripts/perf/bench_*.py</code> (19 files) · index at <code>docs/PERFORMANCE.md:82–102</code></td></tr>
+    <tr><td><b>Golden / parity modes</b></td><td>Benches can capture and compare deterministic signatures, not just wall time; the runner exits non-zero when a signature drifts from the committed baseline.</td><td><code>scripts/perf/run_backend_benches.py:1–20</code> · <code>perf/*-baseline.json</code> (4 committed)</td></tr>
+    <tr><td><b>Marker tiers + fast tier</b></td><td>Strict markers, a 11,975-test PR fast tier (<code>unit and not slow</code>) across 6 shards, and a 15,685-test push/nightly exclusion sweep as a debt alarm.</td><td><code>pytest.ini:44</code> (<code>--strict-markers</code>), <code>pytest.ini:59–75</code> · <code>AGENTS.md:858</code></td></tr>
+    <tr><td><b>Timing instrumentation</b></td><td>A pytest plugin records per-test phases and collection timings to JSON; CI merges shard artifacts into a summary before checking budgets.</td><td><code>tests/perf_plugin.py</code> · <code>scripts/perf/collect_pytest_timings.py</code> · <code>.github/workflows/test.yml:147–249</code></td></tr>
+    <tr><td><b>Contract tests for perf artifacts</b></td><td>Structural tests that the budget file matches real routes, that the DB bench catalogue points at real call sites and never the real DB, and that indexes exist.</td><td><code>tests/test_api_latency_contract.py:1–10</code> · <code>tests/perf/test_db_query_bench.py:1–5</code> · <code>tests/test_migration_perf_db_indexes.py</code></td></tr>
+    <tr><td><b>Frontend perf probes</b></td><td>Render-count / mount / fan-out / hidden-tab probes and chart-performance contracts committed as normal unit tests.</td><td><code>src/components/screener/ScreenerTable.probe.test.tsx</code> · <code>src/components/window/perfProbe*.test.tsx</code> (6) · <code>src/components/patterns/PatternListView.perfProbe.test.tsx</code> · <code>src/components/paper-trading/LivePriceUpdater.perfProbe.test.tsx</code> · <code>src/test/chart-performance-contract.test.ts</code></td></tr>
+    <tr><td><b>Single-flight stores</b></td><td>Per-key in-flight build locks so N concurrent cold callers share one build; lock maps are pruned with the cache.</td><td><code>api/tv/cache.py:4–11</code> · <code>api/reports_api/nifty.py:115–153</code> · <code>api/reports_api/nifty_intel.py:69</code> · <code>api/reports_api/profitability.py:85</code> · <code>api/options_analytics.py:103–124</code> · <code>api/options_rv.py:69–78</code> · <code>api/catalyst_radar/service.py:1671</code></td></tr>
+    <tr><td><b>Bounded caches</b></td><td>A shared <code>BoundedTTLCache</code> (entry cap, LRU recency, TTL sweep, eviction hook), plus per-module caps and byte budgets on JSONL parse caches.</td><td><code>api/_bounded_cache.py:1–80</code> · <code>api/reports_api/report_io.py:30–38</code> · <code>api/reports_api/options_history.py:101–190</code> · <code>api/orderflow/recorder.py:361–364</code> · <code>api/fyers_options.py:41–55</code></td></tr>
+    <tr><td><b>Query-matched indexes</b></td><td>Indexes are declared next to the model with a comment naming the exact query they serve, including covering indexes for analytics projections.</td><td><code>db/models/trade.py:31–53</code> · <code>db/models/option_snapshot.py:56–60</code> · <code>db/models/notifier.py:33–39</code> · <code>db/models/options_paper.py:78–79</code></td></tr>
+    <tr><td><b>Event-loop hygiene</b></td><td>Network and file work is pushed off the loop with <code>asyncio.to_thread</code>; many routes are plain <code>def</code> so the threadpool runs them; offload behaviour has its own tests.</td><td><code>api/market_history.py:134–136</code> · <code>api/sector.py:396–398</code> · <code>api/paper/aggregated.py:70–72</code> · <code>tests/test_backtest_perf_offload.py</code></td></tr>
+    <tr><td><b>Frontend primitives</b></td><td>Visibility-aware <code>PollTimer</code>/<code>usePolling</code> (pause + catch-up + skip-if-running), request coalescing helper, rAF-coalesced ECharts wrapper with ResizeObserver and event diffing, field-scoped store subscriptions, virtualized TanStack tables, lazy echarts chunk.</td><td><code>src/utils/timer.ts:1–120</code> · <code>src/hooks/usePolling.ts</code> · <code>src/api/requestDedupe.ts:22</code> · <code>src/components/common/EChart.tsx:27–60</code> · <code>src/hooks/useStoreSubscription.ts:34–45</code> · <code>src/components/common/TanStackTable.tsx</code></td></tr>
+    <tr><td><b>Process discipline</b></td><td>A dedicated performance section in the repo rules, last-checked / next-check dates, “optimize, never edit the budget”, and a PR gate that requires measured numbers for chart work.</td><td><code>AGENTS.md:852–892</code> · <code>docs/PERFORMANCE.md:1–33</code></td></tr>
+  </tbody>
+</table>
+</div>
+
+<!-- ============================================================ -->
+<h2><span class="idx">02</span>Gaps ranked</h2>
+<p class="lede">14 findings: 6 backend, 4 frontend, 4 process. Ranked by expected impact, then effort. Each card carries evidence, the practice to adopt and a lightweight guard.</p>
+
+<figure>
+  <div class="legend">
+    <span><span class="sw" style="background:#DC2626"></span>High</span>
+    <span><span class="sw" style="background:#D97706"></span>Medium</span>
+    <span><span class="sw" style="background:#3B82F6"></span>Low</span>
+  </div>
+  <svg viewBox="0 0 760 210" width="100%" role="img" aria-label="Findings by area and impact">
+    <g font-family="system-ui" font-size="11" fill="#9AA4B2">
+      <text x="0" y="16">Findings by area and impact</text>
+    </g>
+    <!-- rows: Backend 6 (1 high 2 medium 3 low), Frontend 4 (0 high 2 med 2 low), Process 4 (1 high 3 med 0 low) -->
+    <g font-family="system-ui" font-size="12" fill="#E7EAF0">
+      <text x="0" y="52">Backend</text>
+      <text x="0" y="102">Frontend</text>
+      <text x="0" y="152">Process</text>
+    </g>
+    <!-- scale: 1 unit = 56px -->
+    <g>
+      <rect x="80" y="36" width="56" height="22" fill="#DC2626" rx="2"/>
+      <rect x="136" y="36" width="112" height="22" fill="#D97706" rx="2"/>
+      <rect x="248" y="36" width="168" height="22" fill="#3B82F6" rx="2"/>
+      <text x="424" y="52" font-family="system-ui" font-size="12" fill="#9AA4B2">6</text>
+
+      <rect x="80" y="86" width="112" height="22" fill="#D97706" rx="2"/>
+      <rect x="192" y="86" width="112" height="22" fill="#3B82F6" rx="2"/>
+      <text x="312" y="102" font-family="system-ui" font-size="12" fill="#9AA4B2">4</text>
+
+      <rect x="80" y="136" width="56" height="22" fill="#DC2626" rx="2"/>
+      <rect x="136" y="136" width="168" height="22" fill="#D97706" rx="2"/>
+      <text x="312" y="152" font-family="system-ui" font-size="12" fill="#9AA4B2">4</text>
+    </g>
+    <g stroke="#2C313B" stroke-width="1">
+      <line x1="80" y1="26" x2="80" y2="172"/>
+    </g>
+    <g font-family="system-ui" font-size="10" fill="#6B7684">
+      <text x="80" y="190">0</text><text x="136" y="190">1</text><text x="192" y="190">2</text><text x="248" y="190">3</text><text x="304" y="190">4</text><text x="360" y="190">5</text>
+    </g>
+  </svg>
+  <figcaption>Counted from the 14 findings below; the process area is small in count but carries the highest leverage because it governs whether the other work stays fast.</figcaption>
+</figure>
+
+<figure>
+  <div class="legend">
+    <span><span class="sw" style="background:#16A34A"></span>Quick win</span>
+    <span><span class="sw" style="background:#8B5CF6"></span>Structural</span>
+  </div>
+  <svg viewBox="0 0 760 330" width="100%" role="img" aria-label="Impact versus effort for the 14 findings">
+    <!-- axes -->
+    <g stroke="#2C313B" stroke-width="1">
+      <line x1="60" y1="290" x2="740" y2="290"/>
+      <line x1="60" y1="20" x2="60" y2="290"/>
+      <line x1="230" y1="20" x2="230" y2="290" stroke-dasharray="3 5" stroke-opacity=".5"/>
+      <line x1="400" y1="20" x2="400" y2="290" stroke-dasharray="3 5" stroke-opacity=".5"/>
+      <line x1="570" y1="20" x2="570" y2="290" stroke-dasharray="3 5" stroke-opacity=".5"/>
+    </g>
+    <g font-family="system-ui" font-size="11" fill="#6B7684">
+      <text x="60" y="312">quick win</text>
+      <text x="330" y="312">moderate</text>
+      <text x="640" y="312">structural</text>
+      <text x="8" y="30" transform="rotate(-90 14 30)">expected impact</text>
+    </g>
+    <!-- dots: x effort (60..740), y impact (290=low .. 40=high) -->
+    <g font-family="system-ui" font-size="11">
+      <!-- P1 -->
+      <circle cx="145" cy="48" r="12" fill="#8B5CF6" fill-opacity=".85"><title>P1 advisory budgets</title></circle>
+      <text x="162" y="52" fill="#E7EAF0">P1</text>
+      <!-- B1 -->
+      <circle cx="500" cy="76" r="12" fill="#8B5CF6" fill-opacity=".85"><title>B1 positions N+1</title></circle>
+      <text x="517" y="80" fill="#E7EAF0">B1</text>
+      <!-- F1 -->
+      <circle cx="110" cy="150" r="12" fill="#16A34A" fill-opacity=".85"><title>F1 visibility gating</title></circle>
+      <text x="127" y="154" fill="#E7EAF0">F1</text>
+      <!-- B3 -->
+      <circle cx="180" cy="176" r="12" fill="#16A34A" fill-opacity=".85"><title>B3 single-flight gaps</title></circle>
+      <text x="197" y="180" fill="#E7EAF0">B3</text>
+      <!-- P3 -->
+      <circle cx="380" cy="162" r="12" fill="#8B5CF6" fill-opacity=".85"><title>P3 benches not in CI</title></circle>
+      <text x="397" y="166" fill="#E7EAF0">P3</text>
+      <!-- F2 -->
+      <circle cx="380" cy="190" r="12" fill="#8B5CF6" fill-opacity=".85"><title>F2 coalescing coverage</title></circle>
+      <text x="397" y="194" fill="#E7EAF0">F2</text>
+      <!-- B2 -->
+      <circle cx="210" cy="190" r="12" fill="#16A34A" fill-opacity=".85"><title>B2 settlement SQL predicate</title></circle>
+      <text x="227" y="194" fill="#E7EAF0">B2</text>
+      <!-- P4 -->
+      <circle cx="120" cy="218" r="12" fill="#16A34A" fill-opacity=".85"><title>P4 bundle baseline</title></circle>
+      <text x="137" y="222" fill="#E7EAF0">P4</text>
+      <!-- F3 -->
+      <circle cx="400" cy="224" r="12" fill="#8B5CF6" fill-opacity=".85"><title>F3 ECharts merge</title></circle>
+      <text x="417" y="228" fill="#E7EAF0">F3</text>
+      <!-- P2 -->
+      <circle cx="105" cy="244" r="12" fill="#16A34A" fill-opacity=".85"><title>P2 PR template</title></circle>
+      <text x="122" y="248" fill="#E7EAF0">P2</text>
+      <!-- B4 -->
+      <circle cx="95" cy="266" r="12" fill="#16A34A" fill-opacity=".85"><title>B4 blocking JSONL append</title></circle>
+      <text x="112" y="270" fill="#E7EAF0">B4</text>
+      <!-- B5 -->
+      <circle cx="150" cy="268" r="12" fill="#16A34A" fill-opacity=".85"><title>B5 heatmap aggregation</title></circle>
+      <text x="167" y="272" fill="#E7EAF0">B5</text>
+      <!-- B6 -->
+      <circle cx="175" cy="246" r="12" fill="#16A34A" fill-opacity=".85"><title>B6 replay configs pagination</title></circle>
+      <text x="192" y="250" fill="#E7EAF0">B6</text>
+      <!-- F4 -->
+      <circle cx="100" cy="286" r="12" fill="#16A34A" fill-opacity=".85"><title>F4 index keys</title></circle>
+      <text x="117" y="286" fill="#E7EAF0">F4</text>
+    </g>
+  </svg>
+  <figcaption>Position is a judgement from the evidence in each finding, not a measurement. Quick wins are small, contained changes (~≤2 days); structural means a design change or a CI/pipeline change that needs a baseline first.</figcaption>
+</figure>
+
+<!-- ---------------- Backend findings ---------------- -->
+
+<div class="finding" id="B1">
+  <div class="fhead"><span class="id">B1</span><h3>Options-paper positions read runs an N+1 snapshot query and a file scan per leg, on every poll</h3><span class="tag t-be">Backend</span><span class="tag t-hi">High impact</span><span class="tag t-st">Structural</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">api/options_paper/router.py:60–82</td><td><code>GET /positions</code> and <code>GET /positions/{id}</code> call <code>settle_expired()</code> on every request, then serialize each row.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">api/options_paper/service.py:1533–1544</td><td><code>serialize_position()</code> loops over <code>position.legs</code> and calls <code>_mark_detail()</code> for every leg of an open position.</td></tr>
+        <tr><td class="ref">3</td><td class="ref">api/options_paper/service.py:1436–1447</td><td><code>_latest_snapshot()</code> issues one <code>OptionChainSnapshot</code> query per leg (underlying + expiry + strike + side + ts ordering).</td></tr>
+        <tr><td class="ref">4</td><td class="ref">api/options_paper/service.py:1450–1453</td><td><code>_file_latest_mark()</code> constructs a <b>new</b> <code>FileChainProvider()</code> per leg, so its per-instance day caches can never be reused.</td></tr>
+        <tr><td class="ref">5</td><td class="ref">api/options_paper/router.py:71</td><td>The list route allows up to 500 positions, so the worst case is thousands of queries plus file scans per poll.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>The positions list is polled by the paper-trading UI. Cost grows with positions × legs × (1 DB query + 1 file search), and all of it is repeated work for marks that barely change between polls. It also competes with settlement, which runs first in the same request.</p>
+    <h4>Practice to adopt</h4>
+    <p>Build a per-request mark map: one query for all (underlying, expiry, strike, side) tuples of the page, one shared <code>FileChainProvider</code>, then O(1) lookups. Cache marks with a short TTL if the poll interval is below the data granularity.</p>
+    <h4>Guard</h4>
+    <p>Add <code>/api/paper/options/positions</code> to <code>perf/api_budgets.json</code> and a test that counts SQL statements for a fixed fixture (SQLAlchemy <code>before_cursor_execute</code>) and asserts queries do not grow with leg count.</p>
+  </div>
+</div>
+
+<div class="finding" id="B2">
+  <div class="fhead"><span class="id">B2</span><h3>Settlement loads every open position and filters expiry in Python instead of a SQL predicate + index</h3><span class="tag t-be">Backend</span><span class="tag t-me">Medium</span><span class="tag t-qw">Quick win</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">api/options_paper/service.py:1759–1773</td><td><code>settle_expired()</code> queries all <code>status == "open"</code> rows, then <code>for position in query.all()</code> filters by expiry in Python.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">api/options_paper/service.py:1745–1757</td><td><code>_settlement_applies()</code> is the Python predicate that could live in the WHERE clause.</td></tr>
+        <tr><td class="ref">3</td><td class="ref">api/options_paper/router.py:67,81</td><td>Runs on both read routes, so it is on the hot path of every positions poll.</td></tr>
+        <tr><td class="ref">4</td><td class="ref">db/models/options_paper.py:78–79</td><td>Indexes exist for <code>(user_id, status)</code> and <code>(underlying, expiry)</code>, but not <code>(status, expiry)</code> for the settlement scan.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>Settlement work is proportional to the number of <i>open</i> positions even when none are expired. A trader with many open legs pays it on every poll, and the Python loop is pure overhead that the DB can eliminate.</p>
+    <h4>Practice to adopt</h4>
+    <p>Filter <code>OptionPaperPosition.expiry &lt; today</code> (string ISO dates, so lexicographic compare works) in SQL, add a <code>(status, expiry)</code> index, and keep the per-row conditional UPDATE for concurrency safety.</p>
+    <h4>Guard</h4>
+    <p>Extend <code>tests/test_migration_perf_db_indexes.py</code> with the new index and assert the settlement query plan uses it on an in-memory DB.</p>
+  </div>
+</div>
+
+<div class="finding" id="B3">
+  <div class="fhead"><span class="id">B3</span><h3>Single-flight is excellent in the flagship caches but missing in several secondary process caches</h3><span class="tag t-be">Backend</span><span class="tag t-me">Medium</span><span class="tag t-qw">Quick win</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">api/fyers_options.py:41,116–118,164</td><td><code>_CHAIN_CACHE</code> is capped at 32 but has no lock and no in-flight coalescing: N concurrent cold requests each fetch the same chain.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">api/reports_api/options_history.py:178–202</td><td><code>_CHAIN10S_FRAMES_CACHE</code> is capped at 64 but unlocked; two concurrent cold parses of the same multi-MB file both run.</td></tr>
+        <tr><td class="ref">3</td><td class="ref">api/reports_api/options_history.py:101,828–839</td><td><code>_SLIM_CACHE</code> clears <i>entirely</i> at 64 entries, so the next 64 requests all miss at once (a stampede, not an LRU).</td></tr>
+        <tr><td class="ref">4</td><td class="ref">api/tv/cache.py:4–11 · api/options_analytics.py:103–124</td><td>The good pattern already exists: per-key <code>TrackedLock</code> single-flight with lock pruning.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>Duplicate cold work is invisible in tests but shows up as latency spikes exactly when a cache is cold or just cleared. The primitives to fix it are already in <code>api/_bounded_cache.py</code>, so the cost is mostly consistency.</p>
+    <h4>Practice to adopt</h4>
+    <p>Make <code>BoundedTTLCache</code> + <code>TrackedLock</code> + <code>prune_locks</code> the default for any module-level keyed cache, and declare a policy per cache (bounded, TTL, single-flight or explicitly none).</p>
+    <h4>Guard</h4>
+    <p>A small “cache registry” test: scan module-level dict caches and require each to be listed with its policy, failing on a new unlisted one.</p>
+  </div>
+</div>
+
+<div class="finding" id="B4">
+  <div class="fhead"><span class="id">B4</span><h3>Blocking file writes inside async generators</h3><span class="tag t-be">Backend</span><span class="tag t-lo">Low</span><span class="tag t-qw">Quick win</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">api/reports_api/ticks.py:60–69</td><td>Async tape task opens a JSONL file and writes a line on the event loop every sample.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">api/reports_api/chain10s.py:285–304</td><td>Async chain sampler appends a JSONL snapshot with a synchronous <code>open(...).write()</code>.</td></tr>
+        <tr><td class="ref">3</td><td class="ref">api/market_history.py:134–136 · api/sector.py:396–398</td><td>Contrast: network calls are correctly wrapped in <code>asyncio.to_thread</code>.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>Each write is small, but it blocks the loop for the duration of a disk operation and can stall every concurrent request under I/O pressure. It is also the only category of sync-I/O-in-async the AST scan found (the two <code>requests.get</code> hits are already offloaded).</p>
+    <h4>Practice to adopt</h4>
+    <p>Write through <code>asyncio.to_thread</code> or a single background writer queue, or add an explicit comment justifying the inline append (the current code has none).</p>
+    <h4>Guard</h4>
+    <p>An AST lint (the same shape used for this audit) that flags <code>open()</code>/<code>write()</code> inside <code>async def</code> unless annotated with an allow-comment.</p>
+  </div>
+</div>
+
+<div class="finding" id="B5">
+  <div class="fhead"><span class="id">B5</span><h3>Sector aggregation re-runs over the full stock list on every request instead of at cache refresh</h3><span class="tag t-be">Backend</span><span class="tag t-lo">Low</span><span class="tag t-qw">Quick win</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">api/heatmap.py:214–235</td><td><code>GET /api/heatmap/sectors</code> fetches the cached stock list, then loops every stock to build sector count / PE sums, then sorts.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">api/heatmap.py:165–180</td><td>The stock payload is already cached with a timestamp, so the aggregate could be cached with the same key.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>O(stocks) Python work per request for a value that only changes when the underlying cache refreshes. The list is a few hundred to a few thousand rows, so it is not severe, but it is pure repeated work.</p>
+    <h4>Practice to adopt</h4>
+    <p>Compute the sector rollup once when the heatmap cache is populated (or memoize it by the cache timestamp) and serve O(sectors) per request.</p>
+    <h4>Guard</h4>
+    <p>Add the route to <code>perf/api_budgets.json</code>; a warm p95 budget makes regressions visible without a code review.</p>
+  </div>
+</div>
+
+<div class="finding" id="B6">
+  <div class="fhead"><span class="id">B6</span><h3>User-owned list endpoint returns every saved row with no limit or cursor</h3><span class="tag t-be">Backend</span><span class="tag t-lo">Low</span><span class="tag t-qw">Quick win</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">api/replay_api.py:216–225</td><td><code>GET /api/replay/configs</code> returns every <code>ReplaySavedConfig</code> for the user, ordered but unbounded.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">api/notifier/router.py:690–710</td><td>Contrast: a cursor + <code>limit + 1</code> “has more” pattern already in the codebase.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>Saved configs are user-generated and grow forever; the response is serialized and shipped in full each time the replay page opens.</p>
+    <h4>Practice to adopt</h4>
+    <p>Reuse the notifier cursor shape (or a simple <code>limit</code> default) and keep a documented exception list for endpoints that are intentionally unbounded.</p>
+    <h4>Guard</h4>
+    <p>A route-scan test that every endpoint returning <code>.all()</code> either declares a limit/cursor or appears in an allowlist with a reason.</p>
+  </div>
+</div>
+
+<!-- ---------------- Frontend findings ---------------- -->
+
+<div class="finding" id="F1">
+  <div class="fhead"><span class="id">F1</span><h3>Poll loops bypass the visibility-aware primitive that already exists</h3><span class="tag t-fe">Frontend</span><span class="tag t-me">Medium</span><span class="tag t-qw">Quick win</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">src/hooks/usePolling.ts:14–15 · src/utils/timer.ts:11–19</td><td>The primitive supports <code>pauseWhenHidden</code>, catch-up on visible, and skip-if-running.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">src/pages/report/ReportAlertPanel.tsx:377 · src/pages/report/IndexMoversStrip.tsx:314 · src/pages/report/CloseAttributionPanel.tsx:230</td><td>Network polls on raw <code>setInterval</code> with no visibility gate (60 s / 30 s / 60 s).</td></tr>
+        <tr><td class="ref">3</td><td class="ref">src/components/patterns/useLiveStatus.ts:30 · src/components/patterns/WatchView.tsx:868</td><td>Same pattern for live status and market status polls.</td></tr>
+        <tr><td class="ref">4</td><td class="ref">src/pages/report/niftyReportStore.effectsReplay.ts:216 vs :441</td><td>Mixed within one file: <code>PollTimer</code> with gating at 216, raw <code>setInterval</code> at 441.</td></tr>
+        <tr><td class="ref">5</td><td class="ref">grep count</td><td>34 raw <code>setInterval</code> sites outside tests vs 22 <code>pauseWhenHidden</code> usages — the primitive exists but is optional.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>A hidden tab keeps polling the API and re-running signal writes. Individually cheap, collectively it is wasted backend load and battery/CPU on every open-but-backgrounded desk.</p>
+    <h4>Practice to adopt</h4>
+    <p>Make <code>pauseWhenHidden</code> default <code>true</code> in <code>usePolling</code>/<code>PollTimer</code>, then migrate the ~9 network-poll sites. Pure clock ticks (1 s “now” signals) can stay raw or be gated too.</p>
+    <h4>Guard</h4>
+    <p>An oxlint rule (or a tiny vitest scan) banning <code>setInterval</code> outside <code>src/utils/timer.ts</code> and a short allowlist.</p>
+  </div>
+</div>
+
+<div class="finding" id="F2">
+  <div class="fhead"><span class="id">F2</span><h3>Request coalescing exists but is opt-in per API module; only 7 of 130 modules use it</h3><span class="tag t-fe">Frontend</span><span class="tag t-me">Medium</span><span class="tag t-st">Structural</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">src/api/requestDedupe.ts:22–96</td><td>A correct ref-counted coalescer: shared flight, per-caller abort, no result caching.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">src/api/optionsDock.ts:604,630 · src/api/news.ts:121 · src/api/chartPreview.ts:107 · src/api/sectorCorrelation.ts:16</td><td>The modules that opted in (plus <code>upstoxOptions.ts</code>, <code>symbols.ts</code>).</td></tr>
+        <tr><td class="ref">3</td><td class="ref">src/api/*.ts</td><td>130 API modules total; the rest go straight to <code>fetchWithAuth</code>.</td></tr>
+        <tr><td class="ref">4</td><td class="ref">src/state/auth.ts:373</td><td><code>fetchWithAuth</code> is the single choke point where coalescing could be applied uniformly.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>Two panels mounting the same report endpoint fire two identical GETs; a dock opening several widgets does the same. The backend then pays twice for one payload, and the UI resolves twice with independent ordering.</p>
+    <h4>Practice to adopt</h4>
+    <p>Coalesce identical GETs centrally in <code>fetchWithAuth</code> (key = method + URL + auth scope), reusing the existing ref-counted abort semantics; keep POSTs uncached. Modules with custom needs can opt out.</p>
+    <h4>Guard</h4>
+    <p>A unit test that two concurrent identical GETs produce one network call and both callers resolve; a counter in dev builds for duplicate-in-flight warnings.</p>
+  </div>
+</div>
+
+<div class="finding" id="F3">
+  <div class="fhead"><span class="id">F3</span><h3>ECharts updates are full-option replacements: the shared wrapper always uses <code>notMerge</code>, and several views bypass it</h3><span class="tag t-fe">Frontend</span><span class="tag t-lo">Low–Medium</span><span class="tag t-st">Structural</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">src/components/common/EChart.tsx:37–44</td><td>The shared wrapper coalesces to one paint per frame, but applies <code>setOption(option, { notMerge: true })</code> every time.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">src/components/chart/TradingChart.tsx:151 · src/components/paper-trading/PaperChart.tsx:115 · src/components/strategy-runner/TradeChart.tsx:101 · src/components/options/OptionChain/OIAnalysis.tsx:116</td><td>Views that call <code>setOption(option, true)</code> directly on each update.</td></tr>
+        <tr><td class="ref">3</td><td class="ref">src/pages/report/NiftyDepthMap.tsx:163–172</td><td>A documented deliberate exception (option rebuilt in full), which shows the distinction is understood but not systematized.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p><code>notMerge</code> discards the previous option and rebuilds series/layout; with large candle or scatter series it is the expensive path, and it also drops internal interaction state unless the option carries it. For data-only ticks, merging with stable series ids is materially cheaper.</p>
+    <h4>Practice to adopt</h4>
+    <p>Use merge mode + stable series ids for data-only updates; keep <code>notMerge</code> for structural changes (new series set, different chart type). Wrap the direct-call views in <code>EChart</code> or a shared helper.</p>
+    <h4>Guard</h4>
+    <p>The existing chart perf harness (<code>perf/chart_ui_budgets.json</code>: <code>pan_zoom_frame_p95_ms</code>, <code>toggle_all_ms</code>) plus a render-count probe per chart panel; require numbers in the PR.</p>
+  </div>
+</div>
+
+<div class="finding" id="F4">
+  <div class="fhead"><span class="id">F4</span><h3>Array index still appears in a few row keys, weakening identity</h3><span class="tag t-fe">Frontend</span><span class="tag t-lo">Low</span><span class="tag t-qw">Quick win</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">src/pages/agri/AgriPage.tsx:888</td><td>Key is <code>${quote.date}-${quote.market}-${quote.variety}-${index}</code>: the index suffix defeats identity across refetches.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">src/components/options-dock/PayoffChartCore.tsx:340</td><td>Static guide keys use the loop index; harmless here but the same shape as the bug the patterns branch just fixed.</td></tr>
+        <tr><td class="ref">3</td><td class="ref">git 1a679b312 · 3167be80e</td><td>Contrast: the branch already moved pattern rows to identity keys and stable rows.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>Index-bearing keys re-mount rows when order shifts, discarding DOM/scroll state and re-rendering cells that did not change.</p>
+    <h4>Practice to adopt</h4>
+    <p>Key on domain identity (symbol + strategy + date), never on the array index; for static decorative rows a constant key is fine.</p>
+    <h4>Guard</h4>
+    <p>Grep-based review checklist item: <code>key={...index}</code> flagged in diff review; the branch's own identity-key tests are the positive example.</p>
+  </div>
+</div>
+
+<!-- ---------------- Process findings ---------------- -->
+
+<div class="finding" id="P1">
+  <div class="fhead"><span class="id">P1</span><h3>Every performance budget is advisory: CI cannot go red on a perf regression</h3><span class="tag t-pr">Process</span><span class="tag t-hi">High impact</span><span class="tag t-st">Structural</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">.github/workflows/test.yml:233–238, 377–382</td><td>“Check test budgets (warning only)” steps run with <code>continue-on-error: true</code> (also 437, 645).</td></tr>
+        <tr><td class="ref">2</td><td class="ref">perf/budgets.json:28–33</td><td>Bundle enforcement is explicitly <code>"warning-only"</code>; no CI step runs the reporter with strict mode.</td></tr>
+        <tr><td class="ref">3</td><td class="ref">AGENTS.md:890–892</td><td>The API gate exists only as a manual command (<code>bench_api.py --in-process --mode warm --enforce</code>).</td></tr>
+        <tr><td class="ref">4</td><td class="ref">scripts/perf/check_test_budgets.py:1–10</td><td>The checker already supports <code>--strict</code> to exit 1; CI simply never passes it.</td></tr>
+        <tr><td class="ref">5</td><td class="ref">.github/workflows/*.yml</td><td>No workflow references <code>bench_api</code>, <code>run_backend_benches</code>, <code>perf:chart</code> or bundle budgets.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>All the measurement machinery produces reports nobody is forced to read. A regression lands green as long as the functional tests pass, and the budgets decay into documentation. This is the single change that multiplies the value of everything else in section 01.</p>
+    <h4>Practice to adopt</h4>
+    <p>After one baseline week: pass <code>--strict</code>, add a nightly perf job for the API bench and chart harness, and enforce the bundle budget. Keep misses actionable (the checker already prints over-by numbers).</p>
+    <h4>Guard</h4>
+    <p>The gate itself. Start with the two steps that already exist (<code>check_test_budgets.py --strict</code>, bundle reporter) before adding new harnesses to CI.</p>
+  </div>
+</div>
+
+<div class="finding" id="P2">
+  <div class="fhead"><span class="id">P2</span><h3>The PR template has no performance section: no before/after numbers, no “perf-sensitive?” prompt</h3><span class="tag t-pr">Process</span><span class="tag t-me">Medium</span><span class="tag t-qw">Quick win</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">.github/pull_request_template.md:1–29</td><td>Sections are Summary, Screenshots, Verification and the screenshot bypass only.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">docs/PERFORMANCE.md:52–54</td><td>The methodology already demands medians, sample size and spread; nothing asks for them at review time.</td></tr>
+        <tr><td class="ref">3</td><td class="ref">AGENTS.md:873</td><td>Chart PRs are already required to carry measured numbers in the PR body — only the template does not ask.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>A checklist at PR time is the cheapest possible regression filter: it forces the author to notice they touched a hot path and to attach a number instead of an adjective.</p>
+    <h4>Practice to adopt</h4>
+    <p>Add a Performance block: benchmark command, before/after median + p95, sample count, budget impact, or “n/a — no hot path” with one line of reasoning. Mirror the existing screenshot gate style rather than inventing a new process.</p>
+    <h4>Guard</h4>
+    <p>A <code>perf</code> label that requires the section to be filled (same pattern as the screenshot gate workflow), plus reviewer convention.</p>
+  </div>
+</div>
+
+<div class="finding" id="P3">
+  <div class="fhead"><span class="id">P3</span><h3>19 bench harnesses and their golden signatures never run in CI</h3><span class="tag t-pr">Process</span><span class="tag t-me">Medium</span><span class="tag t-st">Structural</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">scripts/perf/run_backend_benches.py:1–20</td><td>The runner already exits non-zero on a crash or a signature mismatch against <code>perf/&lt;bench&gt;-baseline.json</code>.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">tests/perf/test_db_query_bench.py:1–5</td><td>Only the <i>structure</i> of the harness is tested: “No timings are asserted here”.</td></tr>
+        <tr><td class="ref">3</td><td class="ref">.github/workflows/test.yml</td><td>No job invokes the runner or any <code>bench_*.py</code>.</td></tr>
+        <tr><td class="ref">4</td><td class="ref">perf/jsonl-read-cache-baseline.json · perf/smc-engines-baseline.json · perf/scan-history-cache-baseline.json · perf/replay-datasources-baseline.json</td><td>Baselines are committed but only consumed by manual runs.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>Signature/parity benches are deterministic and cheap enough for a nightly job; wall-clock trends are what catch slow drifts that unit tests cannot see. Right now a change can invalidate a baseline and nobody finds out until someone runs the script.</p>
+    <h4>Practice to adopt</h4>
+    <p>Nightly job: run all benches with signatures enforced, upload timing JSON as artifacts, compare each bench's median to its committed baseline and open an annotation on &gt;X% regression. Do not gate PRs on wall time (noisy), gate on signatures.</p>
+    <h4>Guard</h4>
+    <p>The nightly workflow plus the existing baselines; a summary comment on the perf dashboard issue keeps it visible.</p>
+  </div>
+</div>
+
+<div class="finding" id="P4">
+  <div class="fhead"><span class="id">P4</span><h3>Bundle budget has no recorded baseline, and the frontend wall budget contradicts the documented reality</h3><span class="tag t-pr">Process</span><span class="tag t-me">Medium</span><span class="tag t-qw">Quick win</span></div>
+  <div class="fbody">
+    <table>
+      <thead><tr><th style="width:56px">Ref</th><th style="width:330px">Evidence (file:line)</th><th>What it shows</th></tr></thead>
+      <tbody>
+        <tr><td class="ref">1</td><td class="ref">perf/budgets.json:41–42</td><td>Bundle budgets exist (largest JS chunk 520 kB, total JS 4800 kB) but enforcement is warning-only.</td></tr>
+        <tr><td class="ref">2</td><td class="ref">perf/</td><td>No <code>bundle-sizes.json</code> is committed, although the reporter is configured to write it.</td></tr>
+        <tr><td class="ref">3</td><td class="ref">AGENTS.md:867</td><td>Frontend full suite documented as ≤10 min on 16 GB but ≤25 min on 8 GB; <code>perf/budgets.json</code> records a single 600 s full budget.</td></tr>
+        <tr><td class="ref">4</td><td class="ref">vite.config.ts:17–65</td><td>The bundle reporter already prints actionable WARN lines; nothing consumes them.</td></tr>
+      </tbody>
+    </table>
+    <h4>Why it matters</h4>
+    <p>A budget with no baseline cannot be enforced honestly, and a wall budget that fails on the documented low-memory host trains people to ignore budget output. Both erode trust in the numbers.</p>
+    <h4>Practice to adopt</h4>
+    <p>Record one baseline build (<code>npx vite build</code> → commit <code>bundle-sizes.json</code>), then enforce with a small allowance. Split or annotate the frontend wall budget per host class instead of keeping two contradictory numbers.</p>
+    <h4>Guard</h4>
+    <p>CI build step with the reporter in strict mode; a docs check that every budget file's numbers appear in the performance index.</p>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2><span class="idx">03</span>Practices to adopt — a checklist the team can follow</h2>
+<p class="lede">Ordered by leverage. Items marked <span class="tag t-ok">existing</span> are already true in parts of the codebase; the task is consistency, not invention.</p>
+
+<div class="cols">
+  <div class="grp">
+    <h4>Enforcement</h4>
+    <ul class="check">
+      <li><span class="box"></span><b>Flip budget checks to strict</b><span class="why">After the baseline week that the budget files already anticipate: <code>check_test_budgets.py --strict</code> in CI.</span></li>
+      <li><span class="box"></span><b>Run the API bench with --enforce on a schedule</b><span class="why">Warm p95 per route; keep cold paths informational except the agreed agri budget.</span></li>
+      <li><span class="box"></span><b>Record then enforce the bundle budget</b><span class="why">Commit <code>bundle-sizes.json</code> from a real build first; never guess a baseline.</span></li>
+      <li><span class="box"></span><b>Nightly bench job with signatures</b><span class="why">Gate on golden/parity signatures, report wall time as a trend, not a gate.</span></li>
+      <li><span class="box"></span><b>Chart perf before every chart PR</b><span class="why">Already mandated in AGENTS.md:873; make it a required PR-body field.</span></li>
+    </ul>
+  </div>
+
+  <div class="grp">
+    <h4>Backend</h4>
+    <ul class="check">
+      <li><span class="box"></span><b>Batch reads, never per-row in a serializer</b><span class="why">One query per page plus an in-memory map beats one query per leg; count statements in a test.</span></li>
+      <li><span class="box"></span><b>Push predicates into SQL and index them</b><span class="why">If Python filters a column, add <code>(status, expiry)</code>-style indexes and a migration test.</span></li>
+      <li><span class="box"></span><b>Every process cache declares a policy</b><span class="why">Bounded, TTL, single-flight or explicitly none, via <code>api/_bounded_cache.py</code>.</span></li>
+      <li><span class="box"></span><b>No blocking I/O in async paths</b><span class="why"><code>asyncio.to_thread</code> or a writer queue; allow-comment when deliberately inline.</span></li>
+      <li><span class="box"></span><b>List endpoints have a limit</b><span class="why">Cursor or capped limit, or an allowlist entry explaining why the set is finite.</span></li>
+      <li><span class="box"></span><b>Share expensive readers per request</b><span class="why">One <code>FileChainProvider</code>, one parsed instrument view, one session per request.</span></li>
+    </ul>
+  </div>
+
+  <div class="grp">
+    <h4>Frontend</h4>
+    <ul class="check">
+      <li><span class="box"></span><b>Pause polls when hidden by default</b><span class="why"><code>PollTimer</code> already supports it; make it the default and migrate raw intervals.</span></li>
+      <li><span class="box"></span><b>Coalesce identical GETs centrally</b><span class="why">Reuse <code>dedupeInFlight</code> inside <code>fetchWithAuth</code>; keep per-caller abort.</span></li>
+      <li><span class="box"></span><b>Merge chart options when only data changed</b><span class="why">Stable series ids; reserve <code>notMerge</code> for structural changes.</span></li>
+      <li><span class="box"></span><b>Field-scoped store subscriptions</b><span class="why"><code>useStoreFields</code> over whole-channel subscribe; the branch already moved several screens.</span></li>
+      <li><span class="box"></span><b>Identity keys, never the array index</b><span class="why">Composite domain keys; index suffixes re-mount rows on reorder.</span></li>
+      <li><span class="box"></span><b>Virtualize any unbounded table</b><span class="why">TanStackTable already does; extend to new large lists.</span></li>
+    </ul>
+  </div>
+
+  <div class="grp">
+    <h4>Review &amp; process</h4>
+    <ul class="check">
+      <li><span class="box"></span><b>PR template asks for numbers or “n/a”</b><span class="why">Command, median + p95, sample count, budget impact.</span></li>
+      <li><span class="box"></span><b>Keep budgets and docs in sync</b><span class="why">The 600 s frontend budget vs the 25 min 8 GB note is exactly the drift to avoid.</span></li>
+      <li><span class="box"></span><b>Never edit a budget to pass</b><span class="why">Optimize, mark the test, or record an owner+date exception in the budget file.</span></li>
+      <li><span class="box"></span><b>Refresh last-checked / next-check</b><span class="why">Both AGENTS.md and docs/PERFORMANCE.md carry dates; a stale date hides a stale decision.</span></li>
+      <li><span class="box"></span><b>Flakes are bugs, not reruns</b><span class="why">Per TEST_RULES.md:34; timing-sensitive tests get a marker or a deterministic clock, not a retry.</span></li>
+    </ul>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2><span class="idx">04</span>How this was measured</h2>
+<div class="panel" style="padding:16px 20px">
+  <p class="small" style="margin:0 0 8px">
+    Read-only audit on <code>perf/next-wave</code> at <code>3167be80e</code> (clean tree, nothing edited or committed). No files under the worktree were modified; this HTML is the only artifact, written to <code>/workspaces/perf-audit/</code>.
+  </p>
+  <p class="small" style="margin:0 0 8px">
+    Methods: AST scans over <code>api/**/*.py</code> for DB calls inside loops, sync I/O inside <code>async def</code>, and pandas/JSON work on the event loop; grep counts for raw intervals, dedupe adoption and cache caps; direct reads of the cited file:line ranges; budget and workflow inspection. Counts (217 API modules, 34 raw intervals, 22 <code>pauseWhenHidden</code> usages, 7/130 dedupe modules, 19 bench harnesses) are exact as of this revision.
+  </p>
+  <p class="small" style="margin:0">
+    Limits: this is a static audit, not a benchmark run. Impact ranks are judgements from the evidence; every medium/high finding names a measurement (budget entry, probe or statement count) that would confirm it. No claim is made about runtime numbers that were not measured.
+  </p>
+</div>
+
+<footer>
+  Alphashri · performance engineering practices audit · read-only · generated 2026-12-23 · branch <span style="font-family:var(--mono)">perf/next-wave @ 3167be80e</span>
+</footer>
+
+</div>
+</body>
+</html>

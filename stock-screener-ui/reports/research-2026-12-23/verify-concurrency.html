@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Alphashri · Independent verification of the four concurrency Highs</title>
+<style>
+  :root{
+    --bg:#000; --panel:#13161C; --raised:#1F242D; --border:#2C313B;
+    --text:#E7EAF0; --muted:#9AA4B2; --dim:#6B7684;
+    --pos:#16A34A; --warn:#D97706; --neg:#DC2626; --info:#3B82F6; --violet:#8B5CF6;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 var(--sans)}
+  .wrap{max-width:1180px;margin:0 auto;padding:40px 28px 80px}
+  header.hero{border:1px solid var(--border);background:linear-gradient(180deg,#151A22,var(--panel));border-radius:10px;padding:28px 30px;margin-bottom:26px;position:relative;overflow:hidden}
+  header.hero::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:linear-gradient(180deg,var(--pos),var(--warn),var(--info))}
+  .eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+  h1{font-size:26px;line-height:1.2;margin:0 0 10px;font-weight:650;letter-spacing:-.01em}
+  .sub{color:var(--muted);max-width:88ch;margin:0}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+  .chip{font-size:11px;border:1px solid var(--border);background:var(--raised);color:var(--muted);border-radius:999px;padding:3px 10px}
+  .chip b{color:var(--text);font-weight:600}
+  .cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:22px 0 30px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px 16px}
+  .card .n{font-size:26px;font-weight:650;line-height:1.1}
+  .card .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-top:4px}
+  .n.ok{color:#6EE7A0}.n.hi{color:#FF8A8A}.n.me{color:#FFC06A}.n.lo{color:#7CB3FF}.n.vi{color:#C4A5FF}
+  h2{font-size:18px;margin:42px 0 6px;letter-spacing:-.005em}
+  h2 .idx{color:var(--dim);font-weight:500;margin-right:8px}
+  .lede{color:var(--muted);margin:0 0 18px;max-width:92ch}
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:8px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{background:var(--raised);text-align:left;font-weight:600;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:9px 12px;border-bottom:1px solid var(--border)}
+  td{padding:9px 12px;border-bottom:1px solid #23272F;vertical-align:top}
+  tr:last-child td{border-bottom:0}
+  td.ref{font-family:var(--mono);font-size:12px;color:#9FC2FF;white-space:nowrap}
+  .tag{display:inline-block;font-size:10.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-radius:4px;padding:2px 7px;border:1px solid transparent;white-space:nowrap}
+  .t-conf{background:#0E2A1A;color:#6EE7A0;border-color:#1A4A2C}
+  .t-ref{background:#3B1214;color:#FF8A8A;border-color:#5B1B1E}
+  .t-part{background:#241533;color:#C4A5FF;border-color:#3C2455}
+  .t-unv{background:#3A2508;color:#FFC06A;border-color:#5A3A0C}
+  .t-hi{background:#3B1214;color:#FF8A8A;border-color:#5B1B1E}
+  .t-me{background:#3A2508;color:#FFC06A;border-color:#5A3A0C}
+  .finding{background:var(--panel);border:1px solid var(--border);border-radius:8px;margin:14px 0;overflow:hidden}
+  .fhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px;border-bottom:1px solid var(--border);background:linear-gradient(180deg,#171C25,#13161C)}
+  .fhead .id{font-family:var(--mono);font-size:12px;color:var(--dim)}
+  .fhead h3{font-size:15px;margin:0;font-weight:600;flex:1 1 380px;line-height:1.35}
+  .fbody{padding:6px 18px 16px}
+  .fbody h4{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:16px 0 6px}
+  .fbody p{margin:0 0 8px;color:#CDD4DE;max-width:100ch}
+  ul.ev{margin:0;padding:0;list-style:none}
+  ul.ev li{padding:6px 0;border-bottom:1px solid #23272F;color:#CFD7E1;font-size:13.5px}
+  ul.ev li:last-child{border-bottom:0}
+  ul.ev code{white-space:nowrap}
+  ul.ev .what{color:var(--muted)}
+  code,kbd{font-family:var(--mono);font-size:12px;background:var(--raised);border:1px solid var(--border);border-radius:4px;padding:1px 5px;color:#D7DEE8}
+  pre{font-family:var(--mono);font-size:12px;background:#0B0E13;border:1px solid var(--border);border-radius:6px;padding:12px 14px;overflow-x:auto;color:#C9D4E0;line-height:1.5}
+  pre code{background:none;border:0;padding:0;font-size:12px}
+  .note{background:#121A24;border:1px solid #1E3348;border-left:3px solid var(--info);border-radius:6px;padding:12px 16px;color:#BBD0E6;font-size:13px;margin:18px 0}
+  .note b{color:#DCE9F7}
+  .warnbox{background:#1C1408;border:1px solid #4A3D18;border-left:3px solid var(--warn);border-radius:6px;padding:12px 16px;color:#E8D9B4;font-size:13px;margin:18px 0}
+  .warnbox b{color:#F5E6BF}
+  .okbox{background:#0B1A12;border:1px solid #1A4A2C;border-left:3px solid var(--pos);border-radius:6px;padding:12px 16px;color:#BFE8CE;font-size:13px;margin:18px 0}
+  .okbox b{color:#D7F3E1}
+  .small{font-size:12px;color:var(--muted)}
+  footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--border);color:var(--dim);font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="eyebrow">Perf audit · independent re-verification · lane-26</div>
+  <h1>Alphashri: verification of the four concurrency Highs</h1>
+  <p class="sub">Read-only re-derivation of findings C1–C4 from the earlier concurrency audit. The repository was read first; the earlier report (<code>/workspaces/perf-audit/concurrency.html</code>, head <code>f14fb0a3e</code>) was opened only afterwards for comparison. Every verdict below is backed by line-level evidence from the current tree, and where cheap, by an executable check.</p>
+  <div class="meta">
+    <span class="chip">Worktree <b>/workspaces/perf-lanes/lane-26</b></span>
+    <span class="chip">HEAD <b>6f5cd4159</b> (perf/lane-26)</span>
+    <span class="chip">Briefed head <b>e6337aa6d</b></span>
+    <span class="chip">Date <b>2026-12-23</b></span>
+    <span class="chip">Mode <b>read-only</b></span>
+    <span class="chip">Checked <b>4 findings</b></span>
+  </div>
+</header>
+
+<div class="note"><b>Head note.</b> The brief said the worktree is at <code>e6337aa6d</code>, but the checked-out HEAD is <code>6f5cd4159</code> on <code>perf/lane-26</code>; <code>e6337aa6d</code> is on other lanes and is not an ancestor (lane-26 branched at <code>3167be80e</code>). This does not weaken the verification: <code>git diff</code> over the nine files involved in C1–C4 is <b>empty</b> between <code>f14fb0a3e</code>, <code>e6337aa6d</code> and the current HEAD, so the audited code is byte-identical across all three heads.</div>
+
+<div class="cards">
+  <div class="card"><div class="n">4</div><div class="l">Findings checked</div></div>
+  <div class="card"><div class="n hi">4</div><div class="l">Confirmed</div></div>
+  <div class="card"><div class="n ok">0</div><div class="l">Refuted (finding level)</div></div>
+  <div class="card"><div class="n vi">2</div><div class="l">Sub-claims corrected</div></div>
+  <div class="card"><div class="n me">0</div><div class="l">Mitigated by recent commits</div></div>
+</div>
+
+<h2><span class="idx">1</span>Verdict table</h2>
+<p class="lede">Verdicts are mine, from the current tree. "Mitigation" means a change in the audited history that removes or materially bounds the mechanism. Existing bounds that predate the audit are listed under each finding, not counted as mitigations.</p>
+
+<div class="panel">
+<table>
+  <thead><tr><th>#</th><th>Original claim</th><th>Verdict</th><th>My severity</th><th>Mitigation in recent commits</th></tr></thead>
+  <tbody>
+    <tr>
+      <td class="ref">C1</td>
+      <td>Blocking waits pin the shared default executor, starving every <code>asyncio.to_thread</code> caller</td>
+      <td><span class="tag t-conf">Confirmed</span></td>
+      <td><span class="tag t-hi">High</span></td>
+      <td>None. Two of four cited call sites reproduce; one cited path is unreachable in this tree.</td>
+    </tr>
+    <tr>
+      <td class="ref">C2</td>
+      <td>Global jobs <code>RLock</code> held across SQLite/Redis/SSE, and entered from the event loop by <code>POST /scan</code></td>
+      <td><span class="tag t-conf">Confirmed</span></td>
+      <td><span class="tag t-hi">High</span></td>
+      <td>None. No commit after the branch point touched <code>jobs.py</code> or <code>chart_patterns.py</code>.</td>
+    </tr>
+    <tr>
+      <td class="ref">C3</td>
+      <td>Instrument-master lock held across a ~48 MB JSON parse (and a 30 s download), reachable from async option routes</td>
+      <td><span class="tag t-conf">Confirmed</span></td>
+      <td><span class="tag t-hi">High</span></td>
+      <td>None. No startup preload; no off-loop move for the option routes.</td>
+    </tr>
+    <tr>
+      <td class="ref">C4</td>
+      <td>Live-feed subscriber registry mutated under a lock but read without one; dead feed never replaced</td>
+      <td><span class="tag t-part">Confirmed / partial</span></td>
+      <td><span class="tag t-me">Medium</span></td>
+      <td>None. Dead-feed reuse and unlocked read are real; the claimed dict-mutation crash is refuted.</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<h2><span class="idx">2</span>Finding-by-finding evidence</h2>
+
+<section class="finding" id="c1">
+  <div class="fhead"><span class="id">C1</span><span class="tag t-conf">Confirmed</span><span class="tag t-hi">High</span><h3>Blocking waits pin the shared default executor, starving every <code>asyncio.to_thread</code> caller</h3></div>
+  <div class="fbody">
+    <h4>Evidence in the current tree</h4>
+    <ul class="ev">
+      <li><code>stock-screener-ui/api/reports_api/fyers_ws.py:282</code> <span class="what">— <code>item = await loop.run_in_executor(None, self.q.get)</code>. The queue is a <code>threading.Queue</code> (<code>fyers_ws.py:200</code>); <code>get()</code> has no timeout. One default-executor worker is parked for the whole lifetime of every Fyers WS connection.</span></li>
+      <li><code>stock-screener-ui/api/chart_patterns.py:3792-3795</code> <span class="what">— <code>_drain_stream_queue</code> does <code>loop.run_in_executor(None, lambda: out.get(timeout=_STREAM_HEARTBEAT_SEC))</code> with <code>_STREAM_HEARTBEAT_SEC = 15.0</code> (<code>:3569</code>). Each open results/watch SSE stream occupies a worker nearly continuously: it is released on <code>queue.Empty</code> only to be re-acquired immediately.</span></li>
+      <li><code>stock-screener-ui/api/market_screen/snapshot.py:206, 1965, 2256-2260, 2524</code> + <code>api/market_screen/router.py:479</code> <span class="what">— the async market-snapshot route runs <code>build_snapshot</code> in <code>asyncio.to_thread</code>; inside it, <code>_compute_once</code> blocks on a 2-slot <code>BoundedSemaphore</code> and singleflight losers block on <code>inf["event"].wait()</code> for up to <code>_SINGLEFLIGHT_WAIT_SEC = 60 s</code> (<code>:106</code>). Every waiter is a default-executor worker.</span></li>
+      <li><code>stock-screener-ui/market_data/global_cache.py:208-209</code> <span class="what">— singleflight followers block on <code>flight.lock</code> with no timeout. <b>However</b>, <code>cached_global</code>/<code>GlobalTTLCache.get_or_fetch</code> has no production caller in this tree (only tests), so this instance is currently unreachable.</span></li>
+    </ul>
+    <h4>Executable check</h4>
+    <p>A bounded reproduction with a 4-worker pool and short timeouts. Four tasks park on <code>queue.get()</code>; an unrelated <code>asyncio.to_thread</code> call is then submitted with a 1 s timeout. The script always terminates (sentinels released in <code>finally</code>).</p>
+<pre><code>import asyncio, queue, time
+from concurrent.futures import ThreadPoolExecutor
+
+async def main():
+    loop = asyncio.get_running_loop()
+    loop.set_default_executor(ThreadPoolExecutor(max_workers=4))
+    q = queue.Queue()
+    pumps = [asyncio.ensure_future(loop.run_in_executor(None, q.get)) for _ in range(4)]
+    await asyncio.sleep(0.2)
+    try:
+        res = await asyncio.wait_for(asyncio.to_thread(lambda: "ran"), timeout=1.0)
+        print("unrelated to_thread ran:", res)
+    except asyncio.TimeoutError:
+        print("unrelated to_thread STARVED (timeout after 1.0s)")
+    finally:
+        for _ in range(4):
+            q.put(None)
+        await asyncio.wait_for(asyncio.gather(*pumps), timeout=2)
+
+asyncio.run(main())</code></pre>
+<pre><code>RESULT: unrelated to_thread STARVED (timeout after 1.0s)
+# this host: 4 vCPU -> default executor cap is min(32, cpu+4) = 8 workers</code></pre>
+    <h4>Verdict</h4>
+    <p><b>CONFIRMED.</b> The mechanism is real and reproduced: blocking waits submitted to the default executor consume every worker, and unrelated <code>to_thread</code> work times out. The Fyers pump is the strongest instance (unbounded wait, one worker per connection); the SSE drain is next (15 s cycles, effectively continuous); the snapshot semaphore/singleflight waiters are bounded but can pin workers for up to 60 s. The <code>global_cache</code> instance is not reachable in this tree.</p>
+  </div>
+</section>
+
+<section class="finding" id="c2">
+  <div class="fhead"><span class="id">C2</span><span class="tag t-conf">Confirmed</span><span class="tag t-hi">High</span><h3>Global jobs <code>RLock</code> is held across SQLite, Redis and SSE work — and is entered from the event loop by <code>POST /scan</code></h3></div>
+  <div class="fbody">
+    <h4>Evidence in the current tree</h4>
+    <ul class="ev">
+      <li><code>stock-screener-ui/chart_patterns/jobs.py:89</code> <span class="what">— one process-wide <code>_lock = threading.RLock()</code>.</span></li>
+      <li><code>stock-screener-ui/api/chart_patterns.py:3062-3063, 3234-3239</code> <span class="what">— <code>@router.post("/scan")</code> is <code>async def create_scan</code> and calls <code>jobs.submit(...)</code> directly on the event loop.</span></li>
+      <li><code>stock-screener-ui/chart_patterns/jobs.py:289-339</code> <span class="what">— <code>submit</code> holds <code>_lock</code> while it calls <code>cancel()</code> (<code>:306</code>), <code>_refresh_positions_locked()</code> (<code>:334</code>) and then <code>_persist</code>/<code>_mirror</code>/<code>_notify</code>/<code>_maybe_start_locked</code> (<code>:335-338</code>).</span></li>
+      <li><code>stock-screener-ui/chart_patterns/jobs.py:172-180</code> <span class="what">— <code>_refresh_positions_locked</code> loops over pending jobs doing <code>_persist</code> (SQLite), <code>_mirror</code> (Redis) and <code>_notify</code> (SSE) per job, all inside the lock holder.</span></li>
+      <li><code>stock-screener-ui/chart_patterns/jobs.py:385-413</code> <span class="what">— <code>update_state</code> holds <code>_lock</code> across <code>store.get_job</code>, <code>_mirror</code>, <code>_persist</code> and <code>_notify</code>.</span></li>
+      <li><code>stock-screener-ui/chart_patterns/jobs.py:453-484</code> <span class="what">— <code>cancel</code> holds the same lock across <code>store.get_job</code>, <code>_persist</code>, <code>_mirror</code>, <code>_notify</code>; it is itself called under the lock from <code>submit</code>.</span></li>
+      <li><code>stock-screener-ui/chart_patterns/store.py:535-577</code> <span class="what">— <code>save_job</code> is a SQLAlchemy SQLite session: query, commit, refresh.</span></li>
+      <li><code>stock-screener-ui/db/database.py:55-62</code> <span class="what">— <code>SQLITE_BUSY_TIMEOUT_MS</code> defaults to <b>30000</b>, so a writer can wait 30 s inside <code>save_job</code> while holding <code>_lock</code>.</span></li>
+      <li><code>stock-screener-ui/cache/redis_client.py:127-128</code> <span class="what">— the synchronous Redis client uses <code>socket_connect_timeout=5</code>, <code>socket_timeout=5</code>; <code>_mirror</code> calls <code>cache_set</code> under the lock.</span></li>
+    </ul>
+    <h4>Interleaving</h4>
+    <p>A scan worker is in <code>update_state</code> holding <code>_lock</code>, and its SQLite commit waits on the database write lock (up to 30 s). A user hits <code>POST /api/chart-patterns/scan</code>; <code>submit</code> runs on the event loop and blocks on <code>_lock</code> for the remainder. No other coroutine, SSE heartbeat or notifier tick runs during that window. The lock also serialises every job transition behind Redis latency.</p>
+    <h4>Verdict</h4>
+    <p><b>CONFIRMED.</b> The lock is genuinely held across SQLite and Redis I/O, and the event loop acquires it directly from an async handler. The 30 s figure is the configured SQLite busy timeout (default), not an observed freeze. Scope correction: the SSE <code>_notify</code> component is non-blocking (<code>publish_status</code> uses short locks and <code>call_soon_threadsafe</code>), so the freeze risk comes from SQLite/Redis, not SSE.</p>
+  </div>
+</section>
+
+<section class="finding" id="c3">
+  <div class="fhead"><span class="id">C3</span><span class="tag t-conf">Confirmed</span><span class="tag t-hi">High</span><h3>Instrument-master lock held across a ~48 MB JSON parse (and a 30 s download), reachable from async option routes</h3></div>
+  <div class="fbody">
+    <h4>Evidence in the current tree</h4>
+    <ul class="ev">
+      <li><code>utils/instrument_master.py:31, 62-85</code> <span class="what">— <code>_LOCK</code> is a plain <code>threading.Lock</code>; <code>_entry</code> acquires it and then opens and <code>json.load</code>s the whole master inside the critical section (<code>:67-69</code>). Every other caller waits on the same lock.</span></li>
+      <li><code>utils/instrument_master.py:104-107</code> <span class="what">— <code>get_view</code> re-acquires <code>_LOCK</code> and runs the projection <code>builder(entry.rows)</code> while holding it, so the first projection is a second full-master pass under the lock.</span></li>
+      <li><code>stock-screener-ui/api/options.py:210-220, 241-251</code> <span class="what">— <code>get_instrument_key</code> looks up F&amp;O stock underlyings via <code>_stock_instrument_map()</code>, which calls <code>instrument_master.get_view(...)</code>.</span></li>
+      <li><code>stock-screener-ui/api/options.py:540-558, 759-764, 1210-1217</code> <span class="what">— async routes <code>get_expiries</code>, <code>_fetch_chain_rows</code> (shared by /chain and /positioning) and <code>get_spot_price</code> call <code>get_instrument_key</code> inline on the event loop.</span></li>
+      <li><code>stock-screener-ui/market_data/global_instruments.py:56, 125-128, 200-224</code> <span class="what">— the sibling singleton holds <code>_lock</code> across <code>urlopen</code> with <code>DOWNLOAD_TIMEOUT_SECONDS = 30.0</code> and the index build; callers include <code>market_data/providers/upstox_global.py</code>.</span></li>
+      <li><span class="what">No startup preload of <code>instrument_master</code> exists in <code>stock-screener-ui/api_server_fastapi.py</code> (grep: no match), so the first option request can trigger the cold parse on the loop.</span></li>
+    </ul>
+    <h4>Measured facts</h4>
+    <p>The master is not checked into this worktree (<code>.gitignore:69</code>); the copy in <code>/workspaces/Alphashri/upstox_trader/config_and_utils/nse_instruments.json</code> is <b>46.4 MiB</b> and <code>json.load</code> took <b>0.64 s</b> on this 4-vCPU host. That is a single-hit loop stall plus lock contention, not a multi-second one on this hardware; on the documented 2-vCPU Codespace it will be slower.</p>
+    <h4>Verdict</h4>
+    <p><b>CONFIRMED.</b> The lock is held across the parse and across view construction; the async option routes reach it inline. The exact size is 46.4 MiB (the "~48 MB" claim is accurate), and the 30 s download-under-lock for global instruments is confirmed. Severity is High for tail impact (all instrument consumers serialise behind one parse), even though the measured parse is sub-second here.</p>
+  </div>
+</section>
+
+<section class="finding" id="c4">
+  <div class="fhead"><span class="id">C4</span><span class="tag t-part">Confirmed / partial</span><span class="tag t-me">Medium</span><h3>Live-feed subscriber registry is mutated under a lock but read without one; a dead feed is never replaced</h3></div>
+  <div class="fbody">
+    <h4>Evidence in the current tree</h4>
+    <ul class="ev">
+      <li><code>stock-screener-ui/api/paper/live_stream.py:264-266</code> <span class="what">— <code>broadcast()</code> snapshots <code>list(self.subscribers.values())</code> from the Upstox callback thread with no lock; the hub lock is not involved.</span></li>
+      <li><code>stock-screener-ui/api/paper/live_stream.py:356-374</code> <span class="what">— <code>subscribe</code> mutates <code>feed.subscribers</code> under <code>_hub._lock</code> and starts the feed thread inside it; there is no liveness check before reusing <code>self._feeds[keys]</code>.</span></li>
+      <li><code>stock-screener-ui/api/paper/live_stream.py:376-383</code> <span class="what">— <code>unsubscribe</code> pops the subscriber and stops the feed under the same lock.</span></li>
+      <li><code>stock-screener-ui/api/paper/live_stream.py:268-338</code> <span class="what">— on any exception <code>_run</code> logs, broadcasts an error and exits its thread in <code>finally</code>; nothing removes the feed from <code>_feeds</code>, and <code>grep is_alive</code> over the file returns nothing.</span></li>
+      <li><code>stock-screener-ui/api/paper/live_stream.py:450, 470</code> <span class="what">— <code>_hub.subscribe</code>/<code>_hub.unsubscribe</code> are called directly from the async generator on the event loop (the lock hold is short, so this is not a loop-freeze issue).</span></li>
+    </ul>
+    <h4>What holds and what does not</h4>
+    <p><b>Holds:</b> the registry is read without the lock that guards mutation, and a failed feed stays in <code>_feeds</code> forever. A later subscriber for the same key tuple attaches to a thread that is gone and silently receives no prices until every old subscriber leaves. That is a real availability bug.</p>
+    <p><b>Does not hold:</b> the claimed <code>RuntimeError: dictionary changed size during iteration</code>. <code>list(self.subscribers.values())</code> executes entirely in C while holding the GIL, so a mutation from another Python thread cannot interleave inside it. A 1 s two-thread stress test (mutator vs. repeated <code>list(d.values())</code>) produced no error. <code>_Subscriber.offer</code> also re-checks <code>closed</code> and tolerates a closed loop, so delivering to a just-unsubscribed subscriber is a no-op.</p>
+    <h4>Verdict</h4>
+    <p><b>CONFIRMED for dead-feed reuse and unsynchronised reads; REFUTED for the crash mechanism.</b> I assess this Medium: no process-level failure, but silent data loss for subscribers and a lock-discipline bug that should still be fixed (snapshot under lock, check <code>thread.is_alive()</code>, replace dead feeds, never start/stop threads while holding the hub lock).</p>
+  </div>
+</section>
+
+<h2><span class="idx">3</span>False positives and corrections</h2>
+<div class="panel">
+<table>
+  <thead><tr><th>Claim</th><th>Status</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>C4: dict mutation during <code>list(...)</code> raises <code>RuntimeError</code> and kills the feed</td><td><span class="tag t-ref">Refuted</span></td><td>The snapshot is built in C under the GIL; concurrent mutation cannot interleave. Stress test produced no error. The dead-feed consequence is still real.</td></tr>
+    <tr><td>C1: singleflight followers pin workers via <code>global_cache</code></td><td><span class="tag t-unv">Unreachable</span></td><td>No production caller of <code>cached_global</code>/<code>get_or_fetch</code> exists in this tree (tests only). The unbounded wait at <code>global_cache.py:208-209</code> is real code but dead in production.</td></tr>
+    <tr><td>C1: snapshot singleflight waiters "block without a timeout"</td><td><span class="tag t-part">Corrected</span></td><td><code>_SINGLEFLIGHT_WAIT_SEC = 60.0</code> (<code>snapshot.py:106, 2260</code>) bounds the wait. It still pins a worker for up to 60 s, so the starvation mechanism stands; only the "no timeout" detail is stale.</td></tr>
+    <tr><td>C1: SSE drain pins a worker "continuously"</td><td><span class="tag t-part">Corrected</span></td><td>The wait is <code>out.get(timeout=15)</code> with a heartbeat on <code>Empty</code>. The worker is released every 15 s and immediately re-acquired, so occupancy is near-continuous while the client is connected, but it is a bounded wait, not an unbounded one.</td></tr>
+    <tr><td>C2: SSE <code>_notify</code> contributes to the lock-across-I/O freeze</td><td><span class="tag t-part">Scoped down</span></td><td><code>publish_status</code> is non-blocking by construction (short locks, <code>call_soon_threadsafe</code>, <code>put_nowait</code>-style delivery). SQLite <code>_persist</code> and Redis <code>_mirror</code> are the blocking components.</td></tr>
+    <tr><td>C3: "~48 MB" master</td><td><span class="tag t-conf">Accurate</span></td><td>Measured 46.4 MiB, 91,726 rows, 0.64 s parse on this host. Not a false positive; the magnitude is right.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2><span class="idx">4</span>Mitigation check against recent commits</h2>
+<div class="panel">
+<table>
+  <thead><tr><th>Check</th><th>Result</th></tr></thead>
+  <tbody>
+    <tr><td><code>git diff --stat e6337aa6d HEAD -- &lt;nine C1–C4 files&gt;</code></td><td>Empty output — the audited files are identical.</td></tr>
+    <tr><td><code>git diff --stat f14fb0a3e HEAD -- &lt;same files&gt;</code></td><td>Empty output — identical to the earlier report's head as well.</td></tr>
+    <tr><td><code>git log --oneline -3 -- &lt;each file&gt;</code></td><td>No commit newer than the branch point touches any of the nine files; the last relevant change is <code>f741d11bb</code> ("perf: backend caching, indexes, async offloads…"), which is already included and did not remove these mechanisms.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="warnbox"><b>No mitigation found.</b> Wave-2 perf work did not touch the C1–C4 code paths. What exists are pre-existing bounds, not fixes: SSE drain 15 s heartbeat timeout, snapshot singleflight 60 s wait, snapshot compute semaphore of 2, Redis 5 s socket timeout, SQLite <code>busy_timeout</code> 30 s (which is exactly what caps the C2 freeze), and a 15 s Fyers queue drain only on the producer side. The Fyers <code>q.get</code> itself remains unbounded.</div>
+
+<div class="okbox"><b>What would close each finding.</b> C1: bridge thread queues with <code>call_soon_threadsafe</code> into <code>asyncio.Queue</code> (or per-subsystem executors) and add timeouts. C2: <code>await asyncio.to_thread(jobs.submit, …)</code> plus release the lock before persist/mirror/notify. C3: single-flight the parse outside the lock and move option-route lookups to <code>to_thread</code>; serve the disk cache before any download. C4: guard the subscriber snapshot with the feed lock, check liveness, and replace dead feeds.</div>
+
+<footer>
+  Independent verification · read-only audit of <code>/workspaces/perf-lanes/lane-26</code> at HEAD <code>6f5cd4159</code> · 2026-12-23 · earlier report: <code>/workspaces/perf-audit/concurrency.html</code> (head <code>f14fb0a3e</code>) · no tracked files modified.
+</footer>
+
+</div>
+</body>
+</html>
