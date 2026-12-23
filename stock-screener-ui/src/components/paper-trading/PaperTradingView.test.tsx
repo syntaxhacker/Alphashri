@@ -149,12 +149,14 @@ describe("PaperTradingView", () => {
       expect(live).toHaveClass("md:overflow-hidden");
     });
 
-    test("settings content is a flex child scrollport, not an auto-height div", () => {
+    test("settings content is a flex child scrollport, not an auto-height div", async () => {
       mockStateStore.currentView = "settings";
       r();
-      const scroller = document.querySelector(".paper-settings-scroll") as HTMLElement;
-      expect(scroller).toHaveClass("flex-1");
-      expect(scroller).toHaveClass("min-h-0");
+      await waitFor(() => {
+        const scroller = document.querySelector(".paper-settings-scroll") as HTMLElement;
+        expect(scroller).toHaveClass("flex-1");
+        expect(scroller).toHaveClass("min-h-0");
+      });
     });
   });
 
@@ -167,19 +169,19 @@ describe("PaperTradingView", () => {
   });
 
   describe("view switching", () => {
-    test("History view displays history table and chart", () => {
+    test("History view displays history table and chart", async () => {
       mockStateStore.currentView = "history";
       r();
-      expect(screen.getByTestId("paper-history-panel")).toBeInTheDocument();
-      expect(screen.getByTestId("paper-history-table")).toBeInTheDocument();
+      expect(await screen.findByTestId("paper-history-panel")).toBeInTheDocument();
+      expect(await screen.findByTestId("paper-history-table")).toBeInTheDocument();
       expect(screen.getByTestId("paper-chart")).toBeInTheDocument();
     });
 
-    test("Settings view displays settings panel", () => {
+    test("Settings view displays settings panel", async () => {
       mockStateStore.currentView = "settings";
       r();
-      expect(screen.getByTestId("paper-settings-panel")).toBeInTheDocument();
-      expect(screen.getByTestId("paper-settings")).toBeInTheDocument();
+      expect(await screen.findByTestId("paper-settings-panel")).toBeInTheDocument();
+      expect(await screen.findByTestId("paper-settings")).toBeInTheDocument();
     });
   });
 
