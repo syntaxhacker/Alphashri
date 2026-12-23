@@ -45,6 +45,22 @@ Without both the user's approval **and** the `MAIN-AGENT EXCEPTION:` label, no e
 
 Everything below in this file describes the work; it does not grant the main agent a licence to perform it.
 
+## 🔁 Parallel lanes - checking and refilling
+
+How a multi-lane wave runs and how to keep it healthy.
+
+**Layout.** One sparse git worktree per lane: `/workspaces/perf-lanes/lane-NN`, branch `perf/lane-NN`, sharing the main checkout's `.venv`/`node_modules` through symlinks (never reinstall dependencies per lane).
+
+**Check a lane** - never trust a lane report alone, especially after a restart (a killed run can leave uncommitted work behind):
+- `git -C /workspaces/perf-lanes/lane-NN status --porcelain` - clean, or leftovers from a killed run
+- `git -C /workspaces/perf-lanes/lane-NN log --oneline -3` - did it really commit?
+- `git -C /workspaces/perf-lanes/lane-NN rev-parse --abbrev-ref HEAD` - is it on `perf/lane-NN`?
+- Count in-flight lanes from the subagent session list (idle flag), not by polling logs - never poll a running lane.
+
+**Refill one lane.** Exactly one task per lane. The brief must contain: repo + worktree path + branch; a start from the current integration branch (`git fetch origin && git reset --hard origin/<integration-branch>` - whatever branch the main agent is assembling, e.g. `perf/next-wave` during a wave; a lane branch is scratch and gets cherry-picked); "read AGENTS.md"; file ownership (only your files, never other worktrees or the main checkout); native tools; targeted tests only; commit on the lane branch and **never push/rebase/switch**; delete scratch DBs/`__pycache__`; and the <=10-line report (finding, fix, before/after numbers, tests+totals, risk, commit sha). The shared dev app (`:8765` API / `:5173` UI) is **read-only** for lanes - never restart it; anything that needs its own server uses private ports. Prefer independent areas per lane so cherry-picks stay conflict-free.
+
+**Integrate a lane.** Review the report against its diff (`git show <sha>`), then cherry-pick into the integration branch in the main checkout. On a conflict, combine both sides (never drop either intent), run the affected tests, then `git cherry-pick --continue`. Keep only structural wins or measured gains; otherwise report NOT-REPRODUCED. Pushes cancel the in-flight CI run, so push after a run finishes or batch several commits. Keep ~10 lanes in flight; pause refilling when the user asks or while a long CI run must finish.
+
 ## Start here
 
 - **[`docs/AGENT_QUICKSTART.md`](./docs/AGENT_QUICKSTART.md)** — commands, folder map, unit/E2E/backend recipes, fixtures. Read this before exploring the tree.
