@@ -238,6 +238,9 @@ class TestSnapshotClosed:
         monkeypatch.setattr(fyers_data, "_quote_spot", lambda *a, **k: (100.0, 0.5))
         monkeypatch.setattr(fyers_data, "_CACHE", {})
         monkeypatch.setattr(fyers_data, "_closed_snapshot_day", None)
+        # The rebuild's inter-ticker pacing is production back-off for
+        # Cloudflare; with every transport faked it is 23 x 0.8s of pure sleep.
+        monkeypatch.setattr(fyers_data, "_REBUILD_GAP", 0)
 
         def fake_get_chain(t, *a, **k):
             calls.append(t)
