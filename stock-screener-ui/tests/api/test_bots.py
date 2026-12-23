@@ -1887,3 +1887,22 @@ class TestBotSummary:
         assert data[0]["running"] is False
         assert data[0]["pid"] is None
         assert data[0]["status"] == "UNKNOWN"
+
+
+def test_load_bot_snapshot_logs_corrupt_json(tmp_path, monkeypatch, caplog):
+    """A corrupt snapshot is still treated as absent, but no longer silently."""
+    import logging
+
+    import api.bots_api.bots_router as bots_router_module
+
+    snapshot = tmp_path / "multi-strategy-bot-1-2.json"
+    snapshot.write_text("{not valid json")
+    monkeypatch.setattr(
+        bots_router_module, "get_bot_snapshot_path", lambda bot_id, user_id: snapshot
+    )
+
+    with caplog.at_level(logging.WARNING, logger=bots_router_module.__name__):
+        assert bots_router_module.load_bot_snapshot(2, 1) is None
+
+    assert "bot snapshot unreadable" in caplog.text
+    assert "bot=2" in caplog.text

@@ -5,6 +5,7 @@ Backtest API — routes for running, viewing, and managing backtests.
 from typing import Optional, Dict, Any, List
 from collections import OrderedDict
 import asyncio
+import logging
 import time
 
 from fastapi import APIRouter, Query, HTTPException, Depends
@@ -29,6 +30,7 @@ from backtest.walkforward_api import (
 from backtest.monte_carlo import simulate_monte_carlo
 
 _backtest_handler = BacktestRequestHandler()
+logger = logging.getLogger(__name__)
 
 
 def _base_backtest_response(data: dict) -> dict:
@@ -305,7 +307,10 @@ def _fallback_tf_candles(symbol: str, tf_id: str, tf_minutes: Optional[int] = No
             if resampled is not None and not getattr(resampled, "empty", True):
                 return resampled
     except Exception:
-        pass
+        logger.debug(
+            "backtest candles: resample fallback failed for %s %s; using direct cached read",
+            symbol, tf_id, exc_info=True,
+        )
     return _read_cached_tf_candles(symbol, tf_id)
 
 

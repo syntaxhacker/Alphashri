@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import signal
 import sys
 import os
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 from rich.console import Console
 
 console = Console()
+logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
@@ -151,8 +153,11 @@ def load_bot_snapshot(bot_id: int, user_id: int) -> Optional[dict]:
     if snapshot_path.exists():
         try:
             return json.loads(snapshot_path.read_text())
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "bot snapshot unreadable (bot=%s user=%s path=%s): %s",
+                bot_id, user_id, snapshot_path, exc,
+            )
     return None
 
 

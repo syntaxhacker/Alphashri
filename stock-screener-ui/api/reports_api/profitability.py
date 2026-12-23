@@ -28,6 +28,7 @@ empty signals, never a 500.
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +42,7 @@ from api.reports_api._time import now_iso as _now_iso
 from api.reports_api._numeric import safe_float
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
+logger = logging.getLogger(__name__)
 
 #: strategy id -> {label, hold_days}. Hold varies per pattern so the table
 #: reflects each pattern's natural horizon, not a single global exit.
@@ -370,9 +372,16 @@ def _extract_trades(
                     "hold_days": hold_days,
                 })
             except Exception:
+                logger.debug(
+                    "profitability: dropping an unreadable signal for %s %s",
+                    symbol, strategy_id, exc_info=True,
+                )
                 continue
     except Exception:
-        pass
+        logger.warning(
+            "profitability: trade extraction failed for %s %s; returning %d partial trade(s)",
+            symbol, strategy_id, len(trades), exc_info=True,
+        )
     return trades
 
 
@@ -391,6 +400,10 @@ def _read_experiment_files() -> list[dict]:
             with open(p, "r", encoding="utf-8") as f:
                 payload = json.load(f)
         except Exception:
+            logger.warning(
+                "profitability: experiment file unreadable, skipping: %s", path,
+                exc_info=True,
+            )
             continue
         try:
             candidates: list[Any] = []
@@ -419,6 +432,10 @@ def _read_experiment_files() -> list[dict]:
                     "net": round(net, 2),
                 })
         except Exception:
+            logger.debug(
+                "profitability: unreadable experiment row in %s", path,
+                exc_info=True,
+            )
             continue
     return out
 

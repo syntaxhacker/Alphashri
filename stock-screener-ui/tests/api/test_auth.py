@@ -1511,3 +1511,120 @@ class TestLoginEnumeration:
         })
         assert response.status_code == 401
         assert seen == [auth._DUMMY_PASSWORD_HASH]
+
+
+class TestAuthEmailNormalisation:
+    """Email is one account regardless of case, on write and on lookup."""
+
+    def test_register_stores_lowercased_email(self, client: TestClient, db: Session):
+        response = client.post("/api/auth/register", json={
+            "email": "Mixed.Case@Example.COM",
+            "password": VALID_PASSWORD,
+        })
+        assert response.status_code == 201, response.text
+
+        user = db.query(User).filter(User.email == "mixed.case@example.com").first()
+        assert user is not None
+        assert user.display_name == "mixed.case"
+
+    def test_register_duplicate_is_case_insensitive(self, client: TestClient):
+        first = client.post("/api/auth/register", json={
+            "email": "Dup.Case@Example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert first.status_code == 201, first.text
+
+        second = client.post("/api/auth/register", json={
+            "email": "dup.case@example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert second.status_code == 400
+
+    def test_login_is_case_insensitive(self, client: TestClient):
+        registered = client.post("/api/auth/register", json={
+            "email": "Login.Case@Example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert registered.status_code == 201, registered.text
+
+        for email in ("login.case@example.com", "LOGIN.CASE@EXAMPLE.COM"):
+            response = client.post("/api/auth/login", json={
+                "email": email,
+                "password": VALID_PASSWORD,
+            })
+            assert response.status_code == 200, (email, response.text)
+
+
+class TestAuthRegisterCommit:
+    def test_register_commit_goes_through_sqlite_lock_retry(
+        self, client: TestClient, monkeypatch
+    ):
+        import db.database as database
+
+        seen_sessions = []
+        real = database.retry_on_sqlite_lock
+
+        def recording(fn, *, session=None, **kwargs):
+            seen_sessions.append(session)
+            return real(fn, session=session, **kwargs)
+
+        monkeypatch.setattr(database, "retry_on_sqlite_lock", recording)
+
+        response = client.post("/api/auth/register", json={
+            "email": "retry-register@example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert response.status_code == 201, response.text
+        assert seen_sessions and seen_sessions[0] is not None
+
+    def test_register_unique_race_is_400_not_500(self, client: TestClient, monkeypatch):
+        from sqlalchemy.exc import IntegrityError
+
+        import db.database as database
+
+        def losing_insert(fn, *, session=None, **kwargs):
+            raise IntegrityError("INSERT", {}, Exception("UNIQUE constraint failed: users.email"))
+
+        monkeypatch.setattr(database, "retry_on_sqlite_lock", losing_insert)
+
+        response = client.post("/api/auth/register", json={
+            "email": "race-register@example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert response.status_code == 400
+        assert response.json()["detail"] == "Registration failed"
+
+
+class TestAuthSessionPruning:
+    def test_login_prunes_expired_sessions_but_keeps_live_ones(
+        self, client: TestClient, db: Session
+    ):
+        registered = client.post("/api/auth/register", json={
+            "email": "prune@example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert registered.status_code == 201, registered.text
+        user = db.query(User).filter(User.email == "prune@example.com").one()
+
+        expired = UserSession(
+            id="expired-session",
+            user_id=user.id,
+            expires_at=datetime.utcnow() - timedelta(days=1),
+        )
+        live = UserSession(
+            id="live-session",
+            user_id=user.id,
+            expires_at=datetime.utcnow() + timedelta(days=1),
+        )
+        db.add_all([expired, live])
+        db.commit()
+
+        response = client.post("/api/auth/login", json={
+            "email": "prune@example.com",
+            "password": VALID_PASSWORD,
+        })
+        assert response.status_code == 200, response.text
+
+        remaining = {row.id for row in db.query(UserSession).filter(UserSession.user_id == user.id)}
+        assert "expired-session" not in remaining
+        assert "live-session" in remaining

@@ -209,8 +209,8 @@ def _persist_disk_cache(payload: dict[str, Any], universe: object = None) -> Non
         logger.warning("market connections disk cache write failed: %s", type(exc).__name__)
         try:
             tmp.unlink(missing_ok=True)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("market connections tmp cleanup failed: %s", exc)
 
 
 def _norm(symbol: object) -> str:
@@ -247,8 +247,8 @@ def _load_aliases() -> dict[str, str]:
             for key, value in src.items():
                 if isinstance(key, str) and isinstance(value, str):
                     aliases[key.strip().upper()] = value.strip().upper()
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("symbol aliases unavailable; using built-in defaults: %s", exc)
     return aliases
 
 

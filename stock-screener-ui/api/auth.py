@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+import logging
 import math
 import os
 import secrets
@@ -22,12 +23,15 @@ import weakref
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr
-from sqlalchemy import or_, update
+from sqlalchemy import func, or_, update
 from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 import config
 
 from db.database import get_db
+
+logger = logging.getLogger(__name__)
 
 # Configuration
 # Use centralized config for security settings
@@ -460,6 +464,31 @@ def _revoke_all_sessions(db: Session, user_id: int) -> int:
     return int(result.rowcount or 0)
 
 
+def _prune_expired_sessions(db: Session) -> None:
+    """Delete expired session rows opportunistically; never break the caller.
+
+    Revoked-but-unexpired rows are deliberately kept: replay detection in
+    ``refresh_token`` needs to find them. Only rows past their expiry (already
+    unusable) are removed, so the table cannot grow without bound.
+    """
+    from db.models import UserSession as _UserSession
+
+    try:
+        removed = (
+            db.query(_UserSession)
+            .filter(_UserSession.expires_at < datetime.utcnow())
+            .delete(synchronize_session=False)
+        )
+        if removed:
+            logger.info("pruned %d expired auth session(s)", removed)
+    except Exception as exc:
+        logger.warning("auth session prune failed: %s", exc)
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
+
 def _rotate_refresh_session(db: Session, jti: str, user_id: int) -> Optional[str]:
     """Consume a refresh session exactly once and mint its successor.
 
@@ -637,6 +666,7 @@ def create_refresh_token(user_id: int, db: Session) -> str:
     token = _refresh_token_jwt(user_id, jti, expire)
 
     # Store session in database
+    _prune_expired_sessions(db)
     session = _UserSession(
         id=jti,
         user_id=user_id,
@@ -789,7 +819,7 @@ def register(
             retry_after, "Too many registration attempts. Try again later."
         )
 
-    existing_user = db.query(_User).filter(_User.email == user_data.email).first()
+    existing_user = db.query(_User).filter(func.lower(_User.email) == email).first()
     if existing_user:
         # One bcrypt comparison for the duplicate too, so the response time
         # matches a real insert, and the detail names neither the email nor
@@ -803,13 +833,30 @@ def register(
     hashed_password = hash_password(user_data.password)
 
     user = _User(
-        email=user_data.email,
+        email=email,
         hashed_password=hashed_password,
-        display_name=user_data.display_name or user_data.email.split('@')[0],
+        display_name=user_data.display_name or email.split('@')[0],
     )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
+
+    def _insert_user():
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+    # The single SQLite writer can be held by a recorder/backup at this
+    # instant; retry the transient lock like login does instead of a 500.
+    from db.database import retry_on_sqlite_lock
+
+    try:
+        retry_on_sqlite_lock(_insert_user, session=db)
+    except IntegrityError:
+        # Concurrent register won the unique-email insert after both passed
+        # the check above: same 400 as the sequential duplicate, not a 500.
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Registration failed",
+        )
 
     # Create tokens
     refresh_token = create_refresh_token(user.id, db)
@@ -843,7 +890,7 @@ def login(
     def _login_once():
         from db.models import User as _User
 
-        user = db.query(_User).filter(_User.email == credentials.email).first()
+        user = db.query(_User).filter(func.lower(_User.email) == email).first()
 
         if user is None:
             # Same bcrypt cost as the real check below: a missing account must
