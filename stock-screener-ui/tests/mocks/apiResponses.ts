@@ -641,7 +641,24 @@ export async function setupApiMocks(page: import("@playwright/test").Page) {
     });
   });
 
+  // A 401 from refresh now ends the session (correct product behaviour), so
+  // the answer must follow the mocked auth state, not registration order:
+  // loginAsTestUser marks the page authenticated, and a later setupApiMocks
+  // call must not log it out again.
   await page.route(apiRoute("auth/refresh"), async (route) => {
+    if (authStateByPage.get(page)) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          access_token: "test_access_token_12345",
+          refresh_token: "test_refresh_token_12345",
+          token_type: "bearer",
+          expires_in: 86400,
+        }),
+      });
+      return;
+    }
     await route.fulfill({
       status: 401,
       contentType: "application/json",
@@ -794,6 +811,20 @@ export async function loginAsTestUser(page: import("@playwright/test").Page) {
     localStorage.setItem("alphashri_user", JSON.stringify(user));
     localStorage.setItem("alphashri_show_market_ticker", "true");
   }, testUser);
+
+  // The header breadth pill reads the market snapshot on every shell render;
+  // unmocked, the fake token reaches the real backend and 401s.
+  await page.route(apiRoute("market/snapshot**"), async (route) => {
+    if (route.request().url().includes("/stream")) {
+      await route.fulfill({ status: 204, body: "" });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ columns: [], rows: [] }),
+    });
+  });
 
   await page.route(apiRoute("auth/me"), async (route) => {
     await route.fulfill({
