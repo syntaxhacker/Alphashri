@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wave 2 changelog</title>
+<style>
+  :root {
+    --ink: #14171a;
+    --muted: #5b6570;
+    --line: #dde2e7;
+    --bg: #f6f8fa;
+    --card: #ffffff;
+    --ok: #0a7a3d;
+    --warn: #9a5b00;
+    --bad: #b3261e;
+    --accent: #2f5d8a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 72px; }
+  h1 { font-size: 2.6rem; line-height: 1.1; margin: 0 0 6px; letter-spacing: -0.02em; }
+  h2 {
+    font-size: 1.45rem;
+    margin: 40px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--line);
+  }
+  h3 { font-size: 0.95rem; margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.05em; }
+  p.lead { color: var(--muted); font-size: 1.1rem; margin: 0; }
+  ul { margin: 0; padding-left: 20px; }
+  li { margin: 5px 0; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  code { background: #eef1f4; padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .big { font-size: 2.1rem; font-weight: 700; margin: 0; line-height: 1.15; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: #fafbfc; }
+  .c-type { width: 84px; }
+  .c-sha { width: 108px; white-space: nowrap; }
+  .muted { color: var(--muted); }
+  .scope { color: var(--muted); font-size: 0.86em; }
+  .scope::after { content: "·"; margin-left: 6px; }
+  .count { font-size: 0.95rem; font-weight: 400; color: var(--muted); }
+  nav ul { columns: 2; list-style: none; padding-left: 0; }
+  nav a { color: var(--accent); text-decoration: none; }
+  nav a:hover { text-decoration: underline; }
+  .chip {
+    display: inline-block; padding: 1px 7px; border-radius: 999px;
+    font-size: 0.72rem; font-weight: 650; letter-spacing: 0.02em;
+    border: 1px solid currentColor; white-space: nowrap;
+  }
+  .chip b { font-weight: 700; }
+  .chip.perf { color: #0a7a3d; }
+  .chip.fix { color: #b3261e; }
+  .chip.feat { color: #2f5d8a; }
+  .chip.test { color: #6b4fa0; }
+  .chip.docs { color: #5b6570; }
+  .chip.refactor { color: #9a5b00; }
+  .chip.chore { color: #7a6a00; }
+  .chip.ci { color: #a03a6b; }
+  .note { border-left: 4px solid var(--warn); background: #fff8e8; padding: 10px 14px; border-radius: 0 8px 8px 0; }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>Wave 2 changelog</h1>
+  <p class="lead">Everything on <code>perf/next-wave</code> since <code>origin/develop</code>, grouped by area for PR review.</p>
+  <table>
+    <thead>
+      <tr><th>Branch</th><th>Base</th><th>Head</th><th>Range</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>perf/next-wave</code></td><td><code>origin/develop</code></td><td><code>71dc4a560</code></td><td>197 commits, merges excluded</td></tr>
+    </tbody>
+  </table>
+  <p class="muted">Each row is the commit subject verbatim (the <code>type(scope):</code> prefix is split into the Type column and a muted scope). Nothing is paraphrased or inferred beyond the subject.</p>
+
+  <h2>Summary</h2>
+  <div class="grid">
+    <div class="card">
+      <h3>Commits by type</h3>
+      <p class="big">197</p>
+      <span class="chip perf">perf <b>78</b></span><span class="chip fix">fix <b>59</b></span><span class="chip feat">feat <b>12</b></span><span class="chip test">test <b>29</b></span><span class="chip docs">docs <b>9</b></span><span class="chip refactor">refactor <b>4</b></span><span class="chip chore">chore <b>3</b></span><span class="chip ci">ci <b>3</b></span>
+    </div>
+    <div class="card">
+      <h3>Files touched</h3>
+      <p class="big">705</p>
+      <p class="muted">distinct paths in <code>origin/develop...HEAD</code></p>
+    </div>
+    <div class="card">
+      <h3>Net diff</h3>
+      <p class="big"><span class="ok">+43,634</span> / <span class="bad">&minus;13,676</span></p>
+      <p class="muted">705 files changed, 43634 insertions(+), 13676 deletions(-)</p>
+    </div>
+    <div class="card">
+      <h3>Areas</h3>
+      <p class="big">10</p>
+      <p class="muted">one table per area below</p>
+    </div>
+  </div>
+
+  <h2>Contents</h2>
+  <nav>
+    <ul>
+      <li><a href="#live-loop">Live loop</a> <span class="muted">15</span></li><li><a href="#patterns">Patterns (scans, matrix &amp; live hits)</a> <span class="muted">31</span></li><li><a href="#screener-market">Screener &amp; market data</a> <span class="muted">16</span></li><li><a href="#paper-options-replay">Paper trading, options &amp; replay</a> <span class="muted">11</span></li><li><a href="#backtest">Backtest</a> <span class="muted">13</span></li><li><a href="#api-security">API, auth &amp; security</a> <span class="muted">27</span></li><li><a href="#storage-db">Storage, DB &amp; retention</a> <span class="muted">13</span></li><li><a href="#frontend">Frontend UI &amp; rendering perf</a> <span class="muted">25</span></li><li><a href="#tests-ci">Tests &amp; CI</a> <span class="muted">37</span></li><li><a href="#docs-ops">Docs &amp; ops</a> <span class="muted">9</span></li>
+    </ul>
+  </nav>
+
+  <h2 id="live-loop">Live loop <span class="count">15</span></h2>
+  <table>
+    <thead><tr><th class="c-type">Type</th><th>Change (commit subject)</th><th class="c-sha">Commit</th></tr></thead>
+    <tbody>
+            <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> keep cache-only recovery running on an exhausted seed slice</td><td><code>90f286474</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> charge the seed slice for upstream fetches, not cache hits</td><td><code>a044b8977</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">patterns</span> keep seed status counters exclusive and name the slice limit</td><td><code>93e254cd9</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">live</span> own WS reconnect with bounded jittered backoff and replay dedupe</td><td><code>461eccd87</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> coalesce live stream flushes and dedupe live re-emits</td><td><code>35b85db32</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">live</span> count only real data frames as WS liveness</td><td><code>2230747a3</code></td></tr>
+      <tr><td><span class="chip feat">feat</span></td><td><span class="scope">ops</span> add HTML status dashboard to the live monitor</td><td><code>2dccda6e8</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">live</span> detect stalled WS sockets with a frame heartbeat</td><td><code>f3a208c83</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">ops</span> judge live monitor poll freshness separately from seeding</td><td><code>b8b179e5c</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">patterns</span> protect ungraded live hits from the daily cap</td><td><code>49a6e810a</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> seed live rings from the candle cache before fetching</td><td><code>e9573233f</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">live</span> keep the patterns loop alive all session with a stall watchdog</td><td><code>4fbe95d57</code></td></tr>
+      <tr><td><span class="chip feat">feat</span></td><td><span class="scope">ops</span> add live pattern monitor and HTML runbook</td><td><code>4fbde04c2</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">ws</span> cap public news/sector sockets; keep finite-float schema stable</td><td><code>c81e54886</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">patterns</span> make live seeding a budget-limited T0..T4 queue</td><td><code>e6337aa6d</code></td></tr>
+    </tbody>
+  </table>
+  <h2 id="patterns">Patterns (scans, matrix &amp; live hits) <span class="count">31</span></h2>
+  <table>
+    <thead><tr><th class="c-type">Type</th><th>Change (commit subject)</th><th class="c-sha">Commit</th></tr></thead>
+    <tbody>
+            <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> bound matrix cache and live overlay anchors</td><td><code>4b1c54350</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> keep matrix rows, rail entries and summary identity across polls</td><td><code>a51f33d11</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> content-equal poll rows in live feed and card grid</td><td><code>b4e0ef6e0</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> content-equal matrix cell diff and per-cell live overlay memo</td><td><code>796d959da</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> skip mini-chart repaints for content-equal poll updates</td><td><code>fe85cf424</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">patterns</span> a11y pass on matrix, live hits feed and card grid</td><td><code>12ad97aa9</code></td></tr>
+      <tr><td><span class="chip feat">feat</span></td><td><span class="scope">patterns</span> animate live feed exits and value updates</td><td><code>2c9d78a36</code></td></tr>
+      <tr><td><span class="chip feat">feat</span></td><td><span class="scope">patterns</span> wire live breaking overlay into the all-timeframes matrix</td><td><code>9cec61c73</code></td></tr>
+      <tr><td><span class="chip feat">feat</span></td><td><span class="scope">patterns</span> expandable live hits with animated disclosure</td><td><code>40adb461f</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">chart-patterns</span> bound the candle disk cache by age and size</td><td><code>f9553ce53</code></td></tr>
+      <tr><td><span class="chip feat">feat</span></td><td><span class="scope">patterns</span> live-only filter and newest-live-first sort in the card grid</td><td><code>9460e8ef5</code></td></tr>
+      <tr><td><span class="chip feat">feat</span></td><td><span class="scope">patterns</span> live breaking overlay for the all-timeframes matrix</td><td><code>f0977b8a4</code></td></tr>
+      <tr><td><span class="chip feat">feat</span></td><td><span class="scope">patterns</span> animate the live hits feed entrance</td><td><code>c223ff86c</code></td></tr>
+      <tr><td><span class="chip feat">feat</span></td><td><span class="scope">patterns</span> live badge and one-shot glow on fresh live grid cards</td><td><code>c735e26aa</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">patterns</span> keep watch state across tabs, honest empty and queue copy</td><td><code>c9b8e621c</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">patterns</span> keep the pattern view painted under the card entrance animation</td><td><code>0c38f25de</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">patterns</span> keep scan results mounted across tabs, contain shell overflow</td><td><code>f14fb0a3e</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">patterns</span> bound card width and keep Details from stretching the row</td><td><code>216e121ac</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">patterns</span> keep toolbar controls readable and reachable</td><td><code>a36dd5bd0</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">patterns</span> even TF columns and pinned edges in the all-timeframes matrix</td><td><code>565c90197</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> keep list rows stable across index shifts and equal refetches</td><td><code>3167be80e</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> key grid rows by hit identity, not array reference</td><td><code>1a679b312</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> merge streamed results into newest-first order incrementally</td><td><code>cfdfd3c5c</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> memoize card selection, reuse mini-chart instance</td><td><code>1769693b8</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> update TF-column matrix per cell, not per refresh</td><td><code>ad151003f</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> field-scoped store subscriptions for the scan toolbar</td><td><code>2f72b903a</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">chart-patterns</span> dedupe concurrent loads, add latest-wins guards</td><td><code>308abb6de</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">chart-patterns</span> one page statement per matrix timeframe</td><td><code>85168704c</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">chart-patterns</span> read close positionally in window_mean</td><td><code>b03325169</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">chart-patterns</span> back off scan-job polling for long scans</td><td><code>b0b74887e</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">chart-patterns</span> memoize the full ATR series per frame and period</td><td><code>835cbcc3b</code></td></tr>
+    </tbody>
+  </table>
+  <h2 id="screener-market">Screener &amp; market data <span class="count">16</span></h2>
+  <table>
+    <thead><tr><th class="c-type">Type</th><th>Change (commit subject)</th><th class="c-sha">Commit</th></tr></thead>
+    <tbody>
+            <tr><td><span class="chip perf">perf</span></td><td><span class="scope">screener</span> share one 52W high-column read across touch stats</td><td><code>2d2a8e388</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">market</span> share one rows encode between snapshot body and ETag</td><td><code>934c47a90</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">screener</span> scan 52W touch recency positionally, no frame copy</td><td><code>28c2eacd3</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">levels</span> wait out the tape-settling buffer before the 52W batch</td><td><code>0ece12232</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">screener</span> keep result rows stable across equal poll ticks</td><td><code>06f3476b9</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">screener</span> one table scrollport, legible symbol column, full checkbox hit area</td><td><code>d598c88dc</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">screener</span> keep sections and columns stable across ticks</td><td><code>7fdac8955</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">screener</span> virtualize large result tables</td><td><code>8def2a042</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">correlation</span> read and write the result cache off the event loop</td><td><code>8322c32f0</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">sector-history</span> offload payload build and cache I/O from the event loop</td><td><code>2afe850e6</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">movers</span> resolve instrument keys off the event loop</td><td><code>3ad66ea9b</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">notifier</span> bound bulk reads and back off US snapshot on missing TV cookies (#3 #10)</td><td><code>8d3590aad</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">levels</span> rank pattern-matrix job candidates in SQL</td><td><code>1a73792fd</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">symbols</span> index the instrument master and bound local search top-K</td><td><code>7b2f6dc75</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">market-screen</span> map missing TV cookies to retryable 503 and warn once</td><td><code>c5ef9c25d</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">news</span> bound caller-supplied page sizes on news reads</td><td><code>57018723b</code></td></tr>
+    </tbody>
+  </table>
+  <h2 id="paper-options-replay">Paper trading, options &amp; replay <span class="count">11</span></h2>
+  <table>
+    <thead><tr><th class="c-type">Type</th><th>Change (commit subject)</th><th class="c-sha">Commit</th></tr></thead>
+    <tbody>
+            <tr><td><span class="chip perf">perf</span></td><td><span class="scope">options</span> return the chain pre-encoded to skip jsonable_encoder</td><td><code>bcdb3f885</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">paper</span> make the DB close fallback atomic across processes</td><td><code>6c157a9df</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">paper</span> serialize SharedPortfolioManager ledger mutations</td><td><code>441a22c44</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">options</span> keep chain rows stable across equal refresh ticks</td><td><code>ae5731ce1</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">paper</span> credit a short&#x27;s P&amp;L to cash and equity instead of debiting it</td><td><code>9142cace2</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">replay</span> bound SSE queue and stop buffering after client disconnect</td><td><code>3ea429683</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">paper-trading</span> coalesce live price ticks into one write per frame</td><td><code>258d92aa6</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">paper</span> share one Upstox feed across SSE subscribers</td><td><code>66b89233b</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">replay</span> clear pending zoom timers on dispose</td><td><code>793be274a</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">replay</span> bound the NSE 1m session memo (LRU)</td><td><code>9fa4f0f98</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">replay</span> session-aware daily-bar memo</td><td><code>f02a99d75</code></td></tr>
+    </tbody>
+  </table>
+  <h2 id="backtest">Backtest <span class="count">13</span></h2>
+  <table>
+    <thead><tr><th class="c-type">Type</th><th>Change (commit subject)</th><th class="c-sha">Commit</th></tr></thead>
+    <tbody>
+            <tr><td><span class="chip perf">perf</span></td><td><span class="scope">backtest</span> share WFO/MC lifecycle; dedupe identical runs, structured MC 500</td><td><code>e1435da39</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">backtest</span> drop repeated progress frames before they fan out</td><td><code>741e272f0</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">backtest</span> robust job lifecycle - finally cleanup, dedupe, structured 500</td><td><code>078b0ab9c</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">backtest</span> per-symbol stats via compute_stats; property-test summary stats</td><td><code>0d435d9e7</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">backtest</span> no-op intraday-only adapters on daily bars; benchmark daily swing</td><td><code>612e51d8a</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">backtest</span> add candle-backtest benchmark with golden trade parity</td><td><code>c93a775fc</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">backtest</span> cut pandas overhead in candle adapters and trade timestamps</td><td><code>990759149</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">backtest</span> gap-open target fills and zero-volume filter veto</td><td><code>dd414aca3</code></td></tr>
+      <tr><td><span class="chip refactor">refactor</span></td><td><span class="scope">backtest</span> delete the sim shim and retire BACKTEST_ENGINE</td><td><code>8a9f2a1a1</code></td></tr>
+      <tr><td><span class="chip refactor">refactor</span></td><td><span class="scope">backtest</span> excise the legacy nautilus strategy runtime</td><td><code>714340ffc</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">backtest</span> offload chart-data provider fetch and build from the event loop</td><td><code>c84377942</code></td></tr>
+      <tr><td><span class="chip chore">chore</span></td><td>remove dead nautilus screener cluster</td><td><code>cca53f73b</code></td></tr>
+      <tr><td><span class="chip refactor">refactor</span></td><td><span class="scope">backtest</span> drop the external nautilus engine option</td><td><code>bbb7daa2c</code></td></tr>
+    </tbody>
+  </table>
+  <h2 id="api-security">API, auth &amp; security <span class="count">27</span></h2>
+  <table>
+    <thead><tr><th class="c-type">Type</th><th>Change (commit subject)</th><th class="c-sha">Commit</th></tr></thead>
+    <tbody>
+            <tr><td><span class="chip perf">perf</span></td><td><span class="scope">api</span> bound expensive backtest and replay runs per user</td><td><code>0ae83827b</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">gzip</span> level 1 for multi-MB bodies and memoize the snapshot gzip bytes</td><td><code>529b2c46a</code></td></tr>
+      <tr><td><span class="chip chore">chore</span></td><td><span class="scope">ui</span> add a Content-Security-Policy for the SPA document</td><td><code>be943b734</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">security</span> share WS handshake policy and reject foreign origins</td><td><code>2541e62bd</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">api</span> defer paper/backtest/options/chart-patterns router imports and lazy-import pandas in paper modules</td><td><code>bcbf839b9</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">security</span> redact bare JWTs, cookie values and key assignments</td><td><code>b59106442</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">api</span> regenerate stale openapi.yaml for BotStatusResponse.crashed</td><td><code>db43e87bc</code></td></tr>
+      <tr><td><span class="chip feat">feat</span></td><td><span class="scope">api</span> baseline security headers on every API response</td><td><code>67d839c0d</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">api</span> bound the dashboard payload cache and terminal job registries</td><td><code>5ec62efe8</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">llm-stats,bots</span> read live LLM runtime; report bot crashes</td><td><code>bec70119d</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">api</span> stop every lifespan-started task and thread on shutdown</td><td><code>9cd49854b</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">auth</span> close cross-user IDORs in bot trades, strategy bots and paper chart</td><td><code>848170a6a</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">api</span> bound hostile lookback, limit and date-span params</td><td><code>3d4275dec</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">api</span> keep 4xx context fields in the error envelope; unify detail readers</td><td><code>d4d3bba9f</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">auth</span> reserve login slots atomically so a parallel burst can&#x27;t bypass the throttle</td><td><code>979212013</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">api</span> keep /jobs/stream reachable when /jobs/{job_id} registers first</td><td><code>40c9b41a8</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">api</span> reject non-finite query floats; meter forced sector refresh</td><td><code>4a3976806</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">api</span> bound-await every background task; single-flight 52W batch start</td><td><code>6e2e39188</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">auth</span> retry register commits, normalise email, prune expired sessions</td><td><code>f10c7aeca</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">api</span> return real HTTP errors instead of 200 error bodies</td><td><code>c42aa2645</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">security</span> WS session revocation, log token redaction, webhook auth, loopback binds</td><td><code>53bca4469</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">concurrency</span> stop starving the default executor and narrow the jobs lock</td><td><code>59db48f2c</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">concurrency</span> parse instrument masters outside their locks; lock live-feed registry</td><td><code>2e29a7cb0</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">auth</span> rate-limit register and refresh with the login sliding window</td><td><code>8626c18fa</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">api</span> regenerate stale openapi.yaml and gate the drift check in CI</td><td><code>87a11d683</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">api</span> mount rare routers at startup instead of import</td><td><code>697345160</code></td></tr>
+      <tr><td><span class="chip refactor">refactor</span></td><td><span class="scope">api</span> drop the nautilus-specific ImportError branch in the strategies include</td><td><code>45e4fffcf</code></td></tr>
+    </tbody>
+  </table>
+  <h2 id="storage-db">Storage, DB &amp; retention <span class="count">13</span></h2>
+  <table>
+    <thead><tr><th class="c-type">Type</th><th>Change (commit subject)</th><th class="c-sha">Commit</th></tr></thead>
+    <tbody>
+            <tr><td><span class="chip fix">fix</span></td><td><span class="scope">backup</span> atomic snapshot + newest-N retention</td><td><code>211626967</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> report and reclaim retention-prune free pages</td><td><code>d3bc273d4</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">patterns</span> bound pattern hits/jobs growth with age and row retention</td><td><code>b446a2f09</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">db</span> index pattern_hits for deduped pages and live-storage reads</td><td><code>beffd018e</code></td></tr>
+      <tr><td><span class="chip feat">feat</span></td><td><span class="scope">retention</span> bound recorded market data with age/size pruning</td><td><code>39d8e4570</code></td></tr>
+      <tr><td><span class="chip feat">feat</span></td><td><span class="scope">admin</span> expose pattern candle cache footprint in cache-stats</td><td><code>3026db72c</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">patterns</span> bound the live-hit JSONL fallback</td><td><code>656503216</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> bound live-hit storage for long live runs</td><td><code>03e120fc3</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">db</span> close the Medium/Low DB integrity audit findings</td><td><code>94bc11ceb</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">db</span> enforce SQLite FKs, NULL-safe unique guards, drift gate</td><td><code>8e75c4238</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">db</span> covering index for paper analytics trade reads</td><td><code>bfa394fed</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">db</span> bound SQLite WAL growth with a checkpoint policy and maintenance CLI</td><td><code>860afe8a7</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">start</span> cap the live alphashri log with copytruncate rotation</td><td><code>e54bf0549</code></td></tr>
+    </tbody>
+  </table>
+  <h2 id="frontend">Frontend UI &amp; rendering perf <span class="count">25</span></h2>
+  <table>
+    <thead><tr><th class="c-type">Type</th><th>Change (commit subject)</th><th class="c-sha">Commit</th></tr></thead>
+    <tbody>
+            <tr><td><span class="chip perf">perf</span></td><td><span class="scope">bundle</span> let automatic chunking place echarts; unpin tslib from chart chunks</td><td><code>e83721aa0</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">ui</span> finish the effect-cleanup sweep with onCleanup</td><td><code>88e3aac1b</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">ui</span> register effect cleanups with onCleanup so they actually run</td><td><code>a1a87fbe6</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">chart</span> keep indicator context and paint only the ticked bar</td><td><code>07ee8610c</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">ui</span> escape API text in ECharts HTML tooltips; http(s)-only external URLs</td><td><code>88371f0d3</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">orderflow</span> code-split the candle view out of the route</td><td><code>d00d11758</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">news</span> keep story rows stable across re-sent batches</td><td><code>12663beae</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">paper</span> code-split the non-default workspace tabs</td><td><code>d740b34cf</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">backtest</span> code-split the non-default stage surfaces</td><td><code>f7e19cd68</code></td></tr>
+      <tr><td><span class="chip chore">chore</span></td><td><span class="scope">deps</span> bump echarts to 6.1.0 (GHSA-fgmj-fm8m-jvvx XSS)</td><td><code>6f65053a5</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">options-replay</span> code-split the advanced payoff tab bodies</td><td><code>dd4df7f48</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">patterns</span> code-split the non-default result surfaces</td><td><code>bff4af4fe</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">frontend-state</span> bound module caches and guard stale async reads</td><td><code>9aa0bcea0</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">market</span> keep the treemap layout on price-only ticks</td><td><code>8fbed9e7c</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">market</span> field-scoped snapshot notifications, stable rows on no-op deltas</td><td><code>f396d62c6</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">charts</span> merge price-only option updates and share pattern option leaves</td><td><code>04a8abafb</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">heatmap</span> reuse unmoved treemap cells and drop per-tile policy objects</td><td><code>1826fc0c8</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">market</span> code-split the non-default vis renderers</td><td><code>e9c95df72</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">ui</span> dedupe concurrent chain, symbol-chart and symbol-search GETs</td><td><code>c6832fe58</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">report</span> gate remaining Index Report poll loops (FE-02)</td><td><code>f76a08b47</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">ui</span> dedupe concurrent identical API GETs</td><td><code>9d22f9da0</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">report</span> trim Index Report poll fan-out (FE-02)</td><td><code>a60c614f4</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">report</span> trim blast poll and derive the freshness clock</td><td><code>5d745bc13</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">paper-trading</span> scope snapshot subscriptions to the fields each panel reads</td><td><code>de0c27deb</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">ui</span> cap unbounded module-level caches</td><td><code>6b480c70e</code></td></tr>
+    </tbody>
+  </table>
+  <h2 id="tests-ci">Tests &amp; CI <span class="count">37</span></h2>
+  <table>
+    <thead><tr><th class="c-type">Type</th><th>Change (commit subject)</th><th class="c-sha">Commit</th></tr></thead>
+    <tbody>
+            <tr><td><span class="chip test">test</span></td><td><span class="scope">gzip</span> mark the middleware tests as unit tier</td><td><code>71dc4a560</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">evidence</span> ignore test-only src/api changes for stale heads</td><td><code>27c43e0a2</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">e2e</span> wait on loaded app state, not networkidle, in app a11y audit</td><td><code>63ac04593</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">e2e</span> mock bot API so the /paper route smoke is hermetic</td><td><code>4132e2817</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">evidence</span> refresh manifest heads to the pre-merge head</td><td><code>963476138</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">e2e</span> wait on the symbol input, not networkidle, before running a backtest</td><td><code>2de57bab7</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">patterns</span> simulate the live seed queue draining across budget resets</td><td><code>7d04520cf</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">db</span> isolate empty-query edge case from the shared file-backed test DB</td><td><code>2395b6a25</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">api</span> assemble the fake JWT at runtime so the secrets guard stays strict</td><td><code>3c09cb6d2</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">ci</span> retry recent agri dates from the release instead of failing once</td><td><code>44b7a6dd4</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">e2e</span> refresh agri spec copy and pin the file to one worker</td><td><code>ed80dbb20</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">db</span> accept phi hot-path indexes in pattern_hits prefix plans</td><td><code>26a20bef3</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">ci</span> tier changed test files for the PR fast tier</td><td><code>c6701194c</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">e2e</span> target the first agri chart canvas, not an assumed single canvas</td><td><code>df3ae653d</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td>share one tradingview_screener stub so collection order can&#x27;t break the suite</td><td><code>cdd22dc76</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td>drop real sleeps from fast-tier slow tests</td><td><code>928d55869</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">evidence</span> refresh stale manifest heads after the src/api changes</td><td><code>cc54253a1</code></td></tr>
+      <tr><td><span class="chip ci">ci</span></td><td><span class="scope">test</span> surface pytest collection errors instead of a bare exit code 2</td><td><code>c426de4fb</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">perf</span> pin single-statement reads for screener 52W services</td><td><code>ba3fbd4ba</code></td></tr>
+      <tr><td><span class="chip ci">ci</span></td><td><span class="scope">screenshot-gate</span> fall back to the files API for PRs over the 300-file diff limit</td><td><code>e5e4e8cf6</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">options</span> accept bounded v3 attempts in negative-cache concurrency test</td><td><code>87b2a12d1</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">ci</span> repair TV stub in screener tests; complete ResultsResponse mocks</td><td><code>031181ea9</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">e2e</span> run the matrix live overlay spec by default</td><td><code>1cc72b6d7</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">e2e</span> matrix live overlay badge, batch chip and no layout shift</td><td><code>92bb8d529</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">patterns</span> prove 8h live-session storage bounds end to end</td><td><code>76109dbca</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">e2e</span> card entrance keeps the pattern painted; reduced motion immediate</td><td><code>085143acb</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">e2e</span> live-verify patterns deep link, settled surfaces and honest live state</td><td><code>3e360124c</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">e2e</span> live pattern hits appear in the UI; stale re-detections dropped</td><td><code>21275a374</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">ci</span> run the migration drift check on a dedicated throwaway SQLite DB</td><td><code>382a922d3</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">ci</span> work through the medium/low tests-CI audit findings</td><td><code>694e52b00</code></td></tr>
+      <tr><td><span class="chip fix">fix</span></td><td><span class="scope">ci</span> trigger core paths, build production bundle, deflake market screen</td><td><code>7aeb49ef5</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">screener</span> pin avatar logo reuse across same-symbol renders</td><td><code>a4adf41da</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">backtest</span> drop nautilus-runtime tests, port reachable ones</td><td><code>94d5ffb0d</code></td></tr>
+      <tr><td><span class="chip perf">perf</span></td><td><span class="scope">tests</span> cut real-clock waits and cost-12 bcrypt from fast-tier tests</td><td><code>976dbbc88</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">perf</span> serve a valid empty LevelBook in the chart perf harness</td><td><code>dc80767c4</code></td></tr>
+      <tr><td><span class="chip ci">ci</span></td><td><span class="scope">test</span> cache bun/playwright installs and skip no-op frontend unit job</td><td><code>495b778a9</code></td></tr>
+      <tr><td><span class="chip test">test</span></td><td><span class="scope">start</span> cover live alphashri log rotation</td><td><code>2d0cd8a1b</code></td></tr>
+    </tbody>
+  </table>
+  <h2 id="docs-ops">Docs &amp; ops <span class="count">9</span></h2>
+  <table>
+    <thead><tr><th class="c-type">Type</th><th>Change (commit subject)</th><th class="c-sha">Commit</th></tr></thead>
+    <tbody>
+            <tr><td><span class="chip docs">docs</span></td><td><span class="scope">security</span> add self-contained security review page for the 2026-12-23 wave</td><td><code>8be090f7f</code></td></tr>
+      <tr><td><span class="chip docs">docs</span></td><td><span class="scope">ops</span> add backtest operator runbook</td><td><code>6055ab0f9</code></td></tr>
+      <tr><td><span class="chip docs">docs</span></td><td><span class="scope">qa</span> resolve the 4 degraded routes in the sweep page</td><td><code>b4d722e3b</code></td></tr>
+      <tr><td><span class="chip docs">docs</span></td><td><span class="scope">qa</span> route sweep status page for all 18 sidebar routes</td><td><code>97fb38c7b</code></td></tr>
+      <tr><td><span class="chip docs">docs</span></td><td><span class="scope">ops</span> verify live runbook against wave-2 app</td><td><code>bd9718be8</code></td></tr>
+      <tr><td><span class="chip docs">docs</span></td><td><span class="scope">ops</span> refresh live runbook for wave-2 live loop</td><td><code>4ac17845c</code></td></tr>
+      <tr><td><span class="chip docs">docs</span></td><td><span class="scope">screenshots</span> patterns results at wave-2 final head</td><td><code>cef6959b1</code></td></tr>
+      <tr><td><span class="chip docs">docs</span></td><td><span class="scope">live</span> smoke-check the running patterns loop status and log</td><td><code>1ef757ead</code></td></tr>
+      <tr><td><span class="chip docs">docs</span></td><td>drop the last references to the removed sim shim</td><td><code>b26b90a63</code></td></tr>
+    </tbody>
+  </table>
+
+  <div class="note">
+    <ul>
+      <li>Grouping is editorial: commits that touch several layers are filed under the area named by their scope and subject.</li>
+      <li>Type counts cover all 197 commits; a commit appears in exactly one area table.</li>
+    </ul>
+  </div>
+
+</main>
+</body>
+</html>
