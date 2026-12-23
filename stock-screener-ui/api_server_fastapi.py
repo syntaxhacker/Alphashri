@@ -1812,6 +1812,13 @@ _PATTERN_LIVE_SEED_BUDGET_RESERVE_ENV = "PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT"
 #: the live status payload.
 _PATTERN_LIVE_SEED_TRICKLE_FETCHES = 1
 
+#: Cache-only seed hits one budget-exhausted pass may still rebuild. A restart
+#: re-walks the whole universe with an empty store, so the cap sits above the
+#: ~3.6k production universe (one pass rebuilds every warm ring) while still
+#: bounding a pathological queue: the walk is a single queue pass, never a
+#: restart loop, and the cap is the only way it can stop before the queue ends.
+_PATTERN_LIVE_SEED_CACHE_ONLY_MAX = 4096
+
 
 def _pattern_live_seed_budget_reserve_pct() -> int:
     raw = os.getenv(_PATTERN_LIVE_SEED_BUDGET_RESERVE_ENV, "").strip()
@@ -1908,14 +1915,12 @@ def _pattern_live_seed_queue(tiers, deprioritize=None) -> list[tuple[str, str]]:
     )
 
 
-def _pattern_live_seed_supports_stats(live_mod) -> bool:
-    """True when ``live.seed_from_fetch`` accepts the ``stats`` out-param.
+def _pattern_live_seed_supports_kwarg(live_mod, name: str) -> bool:
+    """True when ``live.seed_from_fetch`` accepts the keyword ``name``.
 
-    The stats out-param is how a seed reports which TFs came from the candle
-    cache (no upstream call) versus the fetcher, so the pass can charge the
-    api slice for real fetches only. Older live modules -- and test fakes
-    without the parameter -- keep the legacy one-unit-per-pending-TF
-    accounting.
+    Used for the ``stats`` out-param and the ``cache_only`` mode: older live
+    modules -- and test fakes without the parameter -- keep the legacy
+    behaviour (one-unit-per-pending-TF accounting, no cache-only walk).
     """
     try:
         import inspect
@@ -1923,7 +1928,7 @@ def _pattern_live_seed_supports_stats(live_mod) -> bool:
         params = inspect.signature(live_mod.seed_from_fetch).parameters
     except (TypeError, ValueError, AttributeError):
         return False
-    return "stats" in params or any(
+    return name in params or any(
         p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
     )
 
@@ -1963,6 +1968,14 @@ async def _pattern_live_seed_pass(
     already-seeded symbols for free and reaches the unseeded remainder in the
     same pass instead of re-walking the done symbols at slice pace.
 
+    When the slice is already spent the walk does not stop outright: symbols
+    are still attempted cache-only (``seed_from_fetch(cache_only=True)``), so
+    a restart with an exhausted budget rebuilds every warm ring with zero
+    upstream calls and no pause. Only an upstream-needed symbol sets the
+    budget pause; cache misses are deferred, not failed. The cache-only walk
+    is one queue pass capped at ``_PATTERN_LIVE_SEED_CACHE_ONLY_MAX`` hits, so
+    it always ends (no restart loop) and never spends the slice on cache hits.
+
     A symbol joins ``seeded_done`` only when every TF ring is present: all
     were already there without a fetch, or the seed landed the last missing
     ones. A partial seed (the slice ran out mid-symbol, or some TFs failed
@@ -1976,11 +1989,11 @@ async def _pattern_live_seed_pass(
 
     ``status`` (optional mutable dict) is filled with this pass's queue state
     for the live status payload: ``budget_reason`` (None when the slice fully
-    covered the queue or budget was not what stopped the drain; otherwise the
-    limiting reason, ``live_seed_reserve`` when the slice ran out above the
-    reserve), ``queue_depth`` (symbols still missing a ring after the pass)
-    and ``fetches`` (upstream fetch units attempted by ``seed_from_fetch``;
-    cache-hit seeds are not counted).
+    covered the queue, budget was not what stopped the drain, or the cache-only
+    cap ended the walk; otherwise the limiting reason, ``live_seed_reserve``
+    when the slice ran out above the reserve), ``queue_depth`` (symbols still
+    missing a ring after the pass) and ``fetches`` (upstream fetch units
+    attempted by ``seed_from_fetch``; cache-hit seeds are not counted).
 
     ``retry`` (optional mutable set) rotates failed symbols to the back of the
     next pass's queue: with a one-fetch slice, a symbol whose seed keeps
@@ -1991,7 +2004,15 @@ async def _pattern_live_seed_pass(
         retry.intersection_update(set(tiers or {}))
     seeded = skipped = spent = 0
     budget_limited = False
-    seed_stats_supported = _pattern_live_seed_supports_stats(live_mod)
+    # Cache-only recovery: once the slice is spent (or was 0 on entry) the
+    # walk continues for symbols the candle cache can serve without an
+    # upstream call. The hit counter bounds it; the walk itself is one queue
+    # pass, so it always terminates.
+    cache_only_hits = 0
+    cache_only_capped = False
+    cache_only_broken = False
+    seed_stats_supported = _pattern_live_seed_supports_kwarg(live_mod, "stats")
+    cache_only_supported = _pattern_live_seed_supports_kwarg(live_mod, "cache_only")
     # Retry rotation matters only when the slice is too small to reach the
     # whole queue: with an unlimited pass every symbol is attempted anyway.
     deprioritize = retry if allowance is not None else None
@@ -2010,13 +2031,25 @@ async def _pattern_live_seed_pass(
             # A tier change can add timeframes to an already-resolved symbol:
             # it is queued again, so keep it out of the poll gate until they land.
             seeded_done.discard(sym)
+        cache_only = False
         if allowance is not None:
             left = allowance - spent
             if left <= 0:
-                # Slice used up: keep the rest of the queue for the next pass.
-                budget_limited = True
-                continue
-            if len(pending) > left:
+                # Slice used up. A seed served entirely by the candle cache
+                # spends nothing, so keep walking the queue cache-only while
+                # the hit cap lasts: only upstream fetches are paused.
+                if (
+                    cache_only_broken
+                    or not cache_only_supported
+                    or not seed_stats_supported
+                ):
+                    budget_limited = True
+                    continue
+                if cache_only_hits >= _PATTERN_LIVE_SEED_CACHE_ONLY_MAX:
+                    cache_only_capped = True
+                    continue
+                cache_only = True
+            elif len(pending) > left:
                 # Partial seed: finish the head symbol before moving on.
                 pending = pending[:left]
                 budget_limited = True
@@ -2025,6 +2058,10 @@ async def _pattern_live_seed_pass(
         if seed_stats_supported:
             # Lets live.seed_from_fetch report cache hits vs upstream calls.
             seed_kwargs["stats"] = seed_stats
+        if cache_only:
+            # No upstream call on an exhausted slice: cached TFs seed, the
+            # rest are deferred to a pass with budget.
+            seed_kwargs["cache_only"] = True
         try:
             seeded_ok = await asyncio.to_thread(
                 # bars=None: per-TF SEED_BARS_BY_TF in live.py is authoritative.
@@ -2038,6 +2075,30 @@ async def _pattern_live_seed_pass(
             if retry is not None:
                 retry.add(sym)
         else:
+            if cache_only:
+                # The slice is spent: count only what the cache actually
+                # rebuilt and leave upstream-needed TFs queued for budget.
+                fetched = int(seed_stats.get("fetched", 0) or 0)
+                spent += fetched
+                landed = len(pending) - len(
+                    _pattern_live_seed_pending(store, sym, pending)
+                )
+                seeded += landed
+                if landed:
+                    cache_only_hits += 1
+                if fetched or not seed_stats:
+                    # A module that fetched despite cache_only (or reported
+                    # nothing) cannot be trusted for the rest of the pass.
+                    cache_only_broken = True
+                    budget_limited = True
+                if _pattern_live_seed_pending(store, sym, tfs):
+                    budget_limited = True
+                else:
+                    if seeded_done is not None:
+                        seeded_done.add(sym)
+                    if retry is not None:
+                        retry.discard(sym)
+                continue
             if seeded_ok:
                 seeded += len(pending)
                 # Only a symbol with every TF ringed joins the poll gate: a
@@ -2087,6 +2148,10 @@ async def _pattern_live_seed_pass(
         # The slice ran out while work remained: the live-seed reserve
         # allotment is what stopped the drain, not a lack of work.
         reason = "live_seed_reserve"
+    if cache_only_capped:
+        # The cache-only cap, not the budget, ended the walk: warm symbols may
+        # remain, so do not claim an upstream budget pause.
+        reason = None
     if status is not None:
         status.update(
             {

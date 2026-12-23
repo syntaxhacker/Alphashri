@@ -11,6 +11,8 @@ anyway, re-walking the done symbols at slice pace before reaching new work.
 These tests drive the real ``live.seed_from_fetch``/``RingStore`` over a
 temp candle cache and ``_pattern_live_seed_pass`` with a pinned budget slice,
 so the restart is exact: same DB/tier map, same candle cache, fresh store.
+They also cover the exhausted-budget restart: cache-only recovery must still
+rebuild warm rings (zero upstream calls, no pause) while cold symbols wait.
 """
 from __future__ import annotations
 
@@ -104,11 +106,11 @@ def _offline_env(monkeypatch, tmp_path):
     srv._reset_pattern_seed_log_state()
 
 
-def _pin_slice(monkeypatch, allowance: int) -> None:
+def _pin_slice(monkeypatch, allowance: int, reason: str | None = None) -> None:
     import api_server_fastapi as srv
 
     monkeypatch.setattr(
-        srv, "_pattern_live_seed_budget_slice", lambda: (allowance, None)
+        srv, "_pattern_live_seed_budget_slice", lambda: (allowance, reason)
     )
 
 
@@ -212,6 +214,168 @@ async def test_fully_warm_restart_rebuilds_every_ring_in_one_pass(monkeypatch):
     assert seeded == _UNIVERSE
     assert status == {"budget_reason": None, "queue_depth": 0, "fetches": 0}
     assert store2.symbols("1D") == order
+
+
+async def test_exhausted_slice_still_rebuilds_a_warm_restart_and_clears_the_pause(
+    monkeypatch,
+):
+    """A warm restart with zero budget must not pause: cache hits are free.
+
+    The slice is 0, yet every ring can be rebuilt from the persisted candle
+    cache with no upstream call -- so the pass seeds all 200, spends nothing
+    and reports no pause instead of leaving the poll gate empty for a whole
+    budget window.
+    """
+    tiers = _universe()
+    fetch = _Fetch()
+    store1 = RingStore()
+    done1: set[str] = set()
+    _pin_slice(monkeypatch, _UNIVERSE)
+    await _run_pass(store1, fetch, tiers, done1)
+    assert done1 == set(tiers)
+    warm_calls = len(fetch.calls)
+
+    _pin_slice(monkeypatch, 0, "api_budget_exhausted")
+    store2 = RingStore()
+    done2: set[str] = set()
+    seeded, _skipped, status = await _run_pass(store2, fetch, tiers, done2)
+
+    assert len(fetch.calls) == warm_calls  # zero upstream calls
+    assert done2 == set(tiers)
+    assert seeded == _UNIVERSE
+    assert status == {"budget_reason": None, "queue_depth": 0, "fetches": 0}
+
+
+async def test_exhausted_slice_with_cold_cache_pauses_with_the_budget_reason(
+    monkeypatch,
+):
+    """Nothing cached: the cache-only walk defers every symbol, no fetch.
+
+    The pause reason stays the budget reason -- an upstream fetch is what
+    stopped progress -- and the walk still terminates after one queue pass.
+    """
+    tiers = _universe()
+    fetch = _Fetch()
+    _pin_slice(monkeypatch, 0, "api_budget_exhausted")
+    store = RingStore()
+    done: set[str] = set()
+
+    seeded, skipped, status = await _run_pass(store, fetch, tiers, done)
+
+    assert (seeded, skipped) == (0, 0)
+    assert fetch.calls == []
+    assert done == set()
+    assert status == {
+        "budget_reason": "api_budget_exhausted",
+        "queue_depth": _UNIVERSE,
+        "fetches": 0,
+    }
+
+
+async def test_exhausted_slice_seeds_the_warm_symbols_then_pauses(monkeypatch):
+    """Mixed queue: warm symbols recover for free, cold ones wait for budget.
+
+    Repeated exhausted passes are stable: the recovered symbols are already
+    ringed (skipped, never re-seeded) and nothing is charged upstream.
+    """
+    tiers = _universe()
+    fetch = _Fetch()
+    order = sorted(tiers)
+    store1, done1 = await _drain_first_process(monkeypatch, tiers, fetch)
+    assert len(done1) == _SLICE
+    warm_calls = len(fetch.calls)
+
+    _pin_slice(monkeypatch, 0, "api_budget_exhausted")
+    store2 = RingStore()
+    done2: set[str] = set()
+    seeded, _skipped, status = await _run_pass(store2, fetch, tiers, done2)
+
+    assert seeded == _SLICE
+    assert len(fetch.calls) == warm_calls
+    assert done2 == set(order[:_SLICE])
+    assert status == {
+        "budget_reason": "api_budget_exhausted",
+        "queue_depth": _UNIVERSE - _SLICE,
+        "fetches": 0,
+    }
+
+    seeded, _skipped, status = await _run_pass(store2, fetch, tiers, done2)
+    assert seeded == 0
+    assert len(fetch.calls) == warm_calls
+    assert status == {
+        "budget_reason": "api_budget_exhausted",
+        "queue_depth": _UNIVERSE - _SLICE,
+        "fetches": 0,
+    }
+
+
+async def test_cache_only_walk_is_capped_then_resumes_next_pass(monkeypatch):
+    """The cache-only walk is bounded per pass, never an endless warm sweep.
+
+    With the hit cap at 2 the exhausted pass seeds two warm symbols and ends
+    (no infinite loop over the rest); it reports no pause because warm work may
+    remain. The next pass continues from the untouched third symbol.
+    """
+    import api_server_fastapi as srv
+
+    monkeypatch.setattr(srv, "_PATTERN_LIVE_SEED_CACHE_ONLY_MAX", 2)
+    tiers = _universe(3)
+    fetch = _Fetch()
+    order = sorted(tiers)
+    _pin_slice(monkeypatch, 3)
+    store1 = RingStore()
+    done1: set[str] = set()
+    await _run_pass(store1, fetch, tiers, done1)
+    assert done1 == set(tiers)
+    warm_calls = len(fetch.calls)
+
+    _pin_slice(monkeypatch, 0, "api_budget_exhausted")
+    store2 = RingStore()
+    done2: set[str] = set()
+    seeded, _skipped, status = await _run_pass(store2, fetch, tiers, done2)
+    assert seeded == 2
+    assert done2 == set(order[:2])
+    assert status["queue_depth"] == 1
+    assert status["budget_reason"] is None  # capped, not a budget pause
+    assert status["fetches"] == 0
+
+    seeded, _skipped, status = await _run_pass(store2, fetch, tiers, done2)
+    assert seeded == 1
+    assert done2 == set(tiers)
+    assert status == {"budget_reason": None, "queue_depth": 0, "fetches": 0}
+    assert len(fetch.calls) == warm_calls
+
+
+def test_seed_from_fetch_cache_only_defers_misses_without_upstream(
+    monkeypatch, tmp_path
+):
+    """``cache_only`` seeds cached TFs, defers the rest and calls nothing."""
+    monkeypatch.setattr(candles_mod, "CACHE_DIR", tmp_path / "candles")
+    monkeypatch.setattr(live_mod, "_now_ist", lambda: _NOW)
+    monkeypatch.setattr(candles_mod, "_now_ist", lambda: _NOW)
+    import trading.utils as trading_utils
+
+    monkeypatch.setattr(trading_utils, "is_market_open", lambda *a, **k: False)
+    _write_cache("AAA", "5m", _frame("5m"))
+
+    calls: list[str] = []
+
+    def fetch(symbol, tf, lookback_bars=None):
+        calls.append(tf)
+        return _frame(tf)
+
+    stats: dict = {}
+    store = RingStore()
+    assert (
+        seed_from_fetch(
+            store, "AAA", ["5m", "15m"], fetch, stats=stats, cache_only=True
+        )
+        is True
+    )
+    assert calls == []
+    assert stats == {"cached": 1, "deferred": 1}
+    assert store.has("AAA", "5m")
+    assert not store.has("AAA", "15m")
 
 
 def test_seed_from_fetch_reports_cached_and_fetched_units(monkeypatch, tmp_path):

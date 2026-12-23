@@ -105,6 +105,52 @@ class _SimLiveMod:
         return seeded_any
 
 
+class _SimCacheLiveMod(_SimLiveMod):
+    """``seed_from_fetch`` with the ``stats``/``cache_only`` contract.
+
+    ``warm`` is the persisted candle cache of a previous process: those TFs
+    seed with no upstream call. On a cache miss ``cache_only`` defers instead
+    of fetching, mirroring ``chart_patterns.live.seed_from_fetch``.
+    """
+
+    def __init__(self, warm=()):
+        super().__init__()
+        self.warm = set(warm)
+        self.deferred = 0
+
+    def seed_from_fetch(
+        self, store, symbol, tfs, fetch_fn, bars=None, stats=None,
+        cache_only=False,
+    ):
+        self.calls.append((symbol, list(tfs)))
+        seeded_any = False
+        for tf in tfs:
+            if (symbol, tf) in self.warm:
+                if stats is not None:
+                    stats["cached"] = stats.get("cached", 0) + 1
+                store.seed(symbol, tf, object())
+                seeded_any = True
+                continue
+            if cache_only:
+                self.deferred += 1
+                if stats is not None:
+                    stats["deferred"] = stats.get("deferred", 0) + 1
+                continue
+            try:
+                frame = fetch_fn(symbol, tf)
+            except Exception:
+                if stats is not None:
+                    stats["fetched"] = stats.get("fetched", 0) + 1
+                continue
+            if frame is None:
+                continue
+            if stats is not None:
+                stats["fetched"] = stats.get("fetched", 0) + 1
+            store.seed(symbol, tf, frame)
+            seeded_any = True
+        return seeded_any
+
+
 class _SimFetch:
     """Historical fetcher stand-in: one api budget unit per TF fetch."""
 
@@ -317,6 +363,60 @@ async def test_re_exhaustion_mid_drain_pauses_again_and_resumes_the_remainder(mo
     assert status["budget_reason"] == "live_seed_reserve"
     assert status["queue_depth"] == _UNIVERSE - 2 * _FULL_SLICE
     assert len(done) + status["queue_depth"] == _UNIVERSE
+
+
+async def test_restart_with_exhausted_budget_recovers_cache_then_resumes(monkeypatch):
+    """A restart under an exhausted budget rebuilds warm rings, then drains.
+
+    The warm half comes back from the candle cache with zero fetches and no
+    pause; the cold remainder waits. Repeating the exhausted pass changes
+    nothing (already ringed, nothing re-charged), and the next budget reset
+    resumes upstream exactly at the first unseeded symbol.
+    """
+    import api_server_fastapi as srv
+
+    _offline(monkeypatch)
+    budget = _SimBudget(0, 0)
+    _patch_budget(monkeypatch, budget)
+    fetch = _SimFetch(budget)
+    tiers = _universe(120)
+    order = _priority_order(tiers)
+    warm = {(sym, "1D") for sym in order[:40]}
+
+    store = _SimStore()  # restart: rings lost, candle cache persisted
+    done: set[str] = set()
+    live_mod = _SimCacheLiveMod(warm)
+    seeded, _skipped, status = await _run_pass(
+        srv, live_mod, store, fetch, _ONE_TF, tiers, done=done
+    )
+    assert seeded == 40
+    assert fetch.calls == []
+    assert budget.spent == 0
+    assert done == set(order[:40])
+    assert status == {
+        "budget_reason": "api_budget_exhausted",
+        "queue_depth": 80,
+        "fetches": 0,
+    }
+
+    # Repeated exhausted pass: stable, no re-charge and no duplicate seed.
+    seeded, _skipped, status = await _run_pass(
+        srv, live_mod, store, fetch, _ONE_TF, tiers, done=done
+    )
+    assert seeded == 0
+    assert fetch.calls == []
+    assert budget.spent == 0
+    assert status["budget_reason"] == "api_budget_exhausted"
+
+    # Budget reset: the queue resumes upstream at the first unseeded symbol.
+    budget.reset()
+    seeded, _skipped, status = await _run_pass(
+        srv, live_mod, store, fetch, _ONE_TF, tiers, done=done
+    )
+    assert seeded == _FULL_SLICE
+    assert [sym for sym, _tf in fetch.calls] == order[40 : 40 + _FULL_SLICE]
+    assert store.duplicates == []
+    assert status["budget_reason"] == "live_seed_reserve"
 
 
 async def test_repeated_resets_drain_the_whole_queue_exactly_once(monkeypatch):

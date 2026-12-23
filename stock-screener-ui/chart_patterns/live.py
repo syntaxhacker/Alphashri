@@ -2083,6 +2083,7 @@ def seed_from_fetch(
     bars: int | None = None,
     cache_fn: Callable | None = None,
     stats: dict | None = None,
+    cache_only: bool = False,
 ) -> bool:
     """Warm ``store`` for ``symbol`` from cache first, then a historical fetch.
 
@@ -2106,6 +2107,12 @@ def seed_from_fetch(
     api slice, which lets a warm restart rebuild rings from the persisted
     candle cache without consuming the fetch budget.
 
+    ``cache_only`` (default False) never calls the upstream fetcher: a TF
+    whose frame is not in the candle cache is counted as ``deferred`` in
+    ``stats`` and left for a later call. The seed pass uses it once the api
+    slice is exhausted, so cache-only recovery still walks the queue while
+    upstream-needed symbols wait for budget.
+
     Frames below the TF's ``min_bars`` are NOT seeded (a today-only fallback
     frame would poison the store and wedge the caller's retry-skip);
     60..299-bar frames seed with a warning. A failure (exception,
@@ -2128,6 +2135,10 @@ def seed_from_fetch(
             isinstance(df, pd.DataFrame) and not df.empty and len(df) >= min_bars
         )
         if not from_cache:
+            if cache_only:
+                # No upstream call allowed: leave the TF for a pass with budget.
+                _bump_seed_stat(stats, "deferred")
+                continue
             try:
                 df = fetch_for_timeframe_fn(symbol, tf, lookback_bars=use_bars)
             except Exception:
