@@ -398,6 +398,31 @@ def test_store_frame_failure_is_swallowed():
 
 
 # ---------------------------------------------------------------------------
+# Tick heartbeat
+# ---------------------------------------------------------------------------
+
+
+def test_streamer_handle_tick_heartbeat(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(live_ws.time, "monotonic", lambda: clock[0])
+    handle = live_ws._StreamerHandle(None, None, [], {}, 10)
+
+    assert handle.last_tick_at() is None
+    assert handle.seconds_since_last_tick() is None  # never started
+    handle._started_mono = 100.0  # as start() records
+    clock[0] = 130.0
+    # No frame yet: measured from the connection start, not "healthy forever".
+    assert handle.seconds_since_last_tick() == 30.0
+
+    handle._note_message()  # a frame arrived
+    assert handle.last_tick_monotonic() == 130.0
+    assert handle.last_tick_at() is not None
+    clock[0] = 145.0
+    assert handle.seconds_since_last_tick() == 15.0
+    assert handle.seconds_since_last_tick(now=160.0) == 30.0
+
+
+# ---------------------------------------------------------------------------
 # Factory
 # ---------------------------------------------------------------------------
 

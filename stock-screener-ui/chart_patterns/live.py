@@ -266,10 +266,11 @@ _LIVE_STATUS_DEFAULTS: dict[str, Any] = {
     "seed_pause_reason": None,
     "seed_queue_depth": 0,
     "seed_last_pass_at": None,
-    # Watchdog health: last successful poll cycle (ISO UTC) and how many
-    # stall recoveries fired. Written by record_health from the wiring.
+    # Watchdog health: last successful poll cycle (ISO UTC), how many stall
+    # recoveries fired, and the last WS frame (ISO UTC; None until one arrives).
     "last_success_at": None,
     "stall_count": 0,
+    "ws_last_tick_at": None,
     "updated_at": None,
 }
 
@@ -451,13 +452,16 @@ def record_seed_stats(
         return dict(LIVE_STATUS)
 
 
-def record_health(*, success: bool = False, stall_count: Any = None) -> dict:
+def record_health(
+    *, success: bool = False, stall_count: Any = None, ws_last_tick_at: Any = None
+) -> dict:
     """Record live-loop watchdog health into :data:`LIVE_STATUS`; return a copy.
 
     ``success=True`` stamps ``last_success_at`` (ISO-8601 UTC) for the last
     poll cycle that completed cleanly. ``stall_count`` is the wiring's
-    watchdog counter (recovery attempts); pass it only when it changes.
-    Poll/seed counters are untouched -- the three writers stay disjoint, and
+    watchdog counter (recovery attempts). ``ws_last_tick_at`` is the ISO stamp
+    of the last WS frame when the WS heartbeat is available.
+    Poll/seed counters are untouched -- the writers stay disjoint, and
     ``updated_at`` is left to the poll/seed recorders so a health-only write
     never makes a stale poll look fresh.
     """
@@ -468,6 +472,8 @@ def record_health(*, success: bool = False, stall_count: Any = None) -> dict:
             LIVE_STATUS["last_success_at"] = _now_utc_iso()
         if stall_count is not None:
             LIVE_STATUS["stall_count"] = _status_int(stall_count)
+        if ws_last_tick_at is not None:
+            LIVE_STATUS["ws_last_tick_at"] = str(ws_last_tick_at)
         return dict(LIVE_STATUS)
 
 

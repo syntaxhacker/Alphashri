@@ -60,6 +60,7 @@ import dataclasses
 import logging
 import queue as thr_queue
 import threading
+import time
 from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1002,6 +1003,30 @@ class ProvisionalEngine:
         except Exception:
             return False
 
+    def last_tick_monotonic(self) -> float | None:
+        """Monotonic time of the last streamed frame (``None`` if unknown)."""
+        fn = getattr(self._streamer_handle, "last_tick_monotonic", None)
+        try:
+            return fn() if callable(fn) else None
+        except Exception:
+            return None
+
+    def last_tick_at(self) -> str | None:
+        """ISO-8601 UTC time of the last streamed frame (``None`` if unknown)."""
+        fn = getattr(self._streamer_handle, "last_tick_at", None)
+        try:
+            return fn() if callable(fn) else None
+        except Exception:
+            return None
+
+    def seconds_since_last_tick(self, now: float | None = None) -> float | None:
+        """Seconds since the last frame (see ``_StreamerHandle``); never raises."""
+        fn = getattr(self._streamer_handle, "seconds_since_last_tick", None)
+        try:
+            return fn(now) if callable(fn) else None
+        except Exception:
+            return None
+
 
 # ---------------------------------------------------------------------------
 # Streamer thread bridge (the only SDK-touching code lives in _start_streamer)
@@ -1021,11 +1046,20 @@ class _StreamerHandle:
         self._closed.set()  # not started yet
         self._streamer_thread: threading.Thread | None = None
         self._consumer_thread: threading.Thread | None = None
+        # Tick heartbeat: the socket thread can be alive while the connection
+        # is stalled, so liveness is judged by the last frame received.
+        self._started_mono: float | None = None
+        self._last_message_mono: float | None = None
+        self._last_message_at: str | None = None
 
     def start(self) -> bool:
         if self._consumer_thread is not None and self._consumer_thread.is_alive():
             return True
         self._closed.clear()
+        self._started_mono = time.monotonic()
+        # A previous connection's frames do not prove this one is alive.
+        self._last_message_mono = None
+        self._last_message_at = None
         self._consumer_thread = threading.Thread(
             target=self._consume_loop, daemon=True, name="live-ws-consumer"
         )
@@ -1036,12 +1070,40 @@ class _StreamerHandle:
         self._streamer_thread.start()
         return True
 
+    def _note_message(self) -> None:
+        """Stamp the tick heartbeat (called from the socket thread per frame)."""
+        self._last_message_mono = time.monotonic()
+        self._last_message_at = datetime.now(timezone.utc).isoformat()
+
+    def last_tick_monotonic(self) -> float | None:
+        """Monotonic time of the last WS frame, or ``None`` before the first."""
+        return self._last_message_mono
+
+    def last_tick_at(self) -> str | None:
+        """ISO-8601 UTC time of the last WS frame, or ``None`` before the first."""
+        return self._last_message_at
+
+    def seconds_since_last_tick(self, now: float | None = None) -> float | None:
+        """Seconds since the last frame (since start when none arrived yet).
+
+        ``None`` only before the handle ever started. ``now`` is a monotonic
+        clock override for tests.
+        """
+        ref = self._last_message_mono
+        if ref is None:
+            ref = self._started_mono
+        if ref is None:
+            return None
+        now_mono = time.monotonic() if now is None else float(now)
+        return max(0.0, now_mono - ref)
+
     def _run_streamer(self) -> None:
         streamer = self._streamer
         try:
             def on_message(data):
                 if self._closed.is_set():
                     return
+                self._note_message()
                 for tick in normalize_ticks(data, self._key_to_sym or None):
                     try:
                         self._queue.put_nowait(tick)

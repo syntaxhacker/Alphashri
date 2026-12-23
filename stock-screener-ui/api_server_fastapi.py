@@ -684,6 +684,29 @@ def _pattern_live_ws_running(handle) -> bool:
         return False
 
 
+def _pattern_live_ws_health(handle, now_mono: float) -> tuple[float | None, str | None]:
+    """``(seconds since the last WS frame, ISO time of it)`` from a WS handle.
+
+    ``seconds_since_last_tick`` falls back to the connection start when no
+    frame arrived yet, so a socket that connects but never delivers anything
+    is detectable. ``(None, None)`` when the handle has no heartbeat API.
+    """
+    if handle is None:
+        return None, None
+    idle = tick_at = None
+    fn = getattr(handle, "seconds_since_last_tick", None)
+    try:
+        idle = float(fn(now_mono)) if callable(fn) else None
+    except Exception:
+        idle = None
+    fn = getattr(handle, "last_tick_at", None)
+    try:
+        tick_at = fn() if callable(fn) else None
+    except Exception:
+        tick_at = None
+    return idle, tick_at
+
+
 def _pattern_live_build_tiers(live_mod, cp_config) -> dict:
     """Tier assignment for one poll cycle (cheap: universes are cached).
 
@@ -1297,9 +1320,9 @@ def _pattern_live_record_seed_status(
 
 
 def _pattern_live_record_health(
-    live_mod, *, success=False, stall_count=None
+    live_mod, *, success=False, stall_count=None, ws_last_tick_at=None
 ) -> None:
-    """Best-effort ``live.record_health`` hook (last_success_at/stall_count).
+    """Best-effort ``live.record_health`` hook (success/stall_count/WS tick).
 
     Mirrors the other status hooks: a silent no-op when the live module lacks
     the function, and it never raises into the poll loop.
@@ -1308,7 +1331,11 @@ def _pattern_live_record_health(
     if not callable(fn):
         return
     try:
-        fn(success=bool(success), stall_count=stall_count)
+        fn(
+            success=bool(success),
+            stall_count=stall_count,
+            ws_last_tick_at=ws_last_tick_at,
+        )
     except Exception:
         pass
 
@@ -2125,6 +2152,7 @@ async def pattern_live_task():
         "stall_count": 0,
         "warned": False,
         "ws_warned": False,
+        "ws_warned_tick_at": None,
         "seed_warned": False,
     }
     first = True
@@ -2168,9 +2196,11 @@ async def pattern_live_task():
                 except Exception as e:
                     print(f"[PatternsLive] tier rebuild failed ({e}); keeping previous")
 
-                # --- health: bounded state, lost seed task, dead WS, stalls ---
+                # --- health: bounded state, lost seed task, dead/stalled WS ---
                 # Tier churn must not grow seen_prev_ts/seeded_done over 8h.
                 _pattern_live_prune_state(seen_prev_ts, seeded_done, tiers)
+                now_mono = _pattern_live_monotonic()
+                wd_secs = _pattern_live_watchdog_minutes() * 60.0
                 recovered = False
                 if seed_task is not None and seed_task.done():
                     exc = None if seed_task.cancelled() else seed_task.exception()
@@ -2189,6 +2219,7 @@ async def pattern_live_task():
                     recovered = True
                 elif seed_task is not None:
                     watchdog["seed_warned"] = False
+                ws_idle, ws_tick_at = _pattern_live_ws_health(ws_handle, now_mono)
                 if ws_handle is not None and not _pattern_live_ws_running(ws_handle):
                     if not watchdog["ws_warned"]:
                         print(
@@ -2200,8 +2231,35 @@ async def pattern_live_task():
                     ws_handle = _pattern_live_start_ws(tiers, store, hit_sink)
                     if ws_handle is not None:
                         watchdog["ws_warned"] = False
+                    _pattern_live_record_health(live_mod, ws_last_tick_at="")
                     recovered = True
-                now_mono = _pattern_live_monotonic()
+                elif ws_idle is not None and ws_idle > wd_secs:
+                    # Thread alive but no frame: a stalled socket, not a dead
+                    # thread. Restart the connection; warn once per episode
+                    # (an episode ends when a frame actually arrives).
+                    if not watchdog["ws_warned"]:
+                        print(
+                            f"[PatternsLive] WATCHDOG: no WS frame for "
+                            f"{ws_idle / 60.0:.1f}m; restarting WS"
+                        )
+                        watchdog["ws_warned"] = True
+                        watchdog["ws_warned_tick_at"] = ws_tick_at
+                    watchdog["stall_count"] += 1
+                    _pattern_live_record_health(
+                        live_mod, stall_count=watchdog["stall_count"],
+                        ws_last_tick_at=ws_tick_at,
+                    )
+                    _pattern_live_stop_ws(ws_handle)
+                    ws_handle = _pattern_live_start_ws(tiers, store, hit_sink)
+                    _pattern_live_record_health(live_mod, ws_last_tick_at="")
+                    recovered = True
+                elif (
+                    ws_tick_at is not None
+                    and ws_tick_at != watchdog["ws_warned_tick_at"]
+                ):
+                    watchdog["ws_warned"] = False  # frames resumed: new episode
+                if ws_tick_at is not None:
+                    _pattern_live_record_health(live_mod, ws_last_tick_at=ws_tick_at)
                 if watchdog["armed_at"] is None:
                     watchdog["armed_at"] = now_mono
                 if recovered:
@@ -2213,7 +2271,6 @@ async def pattern_live_task():
                     for t in (watchdog["last_success_mono"], watchdog["armed_at"])
                     if t is not None
                 )
-                wd_secs = _pattern_live_watchdog_minutes() * 60.0
                 if tiers and not recovered and now_mono - reference > wd_secs:
                     if not watchdog["warned"]:
                         print(

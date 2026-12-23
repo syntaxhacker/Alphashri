@@ -125,8 +125,10 @@ def _install_live_stub(
     stub.seed_from_fetch = seed_from_fetch
     stub.TIER_TIMEFRAMES = {"T0": ["15m"], "T2": ["1D"], "T4": ["1D"]}
 
-    def record_health(*, success=False, stall_count=None):
+    def record_health(*, success=False, stall_count=None, ws_last_tick_at=None):
         calls.setdefault("health", []).append((bool(success), stall_count))
+        if ws_last_tick_at is not None:
+            calls.setdefault("ws_ticks", []).append(ws_last_tick_at)
 
     stub.record_health = record_health
     monkeypatch.setitem(sys.modules, "chart_patterns.live", stub)
@@ -538,6 +540,88 @@ async def test_dead_ws_handle_is_reconnected(monkeypatch, tmp_path):
     assert started == [handles[0], handles[1]]
     assert stopped[0] is handles[0]
     assert stopped[-1] is handles[1]  # finally stops the live handle
+
+
+async def test_ws_silence_with_live_thread_restarts_once_and_window_resets(
+    monkeypatch, tmp_path, capsys
+):
+    """A WS thread that stays alive but delivers no frame for N min is
+    restarted exactly once; a resumed frame resets the stall window."""
+    from api_server_fastapi import pattern_live_task
+
+    monkeypatch.setenv("PATTERN_LIVE_LOG_DIR", str(tmp_path))
+    monkeypatch.setenv("PATTERN_LIVE_WATCHDOG_MINUTES", "5")
+    _fake_universes(monkeypatch)
+
+    clock = [1000.0]
+    monkeypatch.setattr(
+        "api_server_fastapi._pattern_live_monotonic", lambda: clock[0]
+    )
+    handles: list = []
+
+    class FakeWS:
+        def __init__(self):
+            self.running = True
+            self.started = clock[0]
+            self.tick_mono = None
+            self.tick_at = None
+
+        def is_running(self):
+            return self.running
+
+        def last_tick_at(self):
+            return self.tick_at
+
+        def seconds_since_last_tick(self, now=None):
+            ref = self.tick_mono if self.tick_mono is not None else self.started
+            return max(0.0, (clock[0] if now is None else now) - ref)
+
+    def fake_start(tiers, store, sink):
+        handle = FakeWS()
+        handles.append(handle)
+        return handle
+
+    def fake_stop(handle):
+        handle.running = False
+
+    def on_poll(idx):
+        if idx == 0:
+            clock[0] = 1301.0  # 5m01s of WS silence -> restart
+        elif idx == 1:
+            clock[0] = 1350.0
+            handles[1].tick_mono = 1350.0  # a frame arrives -> window resets
+            handles[1].tick_at = "2026-12-23T05:00:00+00:00"
+        elif idx == 2:
+            clock[0] = 1640.0  # 290s after the frame (339s after the restart)
+
+    _stub, calls = _install_live_stub(
+        monkeypatch,
+        poll_errors=(None, None, None, asyncio.CancelledError()),
+        on_poll=on_poll,
+    )
+    monkeypatch.setattr(
+        "market_data.market_data.fetch_ohlc_batch_i1",
+        lambda symbols: {},
+        raising=False,
+    )
+    _install_mock_store(monkeypatch)
+    mock_sleep, _sleeps = _noop_sleep()
+    fake_seed, _seed_state = _fake_seed_task(("AAA",))
+
+    with patch("api_server_fastapi._pattern_live_poll_allowed", return_value=True), patch(
+        "api_server_fastapi.asyncio.sleep", mock_sleep
+    ), patch("api_server_fastapi._pattern_live_seed_task", fake_seed), patch(
+        "api_server_fastapi._pattern_live_start_ws", fake_start
+    ), patch("api_server_fastapi._pattern_live_stop_ws", fake_stop):
+        await pattern_live_task()
+
+    out = capsys.readouterr().out
+    assert out.count("no WS frame") == 1
+    assert len(handles) == 2  # startup + exactly one stall restart
+    assert [
+        c for c in calls["health"] if c[0] is False and c[1] is not None
+    ] == [(False, 1)]
+    assert "2026-12-23T05:00:00+00:00" in calls["ws_ticks"]
 
 
 async def test_watchdog_forces_ws_reconnect_and_reseed_after_stall(
