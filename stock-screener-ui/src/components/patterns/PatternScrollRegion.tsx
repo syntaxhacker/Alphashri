@@ -234,6 +234,11 @@ export interface PatternScrollRegionProps {
   /** False when the narrow layout has no sideways scroll to afford. */
   showCue?: boolean;
   /**
+   * Show the cue at desktop widths too. Only for regions that are actually
+   * used on desktop (the patterns toolbar); tables keep the narrow-only cue.
+   */
+  showCueOnDesktop?: boolean;
+  /**
    * Enables vertical arrow-key scrolling. The table's own scrollport keeps
    * ownership of vertical overflow (the virtual window measures it), so the
    * region forwards Up/Down to it instead of neutralising it.
@@ -340,9 +345,15 @@ export function PatternScrollRegion(props: PatternScrollRegionProps) {
   return (
     <Box className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       {/* Attached to the container's top edge: a cue below a full-height table
-          ends up stranded far from the columns it describes. */}
-      <Show when={props.showCue !== false}>
-        <ScrollSidewaysCue testId={props.cueTestId} className={props.cueClassName} />
+          ends up stranded far from the columns it describes. Only rendered
+          while the region actually overflows (unmeasured regions keep it, so
+          a no-layout host never loses the hint). */}
+      <Show when={props.showCue !== false && overflowing()}>
+        <ScrollSidewaysCue
+          testId={props.cueTestId}
+          className={props.cueClassName}
+          hideAtDesktop={!props.showCueOnDesktop}
+        />
       </Show>
       <div
         ref={(el: HTMLDivElement) => (regionEl = el)}

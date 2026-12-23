@@ -113,11 +113,13 @@ describe("ResultsToolbar narrow layout", () => {
     expect(screen.queryByTestId("patterns-index-group")).toBeNull();
   });
 
-  test("shows a narrow-only sideways cue without hiding the controls", () => {
+  test("shows a sideways cue at every width without hiding the controls", () => {
     render(() => <ResultsToolbar {...props()} />);
     const cue = screen.getByTestId("patterns-results-toolbar-scroll-cue");
     expect(cue).toHaveTextContent("Scroll sideways →");
-    expect(cue.className).toContain("md:hidden");
+    // The toolbar scrollport is the desktop layout too, so its cue may not be
+    // narrow-only (the region itself drops the cue once it stops overflowing).
+    expect(cue.className).not.toContain("md:hidden");
     expect(screen.getByTestId("patterns-open-filters")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-view-toggle")).toBeInTheDocument();
   });

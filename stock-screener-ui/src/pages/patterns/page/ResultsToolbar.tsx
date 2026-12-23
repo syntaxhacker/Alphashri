@@ -477,6 +477,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
           ariaLabel="Pattern filters and result controls, scroll sideways for more"
           className="w-full"
           cueClassName="px-1 pb-0.5"
+          showCueOnDesktop
         >
           {wideControls()}
         </PatternScrollRegion>

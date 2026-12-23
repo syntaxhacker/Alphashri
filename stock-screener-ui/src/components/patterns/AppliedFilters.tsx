@@ -352,7 +352,7 @@ export function AppliedFilters(props: AppliedFiltersProps) {
       className="min-w-0"
     >
       <ToolbarRow gap={4} wrap={false} className="min-w-0">
-        <Text c="dimmed" fw={700} className="text-ui-micro tracking-wide uppercase">
+        <Text c="dimmed" fw={700} className="shrink-0 text-ui-micro tracking-wide uppercase">
           Active
         </Text>
         <For each={groups()}>
@@ -361,7 +361,7 @@ export function AppliedFilters(props: AppliedFiltersProps) {
             return (
               <Box
                 data-testid={`patterns-applied-group-${group.group.toLowerCase()}`}
-                className="inline-flex min-w-0 items-center gap-[4px] pl-[2px]"
+                className="inline-flex min-w-0 shrink-0 items-center gap-[4px] pl-[2px]"
               >
                 <Show when={multi}>
                   <Text c="dimmed" fw={600} className="text-ui-micro tracking-wide uppercase">

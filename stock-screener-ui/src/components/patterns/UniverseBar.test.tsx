@@ -499,4 +499,30 @@ describe("UniverseBar", () => {
       expect(screen.getByTestId("patterns-universe-live").className).toContain("shrink-0");
     });
   });
+
+  test("overflowing pill group gets a chevron that pages the strip", () => {
+    render(() => <UniverseBar {...makeProps()} />);
+    const group = screen.getByRole("group", { name: "Scan scope" }) as HTMLElement;
+    // happy-dom has no layout: seed the overflow read the way the browser would.
+    Object.defineProperty(group, "scrollWidth", { configurable: true, value: 400 });
+    Object.defineProperty(group, "clientWidth", { configurable: true, value: 100 });
+    group.scrollLeft = 0;
+    fireEvent.scroll(group);
+
+    const chevron = screen.getByTestId("patterns-universe-scroll");
+    expect(chevron).toHaveAttribute("aria-label", "Scroll universes right");
+    fireEvent.click(chevron);
+    expect(group.scrollLeft).toBe(120);
+    expect(chevron).toHaveAttribute("aria-label", "Scroll universes right");
+
+    // Third page reaches the end: the same control now points back.
+    fireEvent.click(chevron);
+    fireEvent.scroll(group);
+    fireEvent.click(chevron);
+    fireEvent.scroll(group);
+    expect(group.scrollLeft).toBe(360);
+    expect(chevron).toHaveAttribute("aria-label", "Scroll universes left");
+    fireEvent.click(chevron);
+    expect(group.scrollLeft).toBe(240);
+  });
 });

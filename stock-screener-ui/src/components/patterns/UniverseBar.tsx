@@ -1,11 +1,12 @@
 import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
-import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Divider, Text, Textarea, Tooltip, useDebouncedValue } from "@/ui";
 import { cn } from "@/ui/cn";
 import {
   IconAlertTriangle,
   IconBellRinging,
+  IconChevronRight,
   IconClipboardText,
   IconPencil,
   IconPlayerPlay,
@@ -261,23 +262,67 @@ export function UniverseBar(props: UniverseBarProps) {
   const liveStatusText = createMemo(() => formatLiveStatusText(liveStatus()));
   const liveStatusStale = createMemo(() => isLiveLoopStale(liveStatus()));
 
-  // The pill group scrolls horizontally (no wrap): when live becomes active,
-  // bring its pill into view so the scope discovery isn't one row down.
-  let wasLiveActive = false;
+  // The pill group scrolls horizontally (no wrap): when the active universe
+  // changes (mount/URL hydration included), bring its pill into view so the
+  // selected scope is never one hidden scroll away.
+  let scopeEl: HTMLDivElement | undefined;
+  const [scopeOverflow, setScopeOverflow] = createSignal(false);
+  const [scopeAtEnd, setScopeAtEnd] = createSignal(false);
+
+  // Same overflow read as FilterStatusRow: 1px tolerances keep sub-pixel
+  // rounding at the seam from flickering the affordance on and off.
+  const measureScope = () => {
+    const el = scopeEl;
+    if (!el) return;
+    const overflows = el.scrollWidth > el.clientWidth + 1;
+    setScopeOverflow(overflows);
+    setScopeAtEnd(overflows && el.scrollLeft + el.clientWidth >= el.scrollWidth - 1);
+  };
+
+  const scrollScope = () => {
+    const el = scopeEl;
+    if (!el) return;
+    const step = Math.max(120, Math.round(el.clientWidth * 0.6));
+    el.scrollLeft += scopeAtEnd() ? -step : step;
+    measureScope();
+  };
+
+  onMount(() => {
+    const el = scopeEl;
+    if (!el) return;
+    measureScope();
+    // The catalog arrives async and the group is capped at its wrapper width,
+    // so its box can stay put while its content grows: observe both.
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureScope) : undefined;
+    resizeObserver?.observe(el);
+    el.addEventListener("scroll", measureScope, { passive: true });
+    window.addEventListener("resize", measureScope);
+    onCleanup(() => {
+      resizeObserver?.disconnect();
+      el.removeEventListener("scroll", measureScope);
+      window.removeEventListener("resize", measureScope);
+    });
+  });
+
   createEffect(() => {
-    const live = liveActive();
-    if (live && !wasLiveActive) {
-      wasLiveActive = true;
+    void props.universes.length;
+    void props.customSymbolCount;
+    queueMicrotask(measureScope);
+  });
+
+  createEffect(() => {
+    const id = props.universe;
+    queueMicrotask(() => {
       try {
-        document
-          .querySelector(`[data-testid="patterns-universe-${liveUniverse()}"]`)
-          ?.scrollIntoView?.({ block: "nearest", inline: "center" });
+        scopeEl
+          ?.querySelector<HTMLElement>(`[data-testid="patterns-universe-${id}"]`)
+          ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       } catch {
         // Best-effort: environments without layout may not implement it.
       }
-      return;
-    }
-    wasLiveActive = live;
+      measureScope();
+    });
   });
 
   const [bellOn, setBellOn] = createSignal(isLiveBellEnabled());
@@ -296,12 +341,16 @@ export function UniverseBar(props: UniverseBarProps) {
           Scope
         </Text>
 
-        <Box
-          role="group"
-          aria-label="Scan scope"
-          className="inline-flex max-w-full min-w-0 flex-nowrap items-stretch gap-0.5 overflow-x-auto rounded-xl border border-fin-border bg-fin-surface-alt p-0.5 [&::-webkit-scrollbar]:hidden"
-          style={{ "scrollbar-width": "none" }}
-        >
+        <Box className="flex min-w-0 flex-1 items-center gap-1">
+          {/* Native div (like FilterStatusRow's lane) so the scroll ref is a
+              real DOM node in both the app and the mocked-@/ui tests. */}
+          <div
+            ref={(el) => (scopeEl = el)}
+            role="group"
+            aria-label="Scan scope"
+            className="inline-flex max-w-full min-w-0 flex-nowrap items-stretch gap-0.5 overflow-x-auto rounded-xl border border-fin-border bg-fin-surface-alt p-0.5 [&::-webkit-scrollbar]:hidden"
+            style={{ "scrollbar-width": "none" }}
+          >
           <For each={props.universes}>
             {(u) => {
               const active = () => props.universe === u.id;
@@ -367,6 +416,23 @@ export function UniverseBar(props: UniverseBarProps) {
               </span>
             </Show>
           </button>
+          </div>
+          {/* The hidden scrollbar leaves clipped pills with no affordance:
+              one chevron scrolls the strip (and flips back at the end). */}
+          <Show when={scopeOverflow()}>
+            <button
+              type="button"
+              aria-label={scopeAtEnd() ? "Scroll universes left" : "Scroll universes right"}
+              data-testid="patterns-universe-scroll"
+              onClick={scrollScope}
+              className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-text"
+            >
+              <IconChevronRight
+                size={14}
+                className={scopeAtEnd() ? "rotate-180" : undefined}
+              />
+            </button>
+          </Show>
         </Box>
 
         <Show when={liveActive()}>
