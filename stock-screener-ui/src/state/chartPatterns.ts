@@ -62,6 +62,16 @@ const POLL_BACKOFF_MS = [POLL_INTERVAL_MS, POLL_INTERVAL_MS, POLL_INTERVAL_MS, 5
 /** Coalesce streamed `onItem` appends into one store patch per flush window. */
 const STREAM_FLUSH_MS = 50;
 /**
+ * Flush window for the live pseudo-universe. Live hits trickle in for minutes
+ * (the backend live loop polls on a multi-second cadence) and every patch
+ * re-derives the whole feed downstream (newest-first merge, matrix rows, grid
+ * row map, …), so the cost is per notification, not per hit. One patch every
+ * 250ms keeps the pane visibly live at a fraction of that cost; a user waiting
+ * on an interactive query keeps the snappier 50ms window. The stream's end
+ * still flushes immediately (`onDone`/`onError`), so nothing is left pending.
+ */
+const LIVE_STREAM_FLUSH_MS = 250;
+/**
  * Silence bound for `/results/stream`: the timer starts at subscribe and is
  * reset by every `meta`/`item` frame, so a slow-but-progressing stream (a
  * frame at least every 15s) never trips it — total duration is unbounded,
@@ -570,6 +580,15 @@ export function mergeStreamedHits(
 ): PatternHitDTO[] {
   const cmp = comparatorForSort(sort);
   const sortedBatch = [...batch].sort(cmp);
+  if (existingSorted.length === 0) return sortedBatch;
+  if (sortedBatch.length === 0) return existingSorted;
+  // Append fast path: a batch that sorts entirely after the feed needs no
+  // comparison walk, just the concatenation (the merge below would copy the
+  // same references). `<= 0` keeps the merge's stability rule: on a full tie
+  // the existing element goes first.
+  if (cmp(existingSorted[existingSorted.length - 1], sortedBatch[0]) <= 0) {
+    return existingSorted.concat(sortedBatch);
+  }
   const merged: PatternHitDTO[] = [];
   let i = 0;
   let j = 0;
@@ -610,6 +629,92 @@ function mergeAppendedHits(
     return true;
   });
   return mergeStreamedHits(existingSorted, fresh, sort);
+}
+
+/**
+ * Structural equality of two streamed values. A re-sent payload is a freshly
+ * parsed object graph, so its nested arrays/objects never share references
+ * with the painted row: a reference-only field check would classify every
+ * re-emit as changed and defeat the no-op skip. Keeping the previous object
+ * only when the content is structurally equal is what makes downstream
+ * reference-keyed memos (`PatternGrid`'s `sameHit`) see no change at all.
+ */
+function sameContent(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) if (!sameContent(a[i], b[i])) return false;
+    return true;
+  }
+  const aRecord = a as Record<string, unknown>;
+  const bRecord = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(aRecord), ...Object.keys(bRecord)]);
+  for (const key of keys) {
+    if (!sameContent(aRecord[key], bRecord[key])) return false;
+  }
+  return true;
+}
+
+function sameHitContent(a: PatternHitDTO, b: PatternHitDTO): boolean {
+  return sameContent(a, b);
+}
+
+/**
+ * Merge a live batch into the sorted feed treating a re-emitted identity as an
+ * update of its row, not a second row (the live loop re-reports a setup as it
+ * evolves, and a reconnect replays the page):
+ *
+ * - unchanged payload: keep the object already in the feed (stable reference);
+ * - changed payload: drop the superseded row, merge the new object in order;
+ * - new identity: merge it in.
+ *
+ * `byIdentity` survives across flushes of one load so this costs nothing per
+ * hit beyond the batch walk. `replacing` is the same-query reload's first
+ * flush: the list is rebuilt from the batch, so unchanged hits are re-added
+ * (with their previous objects) instead of being dropped, and the map is
+ * re-seeded from the rebuilt list afterwards by the caller.
+ *
+ * Returns `existingSorted` itself when the batch changed nothing, so the
+ * caller can skip the store patch entirely.
+ */
+function mergeLiveHits(
+  existingSorted: PatternHitDTO[],
+  batch: PatternHitDTO[],
+  sort: string | undefined,
+  byIdentity: Map<string, PatternHitDTO>,
+  replacing: boolean,
+): PatternHitDTO[] {
+  const fresh: PatternHitDTO[] = [];
+  // One slot per identity in this batch: a later payload for the same identity
+  // updates the slot instead of appending a second row.
+  const staged = new Map<string, number>();
+  const superseded = new Set<string>();
+  for (const hit of batch) {
+    const identity = hitIdentity(hit);
+    const previous = byIdentity.get(identity);
+    if (previous && sameHitContent(previous, hit)) {
+      if (replacing && !staged.has(identity)) {
+        staged.set(identity, fresh.length);
+        fresh.push(previous);
+      }
+      continue;
+    }
+    if (previous) superseded.add(identity);
+    byIdentity.set(identity, hit);
+    const slot = staged.get(identity);
+    if (slot != null) fresh[slot] = hit;
+    else {
+      staged.set(identity, fresh.length);
+      fresh.push(hit);
+    }
+  }
+  if (fresh.length === 0) return existingSorted;
+  const kept =
+    superseded.size === 0 || existingSorted.length === 0
+      ? existingSorted
+      : existingSorted.filter((hit) => !superseded.has(hitIdentity(hit)));
+  return mergeStreamedHits(kept, fresh, sort);
 }
 
 /**
@@ -1099,6 +1204,11 @@ async function loadResultsImpl(
   // is never sent to `/results` or `/results/stream`.
   const uiSort = state.filters.sort;
   const timeframe = state.timeframe;
+  // The live pseudo-universe gets the wider coalescing window (see
+  // LIVE_STREAM_FLUSH_MS); its scope is captured with the query, so a
+  // mid-stream universe switch (a superseded generation) cannot flip it.
+  const liveScope = isLiveUniverse(state.universe);
+  const flushWindowMs = liveScope ? LIVE_STREAM_FLUSH_MS : STREAM_FLUSH_MS;
   const query = resolveResultsQuery(overrides);
   const pageOffset = query.offset ?? 0;
   const append = options.append === true;
@@ -1150,13 +1260,23 @@ async function loadResultsImpl(
   let serverTotal = 0;
   let received = 0;
 
-  // Buffered streamed `onItem` appends, flushed once per `STREAM_FLUSH_MS`
-  // window (or immediately on done/error) so a 40+ item stream triggers ~one
+  // Buffered streamed `onItem` appends, flushed once per coalescing window
+  // (or immediately on done/error) so a 40+ item stream triggers ~one
   // store patch instead of one patch per item. Keeps the final list identical
   // to the unbatched behaviour; subscribers only see the coalesced result.
   let pendingItems: PatternHitDTO[] = [];
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
   let flushScheduled = false;
+  // Live identity index (see mergeLiveHits): seeded from the painted feed on
+  // first use, then carried across this load's flushes.
+  let liveByIdentity: Map<string, PatternHitDTO> | null = null;
+  const liveIdentityMap = (): Map<string, PatternHitDTO> => {
+    if (!liveByIdentity) {
+      liveByIdentity = new Map();
+      for (const hit of state.results) liveByIdentity.set(hitIdentity(hit), hit);
+    }
+    return liveByIdentity;
+  };
   const flushPending = (): void => {
     flushScheduled = false;
     flushTimer = null;
@@ -1171,18 +1291,35 @@ async function loadResultsImpl(
     // `state.results` is already ordered by `uiSort`; a same-query reload's
     // first batch replaces the stale list instead of merging into it. An
     // appended page always merges into the loaded window (deduped by hit).
-    const base = replaceOnFirstItem ? [] : state.results;
-    patch({
-      results: append
+    const replacing = replaceOnFirstItem;
+    const base = replacing ? [] : state.results;
+    let merged: PatternHitDTO[];
+    if (liveScope) {
+      // Live feeds replay and evolve rows, so an unchanged re-emit keeps its
+      // previous object (stable reference for downstream memos) and a changed
+      // one updates its row in place of duplicating it.
+      merged = mergeLiveHits(base, batch, uiSort, liveIdentityMap(), replacing);
+      if (replacing && merged.length > 0) {
+        // The rebuilt list is the new truth: forget identities it dropped.
+        const byIdentity = liveIdentityMap();
+        byIdentity.clear();
+        for (const hit of merged) byIdentity.set(hitIdentity(hit), hit);
+      }
+    } else {
+      merged = append
         ? mergeAppendedHits(base, batch, uiSort)
-        : mergeStreamedHits(base, batch, uiSort),
-    });
-    if (replaceOnFirstItem) replaceOnFirstItem = false;
+        : mergeStreamedHits(base, batch, uiSort);
+    }
+    if (replacing) replaceOnFirstItem = false;
+    // A batch of unchanged re-emits leaves the feed identical: notifying would
+    // only wake every derived slice for nothing.
+    if (merged === state.results) return;
+    patch({ results: merged });
   };
   const scheduleFlush = (): void => {
     if (flushScheduled) return;
     flushScheduled = true;
-    flushTimer = setTimeout(flushPending, STREAM_FLUSH_MS);
+    flushTimer = setTimeout(flushPending, flushWindowMs);
   };
   const flushNow = (): void => {
     if (flushTimer !== null) {
