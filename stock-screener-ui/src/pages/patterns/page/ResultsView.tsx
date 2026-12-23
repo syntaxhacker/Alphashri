@@ -5,16 +5,22 @@ import { isLiveUniverse } from "@/state/chartPatterns";
 import { PatternListView } from "@/components/patterns/PatternListView";
 import { PatternNarrowResults } from "@/components/patterns/PatternNarrowResults";
 import { PatternSymbolMatrix } from "@/components/patterns/PatternSymbolMatrix";
-import {
-  PatternTfColumnsMatrix,
-  buildTfColumnsUnion,
-} from "@/components/patterns/PatternTfColumnsMatrix";
+import { buildTfColumnsUnion } from "@/components/patterns/PatternTfColumnsMatrix";
 import { usePatternsNarrow } from "@/components/patterns/narrowLayout";
 import { PatternChartSkeleton, PatternGridSkeleton } from "@/components/patterns/PatternSkeleton";
 import type { PatternsPageModel } from "./usePatternsPage";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
 import { formatNumberIN } from "@/utils/ui-helpers";
 import type { PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
+
+// The TF-columns matrix only renders in the "All timeframes" mode; keep its
+// code (the union builder stays eager because the result counter uses it) out
+// of the route chunk until that mode is actually selected.
+const PatternTfColumnsMatrix = lazy(() =>
+  import("@/components/patterns/PatternTfColumnsMatrix").then((m) => ({
+    default: m.PatternTfColumnsMatrix,
+  })),
+);
 
 // The chart engine is heavy; only download it once the dock actually opens
 // (mirrors the modal instance in PatternsPage). The dock renders this inside
@@ -266,18 +272,20 @@ export function ResultsView(props: { model: ResultsViewModel }) {
             // the header became unclickable).
             className="isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
           >
-            <PatternTfColumnsMatrix
-              sections={m.matrixAllSections?.() ?? []}
-              onSelect={m.openChartHit}
-              onRetrySection={m.retryMatrixSection}
-              onRetryFailedSections={m.retryFailedSections}
-              restrictiveEmpty={m.restrictiveFilters?.() ?? false}
-              onClearAllFilters={
-                m.resetFilters ? () => m.resetFilters?.() : undefined
-              }
-              activeSymbol={m.fullscreen()?.hit?.symbol ?? null}
-              liveHits={m.liveMatrixHits?.() ?? []}
-            />
+            <Suspense fallback={null}>
+              <PatternTfColumnsMatrix
+                sections={m.matrixAllSections?.() ?? []}
+                onSelect={m.openChartHit}
+                onRetrySection={m.retryMatrixSection}
+                onRetryFailedSections={m.retryFailedSections}
+                restrictiveEmpty={m.restrictiveFilters?.() ?? false}
+                onClearAllFilters={
+                  m.resetFilters ? () => m.resetFilters?.() : undefined
+                }
+                activeSymbol={m.fullscreen()?.hit?.symbol ?? null}
+                liveHits={m.liveMatrixHits?.() ?? []}
+              />
+            </Suspense>
           </Box>
         ) : m.view() === "matrix" ? (
           <PatternSymbolMatrix

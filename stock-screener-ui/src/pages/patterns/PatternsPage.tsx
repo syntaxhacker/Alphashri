@@ -12,8 +12,16 @@ import { ScanToolbar } from "./page/ScanToolbar";
 import { ResultsToolbar } from "./page/ResultsToolbar";
 import { ResultsSurface } from "./page/ResultsSurface";
 import { ResultsView } from "./page/ResultsView";
-import { WatchPanel } from "./page/WatchPanel";
-import { FilterModal } from "./page/FilterModal";
+
+// The watch tab and the filters dialog are non-default surfaces: their code
+// only runs after the user asks for them, so keep it out of the route chunk
+// (same Show-gated lazy pattern as the chart dock below).
+const WatchPanel = lazy(() =>
+  import("./page/WatchPanel").then((m) => ({ default: m.WatchPanel })),
+);
+const FilterModal = lazy(() =>
+  import("./page/FilterModal").then((m) => ({ default: m.FilterModal })),
+);
 
 export { PATTERNS_CSV_COLUMNS } from "./page/csvColumns";
 export type { PatternsPageProps } from "./page/types";
@@ -155,10 +163,21 @@ function PatternsWorkspace(props: PatternsPageProps) {
           <ResultsSurface model={resultsModel} results={<ResultsView model={vm} />} />
         </Tabs.Panel>
       }
-      watchPanel={() => <WatchPanel model={vm} />}
+      watchPanel={() => (
+        <Suspense fallback={null}>
+          <WatchPanel model={vm} />
+        </Suspense>
+      )}
       overlays={
         <>
-          <FilterModal model={vm} />
+          {/* Mount only while open: the Modal itself unmounts on close, and the
+              draft is re-seeded on every open, so gating here changes nothing
+              except that the chunk is not fetched until Filters is clicked. */}
+          <Show when={vm.filtersOpen()}>
+            <Suspense fallback={null}>
+              <FilterModal model={vm} />
+            </Suspense>
+          </Show>
           <IndexMembersDrawer
             open={vm.members() != null}
             indexId={vm.members()}

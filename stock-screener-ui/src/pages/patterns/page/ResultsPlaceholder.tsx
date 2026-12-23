@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch } from "solid-js";
+import { For, Match, Show, Switch, Suspense, lazy } from "solid-js";
 import { Box, Button, Chip, Text } from "@/ui";
 import { isLiveUniverse } from "@/state/chartPatterns";
 import { ScanProgress } from "@/components/patterns/ScanProgress";
@@ -7,7 +7,12 @@ import { PatternGridSkeleton } from "@/components/patterns/PatternSkeleton";
 import { normalizeSearchQuery } from "@/state/chartPatterns";
 import type { PatternsPageModel } from "./usePatternsPage";
 import { livePlaceholderCopy } from "./livePlaceholder";
-import { LiveHitsFeed } from "./LiveHitsFeed";
+
+// Rare stored-hits fallback only: its entrance animation pulls Anime.js, so
+// keep the feed (and the animation engine) out of the route chunk.
+const LiveHitsFeed = lazy(() =>
+  import("./LiveHitsFeed").then((m) => ({ default: m.LiveHitsFeed })),
+);
 
 export type ResultsPlaceholderModel = Pick<
   PatternsPageModel,
@@ -261,7 +266,9 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
               <Text size="xs" c="dimmed" fw={600}>
                 Recent stored hits · read-only
               </Text>
-              <LiveHitsFeed hits={fallbackHits()} />
+              <Suspense fallback={null}>
+                <LiveHitsFeed hits={fallbackHits()} />
+              </Suspense>
             </Box>
           </Show>
           {props.model.activeChips().length > 0 ? (

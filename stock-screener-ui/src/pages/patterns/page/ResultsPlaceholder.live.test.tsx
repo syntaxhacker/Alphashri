@@ -65,7 +65,7 @@ function renderLive(
 describe("Live placeholder states", () => {
   afterEach(() => cleanup());
 
-  test("a paused seed shows the reason and the read-only stored fallback", () => {
+  test("a paused seed shows the reason and the read-only stored fallback", async () => {
     renderLive(
       {
         enabled: true,
@@ -84,7 +84,8 @@ describe("Live placeholder states", () => {
     expect(empty).not.toHaveTextContent("Waiting for live hits");
 
     const fallback = screen.getByTestId("patterns-live-fallback");
-    expect(screen.getAllByTestId("patterns-live-fallback-row")).toHaveLength(2);
+    // LiveHitsFeed is code-split, so its rows resolve after the chunk loads.
+    expect(await screen.findAllByTestId("patterns-live-fallback-row")).toHaveLength(2);
     expect(fallback).toHaveTextContent("AAA");
     expect(fallback).toHaveTextContent("Bull Flag");
     // The stored-hits fallback has no scan/chart action, only one disclosure
@@ -94,9 +95,10 @@ describe("Live placeholder states", () => {
     expect(toggles[0]).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("a disabled live loop explains the kill switch and still lists stored hits", () => {
+  test("a disabled live loop explains the kill switch and still lists stored hits", async () => {
     renderLive({ enabled: false }, [hit("CCC")]);
     expect(screen.getByTestId("patterns-empty")).toHaveTextContent("Live Intraday is off");
+    await screen.findByTestId("patterns-live-fallback-row");
     expect(screen.getByTestId("patterns-live-fallback")).toHaveTextContent("CCC");
   });
 
