@@ -303,7 +303,7 @@ def _resolve_52w_gap(symbol, tv_52w_high, price, ranges=None):
         if gap is not None and is_plausible_52w_gap(gap):
             return tv_high, gap, 'tv'
     return None, None, None
-def _last_touch_days_ago(df, threshold, as_of=None):
+def _last_touch_days_ago(df, threshold, as_of=None, highs=None):
     """Calendar days from the last touch DATE to ``as_of`` (default today IST).
 
     One published unit end-to-end (the LevelBook contract): civil-date
@@ -312,10 +312,13 @@ def _last_touch_days_ago(df, threshold, as_of=None):
     flooring is not used either — both drift across weekends and
     session-close stamps. A numeric (dateless) index yields None, since the
     age is then unknowable rather than a bar count.
+
+    ``highs`` may carry an already-extracted ``high`` column (Series or
+    ndarray) so several threshold scans on one frame read the column once.
     """
     if getattr(df.index.dtype, 'kind', '') in 'iuf':
         return None
-    highs = df['high']
+    highs = df['high'] if highs is None else highs
     if len(highs) == 0:
         return None
     if getattr(highs.dtype, 'kind', '') in 'iuf':
@@ -323,7 +326,8 @@ def _last_touch_days_ago(df, threshold, as_of=None):
         # (df[mask]) copies the frame through pandas' indexer for every
         # candidate symbol; this is the same mask (NaN compares False, like
         # the pandas comparison) reduced to its last matching position.
-        mask = highs.to_numpy() >= threshold
+        values = highs.to_numpy() if hasattr(highs, 'to_numpy') else highs
+        mask = values >= threshold
         pos = len(mask) - 1 - int(mask[::-1].argmax()) if mask.any() else -1
         if pos < 0:
             return None
@@ -342,7 +346,31 @@ def _last_touch_days_ago(df, threshold, as_of=None):
     return calendar_days_between(touch_date.isoformat(), as_of_iso)
 
 
-def _touch_stats_from_df(df, ref_high, today_high=None, eps_pct=None, as_of=None):
+def _days_since_near(df, highs, today_high=None, as_of=None, period_high=None):
+    """Legacy near-high recency: days since the 90d period high was touched."""
+    if period_high is None:
+        period_high = highs.max()
+    if today_high is not None:
+        period_high = max(period_high, today_high)
+    threshold = period_high * LEGACY_TOUCH_BAND_MULTIPLIER
+    if today_high is not None and today_high >= threshold:
+        return 0
+    return _last_touch_days_ago(df, threshold, as_of=as_of, highs=highs)
+
+
+def _days_since_touch(df, highs, ref_high, today_high=None, eps_pct=None, as_of=None):
+    """True-touch recency: days since the daily high came within eps of ref_high."""
+    from .screener_models import touch_eps_pct
+
+    eps = eps_pct if eps_pct is not None else touch_eps_pct()
+    touch_threshold = ref_high * (1 - eps / 100)
+    if today_high is not None and today_high >= touch_threshold:
+        return 0
+    return _last_touch_days_ago(df, touch_threshold, as_of=as_of, highs=highs)
+
+
+def _touch_stats_from_df(df, ref_high, today_high=None, eps_pct=None, as_of=None,
+                         highs=None, period_high=None):
     """Pure computation of near-high and touch recency from daily bars.
 
     Returns (days_since_near, days_since_touch), both calendar days from the
@@ -350,27 +378,15 @@ def _touch_stats_from_df(df, ref_high, today_high=None, eps_pct=None, as_of=None
     - near: daily high within the legacy band of the 90d period high
     - touch: daily high within eps of ref_high (the high the gap is measured
       against, so gap and touch can never disagree about the reference)
+
+    ``highs`` / ``period_high`` let a caller that runs several stats on the
+    same frame share one column extraction and one max.
     """
-    from .screener_models import touch_eps_pct
-
-    eps = eps_pct if eps_pct is not None else touch_eps_pct()
-    period_high = df['high'].max()
-    if today_high is not None:
-        period_high = max(period_high, today_high)
-
-    # Legacy near-high logic (unchanged semantics).
-    if today_high is not None and today_high >= period_high * LEGACY_TOUCH_BAND_MULTIPLIER:
-        days_since_near = 0
-    else:
-        days_since_near = _last_touch_days_ago(df, period_high * LEGACY_TOUCH_BAND_MULTIPLIER, as_of=as_of)
-
-    # True-touch logic against the gap reference high.
-    touch_threshold = ref_high * (1 - eps / 100)
-    if today_high is not None and today_high >= touch_threshold:
-        days_since_touch = 0
-    else:
-        days_since_touch = _last_touch_days_ago(df, touch_threshold, as_of=as_of)
-    return days_since_near, days_since_touch
+    highs = df['high'] if highs is None else highs
+    return (
+        _days_since_near(df, highs, today_high, as_of=as_of, period_high=period_high),
+        _days_since_touch(df, highs, ref_high, today_high, eps_pct=eps_pct, as_of=as_of),
+    )
 
 
 def _compute_days_ago(api, symbol, today_high=None, as_of=None):
@@ -568,10 +584,24 @@ def _process_single_stock(row_data, screener, use_api, api, use_intraday, use_52
                 _fetch_90d_daily(api, symbol)
                 if need_days_ago or need_touch_days else None
             )
+            # One column extraction shared by both stats below: each used to
+            # re-read df['high'] (and re-scan both thresholds) on its own.
+            # Numeric highs take the split helpers; any other dtype keeps the
+            # combined call so its exact exception behaviour is unchanged.
+            daily_highs = daily_df['high'] if daily_df is not None else None
+            split_stats = (
+                daily_highs is not None
+                and getattr(daily_highs.dtype, 'kind', '') in 'iuf'
+            )
             days_ago = None
             if need_days_ago:
                 if daily_df is None:
                     days_ago = 0 if touched_52w else None
+                elif split_stats:
+                    days_ago = _days_since_near(
+                        daily_df, daily_highs,
+                        upstox_price if touched_52w else None,
+                    )
                 else:
                     days_ago = _touch_stats_from_df(
                         daily_df, tv_52w_high,
@@ -642,10 +672,12 @@ def _process_single_stock(row_data, screener, use_api, api, use_intraday, use_52
             # failure must never drop an otherwise-valid row.
             if need_touch_days:
                 try:
-                    touch_days = (
-                        _touch_stats_from_df(daily_df, tv_52w_high)[1]
-                        if daily_df is not None else None
-                    )
+                    if daily_df is None:
+                        touch_days = None
+                    elif split_stats:
+                        touch_days = _days_since_touch(daily_df, daily_highs, tv_52w_high)
+                    else:
+                        touch_days = _touch_stats_from_df(daily_df, tv_52w_high)[1]
                 except Exception:
                     touch_days = None
                 if touch_days is not None:
