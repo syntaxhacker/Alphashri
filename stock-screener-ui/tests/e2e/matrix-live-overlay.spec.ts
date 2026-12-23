@@ -22,17 +22,6 @@ const SHOT_DIR = "/tmp/opencode";
 const DATA_THROUGH = "2026-12-23";
 const NOW = Date.now();
 
-/**
- * The overlay is only half-wired: `PatternTfColumnsMatrix` accepts `liveHits`
- * and `useLiveMatrixHits` exists, but no page passes them yet, so the badge
- * cannot paint from live data in the running app. The spec was verified 2/2
- * green against a checkout with the wiring applied (`useLiveMatrixHits` on
- * `matrixAllActive`, `liveHits` passed from ResultsView); set
- * MATRIX_LIVE_OVERLAY=1 to run it once that lands.
- */
-const MATRIX_LIVE_OVERLAY = !!process.env.MATRIX_LIVE_OVERLAY;
-const WIRING_SKIP = "set MATRIX_LIVE_OVERLAY=1 once the matrix view passes liveHits to the overlay";
-
 const TIMEFRAMES: { timeframes: TFSpec[] } = {
   timeframes: [
     { id: "1m", label: "1m", minutes: 1, native: true, source_tf: null, max_lookback_days: 30, min_bars: 60 },
@@ -270,7 +259,6 @@ async function openMatrixAll(page: Page): Promise<BackendMock> {
 test("a fresh live hit badges its matrix cell over the batch chip; a stale one does not, no layout shift", async ({
   page,
 }) => {
-  test.skip(!MATRIX_LIVE_OVERLAY, WIRING_SKIP);
   const backend = await openMatrixAll(page);
   const cell = page.getByTestId("patterns-tfcell-AAA-1m");
   const before = await cell.boundingBox();
@@ -300,7 +288,6 @@ test("a fresh live hit badges its matrix cell over the batch chip; a stale one d
 });
 
 test("prefers-reduced-motion: the badge paints without the pulse animation", async ({ page }) => {
-  test.skip(!MATRIX_LIVE_OVERLAY, WIRING_SKIP);
   await page.emulateMedia({ reducedMotion: "reduce" });
   const backend = await openMatrixAll(page);
   backend.releaseLive();
