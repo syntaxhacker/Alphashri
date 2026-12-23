@@ -431,6 +431,21 @@ describe("request deadline", () => {
 });
 
 describe("normalizeChain", () => {
+  it("keeps the session date and quotes-live verdict so a closed chain can date itself", () => {
+    const body = rawChain() as Record<string, unknown>;
+    body.session_date = "2026-12-23";
+    body.quotes_live = false;
+    const chain = normalizeChain(body);
+    expect(chain.sessionDate).toBe("2026-12-23");
+    expect(chain.quotesLive).toBe(false);
+  });
+
+  it("leaves sessionDate/quotesLive absent-safe on a legacy payload", () => {
+    const chain = normalizeChain(rawChain());
+    expect(chain.sessionDate).toBeNull();
+    expect(chain.quotesLive).toBeNull();
+  });
+
   it("flattens market_data and keeps missing greeks null", () => {
     const chain = normalizeChain(rawChain());
 

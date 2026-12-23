@@ -196,6 +196,9 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
   // the payoff σ readout — the what-if sliders stay local and never read it.
   const [frameExpectedMove, setFrameExpectedMove] = createSignal<number | null>(null);
   const [asOf, setAsOf] = createSignal<string | undefined>();
+  // Session date the chain quotes belong to; the toolbar dates a closed-market
+  // chain from it instead of showing the request time as the data time.
+  const [asOfSessionDate, setAsOfSessionDate] = createSignal<string | null>(null);
   const [listing, setListing] = createSignal<UnderlyingInfo | null>(null);
   const [status, setStatus] = createSignal<ChainStatus>("loading");
   const [failure, setFailure] = createSignal("");
@@ -361,6 +364,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
       setFrameSpotChangePct(frame?.spotChangePct ?? null);
       setFrameExpectedMove(frame?.expectedMove?.range ?? null);
       setAsOf(frame?.asOf ?? undefined);
+      setAsOfSessionDate(frame?.sessionDate ?? null);
       setStatus("ready");
     } catch (error) {
       if (controller.signal.aborted || seq !== requestSeq) return;
@@ -626,6 +630,7 @@ export function OptionsWorkspaceContainer(props: OptionsWorkspaceContainerProps)
       spot={spot() > 0 ? spot() : undefined}
       spotChangePct={frameSpotChangePct()}
       asOf={asOf()}
+      asOfSessionDate={asOfSessionDate()}
       expiry={expiry()}
       dte={expiryMeta()?.dteDays ?? null}
       atmIv={frameIv()}

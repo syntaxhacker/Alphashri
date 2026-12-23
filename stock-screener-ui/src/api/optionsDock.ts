@@ -152,6 +152,14 @@ export interface OptionDockChain {
   spotChangePct: number | null;
   rows: ChainRow[];
   asOf: string | null;
+  /**
+   * IST session date the chain's quotes belong to (`session_date`). Present
+   * even when `asOf` is only the request time, so a closed-market read can
+   * date itself instead of looking live.
+   */
+  sessionDate?: string | null;
+  /** Backend verdict on whether the chain quotes are live (`quotes_live`). */
+  quotesLive?: boolean | null;
   /** `null` for a legacy payload with no levels block. */
   levels?: OptionChainLevels | null;
 }
@@ -227,6 +235,8 @@ interface RawChainResponse {
   spot_change_pct?: unknown;
   chain?: unknown;
   levels?: unknown;
+  session_date?: unknown;
+  quotes_live?: unknown;
   summary?: {
     pcr?: unknown;
     atm_iv?: unknown;
@@ -451,6 +461,8 @@ export function normalizeChain(raw: RawChainResponse | null | undefined): Option
     spotChangePct: finiteNumber(raw?.spot_change_pct),
     rows,
     asOf: typeof raw?.timestamp === "string" ? raw.timestamp : null,
+    sessionDate: typeof raw?.session_date === "string" ? raw.session_date : null,
+    quotesLive: raw?.quotes_live === true ? true : raw?.quotes_live === false ? false : null,
     levels: normalizeLevels(raw?.levels),
   };
 }
