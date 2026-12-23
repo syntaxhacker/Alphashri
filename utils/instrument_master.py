@@ -47,6 +47,53 @@ class _Entry:
         self.views: dict[str, object] = {}
 
 
+class _ValuePool:
+    """Share repeated string values while the master is decoded.
+
+    ``json.load`` allocates a fresh object for every value occurrence, so the
+    ~48 MB master became ~1.16 M string objects (~58 MB) even though only
+    ~285 K are distinct and the repeated ones (``"NSE_EQ"`` 91 K times,
+    exchange, underlying keys, ...) carry ~42 MB of duplicates.  Values are
+    immutable and the rows are shared read-only, so equal values can be the
+    same object.  The pool is only needed during the decode: every shared
+    value stays referenced by its rows, and the singleton map is dropped at
+    :meth:`finish` instead of pinning ~250 K unique strings.
+    """
+
+    __slots__ = ("_seen", "_shared", "shared")
+
+    def __init__(self):
+        self._seen: dict[str, str] = {}
+        self._shared: dict[str, str] = {}
+        self.shared = 0
+
+    def __call__(self, row: dict) -> dict:
+        shared = self._shared
+        seen = self._seen
+        for key, value in row.items():
+            if type(value) is not str:
+                continue
+            canon = shared.get(value)
+            if canon is not None:
+                row[key] = canon
+                self.shared += 1
+            elif value in seen:
+                canon = seen.pop(value)
+                shared[value] = canon
+                row[key] = canon
+                self.shared += 1
+            else:
+                seen[value] = value
+        return row
+
+    def finish(self) -> None:
+        # Singletons are owned by their row already; repeated values are
+        # owned by every row that shares them.  Neither map needs to outlive
+        # the decode.
+        self._seen.clear()
+        self._shared.clear()
+
+
 def _resolved(path) -> Path:
     return Path(path if path is not None else DEFAULT_INSTRUMENT_PATH).resolve()
 
@@ -84,8 +131,10 @@ def _entry(path, strict: bool = False) -> "_Entry | None":
 
     try:
         try:
+            pool = _ValuePool()
             with open(resolved, encoding="utf-8") as fh:
-                rows = json.load(fh)
+                rows = json.load(fh, object_hook=pool)
+            pool.finish()
         except (OSError, ValueError):
             if strict:
                 raise

@@ -69,11 +69,11 @@ def _counting_json_load(monkeypatch, delay=0.0):
     calls = []
     real_load = json.load
 
-    def counting_load(handle):
+    def counting_load(handle, **kwargs):
         calls.append(Path(handle.name))
         if delay:
             time.sleep(delay)
-        return real_load(handle)
+        return real_load(handle, **kwargs)
 
     monkeypatch.setattr(instrument_master.json, 'load', counting_load)
     return calls
@@ -174,11 +174,11 @@ def test_cached_reader_is_not_blocked_by_a_slow_parse(tmp_path, monkeypatch):
     release = threading.Event()
     real_load = json.load
 
-    def controlled_load(handle):
+    def controlled_load(handle, **kwargs):
         if Path(handle.name).resolve() == slow.resolve():
             parse_started.set()
             release.wait(5)
-        return real_load(handle)
+        return real_load(handle, **kwargs)
 
     monkeypatch.setattr(instrument_master.json, 'load', controlled_load)
     parsed = []
@@ -212,6 +212,25 @@ def test_view_is_built_once_per_file_version(master_file):
 
     assert builds == [len(ROWS)]
     assert first is second == {'count': len(ROWS)}
+
+
+def test_repeated_values_are_shared_and_rows_unchanged(tmp_path):
+    path = tmp_path / 'nse_instruments.json'
+    rows = [
+        _row('AAA', name='Same Name', instrument_key='NSE_EQ|AAA'),
+        _row('BBB', name='Same Name', instrument_key='NSE_EQ|BBB'),
+        _row('CCC', name='Unique Name', instrument_key='NSE_EQ|CCC'),
+    ]
+    path.write_text(json.dumps(rows), encoding='utf-8')
+
+    loaded = instrument_master.load_instruments(path)
+
+    # Content parity: same rows, same key/value pairs as a plain decode.
+    assert loaded == rows
+    # Repeated values are one object; unique values are untouched.
+    assert loaded[0]['segment'] is loaded[1]['segment'] is loaded[2]['segment']
+    assert loaded[0]['name'] is loaded[1]['name']
+    assert loaded[2]['name'] == 'Unique Name'
 
 
 def test_symbol_to_instrument_key_last_row_wins(master_file):
