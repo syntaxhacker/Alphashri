@@ -46,10 +46,14 @@ def cp_store(test_db_engine):
 
 def _make_app():
     app = FastAPI()
-    # Stream router first, matching api_server_fastapi registration order, so
-    # /jobs/stream wins over /jobs/{job_id}.
-    app.include_router(job_stream.router)
+    # Production order: api.chart_patterns is mounted immediately while the
+    # job-stream router is included with defer=True, so /jobs/{job_id} is
+    # registered BEFORE /jobs/stream. An unconstrained dynamic segment
+    # therefore swallows the static SSE path (it used to answer 404 "job not
+    # found"); the job-id path converter in api.chart_patterns must keep the
+    # two apart.
     app.include_router(chart_patterns_router)
+    app.include_router(job_stream.router)
     return app
 
 
@@ -502,3 +506,34 @@ def test_stream_live_transition_publishes_status_frame(client, cp_store, monkeyp
         "job_id": job_id, "status": "failed", "done": 2, "total": 5, "error": "boom",
     }]
     assert _wait_for(lambda: job_stream.subscriber_count(job_id) == 0)
+
+
+# --------------------------------------------------------------------------- #
+# Route resolution: /jobs/stream must not be swallowed by /jobs/{job_id}
+# --------------------------------------------------------------------------- #
+def test_jobs_stream_reaches_stream_handler_and_job_lookup_still_works(
+    client, cp_store, monkeypatch,
+):
+    """Pins the three route outcomes under the production registration order.
+
+    ``/jobs/stream`` is static but registered after ``/jobs/{job_id}``; only a
+    job-id-constrained dynamic segment lets the SSE path through. Real ids keep
+    the job lookup, and anything else stays a 404.
+    """
+    monkeypatch.delenv("PATTERN_JOB_SSE_ENABLED", raising=False)
+    job_id, release = _seed_running_job()
+    try:
+        jobs.update_state(job_id, status="completed", done=5, total=5)
+
+        stream = client.get("/api/chart-patterns/jobs/stream", params={"job_id": job_id})
+        assert stream.status_code == 200
+        assert stream.headers["content-type"].startswith("text/event-stream")
+        assert [name for name, _ in _parse_frames(stream.text)] == ["connected", "status"]
+
+        detail = client.get(f"/api/chart-patterns/jobs/{job_id}")
+        assert detail.status_code == 200
+        assert detail.json()["job_id"] == job_id
+
+        assert client.get("/api/chart-patterns/jobs/unknown").status_code == 404
+    finally:
+        release.set()

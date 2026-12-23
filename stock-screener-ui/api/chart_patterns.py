@@ -3273,7 +3273,30 @@ async def list_jobs(
     return _json_response({"jobs": rows})
 
 
-@router.get("/jobs/{job_id}")
+#: ``/jobs/{job_id}`` is registered before the job-stream router's static
+#: ``/jobs/stream`` (that router is mounted deferred in api_server_fastapi), so
+#: an unconstrained dynamic segment swallows the SSE path and answers it with
+#: ``404 job not found``. A path converter scoped to the real ``cpj_`` job-id
+#: prefix keeps ``/jobs/stream`` reachable while every job id still resolves.
+from starlette.convertors import Convertor, register_url_convertor
+
+
+class _JobIdConvertor(Convertor):
+    """Path segment converter matching real job ids only (``cpj_<uuid4hex>``)."""
+
+    regex = r"cpj_[^/]+"
+
+    def convert(self, value: str) -> str:
+        return value
+
+    def to_string(self, value: str) -> str:
+        return value
+
+
+register_url_convertor("cpj", _JobIdConvertor())
+
+
+@router.get("/jobs/{job_id:cpj}")
 async def get_job(job_id: str, user: User = Depends(get_current_user)):
     dto = jobs.get_job(job_id)
     if not dto:
