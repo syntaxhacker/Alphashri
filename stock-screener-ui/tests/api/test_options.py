@@ -700,3 +700,25 @@ class TestChainResponseContract:
             assert isinstance(entry["dte_days"], int)
             assert isinstance(entry["lot_size"], int)
             assert isinstance(entry["tick_size"], (int, float))
+
+
+class TestSpotHistoryErrorContract:
+    def test_empty_history_returns_404_not_200_error_body(self, client, monkeypatch):
+        """An empty upstream history must be an HTTP error, not a 200 payload."""
+        monkeypatch.setattr("api.options._fetch_spot_history_sync", lambda underlying: None)
+
+        response = client.get("/api/options/spot-history/NIFTY")
+
+        assert response.status_code == 404
+        detail = response.json()["detail"]
+        assert detail["code"] == "spot_history_unavailable"
+        assert "NIFTY" in detail["message"]
+
+    def test_successful_history_returns_payload(self, client, monkeypatch):
+        payload = {"status": "ok", "underlying": "NIFTY", "history": [{"time": "t", "price": 1.0}]}
+        monkeypatch.setattr("api.options._fetch_spot_history_sync", lambda underlying: payload)
+
+        response = client.get("/api/options/spot-history/NIFTY")
+
+        assert response.status_code == 200
+        assert response.json() == payload

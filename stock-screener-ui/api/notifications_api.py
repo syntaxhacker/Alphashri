@@ -117,7 +117,9 @@ def record_surge(body: RecordSurgeRequest, _user: User = Depends(get_current_use
         db.rollback()
         # Client gets a fixed string; the traceback stays in the server log.
         logger.exception("Failed to record price surge for %s", body.symbol)
-        return {"status": "error", "detail": "Could not record surge event"}
+        raise HTTPException(
+            status_code=500, detail="Could not record surge event"
+        )
     finally:
         db.close()
 

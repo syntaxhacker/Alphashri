@@ -1161,7 +1161,7 @@ def _fetch_spot_history_sync(underlying: str):
     hist = ticker.history(period="1d", interval="5m")
 
     if hist.empty:
-        return {"status": "error", "message": "No history found"}
+        return None
 
     candles = [{"time": ts.isoformat(), "price": round(float(row["Close"]), 2)}
                for ts, row in hist.iterrows()]
@@ -1177,10 +1177,19 @@ def _fetch_spot_history_sync(underlying: str):
 async def get_spot_history(underlying: str):
     """Get intraday historical spot price for charting."""
     try:
-        return await asyncio.to_thread(_fetch_spot_history_sync, underlying)
+        payload = await asyncio.to_thread(_fetch_spot_history_sync, underlying)
     except Exception:
         logger.exception("spot history fetch failed for %s", underlying)
         raise HTTPException(status_code=502, detail=dict(UPSTOX_UPSTREAM_UNAVAILABLE_DETAIL))
+    if payload is None:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "code": "spot_history_unavailable",
+                "message": f"No intraday spot history available for {underlying}.",
+            },
+        )
+    return payload
 
 
 @router.get("/positions")
