@@ -6,6 +6,7 @@ from typing import Optional, Dict, Any, List
 from collections import OrderedDict
 import asyncio
 import logging
+import threading
 import time
 
 from fastapi import APIRouter, Query, HTTPException, Depends
@@ -31,6 +32,60 @@ from backtest.monte_carlo import simulate_monte_carlo
 
 _backtest_handler = BacktestRequestHandler()
 logger = logging.getLogger(__name__)
+
+# Identical concurrent /run requests share one execution: the first owns the
+# task, later ones await it. Without this, both threads fetch the same candles,
+# spend the same Upstox budget and race the same cache key.
+_inflight_runs: Dict[Any, "asyncio.Task"] = {}
+_inflight_runs_lock = threading.Lock()
+
+
+def _discard_inflight_run(key: Any, task: "asyncio.Task") -> None:
+    with _inflight_runs_lock:
+        if _inflight_runs.get(key) is task:
+            _inflight_runs.pop(key, None)
+    # Retrieve the exception so a run no request awaits any more does not log
+    # "Task exception was never retrieved"; awaiting the task still re-raises.
+    if not task.cancelled():
+        task.exception()
+
+
+async def _execute_tracked(run_fn, body: dict) -> dict:
+    """Run one backtest on a worker thread, owning the progress lifecycle.
+
+    Progress is cleared in ``finally``, so a worker exception or a cancelled
+    request cannot leave the shared state stuck at ``running``.
+    """
+    _backtest_handler.reset_progress(len(body.get('symbols') or []))
+    try:
+        return await asyncio.to_thread(
+            run_fn, body, _backtest_handler.progress_state)
+    finally:
+        _backtest_handler.set_progress_done()
+
+
+async def _execute_deduped(dedupe_key: Any, body: dict, run_fn) -> dict:
+    with _inflight_runs_lock:
+        task = _inflight_runs.get(dedupe_key)
+        if task is None or task.done():
+            task = asyncio.ensure_future(_execute_tracked(run_fn, body))
+            _inflight_runs[dedupe_key] = task
+            task.add_done_callback(
+                lambda done: _discard_inflight_run(dedupe_key, done))
+    # Shield: cancelling the requesting HTTP task must not cancel a run that
+    # another identical request is waiting on (its thread cannot be stopped).
+    return await asyncio.shield(task)
+
+
+def _execution_failed(code: str) -> HTTPException:
+    """Structured 500 for an unexpected worker failure (never str(exc) on the wire)."""
+    return HTTPException(status_code=500, detail={
+        'code': code,
+        'detail': (
+            'The backtest run failed unexpectedly. Retry once; '
+            'if it persists, contact support.'
+        ),
+    })
 
 
 def _base_backtest_response(data: dict) -> dict:
@@ -558,7 +613,6 @@ async def run_backtest(
     cached = await asyncio.to_thread(cache_get, cache_key) if is_cache_available() else None
     if cached is not None:
         _backtest_handler.backtest_cache[user_id] = build_backtest_inmem_cache(cached)
-        _backtest_handler.set_progress_done()
         response = _base_backtest_response(cached)
         response['from_cache'] = True
         # A cache hit is still a user-initiated run, but history is written
@@ -592,14 +646,27 @@ async def run_backtest(
             response['chart_data'] = full_chart_data
         return await asyncio.to_thread(_sanitize_for_json, response)
 
-    _backtest_handler.reset_progress(len(body.get('symbols', [])))
+    dedupe_key = (
+        cache_key,
+        save_to_history,
+        bool(body.get('log_to_journal', False)),
+    )
+    try:
+        result = await _execute_deduped(dedupe_key, body, handle_run_backtest)
+    except Exception:
+        logger.exception(
+            'Backtest run failed (strategy=%s)', body.get('strategy'))
+        raise _execution_failed('backtest_execution_failed') from None
 
-    result = await asyncio.to_thread(handle_run_backtest, body, _backtest_handler.progress_state)
+    if not isinstance(result, dict):
+        logger.error(
+            'Backtest run returned %s instead of a result dict',
+            type(result).__name__)
+        raise _execution_failed('backtest_execution_failed')
 
     # Surface run failures instead of returning a 200 with an all-null payload
     # (which left the UI stuck in the running state).
-    if isinstance(result, dict) and result.get('error'):
-        _backtest_handler.set_progress_done()
+    if result.get('error'):
         raise HTTPException(status_code=400, detail=_error_detail(result))
 
     _backtest_handler.apply_result_to_cache(result, user_id)
@@ -618,8 +685,6 @@ async def run_backtest(
         if result.get('saved_uuid'):
             from cache.redis_client import cache_delete_pattern
             await asyncio.to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
-
-    _backtest_handler.set_progress_done()
 
     response = _base_backtest_response(result)
 
@@ -704,24 +769,24 @@ async def run_walkforward(
     cached = await asyncio.to_thread(cache_get, cache_key) if is_cache_available() else None
     if cached is not None:
         _backtest_handler.backtest_cache[f'walkforward:{user_id}'] = build_walkforward_inmem_cache(cached)
-        _backtest_handler.set_progress_done()
         response = await asyncio.to_thread(_sanitize_for_json, cached)
         response['from_cache'] = True
         return response
 
-    _backtest_handler.reset_progress(len(body.get('symbols', [])))
     try:
-        result = await asyncio.to_thread(handle_run_walkforward, body, _backtest_handler.progress_state)
+        result = await _execute_tracked(handle_run_walkforward, body)
     except ValueError as e:
-        _backtest_handler.set_progress_done()
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    except Exception:
+        logger.exception(
+            'Walk-forward run failed (strategy=%s)', body.get('strategy_id'))
+        raise _execution_failed('walkforward_execution_failed') from None
 
     _backtest_handler.backtest_cache[f'walkforward:{user_id}'] = build_walkforward_inmem_cache(result)
 
     if is_cache_available() and result.get('totals', {}).get('oos_trades', 0) > 0:
         await asyncio.to_thread(cache_set, cache_key, result, ttl=86400)
 
-    _backtest_handler.set_progress_done()
     return await asyncio.to_thread(_sanitize_for_json, result)
 
 

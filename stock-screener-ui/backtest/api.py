@@ -7,6 +7,7 @@ HTTP handlers for backtest endpoints.
 import hashlib
 import json
 import math
+import threading
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler
 from typing import Dict, Any, Optional, List
@@ -789,17 +790,26 @@ class BacktestRequestHandler:
             'updated': None,
             'running': False,
         }
+        # Runs in flight. ``running`` is derived from this count, so one run
+        # finishing cannot clear progress while another is still executing.
+        self._runs_lock = threading.Lock()
+        self._active_runs = 0
 
     def reset_progress(self, total: int = 0) -> None:
         """Set progress state for start of a run (shared to DRY with api/backtest_routes.py)."""
+        with self._runs_lock:
+            self._active_runs += 1
         self.progress_state['running'] = True
         self.progress_state['current'] = 0
         self.progress_state['total'] = total
         self.progress_state['message'] = 'Starting...'
 
     def set_progress_done(self) -> None:
-        """Mark progress as not running (shared)."""
-        self.progress_state['running'] = False
+        """Mark one run finished; progress stays running while others remain."""
+        with self._runs_lock:
+            self._active_runs = max(0, self._active_runs - 1)
+            active = self._active_runs
+        self.progress_state['running'] = active > 0
 
     def apply_result_to_cache(self, result: Dict, user_id: int = 1) -> None:
         """If no error, set the in-mem cache from result using the shared builder."""
@@ -836,15 +846,16 @@ class BacktestRequestHandler:
         # POST /api/backtest/run
         if method == 'POST' and parsed_path == '/api/backtest/run':
             self.reset_progress(len(body.get('symbols', [])))
+            try:
+                result = handle_run_backtest(body, self.progress_state)
+                user_id = body.get('user_id', 1)
 
-            result = handle_run_backtest(body, self.progress_state)
-            user_id = body.get('user_id', 1)
+                # Cache the result for chart data requests
+                self.apply_result_to_cache(result, user_id)
 
-            # Cache the result for chart data requests
-            self.apply_result_to_cache(result, user_id)
-
-            self.set_progress_done()
-            return result
+                return result
+            finally:
+                self.set_progress_done()
 
         # GET /api/backtest/chart/{symbol}
         if method == 'GET' and parsed_path.startswith('/api/backtest/chart/'):
