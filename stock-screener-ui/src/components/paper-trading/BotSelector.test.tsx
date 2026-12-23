@@ -130,6 +130,9 @@ describe("BotSelector", () => {
     expect(screen.getByTestId("bot-selector")).toBeInTheDocument();
     expect(screen.getByText("Bot:")).toBeInTheDocument();
     expect(screen.getByTestId("bot-select")).toBeInTheDocument();
+    // The select must carry its accessible name even when the "Bot:" text is
+    // hidden at narrow widths (axe select-name).
+    expect(screen.getByRole("combobox", { name: "Bot" })).toBeInTheDocument();
     expect(screen.getByText("Select bot")).toBeInTheDocument();
   });
 
