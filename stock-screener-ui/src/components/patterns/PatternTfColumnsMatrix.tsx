@@ -1,4 +1,5 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { batch, createComputed, createMemo, createSignal, For, Show } from "solid-js";
+import { createStore } from "solid-js/store";
 import { alpha } from "@/ui/alpha";
 import { badgeTone, componentTokenVar } from "@/ui/componentTokens";
 import { Box, Button, Text } from "@/ui";
@@ -210,6 +211,260 @@ function HitChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternMatri
   );
 }
 
+// ---------------------------------------------------------------------------
+// Fine-grained matrix state
+//
+// The matrix used to rebuild its union (and every row/cell/chip) whenever any
+// section changed: one TF update cost O(rows x TFs) component renders. The
+// state below is a Solid store updated per changed leaf, so a cell subscribes
+// only to its own (symbol, timeframe) slot and one TF's update only touches
+// that column. Plain Maps (never reactive) keep the previous values the sync
+// pass diffs against.
+// ---------------------------------------------------------------------------
+
+interface TfColumnMeta {
+  label: string;
+  error: string | null;
+  loading: boolean;
+  count: number;
+}
+
+interface TfColumnsState {
+  order: string[];
+  name: Record<string, string | null>;
+  meta: Record<string, TfColumnMeta>;
+}
+
+/**
+ * One (symbol, timeframe) cell value. Signals (not store leaves) because a
+ * Solid store setter merges object values into the previous leaf instead of
+ * replacing it, which never notifies the column's subscribers.
+ */
+type CellSignal = [
+  get: () => PatternMatrixRow | undefined,
+  set: (row: PatternMatrixRow | undefined) => void,
+];
+
+type CellSignals = Map<string, Map<string, CellSignal>>;
+
+function cellSignal(cells: CellSignals, symbol: string, timeframe: string): CellSignal {
+  let byTimeframe = cells.get(symbol);
+  if (!byTimeframe) cells.set(symbol, (byTimeframe = new Map()));
+  let signal = byTimeframe.get(timeframe);
+  if (!signal) byTimeframe.set(timeframe, (signal = createSignal<PatternMatrixRow | undefined>()));
+  return signal;
+}
+
+interface CachedTfColumn {
+  rowsRef: PatternMatrixRow[];
+  rowsBySymbol: Map<string, PatternMatrixRow>;
+  symbolOrder: string[];
+  hitCount: number;
+}
+
+function sameStringList(previous: string[], next: string[]): boolean {
+  if (previous.length !== next.length) return false;
+  for (let i = 0; i < previous.length; i += 1) {
+    if (previous[i] !== next[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether one TF cell's output is unchanged. Compares exactly what cellHits
+ * reads for this column: the slim hits, the row best and this TF's cell map
+ * entry (other TFs' cells cannot change this cell).
+ */
+function sameCellRow(
+  previous: PatternMatrixRow | undefined,
+  next: PatternMatrixRow,
+  timeframe: string,
+): boolean {
+  if (previous === next) return true;
+  if (!previous) return false;
+  if (previous.name !== next.name || previous.best !== next.best) return false;
+  if ((previous.timeframes?.[timeframe] ?? undefined) !== (next.timeframes?.[timeframe] ?? undefined)) {
+    return false;
+  }
+  const previousHits = previous.hits ?? [];
+  const nextHits = next.hits ?? [];
+  if (previousHits.length !== nextHits.length) return false;
+  for (let i = 0; i < previousHits.length; i += 1) {
+    if (previousHits[i] !== nextHits[i]) return false;
+  }
+  return true;
+}
+
+function MatrixCell(props: {
+  symbol: string;
+  timeframe: string;
+  state: TfColumnsState;
+  cells: CellSignals;
+  onSelect: (hit: PatternMatrixHitDTO) => void;
+  isDivider: () => boolean;
+}) {
+  const row = () => cellSignal(props.cells, props.symbol, props.timeframe)[0]();
+  const meta = () => props.state.meta[props.timeframe];
+  // One computation per cell, not one per JSX read: the old cell called
+  // cellHits ~5x per render and re-filtered row.hits each time.
+  const hits = createMemo(() => cellHits(row(), props.timeframe));
+  const overflowLabel = createMemo(() => {
+    const all = hits();
+    if (all.length <= MAX_CHIPS_PER_CELL) return undefined;
+    return `+${all.length - MAX_CHIPS_PER_CELL} more: ${all
+      .slice(MAX_CHIPS_PER_CELL)
+      .map((hit) => hit.pattern_name)
+      .join(", ")}`;
+  });
+  return (
+    <td
+      data-testid={`patterns-tfcell-${props.symbol}-${props.timeframe}`}
+      data-tf-group-start={props.isDivider() ? "true" : undefined}
+      className={`border-b ${props.isDivider() ? "border-l-2" : "border-l"} border-fin-border px-1 py-1 text-center align-top`}
+    >
+      <Show
+        when={!meta()?.error}
+        fallback={
+          <span aria-hidden="true" className="text-ui-micro text-fin-text-muted">
+            —
+          </span>
+        }
+      >
+        <Show
+          when={hits().length > 0}
+          fallback={
+            meta()?.loading ? (
+              // Purely visual placeholder: the column header owns the
+              // loading announcement, so a loading column does not repeat it
+              // per row.
+              <span aria-hidden="true" className="text-ui-micro text-fin-text-muted">
+                …
+              </span>
+            ) : (
+              <span>
+                <span aria-hidden="true" className="text-ui-micro text-fin-text-muted">
+                  ·
+                </span>
+                <span class="sr-only">no pattern on this timeframe</span>
+              </span>
+            )
+          }
+        >
+          <span className="flex w-full max-w-40 flex-col items-center gap-1">
+            <For each={hits().slice(0, MAX_CHIPS_PER_CELL)}>
+              {(hit) => <HitChip hit={hit} onSelect={props.onSelect} />}
+            </For>
+            <Show when={hits().length > MAX_CHIPS_PER_CELL}>
+              <span
+                className="text-ui-micro leading-none text-fin-text-muted"
+                title={overflowLabel()}
+                aria-label={overflowLabel()}
+              >
+                {`+${hits().length - MAX_CHIPS_PER_CELL}`}
+              </span>
+            </Show>
+          </span>
+        </Show>
+      </Show>
+    </td>
+  );
+}
+
+function MatrixHeader(props: {
+  timeframe: string;
+  state: TfColumnsState;
+  isDivider: () => boolean;
+}) {
+  const meta = () => props.state.meta[props.timeframe];
+  const label = () => meta()?.label ?? formatTfLabel(props.timeframe);
+  const headerTitle = () =>
+    [
+      meta()?.error ? `${label()} failed` : null,
+      props.isDivider() ? "Intraday timeframes follow" : null,
+    ]
+      .filter(Boolean)
+      .join(" · ") || undefined;
+  return (
+    <th
+      scope="col"
+      data-testid={`patterns-tfcol-${props.timeframe}`}
+      data-tf-group-start={props.isDivider() ? "true" : undefined}
+      title={headerTitle()}
+      className={`sticky top-0 z-10 min-w-24 border-b ${props.isDivider() ? "border-l-2" : "border-l"} border-fin-border bg-fin-surface px-1 py-1 text-center font-semibold text-fin-text`}
+    >
+      <Show when={!meta()?.error} fallback={label()}>
+        <Show
+          when={!meta()?.loading}
+          fallback={
+            // One loading statement per column, announced once here,
+            // instead of repeating it in every empty cell.
+            <>
+              <span aria-hidden="true">{`${label()} · …`}</span>
+              <span class="sr-only">{`${label()} loading`}</span>
+            </>
+          }
+        >
+          {`${label()} · ${formatNumberIN(meta()?.count ?? 0)}`}
+        </Show>
+      </Show>
+    </th>
+  );
+}
+
+function MatrixRow(props: {
+  symbol: string;
+  state: TfColumnsState;
+  cells: CellSignals;
+  timeframes: string[];
+  dividerTimeframe: string | undefined;
+  activeSymbol?: string | null;
+  onSelect: (hit: PatternMatrixHitDTO) => void;
+}) {
+  const name = () => props.state.name[props.symbol] ?? null;
+  const isActive = () => !!props.activeSymbol && props.activeSymbol === props.symbol;
+  return (
+    <tr
+      data-testid={`patterns-tfcol-row-${props.symbol}`}
+      data-active={isActive() ? "true" : undefined}
+      style={isActive() ? { background: alpha(palette.PRIMARY, 0.12) } : undefined}
+    >
+      <td className="sticky left-0 z-10 border-b border-fin-border bg-fin-surface px-2 py-1 align-top">
+        <Box className="flex min-w-0 items-center gap-[2px]">
+          <SymbolAvatar
+            symbol={props.symbol}
+            name={name() ?? undefined}
+            logo={symbolLogoUrl(props.symbol)}
+            size={14}
+          />
+          <span className="shrink-0 font-bold text-fin-text">{props.symbol}</span>
+        </Box>
+        <Show when={name()}>
+          <span
+            className="block truncate text-ui-micro leading-[1.1] text-fin-text-muted"
+            title={name() ?? undefined}
+          >
+            {name()}
+          </span>
+        </Show>
+      </td>
+      <For each={props.timeframes}>
+        {(timeframe) => (
+          <MatrixCell
+            symbol={props.symbol}
+            timeframe={timeframe}
+            state={props.state}
+            cells={props.cells}
+            onSelect={props.onSelect}
+            isDivider={() => props.dividerTimeframe === timeframe}
+          />
+        )}
+      </For>
+      {/* Mirrors the header spacer so row rules span the table. */}
+      <td aria-hidden="true" className="w-full border-b border-fin-border" />
+    </tr>
+  );
+}
+
 /**
  * Matrix-shaped loading placeholder. The chart skeleton (one plot area, axes)
  * describes a single chart, not a symbol × timeframe grid, so the first load
@@ -278,34 +533,155 @@ function SectionErrorRow(props: {
  * reversed columns too.
  */
 export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
+  const [state, setState] = createStore<TfColumnsState>({
+    order: [],
+    name: {},
+    meta: {},
+  });
+  // Session-only (like the Show-more row window): which empty TFs are shown
+  // is a viewing preference for this mount, never persisted.
+  const [showEmptyTfs, setShowEmptyTfs] = createSignal(false);
+  const [windowSize, setWindowSize] = createSignal(TF_COLUMNS_ROW_CAP);
+
+  // Plain caches the sync pass diffs against; never read back through the store.
+  let columns = new Map<string, CachedTfColumn>();
+  const cellSignals: CellSignals = new Map();
+  const lastName = new Map<string, string | null>();
+  const lastMeta = new Map<string, TfColumnMeta>();
+  let lastOrder: string[] = [];
+  let lastDisplay: string[] = [];
+  let lastVisible: string[] = [];
+  let lastEmpty: string[] = [];
+
   const displaySections = createMemo(() => [...props.sections].reverse());
-  const unionRows = createMemo(() => buildTfColumnsUnion(displaySections()));
+  const displayTimeframes = createMemo(() => {
+    const next = displaySections().map((section) => section.timeframe);
+    if (sameStringList(lastDisplay, next)) return lastDisplay;
+    lastDisplay = next;
+    return next;
+  });
+
+  const setCell = (symbol: string, timeframe: string, row: PatternMatrixRow | undefined) => {
+    cellSignal(cellSignals, symbol, timeframe)[1](row);
+  };
+
+  /**
+   * One pass over the sections that actually changed. Unchanged sections are
+   * skipped by rows-array identity; changed ones diff per (symbol, TF) and
+   * write only the cells whose display output changed, so the store (and the
+   * DOM) is never rebuilt wholesale on one TF's update.
+   */
+  const syncColumns = (sections: PatternTfColumnsSection[]) => {
+    const order: string[] = [];
+    const seen = new Set<string>();
+    const nextColumns = new Map<string, CachedTfColumn>();
+    batch(() => {
+      for (const section of sections) {
+        const timeframe = section.timeframe;
+        const rows = section.rows ?? [];
+        let column = columns.get(timeframe);
+        if (!column || column.rowsRef !== rows) {
+          const rowsBySymbol = new Map<string, PatternMatrixRow>();
+          const symbolOrder: string[] = [];
+          let hitCount = 0;
+          for (const row of rows) {
+            if (rowsBySymbol.has(row.symbol)) continue;
+            rowsBySymbol.set(row.symbol, row);
+            symbolOrder.push(row.symbol);
+            if (cellHits(row, timeframe).length > 0) hitCount += 1;
+          }
+          const previous = column?.rowsBySymbol;
+          if (previous) {
+            for (const symbol of previous.keys()) {
+              if (!rowsBySymbol.has(symbol)) setCell(symbol, timeframe, undefined);
+            }
+          }
+          for (const [symbol, row] of rowsBySymbol) {
+            if (!sameCellRow(previous?.get(symbol), row, timeframe)) {
+              setCell(symbol, timeframe, row);
+            }
+            const name = row.name ?? null;
+            if (lastName.get(symbol) !== name) {
+              lastName.set(symbol, name);
+              setState("name", symbol, name);
+            }
+          }
+          column = { rowsRef: rows, rowsBySymbol, symbolOrder, hitCount };
+        }
+        nextColumns.set(timeframe, column);
+        for (const symbol of column.symbolOrder) {
+          if (!seen.has(symbol)) {
+            seen.add(symbol);
+            order.push(symbol);
+          }
+        }
+        const meta: TfColumnMeta = {
+          label: section.label ?? formatTfLabel(timeframe),
+          error: section.error ?? null,
+          loading: Boolean(section.loading),
+          count: column.hitCount,
+        };
+        const previousMeta = lastMeta.get(timeframe);
+        if (!previousMeta) {
+          setState("meta", timeframe, meta);
+        } else {
+          if (previousMeta.label !== meta.label) setState("meta", timeframe, "label", meta.label);
+          if (previousMeta.error !== meta.error) setState("meta", timeframe, "error", meta.error);
+          if (previousMeta.loading !== meta.loading) {
+            setState("meta", timeframe, "loading", meta.loading);
+          }
+          if (previousMeta.count !== meta.count) setState("meta", timeframe, "count", meta.count);
+        }
+        lastMeta.set(timeframe, meta);
+      }
+      if (!sameStringList(lastOrder, order)) {
+        lastOrder = order;
+        setState("order", order);
+      }
+    });
+    columns = nextColumns;
+  };
+
+  // createComputed (not a memo): the sync is a side effect that must land
+  // before render, synchronously, on the initial paint and every update.
+  createComputed(() => syncColumns(displaySections()));
+
+  // A column is empty only when it loaded cleanly with zero hit symbols:
+  // errored and loading columns always stay visible (matching
+  // isEmptyTfSection), and the toggle keeps counting empty columns even while
+  // they are shown.
+  const emptyTimeframes = createMemo(() => {
+    const next = displayTimeframes().filter((timeframe) => {
+      const meta = state.meta[timeframe];
+      return meta !== undefined && meta.error === null && !meta.loading && meta.count === 0;
+    });
+    if (sameStringList(lastEmpty, next)) return lastEmpty;
+    lastEmpty = next;
+    return next;
+  });
+  const visibleTimeframes = createMemo(() => {
+    const hidden = showEmptyTfs() ? null : new Set(emptyTimeframes());
+    const next = hidden
+      ? displayTimeframes().filter((timeframe) => !hidden.has(timeframe))
+      : displayTimeframes();
+    if (sameStringList(lastVisible, next)) return lastVisible;
+    lastVisible = next;
+    return next;
+  });
+  // Daily/intraday divider sits on the first intraday column of the *visible*
+  // sequence, so it stays correct whether or not the daily columns are hidden.
+  // With no daily section at all there is no boundary to mark.
+  const dividerTimeframe = createMemo(() => {
+    if (!displayTimeframes().some((timeframe) => isDailyTimeframe(timeframe))) return undefined;
+    return visibleTimeframes().find((timeframe) => !isDailyTimeframe(timeframe));
+  });
+  const visibleRows = createMemo(() => state.order.slice(0, windowSize()));
+  const remaining = createMemo(() => state.order.length - visibleRows().length);
   const errorSections = createMemo(() => displaySections().filter((section) => section.error));
   const anyLoading = createMemo(() => props.sections.some((section) => section.loading));
   const allFailed = createMemo(
     () => props.sections.length > 0 && props.sections.every((section) => section.error),
   );
-  // Session-only (like the Show-more row window): which empty TFs are shown
-  // is a viewing preference for this mount, never persisted.
-  const [showEmptyTfs, setShowEmptyTfs] = createSignal(false);
-  const hitCounts = createMemo(
-    () => new Map(displaySections().map((section) => [section.timeframe, sectionHitSymbolCount(section)])),
-  );
-  const hiddenSections = createMemo(() => displaySections().filter(isEmptyTfSection));
-  const visibleSections = createMemo(() =>
-    showEmptyTfs() ? displaySections() : displaySections().filter((section) => !isEmptyTfSection(section)),
-  );
-  // Daily/intraday divider sits on the first intraday column of the *visible*
-  // sequence, so it stays correct whether or not the daily columns are hidden.
-  // With no daily section at all there is no boundary to mark.
-  const dividerTimeframe = createMemo(() => {
-    if (!displaySections().some((section) => isDailyTimeframe(section.timeframe))) return undefined;
-    return visibleSections().find((section) => !isDailyTimeframe(section.timeframe))?.timeframe;
-  });
-  const [windowSize, setWindowSize] = createSignal(TF_COLUMNS_ROW_CAP);
-  const visibleRows = createMemo(() => unionRows().slice(0, windowSize()));
-  const remaining = createMemo(() => unionRows().length - visibleRows().length);
-  const isActiveRow = (symbol: string) => !!props.activeSymbol && props.activeSymbol === symbol;
 
   const hasRetrySurface = () => Boolean(props.onRetrySection || props.onRetryFailedSections);
   const retryFailedSections = () => {
@@ -346,7 +722,7 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
         <span style={{ color: palette.WARNING }}>●</span> recent{" "}
         <span style={{ color: palette.TEXT_MUTED }}>●</span> stale
       </Text>
-      <Show when={hiddenSections().length > 0}>
+      <Show when={emptyTimeframes().length > 0}>
         <Button
           size="xs"
           variant="outline"
@@ -355,7 +731,7 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
           aria-expanded={showEmptyTfs()}
           onClick={() => setShowEmptyTfs((value) => !value)}
         >
-          {showEmptyTfs() ? "Hide empty TFs" : `Show empty TFs (${formatNumberIN(hiddenSections().length)})`}
+          {showEmptyTfs() ? "Hide empty TFs" : `Show empty TFs (${formatNumberIN(emptyTimeframes().length)})`}
         </Button>
       </Show>
     </Box>
@@ -455,255 +831,152 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
     }
   };
 
-  const body = () => {
-    if (allFailed()) {
-      // No column can render: the per-section errors (with Retry) own the
-      // surface instead of a blank matrix.
-      return (
-        <Box className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1" data-testid="patterns-matrix-all-errors">
+  const matrix = () => (
+    <Box className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {errorStrip()}
+      {toolbarRow()}
+      <div
+        data-testid="patterns-tfcolumns-scroll"
+        role="region"
+        aria-label="All timeframes pattern matrix, scroll for more rows and columns; arrow keys move between pattern chips"
+        tabIndex={0}
+        onKeyDown={onChipGridKeyDown}
+        className="min-h-0 min-w-0 flex-1 overflow-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
+      >
+        <table className="min-w-full border-collapse text-ui-xs">
+          <thead>
+            <tr>
+              <th
+                scope="col"
+                className="sticky left-0 top-0 z-20 min-w-32 border-b border-fin-border bg-fin-surface px-2 py-1 text-left font-semibold text-fin-text"
+              >
+                Symbol
+              </th>
+              <For each={visibleTimeframes()}>
+                {(timeframe) => (
+                  <MatrixHeader
+                    timeframe={timeframe}
+                    state={state}
+                    isDivider={() => dividerTimeframe() === timeframe}
+                  />
+                )}
+              </For>
+              {/* Full-width spacer: leftover table width lands here instead
+                  of stretching the TF columns (one populated TF otherwise
+                  takes the whole remaining width). */}
+              <th aria-hidden="true" className="w-full border-b border-fin-border" />
+            </tr>
+          </thead>
+          <tbody>
+            <For each={visibleRows()}>
+              {(symbol) => (
+                <MatrixRow
+                  symbol={symbol}
+                  state={state}
+                  cells={cellSignals}
+                  timeframes={visibleTimeframes()}
+                  dividerTimeframe={dividerTimeframe()}
+                  activeSymbol={props.activeSymbol}
+                  onSelect={props.onSelect}
+                />
+              )}
+            </For>
+          </tbody>
+        </table>
+      </div>
+      <Show when={remaining() > 0}>
+        <Box className="flex shrink-0 items-center gap-2 px-1 py-1">
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => setWindowSize((n) => n + ROW_WINDOW_STEP)}
+            data-testid="patterns-tfcol-show-more"
+          >
+            {`Show more rows (${remaining()} more)`}
+          </Button>
+          <Text size="xs" c="dimmed">
+            {`${visibleRows().length} of ${state.order.length} symbols`}
+          </Text>
+        </Box>
+      </Show>
+    </Box>
+  );
+
+  // Each branch is its own Show: a data refresh no longer re-runs the whole
+  // body (the old `body()` read the union length and rebuilt every branch's
+  // JSX on each update).
+  return (
+    <Box className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <Show
+        when={allFailed()}
+        fallback={
+          <Show
+            when={state.order.length > 0}
+            fallback={
+              <Show
+                when={anyLoading()}
+                fallback={
+                  <Show
+                    when={props.restrictiveEmpty && props.onClearAllFilters}
+                    fallback={
+                      <Text
+                        size="xs"
+                        c="dimmed"
+                        data-testid="patterns-matrix-all-empty"
+                        className="rounded-fin border border-dashed border-fin-border px-2 py-3"
+                      >
+                        {PATTERNS_EMPTY_COPY}
+                      </Text>
+                    }
+                  >
+                    <Box
+                      data-testid="patterns-matrix-all-empty"
+                      className="flex flex-col items-center justify-center gap-2 rounded-fin border border-dashed border-fin-border px-2 py-3 text-center"
+                    >
+                      <Text size="xs" c="dimmed">
+                        {PATTERNS_EMPTY_COPY}
+                      </Text>
+                      <Text size="xs" c="dimmed">
+                        Filters are hiding every timeframe.
+                      </Text>
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        onClick={() => props.onClearAllFilters?.()}
+                        data-testid="patterns-matrix-all-empty-clear-all"
+                      >
+                        Clear all
+                      </Button>
+                    </Box>
+                  </Show>
+                }
+              >
+                <Box
+                  data-testid="patterns-matrix-all-loading"
+                  role="status"
+                  aria-busy="true"
+                  aria-label="Loading pattern matrix"
+                  className="flex min-h-60 flex-col gap-2 rounded-fin border border-fin-border bg-fin-surface px-2 py-3"
+                >
+                  <MatrixLoadingSkeleton timeframes={displayTimeframes()} />
+                </Box>
+              </Show>
+            }
+          >
+            {matrix()}
+          </Show>
+        }
+      >
+        {/* No column can render: the per-section errors (with Retry) own the
+            surface instead of a blank matrix. */}
+        <Box
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1"
+          data-testid="patterns-matrix-all-errors"
+        >
           {toolbarRow()}
           {errorStrip()}
         </Box>
-      );
-    }
-    if (unionRows().length === 0) {
-      if (anyLoading()) {
-        return (
-          <Box
-            data-testid="patterns-matrix-all-loading"
-            role="status"
-            aria-busy="true"
-            aria-label="Loading pattern matrix"
-            className="flex min-h-60 flex-col gap-2 rounded-fin border border-fin-border bg-fin-surface px-2 py-3"
-          >
-            <MatrixLoadingSkeleton timeframes={displaySections().map((section) => section.timeframe)} />
-          </Box>
-        );
-      }
-      // Restrictive-filter gate (empty feed): sections carry no rows, so the
-      // existing empty copy owns the surface — never a blank matrix. Under
-      // restrictive filters the empty state also names the cause and offers
-      // the same Clear-all recovery as List/Grid; Scan stays in the toolbar.
-      if (props.restrictiveEmpty && props.onClearAllFilters) {
-        const onClearAllFilters = props.onClearAllFilters;
-        return (
-          <Box
-            data-testid="patterns-matrix-all-empty"
-            className="flex flex-col items-center justify-center gap-2 rounded-fin border border-dashed border-fin-border px-2 py-3 text-center"
-          >
-            <Text size="xs" c="dimmed">
-              {PATTERNS_EMPTY_COPY}
-            </Text>
-            <Text size="xs" c="dimmed">
-              Filters are hiding every timeframe.
-            </Text>
-            <Button
-              size="xs"
-              variant="subtle"
-              onClick={() => onClearAllFilters()}
-              data-testid="patterns-matrix-all-empty-clear-all"
-            >
-              Clear all
-            </Button>
-          </Box>
-        );
-      }
-      return (
-        <Text
-          size="xs"
-          c="dimmed"
-          data-testid="patterns-matrix-all-empty"
-          className="rounded-fin border border-dashed border-fin-border px-2 py-3"
-        >
-          {PATTERNS_EMPTY_COPY}
-        </Text>
-      );
-    }
-    return (
-      <Box className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {errorStrip()}
-        {toolbarRow()}
-        <div
-          data-testid="patterns-tfcolumns-scroll"
-          role="region"
-          aria-label="All timeframes pattern matrix, scroll for more rows and columns; arrow keys move between pattern chips"
-          tabIndex={0}
-          onKeyDown={onChipGridKeyDown}
-          className="min-h-0 min-w-0 flex-1 overflow-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
-        >
-          <table className="min-w-full border-collapse text-ui-xs">
-            <thead>
-              <tr>
-                <th
-                  scope="col"
-                  className="sticky left-0 top-0 z-20 min-w-32 border-b border-fin-border bg-fin-surface px-2 py-1 text-left font-semibold text-fin-text"
-                >
-                  Symbol
-                </th>
-                <For each={visibleSections()}>
-                  {(section) => {
-                    const isDivider = () => dividerTimeframe() === section.timeframe;
-                    const label = section.label ?? formatTfLabel(section.timeframe);
-                    const headerTitle = () =>
-                      [
-                        section.error ? `${label} failed` : null,
-                        isDivider() ? "Intraday timeframes follow" : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ") || undefined;
-                    return (
-                      <th
-                        scope="col"
-                        data-testid={`patterns-tfcol-${section.timeframe}`}
-                        data-tf-group-start={isDivider() ? "true" : undefined}
-                        title={headerTitle()}
-                        className={`sticky top-0 z-10 min-w-24 border-b ${isDivider() ? "border-l-2" : "border-l"} border-fin-border bg-fin-surface px-1 py-1 text-center font-semibold text-fin-text`}
-                      >
-                        {section.error ? (
-                          label
-                        ) : section.loading ? (
-                          // One loading statement per column, announced once
-                          // here, instead of repeating it in every empty cell.
-                          <>
-                            <span aria-hidden="true">{`${label} · …`}</span>
-                            <span class="sr-only">{`${label} loading`}</span>
-                          </>
-                        ) : (
-                          `${label} · ${formatNumberIN(hitCounts().get(section.timeframe) ?? 0)}`
-                        )}
-                      </th>
-                    );
-                  }}
-                </For>
-                {/* Full-width spacer: leftover table width lands here instead
-                    of stretching the TF columns (one populated TF otherwise
-                    takes the whole remaining width). */}
-                <th aria-hidden="true" className="w-full border-b border-fin-border" />
-              </tr>
-            </thead>
-            <tbody>
-              <For each={visibleRows()}>
-                {(row) => (
-                  <tr
-                    data-testid={`patterns-tfcol-row-${row.symbol}`}
-                    data-active={isActiveRow(row.symbol) ? "true" : undefined}
-                    style={
-                      isActiveRow(row.symbol)
-                        ? {
-                            background: alpha(palette.PRIMARY, 0.12),
-                          }
-                        : undefined
-                    }
-                  >
-                    <td className="sticky left-0 z-10 border-b border-fin-border bg-fin-surface px-2 py-1 align-top">
-                      <Box className="flex min-w-0 items-center gap-[2px]">
-                        <SymbolAvatar symbol={row.symbol} name={row.name ?? undefined} logo={symbolLogoUrl(row.symbol)} size={14} />
-                        <span className="shrink-0 font-bold text-fin-text">{row.symbol}</span>
-                      </Box>
-                      <Show when={row.name}>
-                        <span className="block truncate text-ui-micro leading-[1.1] text-fin-text-muted" title={row.name ?? undefined}>
-                          {row.name}
-                        </span>
-                      </Show>
-                    </td>
-                    <For each={visibleSections()}>
-                      {(section) => {
-                        const hits = () => cellHits(row.rowByTf.get(section.timeframe), section.timeframe);
-                        const overflowLabel = () =>
-                          hits().length > MAX_CHIPS_PER_CELL
-                            ? `+${hits().length - MAX_CHIPS_PER_CELL} more: ${hits()
-                                .slice(MAX_CHIPS_PER_CELL)
-                                .map((hit) => hit.pattern_name)
-                                .join(", ")}`
-                            : undefined;
-                        const isDivider = () => dividerTimeframe() === section.timeframe;
-                        return (
-                          <td
-                            data-testid={`patterns-tfcell-${row.symbol}-${section.timeframe}`}
-                            data-tf-group-start={isDivider() ? "true" : undefined}
-                            className={`border-b ${isDivider() ? "border-l-2" : "border-l"} border-fin-border px-1 py-1 text-center align-top`}
-                          >
-                            <Show
-                              when={!section.error}
-                              fallback={
-                                <span aria-hidden="true" className="text-ui-micro text-fin-text-muted">
-                                  —
-                                </span>
-                              }
-                            >
-                              <Show
-                                when={hits().length > 0}
-                                fallback={
-                                  section.loading ? (
-                                    // Purely visual placeholder: the column
-                                    // header owns the loading announcement, so
-                                    // a loading column does not repeat it per
-                                    // row.
-                                    <span
-                                      aria-hidden="true"
-                                      className="text-ui-micro text-fin-text-muted"
-                                    >
-                                      …
-                                    </span>
-                                  ) : (
-                                    <span>
-                                      <span
-                                        aria-hidden="true"
-                                        className="text-ui-micro text-fin-text-muted"
-                                      >
-                                        ·
-                                      </span>
-                                      <span class="sr-only">no pattern on this timeframe</span>
-                                    </span>
-                                  )
-                                }
-                              >
-                                <span className="flex w-full max-w-40 flex-col items-center gap-1">
-                                  <For each={hits().slice(0, MAX_CHIPS_PER_CELL)}>
-                                    {(hit) => <HitChip hit={hit} onSelect={props.onSelect} />}
-                                  </For>
-                                  <Show when={hits().length > MAX_CHIPS_PER_CELL}>
-                                    <span
-                                      className="text-ui-micro leading-none text-fin-text-muted"
-                                      title={overflowLabel()}
-                                      aria-label={overflowLabel()}
-                                    >
-                                      {`+${hits().length - MAX_CHIPS_PER_CELL}`}
-                                    </span>
-                                  </Show>
-                                </span>
-                              </Show>
-                            </Show>
-                          </td>
-                        );
-                      }}
-                    </For>
-                    {/* Mirrors the header spacer so row rules span the table. */}
-                    <td aria-hidden="true" className="w-full border-b border-fin-border" />
-                  </tr>
-                )}
-              </For>
-            </tbody>
-          </table>
-        </div>
-        <Show when={remaining() > 0}>
-          <Box className="flex shrink-0 items-center gap-2 px-1 py-1">
-            <Button
-              size="xs"
-              variant="outline"
-              onClick={() => setWindowSize((n) => n + ROW_WINDOW_STEP)}
-              data-testid="patterns-tfcol-show-more"
-            >
-              {`Show more rows (${remaining()} more)`}
-            </Button>
-            <Text size="xs" c="dimmed">
-              {`${visibleRows().length} of ${unionRows().length} symbols`}
-            </Text>
-          </Box>
-        </Show>
-      </Box>
-    );
-  };
-
-  return <Box className="flex min-h-0 min-w-0 flex-1 flex-col">{body()}</Box>;
+      </Show>
+    </Box>
+  );
 }
