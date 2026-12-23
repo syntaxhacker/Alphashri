@@ -65,6 +65,7 @@ def run_single_stock_backtest(args):
         swing_lookback = int(params.get('swing_lookback', 12))
         min_rr = float(params.get('min_rr', 2.0))
         trade_size = int(params.get('trade_size', 100))
+        include_costs = bool(params.get('include_costs', True))
 
         from datetime import timedelta
         today = datetime.now(IST)
@@ -108,18 +109,23 @@ def run_single_stock_backtest(args):
         candle_data = {'index': [idx.strftime('%Y-%m-%dT%H:%M:%S') for idx in df.index], 'open': df['open'].tolist(), 'high': df['high'].tolist(), 'low': df['low'].tolist(), 'close': df['close'].tolist(), 'volume': df['volume'].tolist() if 'volume' in df.columns else [0]*len(df)}
         if not trades:
             return {'symbol': symbol, 'success': True, 'trades': 0, 'result': None, 'candles': candle_data, 'trade_list': []}
-        gross_pnl = sum(t['gross_pnl'] for t in trades)
-        total_costs = sum(t['trading_costs'] for t in trades)
-        net_pnl = gross_pnl - total_costs
-        wins = sum(1 for t in trades if t['net_pnl'] > 0)
-        losses = sum(1 for t in trades if t['net_pnl'] < 0)
-        total_trades = wins + losses
-        win_rate = (wins / total_trades * 100) if total_trades else 0
-        gross_profits = sum(t['net_pnl'] for t in trades if t['net_pnl'] > 0)
-        gross_losses = abs(sum(t['net_pnl'] for t in trades if t['net_pnl'] < 0))
-        profit_factor = gross_profits / gross_losses if gross_losses > 0 else (None if gross_profits > 0 else 0.0)
-        result = {'symbol': symbol, 'trades': total_trades, 'wins': wins, 'losses': losses, 'win_rate': round(win_rate,1), 'gross_pnl': round(gross_pnl,2), 'total_costs': round(total_costs,2), 'net_pnl': round(net_pnl,2), 'pf': round(profit_factor,2) if profit_factor is not None else None, 'profit_factor': round(profit_factor,2) if profit_factor is not None else None}
-        return {'symbol': symbol, 'success': True, 'trades': total_trades, 'result': result, 'candles': candle_data, 'trade_list': trades}
+        from ..stats import compute_stats
+
+        stats = compute_stats(trades, include_costs=include_costs)
+        profit_factor = stats['profit_factor']
+        result = {
+            'symbol': symbol,
+            'trades': stats['trades'],
+            'wins': stats['wins'],
+            'losses': stats['losses'],
+            'win_rate': round(stats['win_rate'], 1),
+            'gross_pnl': stats['gross_pnl'],
+            'total_costs': stats['total_costs'],
+            'net_pnl': stats['net_pnl'],
+            'pf': round(profit_factor, 2) if profit_factor is not None else None,
+            'profit_factor': round(profit_factor, 2) if profit_factor is not None else None,
+        }
+        return {'symbol': symbol, 'success': True, 'trades': stats['trades'], 'result': result, 'candles': candle_data, 'trade_list': trades}
     except Exception as e:
         return {'symbol': symbol, 'success': False, 'error': str(e)}
 
