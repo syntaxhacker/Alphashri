@@ -1,4 +1,15 @@
-import { batch, createComputed, createMemo, createSignal, For, Show } from "solid-js";
+import {
+  batch,
+  createComputed,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js";
 import { createStore } from "solid-js/store";
 import { alpha } from "@/ui/alpha";
 import { badgeTone, componentTokenVar } from "@/ui/componentTokens";
@@ -63,9 +74,18 @@ export interface PatternTfColumnsMatrixProps {
   liveNow?: number;
 }
 
-/** Mounted-row window, mirroring PatternSymbolMatrix's rowWindowSize. */
+/**
+ * Mounted-row budget floor for the window. The window slides with the scroll
+ * container, so this is how many rows mount at once (plus the viewport-driven
+ * overscan), not a cap on how far the list can be browsed; Show more grows it.
+ * Mirrors PatternSymbolMatrix's rowWindowSize.
+ */
 export const TF_COLUMNS_ROW_CAP = 80;
 const ROW_WINDOW_STEP = 80;
+/** Extra rows mounted on each side of the visible range while windowing. */
+const ROW_WINDOW_OVERSCAN = 8;
+/** Height assumed for a row that has never been measured (calibrated on mount). */
+const DEFAULT_ROW_HEIGHT = 36;
 const MAX_CHIPS_PER_CELL = 4;
 
 interface UnionRow {
@@ -546,11 +566,16 @@ function MatrixRow(props: {
   dividerTimeframe: string | undefined;
   activeSymbol?: string | null;
   onSelect: (hit: PatternMatrixHitDTO) => void;
+  /** 1-based index in the full matrix; the window offset makes it screen-reader honest. */
+  rowIndex: number;
 }) {
   const name = () => props.state.name[props.symbol] ?? null;
   const isActive = () => !!props.activeSymbol && props.activeSymbol === props.symbol;
   return (
     <tr
+      data-window-row="true"
+      data-symbol={props.symbol}
+      aria-rowindex={props.rowIndex}
       data-testid={`patterns-tfcol-row-${props.symbol}`}
       data-active={isActive() ? "true" : undefined}
       style={isActive() ? { background: alpha(palette.PRIMARY, 0.12) } : undefined}
@@ -679,6 +704,22 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
   // is a viewing preference for this mount, never persisted.
   const [showEmptyTfs, setShowEmptyTfs] = createSignal(false);
   const [windowSize, setWindowSize] = createSignal(TF_COLUMNS_ROW_CAP);
+
+  // Row window. The matrix scrolls inside its own container, so the mounted
+  // range follows scrollTop + the container height. Rows are not fixed height
+  // (a cell stacks up to four chips), so mounted rows are measured once and
+  // cached by symbol; rows never measured fall back to the calibrated average.
+  const [scrollTop, setScrollTop] = createSignal(0);
+  const [viewportHeight, setViewportHeight] = createSignal(0);
+  const [heightsVersion, setHeightsVersion] = createSignal(0);
+  const rowHeights = new Map<string, number>();
+  let averageRowHeight = DEFAULT_ROW_HEIGHT;
+  let scrollEl: HTMLDivElement | undefined;
+  let tableEl: HTMLTableElement | undefined;
+  let scrollFrame = 0;
+  let pendingScrollTop = 0;
+  let measureFrame = 0;
+  let measureForce = false;
 
   // Plain caches the sync pass diffs against; never read back through the store.
   let columns = new Map<string, CachedTfColumn>();
@@ -823,13 +864,139 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
     if (!displayTimeframes().some((timeframe) => isDailyTimeframe(timeframe))) return undefined;
     return visibleTimeframes().find((timeframe) => !isDailyTimeframe(timeframe));
   });
-  const visibleRows = createMemo(() => state.order.slice(0, windowSize()));
-  const remaining = createMemo(() => state.order.length - visibleRows().length);
+  /** Prefix pixel offsets over the union rows: measured heights win, the average fills the rest. */
+  const rowOffsets = createMemo(() => {
+    heightsVersion();
+    const order = state.order;
+    const offsets = new Float64Array(order.length + 1);
+    let y = 0;
+    for (let i = 0; i < order.length; i += 1) {
+      offsets[i] = y;
+      y += rowHeights.get(order[i]) ?? averageRowHeight;
+    }
+    offsets[order.length] = y;
+    return offsets;
+  });
+
+  /** First row whose bottom edge is past `target` (binary search on the offsets). */
+  function rowAtOffset(offsets: Float64Array, target: number): number {
+    let lo = 0;
+    let hi = offsets.length - 2;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (offsets[mid + 1] <= target) lo = mid + 1;
+      else hi = mid;
+    }
+    return Math.max(0, lo);
+  }
+
+  // The visible range plus overscan, never fewer than the mounted budget (so
+  // the first paint and a hidden container still mount a page). The window
+  // slides row-by-row with scrollTop; the spacers keep the scrollbar honest.
+  const rowWindow = createMemo(() => {
+    const offsets = rowOffsets();
+    const total = offsets.length - 1;
+    if (total === 0) return { start: 0, end: 0, top: 0, bottom: 0 };
+    const budget = Math.min(Math.max(windowSize(), 1), total);
+    const scroll = scrollTop();
+    const viewport = viewportHeight();
+    const first = rowAtOffset(offsets, scroll);
+    const last = viewport > 0 ? rowAtOffset(offsets, scroll + viewport) + 1 : first + 1;
+    const start = Math.max(0, Math.min(first - ROW_WINDOW_OVERSCAN, total - budget));
+    const end = Math.min(total, Math.max(last + ROW_WINDOW_OVERSCAN, start + budget));
+    return { start, end, top: offsets[start], bottom: offsets[total] - offsets[end] };
+  });
+  const visibleRows = createMemo(() => state.order.slice(rowWindow().start, rowWindow().end));
+  const remaining = createMemo(
+    () => state.order.length - Math.min(windowSize(), state.order.length),
+  );
   const errorSections = createMemo(() => displaySections().filter((section) => section.error));
   const anyLoading = createMemo(() => props.sections.some((section) => section.loading));
   const allFailed = createMemo(
     () => props.sections.length > 0 && props.sections.every((section) => section.error),
   );
+
+  // --- scroll + row measurement plumbing -----------------------------------
+  // The scroll handler only records the offset; geometry is read once per
+  // animation frame so a fast scroll never interleaves reads and DOM writes.
+  const flushScroll = () => {
+    scrollFrame = 0;
+    setScrollTop(pendingScrollTop);
+    setViewportHeight(scrollEl?.clientHeight ?? 0);
+  };
+  const onMatrixScroll = (event: Event & { currentTarget: HTMLDivElement }) => {
+    pendingScrollTop = event.currentTarget.scrollTop;
+    if (scrollFrame !== 0) return;
+    if (typeof requestAnimationFrame !== "function") {
+      flushScroll();
+      return;
+    }
+    scrollFrame = requestAnimationFrame(flushScroll);
+  };
+
+  // One batched read pass over mounted rows, then a single signal write. Only
+  // rows without a cached height are read on scroll; a data update forces a
+  // re-measure because chips can change a mounted row's height.
+  const measureMountedRows = (force: boolean) => {
+    const table = tableEl;
+    if (!table) return;
+    let changed = false;
+    let sum = 0;
+    let count = 0;
+    for (const element of table.querySelectorAll<HTMLElement>("tbody tr[data-window-row]")) {
+      const symbol = element.dataset.symbol;
+      if (!symbol) continue;
+      if (!force && rowHeights.has(symbol)) continue;
+      const height = element.getBoundingClientRect().height;
+      if (!(height > 0)) continue;
+      sum += height;
+      count += 1;
+      const previous = rowHeights.get(symbol);
+      if (previous === undefined || Math.abs(previous - height) >= 0.5) {
+        rowHeights.set(symbol, height);
+        changed = true;
+      }
+    }
+    if (count > 0) averageRowHeight = sum / count;
+    if (changed) setHeightsVersion((version) => version + 1);
+  };
+
+  const scheduleMeasure = (force = false) => {
+    measureForce = measureForce || force;
+    if (measureFrame !== 0) return;
+    const run = () => {
+      measureFrame = 0;
+      const forced = measureForce;
+      measureForce = false;
+      measureMountedRows(forced);
+    };
+    if (typeof requestAnimationFrame !== "function") {
+      run();
+      return;
+    }
+    measureFrame = requestAnimationFrame(run);
+  };
+
+  createEffect(on(visibleRows, () => scheduleMeasure(), { defer: true }));
+  createEffect(on(() => props.sections, () => scheduleMeasure(true), { defer: true }));
+
+  onMount(() => {
+    const el = scrollEl;
+    if (!el) return;
+    setViewportHeight(el.clientHeight);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setViewportHeight(el.clientHeight));
+    observer.observe(el);
+    onCleanup(() => observer.disconnect());
+  });
+
+  onCleanup(() => {
+    if (typeof cancelAnimationFrame !== "function") return;
+    if (scrollFrame !== 0) cancelAnimationFrame(scrollFrame);
+    if (measureFrame !== 0) cancelAnimationFrame(measureFrame);
+    scrollFrame = 0;
+    measureFrame = 0;
+  });
 
   const hasRetrySurface = () => Boolean(props.onRetrySection || props.onRetryFailedSections);
   const retryFailedSections = () => {
@@ -912,7 +1079,8 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
     const cell = chip?.closest("td");
     const table = chip?.closest("table");
     if (!chip || !cell || !table) return;
-    const rows = Array.from(table.querySelectorAll("tbody > tr"));
+    // Spacer rows carry no cells; only data rows take part in grid navigation.
+    const rows = Array.from(table.querySelectorAll("tbody > tr[data-window-row]"));
     const rowEl = cell.parentElement;
     const rowIndex = rowEl ? rows.indexOf(rowEl) : -1;
     if (rowIndex < 0) return;
@@ -985,14 +1153,20 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
       {errorStrip()}
       {toolbarRow()}
       <div
+        ref={(el) => (scrollEl = el)}
         data-testid="patterns-tfcolumns-scroll"
         role="region"
         aria-label="All timeframes pattern matrix, scroll for more rows and columns; arrow keys move between pattern chips"
         tabIndex={0}
         onKeyDown={onChipGridKeyDown}
+        onScroll={onMatrixScroll}
         className="min-h-0 min-w-0 flex-1 overflow-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
       >
-        <table className="min-w-full border-collapse text-ui-xs">
+        <table
+          ref={(el) => (tableEl = el)}
+          aria-rowcount={state.order.length + 1}
+          className="min-w-full border-collapse text-ui-xs"
+        >
           <thead>
             <tr>
               <th
@@ -1017,8 +1191,16 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
             </tr>
           </thead>
           <tbody>
+            <Show when={rowWindow().top > 0}>
+              <tr aria-hidden="true" data-testid="patterns-tfwindow-spacer-top">
+                <td
+                  colSpan={visibleTimeframes().length + 2}
+                  style={{ height: `${rowWindow().top}px`, padding: "0", border: "none" }}
+                />
+              </tr>
+            </Show>
             <For each={visibleRows()}>
-              {(symbol) => (
+              {(symbol, index) => (
                 <MatrixRow
                   symbol={symbol}
                   state={state}
@@ -1028,9 +1210,18 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
                   dividerTimeframe={dividerTimeframe()}
                   activeSymbol={props.activeSymbol}
                   onSelect={props.onSelect}
+                  rowIndex={rowWindow().start + index() + 2}
                 />
               )}
             </For>
+            <Show when={rowWindow().bottom > 0}>
+              <tr aria-hidden="true" data-testid="patterns-tfwindow-spacer-bottom">
+                <td
+                  colSpan={visibleTimeframes().length + 2}
+                  style={{ height: `${rowWindow().bottom}px`, padding: "0", border: "none" }}
+                />
+              </tr>
+            </Show>
           </tbody>
         </table>
       </div>
@@ -1045,7 +1236,9 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
             {`Show more rows (${remaining()} more)`}
           </Button>
           <Text size="xs" c="dimmed">
-            {`${visibleRows().length} of ${state.order.length} symbols`}
+            {rowWindow().start > 0
+              ? `${rowWindow().start + 1}–${rowWindow().end} of ${state.order.length} symbols`
+              : `${Math.min(windowSize(), state.order.length)} of ${state.order.length} symbols`}
           </Text>
         </Box>
       </Show>
