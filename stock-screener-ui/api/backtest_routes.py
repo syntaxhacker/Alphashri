@@ -16,6 +16,7 @@ from api.screener import _sanitize_for_json
 from api.auth import get_current_user
 from api.rate_limit import InFlightLimiter
 from api.upstox_token import get_upstox_token
+from common.async_utils import to_thread_guarded as _to_thread
 
 router = APIRouter(prefix="/api/backtest", tags=["backtest"])
 
@@ -59,7 +60,7 @@ async def _execute_tracked(run_fn, body: dict) -> dict:
     """
     _backtest_handler.reset_progress(len(body.get('symbols') or []))
     try:
-        return await asyncio.to_thread(
+        return await _to_thread(
             run_fn, body, _backtest_handler.progress_state)
     finally:
         _backtest_handler.set_progress_done()
@@ -630,7 +631,7 @@ async def get_strategies():
     now = time.monotonic()
     if _strategies_cache is not None and now < _strategies_cache_expires_at:
         return _strategies_cache
-    result = await asyncio.to_thread(handle_get_strategies)
+    result = await _to_thread(handle_get_strategies)
     _strategies_cache = result
     _strategies_cache_expires_at = now + 60
     return result
@@ -678,7 +679,7 @@ async def run_backtest(
 
     # Sync Redis (get + JSON/gzip deserialize of a large payload) must not
     # run on the event loop; is_cache_available() is a cheap flag read.
-    cached = await asyncio.to_thread(cache_get, cache_key) if is_cache_available() else None
+    cached = await _to_thread(cache_get, cache_key) if is_cache_available() else None
     if cached is not None:
         _backtest_handler.backtest_cache[user_id] = build_backtest_inmem_cache(cached)
         response = _base_backtest_response(cached)
@@ -687,11 +688,11 @@ async def run_backtest(
         # only when asked (same gate as handle_run_backtest); never leak the
         # cached payload's saved_uuid into an unsaved response.
         if save_to_history:
-            saved_uuid = await asyncio.to_thread(save_backtest_result, user_id, cached)
+            saved_uuid = await _to_thread(save_backtest_result, user_id, cached)
             response['saved_uuid'] = saved_uuid
             if saved_uuid:
                 from cache.redis_client import cache_delete_pattern
-                await asyncio.to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
+                await _to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
         else:
             response['saved_uuid'] = None
         if include_chart_data:
@@ -705,14 +706,14 @@ async def run_backtest(
             chart_cache_key = (cache_key, or_minutes, include_52w_line, timeframe)
             full_chart_data = _formatted_chart_cache.get(chart_cache_key)
             if full_chart_data is None:
-                full_chart_data = await asyncio.to_thread(
+                full_chart_data = await _to_thread(
                     _build_full_chart_data,
                     candles, chart_data_raw, or_minutes, include_52w_line,
                     timeframe=timeframe,
                 )
                 _formatted_chart_cache.put(chart_cache_key, full_chart_data)
             response['chart_data'] = full_chart_data
-        return await asyncio.to_thread(_sanitize_for_json, response)
+        return await _to_thread(_sanitize_for_json, response)
 
     dedupe_key = (
         cache_key,
@@ -748,11 +749,11 @@ async def run_backtest(
             cache_data['candles'] = result.get('candles', {})
             cache_data['chart_data'] = result.get('chart_data', {})
             # Serialize (JSON+gzip of candles) off the event loop.
-            await asyncio.to_thread(cache_set, cache_key, cache_data, ttl=86400)
+            await _to_thread(cache_set, cache_key, cache_data, ttl=86400)
 
         if result.get('saved_uuid'):
             from cache.redis_client import cache_delete_pattern
-            await asyncio.to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
+            await _to_thread(cache_delete_pattern, f"backtest:{user_id}:history:list")
 
     response = _base_backtest_response(result)
 
@@ -764,13 +765,13 @@ async def run_backtest(
 
         response['candles'] = candles
         # Chart building is per-symbol CPU work; keep it off the loop.
-        response['chart_data'] = await asyncio.to_thread(
+        response['chart_data'] = await _to_thread(
             _build_full_chart_data,
             candles, chart_data_raw, or_minutes, include_52w_line,
             timeframe=(result.get('config', {}).get('params', {}) or {}).get('timeframe'),
         )
 
-    return await asyncio.to_thread(_sanitize_for_json, response)
+    return await _to_thread(_sanitize_for_json, response)
 
 
 @router.post("/walkforward")
@@ -835,10 +836,10 @@ async def run_walkforward(
         variation_id=body.get('variation_id'),
     )
 
-    cached = await asyncio.to_thread(cache_get, cache_key) if is_cache_available() else None
+    cached = await _to_thread(cache_get, cache_key) if is_cache_available() else None
     if cached is not None:
         _backtest_handler.backtest_cache[f'walkforward:{user_id}'] = build_walkforward_inmem_cache(cached)
-        response = await asyncio.to_thread(_sanitize_for_json, cached)
+        response = await _to_thread(_sanitize_for_json, cached)
         response['from_cache'] = True
         return response
 
@@ -856,9 +857,9 @@ async def run_walkforward(
     _backtest_handler.backtest_cache[f'walkforward:{user_id}'] = build_walkforward_inmem_cache(result)
 
     if is_cache_available() and result.get('totals', {}).get('oos_trades', 0) > 0:
-        await asyncio.to_thread(cache_set, cache_key, result, ttl=86400)
+        await _to_thread(cache_set, cache_key, result, ttl=86400)
 
-    return await asyncio.to_thread(_sanitize_for_json, result)
+    return await _to_thread(_sanitize_for_json, result)
 
 
 @router.post("/montecarlo")
@@ -876,7 +877,7 @@ async def run_monte_carlo(
     try:
         return await _run_shared(
             dedupe_key,
-            lambda: asyncio.to_thread(
+            lambda: _to_thread(
                 simulate_monte_carlo,
                 list(request.trade_pnl),
                 n_sims=request.n_sims,
@@ -972,7 +973,7 @@ async def get_chart_data(
             )
             cached_chart = _chart_tf_cache.get(chart_cache_key)
             if cached_chart is not None:
-                return await asyncio.to_thread(_sanitize_for_json, cached_chart)
+                return await _to_thread(_sanitize_for_json, cached_chart)
 
             # 1D may be coarser than the native frame (ORB runs on 5m):
             # aggregate to one bar per session instead of relabelling 5m bars
@@ -992,13 +993,13 @@ async def get_chart_data(
                 # Upstox client); any failure falls through to the shared
                 # chart-pattern provider + cached-frame fallback below.
                 if date_range_start is not None and isinstance(native_candles_df, dict) is False:
-                    df_tf = await asyncio.to_thread(
+                    df_tf = await _to_thread(
                         _fetch_tf_frame,
                         symbol, tf_minutes, date_range_start, date_range_end,
                     )
 
                 if df_tf is None or df_tf.empty:
-                    df_tf = await asyncio.to_thread(
+                    df_tf = await _to_thread(
                         _fallback_tf_candles, symbol.upper(), tf_id, tf_minutes
                     )
 
@@ -1024,7 +1025,7 @@ async def get_chart_data(
         else:
             candles_df = native_candles_df
 
-        chart_data = await asyncio.to_thread(
+        chart_data = await _to_thread(
             build_chart_data_for_symbol,
             symbol, candles_df, trades, or_minutes,
             include_52w_line=include_52w_line,
@@ -1033,7 +1034,7 @@ async def get_chart_data(
         )
         if chart_cache_key is not None:
             _chart_tf_cache.put(chart_cache_key, chart_data)
-        return await asyncio.to_thread(_sanitize_for_json, chart_data)
+        return await _to_thread(_sanitize_for_json, chart_data)
     except HTTPException:
         raise
     except Exception:
@@ -1084,13 +1085,13 @@ async def list_history(
     user_id = current_user.id
     from cache.redis_client import cache_get, cache_set
     _bh_key = f"backtest:{user_id}:history:list"
-    _cached = await asyncio.to_thread(cache_get, _bh_key)
+    _cached = await _to_thread(cache_get, _bh_key)
     if _cached is not None:
         result = _cached
     else:
-        history = await asyncio.to_thread(list_backtest_history, user_id)
+        history = await _to_thread(list_backtest_history, user_id)
         result = _sanitize_for_json({'history': history})
-        await asyncio.to_thread(cache_set, _bh_key, result, 30)
+        await _to_thread(cache_set, _bh_key, result, 30)
     if limit is None and offset == 0:
         return result
     # Slice the full cached/DB list rather than caching a page, so a later
@@ -1104,24 +1105,24 @@ async def list_history(
 async def get_backtest_details(uuid: str, current_user=Depends(get_current_user)):
     from cache.redis_client import cache_get, cache_set
     _bd_key = f"backtest:{current_user.id}:history:detail:{uuid}"
-    _cached = await asyncio.to_thread(cache_get, _bd_key)
+    _cached = await _to_thread(cache_get, _bd_key)
     if _cached is not None:
         return _cached
-    details = await asyncio.to_thread(get_backtest_history_details, uuid, current_user.id)
+    details = await _to_thread(get_backtest_history_details, uuid, current_user.id)
     if not details:
         raise HTTPException(status_code=404, detail="Backtest not found")
     result = _sanitize_for_json(details)
-    await asyncio.to_thread(cache_set, _bd_key, result, 300)
+    await _to_thread(cache_set, _bd_key, result, 300)
     return result
 
 
 @router.delete("/history/{uuid}")
 async def delete_backtest(uuid: str, current_user=Depends(get_current_user)):
-    success = await asyncio.to_thread(delete_backtest_history, uuid, current_user.id)
+    success = await _to_thread(delete_backtest_history, uuid, current_user.id)
     if not success:
         raise HTTPException(status_code=404, detail="Backtest not found or could not be deleted")
     from cache.redis_client import cache_delete
-    await asyncio.to_thread(cache_delete, f"backtest:{current_user.id}:history:detail:{uuid}")
-    await asyncio.to_thread(cache_delete, f"backtest:detail:{uuid}")
-    await asyncio.to_thread(cache_delete, f"backtest:{current_user.id}:history:list")
+    await _to_thread(cache_delete, f"backtest:{current_user.id}:history:detail:{uuid}")
+    await _to_thread(cache_delete, f"backtest:detail:{uuid}")
+    await _to_thread(cache_delete, f"backtest:{current_user.id}:history:list")
     return {'status': 'success'}
