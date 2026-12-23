@@ -290,6 +290,10 @@ components:
         bot_name:
           title: Bot Name
           type: string
+        crashed:
+          default: false
+          title: Crashed
+          type: boolean
         last_update:
           anyOf:
           - type: string
