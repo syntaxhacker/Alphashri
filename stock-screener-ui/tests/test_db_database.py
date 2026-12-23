@@ -483,11 +483,18 @@ class TestDatabaseAvailability:
 
 class TestEdgeCases:
 
-    def test_empty_query_returns_none(self):
-        from db.database import SessionLocal
-        session = SessionLocal()
+    def test_empty_query_returns_none(self, test_engine):
+        # Never use the global SessionLocal here: it is bound to the file-backed
+        # DATABASE_URL shared by every xdist worker, and the `users` table only
+        # exists there when another test (e.g. the lifespan hygiene suite) has
+        # happened to create it first - a cross-file ordering flake. The shared
+        # schema-clone engine keeps this test self-contained.
+        from sqlalchemy.orm import sessionmaker
+
+        from db.models import User
+
+        session = sessionmaker(bind=test_engine)()
         try:
-            from db.models import User
             result = session.query(User).filter_by(email="nonexistent@example.com").first()
             assert result is None
         finally:
