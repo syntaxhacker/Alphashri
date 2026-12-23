@@ -18,8 +18,9 @@
  * `--fix` (alias `--refresh-heads`) rewrites the manifest `head` to HEAD for
  * every manifest the gate would flag as stale, and nothing else: the sha256
  * map, states, key order and formatting stay byte-identical, and the PNGs are
- * never opened. It refuses to run while src/api has uncommitted changes,
- * because the gate counts those too and a head refresh would not clear it.
+ * never opened. It refuses to run while src/api has uncommitted non-test
+ * source changes, because the gate counts those too and a head refresh would
+ * not clear them.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -209,11 +210,32 @@ function git(args, { trim = true } = {}) {
 }
 
 /**
+ * Test-only src/api paths: `*.test.*` files, `__tests__/` helpers and
+ * `test-utils/`/`fixtures/` data. They cannot change rendered pixels, so they
+ * never invalidate screenshot evidence.
+ */
+function isTestOnlyApiPath(path) {
+  const segments = path.replace(/\\/g, "/").split("/");
+  const name = segments.pop() ?? "";
+  if (name.includes(".test.")) return true;
+  return segments.some((segment) => ["__tests__", "test-utils", "fixtures"].includes(segment));
+}
+
+/** Paths from `git status --porcelain` output: rename target, 3-char XY prefix stripped. */
+function statusPaths(output) {
+  return output
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => line.slice(3).trim().replace(/^.* -> /, ""));
+}
+
+/**
  * src/api paths changed since `head`, memoised because every manifest usually
  * records the same head.
  *
  * Deletion-only changes are ignored: removing an un-rendered module cannot
- * change a screenshot. Uncommitted changes count too, so evidence can never
+ * change a screenshot. Test-only paths (see isTestOnlyApiPath) are ignored for
+ * the same reason. Uncommitted changes count too, so evidence can never
  * describe a working tree the manifest head does not.
  *
  * Returns { changed: string[] }, { unresolved: true } when `head` is not a
@@ -247,17 +269,12 @@ function apiChangesSince(head) {
       .filter(Boolean)) {
       changed.add(path);
     }
-    for (const line of git(["status", "--porcelain", "--", "src/api"], { trim: false })
-      .split("\n")
-      .filter(Boolean)) {
-      changed.add(
-        line
-          .slice(3)
-          .trim()
-          .replace(/^.* -> /, ""),
-      );
+    for (const path of statusPaths(
+      git(["status", "--porcelain", "--", "src/api"], { trim: false }),
+    )) {
+      changed.add(path);
     }
-    result = { changed: [...changed].sort() };
+    result = { changed: [...changed].filter((path) => !isTestOnlyApiPath(path)).sort() };
   } catch (error) {
     result = { error: error.message };
   }
@@ -649,7 +666,9 @@ function main(argv = process.argv.slice(2)) {
   if (args.has("--fix") || args.has("--refresh-heads")) {
     let dirty = "";
     try {
-      dirty = git(["status", "--porcelain", "--", "src/api"], { trim: false });
+      dirty = statusPaths(git(["status", "--porcelain", "--", "src/api"], { trim: false }))
+        .filter((path) => !isTestOnlyApiPath(path))
+        .join("\n");
     } catch (error) {
       console.error(`[evidence-audit] cannot inspect src/api: ${error.message}`);
       return 1;
@@ -657,7 +676,7 @@ function main(argv = process.argv.slice(2)) {
     if (dirty) {
       console.error(
         "[evidence-audit] src/api has uncommitted changes; commit them first.\n" +
-          "  The gate counts working-tree changes too, so a head refresh would not clear it.\n" +
+          "  The gate counts working-tree source changes too, so a head refresh would not clear them.\n" +
           `  ${dirty.split("\n").filter(Boolean).slice(0, 5).join("\n  ")}`,
       );
       return 1;

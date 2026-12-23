@@ -161,17 +161,20 @@ if (args[0] === "rev-parse" && args[1] === "--verify") {
 }
 if (args[0] === "fetch") process.exit(1);
 if (args[0] === "diff") {
-  if (args.includes(process.env.STUB_OLD_HEAD)) console.log("src/api/client.ts");
+  if (args.includes(process.env.STUB_OLD_HEAD) && process.env.STUB_DIFF_PATHS) {
+    console.log(process.env.STUB_DIFF_PATHS);
+  }
   process.exit(0);
 }
 if (args[0] === "status") {
-  if (process.env.STUB_DIRTY) console.log(" M src/api/client.ts");
+  if (process.env.STUB_DIRTY) console.log(process.env.STUB_DIRTY);
   process.exit(0);
 }
 process.exit(0);
 `;
 
-test("--fix refreshes stale manifests only and refuses a dirty src/api", (t) => {
+/** Copy the audit into a temp root with a stub git; returns helpers to drive it. */
+function fixture(t) {
   const root = tempDir(t);
   mkdirSync(join(root, "scripts"), { recursive: true });
   mkdirSync(join(root, "bin"), { recursive: true });
@@ -184,8 +187,6 @@ test("--fix refreshes stale manifests only and refuses a dirty src/api", (t) => 
     writeFileSync(manifestPath(feature), text);
     return text;
   };
-  writeManifest("stale", OLD_HEAD);
-  const freshText = writeManifest("fresh", FRESH_HEAD);
 
   const gitPath = join(root, "bin", "git");
   writeFileSync(gitPath, STUB_GIT);
@@ -196,6 +197,8 @@ test("--fix refreshes stale manifests only and refuses a dirty src/api", (t) => 
     PATH: `${join(root, "bin")}:${process.env.PATH}`,
     STUB_HEAD: NEW_HEAD,
     STUB_OLD_HEAD: OLD_HEAD,
+    STUB_DIFF_PATHS: "",
+    STUB_DIRTY: "",
   };
   const run = (args, extraEnv = {}) =>
     spawnSync(process.execPath, [join(root, "scripts", "evidence-audit.mjs"), ...args], {
@@ -203,22 +206,68 @@ test("--fix refreshes stale manifests only and refuses a dirty src/api", (t) => 
       env: { ...env, ...extraEnv },
     });
 
-  const gated = run([]);
+  return { run, writeManifest, manifestPath };
+}
+
+test("--fix refreshes stale manifests only and refuses a dirty src/api", (t) => {
+  const { run, writeManifest, manifestPath } = fixture(t);
+  writeManifest("stale", OLD_HEAD);
+  const freshText = writeManifest("fresh", FRESH_HEAD);
+
+  const gated = run([], { STUB_DIFF_PATHS: "src/api/client.ts" });
   assert.equal(gated.status, 1);
   assert.match(gated.stdout, /Stale evidence head/);
   assert.match(gated.stdout, /bun run audit:evidence --fix/);
 
-  const fixed = run(["--fix", "--allow-missing"]);
+  const fixed = run(["--fix", "--allow-missing"], { STUB_DIFF_PATHS: "src/api/client.ts" });
   assert.equal(fixed.status, 0, fixed.stderr);
   assert.match(fixed.stdout, new RegExp(`refreshed head to ${NEW_HEAD} in 1 manifest`));
   assert.equal(JSON.parse(readFileSync(manifestPath("stale"), "utf8")).head, NEW_HEAD);
   assert.equal(readFileSync(manifestPath("fresh"), "utf8"), freshText);
 
   writeManifest("stale", OLD_HEAD);
-  const dirty = run(["--fix"], { STUB_DIRTY: "1" });
+  const dirty = run(["--fix"], { STUB_DIRTY: " M src/api/client.ts" });
   assert.equal(dirty.status, 1);
   assert.match(dirty.stderr, /uncommitted changes/);
   const dirtyLines = dirty.stderr.split("\n").slice(0, -1);
   assert.equal(dirtyLines.some((line) => line.trim() === ""), false);
   assert.equal(JSON.parse(readFileSync(manifestPath("stale"), "utf8")).head, OLD_HEAD);
+});
+
+test("api test-only changes do not mark a manifest stale", (t) => {
+  const { run, writeManifest } = fixture(t);
+  writeManifest("demo", OLD_HEAD);
+
+  const result = run(["--allow-missing"], {
+    STUB_DIFF_PATHS: [
+      "src/api/client.test.ts",
+      "src/api/widget.test.tsx",
+      "src/api/__tests__/helpers.ts",
+      "src/api/test-utils/mockClient.ts",
+      "src/api/fixtures/screener.json",
+    ].join("\n"),
+  });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /Stale evidence head/);
+});
+
+test("a real api source change still marks a manifest stale", (t) => {
+  const { run, writeManifest } = fixture(t);
+  writeManifest("demo", OLD_HEAD);
+
+  const result = run(["--allow-missing"], { STUB_DIFF_PATHS: "src/api/client.ts" });
+
+  assert.match(result.stdout, /Stale evidence head/);
+  assert.match(result.stdout, /src\/api\/client\.ts/);
+});
+
+test("--fix is not blocked by uncommitted test-only src/api changes", (t) => {
+  const { run, writeManifest } = fixture(t);
+  writeManifest("demo", OLD_HEAD);
+
+  const result = run(["--fix", "--allow-missing"], { STUB_DIRTY: " M src/api/client.test.ts" });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stderr, /uncommitted changes/);
 });
