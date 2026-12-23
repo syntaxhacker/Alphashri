@@ -17,6 +17,7 @@ import { displayStatusForHit } from "./patternDisplayStatus";
 import { directionGlyph, textToneChartColor } from "./patternTone";
 import { DirectionGlyph } from "./rowBadges";
 import { formatNumberIN } from "@/utils/ui-helpers";
+import { compositeOver } from "@/utils/contrast";
 import { PatternsErrorCopy } from "./PatternsErrorCopy";
 import { PATTERNS_EMPTY_COPY, patternFreshnessBucket } from "./patternFormat";
 import { PatternFreshnessDot } from "./PatternFreshnessDot";
@@ -320,7 +321,7 @@ function MatrixCell(props: {
     <td
       data-testid={`patterns-tfcell-${props.symbol}-${props.timeframe}`}
       data-tf-group-start={props.isDivider() ? "true" : undefined}
-      className={`border-b ${props.isDivider() ? "border-l-2" : "border-l"} border-fin-border px-1 py-1 text-center align-top`}
+      className={`min-w-40 max-w-40 border-b ${props.isDivider() ? "border-l-2" : "border-l"} border-fin-border px-1 py-1 text-center align-top`}
     >
       <Show
         when={!meta()?.error}
@@ -390,7 +391,7 @@ function MatrixHeader(props: {
       data-testid={`patterns-tfcol-${props.timeframe}`}
       data-tf-group-start={props.isDivider() ? "true" : undefined}
       title={headerTitle()}
-      className={`sticky top-0 z-10 min-w-24 border-b ${props.isDivider() ? "border-l-2" : "border-l"} border-fin-border bg-fin-surface px-1 py-1 text-center font-semibold text-fin-text`}
+      className={`sticky top-0 z-10 min-w-40 max-w-40 ${props.isDivider() ? "border-l-2" : "border-l"} border-fin-border bg-fin-surface px-1 py-1 text-center font-semibold text-fin-text [box-shadow:inset_0_-1px_0_0_var(--color-fin-border)]`}
     >
       <Show when={!meta()?.error} fallback={label()}>
         <Show
@@ -428,7 +429,16 @@ function MatrixRow(props: {
       data-active={isActive() ? "true" : undefined}
       style={isActive() ? { background: alpha(palette.PRIMARY, 0.12) } : undefined}
     >
-      <td className="sticky left-0 z-10 border-b border-fin-border bg-fin-surface px-2 py-1 align-top">
+      <td
+        className="sticky left-0 z-10 border-b border-fin-border bg-fin-surface px-2 py-1 align-top [box-shadow:1px_0_0_0_var(--color-fin-border)]"
+        style={
+          isActive()
+            ? // Opaque equivalent of the row's PRIMARY@12% wash so the pinned
+              // cell keeps that tint (and stays opaque over scrolled columns).
+              { background: compositeOver(palette.PRIMARY, palette.BG, 0.12) }
+            : undefined
+        }
+      >
         <Box className="flex min-w-0 items-center gap-[2px]">
           <SymbolAvatar
             symbol={props.symbol}
@@ -848,7 +858,7 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
             <tr>
               <th
                 scope="col"
-                className="sticky left-0 top-0 z-20 min-w-32 border-b border-fin-border bg-fin-surface px-2 py-1 text-left font-semibold text-fin-text"
+                className="sticky left-0 top-0 z-20 min-w-32 border-fin-border bg-fin-surface px-2 py-1 text-left font-semibold text-fin-text [box-shadow:1px_0_0_0_var(--color-fin-border),inset_0_-1px_0_0_var(--color-fin-border)]"
               >
                 Symbol
               </th>

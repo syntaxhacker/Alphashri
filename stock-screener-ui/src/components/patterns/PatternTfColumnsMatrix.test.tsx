@@ -752,6 +752,11 @@ describe("PatternTfColumnsMatrix", () => {
     expect(activeStyle).toMatch(/background/);
     expect(activeStyle).toMatch(/217,\s*144,\s*42/);
     expect(activeStyle).toMatch(/0\.12/);
+    // The pinned symbol cell is opaque, so it carries the same wash itself
+    // (an opaque composite of PRIMARY@12% over the page) instead of staying
+    // surface-grey while the rest of the row highlights.
+    const pinnedSymbol = activeRow.querySelector("td")!;
+    expect(pinnedSymbol.getAttribute("style") ?? "").toMatch(/1a1105|26,\s*17,\s*5/i);
     const inactiveRow = screen.getByTestId("patterns-tfcol-row-AAA");
     expect(inactiveRow).not.toHaveAttribute("data-active");
     expect(inactiveRow.getAttribute("style") ?? "").not.toMatch(/217,\s*144,\s*42/);
@@ -835,6 +840,12 @@ describe("PatternTfColumnsMatrix", () => {
     // the single populated TF column cannot stretch to the table width.
     expect(headers[0].className).toContain("min-w-32");
     expect(headers[1]).toHaveAttribute("data-testid", "patterns-tfcol-1D");
+    // Every TF column is capped to the same 10rem band (header and cells), so
+    // an 11-TF matrix reads as an even grid instead of content-ragged columns.
+    for (const header of headers.slice(1, -1)) {
+      expect(header.className).toContain("min-w-40");
+      expect(header.className).toContain("max-w-40");
+    }
     const spacer = table.querySelector('thead th[aria-hidden="true"]');
     expect(spacer).not.toBeNull();
     expect(spacer!.className).toContain("w-full");
@@ -843,6 +854,10 @@ describe("PatternTfColumnsMatrix", () => {
     // column in both, and the TF header lines up with its body cell.
     const row = screen.getByTestId("patterns-tfcol-row-AAA");
     const cells = [...row.children];
+    for (const cell of cells.slice(1, -1)) {
+      expect(cell.className).toContain("min-w-40");
+      expect(cell.className).toContain("max-w-40");
+    }
     expect(cells[cells.length - 1]).toHaveAttribute("aria-hidden", "true");
     expect(cells).toHaveLength(headers.length + 1);
     expect(cells.indexOf(screen.getByTestId("patterns-tfcell-AAA-1D"))).toBe(
