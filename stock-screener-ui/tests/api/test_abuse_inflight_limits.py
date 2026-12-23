@@ -41,6 +41,15 @@ def _reset_inflight():
     from api.backtest_routes import _backtest_in_flight
     from api.replay_api import _replay_in_flight
 
+    # Materialise the deferred router imports BEFORE a test patches
+    # ``api.upstox_token.get_upstox_token``. A module imported inside that
+    # patch window binds the mock forever (``from api.upstox_token import
+    # get_upstox_token``), leaking a fake credential into later suites -- e.g.
+    # correlation's missing-credential 503 contract then returns 200.
+    from api_server_fastapi import app
+
+    list(app.routes)
+
     _backtest_in_flight.reset()
     _replay_in_flight.reset()
     yield
