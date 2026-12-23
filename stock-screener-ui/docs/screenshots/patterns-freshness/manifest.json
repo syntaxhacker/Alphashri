@@ -1,7 +1,7 @@
 {
   "feature": "patterns-freshness",
   "route": "/patterns",
-  "head": "612e51d8a3125420976623f0d9f5b549d24d45e5",
+  "head": "1f0a975d9bad5534a2a53fd8422a8db9033e2f12",
   "viewports": [1600],
   "capture": "Live app at http://127.0.0.1:5173 (main tree carrying the fix; the 16 touched files are byte-identical between main tree and this worktree after transplant, verified with per-file diff main vs origin/develop). Playwright headless Chromium, night theme (app default), 1600x1000 viewport, qa@test.com login, Patterns page List view, NIFTY 50 scope, 15m timeframe. Real backend data: SCANNED 50 / PATTERNS 50, last candle 11 Dec 15:30. The STATUS column shows FORMED · WAITING pills in full (148px column), AGE shows freshness buckets (just formed / N bars ago / forming · 2 bars), and a coloured freshness dot precedes each pattern name (green <=2 bars, amber 3-15, muted >15). Independent read-back grade: A- (list view at 1600 is clean and legible; card-view dot parity is unit/jsdom-verified only, and compact/micro tiers truncate the FORMED · WAITING pill with the full label in title).",
   "sha256": {
