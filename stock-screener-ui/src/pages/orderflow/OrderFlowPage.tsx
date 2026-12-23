@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, lazy, onCleanup, Show, Suspense, untrack } from "solid-js";
 import { Alert, Button, SegmentedControl, Select, Switch, Text, ToolbarRow, useMediaQuery } from "@/ui";
 import { usePolling } from "@/hooks/usePolling";
 import { CompactStat, CompactStatGrid } from "@/components/common/compact";
@@ -16,7 +16,6 @@ import {
 } from "@/api/orderflow";
 import { addNotification } from "@/state/store/notificationsSlice";
 import { FootprintCanvas } from "./FootprintCanvas";
-import { OrderFlowCandleChart } from "./OrderFlowCandleChart";
 import { BigOrdersPanel } from "./BigOrdersPanel";
 import { FootprintStatsTable } from "./FootprintStatsTable";
 import { ORDERFLOW_INKS } from "./orderflowPalette";
@@ -36,6 +35,13 @@ import {
   ROW_SIZES,
   type FootprintMode,
 } from "./footprintModel";
+
+// L2/L3 (bundle audit): the footprint view is the default, and the candle view
+// is the only consumer of lightweight-charts here. Import it on first switch so
+// the chart library stays out of the route chunk.
+const OrderFlowCandleChart = lazy(() =>
+  import("./OrderFlowCandleChart").then((m) => ({ default: m.OrderFlowCandleChart })),
+);
 
 const UNDERLYINGS = [
   { value: "NIFTY", label: "NIFTY" },
@@ -666,10 +672,12 @@ export function OrderFlowPage() {
                   />
                 }
               >
-                <OrderFlowCandleChart
-                  payload={data()}
-                  minutes={Number(candleMinutes())}
-                />
+                <Suspense fallback={<InlineLoader message="Loading candle view…" data-testid="orderflow-candles-loading" />}>
+                  <OrderFlowCandleChart
+                    payload={data()}
+                    minutes={Number(candleMinutes())}
+                  />
+                </Suspense>
               </Show>
             )}
           </Show>
