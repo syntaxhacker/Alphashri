@@ -79,6 +79,7 @@ def collect_stats(engine: Engine) -> dict[str, Any]:
     stats["sqlite"] = True
     with engine.connect() as conn:
         for pragma in (
+            "auto_vacuum",
             "page_size",
             "page_count",
             "freelist_count",
@@ -142,7 +143,8 @@ def _print_stats(stats: dict[str, Any]) -> None:
         f"(freelist {stats['freelist_count']})"
     )
     print(
-        f"Pragmas: journal_mode={stats['journal_mode']} synchronous={stats['synchronous']} "
+        f"Pragmas: auto_vacuum={stats['auto_vacuum']} journal_mode={stats['journal_mode']} "
+        f"synchronous={stats['synchronous']} "
         f"wal_autocheckpoint={stats['wal_autocheckpoint']} "
         f"journal_size_limit={stats['journal_size_limit']} busy_timeout={stats['busy_timeout']}"
     )

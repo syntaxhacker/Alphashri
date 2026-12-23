@@ -10,6 +10,7 @@ Hermetic: in-memory SQLite via ``test_db_engine``, no network/redis.
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta
 
 import pytest
@@ -287,3 +288,188 @@ def test_save_hits_batch_runs_retention(retention_store, monkeypatch):
     )
 
     assert calls == [{}]
+
+
+# --- space reclamation ------------------------------------------------------
+# A prune frees pages into SQLite's freelist; the file only shrinks when an
+# explicit maintenance step reclaims them. These tests pin that the prune
+# reports the freed space, never vacuums itself, and that the CLI's reclaim
+# does truncate (full VACUUM, or incremental_vacuum on an INCREMENTAL DB).
+
+@pytest.fixture
+def retention_file_store(tmp_path, monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'retention.db'}")
+    PatternComputeJob.__table__.create(engine)
+    PatternHit.__table__.create(engine)
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    store.set_session_factory(factory)
+    monkeypatch.setattr(store, "_last_retention_monotonic", 0.0)
+    monkeypatch.setattr(store, "_monotonic", lambda: 10_000.0)
+    try:
+        yield engine, factory, tmp_path / "retention.db"
+    finally:
+        store.reset_session_factory()
+        engine.dispose()
+
+
+def _seed_space_rows(factory, n=300, days_old=60):
+    session = factory()
+    try:
+        session.add(
+            PatternComputeJob(
+                id="cpj_space",
+                universe="nifty500",
+                timeframe="1D",
+                status="completed",
+                total=n,
+                done=n,
+                failed=0,
+                skipped=0,
+                created_at=NOW - timedelta(days=days_old),
+            )
+        )
+        for i in range(n):
+            row = store._build_hit_row(
+                "cpj_space",
+                {
+                    "symbol": f"SYM{i:03d}",
+                    "timeframe": "1D",
+                    "pattern_id": f"p{i}",
+                    "pattern_name": "P",
+                    "family": "trend",
+                    "direction": "bullish",
+                    "status": "confirmed",
+                    "notes": "x" * 2048,
+                },
+            )
+            row.created_at = NOW - timedelta(days=days_old)
+            session.add(row)
+        session.commit()
+    finally:
+        session.close()
+
+
+def test_prune_reports_freelist_and_reclaimable_bytes(retention_file_store, monkeypatch):
+    _engine, factory, _path = retention_file_store
+    _policy(monkeypatch)
+    _seed_space_rows(factory)
+
+    stats = store.prune_results(force=True, now=NOW)
+
+    assert stats["deleted_hits"] == 300
+    assert stats["freelist_before"] == 0
+    assert stats["freelist_after"] > 0
+    assert stats["reclaimable_bytes"] == stats["freelist_after"] * 4096
+
+
+def test_prune_never_reclaims_on_write_path(retention_store, monkeypatch):
+    from sqlalchemy import event
+
+    factory = retention_store
+    engine = factory.kw["bind"]
+    _policy(monkeypatch)
+    _job(factory, "cpj_write")
+    _hit(factory, "cpj_write", "OLD", days_old=60)
+
+    seen = []
+
+    def _record(conn, cursor, statement, parameters, context, executemany):
+        seen.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _record)
+    try:
+        store.prune_results(force=True, now=NOW)
+    finally:
+        event.remove(engine, "before_cursor_execute", _record)
+
+    assert seen  # the prune did run SQL
+    assert not [
+        s for s in seen if s.upper().startswith("VACUUM") or "INCREMENTAL_VACUUM" in s.upper()
+    ]
+
+
+def test_reclaim_below_threshold_keeps_file(retention_file_store, monkeypatch):
+    _engine, factory, path = retention_file_store
+    _policy(monkeypatch)
+    _seed_space_rows(factory)
+    store.prune_results(force=True, now=NOW)
+    before = path.stat().st_size
+
+    out = store.reclaim_space(min_bytes=10**12)
+
+    assert out["vacuumed"] is False
+    assert out["reason"] == "below-threshold"
+    assert path.stat().st_size == before
+
+
+def test_reclaim_full_vacuum_shrinks_file(retention_file_store, monkeypatch):
+    _engine, factory, path = retention_file_store
+    _policy(monkeypatch)
+    _seed_space_rows(factory)
+    store.prune_results(force=True, now=NOW)
+    before = path.stat().st_size
+
+    out = store.reclaim_space(min_bytes=0)
+
+    assert out["vacuumed"] is True
+    assert out["mode"] == "full"
+    assert out["freelist_after"] == 0
+    assert out["reclaimable_bytes_after"] == 0
+    assert path.stat().st_size < before
+
+
+def test_reclaim_incremental_when_auto_vacuum_enabled(tmp_path, monkeypatch):
+    import sqlite3
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    path = tmp_path / "incremental.db"
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.close()
+    engine = create_engine(f"sqlite:///{path}")
+    PatternComputeJob.__table__.create(engine)
+    PatternHit.__table__.create(engine)
+    factory = sessionmaker(bind=engine)
+    store.set_session_factory(factory)
+    monkeypatch.setattr(store, "_last_retention_monotonic", 0.0)
+    monkeypatch.setattr(store, "_monotonic", lambda: 10_000.0)
+    _policy(monkeypatch)
+    try:
+        _seed_space_rows(factory)
+        stats = store.prune_results(force=True, now=NOW)
+        assert stats["reclaimable_bytes"] > 0
+
+        out = store.reclaim_space(min_bytes=0)
+
+        assert out["mode"] == "incremental"
+        assert out["vacuumed"] is True
+        assert out["freelist_after"] == 0
+        assert out["page_count_after"] < out["page_count_before"]
+    finally:
+        store.reset_session_factory()
+        engine.dispose()
+
+
+def test_cli_reports_reclaimable_and_vacuums_on_flag(retention_file_store, monkeypatch, capsys):
+    from chart_patterns import retention
+
+    _engine, factory, path = retention_file_store
+    _policy(monkeypatch)
+    _seed_space_rows(factory)
+
+    assert retention.main([]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["reclaimable_bytes"] > 0
+    assert "reclaim" not in out
+    before = path.stat().st_size
+
+    assert retention.main(["--vacuum", "--min-reclaim-mb", "0"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["reclaim"]["vacuumed"] is True
+    assert path.stat().st_size < before

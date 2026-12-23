@@ -10,12 +10,13 @@ import json
 import logging
 import math
 import os
+import shutil
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
-from sqlalchemy import case, exists, func, literal, or_
+from sqlalchemy import case, exists, func, literal, or_, text
 
 from trading.week52.math import rounded_gap_pct_to_52w_high
 
@@ -1233,6 +1234,151 @@ def retention_limits() -> dict:
     }
 
 
+# Free pages are reused by the next inserts, so they are only worth a rebuild
+# once the freelist is big: a full VACUUM rewrites the whole file (needs about
+# the file size again in free space) and holds the single writer slot.
+RECLAIM_MIN_BYTES_ENV = "PATTERN_RESULTS_RECLAIM_MIN_BYTES"
+DEFAULT_RECLAIM_MIN_BYTES = 8 * 1024 * 1024
+#: Extra free space a full VACUUM needs beyond the current file size.
+_RECLAIM_HEADROOM = 0.10
+
+
+def reclaim_limits() -> dict:
+    """Effective reclaim policy for the retention CLI."""
+    return {"min_bytes": _env_int(RECLAIM_MIN_BYTES_ENV, DEFAULT_RECLAIM_MIN_BYTES)}
+
+
+def _space_stats(session) -> dict:
+    """SQLite page accounting for the session's DB (all ``None`` off SQLite)."""
+    empty = {
+        "auto_vacuum": None,
+        "page_size": None,
+        "page_count": None,
+        "freelist_count": None,
+        "reclaimable_bytes": None,
+    }
+    bind = session.get_bind()
+    if bind is None or bind.dialect.name != "sqlite":
+        return empty
+    try:
+        auto_vacuum = int(session.execute(text("PRAGMA auto_vacuum")).scalar() or 0)
+        page_size = int(session.execute(text("PRAGMA page_size")).scalar() or 0)
+        page_count = int(session.execute(text("PRAGMA page_count")).scalar() or 0)
+        freelist = int(session.execute(text("PRAGMA freelist_count")).scalar() or 0)
+    except Exception:
+        return empty
+    return {
+        "auto_vacuum": auto_vacuum,
+        "page_size": page_size,
+        "page_count": page_count,
+        "freelist_count": freelist,
+        "reclaimable_bytes": freelist * page_size,
+    }
+
+
+def _db_file_size(engine) -> Optional[int]:
+    path = getattr(engine.url, "database", None)
+    if engine.dialect.name != "sqlite" or not path or path == ":memory:":
+        return None
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return None
+
+
+def _incremental_vacuum(conn) -> None:
+    """Reclaim every free page (``auto_vacuum=INCREMENTAL`` DBs only).
+
+    The pragma yields one row per reclaimed page and only does that much work
+    per stepped row - fetching just the first row reclaims one page. pysqlite
+    also reports no cursor description up front, so SQLAlchemy treats it as a
+    no-row statement; run it on the raw cursor and drain every row.
+    """
+    cursor = conn.connection.driver_connection.cursor()
+    try:
+        cursor.execute("PRAGMA incremental_vacuum")
+        cursor.fetchall()
+    finally:
+        cursor.close()
+
+
+def reclaim_space(*, min_bytes: Optional[int] = None) -> dict:
+    """Truncate free pages out of the SQLite file; CLI/offline maintenance only.
+
+    NEVER call this from the request path: a full VACUUM rewrites the whole
+    file and holds the single writer slot for its duration. The retention CLI
+    calls it only on ``--vacuum`` and only when the freelist is at least
+    ``min_bytes`` (``PATTERN_RESULTS_RECLAIM_MIN_BYTES``, default 8 MiB).
+
+    The mode follows the DB: ``auto_vacuum=INCREMENTAL`` runs
+    ``PRAGMA incremental_vacuum`` (cheap, bounded page moves, no extra space);
+    otherwise a full ``VACUUM`` runs and refuses when free disk space is below
+    the current file size. Returns before/after page accounting; raises on DB
+    errors (maintenance should fail loudly, unlike the retention prune).
+    """
+    limits = reclaim_limits()
+    threshold = limits["min_bytes"] if min_bytes is None else max(0, int(min_bytes))
+    stats = {
+        "vacuumed": False,
+        "mode": None,
+        "reason": None,
+        "freelist_before": None,
+        "freelist_after": None,
+        "reclaimable_bytes_before": None,
+        "reclaimable_bytes_after": None,
+        "page_count_before": None,
+        "page_count_after": None,
+        "bytes_before": None,
+        "bytes_after": None,
+    }
+    session = _new_session()
+    try:
+        before = _space_stats(session)
+        engine = session.get_bind()
+    finally:
+        session.close()
+    stats["freelist_before"] = before["freelist_count"]
+    stats["reclaimable_bytes_before"] = before["reclaimable_bytes"]
+    stats["page_count_before"] = before["page_count"]
+    if before["reclaimable_bytes"] is None:
+        stats["reason"] = "not-sqlite"
+        return stats
+    stats["bytes_before"] = _db_file_size(engine)
+    if before["reclaimable_bytes"] <= 0:
+        stats["reason"] = "nothing-to-reclaim"
+        return stats
+    if before["reclaimable_bytes"] < threshold:
+        stats["reason"] = "below-threshold"
+        return stats
+    if before["auto_vacuum"] != 2 and stats["bytes_before"] is not None:
+        path = engine.url.database
+        free = shutil.disk_usage(os.path.dirname(os.path.abspath(path))).free
+        if free < int(stats["bytes_before"] * (1 + _RECLAIM_HEADROOM)):
+            stats["reason"] = "insufficient-space"
+            return stats
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        if before["auto_vacuum"] == 2:
+            # Incremental mode: bounded page moves, no extra disk space.
+            _incremental_vacuum(conn)
+            stats["mode"] = "incremental"
+        else:
+            conn.exec_driver_sql("VACUUM")
+            stats["mode"] = "full"
+        if conn.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal":
+            conn.exec_driver_sql("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+        stats["vacuumed"] = True
+    session = _new_session()
+    try:
+        after = _space_stats(session)
+    finally:
+        session.close()
+    stats["freelist_after"] = after["freelist_count"]
+    stats["reclaimable_bytes_after"] = after["reclaimable_bytes"]
+    stats["page_count_after"] = after["page_count"]
+    stats["bytes_after"] = _db_file_size(engine)
+    return stats
+
+
 def _delete_hit_rows(session, rows) -> tuple[int, set[str]]:
     """Delete ``(id, job_id, payload)`` rows; returns ``(deleted, job_ids)``."""
     ids = [row[0] for row in rows]
@@ -1366,7 +1512,11 @@ def prune_results(*, force: bool = False, now: Optional[datetime] = None) -> dic
     hits, so ``pattern_hits.job_id`` never dangles.
 
     Returns ``{"deleted_hits", "deleted_jobs", "skipped", "remaining_hits",
-    "remaining_jobs"}`` (``skipped`` is True when throttled).
+    "remaining_jobs", "freelist_before", "freelist_after",
+    "reclaimable_bytes"}`` (``skipped`` is True when throttled). The freelist
+    fields make the space the prune freed visible; reclaiming it is a separate
+    offline step (:func:`reclaim_space` via ``python -m chart_patterns.retention
+    --vacuum``), never done here on the write path.
     """
     global _last_retention_monotonic
     stats = {
@@ -1375,6 +1525,9 @@ def prune_results(*, force: bool = False, now: Optional[datetime] = None) -> dic
         "skipped": False,
         "remaining_hits": None,
         "remaining_jobs": None,
+        "freelist_before": None,
+        "freelist_after": None,
+        "reclaimable_bytes": None,
     }
     try:
         limits = retention_limits()
@@ -1387,6 +1540,7 @@ def prune_results(*, force: bool = False, now: Optional[datetime] = None) -> dic
             _last_retention_monotonic = mono
             session = _new_session()
             try:
+                space_before = _space_stats(session)
                 now_utc = _utc_naive(now)
                 job_ids: set[str] = set()
                 if limits["ungraded_days"] > 0:
@@ -1423,6 +1577,10 @@ def prune_results(*, force: bool = False, now: Optional[datetime] = None) -> dic
                 if live_ids:
                     _refresh_live_job_totals(session, live_ids)
                 session.commit()
+                space_after = _space_stats(session)
+                stats["freelist_before"] = space_before["freelist_count"]
+                stats["freelist_after"] = space_after["freelist_count"]
+                stats["reclaimable_bytes"] = space_after["reclaimable_bytes"]
                 stats["remaining_hits"] = int(
                     session.query(func.count(PatternHit.id)).scalar() or 0
                 )
