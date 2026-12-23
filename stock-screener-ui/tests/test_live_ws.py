@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import dataclasses
 import sys
-from datetime import datetime
+import threading
+import time
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -510,3 +512,173 @@ def test_factory_enabled_singleton_with_fake_streamer(monkeypatch):
     first.stop()
     assert handle.stopped is True
     assert live_ws.get_live_ws_engine() is None  # stop drops the singleton
+
+
+# ---------------------------------------------------------------------------
+# Streamer reconnect / replay dedupe / backpressure
+# ---------------------------------------------------------------------------
+
+
+def _wait_until(predicate, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return predicate()
+
+
+class _RecordingEngine:
+    def __init__(self):
+        self.ticks = []
+        self._lock = threading.Lock()
+
+    def on_tick(self, tick):
+        with self._lock:
+            self.ticks.append(tick)
+
+
+class _FakeStreamer:
+    """SDK-shaped fake: each ``connect`` runs the next scripted scenario."""
+
+    def __init__(self, scripts=()):
+        self.scripts = list(scripts)
+        self.listeners: dict[str, list] = {}
+        self.connects = 0
+        self.disconnects = 0
+        self.subscribed: list = []
+        self.auto_reconnect_calls: list = []
+
+    def on(self, event, callback):
+        self.listeners.setdefault(event, []).append(callback)
+
+    def emit(self, event, *args):
+        for callback in list(self.listeners.get(event, [])):
+            callback(*args)
+
+    def connect(self):
+        index = self.connects
+        self.connects += 1
+        if index < len(self.scripts):
+            self.scripts[index](self)
+
+    def disconnect(self):
+        self.disconnects += 1
+
+    def subscribe(self, keys, mode):
+        self.subscribed.append((list(keys), mode))
+
+    def auto_reconnect(self, enable, interval=1, retry_count=5):
+        self.auto_reconnect_calls.append(enable)
+
+
+def test_reconnect_after_mid_stream_drop_dedupes_replayed_frames(monkeypatch):
+    """Socket drops mid-stream: the handle redials, and the replayed frame
+    is not folded into the engine twice."""
+    monkeypatch.setattr(live_ws, "_reconnect_delay", lambda attempt: 0.01)
+    first = _tick(hms="09:15:05", ltp=100.0)
+    second = _tick(hms="09:15:06", ltp=101.0)
+
+    def drop_after_one(streamer):
+        streamer.emit("open")
+        streamer.emit("message", first)
+        streamer.emit("close", 1006, "drop")
+
+    def replay_then_new(streamer):
+        streamer.emit("open")
+        streamer.emit("message", first)  # replayed frame from before the drop
+        streamer.emit("message", second)
+
+    streamer = _FakeStreamer([drop_after_one, replay_then_new])
+    engine = _RecordingEngine()
+    handle = live_ws._StreamerHandle(engine, streamer, ["k"], {"k": "AAA"}, 100)
+    handle.start()
+    try:
+        assert _wait_until(lambda: len(engine.ticks) >= 2)
+    finally:
+        handle.stop()
+
+    assert streamer.connects >= 2
+    assert [t["ltp"] for t in engine.ticks] == [100.0, 101.0]
+    stats = handle.stats()
+    assert stats["dropped_duplicate"] == 1
+    assert stats["reconnect_attempts"] >= 1
+    assert streamer.auto_reconnect_calls == [False]  # one supervisor only
+
+
+def test_reconnect_delay_is_bounded_jittered_and_grows():
+    cap = live_ws._RECONNECT_MAX_SEC
+    early = [live_ws._reconnect_delay(1) for _ in range(40)]
+    late = [live_ws._reconnect_delay(20) for _ in range(40)]
+    assert all(0.0 <= d <= cap for d in early + late)
+    assert max(early) < min(late)  # exponential growth between attempts
+    assert all(cap * (1 - live_ws._RECONNECT_JITTER) <= d <= cap for d in late)
+    assert len(set(late)) > 1  # jitter, not a fixed interval
+
+
+def test_junk_frames_are_dropped_not_queued():
+    handle = live_ws._StreamerHandle(None, None, [], {}, 10)
+    handle._closed.clear()
+    for junk in (
+        {"junk": 1},
+        "garbage",
+        {"symbol": "AAA"},  # no ltp
+        {"feeds": "not-a-mapping"},
+        {"symbol": "AAA", "ltp": "abc", "ltt": 1},
+    ):
+        handle._on_message(junk, now=1.0)
+    assert handle._queue.empty()
+    assert handle.stats()["queued"] == 0
+    assert handle.last_tick_at() is None
+
+
+def test_slow_consumer_queue_is_bounded_and_counts_drops():
+    handle = live_ws._StreamerHandle(None, None, [], {}, 2)
+    handle._closed.clear()
+    base = _epoch(DAY, "09:15:05")
+    for i in range(10):
+        handle._on_message(
+            {"symbol": "AAA", "ltp": 100.0 + i, "ltt": base + i}, now=1.0
+        )
+    stats = handle.stats()
+    assert stats["queue_size"] == 2
+    assert stats["queue_maxsize"] == 2
+    assert stats["dropped_full"] == 8
+
+
+def test_zero_queue_maxsize_is_still_bounded():
+    handle = live_ws._StreamerHandle(None, None, [], {}, 0)
+    assert handle._queue.maxsize >= 1
+
+
+def test_replay_dedupe_cache_is_bounded():
+    handle = live_ws._StreamerHandle(None, None, [], {}, 10)
+    base = _epoch(DAY, "09:15:05")
+    for i in range(live_ws._DEDUPE_MAX + 25):
+        tick = {
+            "symbol": "AAA",
+            "dt": datetime.fromtimestamp(base + i, tz=timezone.utc),
+            "ltp": 100.0,
+            "ltq": 1.0,
+            "volume": None,
+        }
+        assert handle._is_replayed(tick) is False
+    assert len(handle._seen_ticks) == live_ws._DEDUPE_MAX
+
+
+def test_stop_interrupts_reconnect_backoff(monkeypatch):
+    monkeypatch.setattr(live_ws, "_reconnect_delay", lambda attempt: 60.0)
+
+    def drop(streamer):
+        streamer.emit("close", 1006, "drop")
+
+    streamer = _FakeStreamer([drop])
+    handle = live_ws._StreamerHandle(None, streamer, [], {}, 10)
+    handle.start()
+    assert _wait_until(
+        lambda: streamer.connects >= 1
+        and handle.stats()["reconnect_attempts"] >= 1
+    )
+    started = time.monotonic()
+    handle.stop()
+    assert time.monotonic() - started < 2.0

@@ -59,6 +59,7 @@ from __future__ import annotations
 import dataclasses
 import logging
 import queue as thr_queue
+import random
 import threading
 import time
 from collections import OrderedDict
@@ -106,6 +107,31 @@ OHLCV_COLUMNS = ["open", "high", "low", "close", "volume"]
 
 _MAX_CLOSED_1M_PER_SYMBOL = 1000
 _MAX_INSTRUMENT_KEYS = 5000  # ltpc cap per connection (live_stream precedent)
+
+# Owned WS reconnect loop: the SDK's fixed 1s x retry_count retries are
+# replaced by exponential backoff with jitter, hard-capped so a dead socket
+# never spins or hammers Upstox.
+_RECONNECT_BASE_SEC = 1.0
+_RECONNECT_MAX_SEC = 30.0
+_RECONNECT_JITTER = 0.25
+# Replayed ticks after a reconnect are identical frames; remember the most
+# recent identities (bounded, oldest evicted) so a replay never double-counts.
+_DEDUPE_MAX = 4096
+
+
+def _reconnect_delay(attempt: int) -> float:
+    """Bounded exponential backoff with jitter for reconnect ``attempt``.
+
+    ``attempt`` is 1-based; the exponential term doubles from
+    :data:`_RECONNECT_BASE_SEC` and saturates at :data:`_RECONNECT_MAX_SEC`.
+    Jitter is +/-:data:`_RECONNECT_JITTER` and the result is clamped to the
+    cap, so ``0 <= delay <= _RECONNECT_MAX_SEC`` always holds.
+    """
+    exponential = min(
+        _RECONNECT_MAX_SEC, _RECONNECT_BASE_SEC * (2 ** max(0, int(attempt) - 1))
+    )
+    jittered = exponential * (1.0 + random.uniform(-_RECONNECT_JITTER, _RECONNECT_JITTER))
+    return max(0.0, min(_RECONNECT_MAX_SEC, jittered))
 
 
 def _now_ist() -> datetime:
@@ -1061,11 +1087,24 @@ class _StreamerHandle:
         self._streamer = streamer
         self._instrument_keys = list(instrument_keys)
         self._key_to_sym = dict(key_to_sym or {})
-        self._queue: thr_queue.Queue = thr_queue.Queue(maxsize=int(queue_maxsize))
+        # Bounded by construction: Queue(maxsize=0) is unbounded, so a
+        # misconfigured 0/negative still yields a real cap.
+        self._queue: thr_queue.Queue = thr_queue.Queue(maxsize=max(1, int(queue_maxsize)))
         self._closed = threading.Event()
         self._closed.set()  # not started yet
         self._streamer_thread: threading.Thread | None = None
         self._consumer_thread: threading.Thread | None = None
+        # Reconnect supervision: the close/autoReconnectStopped callback sets
+        # _disconnected; the streamer thread owns backoff + reconnect.
+        self._disconnected = threading.Event()
+        self._state_lock = threading.Lock()
+        self._seen_ticks: OrderedDict = OrderedDict()
+        self._stats = {
+            "queued": 0,
+            "dropped_full": 0,
+            "dropped_duplicate": 0,
+            "reconnect_attempts": 0,
+        }
         # Tick heartbeat: the socket thread can be alive while the connection
         # is stalled, so liveness is judged by the last frame received.
         self._started_mono: float | None = None
@@ -1076,10 +1115,7 @@ class _StreamerHandle:
         if self._consumer_thread is not None and self._consumer_thread.is_alive():
             return True
         self._closed.clear()
-        self._started_mono = time.monotonic()
-        # A previous connection's frames do not prove this one is alive.
-        self._last_message_mono = None
-        self._last_message_at = None
+        self._mark_connection_start()
         self._consumer_thread = threading.Thread(
             target=self._consume_loop, daemon=True, name="live-ws-consumer"
         )
@@ -1089,6 +1125,16 @@ class _StreamerHandle:
         )
         self._streamer_thread.start()
         return True
+
+    def _mark_connection_start(self, now: float | None = None) -> None:
+        """Reset the liveness window for a new connection attempt.
+
+        A previous connection's frames do not prove this one is alive, so
+        both the heartbeat and its start reference move to the new attempt.
+        """
+        self._started_mono = time.monotonic() if now is None else float(now)
+        self._last_message_mono = None
+        self._last_message_at = None
 
     def _note_message(self, now: float | None = None) -> None:
         """Stamp the tick heartbeat for a frame that carried real data."""
@@ -1113,10 +1159,53 @@ class _StreamerHandle:
         if ticks or _is_recognized_feed(data):
             self._note_message(now)
         for tick in ticks:
+            if self._is_replayed(tick):
+                continue
             try:
                 self._queue.put_nowait(tick)
             except thr_queue.Full:
-                pass  # drop like live_stream; never block the socket
+                with self._state_lock:
+                    self._stats["dropped_full"] += 1
+                # drop like live_stream; never block the socket
+            else:
+                with self._state_lock:
+                    self._stats["queued"] += 1
+
+    def _is_replayed(self, tick: Mapping) -> bool:
+        """True when ``tick`` repeats one already accepted (bounded memory).
+
+        Only timestamped ticks are deduped: without an exchange timestamp a
+        repeated ``(symbol, ltp, ltq)`` is indistinguishable from a genuine
+        repeat trade, so it is never dropped.
+        """
+        dt = tick.get("dt")
+        if dt is None:
+            return False
+        identity = (
+            tick.get("symbol"),
+            dt,
+            tick.get("ltp"),
+            tick.get("ltq"),
+            tick.get("volume"),
+        )
+        with self._state_lock:
+            seen = self._seen_ticks
+            if identity in seen:
+                seen.move_to_end(identity)
+                self._stats["dropped_duplicate"] += 1
+                return True
+            seen[identity] = True
+            while len(seen) > _DEDUPE_MAX:
+                seen.popitem(last=False)
+        return False
+
+    def stats(self) -> dict:
+        """Bounded-buffer/backpressure counters plus the current queue depth."""
+        with self._state_lock:
+            out = dict(self._stats)
+        out["queue_size"] = self._queue.qsize()
+        out["queue_maxsize"] = self._queue.maxsize
+        return out
 
     def last_tick_monotonic(self) -> float | None:
         """Monotonic time of the last WS frame, or ``None`` before the first."""
@@ -1142,6 +1231,7 @@ class _StreamerHandle:
 
     def _run_streamer(self) -> None:
         streamer = self._streamer
+        attempt = 0
         try:
             def on_message(data):
                 self._on_message(data)
@@ -1151,17 +1241,57 @@ class _StreamerHandle:
                     logger.warning("live_ws: streamer error: %s", err)
 
             def on_open(*_args, **_kwargs):
+                nonlocal attempt
+                attempt = 0
+                self._mark_connection_start()
                 try:
                     streamer.subscribe(self._instrument_keys, "ltpc")
                 except Exception:
                     logger.exception("live_ws: streamer subscribe failed")
 
+            def on_disconnect(*_args, **_kwargs):
+                self._disconnected.set()
+
+            # This handle owns reconnection: disable the SDK's fixed-interval
+            # retries so exactly one supervisor dials, then treat the SDK's
+            # close/exhausted events as the reconnect trigger.
+            try:
+                streamer.auto_reconnect(False)
+            except Exception:
+                pass
             streamer.on("message", on_message)
             streamer.on("error", on_error)
             streamer.on("open", on_open)
-            streamer.connect()
-            while not self._closed.wait(timeout=1):
-                pass
+            for event in ("close", "autoReconnectStopped"):
+                try:
+                    streamer.on(event, on_disconnect)
+                except Exception:
+                    pass
+            while not self._closed.is_set():
+                self._disconnected.clear()
+                try:
+                    streamer.connect()
+                except Exception:
+                    logger.exception("live_ws: streamer connect failed")
+                    self._disconnected.set()
+                while not self._closed.is_set() and not self._disconnected.wait(
+                    timeout=0.5
+                ):
+                    pass
+                if self._closed.is_set():
+                    break
+                attempt += 1
+                delay = _reconnect_delay(attempt)
+                with self._state_lock:
+                    self._stats["reconnect_attempts"] += 1
+                logger.warning(
+                    "live_ws: streamer disconnected; reconnecting in %.1fs "
+                    "(attempt %d)",
+                    delay,
+                    attempt,
+                )
+                if self._closed.wait(timeout=delay):
+                    break
         except Exception:
             logger.exception("live_ws: streamer thread died")
         finally:
