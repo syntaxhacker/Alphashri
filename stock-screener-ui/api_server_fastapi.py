@@ -157,8 +157,9 @@ from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 
+from api.gzip_middleware import MIN_GZIP_BYTES, SizeAwareGZipMiddleware
 from api.security_headers import SecurityHeadersMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
@@ -3820,9 +3821,13 @@ app.add_middleware(DynamicCORSMiddleware)
 # `/results` body (185 items x 500 bars): level 5 → 1.83 MB (ratio 0.257) in
 # ~208 ms vs level 9 → 1.75 MB (0.246) in ~1078 ms — 4.4% larger wire but
 # ~5x less CPU; level 6 buys only 28 KB more for ~57% more CPU than level 5.
+# SizeAwareGZipMiddleware keeps level 5 for bodies under 1 MiB and drops to
+# level 1 at or above it: on the 6.4 MB snapshot body level 1 is ~57 ms /
+# 1.33 MB vs level 5 ~195 ms / 1.05 MB, and on an 8.6 MB results body
+# ~111 ms / 2.40 MB vs ~354 ms / 1.83 MB (min-of-9, same zlib streaming call).
 app.add_middleware(
-    GZipMiddleware,
-    minimum_size=1024,
+    SizeAwareGZipMiddleware,
+    minimum_size=MIN_GZIP_BYTES,
     compresslevel=5,
     exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES,
 )

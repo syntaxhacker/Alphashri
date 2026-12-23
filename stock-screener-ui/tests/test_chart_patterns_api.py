@@ -3537,14 +3537,15 @@ def gz_client(test_db_engine):
 
 
 def test_gzip_middleware_registered_on_production_app():
-    """The full app registers GZipMiddleware with minimum_size=1024."""
+    """The full app registers the size-aware gzip middleware (level 5 base)."""
+    from api.gzip_middleware import SizeAwareGZipMiddleware
     from api_server_fastapi import app
 
     by_cls = {getattr(m, "cls", type(m)): m.kwargs for m in app.user_middleware}
-    assert GZipMiddleware in by_cls
-    assert by_cls[GZipMiddleware]["minimum_size"] == 1024
-    assert by_cls[GZipMiddleware]["compresslevel"] == 5
-    assert "text/event-stream" in by_cls[GZipMiddleware]["exclude_content_types"]
+    assert SizeAwareGZipMiddleware in by_cls
+    assert by_cls[SizeAwareGZipMiddleware]["minimum_size"] == 1024
+    assert by_cls[SizeAwareGZipMiddleware]["compresslevel"] == 5
+    assert "text/event-stream" in by_cls[SizeAwareGZipMiddleware]["exclude_content_types"]
 
 
 def test_large_results_response_is_gzipped_with_identical_body(gz_client, monkeypatch):

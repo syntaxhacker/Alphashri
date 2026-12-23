@@ -53,7 +53,8 @@ def _payload(**overrides):
 def test_body_and_etag_match_the_two_dump_path():
     _reset_encoded_cache()
     payload = _payload()
-    body, etag = _encode_body(payload, "json", (), ())
+    entry = _encode_body(payload, "json", (), ())
+    body, etag = entry.body, entry.etag
     assert body == dumps(payload)
     # rows_bytes=None is the old path: a second dump of the rows.
     assert etag == _strong_etag("json", (), payload, ())
@@ -62,7 +63,8 @@ def test_body_and_etag_match_the_two_dump_path():
 def test_marker_collision_falls_back_to_a_full_dump():
     _reset_encoded_cache()
     payload = _payload(sectors=["\x00__snapshot_rows__\x00"])
-    body, etag = _encode_body(payload, "json", (), ())
+    entry = _encode_body(payload, "json", (), ())
+    body, etag = entry.body, entry.etag
     assert body == dumps(payload)
     assert etag == _strong_etag("json", (), payload, ())
 
@@ -70,6 +72,6 @@ def test_marker_collision_falls_back_to_a_full_dump():
 def test_rows_keep_their_key_position():
     _reset_encoded_cache()
     payload = _payload()
-    body, _ = _encode_body(payload, "json", (), ())
+    body = _encode_body(payload, "json", (), ()).body
     # Splice must not reorder the envelope keys (rows stays 5th).
     assert body.index(b'"rows"') < body.index(b'"cached"')
