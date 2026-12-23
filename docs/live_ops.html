@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live patterns ops</title>
+<style>
+  :root {
+    --ink: #14171a;
+    --muted: #5b6570;
+    --line: #dde2e7;
+    --bg: #f6f8fa;
+    --card: #ffffff;
+    --ok: #0a7a3d;
+    --warn: #9a5b00;
+    --bad: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 940px; margin: 0 auto; padding: 32px 20px 72px; }
+  h1 { font-size: 2.6rem; line-height: 1.1; margin: 0 0 6px; letter-spacing: -0.02em; }
+  h2 {
+    font-size: 1.6rem;
+    margin: 40px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--line);
+  }
+  h3 { font-size: 0.95rem; margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.05em; }
+  p.lead { color: var(--muted); font-size: 1.1rem; margin: 0; }
+  ul { margin: 0; padding-left: 20px; }
+  li { margin: 5px 0; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  code { background: #eef1f4; padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
+  pre {
+    margin: 10px 0;
+    padding: 12px 14px;
+    background: #14171a;
+    color: #eef1f4;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 0.92rem;
+  }
+  pre code { background: none; padding: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  .ok { color: var(--ok); font-weight: 650; }
+  .warn { color: var(--warn); font-weight: 650; }
+  .bad { color: var(--bad); font-weight: 650; }
+  .note { border-left: 4px solid var(--warn); background: #fff8e8; padding: 10px 14px; border-radius: 0 8px 8px 0; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>Live patterns ops</h1>
+  <p class="lead">Keep the live loop running until 20:00 IST.</p>
+
+  <h2>Start the app</h2>
+  <pre><code>cd stock-screener-ui
+./start.sh</code></pre>
+  <ul>
+    <li>API: <code>http://localhost:8765</code></li>
+    <li>Check: <code>curl -s localhost:8765/api/health</code></li>
+    <li>Expect: <code>{"status":"ok", ...}</code></li>
+  </ul>
+
+  <h2>Enable live</h2>
+  <div class="grid">
+    <div class="card">
+      <h3>On by default</h3>
+      <ul>
+        <li><code>PATTERN_LIVE_ENABLED=1</code></li>
+        <li>Off switch: <code>PATTERN_LIVE_ENABLED=0</code></li>
+        <li>Env change? <code>./start.sh restart</code></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Cadence</h3>
+      <ul>
+        <li><code>PATTERN_LIVE_POLL_INTERVAL_SEC=60</code></li>
+        <li>Keep it <code>&lt;= 60</code></li>
+        <li>Above 62s drops minutes forever</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Monitor</h2>
+  <pre><code>python scripts/monitor_live.py --until 20:00</code></pre>
+  <ul>
+    <li>One shot: <code>python scripts/monitor_live.py --once</code></li>
+    <li>Other host: <code>--url http://127.0.0.1:8765</code></li>
+    <li>Poll every 60s: <code>--interval 60</code></li>
+    <li>Tune stall: <code>--stall-after 10m --max-stalls 3</code></li>
+  </ul>
+  <pre><code>17:54:46 IST  seed 1200/3637  det 2.4/min  pause api_budget_reserve  last_ok 17:52 (2m)  stalls 0/3  OK</code></pre>
+
+  <h2>Read the state</h2>
+  <table>
+    <thead>
+      <tr><th>State</th><th>Means</th><th>Do</th></tr>
+    </thead>
+    <tbody>
+      <tr><td class="ok">OK</td><td>Health ok. Cycle under 10 min.</td><td>Nothing.</td></tr>
+      <tr><td class="bad">STALL no-cycle</td><td>No poll or seed cycle for 10 min.</td><td>Check log. Restart.</td></tr>
+      <tr><td class="bad">STALL health</td><td><code>/api/health</code> failed.</td><td>Restart API.</td></tr>
+      <tr><td class="bad">STALL status</td><td>Status endpoint empty or down.</td><td>Restart API.</td></tr>
+      <tr><td class="warn">pause live_seed_reserve</td><td>Seed throttled to 1 fetch per pass.</td><td>Wait.</td></tr>
+      <tr><td class="warn">pause api_budget_reserve</td><td>Global API reserve reached.</td><td>Wait.</td></tr>
+      <tr><td class="warn">pause api_budget_exhausted</td><td>No API budget left.</td><td>Wait.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Restart API</h2>
+  <pre><code>cd stock-screener-ui
+./start.sh restart
+curl -s localhost:8765/api/health</code></pre>
+  <ul>
+    <li>Monitor exit <code>1</code> = restart signal.</li>
+    <li>Monitor exit <code>0</code> = shift over, do not restart.</li>
+    <li>Back to <span class="ok">OK</span> after restart? Done.</li>
+  </ul>
+
+  <h2>Stop at 20:00</h2>
+  <ul>
+    <li><code>--until 20:00</code> stops at 20:00 IST.</li>
+    <li>Exit code <code>0</code>: clean stop.</li>
+    <li>Supervisor restarts only on exit <code>1</code>.</li>
+  </ul>
+
+  <h2>Budget note</h2>
+  <div class="note">
+    <ul>
+      <li>Live seeding shares the Upstox <code>api</code> budget.</li>
+      <li>Seed reserve: 70% (<code>PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT</code>).</li>
+      <li>Global reserve: 50% (<code>UPSTOX_API_BUDGET_RESERVE_PCT</code>).</li>
+      <li>A pause reason is throttling, not a crash.</li>
+      <li>Do not restart on a pause reason alone.</li>
+      <li>Restart only when STALL persists.</li>
+    </ul>
+  </div>
+
+</main>
+</body>
+</html>
