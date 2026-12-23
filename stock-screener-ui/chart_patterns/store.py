@@ -834,8 +834,11 @@ def _add_hit_rows(session, job_id: str, hits: Iterable[dict]) -> int:
 #   ``(symbol, timeframe, pattern_id, direction)`` seen again within
 #   ``LIVE_HIT_DEDUPE_WINDOW_SEC`` returns the existing row id instead of
 #   inserting a duplicate; the existing row is kept as-is;
-# * per-IST-day cap -- at most ``LIVE_HIT_DAILY_CAP`` live rows per day,
-#   pruned oldest-first (row id ascending) so the newest detections survive.
+# * per-IST-day cap -- at most ``LIVE_HIT_DAILY_CAP`` live rows per day.
+#   Pruning protects rows the EOD outcomes pass has not graded yet: graded
+#   rows are pruned first (oldest-first), and ungraded rows are only pruned
+#   when the cap cannot be met otherwise -- then oldest-first too, so the
+#   newest ungraded detections survive.
 #
 # Both limits are read per call from the environment so an operator can tune
 # them without a restart; a value <= 0 disables that bound. The dedupe only
@@ -988,6 +991,82 @@ def _recent_live_row_ids(session, hits: list[dict], cutoff: datetime) -> dict[tu
     return found
 
 
+#: ``payload_json`` substrings written by the EOD outcome merge
+#: (``update_hit_payloads``). Used as a cheap SQL prefilter; every candidate
+#: is then confirmed by parsing the payload.
+_GRADED_MARKERS = ('"outcome":', '"outcome_at":')
+
+
+def _is_graded_payload(raw) -> bool:
+    """True when a hit payload already carries an EOD outcome."""
+    payload = _payload_dict(raw)
+    return payload.get("graded") is True or any(
+        key in payload
+        for key in ("outcome", "outcome_at", "invalid_levels", "missing_levels")
+    )
+
+
+def _day_live_rows(session, day_start: datetime, day_end: datetime, *, last_id: int = 0,
+                   limit: Optional[int] = None, graded_only: bool = False):
+    """``(id, job_id, payload_json)`` for the day's live rows, oldest first."""
+    query = (
+        session.query(PatternHit.id, PatternHit.job_id, PatternHit.payload_json)
+        .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
+        .filter(
+            PatternComputeJob.universe == "live",
+            PatternHit.created_at >= day_start,
+            PatternHit.created_at < day_end,
+            PatternHit.id > last_id,
+        )
+    )
+    if graded_only:
+        query = query.filter(
+            or_(*[PatternHit.payload_json.like(f"%{m}%") for m in _GRADED_MARKERS])
+        )
+    query = query.order_by(PatternHit.id.asc())
+    if limit is not None:
+        query = query.limit(limit)
+    return query.all()
+
+
+def _cap_prune_rows(session, day_start: datetime, day_end: datetime, excess: int):
+    """Up to ``excess`` rows to prune: graded first, then oldest ungraded.
+
+    Returns ``(rows, remaining)`` where ``rows`` are ``(id, job_id)`` pairs in
+    prune order and ``remaining`` is the excess still unaccounted for (left
+    for the incoming hits). Never selects the newest ungraded rows while older
+    ungraded ones exist.
+    """
+    graded = [
+        (row_id, job_id)
+        for row_id, job_id, raw in _day_live_rows(
+            session, day_start, day_end, graded_only=True
+        )
+        if _is_graded_payload(raw)
+    ]
+    picked = graded[:excess]
+    remaining = excess - len(picked)
+    seen = {row_id for row_id, _job in picked}
+    last_id = 0
+    while remaining > 0:
+        rows = _day_live_rows(
+            session, day_start, day_end, last_id=last_id,
+            limit=max(remaining * 2, 100),
+        )
+        if not rows:
+            break
+        for row_id, job_id, raw in rows:
+            last_id = row_id
+            if row_id in seen or _is_graded_payload(raw):
+                continue
+            seen.add(row_id)
+            picked.append((row_id, job_id))
+            remaining -= 1
+            if remaining == 0:
+                break
+    return picked, remaining
+
+
 def _save_live_hits_in_session(
     session, job_id: str, hits: Iterable[dict], *, now: Optional[datetime] = None
 ) -> dict:
@@ -1039,27 +1118,20 @@ def _save_live_hits_in_session(
         )
         excess = existing_count + len(pending) - daily_cap
         if excess > 0:
-            oldest = (
-                session.query(PatternHit.id, PatternHit.job_id)
-                .join(PatternComputeJob, PatternComputeJob.id == PatternHit.job_id)
-                .filter(
-                    PatternComputeJob.universe == "live",
-                    PatternHit.created_at >= day_start,
-                    PatternHit.created_at < day_end,
-                )
-                .order_by(PatternHit.id.asc())
-                .limit(min(excess, existing_count))
-                .all()
+            # Graded rows first (oldest-first); ungraded only as the fallback,
+            # also oldest-first so the newest ungraded detections survive.
+            pruned, _remaining = _cap_prune_rows(
+                session, day_start, day_end, min(excess, existing_count)
             )
-            if oldest:
-                old_ids = [row[0] for row in oldest]
+            excess -= len(pruned)
+            if pruned:
+                old_ids = [row[0] for row in pruned]
                 for chunk in _chunks(old_ids):
                     session.query(PatternHit).filter(PatternHit.id.in_(chunk)).delete(
                         synchronize_session=False
                     )
-                affected_jobs.update(str(row[1]) for row in oldest)
+                affected_jobs.update(str(row[1]) for row in pruned)
                 stats["pruned"] += len(old_ids)
-                excess -= len(old_ids)
             if excess > 0:
                 # Oldest incoming hits go first; the newest detections survive.
                 drop = min(excess, len(pending))

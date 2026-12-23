@@ -186,6 +186,57 @@ def test_cap_counts_across_timeframes_of_the_day(live_store, monkeypatch):
     assert _job_row(live_store, tf2).total == 2
 
 
+def _mark_graded(row_id: int, outcome: str = "target_hit") -> None:
+    assert store.update_hit_payloads(
+        {row_id: {"outcome": outcome, "outcome_at": "2026-12-15 10:00"}}
+    ) == 1
+
+
+def test_cap_prunes_graded_before_ungraded(live_store, monkeypatch):
+    monkeypatch.setenv(store.LIVE_HIT_DEDUPE_ENV, "0")
+    monkeypatch.setenv(store.LIVE_HIT_DAILY_CAP_ENV, "100")  # room during setup
+    job_id = _live_job_id()
+    _job(job_id, total=4)
+
+    store.save_live_hits(job_id, [_hit("U1", pid="u1")])
+    store.save_live_hits(job_id, [_hit("U2", pid="u2")])
+    g1 = store.save_live_hits(job_id, [_hit("G1", pid="g1")])["ids"][0]
+    g2 = store.save_live_hits(job_id, [_hit("G2", pid="g2")])["ids"][0]
+    _mark_graded(g1)
+    _mark_graded(g2)
+
+    monkeypatch.setenv(store.LIVE_HIT_DAILY_CAP_ENV, "3")
+    stats = store.save_live_hits(job_id, [_hit("U3", pid="u3")])
+
+    assert stats["pruned"] == 2  # both graded rows, though they are the newest
+    # The graded G1/G2 rows are gone; every ungraded row survived.
+    assert [row.symbol for row in _rows(live_store)] == ["U1", "U2", "U3"]
+    job = _job_row(live_store, job_id)
+    assert (job.total, job.done) == (3, 3)
+
+
+def test_cap_falls_back_to_oldest_ungraded_keeping_newest(live_store, monkeypatch):
+    monkeypatch.setenv(store.LIVE_HIT_DEDUPE_ENV, "0")
+    monkeypatch.setenv(store.LIVE_HIT_DAILY_CAP_ENV, "100")
+    job_id = _live_job_id()
+    _job(job_id, total=4)
+
+    store.save_live_hits(job_id, [_hit("U1", pid="u1")])
+    graded_id = store.save_live_hits(job_id, [_hit("G", pid="g")])["ids"][0]
+    store.save_live_hits(job_id, [_hit("U2", pid="u2")])
+    store.save_live_hits(job_id, [_hit("U3", pid="u3")])
+    _mark_graded(graded_id)
+
+    monkeypatch.setenv(store.LIVE_HIT_DAILY_CAP_ENV, "2")
+    stats = store.save_live_hits(job_id, [_hit("U4", pid="u4")])
+
+    # Graded G goes first; the two oldest ungraded follow; newest two survive.
+    assert stats["pruned"] == 3
+    assert [row.symbol for row in _rows(live_store)] == ["U3", "U4"]
+    job = _job_row(live_store, job_id)
+    assert (job.total, job.done) == (2, 2)
+
+
 def test_cap_disabled_at_zero_keeps_everything(live_store, monkeypatch):
     monkeypatch.setenv(store.LIVE_HIT_DEDUPE_ENV, "0")
     monkeypatch.setenv(store.LIVE_HIT_DAILY_CAP_ENV, "0")
