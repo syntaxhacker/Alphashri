@@ -3,6 +3,7 @@ import { Text } from "@/ui";
 import { alpha } from "@/ui/palette";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
+import { sameHitContent } from "@/utils/patterns/hitEquality";
 import { DirectionGlyph } from "@/components/patterns/rowBadges";
 import { directionGlyph, textToneChartColor } from "@/components/patterns/patternTone";
 import { formatChartPrice } from "@/components/patterns/chartFormat";
@@ -39,14 +40,6 @@ export function directionAccent(direction: string | null | undefined): string {
 /** Stable DOM id so aria-controls can name the row's detail wrapper. */
 function detailIdFor(hit: PatternHitDTO): string {
   return `live-hit-detail-${fullscreenDedupeKey(hit).replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
-}
-
-/** Stable DOM identity: a poll that re-sends equal fields keeps the old object. */
-function shallowEqualHit(a: PatternHitDTO, b: PatternHitDTO): boolean {
-  const keys = Object.keys(a) as Array<keyof PatternHitDTO>;
-  if (keys.length !== Object.keys(b).length) return false;
-  for (const key of keys) if (a[key] !== b[key]) return false;
-  return true;
 }
 
 type FlashField = "confidence" | "price";
@@ -89,8 +82,9 @@ export interface LiveHitsFeedProps {
  */
 export function LiveHitsFeed(props: LiveHitsFeedProps) {
   const limit = () => Math.max(0, props.limit ?? LIVE_FEED_LIMIT);
-  // Reuse the previous instance while a poll only re-sends equal fields, so
-  // For keeps each row's DOM (and an open disclosure) across polls.
+  // Reuse the previous instance while a poll only re-sends equal content
+  // (nested candle/trendline arrays included), so For keeps each row's DOM
+  // (and an open disclosure) across polls.
   let previousHits = new Map<string, PatternHitDTO>();
   const rows = createMemo(() => {
     const next = new Map<string, PatternHitDTO>();
@@ -98,7 +92,7 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
       const key = fullscreenDedupeKey(hit);
       const previous = previousHits.get(key);
       const kept =
-        previous && previous !== hit && shallowEqualHit(previous, hit) ? previous : hit;
+        previous && previous !== hit && sameHitContent(previous, hit) ? previous : hit;
       next.set(key, kept);
       return kept;
     });

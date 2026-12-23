@@ -5,6 +5,7 @@ import { useSymbolDock } from "@/components/common/symbolDockContext";
 import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import { getChartPatternsState, isLiveUniverse, subscribeToFields } from "@/state/chartPatterns";
 import { isFreshLiveHit, PatternCard } from "./PatternCard";
+import { sameHitContent } from "@/utils/patterns/hitEquality";
 
 export interface PatternGridProps {
   hits: PatternHitDTO[];
@@ -24,23 +25,6 @@ export interface PatternGridProps {
  */
 function hitIdentity(hit: PatternHitDTO): string {
   return `${hit.symbol}|${hit.timeframe}|${hit.pattern_id}|${hit.start_date ?? ""}|${hit.end_date ?? ""}`;
-}
-
-/**
- * Shallow content check for a row: same field values (nested arrays by
- * reference). A refreshed payload that repeats a row can then keep the
- * previous object, so downstream memos see no change at all.
- */
-function sameHit(a: PatternHitDTO, b: PatternHitDTO): boolean {
-  if (a === b) return true;
-  const keys = new Set<keyof PatternHitDTO>([
-    ...(Object.keys(a) as Array<keyof PatternHitDTO>),
-    ...(Object.keys(b) as Array<keyof PatternHitDTO>),
-  ]);
-  for (const key of keys) {
-    if (a[key] !== b[key]) return false;
-  }
-  return true;
 }
 
 /**
@@ -160,7 +144,7 @@ export function PatternGrid(props: PatternGridProps) {
       seen.set(base, occurrence + 1);
       const key = occurrence === 0 ? base : `${base}#${occurrence}`;
       const previous = previousByKey.get(key);
-      const resolved = previous && sameHit(previous, hit) ? previous : hit;
+      const resolved = previous && sameHitContent(previous, hit) ? previous : hit;
       entries.push({ key, hit: resolved, order: entries.length });
       byKey.set(key, resolved);
     }
