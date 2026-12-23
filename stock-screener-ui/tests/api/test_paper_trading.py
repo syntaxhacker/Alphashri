@@ -861,6 +861,7 @@ class TestOrderManagement:
              patch("api.paper.orders._get_market_price", return_value=None):
             mock_db = MagicMock()
             mock_db.query.return_value.filter.return_value.first.return_value = pos
+            mock_db.query.return_value.filter.return_value.delete.return_value = 1
             mock_session_local.return_value = mock_db
 
             response = client.post("/api/paper/close", json={
@@ -904,6 +905,7 @@ class TestOrderManagement:
              patch("api.paper.orders._get_market_price", return_value=None):
             mock_db = MagicMock()
             mock_db.query.return_value.filter.return_value.first.return_value = pos
+            mock_db.query.return_value.filter.return_value.delete.return_value = 1
             mock_session_local.return_value = mock_db
 
             response = client.post("/api/paper/close", json={
@@ -953,6 +955,7 @@ class TestOrderManagement:
                  patch("api.paper.orders._get_market_price", return_value=None):
                 mock_db = MagicMock()
                 mock_db.query.return_value.filter.return_value.first.return_value = pos
+                mock_db.query.return_value.filter.return_value.delete.return_value = 1
                 mock_session_local.return_value = mock_db
 
                 response = client.post("/api/paper/close", json={
@@ -1096,6 +1099,7 @@ class TestOrderManagement:
              patch("api.paper.orders._get_market_price", return_value=1326.5):
             mock_db = MagicMock()
             mock_db.query.return_value.filter.return_value.first.return_value = pos
+            mock_db.query.return_value.filter.return_value.delete.return_value = 1
             mock_session_local.return_value = mock_db
 
             response = client.post("/api/paper/close", json={
@@ -1137,6 +1141,7 @@ class TestOrderManagement:
              patch("api.paper.orders._get_market_price", return_value=None):
             mock_db = MagicMock()
             mock_db.query.return_value.filter.return_value.first.return_value = pos
+            mock_db.query.return_value.filter.return_value.delete.return_value = 1
             mock_session_local.return_value = mock_db
 
             response = client.post("/api/paper/close", json={
@@ -1261,6 +1266,7 @@ class TestOrderManagement:
              patch("api.paper.orders._get_market_price", return_value=2400.0):
             mock_db = MagicMock()
             mock_db.query.return_value.filter.return_value.first.return_value = pos
+            mock_db.query.return_value.filter.return_value.delete.return_value = 1
             mock_session_local.return_value = mock_db
 
             response = client.post("/api/paper/close", json={

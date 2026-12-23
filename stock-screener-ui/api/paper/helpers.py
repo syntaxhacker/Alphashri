@@ -1,3 +1,19 @@
+from contextlib import nullcontext
+
+
+def trader_lock(trader):
+    """Hold the trader's own lock when it has one (real engine), else no-op.
+
+    ``order_lock`` returns the portfolio RLock, which every public method
+    re-enters. MagicMock/fake traders used by older tests simply return a
+    no-op context manager.
+    """
+    factory = getattr(trader, "order_lock", None)
+    if callable(factory):
+        return factory()
+    return nullcontext()
+
+
 def build_trade_log_entry(trade) -> dict:
     return {
         'trade_id': trade.trade_id,

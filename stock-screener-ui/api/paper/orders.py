@@ -3,7 +3,6 @@ Order endpoints for Paper Trading API.
 """
 
 import logging
-from contextlib import nullcontext
 from datetime import datetime
 from fastapi import HTTPException, Depends
 from pydantic import BaseModel, Field
@@ -21,21 +20,8 @@ from db.models import User
 
 from .paper_api import router, _get_user_id
 from .requests import OrderRequest, ClosePositionRequest, UpdatePricesRequest
-from .helpers import build_trade_log_entry
+from .helpers import build_trade_log_entry, trader_lock
 from api.utils import _BUY_SIDES, _get_market_price
-
-
-def _trader_lock(trader):
-    """Hold the trader's own lock when it has one (real engine), else no-op.
-
-    ``order_lock`` returns the portfolio RLock, which every public method
-    re-enters. MagicMock/fake traders used by older tests simply return a
-    no-op context manager.
-    """
-    factory = getattr(trader, "order_lock", None)
-    if callable(factory):
-        return factory()
-    return nullcontext()
 
 
 def _calc_costs(entry_price: float, exit_price: float, quantity: int, side: str) -> float:
@@ -105,6 +91,128 @@ def _cancelled_order_reason(trader, order, request, cash_before: float, duplicat
 # anyio worker pool rather than on the event loop.
 
 
+def _close_position_in_db(db, user_id: int, symbol: str, exit_price: float) -> dict:
+    """Close one bot-managed position in the DB exactly once.
+
+    The positions/trades rows are shared with bot subprocesses, so a plain
+    read-modify-write (read row, insert trade, delete row) can book the same
+    position twice or delete a row a bot has just updated. The delete below is
+    a compare-and-set on the values the trade was priced from, and the trade
+    insert commits in the same transaction: a losing racer deletes 0 rows and
+    gets 404/409 instead of a second trade.
+    """
+    from db.models import Position as _Pos, Trade as _Trade
+    from config import IST
+
+    pos = db.query(_Pos).filter(
+        _Pos.user_id == user_id,
+        _Pos.symbol == symbol,
+    ).first()
+    if pos is None:
+        raise HTTPException(status_code=404, detail=f"No position found for {symbol}")
+
+    # Snapshot everything before the row can change or vanish: after the
+    # conditional delete the ORM instance is expunged, so nothing may
+    # lazy-load later.
+    pos_id = pos.id
+    quantity = int(pos.quantity)
+    entry_price = float(pos.entry_price)
+    side = (pos.side or "").upper()
+    bot_id = pos.bot_id
+    strategy_id = pos.strategy_id
+    strategy_name = pos.strategy_name or ""
+    entry_time = pos.entry_time
+    stop_loss = pos.stop_loss or 0.0
+    take_profit = pos.take_profit or 0.0
+    peak_price = pos.peak_price or entry_price
+    low_price = pos.low_price or entry_price
+
+    market_price = _get_market_price(symbol)
+    if market_price is not None:
+        exit_price = market_price
+
+    if side in _BUY_SIDES:
+        pnl = (exit_price - entry_price) * quantity
+        pnl_pct = ((exit_price - entry_price) / entry_price) * 100
+    else:
+        pnl = (entry_price - exit_price) * quantity
+        pnl_pct = ((entry_price - exit_price) / entry_price) * 100
+
+    costs = _calc_costs(entry_price, exit_price, quantity, side)
+
+    db_trade = _Trade(
+        user_id=user_id,
+        bot_id=bot_id,
+        strategy_id=strategy_id,
+        strategy_name=strategy_name,
+        symbol=symbol,
+        side=side,
+        quantity=quantity,
+        entry_price=entry_price,
+        exit_price=exit_price,
+        entry_time=entry_time,
+        exit_time=datetime.now(IST),
+        stop_loss=stop_loss,
+        take_profit=take_profit,
+        pnl=round(pnl, 2),
+        pnl_pct=round(pnl_pct, 2),
+        costs=round(costs, 2),
+        net_pnl=round(pnl - costs, 2),
+        exit_reason="MANUAL_CLOSE",
+        reason=f"Closed manually at ₹{exit_price:.2f}",
+        peak_price=peak_price,
+        low_price=low_price,
+        source="live",
+    )
+    trade_uuid = db_trade.uuid
+
+    deleted = db.query(_Pos).filter(
+        _Pos.id == pos_id,
+        _Pos.user_id == user_id,
+        _Pos.quantity == quantity,
+        _Pos.entry_price == entry_price,
+    ).delete(synchronize_session=False)
+    if deleted != 1:
+        db.rollback()
+        if db.query(_Pos.id).filter(_Pos.id == pos_id).first() is None:
+            raise HTTPException(status_code=404, detail=f"No position found for {symbol}")
+        raise HTTPException(status_code=409, detail={
+            "code": "position_changed",
+            "message": (
+                f"{symbol} changed while closing (quantity or entry price). "
+                "Refresh positions and retry."
+            ),
+        })
+
+    db.expunge(pos)
+    db.add(db_trade)
+    db.commit()
+
+    try:
+        import json, uuid
+        from pathlib import Path
+        cmd_dir = Path(f"/tmp/bot-cmd-{bot_id}")
+        cmd_dir.mkdir(parents=True, exist_ok=True)
+        cmd_path = cmd_dir / f"{uuid.uuid4().hex}.json"
+        cmd_path.write_text(json.dumps({
+            "action": "close_position",
+            "symbol": symbol,
+            "strategy_id": strategy_id,
+            "exit_price": exit_price,
+        }))
+    except Exception:
+        pass
+
+    return {
+        "trade_id": trade_uuid,
+        "symbol": symbol,
+        "pnl": round(pnl, 2),
+        "pnl_pct": round(pnl_pct, 2),
+        "net_pnl": round(pnl - costs, 2),
+        "exit_reason": "MANUAL_CLOSE",
+    }
+
+
 @router.post("/order")
 def place_order(request: OrderRequest, user: "User" = Depends(get_current_user)):
     """Place a paper trading order."""
@@ -125,7 +233,7 @@ def place_order(request: OrderRequest, user: "User" = Depends(get_current_user))
         trader = get_paper_trader(user_id)
         risk_manager = get_risk_manager()
 
-        with _trader_lock(trader):
+        with trader_lock(trader):
             portfolio = trader.get_portfolio_status()
             validation = risk_manager.validate_trade(
                 capital=portfolio['total_value'],
@@ -211,99 +319,24 @@ def close_position(request: ClosePositionRequest, user: "User" = Depends(get_cur
             "exit_reason": trade.exit_reason.value,
         }
 
-    # Fallback: close from DB (bot-managed positions)
+    # Fallback: close from DB (bot-managed positions). The helper's conditional
+    # delete is retried only on transient SQLite lock errors, never on a lost
+    # compare-and-set (that is a 404/409, not something to retry).
+    from db.database import SessionLocal, retry_on_sqlite_lock
+
+    db = SessionLocal()
     try:
-        from db.database import SessionLocal
-        from db.models import Position as _Pos, Trade as _Trade
-        from config import IST
-
-        db = SessionLocal()
-        try:
-            pos = db.query(_Pos).filter(
-                _Pos.user_id == user_id,
-                _Pos.symbol == symbol,
-            ).first()
-            if pos is None:
-                raise HTTPException(status_code=404, detail=f"No position found for {symbol}")
-
-            market_price = _get_market_price(symbol)
-            if market_price is not None:
-                exit_price = market_price
-
-            side = pos.side.upper()
-            if side in _BUY_SIDES:
-                pnl = (exit_price - pos.entry_price) * pos.quantity
-                pnl_pct = ((exit_price - pos.entry_price) / pos.entry_price) * 100
-            else:
-                pnl = (pos.entry_price - exit_price) * pos.quantity
-                pnl_pct = ((pos.entry_price - exit_price) / pos.entry_price) * 100
-
-            costs = _calc_costs(pos.entry_price, exit_price, pos.quantity, side)
-
-            db_trade = _Trade(
-                user_id=user_id,
-                bot_id=pos.bot_id,
-                strategy_id=pos.strategy_id,
-                strategy_name=pos.strategy_name or "",
-                symbol=symbol,
-                side=side,
-                quantity=pos.quantity,
-                entry_price=pos.entry_price,
-                exit_price=exit_price,
-                entry_time=pos.entry_time,
-                exit_time=datetime.now(IST),
-                stop_loss=pos.stop_loss or 0.0,
-                take_profit=pos.take_profit or 0.0,
-                pnl=round(pnl, 2),
-                pnl_pct=round(pnl_pct, 2),
-                costs=round(costs, 2),
-                net_pnl=round(pnl - costs, 2),
-                exit_reason="MANUAL_CLOSE",
-                reason=f"Closed manually at ₹{exit_price:.2f}",
-                peak_price=pos.peak_price or pos.entry_price,
-                low_price=pos.low_price or pos.entry_price,
-                source="live",
-            )
-            db.add(db_trade)
-            bot_id = pos.bot_id
-            db.delete(pos)
-            db.commit()
-
-            try:
-                import json, uuid
-                from pathlib import Path
-                cmd_dir = Path(f"/tmp/bot-cmd-{bot_id}")
-                cmd_dir.mkdir(parents=True, exist_ok=True)
-                cmd_path = cmd_dir / f"{uuid.uuid4().hex}.json"
-                cmd_path.write_text(json.dumps({
-                    "action": "close_position",
-                    "symbol": symbol,
-                    "strategy_id": pos.strategy_id,
-                    "exit_price": exit_price,
-                }))
-            except Exception:
-                pass
-
-            return {
-                "trade_id": db_trade.uuid,
-                "symbol": symbol,
-                "pnl": round(pnl, 2),
-                "pnl_pct": round(pnl_pct, 2),
-                "net_pnl": round(pnl - costs, 2),
-                "exit_reason": "MANUAL_CLOSE",
-            }
-        except HTTPException:
-            raise
-        except Exception:
-            logger.exception("Failed to close DB position %s for user %s", symbol, user_id)
-            raise HTTPException(status_code=500, detail=_close_failed_detail(symbol))
-        finally:
-            db.close()
+        return retry_on_sqlite_lock(
+            lambda: _close_position_in_db(db, user_id, symbol, exit_price),
+            session=db,
+        )
     except HTTPException:
         raise
     except Exception:
-        logger.exception("Failed to close position %s for user %s", symbol, user_id)
+        logger.exception("Failed to close DB position %s for user %s", symbol, user_id)
         raise HTTPException(status_code=500, detail=_close_failed_detail(symbol))
+    finally:
+        db.close()
 
 
 @router.post("/close-all")
