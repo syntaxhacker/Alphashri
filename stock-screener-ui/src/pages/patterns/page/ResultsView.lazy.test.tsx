@@ -93,7 +93,7 @@ function makeModel(sections: unknown[], overrides: Partial<ResultsViewModel> = {
 describe("ResultsView matrix-All TF columns", () => {
   afterEach(() => cleanup());
 
-  test("renders one TF-columns matrix immediately (no stacked sections, no lazy placeholders)", () => {
+  test("renders one TF-columns matrix immediately (no stacked sections, no lazy placeholders)", async () => {
     render(() => (
       <ResultsView
         model={makeModel([
@@ -103,7 +103,8 @@ describe("ResultsView matrix-All TF columns", () => {
       />
     ));
 
-    expect(screen.getByTestId("patterns-tfcol-5m")).toBeInTheDocument();
+    // The matrix is a lazy() import; the first render in this file must await it.
+    expect(await screen.findByTestId("patterns-tfcol-5m")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-tfcol-1D")).toBeInTheDocument();
     expect(screen.queryAllByTestId(/^patterns-matrix-all-section-/)).toHaveLength(0);
     expect(screen.queryAllByTestId(/^patterns-matrix-all-lazy-/)).toHaveLength(0);

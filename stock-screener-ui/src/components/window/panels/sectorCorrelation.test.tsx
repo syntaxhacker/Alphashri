@@ -165,7 +165,7 @@ describe("sector.correlation HOME desk panel", () => {
     expect(ctl.fetchWithAuth.mock.calls[1][0]).toContain("market=india");
   });
 
-  it("(c) loading renders a defined state, never a blank box", () => {
+  it("(c) loading renders a defined state, never a blank box", async () => {
     let resolveLoad: ((value: Response) => void) | undefined;
     ctl.fetchWithAuth.mockImplementationOnce(
       () => new Promise((resolve) => { resolveLoad = resolve; }),
@@ -173,9 +173,16 @@ describe("sector.correlation HOME desk panel", () => {
 
     renderPanel();
 
-    expect(screen.getByTestId("window-sector-correlation-loading")).toBeInTheDocument();
+    // findByTestId retries through the lazy panel's first Suspense resolution,
+    // so this test also holds when it runs first in the file.
+    expect(await screen.findByTestId("window-sector-correlation-loading")).toBeInTheDocument();
     expect(screen.queryByTestId("window-sector-correlation-heatmap")).not.toBeInTheDocument();
     resolveLoad?.(okResponse(RESPONSE));
+    // Let the fetch continuation write to the shared store before afterEach resets it,
+    // otherwise the late write repopulates the store for the next test.
+    await waitFor(() =>
+      expect(screen.getByTestId("window-sector-correlation-heatmap")).toBeInTheDocument(),
+    );
   });
 
   it("(d) empty data renders the empty state", async () => {
