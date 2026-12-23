@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alphashri · Concurrency &amp; Async Correctness Audit</title>
+<style>
+:root{--bg:#0b0e13;--panel:#12161d;--raised:#1a202a;--line:#28303c;--ink:#e6eaf0;--muted:#96a1b2;--dim:#667386;
+--high:#e5484d;--high-bg:#3a1416;--med:#e8a33d;--med-bg:#3a2a0e;--low:#4b8eda;--low-bg:#0f2438;
+--ok:#2f9e6b;--ok-bg:#0e2a1d;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:#7cb3ff}
+.wrap{max-width:1100px;margin:0 auto;padding:34px 26px 70px}
+.hero{border:1px solid var(--line);border-radius:12px;background:linear-gradient(180deg,#161b24,#10141b);padding:24px 26px}
+.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+h1{font-size:24px;margin:0 0 6px;letter-spacing:-.01em}
+.meta{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.chip{font-family:var(--mono);font-size:11px;border:1px solid var(--line);background:var(--raised);color:var(--muted);border-radius:999px;padding:3px 9px}
+.dash{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:center;margin-top:20px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:12px 14px}
+.tile .n{font-size:24px;font-weight:700;line-height:1}
+.tile .l{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin-top:5px}
+.tile.high .n{color:var(--high)}.tile.med .n{color:var(--med)}.tile.low .n{color:var(--low)}.tile.ok .n{color:var(--ok)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.charts{display:grid;grid-template-columns:1.4fr 1fr;gap:14px;margin:16px 0}
+.chart{padding:14px 16px 8px}
+.chart h2,.sec h2{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:700}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--muted);margin-bottom:6px;flex-wrap:wrap}
+.sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.matrix{border-collapse:collapse;width:100%;font-size:12px}
+.matrix th,.matrix td{padding:6px 8px;text-align:center;border-bottom:1px solid var(--line)}
+.matrix th{color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
+.matrix td:first-child,.matrix th:first-child{text-align:left}
+.matrix tr:last-child td{border-bottom:0}
+.c{display:inline-block;min-width:22px;border-radius:5px;padding:1px 6px;font-weight:700;font-family:var(--mono);font-size:11px}
+.c.high{color:#ffb4b6;background:var(--high-bg)}.c.med{color:#ffd08a;background:var(--med-bg)}.c.low{color:#a9cdff;background:var(--low-bg)}.c.zero{color:var(--dim)}
+.rows{display:flex;flex-direction:column;gap:8px}
+details.row{background:var(--panel);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+details.row[open]{border-color:#3a4557}
+summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px}
+summary::-webkit-details-marker{display:none}
+.badge{font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;border-radius:4px;padding:2px 7px}
+.badge.high{color:#ffb4b6;background:var(--high-bg);border:1px solid #5b1b1e}
+.badge.med{color:#ffd08a;background:var(--med-bg);border:1px solid #5a3a0c}
+.badge.low{color:#a9cdff;background:var(--low-bg);border:1px solid #173b5e}
+.fid{font-family:var(--mono);font-size:12px;color:var(--dim);min-width:44px}
+.ttl{font-weight:600;font-size:13.5px}
+.ev{display:flex;gap:5px;flex-wrap:wrap;margin-left:auto}
+.ev code{font-family:var(--mono);font-size:11px;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:1px 6px;color:#b9c4d4}
+.detail{padding:4px 16px 16px;border-top:1px solid var(--line);font-size:13px;color:#c3ccda}
+.detail h3{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
+.detail p{margin:0 0 8px;max-width:95ch}
+.detail ul{margin:0;padding-left:18px}
+.detail li{margin:0 0 5px}
+.detail code{font-family:var(--mono);font-size:11.5px;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:0 4px;white-space:nowrap}
+footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+@media(max-width:800px){.charts{grid-template-columns:1fr}.dash{grid-template-columns:1fr}.ev{margin-left:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <p class="eyebrow">Concurrency &amp; async correctness · read-only · lane-29</p>
+  <h1>Concurrency &amp; async dashboard</h1>
+  <div class="meta">
+    <span class="chip">Alphashri</span>
+    <span class="chip">head f14fb0a3e</span>
+    <span class="chip">2026-12-23</span>
+    <span class="chip">FastAPI / asyncio + threads</span>
+    <span class="chip">default executor min(32, cpu+4)</span>
+  </div>
+  <div class="dash">
+    <svg viewBox="0 0 132 132" width="132" height="132" role="img" aria-label="Findings by severity: 4 high, 9 medium, 8 low">
+      <circle cx="66" cy="66" r="50" fill="none" stroke="#1a202a" stroke-width="15"/>
+      <g transform="rotate(-90 66 66)">
+        <circle pathLength="100" cx="66" cy="66" r="50" fill="none" stroke="#e5484d" stroke-width="15" stroke-dasharray="19 81" stroke-dashoffset="0"/>
+        <circle pathLength="100" cx="66" cy="66" r="50" fill="none" stroke="#e8a33d" stroke-width="15" stroke-dasharray="42.9 57.1" stroke-dashoffset="-19"/>
+        <circle pathLength="100" cx="66" cy="66" r="50" fill="none" stroke="#4b8eda" stroke-width="15" stroke-dasharray="38.1 61.9" stroke-dashoffset="-61.9"/>
+      </g>
+      <text x="66" y="63" text-anchor="middle" font-size="26" font-weight="700" fill="#e6eaf0" font-family="system-ui">21</text>
+      <text x="66" y="80" text-anchor="middle" font-size="9" letter-spacing="1" fill="#96a1b2" font-family="system-ui">FINDINGS</text>
+    </svg>
+    <div class="tiles">
+      <div class="tile"><div class="n">21</div><div class="l">Total</div></div>
+      <div class="tile high"><div class="n">4</div><div class="l">High</div></div>
+      <div class="tile med"><div class="n">9</div><div class="l">Medium</div></div>
+      <div class="tile low"><div class="n">8</div><div class="l">Low</div></div>
+      <div class="tile ok"><div class="n">9</div><div class="l">Areas verified clean</div></div>
+      <div class="tile high"><div class="n">0</div><div class="l">Guaranteed deadlocks</div></div>
+    </div>
+  </div>
+</header>
+
+<div class="charts">
+  <div class="panel chart">
+    <h2>Findings by area and severity</h2>
+    <div class="legend">
+      <span><span class="sw" style="background:#e5484d"></span>High</span>
+      <span><span class="sw" style="background:#e8a33d"></span>Medium</span>
+      <span><span class="sw" style="background:#4b8eda"></span>Low</span>
+    </div>
+    <svg viewBox="0 0 720 176" width="100%" role="img" aria-label="Stacked bars: Executor and locks 5 (3 high, 1 medium, 1 low), Shared state and races 6 (1 high, 3 medium, 2 low), Task lifecycle 6 (3 medium, 3 low), Event-loop IO 4 (2 medium, 2 low)">
+      <g font-family="system-ui" font-size="12" fill="#e6eaf0">
+        <text x="0" y="38">Executor/locks</text><text x="0" y="76">Shared/races</text><text x="0" y="114">Task lifecycle</text><text x="0" y="152">Event-loop I/O</text>
+      </g>
+      <g>
+        <rect x="120" y="24" width="66" height="20" fill="#e5484d" rx="2"/><rect x="186" y="24" width="22" height="20" fill="#e8a33d" rx="2"/><rect x="208" y="24" width="22" height="20" fill="#4b8eda" rx="2"/><text x="240" y="38" font-size="12" fill="#96a1b2" font-family="system-ui">5</text>
+        <rect x="120" y="62" width="22" height="20" fill="#e5484d" rx="2"/><rect x="142" y="62" width="66" height="20" fill="#e8a33d" rx="2"/><rect x="208" y="62" width="44" height="20" fill="#4b8eda" rx="2"/><text x="262" y="76" font-size="12" fill="#96a1b2" font-family="system-ui">6</text>
+        <rect x="120" y="100" width="66" height="20" fill="#e8a33d" rx="2"/><rect x="186" y="100" width="66" height="20" fill="#4b8eda" rx="2"/><text x="262" y="114" font-size="12" fill="#96a1b2" font-family="system-ui">6</text>
+        <rect x="120" y="138" width="44" height="20" fill="#e8a33d" rx="2"/><rect x="164" y="138" width="44" height="20" fill="#4b8eda" rx="2"/><text x="218" y="152" font-size="12" fill="#96a1b2" font-family="system-ui">4</text>
+      </g>
+      <line x1="120" y1="14" x2="120" y2="166" stroke="#28303c"/>
+      <g font-family="system-ui" font-size="10" fill="#667386">
+        <text x="117" y="174">0</text><text x="139" y="174">1</text><text x="161" y="174">2</text><text x="183" y="174">3</text><text x="205" y="174">4</text><text x="227" y="174">5</text><text x="249" y="174">6</text>
+      </g>
+    </svg>
+  </div>
+  <div class="panel chart">
+    <h2>Area × severity</h2>
+    <table class="matrix">
+      <tr><th>Area</th><th>High</th><th>Med</th><th>Low</th><th>Σ</th></tr>
+      <tr><td>Executor/locks</td><td><span class="c high">3</span></td><td><span class="c med">1</span></td><td><span class="c low">1</span></td><td>5</td></tr>
+      <tr><td>Shared/races</td><td><span class="c high">1</span></td><td><span class="c med">3</span></td><td><span class="c low">2</span></td><td>6</td></tr>
+      <tr><td>Task lifecycle</td><td><span class="c zero">0</span></td><td><span class="c med">3</span></td><td><span class="c low">3</span></td><td>6</td></tr>
+      <tr><td>Event-loop I/O</td><td><span class="c zero">0</span></td><td><span class="c med">2</span></td><td><span class="c low">2</span></td><td>4</td></tr>
+    </table>
+  </div>
+</div>
+
+<h2 class="sec">Findings</h2>
+<div class="rows">
+
+<details class="row">
+  <summary><span class="badge high">High</span><span class="fid">C1</span><span class="ttl">Blocking waits pin the shared executor, starving every to_thread caller</span><span class="ev"><code>stock-screener-ui/api/reports_api/fyers_ws.py:280–282</code><code>stock-screener-ui/api/chart_patterns.py:3791–3794</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/reports_api/fyers_ws.py:280-282</code> — <code>item = await loop.run_in_executor(None, self.q.get)</code>: one default-executor thread pinned for the life of every Fyers WS connection.</li>
+      <li><code>stock-screener-ui/api/chart_patterns.py:3791-3794</code> — results/watch SSE drain runs <code>run_in_executor(None, lambda: out.get(timeout=15))</code> continuously, one slot per open stream.</li>
+      <li><code>stock-screener-ui/market_data/global_cache.py:206-209</code> — singleflight followers block on <code>flight.lock</code> with no timeout; those callers are <code>to_thread</code> workers.</li>
+      <li><code>stock-screener-ui/api/market_screen/snapshot.py:206, 1965</code> — <code>_compute_semaphore</code> waiters (a 58 s TV scan can hold a slot) also block inside <code>to_thread</code> workers.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>A handful of WS/stream clients pin all 6-8 default workers doing nothing but waiting; the next <code>asyncio.to_thread</code> anywhere (bot DB calls, market-snapshot scan, notifier tick, <code>_encode_body</code>) queues behind them. The loop stays responsive, so the app looks alive while every off-loop operation stalls.</p>
+    <h3>Fix</h3>
+    <p>Never park a shared worker on an unbounded wait: bridge thread queues with <code>call_soon_threadsafe</code> into an <code>asyncio.Queue</code>, or give each stream subsystem its own small executor; add timeouts and size the default executor at startup.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge high">High</span><span class="fid">C2</span><span class="ttl">Global jobs RLock held across SQLite/Redis/SSE, entered from the loop</span><span class="ev"><code>stock-screener-ui/api/chart_patterns.py:3233–3239</code><code>stock-screener-ui/chart_patterns/jobs.py:289–339</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/chart_patterns.py:3233-3239</code> — <code>async def create_scan</code> calls <code>jobs.submit(...)</code> directly on the event loop.</li>
+      <li><code>stock-screener-ui/chart_patterns/jobs.py:289-339</code> — <code>submit</code> holds <code>_lock</code> while <code>_refresh_positions_locked</code> persists to SQLite, mirrors to Redis, notifies SSE for every pending job, then starts worker threads.</li>
+      <li><code>stock-screener-ui/chart_patterns/jobs.py:385-413</code> — <code>update_state</code> holds the same lock across <code>store.get_job</code>, <code>_mirror</code>, <code>_persist</code> and <code>_notify</code>.</li>
+      <li><code>stock-screener-ui/chart_patterns/jobs.py:453-484</code> — <code>cancel</code> does a DB read and persists under the lock; <code>172-180</code> is the per-pending-job DB/Redis/SSE loop.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>While a worker holds <code>_lock</code> and its SQLite write waits on the DB write lock (busy_timeout 30 s), a user hits <code>POST /api/chart-patterns/scan</code>: <code>submit</code> blocks on the loop and freezes the entire process for up to 30 s. Even without the loop call, one global lock serialises every job transition behind DB and Redis latency.</p>
+    <h3>Fix</h3>
+    <p><code>await asyncio.to_thread(jobs.submit, …)</code>; inside <code>jobs</code>, mutate the DTO under the lock, snapshot, release, then persist/mirror/notify outside it; per-job locks for DB-backed sections; bound Redis/DB timeouts.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge high">High</span><span class="fid">C3</span><span class="ttl">Instrument-master lock held across ~48 MB JSON parse and download</span><span class="ev"><code>utils/instrument_master.py:62–85</code><code>stock-screener-ui/api/options.py:241–251</code><code>stock-screener-ui/market_data/global_instruments.py:200–224</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>utils/instrument_master.py:62-85</code> — <code>_LOCK</code> held while <code>json.load</code> parses the whole ~48 MB master; all callers block on it.</li>
+      <li><code>stock-screener-ui/api/options.py:241-251</code> + <code>539-558</code> — async <code>get_expiries</code> calls <code>get_instrument_key</code> inline, which for an F&amp;O stock goes through <code>instrument_master.get_view</code> on the loop.</li>
+      <li><code>stock-screener-ui/api/options.py:1210-1217</code> — async <code>get_spot_price</code> does the same.</li>
+      <li><code>stock-screener-ui/market_data/global_instruments.py:200-224</code> — sibling singleton holds <code>_lock</code> across <code>urlopen</code> (30 s timeout) and the index build.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>The first stock-level option request after boot parses 48 MB on the loop while holding <code>_LOCK</code>; every instrument-needing thread blocks inside its <code>to_thread</code> worker, filling the executor. For global instruments an offline network holds the lock the full 30 s while market-screen threads queue.</p>
+    <h3>Fix</h3>
+    <p>Single-flight the parse with a future per (path, mtime, size), parse outside the lock, publish only the finished entry; move option-route lookups to <code>to_thread</code>; serve disk cache first, short timeout, never hold the lock across <code>urlopen</code>; preload at startup off-loop.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge high">High</span><span class="fid">C4</span><span class="ttl">Live-feed registry read without lock; dead feed never replaced</span><span class="ev"><code>stock-screener-ui/api/paper/live_stream.py:264–266</code><code>stock-screener-ui/api/paper/live_stream.py:323–332</code><code>stock-screener-ui/api/paper/live_stream.py:366–383</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/paper/live_stream.py:264-266</code> — <code>broadcast()</code> runs <code>list(self.subscribers.values())</code> from the Upstox callback thread with no lock.</li>
+      <li><code>stock-screener-ui/api/paper/live_stream.py:366-383</code> — <code>subscribe</code>/<code>unsubscribe</code> mutate the same dict under <code>_hub._lock</code> and start/stop the feed inside it.</li>
+      <li><code>stock-screener-ui/api/paper/live_stream.py:323-332</code> — on any streamer exception the feed thread exits, but nothing removes the feed from <code>_feeds</code>.</li>
+      <li><code>stock-screener-ui/api/paper/live_stream.py:367-371</code> — a later subscriber for the same key tuple reuses that dead feed and receives nothing.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>The dict changes size during iteration → <code>RuntimeError</code> propagates into the feed's handler, which broadcasts an error and ends the feed for every subscriber. A new client then silently gets no prices until all old subscribers leave.</p>
+    <h3>Fix</h3>
+    <p>Give <code>_Feed</code> its own lock (or snapshot under the hub lock and pass a tuple); check <code>feed.thread.is_alive()</code> before reuse and replace dead feeds; never start/stop threads while holding the hub lock.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">C5</span><span class="ttl">Sync Redis commands inside async stale_while_revalidate()</span><span class="ev"><code>stock-screener-ui/cache/redis_client.py:825–839</code><code>stock-screener-ui/cache/redis_client.py:855–871</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/cache/redis_client.py:825-839</code> — <code>client.exists()</code>, <code>cache_get()</code> and <code>_try_acquire_lock()</code> called directly from the coroutine.</li>
+      <li><code>stock-screener-ui/cache/redis_client.py:855-871</code> — same for the miss path and retry acquire.</li>
+      <li><code>stock-screener-ui/cache/redis_client.py:865</code> — the wait loop does offload <code>cache_get</code> via <code>to_thread</code>, showing the main path was simply missed.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:3481, 3499</code> — <code>/api/screener</code> reaches it on every request; the warm task at <code>2185</code> too.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>Redis latency spikes or a blackholed link: each <code>exists/get/SET NX</code> can block the loop for the 5 s socket timeout, repeatedly, because the helper is called from many endpoints.</p>
+    <h3>Fix</h3>
+    <p>Offload each Redis operation (<code>await asyncio.to_thread(...)</code>) or migrate to <code>redis.asyncio</code>, preserving lock ownership and heartbeat semantics.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">C6</span><span class="ttl">API-budget probe blocks the loop per seeded symbol</span><span class="ev"><code>stock-screener-ui/api_server_fastapi.py:1515–1543</code><code>stock-screener-ui/api_server_fastapi.py:1628</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api_server_fastapi.py:1515-1543</code> — <code>_upstox_api_budget_ok</code> constructs a new <code>UpstoxRateLimiter</code> and calls <code>remaining_minute_budget()</code>/<code>remaining_30min_budget()</code>, each doing ping + zrange/zcount round-trips.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:396</code> — called from the async screener prewarm task.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:467</code> — called from the async chart-patterns bootstrap task.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:1628</code> — called per symbol with pending timeframes in the async seed pass (thousands of symbols).</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>Redis slow or unreachable: the seed pass probes every pending symbol and each call can block the loop for a round trip (up to the socket timeout); polls, SSE heartbeats and shutdown stall while 3.6k symbols are walked.</p>
+    <h3>Fix</h3>
+    <p>Cache the probe result for a few seconds, reuse one limiter instance, run the probe through <code>asyncio.to_thread</code> (or maintain the budget in a worker thread and read a cached value).</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">C7</span><span class="ttl">RingStore RLock held across JSONL writes; loop takes same lock</span><span class="ev"><code>stock-screener-ui/chart_patterns/live.py:800–841</code><code>stock-screener-ui/chart_patterns/live.py:581–611</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/chart_patterns/live.py:800-841</code> — <code>append_1m</code> holds <code>self._lock</code> (RLock) and calls <code>_log_bar</code> inside it.</li>
+      <li><code>stock-screener-ui/chart_patterns/live.py:581-611</code> — <code>_log_bar</code> does <code>mkdir</code>, <code>open</code>, <code>json.dumps</code> and a file write per closed bar.</li>
+      <li><code>stock-screener-ui/chart_patterns/live.py:720-730</code> — <code>has()</code> acquires the same lock for a trivial read.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:1616-1623</code> — the async seed pass calls <code>store.has(sym, tf)</code> directly on the loop, per symbol.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>The WS consumer thread is inside a buffered write/close when the loop calls <code>has()</code>: the loop blocks on a threading lock while another thread does disk I/O. A slow or network filesystem turns every seed check into a loop stall, and frame snapshots are blocked too.</p>
+    <h3>Fix</h3>
+    <p>Do the JSONL append outside the ring lock (copy payload under lock, write after release) or move it to a queue drained by a writer thread; move the seed pass's <code>store.has</code> into its existing <code>to_thread</code> step.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">C8</span><span class="ttl">live_ws_factory singleton race opens a second WebSocket</span><span class="ev"><code>stock-screener-ui/chart_patterns/live_ws.py:1356–1359</code><code>stock-screener-ui/chart_patterns/live_ws.py:1360–1386</code><code>stock-screener-ui/chart_patterns/live_ws.py:1387–1395</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/chart_patterns/live_ws.py:1356-1359</code> — first check returns the singleton or falls through; the lock is then released.</li>
+      <li><code>stock-screener-ui/chart_patterns/live_ws.py:1360-1386</code> — engine construction and <code>_start_streamer</code> (real Upstox WS + two threads) run outside the lock.</li>
+      <li><code>stock-screener-ui/chart_patterns/live_ws.py:1387-1395</code> — second check discards the loser's handle, but the duplicate connection already opened.</li>
+      <li><code>stock-screener-ui/chart_patterns/live_ws.py:1278-1282</code> — singleton clear is a separate lock acquisition, not part of the create path.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>Two callers race the first factory call: both see <code>None</code>, both build a <code>ProvisionalEngine</code> and start a streamer; the loser stops its handle only after a second Upstox connection existed and its consumer thread ran. If <code>stop()</code> fails, the discarded engine can still be the referenced one.</p>
+    <h3>Fix</h3>
+    <p>Hold <code>_singleton_lock</code> for the whole create-or-get, or store a placeholder future in <code>_singleton_engine</code> and have losers await it. Construction is not re-entrant, so the cheap check outside the lock buys nothing.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">C9</span><span class="ttl">Market-snapshot refresh threads have no lifecycle; write after teardown</span><span class="ev"><code>stock-screener-ui/api/market_screen/snapshot.py:2316–2377</code><code>stock-screener-ui/tests/api/test_market_screen.py:214–230</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/market_screen/snapshot.py:2316-2377</code> — each expired snapshot starts a daemon thread with no registry, stop flag or join.</li>
+      <li><code>stock-screener-ui/api/market_screen/snapshot.py:2345-2366</code> — the thread later writes <code>_cache[key]</code> and completes the <code>_inflight</code> entry.</li>
+      <li><code>stock-screener-ui/tests/api/test_market_screen.py:214-230</code> — autouse fixture waits at most 2 s, then clears <code>_cache</code>/<code>_inflight</code>; its comment records a CI “spurious warm hit”.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:2567-2626</code> — lifespan shutdown never drains these threads.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>A slow scan thread writes the cache after the fixture cleared it, producing a warm hit the next test did not create; clearing a live <code>_inflight</code> lets a second refresh start for the same key. In production the daemon outlives shutdown and can publish SSE frames or write after teardown.</p>
+    <h3>Fix</h3>
+    <p>Track refresh threads in a registry with a stop event, join with timeout in the fixture and lifespan; never clear a live <code>_inflight</code> slot; check the stop flag before the final cache write.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">C10</span><span class="ttl">Replay SSE thread survives disconnect, filling unbounded queue</span><span class="ev"><code>stock-screener-ui/api/replay_api.py:142–146</code><code>stock-screener-ui/api/replay_api.py:173</code><code>stock-screener-ui/api/replay_api.py:175–185</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/replay_api.py:142-146</code> — unbounded <code>asyncio.Queue</code>; the worker schedules <code>queue.put(event)</code> via <code>run_coroutine_threadsafe</code> per replay event.</li>
+      <li><code>stock-screener-ui/api/replay_api.py:173</code> — the replay runs on <code>executor.submit(run_in_thread)</code>.</li>
+      <li><code>stock-screener-ui/api/replay_api.py:175-185</code> — the generator's <code>finally</code> only calls <code>future.cancel()</code>.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>Tab closes mid-replay: <code>cancel()</code> cannot stop a running thread, so replay keeps computing and scheduling puts into a queue nobody drains. Memory grows for minutes, one executor worker stays busy, and after loop close the worker's <code>run_coroutine_threadsafe</code> raises inside the error path, which calls <code>on_event</code> again.</p>
+    <h3>Fix</h3>
+    <p><code>threading.Event</code> stop flag checked by runner and <code>on_event</code>, a bounded queue that drops when full, cancel only after the flag is set; never schedule into a possibly closed loop.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">C11</span><span class="ttl">Unlocked lazy singletons: Redis client and Upstox API client</span><span class="ev"><code>stock-screener-ui/cache/redis_client.py:93–144</code><code>stock-screener-ui/market_data/market_data.py:136–162</code><code>upstox_trader/config_and_utils/upstox_api.py:92–104</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/cache/redis_client.py:93-144</code> — check <code>_redis_client</code>, create, ping and assign globals with no lock around the sequence.</li>
+      <li><code>stock-screener-ui/market_data/market_data.py:136-162</code> — same check-then-create for the shared Upstox client; <code>_reload_token_if_missing</code> also mutates its auth from any thread.</li>
+      <li><code>upstox_trader/config_and_utils/upstox_api.py:92-104</code> — <code>_init_queued_rl</code> is an unsynchronised lazy init that spawns a 20-thread pool.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>Two <code>to_thread</code> workers hit the first cache call or candle fetch together: both create clients, the second assignment leaks the first connection pool, and updates to <code>_CONSECUTIVE_FAILURES</code>/<code>_redis_available</code> are lost. A ping failure can null the client while another thread is mid-request on it.</p>
+    <h3>Fix</h3>
+    <p>Double-checked locking around creation (as <code>_get_ohlc_executor</code> already does), close the loser, guard health/state fields with the same lock.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">C12</span><span class="ttl">Fire-and-forget asyncio tasks: no reference, no exception handling</span><span class="ev"><code>stock-screener-ui/api/reports_api/nifty_ws.py:283–284</code><code>stock-screener-ui/cache/redis_client.py:852</code><code>stock-screener-ui/api/reports_api/breadth.py:284–289</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/reports_api/nifty_ws.py:283-284</code> — <code>asyncio.create_task(asyncio.to_thread(breadth_mod.refresh))</code>: never stored or awaited.</li>
+      <li><code>stock-screener-ui/cache/redis_client.py:852</code> — <code>asyncio.ensure_future(_background_refresh())</code> in the SWR stale path.</li>
+      <li><code>stock-screener-ui/api/reports_api/breadth.py:284-289</code> — shared <code>_cache</code> is check-then-act with no in-flight guard.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>Asyncio keeps only weak references: GC can collect a refresh mid-flight so the cache is never refreshed; if either raises, nobody retrieves the exception, and overlapping refreshes race on <code>breadth._cache</code> and the shared Upstox budget.</p>
+    <h3>Fix</h3>
+    <p>Keep module-level task sets with done callbacks that log exceptions (the <code>_WARM_TASKS</code> pattern at <code>api_server_fastapi.py:2175-2176</code>), coalesce refreshes with an in-flight flag.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">C13</span><span class="ttl">News/sector WS broadcast iterates live set across await</span><span class="ev"><code>stock-screener-ui/api/news/news_ws.py:26–33</code><code>stock-screener-ui/api/news/news_ws.py:49–56</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/news/news_ws.py:26-33</code> — <code>for connection in self.active_connections:</code> with <code>await connection.send_json(...)</code> inside the loop.</li>
+      <li><code>stock-screener-ui/api/news/news_ws.py:49-56</code> — the sector manager repeats the pattern.</li>
+      <li><code>stock-screener-ui/api/news/news_ws.py:17-24</code> — connect/disconnect mutate the same set from WS handler tasks.</li>
+      <li><code>stock-screener-ui/api/news/news_poller.py:437-439</code> — broadcasts awaited from the poller task.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>Broadcast awaits a slow <code>send_json</code>; in that gap a client disconnects and its handler discards from the set. The next iteration raises “Set changed size during iteration” in the poller task: the rest of the news batch is not broadcast and the tick errors.</p>
+    <h3>Fix</h3>
+    <p>Iterate over <code>list(self.active_connections)</code>; the failure set is already subtracted after the loop. Add a lock if broadcasts ever move to another thread.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">C14</span><span class="ttl">Sync DB/Redis/disk I/O inside async handlers and coroutines</span><span class="ev"><code>stock-screener-ui/api/news_charts.py:264</code><code>stock-screener-ui/api/admin_routes.py:769</code><code>stock-screener-ui/api/chart_patterns.py:3257</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/news_charts.py:264, 277, 283, 295-302, 317-318</code> — async <code>get_recent_articles</code> does <code>cache_get</code>, a persistence query, <code>engine.connect()</code>/<code>execute</code> and <code>cache_set</code> inline.</li>
+      <li><code>stock-screener-ui/api/admin_routes.py:769-770, 783-793, 801-806, 814-827, 837-842</code> — async <code>process_news_queue</code> opens connections, updates and commits several times inline.</li>
+      <li><code>stock-screener-ui/api/chart_patterns.py:3257-3262</code> and <code>api/chart_patterns_job_stream.py:347-351</code> — <code>store.list_jobs</code> / <code>jobs.get_job</code> (SQLite, then Redis) on the loop.</li>
+      <li><code>stock-screener-ui/api/reports_api/chain10s.py:303-304</code> and <code>api/reports_api/ticks.py:68-69</code> — JSONL writes inside per-second/per-3-second async loops.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>A SQLite write lock, slow Redis or disk stall freezes the whole loop inside these handlers (DB busy timeout up to 30 s), stalling every request and SSE heartbeat.</p>
+    <h3>Fix</h3>
+    <p>Wrap each blocking call in <code>asyncio.to_thread</code>, or make the handler a plain <code>def</code> so FastAPI uses the threadpool; buffer per-second appends and write from a dedicated thread.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">C15</span><span class="ttl">Lifespan cancels most background tasks without awaiting</span><span class="ev"><code>stock-screener-ui/api_server_fastapi.py:2567–2588</code><code>stock-screener-ui/api_server_fastapi.py:2594–2600</code><code>stock-screener-ui/api_server_fastapi.py:2601–2626</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api_server_fastapi.py:2200-2208</code> — <code>_spawn_task</code> creates and returns the task, no done callback or exception retrieval.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:2567-2588</code> — bare <code>.cancel()</code> for prewarm, release sync, notifier, news poller, prefetch, recovery, DB backup, patterns, watch and market snapshot.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:2594-2600</code> — only five tasks go through the bounded <code>_shutdown_cancel_and_wait</code>.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:2601-2626</code> — mixed awaits and bare cancels; the last group is never awaited.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>A failed background task's exception sits unretrieved until GC (only a log warning); cancelled-without-await tasks may never run their <code>finally</code> cleanup before the loop closes, and the process exits with pending tasks.</p>
+    <h3>Fix</h3>
+    <p>Register every task in one list, log exceptions in a done callback, cancel+await all of them through <code>_shutdown_cancel_and_wait</code>.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">C16</span><span class="ttl">Startup blocks the loop: migrations, seeding, CPU prebuild, Redis connect</span><span class="ev"><code>stock-screener-ui/api_server_fastapi.py:2369–2371</code><code>stock-screener-ui/db/database.py:247–265</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api_server_fastapi.py:2369-2371</code> — <code>init_db()</code> runs in the lifespan coroutine.</li>
+      <li><code>stock-screener-ui/db/database.py:247-265</code> — that is an Alembic <code>upgrade head</code>, synchronously.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:2373-2377</code> — route-dependant prebuild (hundreds of ms CPU) on the loop.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:2379-2386</code> and <code>2398-2402</code> — holiday seeding and the Redis connect/stats load are also synchronous.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>First boot after a large migration, or a Redis outage (5 s connect timeout), blocks the lifespan coroutine: uvicorn serves nothing, health checks and the dev proxy time out, every startup task is delayed behind it.</p>
+    <h3>Fix</h3>
+    <p><code>await asyncio.to_thread(init_db)</code> and likewise for the holiday seed; move the prebuild to a thread if it grows; bound or skip the Redis connect when unavailable.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">C17</span><span class="ttl">SSE subscribers registered before generator starts; leaks on no-iterate</span><span class="ev"><code>stock-screener-ui/api/market_screen/stream.py:372–382</code><code>stock-screener-ui/api/screener_api/stream.py:321–331</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/market_screen/stream.py:372-382</code> — <code>sub = subscribe(...)</code> then the <code>StreamingResponse</code> is returned; unsubscribe lives only in the generator's <code>finally</code>.</li>
+      <li><code>stock-screener-ui/api/screener_api/stream.py:321-331</code> — same shape.</li>
+      <li><code>stock-screener-ui/api/chart_patterns_job_stream.py:350-362</code> and <code>api/notifier/router.py:628-657</code> — same shape.</li>
+      <li><code>stock-screener-ui/api/reports_api/nifty.py:4231-4253</code> — same shape for Nifty burst SSE.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p><code>subscribe()</code> succeeds but the response is never iterated (client disconnects between headers and body, or an exception while building headers): the generator's <code>finally</code> never runs and the subscriber stays in the process-wide set forever. Reconnect loops accumulate entries.</p>
+    <h3>Fix</h3>
+    <p>Subscribe inside the generator (<code>try/finally</code>), or wrap the endpoint so an exception unsubscribes; optionally tie the subscription to the request scope with a disconnect watcher.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">C18</span><span class="ttl">Singleflight waiters block without timeout</span><span class="ev"><code>stock-screener-ui/chart_patterns/candles.py:1048–1049</code><code>stock-screener-ui/chart_patterns/tail_refresh.py:873–875</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/chart_patterns/candles.py:1048-1049</code> — follower path calls <code>fut.result()</code> with no timeout.</li>
+      <li><code>stock-screener-ui/chart_patterns/tail_refresh.py:873-875</code> — <code>future.result()</code> with no timeout.</li>
+      <li><code>stock-screener-ui/market_data/global_cache.py:206-209</code> — follower blocks on <code>flight.lock</code> indefinitely.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>The leader is stuck in a provider call (blackholed network, rate-limiter wait): every waiter occupies a thread, often a default-executor worker, forever, and the HTTP request has no way to give up. This is how one hung fetch becomes C1's starvation.</p>
+    <h3>Fix</h3>
+    <p>Use <code>future.result(timeout=…)</code> (or an asyncio wait with timeout) and on timeout return the cached/empty result with a log.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">C19</span><span class="ttl">hit_buffer plain list shared by WS thread and event loop</span><span class="ev"><code>stock-screener-ui/api_server_fastapi.py:663–686</code><code>stock-screener-ui/api_server_fastapi.py:1049–1054</code><code>stock-screener-ui/chart_patterns/live_ws.py:892–896</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api_server_fastapi.py:663-686</code> — the hit sink appends/extends a plain list with no lock.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:1872-1873</code> — the loop snapshots the list and awaits a flush.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:1049-1054</code> — the flush clears the buffer before awaiting the DB write.</li>
+      <li><code>stock-screener-ui/chart_patterns/live_ws.py:892-896, 1075-1084</code> — the sink runs on the WS consumer thread, concurrently with the loop.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>A WS hit arriving between <code>list(hit_buffer)</code> and <code>buffer.clear()</code> is silently lost (its alert never fires); during the cancellation rebuffer at <code>1073-1075</code>, <code>extend</code> races with appends and can reorder or duplicate hits.</p>
+    <h3>Fix</h3>
+    <p>Use a lock or a thread-safe <code>queue.Queue</code> drained by the loop; snapshot and clear atomically.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">C20</span><span class="ttl">Stale-first refresh leaks in-flight key if thread cannot start</span><span class="ev"><code>stock-screener-ui/api/chart_patterns.py:1736–1740</code><code>stock-screener-ui/api/chart_patterns.py:1807–1808</code><code>stock-screener-ui/api/chart_patterns.py:1742–1800</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/chart_patterns.py:1736-1740</code> — the key is claimed under <code>_refresh_inflight_lock</code>.</li>
+      <li><code>stock-screener-ui/api/chart_patterns.py:1807-1808</code> — <code>threading.Thread(...).start()</code> runs outside any try; the discard lives only in the thread body's <code>finally</code>.</li>
+      <li><code>stock-screener-ui/api/chart_patterns.py:1742-1800</code> — the daemon thread writes disk cache and enrichment state that tests/shutdown may already have cleared.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>If thread creation raises (resource exhaustion), the in-flight key stays claimed forever: every later chart read for that symbol/timeframe is stale with no refresh. Separately, the daemon can repopulate caches after teardown.</p>
+    <h3>Fix</h3>
+    <p>Wrap the start in try/except that discards the key; register the thread for shutdown so it can be stopped and joined.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">C21</span><span class="ttl">US index cache stampedes: lock guards read/write, not fetch</span><span class="ev"><code>stock-screener-ui/api/market_screen/snapshot.py:882–885</code><code>stock-screener-ui/api/market_screen/snapshot.py:886–897</code><code>stock-screener-ui/api/market_screen/snapshot.py:898–901</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/market_screen/snapshot.py:882-885</code> — freshness is checked under <code>_index_lock</code>, then the lock is released.</li>
+      <li><code>stock-screener-ui/api/market_screen/snapshot.py:886-897</code> — Upstox global and TradingView index rows are fetched outside the lock.</li>
+      <li><code>stock-screener-ui/api/market_screen/snapshot.py:898-901</code> — last writer wins.</li>
+    </ul>
+    <h3>Why it matters</h3>
+    <p>Both snapshot compute threads (semaphore 2) miss the 20 s TTL together and each hits both index sources: upstream load doubles exactly when the cache should prevent it, and an older result can overwrite a newer one.</p>
+    <h3>Fix</h3>
+    <p>Use a per-key singleflight with an event (the <code>_run_singleflight</code> pattern) or hold a per-key lock across the fetch.</p>
+  </div>
+</details>
+
+</div>
+
+<details style="margin-top:18px">
+  <summary style="cursor:pointer;color:#96a1b2;font-size:12px;padding:8px 2px">Verified-correct concurrency work (collapsed)</summary>
+  <div class="panel" style="padding:12px 16px;margin-top:6px">
+    <ul style="margin:0;padding-left:18px;font-size:13px;color:#c3ccda">
+      <li><b>Notifier SSE</b> — subscribes before the replay query, dedupes by event id at drain time, bounds the queue, closes the pooled DB session before streaming (<code>api/notifier/router.py:614-657</code>, <code>api/notifier/stream.py:390-457</code>).</li>
+      <li><b>Market-snapshot singleflight</b> — winner/loser split, dead-slot recovery, publish before signalling, exception path falls back to memory/disk (<code>api/market_screen/snapshot.py:2119-2138, 2243-2292, 2521-2540</code>).</li>
+      <li><b>TradingView frame cache</b> — followers wait with a bounded timeout; failed slots discarded instead of poisoning later calls (<code>api/tv/cache.py:314-336, 435-441</code>).</li>
+      <li><b>GlobalTTLCache</b> — no lock-order inversion: waiters release the flight lock before taking the cache lock (<code>market_data/global_cache.py:190-244</code>).</li>
+      <li><b>RingStore state</b> — poll and WS appends serialised by one RLock, readers take lock-consistent snapshots (<code>chart_patterns/live.py:700-730, 800-805</code>); the disk write inside the lock is C7.</li>
+      <li><b>Pattern-live shutdown</b> — stop event first, bounded hit flush, bounded pool shutdown, seed task cancelled and gathered (<code>api_server_fastapi.py:1901-1945</code>).</li>
+      <li><b>Scan worker pool</b> — pool shutdown on success/failure, guarded fallback chain, per-symbol results consumed in the parent thread (<code>chart_patterns/scan.py:1217-1283</code>).</li>
+      <li><b>QueuedRateLimiter</b> — per-worker thread-local limiter and session, atomic Lua check-and-add, pending count decremented on submit failure (<code>upstox_trader/queued_rate_limiter.py:159-280</code>).</li>
+      <li><b>Jobs cancel/update ordering</b> — a cancelled job cannot be resurrected by a late worker write; terminal-status check and update share the lock (<code>chart_patterns/jobs.py:395-406</code>).</li>
+    </ul>
+  </div>
+</details>
+
+<footer>
+  Alphashri · concurrency &amp; async correctness audit · read-only · lane-29 · f14fb0a3e · 2026-12-23 · evidence cited as file:line
+</footer>
+
+</div>
+</body>
+</html>
