@@ -6,6 +6,8 @@ import pytest
 
 import api.symbols as symbols
 
+pytestmark = pytest.mark.unit
+
 _CLOCK = {"t": 1000.0}
 
 RESULTS = [

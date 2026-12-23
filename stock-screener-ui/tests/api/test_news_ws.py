@@ -6,6 +6,8 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from api.news.news_ws import NewsConnectionManager, SectorConnectionManager
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def mock_websocket():

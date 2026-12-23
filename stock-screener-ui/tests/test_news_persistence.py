@@ -15,6 +15,8 @@ from services.news_persistence import (
 )
 from db.models import NewsArticle, NewsSymbolMention
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def mock_db_session():

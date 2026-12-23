@@ -24,6 +24,8 @@ from sqlalchemy.pool import StaticPool
 
 from db.database import SQLALCHEMY_DATABASE_URL
 
+pytestmark = pytest.mark.unit
+
 SQLITE_ONLY = pytest.mark.skipif(
     not SQLALCHEMY_DATABASE_URL.startswith("sqlite"),
     reason="SQLite-specific test"

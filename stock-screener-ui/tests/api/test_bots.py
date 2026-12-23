@@ -1725,11 +1725,13 @@ class TestBotPositionsFromDB:
 class TestBotSummary:
     """Tests for GET /api/bots/summary endpoint."""
 
+    @pytest.mark.unit
     def test_summary_empty(self, client_with_db):
         response = client_with_db.get("/api/bots/summary")
         assert response.status_code == 200
         assert response.json() == []
 
+    @pytest.mark.unit
     def test_summary_shape(self, client_with_db, test_db, test_user, test_strategy):
         from db.models import BotConfig, bot_strategies
 
@@ -1773,6 +1775,7 @@ class TestBotSummary:
         assert "name" in strat
         assert "strategy_type" in strat
 
+    @pytest.mark.unit
     def test_summary_position_count(self, client_with_db, test_db, test_user, test_strategy):
         from db.models import Position, BotConfig, bot_strategies
         IST = config.IST
@@ -1830,6 +1833,7 @@ class TestBotSummary:
         data = response.json()
         assert data[0]["position_count"] == 3
 
+    @pytest.mark.unit
     def test_summary_running_pid(self, client_with_db, test_db, test_user, test_strategy):
         from db.models import BotConfig, bot_strategies
 
@@ -1859,6 +1863,7 @@ class TestBotSummary:
         assert data[0]["pid"] == 12345
         assert data[0]["status"] == "RUNNING"
 
+    @pytest.mark.unit
     def test_summary_unknown_status(self, client_with_db, test_db, test_user, test_strategy):
         from db.models import BotConfig, bot_strategies
 
@@ -1889,6 +1894,7 @@ class TestBotSummary:
         assert data[0]["status"] == "UNKNOWN"
 
 
+@pytest.mark.unit
 def test_load_bot_snapshot_logs_corrupt_json(tmp_path, monkeypatch, caplog):
     """A corrupt snapshot is still treated as absent, but no longer silently."""
     import logging

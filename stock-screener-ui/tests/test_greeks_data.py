@@ -18,6 +18,8 @@ import pytest
 from india_board.scripts import greeks_data
 from india_board.scripts.greeks_data import IST
 
+pytestmark = pytest.mark.unit
+
 
 def _row(
     strike,

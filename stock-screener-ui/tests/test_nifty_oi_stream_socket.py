@@ -20,6 +20,8 @@ if str(ROOT) not in sys.path:
 
 from api.reports_api import nifty_oi_stream  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 class _FakeStreamer:
     def __init__(self, *a, **k):

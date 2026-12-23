@@ -23,6 +23,8 @@ from api.reports_api.movers import (
     router,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class TestConstituents:
     """Test that constituent lists and weights are well-formed."""

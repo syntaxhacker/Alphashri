@@ -26,6 +26,8 @@ from trading.week52_chaser_signals import (
     Week52ChaserSignalGenerator,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def _valid_market_data(**overrides):
     md = {

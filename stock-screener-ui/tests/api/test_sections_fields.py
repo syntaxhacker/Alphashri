@@ -19,6 +19,8 @@ from api.sections.fields import (
 )
 from api.sections.predicates import OP_MAP, evaluate
 
+pytestmark = pytest.mark.unit
+
 
 def make_row(symbol: str, **overrides) -> dict:
     row = {

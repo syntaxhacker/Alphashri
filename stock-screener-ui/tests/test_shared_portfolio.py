@@ -1151,6 +1151,7 @@ class TestPositionResponseStructure:
         p.set_strategy_allocation(1, "Test", 0.50, 5)
         return p
 
+    @pytest.mark.unit
     def test_get_positions_by_strategy_structure(self, portfolio):
         portfolio.open_position(1, "Test", "TEST", OrderSide.BUY, 100, 100.0, 95.0, 110.0)
         positions = portfolio.get_positions_by_strategy(1)
@@ -1169,6 +1170,7 @@ class TestPositionResponseStructure:
         assert 'strategy_id' in pos
         assert 'strategy_name' in pos
 
+    @pytest.mark.unit
     def test_get_all_positions_structure(self, portfolio):
         portfolio.open_position(1, "Test", "TEST", OrderSide.BUY, 100, 100.0, 95.0, 110.0)
         positions = portfolio.get_all_positions()
@@ -1178,6 +1180,7 @@ class TestPositionResponseStructure:
         assert pos['side'] == "BUY"
         assert pos['strategy_name'] == "Test"
 
+    @pytest.mark.unit
     def test_trade_record_structure(self, portfolio):
         portfolio.open_position(1, "Test", "TEST", OrderSide.BUY, 100, 100.0, 95.0, 110.0)
         trade = portfolio.close_position(1, "TEST", 110.0, "TP", costs=50.0)

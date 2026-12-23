@@ -9,8 +9,11 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 
+import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
+
+pytestmark = pytest.mark.unit
 
 SEGMENT_INDEX = "ix_instruments_segment"
 COVERING_INDEX = "ix_instruments_segment_symbol_key"
