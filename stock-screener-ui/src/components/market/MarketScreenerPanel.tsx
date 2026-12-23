@@ -355,11 +355,15 @@ function SectionsView(props: {
   const [error, setError] = createSignal<string | null>(null);
   const [managerOpen, setManagerOpen] = createSignal(false);
   let disposed = false;
+  // Monotonic request id: a market switch (or a second Refresh) supersedes the
+  // in-flight read, so an older response can never paint over a newer market.
+  let requestId = 0;
   onCleanup(() => {
     disposed = true;
   });
 
   const load = async () => {
+    const id = ++requestId;
     const definitions = untrack(activeSections);
     if (definitions.length === 0) {
       setResult(null);
@@ -371,14 +375,14 @@ function SectionsView(props: {
     setError(null);
     try {
       const next = await fetchSectionScan(props.market, definitions, untrack(allowDelayed));
-      if (!disposed) setResult(next);
+      if (disposed || id !== requestId) return;
+      setResult(next);
     } catch (cause) {
-      if (!disposed) {
-        setError(cause instanceof Error ? cause.message : "Failed to load sections");
-        setResult(null);
-      }
+      if (disposed || id !== requestId) return;
+      setError(cause instanceof Error ? cause.message : "Failed to load sections");
+      setResult(null);
     } finally {
-      if (!disposed) setLoading(false);
+      if (!disposed && id === requestId) setLoading(false);
     }
   };
 

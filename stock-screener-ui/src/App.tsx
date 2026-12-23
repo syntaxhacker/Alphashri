@@ -86,9 +86,13 @@ function Shell(props: { children?: JSX.Element }) {
             <Suspense fallback={<Center className="flex-1 min-h-0" data-testid="route-loading"><Loader /></Center>}>
               <ErrorBoundary label="Page">{props.children}</ErrorBoundary>
             </Suspense>
-            <NotificationContainer />
+            <ErrorBoundary label="Notifications">
+              <NotificationContainer />
+            </ErrorBoundary>
             <Suspense fallback={null}>
-              <GlobalSpotlightHost />
+              <ErrorBoundary label="Spotlight">
+                <GlobalSpotlightHost />
+              </ErrorBoundary>
             </Suspense>
           </AppLayout>
         </Notifications>

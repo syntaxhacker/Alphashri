@@ -71,6 +71,8 @@ import {
   LIVE_FALLBACK_LIMIT,
   isLiveBellEnabled,
   setLiveBellEnabled,
+  __rememberLiveBellSeen,
+  __liveBellSeenKeys,
   setFilter,
   setFilters,
   setLookbackBars,
@@ -2955,6 +2957,14 @@ describe("live bell notifications", () => {
     await streamBellItems([bellHit({ symbol: "SBIN" })]);
     await streamBellItems([bellHit({ symbol: "TCS" })]);
     expect(MockNotification.instances).toHaveLength(0);
+  });
+
+  it("caps the seen set so a long session cannot grow it without bound", () => {
+    for (let i = 0; i < 2001; i++) __rememberLiveBellSeen(`hit-${i}`);
+    const keys = __liveBellSeenKeys();
+    expect(keys).toHaveLength(2000);
+    expect(keys).not.toContain("hit-0");
+    expect(keys).toContain("hit-2000");
   });
 });
 

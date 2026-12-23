@@ -12,6 +12,18 @@ const { mockIsTradingHoliday, mockHolidays } = vi.hoisted(() => ({
   mockHolidays: { holidays: [] as { date: string; description: string }[] },
 }));
 
+const { mockSearchSymbols } = vi.hoisted(() => ({ mockSearchSymbols: vi.fn() }));
+
+vi.mock("../../api/symbols", () => ({ searchSymbols: mockSearchSymbols }));
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 vi.mock("../../api/bots", () => ({
   listBots: vi.fn().mockResolvedValue([
     { uuid: "bot-1", name: "Bot Alpha" },
@@ -251,5 +263,48 @@ describe("ReplayConfig", () => {
     );
     await fireEvent.click(screen.getByTestId("replay-reset-btn"));
     expect(reset).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a stale typeahead response after the query changed", async () => {
+    const slow = deferred<{ symbol: string; name: string }[]>();
+    const fast = deferred<{ symbol: string; name: string }[]>();
+    mockSearchSymbols.mockReturnValueOnce(slow.promise).mockReturnValueOnce(fast.promise);
+
+    render(() => <UIProvider>
+        <ReplayConfigBar
+          config={defaultConfig}
+          isRunning={false}
+          setConfig={vi.fn()}
+          startReplay={vi.fn()}
+          stopReplay={vi.fn()}
+          reset={vi.fn()}
+        />
+      </UIProvider>,
+    );
+    const input = screen.getByPlaceholderText("Symbols");
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.focus(input);
+      fireEvent.input(input, { target: { value: "RE" } });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mockSearchSymbols).toHaveBeenCalledWith("RE", 20);
+
+      fireEvent.input(input, { target: { value: "RELIANCE" } });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mockSearchSymbols).toHaveBeenCalledWith("RELIANCE", 20);
+
+      fast.resolve([{ symbol: "RELIANCE", name: "Reliance Industries" }]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(screen.getByText("RELIANCE - Reliance Industries")).toBeInTheDocument();
+
+      // The older "RE" request settles last: its options must be dropped.
+      slow.resolve([{ symbol: "RE", name: "Stale RE" }]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(screen.queryByText("RE - Stale RE")).not.toBeInTheDocument();
+      expect(screen.getByText("RELIANCE - Reliance Industries")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

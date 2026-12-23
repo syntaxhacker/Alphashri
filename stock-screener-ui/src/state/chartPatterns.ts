@@ -178,6 +178,23 @@ function readLiveBellEnabled(): boolean {
 let liveBellEnabled = readLiveBellEnabled();
 let liveBellSeedPending = false;
 const liveBellSeen = new Set<string>();
+/** Dedupe window, not a ledger: oldest identities are forgotten past this. */
+const LIVE_BELL_SEEN_MAX = 2000;
+
+function rememberLiveBellSeen(identity: string): void {
+  // Re-insert so Set order tracks recency, then evict the oldest.
+  liveBellSeen.delete(identity);
+  liveBellSeen.add(identity);
+  while (liveBellSeen.size > LIVE_BELL_SEEN_MAX) {
+    const oldest = liveBellSeen.values().next().value;
+    if (oldest === undefined) return;
+    liveBellSeen.delete(oldest);
+  }
+}
+
+// Test-only: bounded-set bookkeeping without driving a live stream.
+export const __rememberLiveBellSeen = rememberLiveBellSeen;
+export const __liveBellSeenKeys = () => [...liveBellSeen];
 
 export function isLiveBellEnabled(): boolean {
   return liveBellEnabled;
@@ -201,7 +218,7 @@ export function setLiveBellEnabled(enabled: boolean): void {
   }
   // Seed silently: hits already on screen plus the first incoming batch
   // (seed-pending until its flush) must not flood notifications.
-  for (const hit of state.results) liveBellSeen.add(liveBellIdentity(hit));
+  for (const hit of state.results) rememberLiveBellSeen(liveBellIdentity(hit));
   liveBellSeedPending = true;
   try {
     if (typeof Notification !== "undefined") {
@@ -216,12 +233,12 @@ function maybeNotifyLiveBell(hit: PatternHitDTO): void {
   if (!liveBellEnabled) return;
   const identity = liveBellIdentity(hit);
   if (liveBellSeedPending) {
-    if (hit.status === "confirmed") liveBellSeen.add(identity);
+    if (hit.status === "confirmed") rememberLiveBellSeen(identity);
     return;
   }
   // Forming hits are not recorded: the same identity confirming later must notify.
   if (hit.status !== "confirmed" || liveBellSeen.has(identity)) return;
-  liveBellSeen.add(identity);
+  rememberLiveBellSeen(identity);
   try {
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     new Notification(`${hit.symbol} ${hit.pattern_name ?? hit.pattern_id} confirmed`, {

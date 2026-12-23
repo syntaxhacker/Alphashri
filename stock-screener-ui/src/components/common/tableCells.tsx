@@ -74,6 +74,22 @@ export function NumCell(props: {
  * Their previous value has to outlive the component, so it is seeded by key.
  */
 const lastFlashedValue = new Map<string, number>();
+/** Oldest-first eviction keeps the module map bounded across long sessions. */
+const LAST_FLASHED_MAX = 512;
+
+function rememberFlashed(key: string, value: number): void {
+  // Re-insert so Map order tracks recency, not first sighting.
+  lastFlashedValue.delete(key);
+  lastFlashedValue.set(key, value);
+  while (lastFlashedValue.size > LAST_FLASHED_MAX) {
+    const oldest = lastFlashedValue.keys().next().value;
+    if (oldest === undefined) return;
+    lastFlashedValue.delete(oldest);
+  }
+}
+
+// Test-only introspection: the map is module state with no UI surface.
+export const __lastFlashedValueKeys = () => [...lastFlashedValue.keys()];
 
 /**
  * Numeric cell that briefly tints its background when a polled value changes.
@@ -110,7 +126,7 @@ export function FlashValue(props: {
     setObserved(current);
     setEpoch((n) => n + 1);
     if (props.flashKey != null && current != null && Number.isFinite(current)) {
-      lastFlashedValue.set(props.flashKey, current);
+      rememberFlashed(props.flashKey, current);
     }
   });
 

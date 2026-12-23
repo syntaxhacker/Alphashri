@@ -93,25 +93,27 @@ function PriceDisplay(props: { price: number; flashKey: string }) {
 export const PNL_COLUMN_SIZE = 120;
 
 export function PnLDisplay(props: { pnl: number; pnlPct: number; flashKey: string }) {
-  const pnl = props.pnl;
-  const pnlClass = getPnLTextColor(pnl);
+  // Accessors, not snapshots: a Solid component body runs once, so reading the
+  // prop here would freeze the number and its colour for a reused cell.
+  const pnl = () => props.pnl;
+  const pnlClass = () => getPnLTextColor(pnl());
 
   return (
     <Box className="paper-pnl-cell flex flex-col items-end leading-tight" data-testid="paper-pnl-cell">
       <FlashValue
-        value={pnl}
+        value={pnl()}
         flashKey={props.flashKey}
         className="paper-pnl-amount"
         testId="paper-pnl-amount"
       >
-        <Text c={pnlClass} fw={600} size="xs" className="font-mono tabular-nums">
-          {formatSignedPnl(pnl)}
+        <Text c={pnlClass()} fw={600} size="xs" className="font-mono tabular-nums">
+          {formatSignedPnl(pnl())}
         </Text>
       </FlashValue>
       <Text
         data-testid="paper-pnl-pct"
         className="paper-pnl-pct font-mono tabular-nums"
-        c={pnlClass}
+        c={pnlClass()}
         size="xs"
       >
         ({formatPercentage(props.pnlPct)})

@@ -120,6 +120,9 @@ export function useOptionsState() {
     get positionsError() {
       return readState().positionsError;
     },
+    get positionsLoading() {
+      return readState().positionsLoading;
+    },
     get filters() {
       return readState().filters;
     },

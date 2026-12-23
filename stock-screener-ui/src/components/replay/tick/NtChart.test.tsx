@@ -103,6 +103,13 @@ describe("NtChart disposal", () => {
     }
   });
 
+  it("delivers the imperative api through the callback ref exactly once", () => {
+    const seen: NtChartApi[] = [];
+    render(() => <NtChart bars={BARS} ref={(a) => seen.push(a)} />);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].getChart()).not.toBeNull();
+  });
+
   it("recreates the chart when height changes and only removes the old one", () => {
     const [height, setHeight] = createSignal(300);
     const { unmount } = render(() => <NtChart bars={BARS} height={height()} />);

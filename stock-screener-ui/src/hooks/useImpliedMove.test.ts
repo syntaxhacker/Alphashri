@@ -2,7 +2,7 @@
 import { describe, expect, test, beforeEach, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { renderSolidHook } from "../test-utils/solidRenderHook";
-import { useImpliedMove, __clearImpliedMoveCache } from "./useImpliedMove";
+import { useImpliedMove, __clearImpliedMoveCache, __impliedMoveCacheKeys } from "./useImpliedMove";
 import * as optionsDock from "@/api/optionsDock";
 import { isMarketOpenNow } from "@/state/holidays";
 
@@ -547,5 +547,55 @@ describe("useImpliedMove", () => {
     await new Promise((r) => setTimeout(r, 10));
 
     expect(result.current.data()?.symbol).toBe("HINDZINC");
+  });
+
+  test("drops an expired entry while its refetch is in flight", async () => {
+    let clock = 1_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      mockFetchUnderlying.mockResolvedValue(mockUnderlying());
+      mockFetchChain.mockResolvedValue(mockChain());
+
+      const first = renderSolidHook(() =>
+        useImpliedMove(() => "HINDZINC", { enabled: () => true, refreshKey: () => 0 }),
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      expect(__impliedMoveCacheKeys()).toEqual(["HINDZINC"]);
+      first.unmount();
+
+      // Past the 15s live TTL: the next read must discard, not keep, the entry.
+      clock += 16_000;
+      const refetch = deferred<optionsDock.UnderlyingInfo | null>();
+      mockFetchUnderlying.mockReturnValueOnce(refetch.promise);
+      renderSolidHook(() =>
+        useImpliedMove(() => "HINDZINC", { enabled: () => true, refreshKey: () => 0 }),
+      );
+      await new Promise((r) => setTimeout(r, 0));
+      expect(__impliedMoveCacheKeys()).toEqual([]);
+
+      refetch.resolve(mockUnderlying());
+      await new Promise((r) => setTimeout(r, 10));
+      expect(__impliedMoveCacheKeys()).toEqual(["HINDZINC"]);
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  test("caps the cache at 64 symbols, evicting the least-recently-read", async () => {
+    mockFetchUnderlying.mockResolvedValue(mockUnderlying());
+    mockFetchChain.mockResolvedValue(mockChain());
+
+    for (let i = 0; i < 65; i++) {
+      const hook = renderSolidHook(() =>
+        useImpliedMove(() => `SYM${i}`, { enabled: () => true, refreshKey: () => 0 }),
+      );
+      await new Promise((r) => setTimeout(r, 0));
+      hook.unmount();
+    }
+
+    const keys = __impliedMoveCacheKeys();
+    expect(keys).toHaveLength(64);
+    expect(keys).not.toContain("SYM0");
+    expect(keys).toContain("SYM64");
   });
 });

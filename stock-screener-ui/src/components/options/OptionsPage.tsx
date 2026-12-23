@@ -19,6 +19,7 @@ interface OptionsPageProps {
   selectedUnderlying: string;
   selectedExpiry: string;
   loading: boolean;
+  positionsLoading?: boolean;
   error: string | null;
   positionsError?: string | null;
   filters: any;
@@ -148,7 +149,7 @@ export function OptionsPage(props: OptionsPageProps) {
               >
                 <PositionsPanel
                   positions={props.positions || []}
-                  loading={props.loading}
+                  loading={props.positionsLoading ?? false}
                   error={props.positionsError ?? null}
                 />
               </div>

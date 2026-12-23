@@ -714,10 +714,15 @@ export function OptionChainTable(props: OptionChainTableProps) {
                   className={`cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]${isATM() ? " chain-row-atm" : ""}`}
                   role="button"
                   tabIndex={0}
+                  aria-keyshortcuts="Enter Shift+Enter"
                   onKeyDown={(event: KeyboardEvent) => {
                     if (event.key !== "Enter" && event.key !== " " && event.key !== "Spacebar") return;
                     event.preventDefault();
-                    const contract = row().ce ?? row().pe;
+                    // One tab stop per row, both legs reachable: Enter opens the
+                    // CE side (the mouse's default cell), Shift+Enter the PE side.
+                    // Nesting a focusable button per cell inside role="button"
+                    // would be worse for screen readers than this shortcut.
+                    const contract = event.shiftKey ? (row().pe ?? row().ce) : (row().ce ?? row().pe);
                     if (contract) props.onRowClick(contract);
                   }}
                   data-atm={isATM() ? "true" : undefined}

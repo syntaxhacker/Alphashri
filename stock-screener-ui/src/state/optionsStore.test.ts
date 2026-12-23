@@ -534,6 +534,14 @@ function createMockPosition(overrides: Partial<Position> = {}): Position {
   };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 describe("fetchPositions", () => {
   afterEach(() => {
     vi.clearAllMocks();
@@ -542,6 +550,7 @@ describe("fetchPositions", () => {
     state.error = null;
     state.positionsError = null;
     state.loading = false;
+    state.positionsLoading = false;
   });
 
   it("keeps prior positions as stale data and sets positionsError when the refresh fails", async () => {
@@ -558,7 +567,7 @@ describe("fetchPositions", () => {
     expect(getOptionsState().positions).toEqual([kept]);
     expect(getOptionsState().positionsError).toContain("UPSTOX_ANALYTICS_TOKEN");
     expect(getOptionsState().error).toBeNull();
-    expect(getOptionsState().loading).toBe(false);
+    expect(getOptionsState().positionsLoading).toBe(false);
   });
 
   it("keeps a positions auth failure out of the chain error (analytics reads still work)", async () => {
@@ -574,7 +583,7 @@ describe("fetchPositions", () => {
     expect(getOptionsState().positions).toEqual([kept]);
     expect(getOptionsState().error).toBeNull();
     expect((getOptionsState() as any).positionsError).toBe("Reconnect Upstox in Settings");
-    expect(getOptionsState().loading).toBe(false);
+    expect(getOptionsState().positionsLoading).toBe(false);
   });
 
   it("treats a typed upstox_auth_required 401 as quiet empty positions, with no console.error", async () => {
@@ -592,7 +601,7 @@ describe("fetchPositions", () => {
     expect(getOptionsState().positions).toEqual([]);
     expect(getOptionsState().positionsError).toBeNull();
     expect(getOptionsState().error).toBeNull();
-    expect(getOptionsState().loading).toBe(false);
+    expect(getOptionsState().positionsLoading).toBe(false);
     expect(consoleSpy).not.toHaveBeenCalled();
     consoleSpy.mockRestore();
   });
@@ -609,6 +618,41 @@ describe("fetchPositions", () => {
     expect(getOptionsState().positions).toEqual([fresh]);
     expect(getOptionsState().positionsError).toBeNull();
     expect(getOptionsState().error).toBe("CHAIN-SENTINEL");
+  });
+
+  it("does not clear an in-flight chain spinner when a positions read settles", async () => {
+    const state = getOptionsState() as any;
+    state.loading = true;
+    const pending = deferred<{ status: string; positions: Position[] }>();
+    vi.mocked(getPositions).mockReturnValueOnce(pending.promise);
+
+    const read = fetchPositions();
+    expect(getOptionsState().positionsLoading).toBe(true);
+
+    pending.resolve({ status: "ok", positions: [createMockPosition()] });
+    await read;
+
+    expect(getOptionsState().positionsLoading).toBe(false);
+    expect(getOptionsState().loading).toBe(true);
+  });
+
+  it("keeps the newest positions when an older read settles last", async () => {
+    const older = deferred<{ status: string; positions: Position[] }>();
+    const newer = deferred<{ status: string; positions: Position[] }>();
+    vi.mocked(getPositions)
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+
+    const first = fetchPositions();
+    const second = fetchPositions();
+
+    newer.resolve({ status: "ok", positions: [createMockPosition({ trading_symbol: "NEW" })] });
+    await second;
+    older.resolve({ status: "ok", positions: [createMockPosition({ trading_symbol: "OLD" })] });
+    await first;
+
+    expect(getOptionsState().positions.map((p) => p.trading_symbol)).toEqual(["NEW"]);
+    expect(getOptionsState().positionsLoading).toBe(false);
   });
 });
 

@@ -58,9 +58,13 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
       setSymbolOptions([]);
       return;
     }
+    // The debounce cancels the timer, not the request: a slower earlier search
+    // must not overwrite the options for the current query.
+    let cancelled = false;
     const timer = setTimeout(() => {
       searchSymbols(q, 20)
         .then((results) => {
+          if (cancelled) return;
           setSymbolOptions(
             results.map((r) => ({
               value: r.symbol,
@@ -69,10 +73,16 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
           );
         })
         .catch((err) => {
+          if (cancelled) return;
           console.error("Failed to search symbols:", err);
+          // An honest empty dropdown beats stale options for the old query.
+          setSymbolOptions([]);
         });
     }, 300);
-    onCleanup(() => clearTimeout(timer));
+    onCleanup(() => {
+      cancelled = true;
+      clearTimeout(timer);
+    });
   });
 
   const holidaySnap = useStoreSnapshot(subscribeToHolidays, getHolidayState);

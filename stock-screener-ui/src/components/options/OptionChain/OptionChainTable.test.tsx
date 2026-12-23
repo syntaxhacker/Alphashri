@@ -154,6 +154,27 @@ describe("OptionChainTable", () => {
     expect(screen.getByTestId("options-chain-table")).toBeInTheDocument();
   });
 
+  it("lets the keyboard open the PE side with Shift+Enter", () => {
+    const onRowClick = vi.fn();
+    const ce = makeContract({ strike: 24500 });
+    const pe = makeContract({ strike: 24500, type: "PE" });
+    render(() => (
+      <OptionChainTable
+        {...defaultProps}
+        onRowClick={onRowClick}
+        spotPrice={24500}
+        strikeMatrix={[{ strike: 24500, ce, pe }]}
+      />
+    ));
+    const row = screen.getByTestId("options-chain-row-24500");
+
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(onRowClick).toHaveBeenLastCalledWith(ce);
+
+    fireEvent.keyDown(row, { key: "Enter", shiftKey: true });
+    expect(onRowClick).toHaveBeenLastCalledWith(pe);
+  });
+
   it("renders table header with CALLS, STRIKE, PUTS labels", () => {
     render(() => <OptionChainTable {...defaultProps} strikeMatrix={[]} />,
     );
