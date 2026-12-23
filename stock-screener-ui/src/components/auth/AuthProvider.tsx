@@ -2,6 +2,8 @@ import {
   createContext,
   createEffect,
   createSignal,
+  onCleanup,
+  onMount,
   useContext,
   type JSX,
 } from "solid-js";
@@ -9,11 +11,24 @@ import { Box } from "@/ui";
 
 import { apiErrorFromResponse } from "@/api/apiError";
 import { API_BASE } from "@/api/config";
-import { fetchWithAuth } from "@/state/auth";
-const TOKEN_KEY = "alphashri_token";
-const REFRESH_TOKEN_KEY = "alphashri_refresh_token";
-const USER_KEY = "alphashri_user";
-const RETURN_TO_KEY = "alphashri_auth_return_to";
+import {
+  endSession,
+  fetchWithAuth,
+  getAccessToken,
+  getRefreshToken,
+  getStoredUser,
+  setStoredUser,
+  setTokens,
+  type User,
+} from "@/state/auth";
+import {
+  AUTH_RETURN_TO_KEY,
+  AUTH_TOKEN_KEY,
+  SESSION_ENDED_EVENT,
+  broadcastSessionReset,
+} from "@/state/session";
+
+export type { User };
 
 // In-memory mirror so the return path survives when sessionStorage is
 // unavailable (storage disabled, private modes, SSR).
@@ -55,7 +70,7 @@ export function rememberReturnTo(target: string = currentUrl()): void {
   }
   memoryReturnTo = safe;
   try {
-    window.sessionStorage.setItem(RETURN_TO_KEY, safe);
+    window.sessionStorage.setItem(AUTH_RETURN_TO_KEY, safe);
   } catch {
     // The in-memory copy is enough for this tab.
   }
@@ -65,8 +80,8 @@ export function rememberReturnTo(target: string = currentUrl()): void {
 export function takeReturnTo(): string | null {
   let raw = memoryReturnTo;
   try {
-    raw = window.sessionStorage.getItem(RETURN_TO_KEY) ?? raw;
-    window.sessionStorage.removeItem(RETURN_TO_KEY);
+    raw = window.sessionStorage.getItem(AUTH_RETURN_TO_KEY) ?? raw;
+    window.sessionStorage.removeItem(AUTH_RETURN_TO_KEY);
   } catch {
     // Fall back to the in-memory copy.
   }
@@ -91,19 +106,10 @@ export function restoreReturnTo(): string | null {
 export function clearReturnTo(): void {
   memoryReturnTo = null;
   try {
-    window.sessionStorage.removeItem(RETURN_TO_KEY);
+    window.sessionStorage.removeItem(AUTH_RETURN_TO_KEY);
   } catch {
     // Nothing to clear.
   }
-}
-
-export interface User {
-  id: number;
-  email: string;
-  display_name: string | null;
-  initial_capital: number;
-  created_at: string;
-  is_admin?: boolean;
 }
 
 interface AuthContextType {
@@ -133,38 +139,6 @@ export function useAuth(): AuthContextType {
   return context;
 }
 
-function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
-}
-function getStoredRefreshToken(): string | null {
-  return localStorage.getItem(REFRESH_TOKEN_KEY);
-}
-
-function setStoredTokens(access: string, refresh: string): void {
-  localStorage.setItem(TOKEN_KEY, access);
-  localStorage.setItem(REFRESH_TOKEN_KEY, refresh);
-}
-
-function getStoredUser(): User | null {
-  const raw = localStorage.getItem(USER_KEY);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-function setStoredUser(user: User): void {
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
-}
-
-function clearStoredAuth(): void {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(REFRESH_TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
-}
-
 async function fetchMe(fetchFn: (url: string) => Promise<Response>): Promise<User | null> {
   const res = await fetchFn(`${API_BASE}/api/auth/me`);
   if (!res.ok) return null;
@@ -186,16 +160,14 @@ export function AuthProvider(props: { children?: JSX.Element }) {
   const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
   const [retryAfterMs, setRetryAfterMs] = createSignal<number | null>(null);
-  const authed = () => !!user() && !!getStoredToken();
+  const authed = () => !!user() && !!getAccessToken();
   // The URL this app booted at, captured before any router can normalise it.
   // If the session turns out to be missing or expired, this is where login
   // should return instead of the default route.
   const entryUrl = currentUrl();
 
-  const getAccessToken = () => getStoredToken();
-
   const refreshTokens = async (): Promise<boolean> => {
-    const rt = getStoredRefreshToken();
+    const rt = getRefreshToken();
     if (!rt) return false;
     try {
       const res = await fetch(`${API_BASE}/api/auth/refresh`, {
@@ -205,7 +177,7 @@ export function AuthProvider(props: { children?: JSX.Element }) {
       });
       if (!res.ok) return false;
       const data = await res.json();
-      setStoredTokens(data.access_token, data.refresh_token);
+      setTokens(data.access_token, data.refresh_token);
       return true;
     } catch {
       return false;
@@ -213,7 +185,7 @@ export function AuthProvider(props: { children?: JSX.Element }) {
   };
 
   const checkAuth = async () => {
-    const token = getStoredToken();
+    const token = getAccessToken();
     const storedUser = getStoredUser();
     if (!token) {
       rememberReturnTo(entryUrl);
@@ -231,7 +203,7 @@ export function AuthProvider(props: { children?: JSX.Element }) {
       if (userData) setUser(userData);
       else {
         rememberReturnTo(entryUrl);
-        clearStoredAuth();
+        endSession();
         setUser(null);
       }
     } catch {
@@ -243,6 +215,36 @@ export function AuthProvider(props: { children?: JSX.Element }) {
 
   createEffect(() => {
     void checkAuth();
+  });
+
+  // Follow session changes made in other tabs. The token key is the storage
+  // event that identifies a login, logout or refresh rotation; without this a
+  // tab logged out elsewhere keeps rendering the previous user's data.
+  onMount(() => {
+    const onStorage = (event: StorageEvent) => {
+      // A null key is a full storage.clear().
+      if (event.key !== AUTH_TOKEN_KEY && event.key !== null) return;
+      if (!getAccessToken()) {
+        clearReturnTo();
+        setUser(null);
+        broadcastSessionReset();
+        return;
+      }
+      const stored = getStoredUser();
+      // Same user, new token (refresh rotation): keep the warm caches.
+      if (stored && stored.id === user()?.id) return;
+      // Another account signed in: drop the previous user's caches first.
+      broadcastSessionReset();
+      void checkAuth();
+    };
+    // `state/auth` ends the session when a refresh is rejected; mirror it here.
+    const onSessionEnded = () => setUser(null);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(SESSION_ENDED_EVENT, onSessionEnded);
+    onCleanup(() => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(SESSION_ENDED_EVENT, onSessionEnded);
+    });
   });
 
   const authenticate = async (
@@ -282,7 +284,7 @@ export function AuthProvider(props: { children?: JSX.Element }) {
           setError(msg);
           return { success: false, error: msg };
         }
-        setStoredTokens(data.access_token, data.refresh_token);
+        setTokens(data.access_token, data.refresh_token);
         const userData = await fetchMe(async (url) =>
           fetch(url, { headers: { Authorization: `Bearer ${data.access_token}` } }),
         );
@@ -313,7 +315,7 @@ export function AuthProvider(props: { children?: JSX.Element }) {
 
   const logout = async () => {
     try {
-      const rt = getStoredRefreshToken();
+      const rt = getRefreshToken();
       if (rt)
         await fetchWithAuth(`${API_BASE}/api/auth/logout`, {
           method: "POST",
@@ -323,9 +325,10 @@ export function AuthProvider(props: { children?: JSX.Element }) {
     } catch {
       void 0;
     }
-    clearStoredAuth();
     // Do not carry one session's destination into the next login.
     clearReturnTo();
+    // Storage, the legacy auth store and every registered per-user cache.
+    endSession();
     setUser(null);
   };
 

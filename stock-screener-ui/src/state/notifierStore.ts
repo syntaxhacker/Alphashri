@@ -18,6 +18,7 @@ import { showNotification } from "@/ui/notifications";
 import { isAbortError } from "../api/apiError";
 import { deepEqual } from "../utils/equality";
 import { getAccessToken } from "./auth";
+import { onSessionReset } from "./session";
 import { getSseLeaderState, startSseLeaderElection, subscribeSseLeader } from "./sseLeader";
 import {
   PollingTransport,
@@ -758,3 +759,5 @@ export function __resetNotifierStore(): void {
   resetNotifierApiCache();
   setNotifierStore(createInitialState());
 }
+
+onSessionReset(__resetNotifierStore);

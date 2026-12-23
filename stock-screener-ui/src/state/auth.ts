@@ -1,10 +1,15 @@
 import { createSubscriber } from "./createSubscriber";
+import {
+  AUTH_REFRESH_TOKEN_KEY,
+  AUTH_TOKEN_KEY,
+  AUTH_USER_KEY,
+  SESSION_ENDED_EVENT,
+  broadcastSessionReset,
+  clearUserScopedStorage,
+} from "./session";
 
 import { ApiError, apiErrorFromResponse, asApiError, isAbortError } from "@/api/apiError";
 import { API_BASE } from "@/api/config";
-const TOKEN_KEY = "alphashri_token";
-const REFRESH_TOKEN_KEY = "alphashri_refresh_token";
-const USER_KEY = "alphashri_user";
 const REFRESH_ENDPOINT = "/api/auth/refresh";
 // Refresh ahead of expiry: a token with 5 minutes left cannot finish every in-flight call.
 const REFRESH_SKEW_MS = 300_000;
@@ -15,6 +20,7 @@ export interface User {
   display_name: string | null;
   initial_capital: number;
   created_at: string;
+  is_admin?: boolean;
 }
 
 interface AuthState {
@@ -40,22 +46,38 @@ function updateState(newState: Partial<AuthState>): void {
 }
 
 export function getAccessToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  return localStorage.getItem(AUTH_TOKEN_KEY);
 }
 
 export function getRefreshToken(): string | null {
-  return localStorage.getItem(REFRESH_TOKEN_KEY);
+  return localStorage.getItem(AUTH_REFRESH_TOKEN_KEY);
 }
 
 export function setTokens(accessToken: string, refreshToken: string): void {
-  localStorage.setItem(TOKEN_KEY, accessToken);
-  localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  localStorage.setItem(AUTH_TOKEN_KEY, accessToken);
+  localStorage.setItem(AUTH_REFRESH_TOKEN_KEY, refreshToken);
 }
 
 export function clearTokens(): void {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(REFRESH_TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+  localStorage.removeItem(AUTH_REFRESH_TOKEN_KEY);
+  localStorage.removeItem(AUTH_USER_KEY);
+}
+
+/**
+ * Drop the whole session: stored credentials, in-memory auth state and every
+ * registered per-user cache. Only call it when the server proved the session
+ * is gone (401/403 from the auth endpoints or a Bearer challenge), never for a
+ * transient network or 5xx failure.
+ */
+export function endSession(): void {
+  clearTokens();
+  clearUserScopedStorage();
+  updateState({ isAuthenticated: false, user: null, loading: false, error: null });
+  broadcastSessionReset();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SESSION_ENDED_EVENT));
+  }
 }
 
 function base64UrlDecode(segment: string): string | null {
@@ -90,7 +112,7 @@ function isExpiringSoon(token: string, now: number = Date.now()): boolean {
 }
 
 export function getStoredUser(): User | null {
-  const userStr = localStorage.getItem(USER_KEY);
+  const userStr = localStorage.getItem(AUTH_USER_KEY);
   if (userStr) {
     try {
       return JSON.parse(userStr);
@@ -102,7 +124,7 @@ export function getStoredUser(): User | null {
 }
 
 export function setStoredUser(user: User): void {
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
 }
 
 function withAuthHeaders(options: RequestInit, token: string | null): RequestInit {
@@ -125,6 +147,16 @@ function withAuthHeaders(options: RequestInit, token: string | null): RequestIni
 // Refreshing these would either recurse or spend a refresh token on a dying session.
 const NO_PROACTIVE_REFRESH = [REFRESH_ENDPOINT, "/api/auth/logout"];
 
+/**
+ * A 401 from our own auth layer carries a Bearer challenge; a 401 from a
+ * broker/upstream route (Upstox token missing) does not, and must not log the
+ * user out of Alphashri.
+ */
+function isSessionRejection(response: Response): boolean {
+  const challenge = response.headers?.get?.("www-authenticate") ?? "";
+  return response.status === 401 && challenge.toLowerCase().includes("bearer");
+}
+
 async function fetchWithAuth(url: string, options: RequestInit = {}): Promise<Response> {
   const refreshable = !NO_PROACTIVE_REFRESH.some((path) => url.includes(path));
   let proactiveRefreshSucceeded = false;
@@ -141,12 +173,20 @@ async function fetchWithAuth(url: string, options: RequestInit = {}): Promise<Re
   // A token minted seconds ago that is still rejected means the session is gone;
   // refreshing again would just burn another rotation on the same failure.
   if (response.status !== 401 || !refreshable || proactiveRefreshSucceeded) {
+    if (proactiveRefreshSucceeded && isSessionRejection(response)) endSession();
     return response;
   }
-  if (!getRefreshToken() || !(await refreshTokensOnce())) {
+  if (!getRefreshToken()) {
+    if (isSessionRejection(response)) endSession();
     return response;
   }
-  return fetch(url, withAuthHeaders(options, getAccessToken()));
+  if (!(await refreshTokensOnce())) {
+    // A rejected refresh already ended the session; a network/5xx failure did not.
+    return response;
+  }
+  const retried = await fetch(url, withAuthHeaders(options, getAccessToken()));
+  if (isSessionRejection(retried)) endSession();
+  return retried;
 }
 
 async function authenticateWithEndpoint(
@@ -348,6 +388,9 @@ async function performRefresh(): Promise<boolean> {
     });
 
     if (!response.ok) {
+      // A rejected refresh token means the session is gone for good; a 5xx or
+      // network failure is transient and must keep the user logged in.
+      if (response.status === 401 || response.status === 403) endSession();
       return false;
     }
 

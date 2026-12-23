@@ -4,6 +4,7 @@ import { render, screen, cleanup, waitFor, fireEvent } from "@solidjs/testing-li
 import "@testing-library/jest-dom/vitest";
 import { UIProvider } from "@/ui";
 import { AuthProvider, clearReturnTo, useAuth } from "./AuthProvider";
+import { onSessionReset, SESSION_ENDED_EVENT } from "@/state/session";
 
 const TOKEN_KEY = "alphashri_token";
 const REFRESH_TOKEN_KEY = "alphashri_refresh_token";
@@ -483,5 +484,108 @@ describe("AuthProvider2", () => {
       "/backtest?x=1#y",
     );
     expect(sessionStorage.getItem("alphashri_auth_return_to")).toBeNull();
+  });
+
+  it("logout clears every auth location and every registered per-user cache", async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({}),
+    });
+    renderWithProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-loading")).toHaveTextContent("false");
+    });
+
+    localStorage.setItem(TOKEN_KEY, "test-token");
+    localStorage.setItem(REFRESH_TOKEN_KEY, "test-refresh");
+    localStorage.setItem(USER_KEY, JSON.stringify({ id: 1, email: "test@test.com" }));
+    localStorage.setItem("premium-paper-trades", "[]");
+    sessionStorage.setItem("alphashri_auth_return_to", "/backtest");
+    const reset = vi.fn();
+    const off = onSessionReset(reset);
+
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) });
+    await fireEvent.click(screen.getByTestId("btn-logout"));
+
+    await waitFor(() => {
+      expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+      expect(localStorage.getItem(REFRESH_TOKEN_KEY)).toBeNull();
+      expect(localStorage.getItem(USER_KEY)).toBeNull();
+      expect(localStorage.getItem("premium-paper-trades")).toBeNull();
+      expect(sessionStorage.getItem("alphashri_auth_return_to")).toBeNull();
+    });
+    expect(reset).toHaveBeenCalled();
+    off();
+  });
+
+  it("logs this tab out when another tab clears the token", async () => {
+    localStorage.setItem(TOKEN_KEY, "test-token");
+    localStorage.setItem(USER_KEY, JSON.stringify({ id: 1, email: "stored@test.com" }));
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: 1, email: "stored@test.com" }),
+    });
+    renderWithProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-user")).toHaveTextContent("stored@test.com");
+    });
+
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    window.dispatchEvent(new StorageEvent("storage", { key: TOKEN_KEY, newValue: null }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-authenticated")).toHaveTextContent("false");
+      expect(screen.getByTestId("auth-user")).toHaveTextContent("null");
+    });
+  });
+
+  it("adopts another tab's login as a different user and drops the old caches", async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({}),
+    });
+    renderWithProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-loading")).toHaveTextContent("false");
+    });
+
+    const reset = vi.fn();
+    const off = onSessionReset(reset);
+    localStorage.setItem(TOKEN_KEY, "other-token");
+    localStorage.setItem(USER_KEY, JSON.stringify({ id: 2, email: "other@test.com" }));
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: 2, email: "other@test.com" }),
+    });
+    window.dispatchEvent(new StorageEvent("storage", { key: TOKEN_KEY, newValue: "other-token" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-user")).toHaveTextContent("other@test.com");
+    });
+    expect(reset).toHaveBeenCalled();
+    off();
+  });
+
+  it("logs out when a refresh rejection ends the session", async () => {
+    localStorage.setItem(TOKEN_KEY, "test-token");
+    localStorage.setItem(USER_KEY, JSON.stringify({ id: 1, email: "stored@test.com" }));
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: 1, email: "stored@test.com" }),
+    });
+    renderWithProvider();
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-user")).toHaveTextContent("stored@test.com");
+    });
+
+    window.dispatchEvent(new Event(SESSION_ENDED_EVENT));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-authenticated")).toHaveTextContent("false");
+      expect(screen.getByTestId("auth-user")).toHaveTextContent("null");
+    });
   });
 });

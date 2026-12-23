@@ -1,4 +1,5 @@
 import { createFieldSubscriber } from "./createSubscriber";
+import { onSessionReset } from "./session";
 import { deepEqual } from "../utils/equality";
 import type {
   ReplayConfig,
@@ -245,3 +246,5 @@ export function reset() {
   pendingFields.clear();
   notify(ALL_FIELDS);
 }
+
+onSessionReset(reset);

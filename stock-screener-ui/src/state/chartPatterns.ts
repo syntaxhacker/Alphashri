@@ -6,6 +6,7 @@
  */
 
 import { createFieldSubscriber } from "./createSubscriber";
+import { onSessionReset } from "./session";
 import { API_BASE } from "../api/config";
 import { fetchWithAuth } from "./auth";
 import { ApiError, asApiError, isAbortError } from "../api/apiError";
@@ -2385,3 +2386,5 @@ export function resetChartPatternsState(): void {
   state = createInitialState();
   notify(ALL_FIELDS);
 }
+
+onSessionReset(resetChartPatternsState);
