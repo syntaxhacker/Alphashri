@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/html-vite";
-import { createSignal, onCleanup, Show } from "solid-js";
-import { Text } from "@/ui";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { Box, Text } from "@/ui";
 import { ThemeBoard } from "@/components/market/ThemeBoard";
 import type { SectorGroup, SectorGroupsPayload, SectorPeriod } from "@/types/sector";
 import type { ThemeDetailResponse } from "@/types/rotation";
@@ -33,24 +33,48 @@ const DETAIL: ThemeDetailResponse = {
 
 type Scenario = "data" | "empty" | "loading" | "error";
 
+/** Every period the board's own control can cycle through. */
+const LIVE_PERIODS: SectorPeriod[] = ["1D", "1W", "1M", "3M", "6M", "YTD", "1Y"];
+
+/**
+ * Same themes, order and counts as the frozen fixture; only `change` moves on a
+ * deterministic wave, so every refetch retargets the bar springs.
+ */
+function liveGroups(period: SectorPeriod, call: number): SectorGroup[] {
+  const phase = call * 0.8 + LIVE_PERIODS.indexOf(period) * 0.5;
+  return THEME_GROUPS.map((group, index) => ({
+    ...group,
+    change: Number((group.change + Math.sin(phase + index * 0.7) * 2.2).toFixed(2)),
+  }));
+}
+
+type GroupsFor = (period: SectorPeriod, call: number) => SectorGroup[];
+
 /**
  * ThemeBoard owns its fetches (the test suite mocks `@/api/sector` and
  * `@/api/rotation`), so the story intercepts only those two paths at the
  * network boundary and delegates everything else. No request leaves the page.
  */
-function stubThemeFetch(scenario: Scenario): () => void {
+function stubThemeFetch(scenario: Scenario, groupsFor?: GroupsFor): () => void {
+  let call = 0;
   const restoreGroups = stubFetchPath("/api/sector/groups", (url) => {
     if (scenario === "loading") return new Promise<Response>(() => {});
     if (scenario === "error") {
       return jsonResponse({ detail: "Theme feed unavailable in this frozen snapshot" }, 503);
     }
     const period = new URL(url, window.location.origin).searchParams.get("period") ?? "1D";
+    const groups =
+      scenario === "empty"
+        ? []
+        : groupsFor
+          ? groupsFor(period as SectorPeriod, call++)
+          : THEME_GROUPS;
     const payload: SectorGroupsPayload = {
       classify: "theme",
       period: period as SectorPeriod,
       market: "india",
       last_updated: "2026-11-20T10:00:00Z",
-      groups: scenario === "empty" ? [] : THEME_GROUPS,
+      groups,
     };
     return jsonResponse(payload);
   });
@@ -127,4 +151,65 @@ export const Loading: Story = {
 export const Error: Story = {
   name: "Error · request failed",
   render: () => themeStory("error", "Themes · error"),
+};
+
+/**
+ * Motion specimen: the board mounts once and stays mounted while its own
+ * period control advances, so each refetch retargets the bar springs in place
+ * (a remount would repaint instantly and hide the motion). The stub returns new
+ * `change` values per call; under prefers-reduced-motion the values still
+ * change and ThemeBoard snaps the bars by design.
+ */
+export const LiveTicks: Story = {
+  name: "Live · bars retarget every 1.5s",
+  render: () =>
+    solidStory(() => {
+      const restore = stubThemeFetch("data", liveGroups);
+      onCleanup(restore);
+      const [picked, setPicked] = createSignal<string | null>(null);
+      let host: HTMLElement | undefined;
+      let periodIndex = 0;
+
+      onMount(() => {
+        const timer = window.setInterval(() => {
+          const select = host?.querySelector<HTMLSelectElement>(
+            '[data-testid="theme-board-period"] select',
+          );
+          if (!select) return;
+          periodIndex = (periodIndex + 1) % LIVE_PERIODS.length;
+          select.value = LIVE_PERIODS[periodIndex]!;
+          // The @/ui Select listens on `input`; a real pick fires both.
+          select.dispatchEvent(new Event("input", { bubbles: true }));
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        }, 1500);
+        onCleanup(() => window.clearInterval(timer));
+      });
+
+      return (
+        <ChartStoryFrame
+          title="Themes · live retarget"
+          detail="stubbed /api/sector/groups · fresh change values on every period switch"
+        >
+          <Text size="xs" c="dimmed" mb={1} data-testid="theme-board-live-hint">
+            Bars retarget every 1.5 s as the period cycles 1D → 1W → 1M → 3M → 6M → YTD → 1Y ·
+            under prefers-reduced-motion the values still change and the bars snap.
+          </Text>
+          <Show when={picked()}>
+            <Text size="xs" c="dimmed">
+              Selected member: {picked()}
+            </Text>
+          </Show>
+          <Box ref={(el: HTMLElement) => (host = el)}>
+            <ChartStage height={CHART_STAGE_HEIGHT}>
+              <ThemeBoard
+                rows={MARKET_ROWS}
+                overallRows={MARKET_ROWS}
+                currency="INR"
+                onSymbolClick={setPicked}
+              />
+            </ChartStage>
+          </Box>
+        </ChartStoryFrame>
+      );
+    }),
 };
