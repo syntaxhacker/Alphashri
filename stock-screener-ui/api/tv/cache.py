@@ -480,3 +480,13 @@ def clear() -> None:
     with _failure_lock:
         _failures.clear()
         _failure_streak.clear()
+
+
+def cache_stats() -> dict:
+    """Retained entries/bytes/rows of the frame cache (read by the memory valve)."""
+    with _cache_lock:
+        return {
+            "entries": len(_cache),
+            "bytes": int(_cache.nbytes),
+            "rows": int(_cache.nrows),
+        }

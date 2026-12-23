@@ -287,6 +287,12 @@ class _BoundedTTLCache:
         while len(self._entries) > self._max_entries:
             self._entries.popitem(last=False)
 
+    def clear(self) -> None:
+        self._entries.clear()
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
 
 # Formatted chart payloads for /run cache hits, keyed by
 # (backtest cache key, chart options). The Redis/in-mem backtest cache only
@@ -301,6 +307,18 @@ _formatted_chart_cache = _BoundedTTLCache(max_entries=8, ttl_seconds=300)
 # to refetch Upstox and rebuild the whole payload every time; a short TTL
 # keeps toggles cheap while still picking up new trades/candles quickly.
 _chart_tf_cache = _BoundedTTLCache(max_entries=32, ttl_seconds=60)
+
+
+def _clear_chart_caches() -> None:
+    """Drop the in-memory chart payload caches (memory valve / operator reset)."""
+    _formatted_chart_cache.clear()
+    _chart_tf_cache.clear()
+
+
+def _chart_cache_stats() -> dict:
+    """Entry counts of the chart payload caches (read by the memory valve)."""
+    return {"entries": len(_formatted_chart_cache) + len(_chart_tf_cache)}
+
 
 _BACKTEST_TF_MINUTES_TO_ID = {
     1: "1m", 5: "5m", 15: "15m", 30: "30m", 60: "1h",

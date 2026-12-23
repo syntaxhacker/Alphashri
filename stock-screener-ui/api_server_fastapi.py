@@ -2738,10 +2738,13 @@ def resource_sample(proc_status: str = "/proc/self/status", fd_dir: str = "/proc
 
 
 async def resource_monitor_task():
-    """Log RSS/threads/fds periodically so an overnight death is diagnosable.
+    """Log RSS/threads/fds periodically and run the memory high-water valve.
 
     An OOM kill leaves nothing in the app log; the last sample before it is the
-    only in-process evidence of growth. Disable with RESOURCE_LOG_INTERVAL_SEC=0.
+    only in-process evidence of growth. The valve (api/resource_valve.py) adds
+    the bounded response: above RESOURCE_MONITOR_RSS_WARN_MB it logs one
+    structured warning and sheds rebuildable caches. Disable logging with
+    RESOURCE_LOG_INTERVAL_SEC=0; the valve is off unless its threshold is set.
     """
     import os
 
@@ -2749,20 +2752,39 @@ async def resource_monitor_task():
         interval = int(os.environ.get("RESOURCE_LOG_INTERVAL_SEC", "300"))
     except (TypeError, ValueError):
         interval = 300
-    if interval <= 0 or _ci_mode():
+    if _ci_mode():
         return
+
+    from api.resource_valve import MemoryValve
+
+    valve = MemoryValve.from_env()
+    tick = valve.check_interval_sec(interval)
+    if tick <= 0:
+        return
+    next_log = 0.0
     while True:
         try:
             sample = resource_sample()
-            print(
-                f"[resources] rss_mb={sample['rss_mb']} "
-                f"threads={sample['threads']} fds={sample['fds']}"
-            )
-            await asyncio.sleep(interval)
+            now = time.monotonic()
+            if interval > 0 and now >= next_log:
+                print(
+                    f"[resources] rss_mb={sample['rss_mb']} "
+                    f"threads={sample['threads']} fds={sample['fds']}"
+                )
+                next_log = now + interval
+            if valve.enabled:
+                # Shedding takes cache locks; keep it off the event loop.
+                event = await asyncio.to_thread(valve.observe, sample["rss_mb"])
+                if event:
+                    _server_logger.warning(
+                        "memory high-water valve: %s",
+                        json.dumps(event, sort_keys=True),
+                    )
+            await asyncio.sleep(tick)
         except asyncio.CancelledError:
             break
         except Exception:
-            await asyncio.sleep(interval)
+            await asyncio.sleep(tick)
 
 
 async def db_backup_task():

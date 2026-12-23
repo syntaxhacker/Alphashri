@@ -726,3 +726,8 @@ def clear_cache() -> None:
     """Test hook: drop the payload cache and the shared India frame."""
     _cache.clear()
     invalidate(_INDIA_FRAME)
+
+
+def cache_stats() -> dict:
+    """Entry count of the bounded payload cache (read by the memory valve)."""
+    return {"entries": len(_cache)}
