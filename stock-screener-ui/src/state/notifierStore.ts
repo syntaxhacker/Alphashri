@@ -16,6 +16,7 @@ import { getOwner, onCleanup } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { showNotification } from "@/ui/notifications";
 import { isAbortError } from "../api/apiError";
+import { deepEqual } from "../utils/equality";
 import { getAccessToken } from "./auth";
 import { getSseLeaderState, startSseLeaderElection, subscribeSseLeader } from "./sseLeader";
 import {
@@ -202,7 +203,11 @@ function mergePollPage(page: NotifierEvent[]): void {
   const pageIds = new Set(page.map((event) => event.id));
   const retained = notifierStore.events.filter((event) => !pageIds.has(event.id));
   const nextEvents = [...page, ...retained].slice(0, MAX_RETAINED_EVENTS);
-  setNotifierStore("events", nextEvents);
+  // The poll re-delivers the newest page every 15s (and the tombstone path can
+  // race it); when the merged feed is content-equal, replacing the array would
+  // wake every events subscriber (drawer grouping, badge memos, For lists) for
+  // nothing. Keeping the old array also keeps row identities stable.
+  if (!deepEqual(nextEvents, notifierStore.events)) setNotifierStore("events", nextEvents);
   rebuildEventIds(nextEvents);
   if (hasSeededEvents) {
     // Page order is newest-first; toast oldest arrival first.

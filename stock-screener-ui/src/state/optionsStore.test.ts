@@ -858,3 +858,51 @@ describe("fetchChain underlying-switch race", () => {
     expect(getOptionsState().levels).toBeNull();
   });
 });
+
+describe("equal-content writes stay quiet", () => {
+  beforeEach(() => {
+    __resetOptionsStore();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    __resetOptionsStore();
+    vi.clearAllMocks();
+  });
+
+  it("does not notify filters or expiry subscribers when the value is unchanged", () => {
+    const onFilters = vi.fn();
+    const onExpiry = vi.fn();
+    const offFilters = subscribeToFields(["filters"], onFilters);
+    const offExpiry = subscribeToFields(["selectedExpiry"], onExpiry);
+    try {
+      setExpiry("2026-02-27");
+      setExpiry("2026-02-27");
+      expect(onExpiry).toHaveBeenCalledTimes(1);
+
+      setFilters({ optionType: "CE" });
+      // Re-applying the same values still builds a fresh filters object.
+      setFilters({});
+      expect(onFilters).toHaveBeenCalledTimes(1);
+
+      resetFilters();
+      resetFilters();
+      expect(onFilters).toHaveBeenCalledTimes(2);
+    } finally {
+      offFilters();
+      offExpiry();
+    }
+  });
+
+  it("does not re-notify the error field for the same failure twice", async () => {
+    const onError = vi.fn();
+    const off = subscribeToFields(["error"], onError);
+    try {
+      await fetchChain();
+      await fetchChain();
+      expect(onError).toHaveBeenCalledTimes(1);
+    } finally {
+      off();
+    }
+  });
+});

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRoot } from "solid-js";
+import { createMemo, createRoot } from "solid-js";
 
 const { mockFetchWithAuth, mockGetAccessToken, mockShowNotification, sseLeader } = vi.hoisted(() => {
   const mockFetchWithAuth = vi.fn();
@@ -241,6 +241,31 @@ describe("pollNotifierOnce", () => {
     expect(notifierStore.cursor).toBe("cur-2");
     expect(notifierStore.error).toBeNull();
     expect(notifierStore.loading).toBe(false);
+  });
+
+  it("does not re-run events subscribers when a poll returns the same page", async () => {
+    const server = installServer();
+    server.events = [serverEvent({ id: 2 }), serverEvent({ id: 1 })];
+    let runs = 0;
+    let read!: () => unknown;
+    const dispose = createRoot((d) => {
+      const seen = createMemo(() => {
+        runs += 1;
+        return notifierStore.events;
+      });
+      read = seen;
+      return d;
+    });
+    try {
+      read();
+      await pollNotifierOnce();
+      read();
+      await pollNotifierOnce();
+      read();
+      expect(runs).toBe(2);
+    } finally {
+      dispose();
+    }
   });
 
   it("skips network entirely with no auth token, then polls once a token appears", async () => {

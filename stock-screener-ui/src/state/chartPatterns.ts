@@ -43,6 +43,7 @@ import type { JobStatusFrame } from "../api/chartPatterns";
 import { normalizeFilterArray, normalizeSymbolList } from "../api/queryParams";
 import { normalizeHomeMarket } from "../config/homeMarket";
 import { clampLookbackBars } from "../config/patterns";
+import { deepEqual } from "../utils/equality";
 import { parseUtcTimestampMs } from "../utils/ui-helpers";
 import {
   evictPatternMatrixCache,
@@ -745,7 +746,13 @@ function patch(partial: Partial<ChartPatternsState>): void {
   // action's `error: null`) must not wake the whole panel tree.
   const fields: ChartPatternsField[] = [];
   for (const field of Object.keys(next) as ChartPatternsField[]) {
-    if (!Object.is(state[field], next[field])) fields.push(field);
+    // The job poll rebuilds its DTO every 2-10s tick; only its content matters
+    // to consumers (all read fields), so a content-equal frame stays quiet.
+    const unchanged =
+      field === "job"
+        ? deepEqual(state.job, next.job ?? null)
+        : Object.is(state[field], next[field]);
+    if (!unchanged) fields.push(field);
   }
   if (fields.length === 0) return;
   state = { ...state, ...next };

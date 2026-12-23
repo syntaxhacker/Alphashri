@@ -14,6 +14,7 @@ import {
   getPositions,
 } from "../api/upstoxOptions";
 import { getMoneyness } from "../utils/options";
+import { deepEqual } from "../utils/equality";
 import { createFieldSubscriber } from "./createSubscriber";
 
 export interface OptionsFilters {
@@ -107,16 +108,19 @@ export function getOptionsState(): OptionsStore {
 }
 
 function setLoading(loading: boolean): void {
+  if (state.loading === loading) return;
   state = { ...state, loading };
   notify(["loading"]);
 }
 
 function setPositionsLoading(loading: boolean): void {
+  if (state.positionsLoading === loading) return;
   state = { ...state, positionsLoading: loading };
   notify(["positionsLoading"]);
 }
 
 function setError(error: string | null): void {
+  if (state.error === error) return;
   state = { ...state, error };
   notify(["error"]);
 }
@@ -154,19 +158,20 @@ export function setUnderlying(underlying: string): void {
 }
 
 export function setExpiry(expiry: string): void {
+  if (state.selectedExpiry === expiry) return;
   state = { ...state, selectedExpiry: expiry };
   notify(["selectedExpiry"]);
 }
 
 export function setFilters(newFilters: Partial<OptionsFilters>): void {
-  state = {
-    ...state,
-    filters: { ...state.filters, ...newFilters },
-  };
+  const filters = { ...state.filters, ...newFilters };
+  if (deepEqual(state.filters, filters)) return;
+  state = { ...state, filters };
   notify(["filters"]);
 }
 
 export function resetFilters(): void {
+  if (deepEqual(state.filters, defaultFilters)) return;
   state = {
     ...state,
     filters: defaultFilters,

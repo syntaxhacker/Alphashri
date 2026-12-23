@@ -88,6 +88,11 @@ export function getSectorState(): SectorState {
 }
 
 function patch(partial: Partial<SectorState>): void {
+  // Same field-level dedupe as chartPatterns/paperTrading: the poll and the
+  // URL-synced setters re-write values that are already on screen, and every
+  // subscriber would otherwise re-run for them.
+  const fields = Object.keys(partial) as (keyof SectorState)[];
+  if (fields.every((field) => Object.is(state[field], partial[field]))) return;
   state = { ...state, ...partial };
   notify();
 }
