@@ -321,13 +321,31 @@ const ROUTES: readonly AuditRoute[] = [
     name: "report",
     path: "/report/index",
     ready: '[data-testid="nifty-report-panel"]',
+    // The report keeps live streams/polls open, so networkidle never settles
+    // against a real API (it timed the audit out at 30s in CI). Readiness is
+    // the loaded report content below.
+    waitForNetworkIdle: false,
     setup: (page) => setupNiftyReportMocks(page),
+    verify: async (page) => {
+      await expect(page.getByTestId("nifty-report-content")).toBeVisible();
+      await expect(page.getByTestId("nifty-report-loading")).toHaveCount(0);
+      await expect(page.getByTestId("nifty-report-error")).toHaveCount(0);
+      await expect(page.getByTestId("report-stream-error")).toHaveCount(0);
+    },
   },
   {
     name: "sector",
     path: "/sector",
     ready: '[data-testid="sector-analysis-view"]',
+    // The sector desk polls every 5s, so networkidle is not a stable readiness
+    // signal; the loaded overview data is.
+    waitForNetworkIdle: false,
     setup: (page) => setupSectorMocks(page),
+    verify: async (page) => {
+      await expect(page.getByTestId("sector-context-bar")).toBeVisible();
+      await expect(page.getByTestId("sector-overview-loading")).toHaveCount(0);
+      await expect(page.getByTestId("sector-overview-error")).toHaveCount(0);
+    },
   },
   {
     name: "options",
@@ -335,6 +353,9 @@ const ROUTES: readonly AuditRoute[] = [
     // /options mounts the unified workspace: the legacy `options-view` /
     // `options-chain-panel` selectors never appear and timed out the audit.
     ready: '[data-testid="options-workspace-shell"]',
+    // The dock polls its chain while mounted, so networkidle never settles;
+    // the loaded chain summary below is the real readiness state.
+    waitForNetworkIdle: false,
     setup: async (page) => {
       // The unified container reads the dock endpoints (/options/underlying/*,
       // /options/chain/*), not the legacy plural routes setupOptionsMocks
@@ -346,6 +367,13 @@ const ROUTES: readonly AuditRoute[] = [
     verify: async (page) => {
       await expect(page.getByTestId("options-toolbar")).toBeVisible();
       await expect(page.getByTestId("options-workspace-content")).toBeVisible();
+      // The chain grid's own summary only reports "<n> strikes" once the
+      // chain is ready ("loading" / "no strikes" do not match).
+      await expect(
+        page.getByTestId("option-chain-grid-summary").first(),
+      ).toContainText(/\d+ strikes/);
+      await expect(page.getByTestId("workspace-chain-loading")).toHaveCount(0);
+      await expect(page.getByTestId("workspace-chain-error")).toHaveCount(0);
     },
   },
   {
