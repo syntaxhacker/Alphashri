@@ -386,21 +386,23 @@ describe("PatternCard grid render counts", () => {
     expect(domSelectSecond.attrCards).toBeLessThanOrEqual(2);
 
     // (b) One hit update keeps that card too: the row resolves to the new hit
-    // reactively, so only its option is rebuilt.
+    // reactively, but a confidence-only change is not chart-visible, so the
+    // mini chart neither rebuilds its option nor repaints.
     expect(oneHit.card).toBe(0);
     expect(oneHit.mini).toBe(0);
     expect(oneHit.init).toBe(0);
     expect(oneHit.dispose).toBe(0);
-    expect(oneHit.setOption).toBe(1);
+    expect(oneHit.optionBuild).toBe(0);
+    expect(oneHit.setOption).toBe(0);
 
     // (b2) Rows refresh keeps every card and chart instance: no remounts, no
-    // re-inits; only the one changed row repaints its option.
+    // re-inits, and no chart repaint for a row whose chart content is unchanged.
     expect(wholeArray.card).toBe(0);
     expect(wholeArray.mini).toBe(0);
     expect(wholeArray.init).toBe(0);
     expect(wholeArray.dispose).toBe(0);
-    expect(wholeArray.optionBuild).toBe(1);
-    expect(wholeArray.setOption).toBe(1);
+    expect(wholeArray.optionBuild).toBe(0);
+    expect(wholeArray.setOption).toBe(0);
 
     // (c) Resize resizes the existing chart instances; it must not rebuild
     // options, remount cards or re-init charts.

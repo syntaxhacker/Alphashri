@@ -32,6 +32,73 @@ export interface PatternMiniChartProps {
 const NO_CANDLES: ChartCandle[] = [];
 const NO_TRENDLINES: Trendline[] = [];
 
+// ----- Content-stable chart inputs ----------------------------------------
+// A results poll re-sends every row as a fresh DTO: JSON parsing makes new
+// candle/trendline arrays even when not a price moved. ECharts cannot see
+// that: a rebuilt option drops and re-creates the whole chart model. Compare
+// by content and keep the previous reference when nothing changed, so the
+// option memo downstream hits instead of repainting.
+
+function sameCandle(a: ChartCandle, b: ChartCandle): boolean {
+  return (
+    a === b ||
+    (a.t === b.t &&
+      a.o === b.o &&
+      a.h === b.h &&
+      a.l === b.l &&
+      a.c === b.c &&
+      a.v === b.v &&
+      a.is_partial === b.is_partial)
+  );
+}
+
+function sameCandles(a: readonly ChartCandle[], b: readonly ChartCandle[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (!sameCandle(a[i]!, b[i]!)) return false;
+  }
+  return true;
+}
+
+function sameTrendlines(a: readonly Trendline[], b: readonly Trendline[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const lineA = a[i]!;
+    const lineB = b[i]!;
+    if (lineA === lineB) continue;
+    if (lineA.length !== lineB.length) return false;
+    for (let j = 0; j < lineA.length; j += 1) {
+      if (lineA[j]!.t !== lineB[j]!.t || lineA[j]!.price !== lineB[j]!.price) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Fields the mini chart's compact option reads from a hit: the pattern
+ * builder (symbol, pattern name/id, instance start) and the no-candles
+ * fallback sketch (direction, start/end price). Everything else on the DTO
+ * (confidence, status, last price, pivots…) paints card text or belongs to
+ * the full chart, not this compact one.
+ */
+function sameChartHit(a: PatternHitDTO, b: PatternHitDTO): boolean {
+  return (
+    a === b ||
+    (a.symbol === b.symbol &&
+      a.pattern_id === b.pattern_id &&
+      a.pattern_name === b.pattern_name &&
+      a.start_date === b.start_date &&
+      a.direction === b.direction &&
+      a.start_price === b.start_price &&
+      a.end_price === b.end_price &&
+      a.breakout_level === b.breakout_level &&
+      a.target === b.target &&
+      a.stop === b.stop)
+  );
+}
+
 // Start the chart just before its card scrolls into view so it is ready on paint.
 const MINI_CHART_ROOT_MARGIN = "200px";
 
@@ -326,6 +393,8 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
   // `loadEchartsMini()` is async: without a token a slow first call could land
   // after a newer one and overwrite it with a stale option.
   let applyToken = 0;
+  // Last option actually handed to ECharts: an equal wrapper is not repainted.
+  let lastAppliedOption: Record<string, unknown> | undefined;
   // The results grid mounts far more cards than are on screen at once; defer
   // ECharts work until a card is near the viewport.
   const [visible, setVisible] = createSignal(false);
@@ -334,10 +403,32 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
 
   // Per-row work stays lazy and is keyed on the hit's data references, so a
   // re-render that carries an equal hit does no filtering or option building.
-  const candles = createMemo(() => props.hit.candles ?? NO_CANDLES);
-  const trendlines = createMemo(
-    () => (props.hit.trendlines ?? NO_TRENDLINES).filter((line) => line.length > 0),
-  );
+  // A poll's fresh-but-equal arrays are folded back to the previous references
+  // first (see sameCandles/sameTrendlines), otherwise every poll would look
+  // like a data change and repaint every card.
+  let lastCandles: ChartCandle[] = NO_CANDLES;
+  const candles = createMemo(() => {
+    const next = props.hit.candles ?? NO_CANDLES;
+    if (sameCandles(lastCandles, next)) return lastCandles;
+    lastCandles = next;
+    return next;
+  });
+  let lastTrendlines: Trendline[] = NO_TRENDLINES;
+  const trendlines = createMemo(() => {
+    const next = (props.hit.trendlines ?? NO_TRENDLINES).filter((line) => line.length > 0);
+    if (sameTrendlines(lastTrendlines, next)) return lastTrendlines;
+    lastTrendlines = next;
+    return next;
+  });
+  // Same treatment for the hit fields the option reads: a confidence/status
+  // update keeps the previous hit identity, so the option memo can hit.
+  let lastChartHit: PatternHitDTO | undefined;
+  const chartHit = createMemo(() => {
+    const next = props.hit;
+    if (lastChartHit && sameChartHit(lastChartHit, next)) return lastChartHit;
+    lastChartHit = next;
+    return next;
+  });
 
   // The animated layer only exists for the selected card and only when there
   // are real candles: no candles means no invented candle/MA chart, no anime.
@@ -398,10 +489,12 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
   });
   // ECharts' own aria module reads this and writes role/aria-label onto the
   // chart container; keeping the description here means the canvas and the
-  // surrounding summary always name the same data.
-  const chartAria = () => ({
+  // surrounding summary always name the same data. Memoised so an unrelated
+  // hit field update does not hand the option a fresh aria object (which
+  // ECharts would treat as a structural change).
+  const ariaOption = createMemo(() => ({
     aria: { enabled: true, label: { description: chartLabel() } },
-  });
+  }));
 
   // Option construction is pure and memoised on the data that shapes it: the
   // hit (which carries the timeframe) and its boundary trendlines. The
@@ -412,7 +505,7 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
   // underneath it, so selecting a card can never lose the pattern view.
   const chartOption = createMemo<Record<string, unknown> | undefined>(() => {
     if (!visible()) return undefined;
-    const hit = props.hit;
+    const hit = chartHit();
     const candleWindow = candles();
     const lines = trendlines();
 
@@ -424,7 +517,7 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
           hit,
           compact: true,
         }) as Record<string, unknown>),
-        ...chartAria(),
+        ...ariaOption(),
       };
     }
 
@@ -452,7 +545,7 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
     const length = Math.max(...series.map((s) => s.data.length), 2);
 
     return {
-      ...chartAria(),
+      ...ariaOption(),
       animation: false,
       grid: { left: 2, right: 2, top: 6, bottom: 2 },
       tooltip: { show: false },
@@ -478,6 +571,7 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
   }
 
   async function applyOption(next: Record<string, unknown>) {
+    if (next === lastAppliedOption) return;
     const token = ++applyToken;
     let lib: any;
     try {
@@ -494,9 +588,11 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
       lastHeight = chartEl.clientHeight;
     }
     chart.setOption(next, true);
-    // Avoid per-update resize fan-out: only resize when the container dimensions
-    // actually changed (e.g., first paint after a zero-sized layout).
-    resizeChartIfNeeded();
+    lastAppliedOption = next;
+    // The shared ResizeObserver owns size changes; reading clientWidth here
+    // would force a layout per card per update. Keep the read only as the
+    // fallback when no observer exists.
+    if (typeof ResizeObserver === "undefined") resizeChartIfNeeded();
   }
 
   createEffect(() => {
