@@ -14,21 +14,28 @@ export interface PatternsEmptyHeadlineInput {
   filterCount?: number;
   /** Live scope updates on its own; there is no scan to run. */
   live?: boolean;
+  /** The custom universe has no symbols, so a scan cannot run at all. */
+  emptyCustom?: boolean;
+  /** A scan already completed for this scope; "No scan yet" would be false. */
+  scanned?: boolean;
 }
 
 /**
  * Headline for the results placeholder. The old single string always blamed
  * the filters, even on a first run with none (where the detail correctly says
- * to run a scan) and in the live scope (which updates by itself). Name the
- * actual cause instead; `PATTERNS_EMPTY_COPY` stays for the matrix/other
- * surfaces that have no cause input.
+ * to run a scan), in the live scope (which updates by itself) and after a
+ * finished scan (which said "No scan yet"). Name the actual cause instead;
+ * `PATTERNS_EMPTY_COPY` stays for the matrix/other surfaces that have no cause
+ * input.
  */
 export function patternsEmptyHeadline(input: PatternsEmptyHeadlineInput = {}): string {
   if (input.restrictiveFilters) {
     const count = Math.max(1, Math.floor(input.filterCount ?? 0));
     return `No matches for ${count} filter${count === 1 ? "" : "s"}`;
   }
+  if (input.emptyCustom) return "No symbols in custom scope";
   if (input.live) return "Waiting for live hits";
+  if (input.scanned) return "Scan finished — no matches";
   return "No scan yet";
 }
 

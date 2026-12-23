@@ -31,6 +31,9 @@ export type ResultsPlaceholderModel = Pick<
   // Live-loop state + read-only stored-hits fallback (see livePlaceholder.ts).
   liveStatus?: PatternsPageModel["liveStatus"];
   liveFallbackHits?: PatternsPageModel["liveFallbackHits"];
+  // Raw universe id: `universe` above is the display label, but the last job
+  // carries the id it scanned, so the empty copy can match the two.
+  scopeUniverse?: PatternsPageModel["universe"];
 };
 
 export interface ResultsPlaceholderProps {
@@ -150,6 +153,17 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
   const liveCopy = () =>
     liveScope() ? livePlaceholderCopy(props.model.liveStatus?.()) : null;
   const livePaused = () => liveCopy()?.reason != null;
+  // A completed job means a scan already ran. It only describes this view
+  // when its scope matches the one on screen; a job from another
+  // universe/timeframe must not turn "No scan yet" into a false claim.
+  const lastScan = () => {
+    const job = props.model.job();
+    if (!job || job.status !== "completed") return null;
+    const scope = props.model.scopeUniverse?.();
+    if (scope != null && job.universe !== scope) return null;
+    if (job.timeframe && job.timeframe !== props.model.timeframe()) return null;
+    return job;
+  };
   const headline = () =>
     livePaused()
       ? liveCopy()!.headline
@@ -157,6 +171,8 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
           restrictiveFilters: restrictiveEmpty(),
           filterCount: props.model.activeChips().length,
           live: liveScope(),
+          emptyCustom: props.model.emptyCustom(),
+          scanned: lastScan() != null,
         });
   const detail = () =>
     livePaused()
@@ -169,7 +185,9 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
             : "No patterns match the active filters in the current results."
           : liveScope()
             ? "Live Intraday updates automatically during market hours."
-            : `No results yet for ${props.model.universe()} · ${props.model.timeframe()} — run a scan.`;
+            : lastScan()
+              ? `The last scan of ${props.model.universe()} · ${props.model.timeframe()} found no patterns.`
+              : `No results yet for ${props.model.universe()} · ${props.model.timeframe()} — run a scan.`;
   const fallbackHits = () => props.model.liveFallbackHits?.() ?? [];
 
   return (

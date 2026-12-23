@@ -229,6 +229,29 @@ export function ScanProgress(props: ScanProgressProps) {
   if (!running() && !queued()) return null;
 
   if (queued() && !running()) {
+    // The banner slot in ResultsSurface reserves exactly
+    // SCAN_PROGRESS_BANNER_HEIGHT_PX, so a queued scan there must render the
+    // compact one-line banner too; the tall centered block would push the
+    // results down the moment a scan is queued (and pull them back up when it
+    // starts running).
+    if (props.variant === "banner") {
+      return (
+        <Box
+          data-testid="patterns-scan-progress"
+          className="flex min-w-0 items-center gap-4 rounded-fin border border-fin-border bg-fin-surface p-2"
+          style={{ height: `${SCAN_PROGRESS_BANNER_HEIGHT_PX}px` }}
+        >
+          <LiveScanSummary text={liveText()} />
+          <Text size="xs" fw={700} style={{ "white-space": "nowrap" }}>
+            Queued{combo() ? ` ${combo()}` : ""}
+            {position() != null ? ` (position ${formatNumberIN(position()!)})` : ""}
+          </Text>
+          <Text size="xs" c="dimmed" truncate>
+            Waiting for a free scan slot…
+          </Text>
+        </Box>
+      );
+    }
     return (
       <Box
         data-testid="patterns-scan-progress"

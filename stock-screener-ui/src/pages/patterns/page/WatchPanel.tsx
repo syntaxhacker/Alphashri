@@ -32,6 +32,7 @@ export function WatchPanel(props: { model: WatchPanelModel }) {
   return (
     <Tabs.Panel
       value="watch"
+      keepMounted
       data-testid="patterns-panel-watch"
       className="flex flex-1 min-h-0 flex-col overflow-hidden"
       style={{ "padding-top": 0, "padding-bottom": 0 }}

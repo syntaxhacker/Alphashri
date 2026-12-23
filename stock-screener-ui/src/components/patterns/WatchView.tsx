@@ -1313,8 +1313,26 @@ export function WatchView(props: WatchViewProps) {
       <Show when={setupsError() || error()}>
         {/* One alert: two Alerts (setups + watch load) both carry role=alert
             and interrupt each other when they fail together. The inner spans
-            keep the historical test ids. */}
-        <Alert color="error" data-testid="watch-error">
+            keep the historical test ids. A failed load is retryable in place:
+            without this the alert was a dead end and Refresh (far in the
+            toolbar) was the only recovery. */}
+        <Alert
+          color="error"
+          data-testid="watch-error"
+          action={
+            error() ? (
+              <button
+                type="button"
+                onClick={() => void load(items().length > 0)}
+                disabled={loading() || refreshing() || streaming()}
+                data-testid="watch-error-retry"
+                className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Retry
+              </button>
+            ) : undefined
+          }
+        >
           <Show when={setupsError()}>
             <span data-testid="watch-setups-error">{setupsError()}</span>
           </Show>

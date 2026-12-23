@@ -267,6 +267,28 @@ describe("PatternsPage watch tab", () => {
     expect(scanPanel).not.toHaveAttribute("hidden");
   });
 
+  test("keeps the watch panel mounted after the first visit so search and scroll survive", async () => {
+    const [tab, setTab] = createSignal<"scan" | "watch">("scan");
+    r(() => <PatternsPage {...makeProps({ tab: tab(), setTab })} />);
+    // Never visited: the lazy mount rule still holds (no watch work on load).
+    expect(screen.queryByTestId("watch-view")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("patterns-tab-watch"));
+    await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
+    const watchView = screen.getByTestId("watch-view");
+    fireEvent.input(screen.getByTestId("watch-search"), { target: { value: "REL" } });
+    await waitFor(() =>
+      expect(screen.getByTestId("watch-search")).toHaveValue("REL"),
+    );
+
+    fireEvent.click(screen.getByTestId("patterns-tab-scan"));
+    fireEvent.click(screen.getByTestId("patterns-tab-watch"));
+
+    // Same node, same typed filter - not a rebuild that would reset both.
+    expect(screen.getByTestId("watch-view")).toBe(watchView);
+    expect(screen.getByTestId("watch-search")).toHaveValue("REL");
+  });
+
   test("watch tab exposes universe and timeframe controls wired to the page scope", async () => {
     const setUniverse = vi.fn();
     const setTimeframe = vi.fn();

@@ -42,7 +42,7 @@ function PatternsWorkspace(props: PatternsPageProps) {
       id.replace(/_/g, " ").toUpperCase()
     );
   });
-  const resultsModel = { ...vm, universe: displayUniverse };
+  const resultsModel = { ...vm, universe: displayUniverse, scopeUniverse: vm.universe };
   // Mounting the lazy view is what downloads the chart engine, so it stays
   // unmounted until a hit is actually opened as a modal.
   const chartOpened = () =>

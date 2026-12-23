@@ -22,7 +22,53 @@ describe("PatternsPage empty and error states", () => {
       />
     ));
     expect(screen.getByTestId("patterns-empty-scan")).toBeDisabled();
+    expect(screen.getByTestId("patterns-empty")).toHaveTextContent("No symbols in custom scope");
     expect(screen.getByText(/Custom scope is empty/i)).toBeInTheDocument();
+  });
+
+  const completedJob = {
+    job_id: "cpj_done",
+    universe: "nifty500",
+    timeframe: "1D",
+    status: "completed",
+    total: 500,
+    done: 500,
+    failed: 0,
+    skipped: 0,
+    queue_position: null,
+    started_at: null,
+    finished_at: "2026-09-30T10:00:00",
+    data_through: "2026-09-30",
+    error: null,
+  };
+
+  test("after a completed scan the empty state says the scan found nothing", () => {
+    r(() => (
+      <PatternsPage {...makeProps({ results: [], total: 0, job: completedJob as never })} />
+    ));
+    const empty = screen.getByTestId("patterns-empty");
+    expect(empty).toHaveTextContent("Scan finished — no matches");
+    expect(empty).not.toHaveTextContent("No scan yet");
+    const detail = screen.getByTestId("patterns-empty-detail");
+    expect(detail).toHaveTextContent("The last scan of Nifty 500 · 1D found no patterns.");
+    expect(detail).not.toHaveTextContent("run a scan");
+    // The scan CTA stays: a second run is still the way to look again.
+    expect(screen.getByTestId("patterns-empty-scan")).toBeInTheDocument();
+  });
+
+  test("a completed job from another universe does not claim this view was scanned", () => {
+    r(() => (
+      <PatternsPage
+        {...makeProps({
+          universe: "nifty50",
+          results: [],
+          total: 0,
+          job: { ...completedJob, universe: "nifty500" } as never,
+        })}
+      />
+    ));
+    expect(screen.getByTestId("patterns-empty")).toHaveTextContent("No scan yet");
+    expect(screen.getByTestId("patterns-empty-detail")).toHaveTextContent("run a scan");
   });
 
   test("empty state copy is plain prose, not code identifiers", () => {
