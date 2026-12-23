@@ -135,3 +135,28 @@ def test_write_cached_prunes_after_write(cache_dir, monkeypatch):
 
     assert path.exists()
     assert not old.exists()  # the write triggered a prune
+
+
+def test_cache_stats_reports_footprint_and_ages(cache_dir):
+    old = _entry(cache_dir, "OLD.v3.pkl", mtime=NOW - 100, size_bytes=300)
+    new = _entry(cache_dir, "NEW.v3.pkl", mtime=NOW - 10, size_bytes=500)
+    expected_bytes = sum(
+        p.stat().st_size
+        for p in (old, old.with_suffix(".meta"), new, new.with_suffix(".meta"))
+    )
+
+    assert candles_mod.cache_stats(now=NOW) == {
+        "files": 4,
+        "bytes": expected_bytes,
+        "oldest_age_seconds": 100,
+        "newest_age_seconds": 10,
+    }
+
+
+def test_cache_stats_empty_cache(cache_dir):
+    assert candles_mod.cache_stats() == {
+        "files": 0,
+        "bytes": 0,
+        "oldest_age_seconds": None,
+        "newest_age_seconds": None,
+    }

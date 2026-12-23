@@ -500,9 +500,27 @@ async def get_cache_stats_endpoint(
 
     try:
         from cache.redis_client import get_cache_stats
-        return get_cache_stats()
+        payload = get_cache_stats()
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    if isinstance(payload, dict):
+        # Pattern candle disk cache footprint (bounded by CACHE_MAX_* in
+        # chart_patterns.candles): small JSON-safe counters only, never file
+        # contents. Best effort - a broken cache dir must not fail the endpoint.
+        try:
+            from chart_patterns import candles
+            footprint = candles.cache_stats()
+            payload["pattern_candles"] = {
+                "files": int(footprint["files"]),
+                "bytes": int(footprint["bytes"]),
+                "oldest_age_seconds": footprint["oldest_age_seconds"],
+                "newest_age_seconds": footprint["newest_age_seconds"],
+                "max_age_days": float(candles.CACHE_MAX_AGE_DAYS),
+                "max_bytes": int(candles.CACHE_MAX_BYTES),
+            }
+        except Exception:
+            payload["pattern_candles"] = None
+    return payload
 
 
 @router.post("/api/admin/cache-stats/reset")

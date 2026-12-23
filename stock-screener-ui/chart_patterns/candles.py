@@ -766,25 +766,45 @@ def clear_cache(
     return removed
 
 
-def cache_stats() -> dict:
-    """Current ``{"files", "bytes"}`` under :data:`CACHE_DIR` (pkl + meta).
+def cache_stats(now: Optional[float] = None) -> dict:
+    """Current footprint under :data:`CACHE_DIR` (pkl + meta).
 
-    Best effort: an absent/unreadable cache reports zeros.
+    Returns ``{"files", "bytes", "oldest_age_seconds", "newest_age_seconds"}``:
+    ages are whole seconds since the oldest/newest entry's mtime (``None``
+    when the cache is empty), clamped at 0; ``now`` is a test seam. Best
+    effort: an absent/unreadable cache reports zeros/None.
     """
     files = total = 0
+    oldest = newest = None
+    now_ts = time.time() if now is None else float(now)
     try:
         entries = list(CACHE_DIR.rglob("*"))
     except Exception:
-        return {"files": 0, "bytes": 0}
+        entries = []
     for path in entries:
         try:
             if not path.is_file() or path.suffix not in (".pkl", ".meta"):
                 continue
+            stat = path.stat()
             files += 1
-            total += path.stat().st_size
+            total += stat.st_size
+            mtime = stat.st_mtime
+            if oldest is None or mtime < oldest:
+                oldest = mtime
+            if newest is None or mtime > newest:
+                newest = mtime
         except Exception:
             continue
-    return {"files": files, "bytes": total}
+    return {
+        "files": files,
+        "bytes": total,
+        "oldest_age_seconds": (
+            None if oldest is None else max(0, int(now_ts - oldest))
+        ),
+        "newest_age_seconds": (
+            None if newest is None else max(0, int(now_ts - newest))
+        ),
+    }
 
 
 def _cache_entries() -> list[dict]:
@@ -871,7 +891,9 @@ def prune_cache(
     max_age = max(0.0, float(CACHE_MAX_AGE_DAYS)) * 86400.0
     max_bytes = max(0, int(CACHE_MAX_BYTES))
     if max_age <= 0 and max_bytes <= 0:
-        stats.update(cache_stats())
+        current = cache_stats()
+        stats["remaining_files"] = current["files"]
+        stats["remaining_bytes"] = current["bytes"]
         stats["skipped"] = "disabled"
         return stats
     now_ts = time.time() if now is None else float(now)

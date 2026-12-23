@@ -1,6 +1,8 @@
 """Tests for admin API endpoints."""
 
 import sys
+import os
+import time
 from pathlib import Path
 from datetime import datetime
 import json
@@ -464,13 +466,61 @@ class TestAdminCacheStats:
     """Tests for GET/POST /api/admin/cache-stats"""
 
     @patch('cache.redis_client.get_cache_stats')
-    def test_get_cache_stats_success(self, mock_get_cache_stats, client, admin_auth_headers):
+    def test_get_cache_stats_success(self, mock_get_cache_stats, client, admin_auth_headers, monkeypatch, tmp_path):
         """Test successful retrieval of cache statistics."""
+        import chart_patterns.candles as candles
+        monkeypatch.setattr(candles, "CACHE_DIR", tmp_path)
         mock_get_cache_stats.return_value = {"hits": 150, "misses": 15, "hit_rate": 0.909}
         response = client.get("/api/admin/cache-stats", headers=admin_auth_headers)
         assert response.status_code == 200
-        assert response.json() == {"hits": 150, "misses": 15, "hit_rate": 0.909}
+        assert response.json() == {
+            "hits": 150,
+            "misses": 15,
+            "hit_rate": 0.909,
+            "pattern_candles": {
+                "files": 0,
+                "bytes": 0,
+                "oldest_age_seconds": None,
+                "newest_age_seconds": None,
+                "max_age_days": candles.CACHE_MAX_AGE_DAYS,
+                "max_bytes": candles.CACHE_MAX_BYTES,
+            },
+        }
         mock_get_cache_stats.assert_called_once()
+
+    @patch('cache.redis_client.get_cache_stats')
+    def test_get_cache_stats_reports_pattern_candle_footprint(
+        self, mock_get_cache_stats, client, admin_auth_headers, monkeypatch, tmp_path
+    ):
+        """The pattern_candles entry reports the measured footprint + caps."""
+        import chart_patterns.candles as candles
+        monkeypatch.setattr(candles, "CACHE_DIR", tmp_path)
+        mock_get_cache_stats.return_value = {"hits": 1, "misses": 0}
+
+        now = time.time()
+        tf_dir = tmp_path / "5m"
+        tf_dir.mkdir()
+        old = tf_dir / "AAA.v3.pkl"
+        old.write_bytes(b"x" * 120)
+        meta = old.with_suffix(".meta")
+        meta.write_text('{"ts": 0}')
+        for path in (old, meta):
+            os.utime(path, (now - 100, now - 100))
+        new = tf_dir / "BBB.v3.pkl"
+        new.write_bytes(b"y" * 80)
+
+        response = client.get("/api/admin/cache-stats", headers=admin_auth_headers)
+        assert response.status_code == 200
+        entry = response.json()["pattern_candles"]
+        assert entry["files"] == 3
+        assert entry["bytes"] == sum(
+            p.stat().st_size for p in (old, meta, new)
+        )
+        assert entry["oldest_age_seconds"] >= 95
+        assert 0 <= entry["newest_age_seconds"] <= entry["oldest_age_seconds"]
+        assert entry["max_age_days"] == candles.CACHE_MAX_AGE_DAYS
+        assert entry["max_bytes"] == candles.CACHE_MAX_BYTES
+        json.dumps(response.json())  # payload stays JSON-safe
 
     def test_get_cache_stats_not_admin(self, client, auth_headers):
         """Test 403 for non-admin."""
