@@ -5,8 +5,6 @@ History endpoints for Paper Trading API.
 from datetime import datetime, timedelta
 from typing import Annotated, Optional
 
-import pandas as pd
-
 from fastapi import HTTPException, Depends, Query
 from pydantic import BaseModel, Field
 
@@ -99,6 +97,8 @@ def _get_trades_from_db(
 ) -> list:
     from db.database import SessionLocal
     from db.models import Trade as TradeModel
+
+    import pandas as pd
 
     db = None
     try:

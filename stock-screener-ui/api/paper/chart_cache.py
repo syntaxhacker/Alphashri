@@ -6,8 +6,6 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pandas as pd
-
 CACHE_DIR = Path(__file__).parent.parent.parent / "experiments" / "data" / "chart_cache"
 TODAY_TTL_SECONDS = 60
 CACHE_RETENTION_DAYS = 7
@@ -154,7 +152,9 @@ def _prune_old_cache_dirs(keep_date: str | None = None) -> None:
                 pass
 
 
-def get_cached_candles(symbol: str, date: str, timeframe: str = None, from_date: str = None) -> tuple[pd.DataFrame | None, bool]:
+def get_cached_candles(symbol: str, date: str, timeframe: str = None, from_date: str = None) -> "tuple[pd.DataFrame | None, bool]":
+    import pandas as pd
+
     try:
         path = _cache_path(symbol, date, timeframe, from_date)
     except ValueError:
@@ -176,7 +176,7 @@ def get_cached_candles(symbol: str, date: str, timeframe: str = None, from_date:
         return None, False
 
 
-def save_cached_candles(symbol: str, date: str, df: pd.DataFrame, timeframe: str = None, from_date: str = None) -> None:
+def save_cached_candles(symbol: str, date: str, df: "pd.DataFrame", timeframe: str = None, from_date: str = None) -> None:
     if df is None or df.empty:
         return
     try:

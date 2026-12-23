@@ -4151,17 +4151,9 @@ _include_api("api.strategy_performance", "router", "strategy performance", msg="
 # Router includes — existing modules
 # ======
 
-try:
-    from api.paper_trading import router as paper_trading_router
-    app.include_router(paper_trading_router)
+_include_api("api.paper_trading", "router", "paper trading", msg="✅ Paper trading API loaded at /api/paper", defer=True)
 
-    from api.paper.live_stream import router as live_stream_router
-    app.include_router(live_stream_router)
-    _startup_banner("✅ Paper trading live stream loaded at /api/paper/live/stream")
-
-    _startup_banner("✅ Paper trading API loaded at /api/paper")
-except Exception as e:
-    _server_logger.exception("⚠️ Could not load paper trading API")
+_include_api("api.paper.live_stream", "router", "paper trading live stream", msg="✅ Paper trading live stream loaded at /api/paper/live/stream", defer=True)
 
 _include_api("api.auth", "router", "auth", msg="✅ Auth API loaded at /api/auth")
 
@@ -4197,7 +4189,7 @@ _include_api("api.screener_api.stream", "router", "screener stream", msg="✅ Sc
 _include_api("api.chart_patterns_job_stream", "router", "pattern job stream", msg="✅ Pattern job stream API loaded", defer=True)
 _include_api("api.market_connections", "router", "market connections", msg="✅ Market connections API loaded at /api/market/connections", defer=True)
 
-_include_api("api.options", "router", "options", msg="✅ Options API loaded at /api/options")
+_include_api("api.options", "router", "options", msg="✅ Options API loaded at /api/options", defer=True)
 
 _include_api("api.options_paper", "router", "options paper", msg="✅ Options Paper API loaded at /api/options-paper", defer=True)
 
@@ -4221,11 +4213,11 @@ _include_api("api.agri.router", "router", "agri", msg="✅ Agri API loaded at /a
 # Router includes — new modules
 # ======
 
-_include_api("api.backtest_routes", "router", "backtest", msg="✅ Backtest API loaded at /api/backtest")
+_include_api("api.backtest_routes", "router", "backtest", msg="✅ Backtest API loaded at /api/backtest", defer=True)
 
 _include_api("api.chart", "router", "chart", msg="✅ Chart API loaded at /api/chart")
 
-_include_api("api.chart_patterns", "router", "chart patterns", msg="✅ Chart Patterns API loaded at /api/chart-patterns")
+_include_api("api.chart_patterns", "router", "chart patterns", msg="✅ Chart Patterns API loaded at /api/chart-patterns", defer=True)
 
 _include_api("api.pattern_images", "router", "pattern images", msg="✅ Pattern Images API loaded at /api/chart-patterns/images", defer=True)
 

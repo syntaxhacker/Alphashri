@@ -16,8 +16,6 @@ from pathlib import Path
 from datetime import datetime
 from typing import Dict, Optional, List
 
-import pandas as pd
-
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from fastapi import APIRouter, HTTPException, Depends
@@ -282,6 +280,8 @@ def _get_bot_status(user_id: Optional[int] = None) -> dict:
 
 
 def _get_symbol_trades_from_db(user_id: int, symbol: str, date: str) -> list:
+    import pandas as pd
+
     from db.database import SessionLocal
     from db.models import Trade as TradeModel
 
