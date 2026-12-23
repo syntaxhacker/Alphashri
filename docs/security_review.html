@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Alphashri security review - perf/next-wave (2026-12-23)</title>
+<style>
+  :root {
+    --bg: #000000; --surface: #13161c; --raised: #1f242d; --border: #2c313b;
+    --text: #e6e8eb; --muted: #8b929e; --accent: #f2a33c;
+    --ok: #16a34a; --ok-bg: rgba(22,163,74,.14);
+    --warn: #d97706; --warn-bg: rgba(217,119,6,.16);
+    --bad: #dc2626; --bad-bg: rgba(220,38,38,.16);
+    --info: #5b9dff; --info-bg: rgba(91,157,255,.14);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .wrap { max-width: 1600px; margin: 0 auto; padding: 24px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 24px; border-bottom: 1px solid var(--border); padding-bottom: 16px; }
+  h1 { margin: 0; font-size: 20px; letter-spacing: .04em; text-transform: uppercase; }
+  h1 .accent { color: var(--accent); }
+  .meta { color: var(--muted); font-size: 12px; }
+  .meta code { color: var(--text); }
+  h2 { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+    margin: 28px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 20px 0 6px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px; }
+  .tile .label { color: var(--muted); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+  .tile .value { font-size: 30px; font-weight: 700; margin-top: 4px; }
+  .tile .sub { color: var(--muted); font-size: 11px; }
+  .tile.ok .value { color: var(--ok); } .tile.warn .value { color: var(--warn); }
+  .tile.bad .value { color: var(--bad); } .tile.info .value { color: var(--info); }
+  .mix { display: flex; height: 14px; border-radius: 7px; overflow: hidden; border: 1px solid var(--border); margin: 14px 0 6px; }
+  .mix span { display: block; height: 100%; }
+  .mix .m-fixed { background: var(--ok); } .mix .m-verified { background: var(--info); }
+  .mix .m-notrepro { background: #4b5563; } .mix .m-bydesign { background: var(--warn); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 11px; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); }
+  th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; text-align: left; }
+  th { background: var(--raised); color: var(--muted); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+  tr:last-child td { border-bottom: 0; }
+  td.finding { min-width: 320px; }
+  td.verify { color: var(--muted); font-size: 11px; min-width: 260px; }
+  td.verify strong { color: var(--text); font-weight: 600; }
+  code { font-family: var(--mono); font-size: 11px; color: #c8cdd5; background: var(--raised); padding: 1px 5px; border-radius: 3px; }
+  pre { margin: 10px 0; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; overflow-x: auto; font-size: 11px; line-height: 1.55; }
+  pre code { background: none; padding: 0; }
+  .badge { display: inline-block; padding: 3px 9px; border-radius: 10px; font-size: 10px; font-weight: 700; letter-spacing: .08em; white-space: nowrap; }
+  .badge.fixed { color: var(--ok); background: var(--ok-bg); border: 1px solid rgba(22,163,74,.4); }
+  .badge.verified { color: var(--info); background: var(--info-bg); border: 1px solid rgba(91,157,255,.4); }
+  .badge.notrepro { color: var(--muted); background: var(--raised); border: 1px solid var(--border); }
+  .badge.bydesign { color: var(--warn); background: var(--warn-bg); border: 1px solid rgba(217,119,6,.45); }
+  .badge.rejected { color: var(--ok); background: var(--ok-bg); border: 1px solid rgba(22,163,74,.4); }
+  .badge.accepted { color: var(--muted); background: var(--raised); border: 1px solid var(--border); }
+  .badge.pass { color: var(--info); background: var(--info-bg); border: 1px solid rgba(91,157,255,.4); }
+  .muted { color: var(--muted); font-size: 11px; }
+  .sev { font-weight: 600; }
+  .sev.none { color: var(--muted); font-weight: 400; }
+  .note { border-left: 3px solid var(--warn); background: rgba(217,119,6,.08); padding: 9px 13px; border-radius: 0 6px 6px 0; color: var(--muted); font-size: 12px; margin: 10px 0; }
+  .note strong { color: var(--text); }
+  ol.risk { margin: 0; padding-left: 22px; }
+  ol.risk li { margin: 9px 0; }
+  ol.risk strong { color: var(--text); }
+  ol.risk .muted { display: block; }
+  footer { margin-top: 26px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--border); padding-top: 14px; }
+  footer ul { margin: 6px 0; padding-left: 18px; }
+  footer code { font-size: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Alphashri <span class="accent">security review</span></h1>
+    <div class="meta">
+      wave <code>perf/next-wave</code> &middot; reviewed <code>2026-12-23</code>
+      &middot; security cluster <code>8626c18fa..be943b734</code> (12 commits)
+      &middot; probes on <code>localhost:8765</code> / <code>:5173</code> (read-only, QA login)
+    </div>
+  </header>
+
+  <section class="tiles">
+    <div class="tile"><div class="label">Areas reviewed</div><div class="value">16</div><div class="sub">each claim read from the commit diff</div></div>
+    <div class="tile ok"><div class="label">Issues fixed</div><div class="value">13</div><div class="sub">code changed to close or harden a gap</div></div>
+    <div class="tile ok"><div class="label">Probes rejected</div><div class="value">9</div><div class="sub">2 WS origin 403 &middot; 2 WS token 401 &middot; 4 SSRF 400 &middot; 1 CORS origin not reflected</div></div>
+    <div class="tile info"><div class="label">Verified, no issue</div><div class="value">1</div><div class="sub">JWT forgery attempts all rejected</div></div>
+    <div class="tile warn"><div class="label">By design</div><div class="value">1</div><div class="sub">CORS allowlist (credentials inert for auth)</div></div>
+    <div class="tile"><div class="label">Residual risks</div><div class="value">8</div><div class="sub">documented, not claimed closed</div></div>
+  </section>
+
+  <div class="mix" role="img" aria-label="Status mix: 13 fixed, 1 verified, 1 not reproduced, 1 by design">
+    <span class="m-fixed" style="width:81.25%"></span>
+    <span class="m-verified" style="width:6.25%"></span>
+    <span class="m-notrepro" style="width:6.25%"></span>
+    <span class="m-bydesign" style="width:6.25%"></span>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--ok)"></i>fixed 13</span>
+    <span><i style="background:var(--info)"></i>verified 1</span>
+    <span><i style="background:#4b5563"></i>not reproduced 1</span>
+    <span><i style="background:var(--warn)"></i>by design 1</span>
+  </div>
+
+  <div class="note">
+    <strong>Severity is not inferred.</strong> The wave's commits do not assign CVSS-style severities, so most rows read
+    <span class="sev none">n/s</span> (not stated). The only severity on this page is the dependency advisory's own
+    <span class="sev">Moderate / CVSS 6.1</span> from <code>GHSA-fgmj-fm8m-jvvx</code>, attributed to the advisory rather than the commit.
+  </div>
+
+  <h2>Authentication &amp; authorization</h2>
+  <table>
+    <thead><tr><th>Finding</th><th>Severity</th><th>Status</th><th>Commit</th><th>Verification</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="finding">Login throttle could be burst past its limit: the sliding window was checked before bcrypt and failures were recorded only after it returned, so parallel wrong-password requests all passed the pre-check.</td>
+        <td><span class="sev none">n/s</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>979212013</code></td>
+        <td class="verify">Slot reserved atomically via <code>_login_reserve</code> with an in-flight counter released after the attempt; successful logins still never count as failures. Pre-fix probe in the commit: <strong>10 concurrent logins @ limit 5 all reached bcrypt</strong>. Regression test: <strong>8 concurrent @ limit 3 &rarr; exactly 3 bcrypt calls, 5&times; 429</strong> (read in the diff; test file green in the suite run).</td>
+      </tr>
+      <tr>
+        <td class="finding">Register and refresh were unbounded: <code>POST /api/auth/register</code> spends bcrypt cost-12 on every call (new hash or duplicate verify), and refresh rotates sessions - both callable in a loop.</td>
+        <td><span class="sev none">n/s</span> <span class="muted">(commit: &ldquo;trivial CPU exhaustion&rdquo;)</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>8626c18fa</code></td>
+        <td class="verify">Read the diff: <code>_admit()</code> reserves <code>register-ip</code> / <code>register-account</code> and <code>refresh-ip</code> slots under the login window and lock before any bcrypt or rotation. Tests cover N+1 &rarr; 429 with hash/rotation not called, per-IP isolation, and register lockout not locking login.</td>
+      </tr>
+      <tr>
+        <td class="finding">Cross-user IDORs: <code>?user_id_query=</code> let any caller read another user's bot trades / trade-count / strategy-performance; <code>/api/strategies/bots</code> listed and read every user's bots; <code>/api/paper/chart?trade_id=</code> included any user's trade. Also close-all turned an ownership 404 into a 500 and trade-count raised a <code>NameError</code>.</td>
+        <td><span class="sev none">n/s</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>848170a6a</code></td>
+        <td class="verify">Read the diff: <code>_resolve_user_id</code> makes the override admin-only, bot list/read filter by owner, chart trade filters by <code>user_id</code>, static <code>/bots</code> routes registered before <code>/{strategy_id}</code>. Audit file has <strong>16 test functions &rarr; 39 parametrized cases</strong> (16 bot routes + 3 impersonation + 3 self/admin + 3 options positions + 3 admin RBAC + 11 single cases); <strong>39 passed</strong> in my run, covering bots, strategies, backtests, replay configs, notifier events, options-paper positions, paper trades/positions, screeners, admin RBAC.</td>
+      </tr>
+      <tr>
+        <td class="finding">Email handling: duplicates could be created with a different case and login lookup was case-sensitive; expired <code>UserSession</code> rows accumulated; a concurrent register could 500 on the unique email or SQLite lock.</td>
+        <td><span class="sev none">n/s</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>f10c7aeca</code></td>
+        <td class="verify">Read the diff: email stored lowercased, duplicate check and login use <code>func.lower</code>, <code>IntegrityError</code> &rarr; 400, expired sessions pruned when minting a session (revoked-but-unexpired rows kept for replay detection). <code>tests/api/test_auth.py</code> green in the suite run.</td>
+      </tr>
+      <tr>
+        <td class="finding">JWT forgery attempts: <code>alg=none</code>, a token signed with another HS256 key, and a disallowed HS384 token.</td>
+        <td><span class="sev none">n/s</span></td>
+        <td><span class="badge verified">VERIFIED</span></td>
+        <td><code>979212013</code></td>
+        <td class="verify">No issue: <code>decode_token</code> pins <code>algorithms=[JWT_ALGORITHM]</code>; the commit adds rejection tests at decode and at <code>GET /api/auth/me</code>. <code>test_security.py</code> green in the suite run.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>WebSocket &amp; browser boundary</h2>
+  <table>
+    <thead><tr><th>Finding</th><th>Severity</th><th>Status</th><th>Commit</th><th>Verification</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="finding">WS handshakes accepted any <code>Origin</code>, and the auth helper was duplicated between report streams.</td>
+        <td><span class="sev none">n/s</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>2541e62bd</code></td>
+        <td class="verify">Read <code>api/ws_auth.py</code>: shared <code>require_ws_auth</code> + <code>require_ws_origin</code>, the latter reusing <code>config.is_origin_allowed</code> (the CORS allowlist). All five WS endpoints call it (news &times;2, nifty &times;2, fyers &times;1). Live: foreign Origin <strong>403</strong>, allowed origin <strong>101</strong>, absent Origin <strong>101</strong> (non-browser clients, by design).</td>
+      </tr>
+      <tr>
+        <td class="finding">Report WS streams did not check the access token's <code>sid</code> against the live <code>UserSession</code>, so logout / rotation / replay revocation left an already-accepted stream valid until token expiry.</td>
+        <td><span class="sev none">n/s</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>53bca4469</code> <span class="muted">(helper shared in 2541e62bd)</span></td>
+        <td class="verify">Read <code>session_is_active</code>: own short-lived DB session, fails closed when the DB is unavailable. Tests cover revoked token rejected, active accepted, legacy token without <code>sid</code> skips the lookup. Live: missing and invalid tokens <strong>401</strong> pre-accept.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Network boundary - SSRF &amp; CORS</h2>
+  <table>
+    <thead><tr><th>Finding</th><th>Severity</th><th>Status</th><th>Commit</th><th>Verification</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="finding">SSRF through user-supplied news article URLs (initial URL and every redirect hop).</td>
+        <td><span class="sev none">n/a</span></td>
+        <td><span class="badge notrepro">NOT REPRODUCED</span></td>
+        <td><span class="muted">none this wave</span></td>
+        <td class="verify">No SSRF finding in the wave and no change to <code>api/news/news_ssrf.py</code>. Live probes (QA token): loopback IP, link-local metadata IP, <code>file:</code> scheme and <code>localhost</code> hostname all returned <strong>400 Blocked URL</strong>. The guard validates scheme, userinfo, obfuscated IP spellings, every resolved A/AAAA (fail closed), redirect hops, timeout and size/type caps.</td>
+      </tr>
+      <tr>
+        <td class="finding">CORS reflects any allowlisted origin with <code>Access-Control-Allow-Credentials: true</code>, and the patterns are broad wildcards (<code>https://*.app.github.dev</code>, <code>http://localhost:*</code>, LAN ranges).</td>
+        <td><span class="sev none">n/a</span></td>
+        <td><span class="badge bydesign">BY DESIGN</span></td>
+        <td><span class="muted">allowlist reused by 2541e62bd</span></td>
+        <td class="verify">Live: <code>https://evil.example</code> &rarr; no ACAO; <code>http://localhost:5173</code> and <code>https://abc-5173.app.github.dev</code> &rarr; reflected + credentials true. App auth is a Bearer header in localStorage (no auth cookie), so the credentials flag does not grant auth; the only cookie is the HttpOnly, SameSite=Lax, path-scoped Fyers OAuth state. Residual below.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Output &amp; response hardening</h2>
+  <table>
+    <thead><tr><th>Finding</th><th>Severity</th><th>Status</th><th>Commit</th><th>Verification</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="finding">No baseline security headers on API responses (framing, sniffing, referrer, permissions, CSP, HSTS, cacheability of credentialed JSON).</td>
+        <td><span class="sev none">n/s</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>67d839c0d</code></td>
+        <td class="verify">Read <code>api/security_headers.py</code>: pure-ASGI outermost middleware using setdefault, so SSE stays unbuffered and route <code>Cache-Control</code>/<code>ETag</code> win. Live on <code>/api/auth/me</code>: nosniff, <code>X-Frame-Options: DENY</code>, no-referrer, permissions-policy, CSP <code>frame-ancestors 'none'; object-src 'none'; base-uri 'self'</code>, <code>Cache-Control: no-store</code>. HSTS only over HTTPS. 17 header tests passed.</td>
+      </tr>
+      <tr>
+        <td class="finding">The SPA document - which keeps the bearer token in localStorage - had no CSP; only API responses did.</td>
+        <td><span class="sev none">n/s</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>be943b734</code></td>
+        <td class="verify">Read <code>src/config/csp.ts</code>: single source, Vite <code>server.headers</code> sends <code>DEV_CSP</code>, <code>public/_headers</code> ships <code>PROD_CSP</code>. <code>script-src</code> allows the two inline theme bootstraps by sha256, never <code>'unsafe-inline'</code>, no <code>'unsafe-eval'</code>, no wildcard. Live <code>:5173/</code> sends the policy. <code>csp.test.ts</code> pins <code>_headers</code> == <code>PROD_CSP</code> and hash drift.</td>
+      </tr>
+      <tr>
+        <td class="finding">API strings interpolated into ECharts HTML tooltips (rendered via <code>innerHTML</code>) could execute markup; API-provided links could carry <code>javascript:</code> / <code>data:</code> URLs.</td>
+        <td><span class="sev none">n/s</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>88371f0d3</code></td>
+        <td class="verify">Read the diff: <code>escapeHtml</code> at formatter boundaries in trading-chart tooltips, treemaps, bar race, money flow, connections sankey+matrix, term IV, correlation heatmap and option payoff; <code>safeExternalUrl</code> used in NewsPage, NewsPanel, ArticleDetail, newsFeed, MarketAlertCard, ReportAlertPanel, NiftyIntelStrip. Tests feed <code>&lt;img onerror&gt;</code>/<code>&lt;script&gt;</code>/<code>javascript:</code> payloads through the real formatters; 43 targeted vitest cases passed.</td>
+      </tr>
+      <tr>
+        <td class="finding">Logs and 4xx details could leak bare JWTs, <code>Cookie</code>/<code>Set-Cookie</code> values and <code>NAME=value</code> secrets; the HTTPException handler echoed detail values verbatim.</td>
+        <td><span class="sev none">n/s</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>b59106442</code></td>
+        <td class="verify">Read the diff: shared base redactor (JWT, full cookie-pair lines, <code>sk-</code> keys, uppercase env secrets, extended query params) used by both the adapter sanitizer and the logging filter; client-visible detail/hint/details values scrubbed while clean multi-line text is returned byte-for-byte. <code>test_log_redaction.py</code> green in the suite run.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Dependencies &amp; local services</h2>
+  <table>
+    <thead><tr><th>Finding</th><th>Severity</th><th>Status</th><th>Commit</th><th>Verification</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="finding">echarts 6.0.0 XSS advisory <code>GHSA-fgmj-fm8m-jvvx</code> / <code>CVE-2026-45249</code>: Lines-series tooltip renders a series name through <code>innerHTML</code> when no custom formatter is set.</td>
+        <td><span class="sev">Moderate</span> <span class="muted">CVSS 6.1 (advisory)</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>6f65053a5</code></td>
+        <td class="verify">Read <code>package.json</code> + <code>bun.lock</code>: echarts <code>6.1.0</code>, zrender <code>6.1.0</code> - the patched version named by the advisory. Commit also verified SSR smoke renders and 49 echarts-area vitest cases. Pillow <code>CVE-2026-137940</code> is explicitly deferred (no fixed release, ImageMath unused).</td>
+      </tr>
+      <tr>
+        <td class="finding">TradingView webhook receivers: no request auth, Werkzeug debugger reachable on <code>0.0.0.0</code>, <code>/shutdown</code> open to any peer, token metadata world-readable, <code>tv_cookies.txt</code> not gitignored.</td>
+        <td><span class="sev none">n/s</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>53bca4469</code></td>
+        <td class="verify">Read the diff: new <code>webhook_auth.py</code> (opt-in <code>TV_WEBHOOK_SECRET</code> from <code>X-Webhook-Secret</code> or JSON <code>secret</code>/<code>webhook_secret</code>, <code>hmac.compare_digest</code>), three servers bind <code>127.0.0.1</code>, <code>/shutdown</code> loopback-only, <code>tv_test</code> app runs <code>debug=False</code>, token metadata chmod 0600, <code>tv_cookies.txt</code> gitignored.</td>
+      </tr>
+      <tr>
+        <td class="finding">A contiguous fake-JWT literal in the new redaction tests would trip the committed-secrets guard.</td>
+        <td><span class="sev none">n/s</span></td>
+        <td><span class="badge fixed">FIXED</span></td>
+        <td><code>3c09cb6d2</code></td>
+        <td class="verify">Read the diff: the token is assembled at runtime from its segments; the guard and its allowlist are unchanged.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Live probe log</h2>
+  <table>
+    <thead><tr><th>Probe</th><th>Request</th><th>Expected</th><th>Observed</th><th>Verdict</th></tr></thead>
+    <tbody>
+      <tr><td>WS origin - foreign</td><td><code>GET /ws/news</code> + <code>Origin: https://evil.example</code></td><td>403</td><td>403 Forbidden</td><td><span class="badge rejected">REJECTED</span></td></tr>
+      <tr><td>WS origin - foreign (auth stream)</td><td><code>GET /ws/nifty/report</code> + foreign Origin</td><td>403</td><td>403 Forbidden</td><td><span class="badge rejected">REJECTED</span></td></tr>
+      <tr><td>WS token - missing</td><td><code>GET /ws/nifty/report</code></td><td>401</td><td>401 Unauthorized</td><td><span class="badge rejected">REJECTED</span></td></tr>
+      <tr><td>WS token - invalid</td><td><code>GET /ws/nifty/report?token=not-a-jwt</code></td><td>401</td><td>401 Unauthorized</td><td><span class="badge rejected">REJECTED</span></td></tr>
+      <tr><td>WS origin - allowed (control)</td><td><code>GET /ws/news</code> + <code>Origin: http://localhost:5173</code></td><td>101</td><td>101 Switching Protocols</td><td><span class="badge accepted">ACCEPTED</span></td></tr>
+      <tr><td>WS origin - absent (control)</td><td><code>GET /ws/news</code>, no Origin</td><td>101</td><td>101 Switching Protocols</td><td><span class="badge accepted">ACCEPTED</span></td></tr>
+      <tr><td>SSRF - loopback IP</td><td><code>/api/news/article?url=http://127.0.0.1:8765/api/health</code></td><td>400</td><td>400 &ldquo;IP literal 127.0.0.1 is not public&rdquo;</td><td><span class="badge rejected">REJECTED</span></td></tr>
+      <tr><td>SSRF - link-local metadata</td><td><code>url=http://169.254.169.254/latest/meta-data/</code></td><td>400</td><td>400 &ldquo;IP literal 169.254.169.254 is not public&rdquo;</td><td><span class="badge rejected">REJECTED</span></td></tr>
+      <tr><td>SSRF - bad scheme</td><td><code>url=file:///etc/passwd</code></td><td>400</td><td>400 &ldquo;scheme 'file' is not http/https&rdquo;</td><td><span class="badge rejected">REJECTED</span></td></tr>
+      <tr><td>SSRF - localhost name</td><td><code>url=http://localhost:8765/</code></td><td>400</td><td>400 &ldquo;localhost is not a public host&rdquo;</td><td><span class="badge rejected">REJECTED</span></td></tr>
+      <tr><td>CORS - foreign origin</td><td><code>OPTIONS /api/health</code> + <code>Origin: https://evil.example</code></td><td>no ACAO</td><td>405, no CORS headers</td><td><span class="badge rejected">REJECTED</span></td></tr>
+      <tr><td>CORS - allowed origin (control)</td><td><code>OPTIONS /api/health</code> + <code>Origin: http://localhost:5173</code></td><td>reflected</td><td>204, ACAO reflected, credentials true</td><td><span class="badge accepted">ACCEPTED</span></td></tr>
+      <tr><td>CORS - wildcard subdomain</td><td><code>OPTIONS /api/health</code> + <code>Origin: https://abc-5173.app.github.dev</code></td><td>reflected by pattern</td><td>204, ACAO reflected, credentials true</td><td><span class="badge accepted">ACCEPTED</span></td></tr>
+      <tr><td>API headers</td><td><code>GET /api/auth/me</code> (Bearer)</td><td>baseline set + no-store</td><td>nosniff, DENY, no-referrer, permissions, CSP, no-store</td><td><span class="badge pass">PASS</span></td></tr>
+      <tr><td>SPA CSP</td><td><code>GET http://localhost:5173/</code></td><td>CSP header</td><td><code>DEV_CSP</code> present</td><td><span class="badge pass">PASS</span></td></tr>
+    </tbody>
+  </table>
+
+  <h2>Residual risk</h2>
+  <ol class="risk">
+    <li><strong>Bearer tokens live in localStorage</strong> (access, refresh and user in <code>src/state/auth.ts</code>). The new CSP and tooltip escaping shrink the XSS surface, but any same-origin script execution can still read the tokens; httpOnly cookies are not the model here.
+      <span class="muted">Verified in the auth store; documented in src/config/csp.ts.</span></li>
+    <li><strong>SSRF DNS-rebinding TOCTOU.</strong> Validation resolves DNS and checks every A/AAAA, then the HTTP client resolves again when connecting; a TTL-0 rebinding host could pass validation and connect to a private address. Pinning the connection to the validated IP is not supported by the scrapling/curl_cffi fetcher shape.
+      <span class="muted">Documented in moneycontrol-scraper/news_ssrf.py lines 8-14 - a known residual, not claimed closed.</span></li>
+    <li><strong>Wildcard-subdomain CORS.</strong> <code>https://*.app.github.dev</code>, <code>http://localhost:*</code> and LAN patterns are reflected with <code>Allow-Credentials: true</code>. App auth is a Bearer header, not a cookie, so the flag is inert for auth (the only cookie is the HttpOnly SameSite=Lax Fyers OAuth state), but the allowlist is broader than production needs.
+      <span class="muted">Verified in config.py / DynamicCORSMiddleware and by live preflight.</span></li>
+    <li><strong>WS Origin is a browser-only check.</strong> A request with no Origin is accepted for non-browser clients; report streams still require a valid token, and news/sector are intentionally public fan-out.
+      <span class="muted">Verified in api/ws_auth.py and by the absent-Origin control probe.</span></li>
+    <li><strong>TradingView webhook secret is opt-in.</strong> With <code>TV_WEBHOOK_SECRET</code> unset the receivers accept any local caller (a warning is logged); the loopback bind and loopback-only <code>/shutdown</code> are then the only guards.
+      <span class="muted">Verified in upstox_trader/screeners/webhook_auth.py.</span></li>
+    <li><strong>HSTS is HTTPS-only and has no <code>includeSubDomains</code>.</strong> A first visit over plain HTTP is unprotected, and subdomains are deliberately not pinned (the API may share a parent domain with HTTP-only services).
+      <span class="muted">By design, commented in api/security_headers.py.</span></li>
+    <li><strong>CSP trade-offs.</strong> <code>style-src 'unsafe-inline'</code> is required by ECharts/Tailwind runtime styles, <code>img-src https:</code> is broad because the API origin is deployment-specific, and dev <code>connect-src</code> allows <code>ws:</code>/<code>wss:</code>. Inline scripts are hash-pinned, so script injection stays blocked.
+      <span class="muted">Verified in src/config/csp.ts.</span></li>
+    <li><strong>The auth throttle is in-memory, per process.</strong> Correct for the single uvicorn process start.sh runs, but N workers would each allow <code>LOGIN_MAX_ATTEMPTS</code>; behind a proxy it also depends on the <code>TRUSTED_PROXY_IPS</code> deployment setting.
+      <span class="muted">Verified in api/auth.py (module-level dicts) and start.sh (no --workers).</span></li>
+  </ol>
+
+  <footer>
+    <div>Scope: the security cluster landed on <code>perf/next-wave</code> on 2026-12-23 - <code>8626c18fa</code>, <code>53bca4469</code>, <code>f10c7aeca</code>, <code>979212013</code>, <code>848170a6a</code>, <code>2541e62bd</code>, <code>b59106442</code>, <code>67d839c0d</code>, <code>6f65053a5</code>, <code>be943b734</code>, <code>88371f0d3</code>, <code>3c09cb6d2</code>. Earlier security work already in the branch history (2026-12-22: JWT fail-closed, session rotation, cache confinement) is not re-reviewed here.</div>
+    <ul>
+      <li>Every row was read from the commit diff (<code>git show</code>), not from commit subjects alone.</li>
+      <li>Tests run in this worktree: <code>pytest</code> 357 passed / 1 skipped over the six security files (auth, security, ws news auth, headers, log redaction, IDOR audit); <code>vitest</code> 43 passed (csp, safeUrl, buildTooltip).</li>
+      <li>Live probes were read-only against the running dev app (<code>:8765</code> / <code>:5173</code>, QA login) - no app restart, no data mutation.</li>
+      <li>No finding, severity or status on this page is inferred beyond what the commit diff, the advisory or the probe output shows.</li>
+    </ul>
+  </footer>
+
+</div>
+</body>
+</html>
