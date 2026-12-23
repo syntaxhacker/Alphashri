@@ -7,9 +7,10 @@ vi.mock("@/ui", async () => {
   return { ...mockSolidUi(), typeSize };
 });
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createSignal } from "solid-js";
+import { createEffect, createSignal } from "solid-js";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import type { PatternHitDTO } from "@/types/chartPatterns";
+import { resetChartPatternsState, setUniverse } from "@/state/chartPatterns";
 import { PatternGrid } from "./PatternGrid";
 
 vi.mock("./PatternMiniChart", () => ({
@@ -17,6 +18,26 @@ vi.mock("./PatternMiniChart", () => ({
     <div data-testid="mini-stub" data-animate={props.animate ? "true" : "false"} />
   ),
 }));
+
+// Render probe: when enabled, each card counts how many times its own `hit`
+// prop notifies it, so an update can be attributed per card. Disabled it is the
+// real card, so every other test in this file renders normally.
+const cardProbe = vi.hoisted(() => ({ enabled: false, runs: new Map<string, number>() }));
+
+vi.mock("./PatternCard", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./PatternCard")>();
+  return {
+    ...actual,
+    PatternCard: (props: import("./PatternCard").PatternCardProps) => {
+      if (!cardProbe.enabled) return actual.PatternCard(props);
+      createEffect(() => {
+        const symbol = props.hit.symbol;
+        cardProbe.runs.set(symbol, (cardProbe.runs.get(symbol) ?? 0) + 1);
+      });
+      return <div data-testid={`patterns-card-probe-${props.hit.symbol}`} />;
+    },
+  };
+});
 
 function makeHit(overrides: Partial<PatternHitDTO> = {}): PatternHitDTO {
   return {
@@ -286,5 +307,57 @@ describe("PatternGrid missing coverage", () => {
     expect(screen.getByTestId("patterns-card-BBB-falling_wedge")).toBe(second);
     // The changed row still updated its card.
     expect(within(first).getByText("₹111.00")).toBeInTheDocument();
+  });
+});
+
+async function flush() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+describe("PatternGrid live scope", () => {
+  afterEach(() => {
+    cleanup();
+    cardProbe.enabled = false;
+    cardProbe.runs.clear();
+    resetChartPatternsState();
+  });
+
+  test("fresh hits in the live pseudo-universe get the live badge, and leaving it removes it", async () => {
+    setUniverse("live");
+    render(() => (
+      <PatternGrid
+        hits={[makeHit({ id: 1, symbol: "AAA", timeframe: "5m", bars_ago: 1 })]}
+        onSelect={vi.fn()}
+      />
+    ));
+    expect(screen.getByTestId("patterns-card-live-AAA")).toHaveTextContent("5m");
+
+    setUniverse("nifty50");
+    await flush();
+    expect(screen.queryByTestId("patterns-card-live-AAA")).not.toBeInTheDocument();
+  });
+
+  test("one hit update re-renders only the card whose hit changed", async () => {
+    setUniverse("live");
+    cardProbe.enabled = true;
+    cardProbe.runs.clear();
+    const [hits, setHits] = createSignal([
+      makeHit({ id: 1, symbol: "AAA", timeframe: "5m", bars_ago: 1 }),
+      makeHit({ id: 2, symbol: "BBB", timeframe: "5m", bars_ago: 1 }),
+      makeHit({ id: 3, symbol: "CCC", timeframe: "5m", bars_ago: 1 }),
+    ]);
+    render(() => <PatternGrid hits={hits()} onSelect={vi.fn()} />);
+    expect(screen.getAllByTestId(/patterns-card-probe-/)).toHaveLength(3);
+    for (const symbol of ["AAA", "BBB", "CCC"]) expect(cardProbe.runs.get(symbol)).toBe(1);
+
+    setHits((prev) =>
+      prev.map((hit) => (hit.symbol === "BBB" ? { ...hit, bars_ago: 16 } : hit)),
+    );
+    await flush();
+    // Unchanged rows keep their previous hit object, so their cards never see
+    // a prop notification: only the aged-out card re-runs.
+    expect(cardProbe.runs.get("AAA")).toBe(1);
+    expect(cardProbe.runs.get("BBB")).toBe(2);
+    expect(cardProbe.runs.get("CCC")).toBe(1);
   });
 });

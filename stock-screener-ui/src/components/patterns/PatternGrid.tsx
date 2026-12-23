@@ -2,6 +2,8 @@ import { createMemo, For } from "solid-js";
 import { Box } from "@/ui";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { useSymbolDock } from "@/components/common/symbolDockContext";
+import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
+import { getChartPatternsState, isLiveUniverse, subscribeToFields } from "@/state/chartPatterns";
 import { PatternCard } from "./PatternCard";
 
 export interface PatternGridProps {
@@ -43,6 +45,14 @@ function sameHit(a: PatternHitDTO, b: PatternHitDTO): boolean {
 
 export function PatternGrid(props: PatternGridProps) {
   const dock = useSymbolDock();
+  // Live pseudo-universe scope, read through the store's public API (the grid
+  // is the one subscriber; each card receives the boolean as a reactive prop).
+  // Hits under `live` come from the backend live loop, so a fresh one is a
+  // "fresh live hit" - no extra per-hit marker exists on the wire.
+  const liveScope = useStoreSnapshot(
+    (callback) => subscribeToFields(["universe"], callback),
+    () => isLiveUniverse(getChartPatternsState().universe),
+  );
   const activeIdentity = createMemo(() => {
     const hit = props.activeHit ?? null;
     return hit
@@ -136,6 +146,7 @@ export function PatternGrid(props: PatternGridProps) {
               >
                 <PatternCard
                   hit={hit()!}
+                  live={liveScope()}
                   selected={isActive(hit()!)}
                   onClick={props.onSelect}
                   onExpand={props.onExpand}

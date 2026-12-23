@@ -20,9 +20,10 @@ vi.mock("@/ui", async () => {
   return { ...ui, typeSize, Text };
 });
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createSignal } from "solid-js";
 import { cleanup, render, screen, fireEvent, within } from "@solidjs/testing-library";
 import type { PatternHitDTO } from "@/types/chartPatterns";
-import { PatternCard } from "./PatternCard";
+import { LIVE_GLOW_MS, PatternCard } from "./PatternCard";
 
 vi.mock("./PatternMiniChart", () => ({
   PatternMiniChart: () => <div data-testid="mini-stub" />,
@@ -159,6 +160,54 @@ describe("PatternCard", () => {
     const dot = screen.getByTestId("patterns-card-freshness-IRCON");
     expect(dot).toHaveAttribute("data-freshness", "unknown");
     expect(dot).toHaveTextContent("formation time unknown");
+  });
+
+  describe("live hit badge", () => {
+    afterEach(() => {
+      cleanup();
+      vi.useRealTimers();
+    });
+
+    test("a fresh hit in live scope shows dot + TF + age and a one-shot glow", () => {
+      vi.useFakeTimers();
+      render(() => <PatternCard hit={{ ...HIT, timeframe: "5m", bars_ago: 1 }} live />);
+
+      const badge = screen.getByTestId("patterns-card-live-IRCON");
+      expect(badge).toHaveTextContent("5m");
+      expect(badge).toHaveTextContent("just formed · 1 bar");
+      // Dot is decorative; the TF and age text carry the value.
+      expect(badge.querySelector('[aria-hidden="true"]')).not.toBeNull();
+
+      const glow = screen.getByTestId("patterns-card-live-glow-IRCON");
+      expect(glow.className).toContain("animate-pulse");
+      expect(glow.className).toContain("motion-reduce:animate-none");
+
+      // One-shot: the ring unmounts after the glow window, the badge stays.
+      vi.advanceTimersByTime(LIVE_GLOW_MS);
+      expect(screen.queryByTestId("patterns-card-live-glow-IRCON")).not.toBeInTheDocument();
+      expect(screen.getByTestId("patterns-card-live-IRCON")).toBeInTheDocument();
+    });
+
+    test("ages out with the hit's freshness", () => {
+      const [hit, setHit] = createSignal<PatternHitDTO>({ ...HIT, timeframe: "5m", bars_ago: 2 });
+      render(() => <PatternCard hit={hit()} live />);
+      expect(screen.getByTestId("patterns-card-live-IRCON")).toBeInTheDocument();
+
+      setHit((prev) => ({ ...prev, bars_ago: 16 }));
+      expect(screen.queryByTestId("patterns-card-live-IRCON")).not.toBeInTheDocument();
+
+      setHit((prev) => ({ ...prev, bars_ago: 1 }));
+      expect(screen.getByTestId("patterns-card-live-IRCON")).toBeInTheDocument();
+    });
+
+    test("never shows outside live scope, nor for a failed hit", () => {
+      render(() => <PatternCard hit={{ ...HIT, bars_ago: 1 }} />);
+      expect(screen.queryByTestId("patterns-card-live-IRCON")).not.toBeInTheDocument();
+      cleanup();
+
+      render(() => <PatternCard hit={{ ...HIT, bars_ago: 1, status: "failed" }} live />);
+      expect(screen.queryByTestId("patterns-card-live-IRCON")).not.toBeInTheDocument();
+    });
   });
 
   test("missing or unknown quality renders — on the card, matching list/dock", () => {

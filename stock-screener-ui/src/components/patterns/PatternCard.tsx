@@ -1,4 +1,4 @@
-import { createMemo, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { Box, Card, Text, Tooltip, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { formatNumberIN, formatPercentage } from "@/utils/ui-helpers";
@@ -22,6 +22,7 @@ import {
   isBaseHit,
   patternAgeLabel,
   patternAgeTooltip,
+  patternFreshnessBucket,
 } from "./patternFormat";
 import { changeTextTone } from "./patternTone";
 import { formatTfLabel } from "./symbolMatrix";
@@ -34,6 +35,12 @@ import { PatternFreshnessDot } from "./PatternFreshnessDot";
 
 export interface PatternCardProps {
   hit: PatternHitDTO;
+  /**
+   * True while the results come from the live pseudo-universe (`LIVE_UNIVERSE`):
+   * the grid reads that scope from the store and hands it down, keeping the
+   * card presentational. A fresh hit in live scope gets the live badge + glow.
+   */
+  live?: boolean;
   /** Clock override for the ageing check (tests); defaults to `Date.now()` at render. */
   nowMs?: number;
   selected?: boolean;
@@ -47,6 +54,12 @@ export interface PatternCardProps {
 /** Grid cards are chart-first: the mini chart owns at least 72% of the card. */
 const CARD_MIN_HEIGHT_PX = 200;
 const CHART_MIN_HEIGHT_PX = 144;
+/**
+ * One-shot border glow window for a fresh live hit. CSS classes carry the
+ * animation (`animate-pulse` + `motion-reduce:animate-none`); this timeout is
+ * what makes it one-shot instead of a permanently pulsing border.
+ */
+export const LIVE_GLOW_MS = 1400;
 
 /**
  * Intraday timeframe length in minutes (`5m`, `15m`, `1h`…); null for
@@ -137,6 +150,26 @@ export function PatternCard(props: PatternCardProps) {
   const canShowMembers = createMemo(() =>
     Boolean(props.onShowMembers && hasIndexMembers(hit().symbol)),
   );
+  // Live badge: only in the live pseudo-universe, and only while this hit is
+  // fresh (the shared freshness bucket: ≤2 bars, never a raw-failed hit). The
+  // memo depends on this card's own hit + the scope boolean, so a neighbouring
+  // card's update never invalidates it.
+  const liveFresh = createMemo(
+    () => (props.live ?? false) && patternFreshnessBucket(hit()) === "fresh",
+  );
+  // One-shot glow: entering the fresh-live state pulses the border once, then
+  // the ring unmounts (the badge stays). Reduced motion drops the pulse via
+  // `motion-reduce:animate-none`, so the glow is decoration, never information.
+  const [glow, setGlow] = createSignal(false);
+  createEffect(() => {
+    if (!liveFresh()) {
+      setGlow(false);
+      return;
+    }
+    setGlow(true);
+    const timer = setTimeout(() => setGlow(false), LIVE_GLOW_MS);
+    onCleanup(() => clearTimeout(timer));
+  });
 
   // Mouse click selects (whole-card); keyboard activation is the labelled
   // overlay button on the chart area below. The card itself is NOT
@@ -146,7 +179,7 @@ export function PatternCard(props: PatternCardProps) {
     <Card
       data-testid={`patterns-card-${hit().symbol}-${hit().pattern_id}`}
       onClick={() => props.onClick?.(hit())}
-      className={`flex min-w-0 flex-col overflow-hidden rounded-fin border bg-fin-surface transition-[border-color] duration-[120ms] ${
+      className={`relative flex min-w-0 flex-col overflow-hidden rounded-fin border bg-fin-surface transition-[border-color] duration-[120ms] ${
         // A missing candle payload is routine, not a failure: keep the card
         // border neutral and let the availability marker carry the state.
         selected() ? "border-fin-primary" : "border-fin-border"
@@ -208,6 +241,20 @@ export function PatternCard(props: PatternCardProps) {
             style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
           />
           <PatternFreshnessDot hit={hit()} testId={`patterns-card-freshness-${hit().symbol}`} />
+          <Show when={liveFresh()}>
+            <span
+              data-testid={`patterns-card-live-${hit().symbol}`}
+              data-live-fresh="true"
+              title={`Live ${formatTfLabel(hit().timeframe)} hit · ${patternAgeTooltip(hit())}`}
+              className="inline-flex min-w-0 shrink items-center gap-1 rounded-fin bg-fin-primary/12 px-1 text-ui-micro font-semibold text-fin-primary"
+              style={{ "line-height": 1 }}
+            >
+              <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-fin-primary" />
+              <span className="shrink-0">{formatTfLabel(hit().timeframe)}</span>
+              <span aria-hidden="true" className="shrink-0 opacity-60">·</span>
+              <span className="truncate">{patternAgeLabel(hit())}</span>
+            </span>
+          </Show>
           <StatusBadge
             status={hit().status}
             display={display()}
@@ -529,6 +576,15 @@ export function PatternCard(props: PatternCardProps) {
           </Box>
         </Box>
       </Box>
+      {/* One-shot live glow: a ring overlay (not the card's border) so the
+          pulse never fades the card's contents. */}
+      <Show when={glow()}>
+        <span
+          aria-hidden="true"
+          data-testid={`patterns-card-live-glow-${hit().symbol}`}
+          className="pointer-events-none absolute inset-0 z-[2] rounded-fin ring-1 ring-inset ring-fin-primary animate-pulse motion-reduce:animate-none"
+        />
+      </Show>
     </Card>
   );
 }
