@@ -16511,7 +16511,7 @@ paths:
       - strategies
   /api/strategies/bots:
     get:
-      description: List all bot configurations.
+      description: List the current user's bot configurations.
       operationId: list_bots_api_strategies_bots_get
       responses:
         '200':
@@ -16526,7 +16526,7 @@ paths:
       - strategies
   /api/strategies/bots/{bot_id}:
     get:
-      description: Get a specific bot configuration.
+      description: Get one of the current user's bot configurations.
       operationId: get_bot_api_strategies_bots__bot_id__get
       parameters:
       - in: path
