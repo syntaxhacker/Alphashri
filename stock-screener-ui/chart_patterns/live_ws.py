@@ -361,6 +361,26 @@ def normalize_ticks(
     return [tick] if tick is not None else []
 
 
+def _is_recognized_feed(data: Any) -> bool:
+    """True for a real streamer envelope even when it carries no usable tick.
+
+    A ``feeds`` frame is the documented Upstox feed envelope (market info,
+    empty feeds and similar still prove the socket is delivering), as is a
+    flat event with a known ``type``. Anything else that yields no tick --
+    unparseable payloads, junk dicts -- is NOT liveness: a socket spraying
+    them must look silent to the tick heartbeat.
+    """
+    if not isinstance(data, Mapping):
+        return False
+    if isinstance(data.get("feeds"), Mapping):
+        return True
+    return str(data.get("type") or "").strip().lower() in (
+        "price",
+        "heartbeat",
+        "market_info",
+    )
+
+
 # ---------------------------------------------------------------------------
 # Aggregator
 # ---------------------------------------------------------------------------
@@ -1070,10 +1090,33 @@ class _StreamerHandle:
         self._streamer_thread.start()
         return True
 
-    def _note_message(self) -> None:
-        """Stamp the tick heartbeat (called from the socket thread per frame)."""
-        self._last_message_mono = time.monotonic()
+    def _note_message(self, now: float | None = None) -> None:
+        """Stamp the tick heartbeat for a frame that carried real data."""
+        self._last_message_mono = time.monotonic() if now is None else float(now)
         self._last_message_at = datetime.now(timezone.utc).isoformat()
+
+    def _on_message(self, data: Any, now: float | None = None) -> None:
+        """Normalize one WS frame; stamp liveness only for real data.
+
+        A frame counts when it yields at least one tick or is a recognized
+        feed envelope (:func:`_is_recognized_feed`). Junk frames leave the
+        heartbeat untouched, so a socket spraying them looks silent to the
+        watchdog. ``now`` is a monotonic clock override for tests.
+        """
+        if self._closed.is_set():
+            return
+        try:
+            ticks = normalize_ticks(data, self._key_to_sym or None)
+        except Exception:
+            logger.exception("live_ws: tick normalisation failed")
+            ticks = []
+        if ticks or _is_recognized_feed(data):
+            self._note_message(now)
+        for tick in ticks:
+            try:
+                self._queue.put_nowait(tick)
+            except thr_queue.Full:
+                pass  # drop like live_stream; never block the socket
 
     def last_tick_monotonic(self) -> float | None:
         """Monotonic time of the last WS frame, or ``None`` before the first."""
@@ -1101,14 +1144,7 @@ class _StreamerHandle:
         streamer = self._streamer
         try:
             def on_message(data):
-                if self._closed.is_set():
-                    return
-                self._note_message()
-                for tick in normalize_ticks(data, self._key_to_sym or None):
-                    try:
-                        self._queue.put_nowait(tick)
-                    except thr_queue.Full:
-                        pass  # drop like live_stream; never block the socket
+                self._on_message(data)
 
             def on_error(err):
                 if not self._closed.is_set():

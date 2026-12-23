@@ -410,16 +410,44 @@ def test_streamer_handle_tick_heartbeat(monkeypatch):
     assert handle.last_tick_at() is None
     assert handle.seconds_since_last_tick() is None  # never started
     handle._started_mono = 100.0  # as start() records
+    handle._closed.clear()
     clock[0] = 130.0
     # No frame yet: measured from the connection start, not "healthy forever".
     assert handle.seconds_since_last_tick() == 30.0
 
-    handle._note_message()  # a frame arrived
+    handle._on_message({"symbol": "AAA", "ltp": 100.0})  # a real tick
     assert handle.last_tick_monotonic() == 130.0
     assert handle.last_tick_at() is not None
     clock[0] = 145.0
     assert handle.seconds_since_last_tick() == 15.0
     assert handle.seconds_since_last_tick(now=160.0) == 30.0
+
+
+def test_heartbeat_ignores_junk_frames(monkeypatch):
+    """Only frames carrying a tick (or a recognized feed envelope) are liveness."""
+    clock = [100.0]
+    monkeypatch.setattr(live_ws.time, "monotonic", lambda: clock[0])
+    handle = live_ws._StreamerHandle(None, None, [], {}, 10)
+    handle._closed.clear()
+    handle._started_mono = 100.0
+    clock[0] = 130.0
+
+    for junk in (
+        {"junk": "frame"},
+        {"symbol": "AAA"},  # no ltp
+        {"feeds": "not-a-mapping"},
+        "garbage",
+    ):
+        handle._on_message(junk, now=130.0)
+    assert handle.last_tick_at() is None
+    assert handle.seconds_since_last_tick(now=130.0) == 30.0  # still silent
+
+    handle._on_message({"feeds": {}}, now=130.0)  # recognized envelope
+    assert handle.last_tick_at() is not None
+    clock[0] = 500.0
+    # A real tick after a long junk-only stretch resets the window.
+    handle._on_message({"symbol": "AAA", "ltp": 100.0}, now=500.0)
+    assert handle.seconds_since_last_tick(now=560.0) == 60.0
 
 
 # ---------------------------------------------------------------------------

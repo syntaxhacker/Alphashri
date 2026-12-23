@@ -557,24 +557,32 @@ async def test_ws_silence_with_live_thread_restarts_once_and_window_resets(
     monkeypatch.setattr(
         "api_server_fastapi._pattern_live_monotonic", lambda: clock[0]
     )
+    import chart_patterns.live_ws as live_ws
+
     handles: list = []
 
     class FakeWS:
+        """WS whose liveness is the real heartbeat: junk frames don't count."""
+
         def __init__(self):
             self.running = True
-            self.started = clock[0]
-            self.tick_mono = None
-            self.tick_at = None
+            self.heartbeat = live_ws._StreamerHandle(None, None, [], {}, 10)
+            self.heartbeat._closed.clear()
+            self.heartbeat._started_mono = clock[0]
 
         def is_running(self):
             return self.running
 
         def last_tick_at(self):
-            return self.tick_at
+            return self.heartbeat.last_tick_at()
 
         def seconds_since_last_tick(self, now=None):
-            ref = self.tick_mono if self.tick_mono is not None else self.started
-            return max(0.0, (clock[0] if now is None else now) - ref)
+            return self.heartbeat.seconds_since_last_tick(
+                clock[0] if now is None else now
+            )
+
+        def feed(self, frame):
+            self.heartbeat._on_message(frame, now=clock[0])
 
     def fake_start(tiers, store, sink):
         handle = FakeWS()
@@ -586,13 +594,17 @@ async def test_ws_silence_with_live_thread_restarts_once_and_window_resets(
 
     def on_poll(idx):
         if idx == 0:
-            clock[0] = 1301.0  # 5m01s of WS silence -> restart
+            # Junk-only frames never refresh the heartbeat; 5m01s after the
+            # connection start the socket must be treated as stalled.
+            handles[0].feed({"junk": 1})
+            handles[0].feed({"symbol": "AAA"})  # no ltp
+            clock[0] = 1301.0
         elif idx == 1:
             clock[0] = 1350.0
-            handles[1].tick_mono = 1350.0  # a frame arrives -> window resets
-            handles[1].tick_at = "2026-12-23T05:00:00+00:00"
+            handles[1].feed({"junk": 2})  # still silent on the new socket
         elif idx == 2:
-            clock[0] = 1640.0  # 290s after the frame (339s after the restart)
+            clock[0] = 1640.0
+            handles[1].feed({"symbol": "AAA", "ltp": 100.0})  # one real tick
 
     _stub, calls = _install_live_stub(
         monkeypatch,
@@ -621,7 +633,7 @@ async def test_ws_silence_with_live_thread_restarts_once_and_window_resets(
     assert [
         c for c in calls["health"] if c[0] is False and c[1] is not None
     ] == [(False, 1)]
-    assert "2026-12-23T05:00:00+00:00" in calls["ws_ticks"]
+    assert handles[1].last_tick_at() in calls["ws_ticks"]
 
 
 async def test_watchdog_forces_ws_reconnect_and_reseed_after_stall(
