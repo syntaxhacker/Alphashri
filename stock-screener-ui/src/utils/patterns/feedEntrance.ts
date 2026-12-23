@@ -102,6 +102,7 @@ export function playFeedDisclosure(
 
   let finished = false;
   const timeline = createTimeline({
+    id: "feed-disclosure",
     onComplete: () => {
       finished = true;
       settleDisclosure(element, expanded);
@@ -123,6 +124,127 @@ export function playFeedDisclosure(
     cancel() {
       timeline.cancel();
       settleDisclosure(element, expanded);
+    },
+  };
+}
+
+export const FEED_EXIT_DURATION_MS = 220;
+export const FEED_EXIT_STAGGER_MS = 20;
+export const FEED_EXIT_OFFSET_Y = -4;
+export const FEED_EXIT_SCALE_TO = 0.98;
+
+export interface FeedExitOptions {
+  reducedMotion?: boolean;
+  duration?: number;
+  onComplete?: () => void;
+}
+
+/**
+ * Collapse + fade rows that are leaving the feed. One timeline for the whole
+ * exit batch (staggered), so a cap drop is a single animation and the rows
+ * below move up as the height shrinks instead of jumping after removal.
+ * `onComplete` runs after the rows are settled hidden; the caller removes
+ * them from its rendered list there.
+ */
+export function playFeedExit(
+  elements: readonly HTMLElement[],
+  options: FeedExitOptions = {},
+): FeedEntranceHandle {
+  const targets = [...elements];
+  const settle = (element: HTMLElement) => {
+    element.style.height = "0px";
+    element.style.opacity = "0";
+    element.style.transform = "";
+    element.style.overflow = "hidden";
+  };
+
+  if (targets.length === 0 || (options.reducedMotion ?? prefersReducedMotion())) {
+    targets.forEach(settle);
+    options.onComplete?.();
+    return { finished: true, cancel() {} };
+  }
+
+  for (const element of targets) {
+    element.style.overflow = "hidden";
+    // Pin the real row height first: collapsing from `auto` would jump.
+    element.style.height = `${element.offsetHeight}px`;
+  }
+
+  let finished = false;
+  const timeline = createTimeline({
+    id: "feed-exit",
+    onComplete: () => {
+      finished = true;
+      targets.forEach(settle);
+      options.onComplete?.();
+    },
+  });
+  timeline.add(targets, {
+    height: 0,
+    opacity: 0,
+    translateY: FEED_EXIT_OFFSET_Y,
+    scale: FEED_EXIT_SCALE_TO,
+    duration: options.duration ?? FEED_EXIT_DURATION_MS,
+    delay: stagger(FEED_EXIT_STAGGER_MS),
+    ease: "inCubic",
+  });
+
+  return {
+    get finished() {
+      return finished;
+    },
+    cancel() {
+      timeline.cancel();
+      targets.forEach(settle);
+    },
+  };
+}
+
+export const FEED_FLASH_DURATION_MS = 480;
+
+export interface FeedFlashOptions {
+  reducedMotion?: boolean;
+}
+
+/**
+ * Brief opacity dip on a changed value cell (one timeline per update batch,
+ * two steps: down then back). Never replays the row entrance.
+ */
+export function playFeedFlash(
+  elements: readonly HTMLElement[],
+  options: FeedFlashOptions = {},
+): FeedEntranceHandle {
+  const targets = [...elements];
+  const clear = (element: HTMLElement) => {
+    element.style.opacity = "";
+  };
+  if (targets.length === 0 || (options.reducedMotion ?? prefersReducedMotion())) {
+    targets.forEach(clear);
+    return { finished: true, cancel() {} };
+  }
+
+  let finished = false;
+  const timeline = createTimeline({
+    id: "feed-flash",
+    onComplete: () => {
+      finished = true;
+      targets.forEach(clear);
+    },
+  });
+  timeline.add(targets, { opacity: 0.35, duration: 90, ease: "outQuad" });
+  timeline.add(targets, {
+    opacity: 1,
+    duration: Math.max(1, FEED_FLASH_DURATION_MS - 90),
+    ease: "outQuad",
+  });
+
+  return {
+    get finished() {
+      return finished;
+    },
+    cancel() {
+      timeline.cancel();
+      targets.forEach(clear);
     },
   };
 }
@@ -165,6 +287,7 @@ export function playFeedEntrance(
 
   let finished = false;
   const timeline = createTimeline({
+    id: "feed-entrance",
     onComplete: () => {
       finished = true;
       options.onComplete?.();

@@ -25,7 +25,7 @@ vi.hoisted(() => {
 // Real Anime.js behaviour with a spy around timeline creation: the tests can
 // count batches and inspect the timeline without faking the animation engine.
 const { timelines } = vi.hoisted(() => ({
-  timelines: [] as Array<{ cancel: () => unknown }>,
+  timelines: [] as Array<{ id: string | number; cancel: () => unknown }>,
 }));
 
 vi.mock("animejs", async (importOriginal) => {
@@ -69,6 +69,10 @@ function hit(symbol: string, overrides: Partial<PatternHitDTO> = {}): PatternHit
 function rowOpacity(index: number): number {
   const row = screen.getAllByTestId("patterns-live-fallback-row")[index]!;
   return Number(row.style.opacity);
+}
+
+function timelinesWithId(id: string) {
+  return timelines.filter((timeline) => timeline.id === id);
 }
 
 describe("LiveHitsFeed", () => {
@@ -240,5 +244,76 @@ describe("LiveHitsFeed", () => {
 
     expect(entranceCancel).toHaveBeenCalledTimes(1);
     expect(disclosureCancel).toHaveBeenCalledTimes(1);
+  });
+
+  test("a capped-out row collapses out before it is removed", async () => {
+    const [hits, setHits] = createSignal([hit("AAA"), hit("BBB")]);
+    render(() => <LiveHitsFeed hits={hits()} limit={2} />);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    setHits([hit("CCC"), hit("AAA"), hit("BBB")]);
+
+    // BBB is over the cap but stays mounted while its exit timeline runs.
+    const exiting = document.querySelector<HTMLElement>('[data-exiting="true"]');
+    expect(exiting).not.toBeNull();
+    expect(exiting).toHaveTextContent("BBB");
+    expect(timelinesWithId("feed-exit")).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(document.querySelector('[data-exiting="true"]')).toBeNull();
+    expect(screen.getAllByTestId("patterns-live-fallback-row")).toHaveLength(2);
+  });
+
+  test("a changed confidence flashes the value without a new entrance", async () => {
+    const original = hit("AAA", { confidence: 80 });
+    const [hits, setHits] = createSignal([original]);
+    render(() => <LiveHitsFeed hits={hits()} />);
+    await vi.advanceTimersByTimeAsync(2000);
+    const entrances = timelinesWithId("feed-entrance").length;
+
+    setHits([{ ...original, confidence: 92 }]);
+    await Promise.resolve();
+
+    expect(timelinesWithId("feed-entrance")).toHaveLength(entrances);
+    expect(timelinesWithId("feed-flash")).toHaveLength(1);
+    expect(screen.getByTestId("live-hit-confidence-AAA")).toHaveTextContent("92");
+
+    // An equal poll changes nothing: no second flash.
+    setHits([{ ...original, confidence: 92 }]);
+    await Promise.resolve();
+    expect(timelinesWithId("feed-flash")).toHaveLength(1);
+  });
+
+  test("reduced motion removes and settles without timelines", async () => {
+    const original = hit("AAA", { confidence: 80 });
+    const [hits, setHits] = createSignal([original, hit("BBB")]);
+    render(() => <LiveHitsFeed hits={hits()} limit={2} reducedMotion />);
+
+    setHits([hit("CCC"), { ...original, confidence: 95 }]);
+    await Promise.resolve();
+
+    expect(timelinesWithId("feed-exit")).toHaveLength(0);
+    expect(timelinesWithId("feed-flash")).toHaveLength(0);
+    expect(screen.getAllByTestId("patterns-live-fallback-row")).toHaveLength(2);
+    expect(screen.getByTestId("live-hit-confidence-AAA")).toHaveTextContent("95");
+  });
+
+  test("cleanup cancels in-flight exit and flash timelines", async () => {
+    const original = hit("AAA");
+    const [hits, setHits] = createSignal([original, hit("BBB")]);
+    const view = render(() => <LiveHitsFeed hits={hits()} limit={2} />);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    setHits([hit("CCC"), { ...original, confidence: 99 }]);
+    const exit = timelinesWithId("feed-exit")[0]!;
+    const flash = timelinesWithId("feed-flash")[0]!;
+    const exitCancel = vi.spyOn(exit, "cancel");
+    const flashCancel = vi.spyOn(flash, "cancel");
+
+    view.unmount();
+
+    expect(exitCancel).toHaveBeenCalledTimes(1);
+    expect(flashCancel).toHaveBeenCalledTimes(1);
   });
 });

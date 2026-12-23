@@ -21,6 +21,8 @@ import {
   FEED_ENTRANCE_MAX_ROWS,
   playFeedDisclosure,
   playFeedEntrance,
+  playFeedExit,
+  playFeedFlash,
   prefersReducedMotion,
 } from "./feedEntrance";
 
@@ -127,5 +129,47 @@ describe("feedEntrance", () => {
 
     expect(detail.style.height).toBe("auto");
     expect(detail.style.opacity).toBe("1");
+  });
+
+  test("exit collapses rows and settles them hidden", async () => {
+    const element = row();
+    const onComplete = vi.fn();
+    const handle = playFeedExit([element], { onComplete });
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(handle.finished).toBe(true);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(element.style.height).toBe("0px");
+    expect(element.style.opacity).toBe("0");
+  });
+
+  test("exit respects reduced motion", () => {
+    const element = row();
+    const onComplete = vi.fn();
+    const handle = playFeedExit([element], { reducedMotion: true, onComplete });
+
+    expect(handle.finished).toBe(true);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(element.style.height).toBe("0px");
+    expect(element.style.opacity).toBe("0");
+  });
+
+  test("flash dips and restores the value opacity", async () => {
+    const element = row();
+    const handle = playFeedFlash([element]);
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(handle.finished).toBe(true);
+    expect(element.style.opacity).toBe("");
+  });
+
+  test("flash respects reduced motion", () => {
+    const element = row();
+    const handle = playFeedFlash([element], { reducedMotion: true });
+
+    expect(handle.finished).toBe(true);
+    expect(element.style.opacity).toBe("");
   });
 });

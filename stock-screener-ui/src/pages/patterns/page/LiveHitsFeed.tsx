@@ -5,9 +5,13 @@ import type { PatternHitDTO } from "@/types/chartPatterns";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
 import { DirectionGlyph } from "@/components/patterns/rowBadges";
 import { directionGlyph, textToneChartColor } from "@/components/patterns/patternTone";
+import { formatChartPrice } from "@/components/patterns/chartFormat";
 import {
   playFeedDisclosure,
   playFeedEntrance,
+  playFeedExit,
+  playFeedFlash,
+  prefersReducedMotion,
   settleDisclosure,
   type FeedDisclosureHandle,
   type FeedEntranceHandle,
@@ -37,6 +41,26 @@ function detailIdFor(hit: PatternHitDTO): string {
   return `live-hit-detail-${fullscreenDedupeKey(hit).replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
 }
 
+/** Stable DOM identity: a poll that re-sends equal fields keeps the old object. */
+function shallowEqualHit(a: PatternHitDTO, b: PatternHitDTO): boolean {
+  const keys = Object.keys(a) as Array<keyof PatternHitDTO>;
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) if (a[key] !== b[key]) return false;
+  return true;
+}
+
+type FlashField = "confidence" | "price";
+
+/** Fields whose change earns a value flash instead of an entrance replay. */
+function changedFlashFields(previous: PatternHitDTO, next: PatternHitDTO): FlashField[] {
+  const fields: FlashField[] = [];
+  if (previous.confidence !== next.confidence) fields.push("confidence");
+  if (previous.last_close !== next.last_close || previous.day_change_pct !== next.day_change_pct) {
+    fields.push("price");
+  }
+  return fields;
+}
+
 function DetailField(props: { label: string; value: string; testId: string }) {
   return (
     <span data-testid={props.testId} className="min-w-0 truncate text-ui-micro">
@@ -57,19 +81,12 @@ export interface LiveHitsFeedProps {
 /**
  * The live hits feed: a capped, newest-first list whose new hits enter with
  * one Anime.js spring-stagger timeline per batch while older hits settle
- * dimmer. Each row is a disclosure (click / Enter / Space) that expands a
- * compact detail with a height/fade transition; only one row is open at a
- * time and the disclosure timeline is independent of the entrance timeline.
- * Every animation is cancelled on cleanup.
+ * dimmer. Rows dropped by the cap collapse/fade out (one exit timeline)
+ * before they leave the DOM, a changed confidence/price flashes in place
+ * instead of replaying the entrance, and each row is a disclosure (click /
+ * Enter / Space) that expands a compact detail. Only one row is open at a
+ * time. Every timeline is cancelled on cleanup.
  */
-/** Stable DOM identity: a poll that re-sends equal fields keeps the old object. */
-function shallowEqualHit(a: PatternHitDTO, b: PatternHitDTO): boolean {
-  const keys = Object.keys(a) as Array<keyof PatternHitDTO>;
-  if (keys.length !== Object.keys(b).length) return false;
-  for (const key of keys) if (a[key] !== b[key]) return false;
-  return true;
-}
-
 export function LiveHitsFeed(props: LiveHitsFeedProps) {
   const limit = () => Math.max(0, props.limit ?? LIVE_FEED_LIMIT);
   // Reuse the previous instance while a poll only re-sends equal fields, so
@@ -88,13 +105,24 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
     previousHits = next;
     return batch;
   });
+
+  // Rows that left the list but are still collapsing before removal.
+  const [exiting, setExiting] = createSignal<PatternHitDTO[]>([]);
+  const painted = createMemo(() => {
+    const incoming = rows();
+    const incomingKeys = new Set(incoming.map(fullscreenDedupeKey));
+    const leaving = exiting().filter((hit) => !incomingKeys.has(fullscreenDedupeKey(hit)));
+    return leaving.length === 0 ? incoming : [...incoming, ...leaving];
+  });
   const [openKey, setOpenKey] = createSignal<string | null>(null);
 
   let host: HTMLDivElement | undefined;
   let entrance: FeedEntranceHandle | undefined;
+  let exit: FeedEntranceHandle | undefined;
+  let flash: FeedEntranceHandle | undefined;
   let disclosure: FeedDisclosureHandle | undefined;
   // Identity of every hit already offered to the entrance. Rebuilt from the
-  // capped batch on each run, so it stays bounded no matter how long live runs.
+  // painted batch on each run, so it stays bounded no matter how long live runs.
   let seen = new Set<string>();
 
   const mountedRows = (): Map<string, HTMLElement> => {
@@ -109,10 +137,94 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
   const detailFor = (key: string): HTMLElement | undefined =>
     mountedRows().get(key)?.querySelector<HTMLElement>("[data-hit-detail]") ?? undefined;
 
-  // Entrance: one timeline per arriving batch. Toggling a row never touches
-  // `rows()`, so expansion cannot re-create this timeline.
+  // ----- exits -------------------------------------------------------------
+  /** Undo the collapse styles on rows that are staying after all. */
+  const restoreExitingRows = () => {
+    for (const element of host?.querySelectorAll<HTMLElement>('[data-exiting="true"]') ?? []) {
+      delete element.dataset.exiting;
+      element.style.height = "";
+      element.style.opacity = "";
+      element.style.transform = "";
+      element.style.overflow = "";
+    }
+  };
+
+  const dropExiting = (keys: Set<string>) => {
+    setExiting((current) => current.filter((hit) => !keys.has(fullscreenDedupeKey(hit))));
+  };
+
+  const runExit = () => {
+    if (exit) return;
+    const batch = exiting();
+    if (batch.length === 0) return;
+    const batchKeys = new Set(batch.map(fullscreenDedupeKey));
+    const mounted = mountedRows();
+    const targets = batch
+      .map((hit) => mounted.get(fullscreenDedupeKey(hit)))
+      .filter((element): element is HTMLElement => element != null);
+    if (targets.length === 0) {
+      dropExiting(batchKeys);
+      return;
+    }
+    for (const element of targets) element.dataset.exiting = "true";
+    exit = playFeedExit(targets, {
+      // Reduced motion never reaches here (the effect skips retention).
+      reducedMotion: false,
+      onComplete: () => {
+        exit = undefined;
+        dropExiting(batchKeys);
+        // A later batch may have queued while this one collapsed.
+        runExit();
+      },
+    });
+  };
+
+  let previousIncoming: PatternHitDTO[] = [];
   createEffect(() => {
-    const batch = rows();
+    const incoming = rows();
+    const incomingKeys = new Set(incoming.map(fullscreenDedupeKey));
+    const previous = previousIncoming;
+    previousIncoming = incoming;
+
+    // A row that came back while exiting: abort the collapse, restore it and
+    // keep it painted (rare filter-toggle race).
+    if (exiting().some((hit) => incomingKeys.has(fullscreenDedupeKey(hit)))) {
+      if (exit) {
+        exit.cancel();
+        exit = undefined;
+      }
+      restoreExitingRows();
+      dropExiting(incomingKeys);
+    }
+
+    if (props.reducedMotion ?? prefersReducedMotion()) return;
+    if (previous.length === 0) return;
+    const dropped = previous.filter((hit) => !incomingKeys.has(fullscreenDedupeKey(hit)));
+    if (dropped.length === 0) return;
+    const droppedKeys = new Set(dropped.map(fullscreenDedupeKey));
+    // Only a tail drop (the cap) collapses in place; a middle removal would
+    // jump to the end of the list, so it leaves instantly instead.
+    const tail = previous.slice(previous.length - dropped.length);
+    if (!tail.every((hit) => droppedKeys.has(fullscreenDedupeKey(hit)))) return;
+
+    setExiting((current) => {
+      const known = new Set(current.map(fullscreenDedupeKey));
+      return [...current, ...dropped.filter((hit) => !known.has(fullscreenDedupeKey(hit)))];
+    });
+  });
+
+  // Start the collapse once the exiting rows are actually in the painted list
+  // (signal writes inside an effect apply after it returns).
+  createEffect(() => {
+    if (exiting().length === 0 || exit) return;
+    runExit();
+  });
+
+  // ----- entrance ----------------------------------------------------------
+  // One timeline per arriving batch. Toggling a row or collapsing an exit never
+  // creates a fresh batch, so neither can re-run this timeline.
+  createEffect(() => {
+    const batch = painted();
     const keys = batch.map(fullscreenDedupeKey);
     const fresh = keys
       .map((key, index) => ({ key, index }))
@@ -132,12 +244,14 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
       const key = keys[index];
       if (freshKeys.has(key)) return;
       const element = mounted.get(key);
-      if (element) element.style.opacity = String(agedHitOpacity(index));
+      if (element && !element.dataset.exiting) {
+        element.style.opacity = String(agedHitOpacity(index));
+      }
     });
 
     const targets = fresh
       .map(({ key }) => mounted.get(key))
-      .filter((element): element is HTMLElement => element != null);
+      .filter((element): element is HTMLElement => element != null && !element.dataset.exiting);
     if (targets.length === 0) return;
     entrance = playFeedEntrance(targets, {
       reducedMotion: props.reducedMotion,
@@ -145,6 +259,34 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
     });
   });
 
+  // ----- update flash ------------------------------------------------------
+  // A poll that changes an already-painted hit's confidence or price pulses
+  // that value cell; it never replays the row entrance.
+  let flashedHits = new Map<string, PatternHitDTO>();
+  createEffect(() => {
+    const batch = rows();
+    const changed: Array<{ key: string; fields: FlashField[] }> = [];
+    for (const hit of batch) {
+      const key = fullscreenDedupeKey(hit);
+      const previous = flashedHits.get(key);
+      if (!previous || previous === hit) continue;
+      const fields = changedFlashFields(previous, hit);
+      if (fields.length > 0) changed.push({ key, fields });
+    }
+    flashedHits = new Map(batch.map((hit) => [fullscreenDedupeKey(hit), hit]));
+    if (changed.length === 0) return;
+    const mounted = mountedRows();
+    const targets = changed.flatMap(({ key, fields }) => {
+      const row = mounted.get(key);
+      return fields
+        .map((field) => row?.querySelector<HTMLElement>(`[data-flash="${field}"]`))
+        .filter((element): element is HTMLElement => element != null);
+    });
+    flash?.cancel();
+    flash = playFeedFlash(targets, { reducedMotion: props.reducedMotion });
+  });
+
+  // ----- disclosure --------------------------------------------------------
   const toggle = (hit: PatternHitDTO) => {
     const key = fullscreenDedupeKey(hit);
     const previous = openKey();
@@ -157,14 +299,25 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
       const previousDetail = detailFor(previous);
       if (previousDetail) settleDisclosure(previousDetail, false);
     }
-    setOpenKey(next);
     const detail = detailFor(key);
-    if (detail) {
-      disclosure = playFeedDisclosure(detail, next !== null, {
-        reducedMotion: props.reducedMotion,
-      });
-    }
+    // Start the animation before flipping openKey: the re-settle effect below
+    // must see the new (running) disclosure, not the old finished one.
+    disclosure = detail
+      ? playFeedDisclosure(detail, next !== null, { reducedMotion: props.reducedMotion })
+      : undefined;
+    setOpenKey(next);
   };
+
+  // A poll can recreate the open row's DOM (changed values): re-settle its
+  // detail when no disclosure animation is in flight.
+  createEffect(() => {
+    painted();
+    const key = openKey();
+    if (!key) return;
+    if (disclosure && !disclosure.finished) return;
+    const detail = detailFor(key);
+    if (detail) settleDisclosure(detail, true);
+  });
 
   const onToggleKeyDown = (event: KeyboardEvent, hit: PatternHitDTO) => {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -174,12 +327,14 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
 
   onCleanup(() => {
     entrance?.cancel();
+    exit?.cancel();
+    flash?.cancel();
     disclosure?.cancel();
   });
 
   return (
     <div ref={(element) => (host = element)} data-testid="live-hits-feed" className="flex min-w-0 flex-col gap-1">
-      <For each={rows()}>
+      <For each={painted()}>
         {(hit, index) => {
           const key = () => fullscreenDedupeKey(hit);
           const open = () => openKey() === key();
@@ -216,9 +371,17 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
                   {hit.timeframe}
                 </Text>
                 <DirectionGlyph direction={hit.direction} />
-                <Text size="xs" c="dimmed" className="ml-auto shrink-0">
-                  {hit.bars_ago != null ? `${hit.bars_ago} bars ago` : ""}
-                </Text>
+                <span className="ml-auto flex shrink-0 items-center gap-2 font-mono text-ui-micro tabular-nums text-fin-text-muted">
+                  <span data-flash="confidence" data-testid={`live-hit-confidence-${hit.symbol}`}>
+                    {hit.confidence != null ? Math.round(hit.confidence) : "—"}
+                  </span>
+                  <span data-flash="price" data-testid={`live-hit-price-${hit.symbol}`}>
+                    {formatChartPrice(hit.last_close)}
+                  </span>
+                  <span data-testid={`live-hit-age-${hit.symbol}`}>
+                    {hit.bars_ago != null ? `${hit.bars_ago} bars ago` : ""}
+                  </span>
+                </span>
               </div>
               <div
                 id={detailIdFor(hit)}
