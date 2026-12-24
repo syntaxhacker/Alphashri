@@ -625,6 +625,15 @@ export async function setupApiMocks(page: import("@playwright/test").Page) {
       }),
   );
 
+  // The shell's global Spotlight host fetches the theme list on every route;
+  // honoring its 404 as a real error logs "Failed to fetch themes" as a
+  // console warning and trips console-clean audits (app-a11y.spec.ts).
+  await page.route(apiRoute("sector/themes"), (route) => {
+    const url = route.request().url();
+    if (!/\/api\/sector\/themes(\?|$)/.test(url)) return route.fallback();
+    return route.fulfill(json({ themes: [] }));
+  });
+
   // Mock auth endpoints
   await page.route(apiRoute("auth/me"), async (route) => {
     const isAuthenticated = authStateByPage.get(page) ?? false;
