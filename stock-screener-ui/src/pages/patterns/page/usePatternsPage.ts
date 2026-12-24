@@ -13,6 +13,7 @@ import type { PatternFilters, PatternHitDTO, PatternMatrixHitDTO, PatternSummary
 import { getSharedPatternMatrixCache, useLiveMatrixHits, usePatternMatrix, usePatternMatrixAll } from "../patternMatrix";
 import {
   fullscreenDedupeKey,
+  mergeFetchedHit,
   usePatternFullscreen,
 } from "../patternsFullscreen";
 import {
@@ -250,6 +251,35 @@ export function usePatternsPage(props: PatternsPageProps) {
     // Exactly one re-resolution per completed scan: the timestamp changes
     // once when the job finishes, not once per rendered item.
     resolutionKey: () => summary()?.last_scan_at ?? job()?.finished_at ?? null,
+  });
+
+  // Live refreshes replace row objects while the dock holds its snapshot:
+  // resolve the open hit against the current results by stable identity
+  // and write a refreshed row into the dock, so a refresh updates dock
+  // content instead of leaving it stale. Only a row reference newer than
+  // the one the snapshot was opened from is applied (unchanged re-sends
+  // keep the previous row object; the first sight of a row is the source
+  // the snapshot already derived from, and applying it would pin the row
+  // as an explicit pick, blocking newest-hit promotion on reloads). A
+  // scan-completion re-fetch therefore is never regressed by a stale row.
+  // Identities absent from results (chart-detected/matrix opens) keep
+  // their snapshot untouched.
+  let appliedRow: { key: string; row: PatternHitDTO } | null = null;
+  createEffect(() => {
+    const hit = fullscreen()?.hit;
+    if (!hit) {
+      appliedRow = null;
+      return;
+    }
+    const key = fullscreenDedupeKey(hit);
+    const row = results().find((candidate) => fullscreenDedupeKey(candidate) === key);
+    if (!row || appliedRow?.row === row) return;
+    if (!appliedRow || appliedRow.key !== key) {
+      appliedRow = { key, row };
+      return;
+    }
+    appliedRow = { key, row };
+    selectFullscreenHit(mergeFetchedHit(hit, row));
   });
 
   const isDesktop = useMediaQuery("(min-width: 1200px)");
