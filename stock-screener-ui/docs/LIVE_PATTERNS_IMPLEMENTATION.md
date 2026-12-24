@@ -97,12 +97,18 @@ bars, which would repaint — explicitly not done.
 | T4 | tradeable-only fallback (tradeable mode) | 1h, 1D |
 Stored scans/`POST /detect` are **not** tier-gated; tiers constrain only the live loop, where
 per-symbol detection CPU/min is scarcest.
-**Active-pattern priority:** each cycle the loop refreshes
-`store.active_pattern_symbols()` (distinct symbols with recent `forming`/`confirmed`
-hits, newest active hit first; `failed` excluded). Those symbols rank immediately
-after explicit watchlist `T0` in both the seed queue and poll list, ahead of the
-remaining tier/name order, so a tight API budget tracks actionable setups first.
-The helper is read-only and fails soft to normal tier order.
+**Active-pattern priority:** each cycle the loop refreshes one immutable snapshot
+from `store.active_pattern_symbols()`: distinct symbols with `forming`/`confirmed`
+hits created in the trailing **24 hours** (naive UTC `created_at`), newest active
+hit first, capped at 600 symbols. Hits older than that window and `failed` rows
+are excluded before grouping, preventing stale historical/live hits from driving
+priority. The query is read-only and fails soft to normal tier order.
+`_pattern_live_order_symbols()` supplies both consumers with the same order:
+explicit watchlist `T0` by name, then non-T0 active symbols by recency across
+tiers, then remaining symbols by tier/name. The seed task resolves the current
+snapshot once per rescan pass; failed seeds still sort last. A tight API budget
+therefore tracks recent actionable setups first without maintaining separate
+seed/poll ranking implementations or a shared mutable rank dictionary.
 ### 4.2 `RingStore`: columnar 48 B/bar + incomplete/stale guards
 `RingStore` (`chart_patterns/live.py`) holds fixed rings — **400×1m, 300/TF** — as columnar numpy
 structured arrays (`_ColumnRing`/`_RING_DTYPE`: epoch-ns ts + OHLCV float64 = **48 B/bar** vs ~575 B

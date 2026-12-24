@@ -1745,24 +1745,35 @@ def query_live_hit_rows() -> list[dict]:
         session.close()
 
 
-def active_pattern_symbols(limit: int = 600) -> list[str]:
-    """Distinct symbols with active (forming/confirmed) hits, newest first.
+#: Live priority is a short-lived hint, not a historical pattern leaderboard.
+#: A trailing day keeps the previous session's setups through the next morning
+#: while preventing old live/scan rows from influencing every 60s poll cycle.
+ACTIVE_PATTERN_MAX_AGE_HOURS = 24
 
-    Used as a priority hint by the live loop: when the API budget cannot seed
-    or poll the whole universe, symbols that already carry an actionable
-    pattern should lead the queue ahead of arbitrary tier order. Failed rows
-    are inactive and excluded. Read-only and fail-soft (``[]`` on DB errors)
-    because this is only an ordering hint.
+
+def active_pattern_symbols(limit: int = 600) -> list[str]:
+    """Distinct symbols with recent active hits, newest active hit first.
+
+    Only ``forming``/``confirmed`` rows created in the trailing
+    ``ACTIVE_PATTERN_MAX_AGE_HOURS`` (24h, naive UTC ``created_at``) participate;
+    failed and older rows are excluded before grouping. The single grouped
+    query is capped at ``limit`` symbols (600 by default), bounding both the
+    recency window and result size for the live loop's 60s cadence. Read-only
+    and fail-soft (``[]`` on DB errors) because this is only an ordering hint.
     """
     if PatternHit is None:
         return []
     session = None
     try:
         session = _new_session()
+        cutoff = _utc_naive() - timedelta(hours=ACTIVE_PATTERN_MAX_AGE_HOURS)
         latest = func.max(PatternHit.created_at).label("latest_at")
         query = (
             session.query(PatternHit.symbol)
-            .filter(PatternHit.status.in_(("forming", "confirmed")))
+            .filter(
+                PatternHit.created_at >= cutoff,
+                PatternHit.status.in_(("forming", "confirmed")),
+            )
             .group_by(PatternHit.symbol)
             .order_by(latest.desc(), PatternHit.symbol.asc())
         )

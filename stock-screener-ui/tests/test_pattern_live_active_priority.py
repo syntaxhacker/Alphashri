@@ -1,8 +1,8 @@
 """Active-pattern priority for the live seed queue and poll order.
 
-Symbols that already carry an actionable (forming/confirmed) pattern should
-be seeded and polled ahead of arbitrary tier/name order when the API budget
-cannot cover the universe.
+Symbols with a recent actionable (forming/confirmed) pattern should be seeded
+and polled ahead of arbitrary tier/name order when the API budget cannot cover
+the universe. Hits older than 24 hours do not participate.
 """
 from __future__ import annotations
 
@@ -67,7 +67,12 @@ def _set_created(factory, symbol: str, when: datetime) -> None:
         session.close()
 
 
-def test_active_pattern_symbols_orders_by_latest_active_hit(priority_store):
+def test_active_pattern_symbols_orders_by_latest_active_hit(
+    priority_store, monkeypatch
+):
+    monkeypatch.setattr(
+        store, "_utc_naive", lambda: datetime(2026, 12, 24, 12, 0)
+    )
     _job("cpj_priority_store")
     store.save_hits(
         "cpj_priority_store",
@@ -102,13 +107,13 @@ def test_pattern_live_active_symbols_wrapper(monkeypatch):
     monkeypatch.setattr(
         store, "active_pattern_symbols", lambda: ["BBB", "AAA"]
     )
-    assert srv._pattern_live_active_symbols() == ["BBB", "AAA"]
+    assert srv._pattern_live_active_symbols() == ("BBB", "AAA")
 
     def boom():
         raise RuntimeError("db down")
 
     monkeypatch.setattr(store, "active_pattern_symbols", boom)
-    assert srv._pattern_live_active_symbols() == []
+    assert srv._pattern_live_active_symbols() == ()
 
 
 def test_seed_queue_promotes_active_patterns_after_watchlist():
@@ -127,11 +132,11 @@ def test_seed_queue_promotes_active_patterns_after_watchlist():
     # Watchlist T0 stays first; active patterns jump ahead of non-active
     # symbols even from lower tiers, ordered by recency rank.
     assert [s for s, _ in srv._pattern_live_seed_queue(
-        tiers, priority={"DDD": 0, "ZZZ": 1}
+        tiers, priority=("DDD", "ZZZ")
     )] == ["AAA", "EEE", "DDD", "ZZZ", "CCC", "BBB"]
     # A failing seed still rotates behind every other symbol.
     assert [s for s, _ in srv._pattern_live_seed_queue(
-        tiers, deprioritize={"DDD"}, priority={"DDD": 0, "ZZZ": 1}
+        tiers, deprioritize={"DDD"}, priority=("DDD", "ZZZ")
     )] == ["AAA", "EEE", "ZZZ", "CCC", "BBB", "DDD"]
 
 
@@ -142,14 +147,42 @@ def test_poll_symbols_prioritise_watchlist_then_active_patterns():
         "AAA", "BBB", "CCC", "DDD",
     ]
     assert srv._pattern_live_poll_symbols(
-        tiers, seeded, {"DDD": 0, "CCC": 1}
+        tiers, seeded, ("DDD", "CCC")
     ) == ["AAA", "DDD", "CCC", "BBB"]
     assert srv._pattern_live_poll_symbols(tiers, {"CCC", "DDD"}, ["DDD", "CCC"]) == [
         "DDD", "CCC",
     ]
 
 
-def test_seed_task_forwards_priority_to_seed_pass(monkeypatch):
+def test_seed_and_poll_use_the_same_ordering_source():
+    # Deliberately not in tier/name order: neither consumer may rely on dict
+    # insertion order or implement a different watchlist/active ordering.
+    tiers = {
+        "ZZZ": "T2",
+        "BBB": "T4",
+        "EEE": "T0",
+        "CCC": "T1",
+        "DDD": "T3",
+        "AAA": "T0",
+    }
+    active = ("DDD", "ZZZ", "AAA")  # active T0 must not jump the watchlist
+    expected = ["AAA", "EEE", "DDD", "ZZZ", "CCC", "BBB"]
+
+    assert [
+        s for s, _ in srv._pattern_live_seed_queue(tiers, priority=active)
+    ] == expected
+    assert srv._pattern_live_poll_symbols(tiers, set(tiers), active) == expected
+    assert srv._pattern_live_poll_symbols(tiers, {"CCC", "DDD", "AAA"}, active) == [
+        "AAA", "DDD", "CCC",
+    ]
+    # Original rank-map callers remain compatible with the shared helper.
+    ranks = {"DDD": 0, "ZZZ": 1, "AAA": 2}
+    assert [
+        s for s, _ in srv._pattern_live_seed_queue(tiers, priority=ranks)
+    ] == expected
+
+
+def test_seed_task_resolves_immutable_priority_snapshot(monkeypatch):
     captured = {}
 
     async def fake_pass(
@@ -164,14 +197,14 @@ def test_seed_task_forwards_priority_to_seed_pass(monkeypatch):
     monkeypatch.setattr(
         "chart_patterns.candles.fetch_for_timeframe", lambda *a, **k: None
     )
-    priority = {"DDD": 0, "CCC": 1}
+    priority = ("DDD", "CCC")
     asyncio.run(
         srv._pattern_live_seed_task(
             SimpleNamespace(),
             object(),
             {"AAA": "T0"},
             seeded_done=set(),
-            priority=priority,
+            priority=lambda: priority,
         )
     )
     assert captured["priority"] is priority
