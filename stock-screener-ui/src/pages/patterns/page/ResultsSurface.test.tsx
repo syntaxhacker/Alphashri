@@ -203,6 +203,29 @@ describe("ResultsSurface degraded backend states", () => {
       "Patterns could not be loaded. Try again.",
     );
   });
+
+  test("a 503 upstox_credential_missing offers the connection hint, never the raw detail", () => {
+    render(() => (
+      <ResultsSurface
+        model={makeModel({
+          error: () => "Upstox isn't connected, so live market data can't load.",
+          apiError: () =>
+            new ApiError(
+              "Upstox isn't connected, so live market data can't load.",
+              503,
+              null,
+              "credential_missing",
+              "upstox_credential_missing",
+            ),
+        })}
+        results={results()}
+      />
+    ));
+    const notice = screen.getByTestId("patterns-error");
+    expect(notice).toHaveTextContent("Connect Upstox in Settings → Brokers");
+    expect(notice).not.toHaveTextContent("live market data can't load");
+    expect(notice).not.toHaveTextContent("upstox_credential_missing");
+  });
 });
 
 describe("ResultsSurface results-error banner over rows", () => {

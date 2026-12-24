@@ -286,6 +286,70 @@ describe("EChartsHost lifecycle", () => {
     expect(mocks.resize).toHaveBeenLastCalledWith({ width: 400, height: 240 });
   });
 
+  it("warns on a throwing resize, still notifies onReady, and retries the same box", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const onReady = vi.fn();
+      const failure = new Error("transient resize failure");
+      mocks.resize.mockImplementationOnce(() => {
+        throw failure;
+      });
+      render(() => (
+        <EChartsHost option={() => ({ v: 0 })} onReady={onReady} data-testid="host-chart" />
+      ));
+      await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+      flushRaf();
+      expect(warn).toHaveBeenCalledWith("[EChartsHost] resize failed for host-chart", failure);
+      expect(onReady).toHaveBeenCalledTimes(1);
+      expect(onReady).toHaveBeenCalledWith(mocks.instance);
+
+      const observer = FakeResizeObserver.instances[0]!;
+      observer.emit(400, 240);
+      mocks.resize.mockImplementationOnce(() => {
+        throw failure;
+      });
+      flushRaf();
+      expect(mocks.resize).toHaveBeenLastCalledWith({ width: 400, height: 240 });
+      expect(warn).toHaveBeenCalledTimes(2);
+
+      // A failed resize must not record the box as applied: the next entry retries.
+      observer.emit(400, 240);
+      flushRaf();
+      expect(mocks.resize).toHaveBeenCalledTimes(3);
+      expect(mocks.resize).toHaveBeenLastCalledWith({ width: 400, height: 240 });
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+      mocks.resize.mockReset();
+    }
+  });
+
+  it("warns on a throwing live-measured window resize without breaking the instance", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const failure = new Error("window resize failure");
+      render(() => <EChartsHost option={() => ({ v: 0 })} data-testid="host-chart" />);
+      await waitFor(() => expect(mocks.setOption).toHaveBeenCalledTimes(1));
+      flushRaf();
+
+      mocks.resize.mockImplementationOnce(() => {
+        throw failure;
+      });
+      window.dispatchEvent(new Event("resize"));
+      flushRaf();
+      expect(mocks.resize).toHaveBeenLastCalledWith();
+      expect(warn).toHaveBeenCalledWith("[EChartsHost] resize failed for host-chart", failure);
+
+      window.dispatchEvent(new Event("resize"));
+      flushRaf();
+      expect(mocks.resize).toHaveBeenCalledTimes(3);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+      mocks.resize.mockReset();
+    }
+  });
+
   it("does not initialize or dispose when a load settles after unmount", async () => {
     deferredLoad();
     const { unmount } = render(() => <EChartsHost option={() => ({ v: 0 })} />);
@@ -557,5 +621,86 @@ describe("EChartsHost option update probe", () => {
     const patch = merged[0]![0] as { series: Array<{ data: unknown }> };
     const full = build(UTC_HIT) as { series: Array<{ data: unknown }> };
     expect(patch.series.map((s) => s.data)).toEqual(full.series.map((s) => s.data));
+  });
+});
+
+describe("benign ResizeObserver error guard", () => {
+  const benignMessage = "ResizeObserver loop completed with undelivered notifications.";
+  const registered = new Set<EventListenerOrEventListenerObject>();
+
+  async function loadEntryModule() {
+    if (!document.getElementById("app")) {
+      const root = document.createElement("div");
+      root.id = "app";
+      document.body.appendChild(root);
+    }
+    const addListener = vi.spyOn(window, "addEventListener");
+    vi.resetModules();
+    // Importing the entry module must not mount the real App in this test.
+    vi.doMock("solid-js/web", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("solid-js/web")>()),
+      render: vi.fn(),
+    }));
+    vi.doMock("../../App", () => ({ default: () => null }));
+    const entry = await import("../../main");
+    const calls = addListener.mock.calls;
+    addListener.mockRestore();
+    const errorHandlers = calls.filter(([type]) => type === "error").map(([, handler]) => handler);
+    for (const handler of errorHandlers) registered.add(handler);
+    return { entry, calls, errorHandlers };
+  }
+
+  afterEach(() => {
+    for (const handler of registered) window.removeEventListener("error", handler);
+    registered.clear();
+    document.getElementById("app")?.remove();
+    vi.doUnmock("solid-js/web");
+    vi.doUnmock("../../App");
+    vi.resetModules();
+  });
+
+  it("matches only the exact benign ResizeObserver message on message or error.message", async () => {
+    const { entry } = await loadEntryModule();
+    expect(entry.isBenignResizeObserverError({ message: benignMessage })).toBe(true);
+    expect(entry.isBenignResizeObserverError({ error: new Error(benignMessage) })).toBe(true);
+    expect(
+      entry.isBenignResizeObserverError({ message: "ResizeObserver loop limit exceeded" }),
+    ).toBe(false);
+    expect(entry.isBenignResizeObserverError({ message: "boom", error: new Error("boom") })).toBe(
+      false,
+    );
+    expect(entry.isBenignResizeObserverError({})).toBe(false);
+  });
+
+  it("prevents only the benign browser error event and does not bind unhandledrejection", async () => {
+    const { calls, errorHandlers } = await loadEntryModule();
+    expect(calls.filter(([type]) => type === "error")).toHaveLength(1);
+    expect(calls.some(([type]) => type === "unhandledrejection")).toBe(false);
+
+    const laterListener = vi.fn();
+    window.addEventListener("error", laterListener);
+    try {
+      const benign = new ErrorEvent("error", { message: benignMessage, cancelable: true });
+      window.dispatchEvent(benign);
+      expect(benign.defaultPrevented).toBe(true);
+      // A later listener (like Vite's dev client) must not see the benign event.
+      expect(laterListener).not.toHaveBeenCalled();
+
+      const viaErrorObject = new ErrorEvent("error", {
+        error: new Error(benignMessage),
+        cancelable: true,
+      });
+      window.dispatchEvent(viaErrorObject);
+      expect(viaErrorObject.defaultPrevented).toBe(true);
+      expect(laterListener).not.toHaveBeenCalled();
+
+      const other = new ErrorEvent("error", { message: "real failure", cancelable: true });
+      window.dispatchEvent(other);
+      expect(other.defaultPrevented).toBe(false);
+      expect(laterListener).toHaveBeenCalledTimes(1);
+      expect(errorHandlers).toHaveLength(1);
+    } finally {
+      window.removeEventListener("error", laterListener);
+    }
   });
 });

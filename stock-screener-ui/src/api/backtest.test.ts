@@ -37,6 +37,7 @@ vi.mock("../state/auth", () => ({
 import { fetchWithAuth } from "../state/auth";
 import { buildChartData } from "./chartBuilder";
 import {
+  BACKTEST_UPSTOX_ERROR_COPY,
   runBacktest,
   extractPooledTrades,
   getLastBacktestRunCapture,
@@ -408,7 +409,7 @@ describe("runBacktest", () => {
     const result = await runBacktest();
 
     expect(result).toBeNull();
-    expect(setError).toHaveBeenCalledWith("Upstox API credentials not configured");
+    expect(setError).toHaveBeenCalledWith(BACKTEST_UPSTOX_ERROR_COPY);
   });
 
   it("renders a 422 array detail as joined field messages (not [object Object])", async () => {
@@ -448,9 +449,8 @@ describe("runBacktest", () => {
     const result = await runBacktest();
 
     expect(result).toBeNull();
-    expect(setError).toHaveBeenCalledWith(
-      "Upstox credential not configured. Set UPSTOX_ANALYTICS_TOKEN in the environment.",
-    );
+    expect(setError).toHaveBeenCalledWith(BACKTEST_UPSTOX_ERROR_COPY);
+    expect(BACKTEST_UPSTOX_ERROR_COPY).toContain("Connect Upstox in Settings → Brokers");
   });
 
   it("renders the inner message of a nested-detail 500 object (not the generic fallback)", async () => {
@@ -554,6 +554,45 @@ describe("runBacktest", () => {
 
     expect(result).toBeNull();
     expect(setError).toHaveBeenCalledWith("Backtest returned no results");
+  });
+
+  it("replaces a 503 Upstox connection detail with the actionable copy", async () => {
+    const { setError } = await import("../state/backtest");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({
+        detail: {
+          code: "upstox_credential_missing",
+          detail: "Upstox isn't connected, so live market data can't load.",
+        },
+      }),
+    } as Response);
+
+    const result = await runBacktest();
+
+    expect(result).toBeNull();
+    expect(setError).toHaveBeenCalledWith(BACKTEST_UPSTOX_ERROR_COPY);
+    expect(err).not.toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it("logs the same thrown run error once and keeps non-credential details", async () => {
+    const { setError } = await import("../state/backtest");
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockedFetch.mockRejectedValue(new Error("backtest dedupe fixture: feed offline"));
+
+    await runBacktest();
+    await runBacktest();
+    expect(setError).toHaveBeenCalledWith("backtest dedupe fixture: feed offline");
+    expect(err).toHaveBeenCalledTimes(1);
+
+    mockedFetch.mockRejectedValue(new Error("backtest dedupe fixture: different failure"));
+    await runBacktest();
+    expect(setError).toHaveBeenCalledWith("backtest dedupe fixture: different failure");
+    expect(err).toHaveBeenCalledTimes(2);
+    err.mockRestore();
   });
 });
 

@@ -3,6 +3,7 @@ import { Box, Progress, Text } from "@/ui";
 import type { JobDTO } from "@/types/chartPatterns";
 import { formatNumberIN } from "@/utils/ui-helpers";
 import { formatIstDateStamp } from "./datetime";
+import { isUpstoxCredentialFailure, UPSTOX_CONNECT_HINT } from "./PatternsErrorCopy";
 
 export interface JobStatusProps {
   job: JobDTO | null;
@@ -66,12 +67,16 @@ export function JobStatus(props: JobStatusProps) {
       // and in ScanProgress, so this stays a text suffix (no duplicate testid).
       message = job?.reused ? `${base} · reused (data unchanged)` : base;
     } else if (status === "failed") {
-      // The backend now sends short human prose in `error`; the raw exception
-      // stays in its log. Show the prose (generic sentence when absent) and
-      // use `error_code` only to pick an optional hint/action.
-      if (job?.error) console.error("[patterns] scan failed:", job.error);
-      message = job?.error?.trim() || "Scan failed";
-      if (job) hint = failureHint(job);
+      // PatternsErrorCopy is the single console surface for failure details.
+      // A credential outage takes fixed copy plus an actionable hint; other
+      // failures keep the backend's short prose and an optional code hint.
+      if (isUpstoxCredentialFailure(job?.error, job?.error_code)) {
+        message = "Upstox isn't connected.";
+        hint = UPSTOX_CONNECT_HINT;
+      } else {
+        message = job?.error?.trim() || "Scan failed";
+        if (job) hint = failureHint(job);
+      }
     } else if (status === "cancelled") {
       message = "Scan cancelled";
     }

@@ -27,7 +27,38 @@ import {
 import { buildChartData } from "./chartBuilder";
 import { fetchWithAuth } from "../state/auth";
 import { API_BASE } from "@/api/config";
-import { apiErrorFromResponse, formatErrorDetail } from "./apiError";
+import { apiErrorFromResponse, formatErrorDetail, parseErrorBody } from "./apiError";
+
+/** Fixed actionable copy for a 503 Upstox credential outage on a backtest run. */
+export const BACKTEST_UPSTOX_ERROR_COPY =
+  "Upstox isn't connected. Connect Upstox in Settings → Brokers to run backtests.";
+
+const CREDENTIAL_CODES = new Set([
+  "upstox_credential_missing",
+  "upstox_auth_required",
+  "credential_missing",
+]);
+
+function isCredentialFailure(detail: string, code: string | null): boolean {
+  if (code && CREDENTIAL_CODES.has(code)) return true;
+  const lower = detail.toLowerCase();
+  return (
+    lower.includes("upstox_credential_missing") ||
+    (lower.includes("upstox") && lower.includes("credential")) ||
+    lower.includes("upstox isn't connected") ||
+    lower.includes("upstox_analytics_token") ||
+    lower.includes("market data token not configured")
+  );
+}
+
+// Repeated runs against the same missing credential must not spam the console.
+const loggedRunErrors = new Set<string>();
+function logRunErrorOnce(error: unknown): void {
+  const detail = error instanceof Error ? error.message : String(error);
+  if (loggedRunErrors.has(detail)) return;
+  loggedRunErrors.add(detail);
+  console.error("Failed to run backtest:", error);
+}
 
 /**
  * Absent totals, not zero totals. Totals are canonical backend stats and are
@@ -188,11 +219,13 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
         return null;
       }
       let msg = `Request failed (${response.status})`;
+      let code: string | null = null;
       try {
         const errBody = await response.json();
+        code = parseErrorBody(errBody).code;
         msg = formatErrorDetail(errBody?.detail) ?? formatErrorDetail(errBody?.error) ?? msg;
       } catch {}
-      setError(msg);
+      setError(isCredentialFailure(msg, code) ? BACKTEST_UPSTOX_ERROR_COPY : msg);
       return null;
     }
 
@@ -273,8 +306,17 @@ export async function runBacktest(saveToHistory = false): Promise<BacktestRespon
     setError(msg);
     return null;
   } catch (error) {
-    console.error("Failed to run backtest:", error);
-    setError(error instanceof Error ? error.message : "Unknown error");
+    logRunErrorOnce(error);
+    const detail = error instanceof Error ? error.message : "Unknown error";
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? (error as { code?: unknown }).code
+        : null;
+    setError(
+      isCredentialFailure(detail, typeof code === "string" ? code : null)
+        ? BACKTEST_UPSTOX_ERROR_COPY
+        : detail,
+    );
     return null;
   } finally {
     // setResults() clears running on success; guarantee we never stay stuck.

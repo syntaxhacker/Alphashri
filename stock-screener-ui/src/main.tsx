@@ -7,6 +7,31 @@ import "solid-notifications/index.css";
 import { render } from "solid-js/web";
 import App from "./App";
 
+const BENIGN_RESIZE_OBSERVER_MESSAGE =
+  "ResizeObserver loop completed with undelivered notifications.";
+
+export function isBenignResizeObserverError(event: {
+  message?: unknown;
+  error?: unknown;
+}): boolean {
+  const errorMessage =
+    event.error && typeof event.error === "object" && "message" in event.error
+      ? (event.error as { message?: unknown }).message
+      : undefined;
+  return (
+    event.message === BENIGN_RESIZE_OBSERVER_MESSAGE ||
+    errorMessage === BENIGN_RESIZE_OBSERVER_MESSAGE
+  );
+}
+
+window.addEventListener("error", (event: ErrorEvent) => {
+  if (!isBenignResizeObserverError(event)) return;
+  // Vite's dev client binds its `error` listener before this entry module and
+  // forwards every uncaught event to the server log, ignoring defaultPrevented.
+  event.preventDefault();
+  event.stopImmediatePropagation();
+});
+
 if (import.meta.env.VITE_SENTRY_DSN) {
   // Session Replay records every DOM mutation. On the Index Report (1 Hz spot
   // tick, thousands of table cells, chart overlays) it can pin hundreds of MB
