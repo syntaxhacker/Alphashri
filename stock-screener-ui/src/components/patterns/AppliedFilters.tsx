@@ -323,9 +323,14 @@ export interface AppliedFiltersProps {
   patterns?: PatternDef[];
   setFilter: (key: string, value: unknown) => void;
   resetFilters: () => void;
+  /** Test-id prefix so a modal draft row can coexist with the page row. */
+  testIdPrefix?: string;
+  heading?: string;
+  placeholder?: string;
 }
 
 export function AppliedFilters(props: AppliedFiltersProps) {
+  const prefix = () => props.testIdPrefix ?? "patterns-applied";
   const allChips = createMemo(() => buildAppliedFilterChips(props.filters, props.patterns));
   const [expanded, setExpanded] = createSignal(false);
   const visibleChips = createMemo(() =>
@@ -345,22 +350,23 @@ export function AppliedFilters(props: AppliedFiltersProps) {
 
   return (
     <FilterStatusRow
-      testId="patterns-applied-filters"
+      testId={`${prefix()}-filters`}
       hasFilters={allChips().length > 0}
       onClearAll={() => props.resetFilters()}
-      clearAllTestId="patterns-applied-clear-all"
+      clearAllTestId={`${prefix()}-clear-all`}
+      placeholder={props.placeholder}
       className="min-w-0"
     >
       <ToolbarRow gap={4} wrap={false} className="min-w-0">
         <Text c="dimmed" fw={700} className="shrink-0 text-ui-micro tracking-wide uppercase">
-          Active
+          {props.heading ?? "Active"}
         </Text>
         <For each={groups()}>
           {(group) => {
             const multi = group.items.length > 1;
             return (
               <Box
-                data-testid={`patterns-applied-group-${group.group.toLowerCase()}`}
+                data-testid={`${prefix()}-group-${group.group.toLowerCase()}`}
                 className="inline-flex min-w-0 shrink-0 items-center gap-[4px] pl-[2px]"
               >
                 <Show when={multi}>
@@ -371,7 +377,7 @@ export function AppliedFilters(props: AppliedFiltersProps) {
                 <For each={group.items}>
                   {(chip) => (
                     <span
-                      data-testid={`patterns-applied-filter-${chip.id}`}
+                      data-testid={`${prefix()}-filter-${chip.id}`}
                       className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-fin border border-transparent px-2 py-0.5 text-xs text-fin-text"
                       style={{ "background-color": PATTERN_CHIP_BG }}
                     >
@@ -379,7 +385,7 @@ export function AppliedFilters(props: AppliedFiltersProps) {
                       <button
                         type="button"
                         aria-label={`Remove ${multi ? chip.label : `${chip.group}: ${chip.label}`}`}
-                        data-testid={`patterns-applied-filter-${chip.id}-remove`}
+                        data-testid={`${prefix()}-filter-${chip.id}-remove`}
                         className="inline-flex cursor-pointer items-center justify-center rounded-sm p-0.5 leading-none hover:bg-white/10 max-[899px]:min-h-6 max-[899px]:min-w-6"
                         onClick={() => props.setFilter(chip.key, chip.nextValue)}
                       >
@@ -397,7 +403,7 @@ export function AppliedFilters(props: AppliedFiltersProps) {
             size="xs"
             variant="subtle"
             onClick={() => setExpanded(true)}
-            data-testid="patterns-applied-overflow"
+            data-testid={`${prefix()}-overflow`}
           >
             +{overflowCount()}
           </Button>

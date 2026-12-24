@@ -2,6 +2,7 @@ import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, Button, Modal, Text, ToolbarRow } from "@/ui";
 import * as palette from "@/ui/palette";
 import { PatternFilterRail } from "@/components/patterns/PatternFilterRail";
+import { AppliedFilters } from "@/components/patterns/AppliedFilters";
 import { formatNumberIN } from "@/utils/ui-helpers";
 import type { PatternsPageModel } from "./usePatternsPage";
 
@@ -186,6 +187,17 @@ export function FilterModal(props: { model: FilterModalModel }) {
       overlayProps={{ color: FILTER_MODAL_OVERLAY_COLOR }}
       data-testid="patterns-filter-modal"
     >
+      <Box className="min-w-0 px-2 pt-2 pb-1" data-testid="patterns-draft-filter-bar">
+        <AppliedFilters
+          filters={m.draftFilters()}
+          patterns={m.patterns()}
+          setFilter={m.setDraftFilter}
+          resetFilters={m.resetDraft}
+          testIdPrefix="patterns-draft"
+          heading="Draft"
+          placeholder="No filters staged"
+        />
+      </Box>
       <div className="relative">
         <Box
           ref={(el: HTMLDivElement) => (scrollEl = el)}
@@ -246,8 +258,10 @@ export function FilterModal(props: { model: FilterModalModel }) {
         </div>
       </div>
       <ToolbarRow
+        data-testid="patterns-filter-footer"
         justify="space-between"
         gap={8}
+        className="sticky bottom-0 z-30 bg-fin-surface px-2 pb-2"
         style={{ "padding-top": "12px", "border-top": "1px solid", "border-color": "var(--color-fin-border)" }}
       >
         <Button
@@ -259,7 +273,7 @@ export function FilterModal(props: { model: FilterModalModel }) {
           Reset all
         </Button>
         <ToolbarRow gap={8}>
-          <Text size="xs" c="dimmed" data-testid="patterns-filters-hint">
+          <Text size="xs" c="dimmed" data-testid="patterns-filters-hint" aria-live="polite">
             {hintText()}
           </Text>
           <Button
@@ -276,7 +290,7 @@ export function FilterModal(props: { model: FilterModalModel }) {
             onClick={m.applyDraft}
             data-testid="patterns-filters-done"
           >
-            {m.draftDirty() ? "Apply filters" : "Done"}
+            {m.draftDirty() ? `Apply filters (${formatNumberIN(m.draftChipCount())})` : "Done"}
           </Button>
         </ToolbarRow>
       </ToolbarRow>
