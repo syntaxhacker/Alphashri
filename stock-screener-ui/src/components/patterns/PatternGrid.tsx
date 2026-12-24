@@ -6,6 +6,7 @@ import { useStoreSnapshot } from "@/hooks/useStoreSubscription";
 import { getChartPatternsState, isLiveUniverse, subscribeToFields } from "@/state/chartPatterns";
 import { isFreshLiveHit, PatternCard } from "./PatternCard";
 import { sameHitContent } from "@/utils/patterns/hitEquality";
+import { focusWasLost, focusWhenReady } from "./keyboardFocus";
 
 export interface PatternGridProps {
   hits: PatternHitDTO[];
@@ -292,15 +293,70 @@ export function PatternGrid(props: PatternGridProps) {
     return keys.slice(window.start * cols, Math.min(keys.length, window.end * cols));
   });
 
-  // A focused card owns the tab stop; once the window slides past it the card
-  // unmounts and focus would fall to the body. Hand focus to the scroll region
-  // (the results page's own tab stop) before that happens.
-  createEffect(() => {
-    const key = focusKey();
-    if (!key || windowedKeys().includes(key)) return;
-    setFocusKey(null);
-    scrollOwner()?.focus?.({ preventScroll: true });
+  // The card that owns the grid's single tab stop. A focused card stays the
+  // owner while it is mounted; otherwise the first mounted card keeps the
+  // grid reachable from the keyboard.
+  const activeKey = createMemo<string | null>(() => {
+    const focused = focusKey();
+    const mounted = windowedKeys();
+    if (focused && mounted.includes(focused)) return focused;
+    return mounted[0] ?? rows().keys[0] ?? null;
   });
+
+  const cardFor = (key: string): HTMLElement | null => {
+    const cards = gridEl?.querySelectorAll<HTMLElement>("[data-window-card]") ?? [];
+    for (const card of cards) {
+      if (card.dataset.windowCard === key) return card;
+    }
+    return null;
+  };
+
+  // One tab stop for the grid: the active card's wrapper is tabbable and its
+  // inner controls keep their natural order; every other card's controls leave
+  // the tab order until arrow navigation makes that card active.
+  createEffect(() => {
+    const grid = gridEl;
+    const active = activeKey();
+    windowedKeys();
+    if (!grid) return;
+    for (const card of grid.querySelectorAll<HTMLElement>("[data-window-card]")) {
+      const isActive = card.dataset.windowCard === active;
+      const controls = card.querySelectorAll<HTMLElement>(
+        'a[href], button, input, select, textarea, [tabindex]',
+      );
+      for (const control of controls) {
+        if (control === card) continue;
+        const next = isActive ? 0 : -1;
+        if (control.tabIndex !== next) control.tabIndex = next;
+      }
+    }
+  });
+
+  // The focused card leaving the mounted window must not drop focus to
+  // <body>. A card scrolled outside the window hands focus to the results
+  // scroll region (its own tab stop); a card removed by a filter/live update
+  // hands it to the nearest surviving card.
+  createEffect(
+    on(
+      windowedKeys,
+      (mounted) => {
+        const key = focusKey();
+        if (!key || mounted.includes(key)) return;
+        if (!focusWasLost()) return;
+        setFocusKey(null);
+        if (!rows().keys.includes(key)) {
+          const nextKey = mounted[0] ?? rows().keys[0];
+          if (nextKey) {
+            setFocusKey(nextKey);
+            focusWhenReady(() => cardFor(nextKey));
+          }
+          return;
+        }
+        scrollOwner()?.focus?.({ preventScroll: true });
+      },
+      { defer: true },
+    ),
+  );
 
   // Scroll/resize only record geometry; reads happen once per frame so a fast
   // scroll never interleaves layout reads with DOM writes.
@@ -420,6 +476,95 @@ export function PatternGrid(props: PatternGridProps) {
     measureFrame = 0;
   });
 
+  // Move across cards in reading order, wrapping rows by the resolved column
+  // count. Cards scrolled outside the mounted window are brought into view
+  // first so focus always lands on a real node.
+  const ensureCardMounted = (key: string) => {
+    const scroll = scrollOwner();
+    if (scroll) {
+      const keys = rows().keys;
+      const index = keys.indexOf(key);
+      if (index < 0) return;
+      const offsets = rowOffsets();
+      const row = Math.floor(index / columns());
+      const rowTop = offsets[row] ?? 0;
+      const rowBottom = offsets[row + 1] ?? rowTop + DEFAULT_ROW_HEIGHT;
+      const viewTop = scroll.scrollTop;
+      const viewBottom = viewTop + scroll.clientHeight;
+      if (rowTop < viewTop) {
+        scroll.scrollTop = rowTop;
+        flushGeometry();
+      } else if (scroll.clientHeight > 0 && rowBottom > viewBottom) {
+        scroll.scrollTop = Math.max(0, rowBottom - scroll.clientHeight);
+        flushGeometry();
+      }
+    }
+    focusWhenReady(() => cardFor(key), 3);
+  };
+
+  const moveCard = (event: KeyboardEvent, key: string): void => {
+    const keys = rows().keys;
+    if (keys.length === 0) return;
+    const current = Math.max(0, keys.indexOf(key));
+    const cols = columns();
+    let next = current;
+    switch (event.key) {
+      case "ArrowRight":
+        next = current + 1;
+        break;
+      case "ArrowLeft":
+        next = current - 1;
+        break;
+      case "ArrowDown":
+        next = current + cols;
+        break;
+      case "ArrowUp":
+        next = current - cols;
+        break;
+      case "Home":
+        next = 0;
+        break;
+      case "End":
+        next = keys.length - 1;
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    const targetKey = keys[Math.min(Math.max(next, 0), keys.length - 1)];
+    setFocusKey(targetKey);
+    ensureCardMounted(targetKey);
+  };
+
+  const onCardKeyDown = (event: KeyboardEvent, key: string, hit: PatternHitDTO): void => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "Enter" || event.key === " ") {
+      // Inner controls (Details, expand, links) activate themselves; only the
+      // card wrapper's own focus activates the whole card.
+      if (event.target !== event.currentTarget) return;
+      event.preventDefault();
+      props.onSelect(hit);
+      return;
+    }
+    if (event.key === "Escape") {
+      // PatternCard closes its own disclosure for keys inside the card; when
+      // focus sits on the wrapper, close the open Details and hand focus back.
+      if (event.target !== event.currentTarget) return;
+      const toggle = cardFor(key)?.querySelector<HTMLButtonElement>(
+        '[data-testid^="patterns-card-details-toggle-"][aria-expanded="true"]',
+      );
+      if (!toggle) return;
+      event.preventDefault();
+      event.stopPropagation();
+      toggle.click();
+      toggle.focus({ preventScroll: true });
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+    moveCard(event, key);
+  };
+
   // Column count follows the grid's own width, not the viewport: opening the
   // docked chart shrinks the region this grid sits in, and a viewport-based
   // count kept 4 columns there, crushing cards to initials. auto-fill keeps
@@ -493,7 +638,12 @@ export function PatternGrid(props: PatternGridProps) {
               // mouseenter (not mousemove) fires once per card entry. The module
               // warm is shared with the dock; the data warm joins downstream.
               <Box
-                className="flex min-w-0 flex-col [&>*]:flex-1"
+                role="group"
+                aria-label={`${hit()!.symbol} ${hit()!.pattern_name}`}
+                tabIndex={key === activeKey() ? 0 : -1}
+                data-roving-card={key === activeKey() ? "true" : undefined}
+                onKeyDown={(event: KeyboardEvent) => onCardKeyDown(event, key, hit()!)}
+                className="flex min-w-0 flex-col [&>*]:flex-1 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
                 data-window-card={key}
                 data-testid={`patterns-card-intent-${hit()!.symbol}-${hit()!.pattern_id}`}
                 onMouseEnter={() => {

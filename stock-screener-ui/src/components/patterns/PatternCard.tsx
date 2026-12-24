@@ -200,6 +200,12 @@ export function PatternCard(props: PatternCardProps) {
     <Card
       data-testid={`patterns-card-${hit().symbol}-${hit().pattern_id}`}
       onClick={() => props.onClick?.(hit())}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.key !== "Escape" || !detailsOpen() || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeDetails(true);
+      }}
       className={`relative flex min-w-0 flex-col overflow-hidden rounded-fin border bg-fin-surface transition-[border-color] duration-[120ms] ${
         // A missing candle payload is routine, not a failure: keep the card
         // border neutral and let the availability marker carry the state.

@@ -396,6 +396,7 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
   const roving = useRovingRowNavigation({
     container: rootEl,
     rowCount: () => visibleRows().length,
+    dataKey: () => visibleRows(),
   });
 
   // `+N` reveals the chips the collapsed cell hides, per symbol.

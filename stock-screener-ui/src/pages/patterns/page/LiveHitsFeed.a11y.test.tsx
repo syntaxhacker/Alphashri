@@ -11,7 +11,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test } from "vitest";
 import { createSignal } from "solid-js";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import axe from "axe-core";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { LiveHitsFeed } from "./LiveHitsFeed";
@@ -85,6 +85,41 @@ describe("LiveHitsFeed accessibility", () => {
     // Escape on a closed row is a no-op (never opens it).
     fireEvent.keyDown(toggle, { key: "Escape" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("Escape closes the only open row even when focus sits on another row's toggle", () => {
+    render(() => <LiveHitsFeed hits={[hit("AAA"), hit("BBB")]} reducedMotion />);
+    const first = screen.getByTestId("live-hit-toggle-AAA");
+    const second = screen.getByTestId("live-hit-toggle-BBB");
+    fireEvent.keyDown(first, { key: "Enter" });
+    expect(first).toHaveAttribute("aria-expanded", "true");
+
+    second.focus();
+    fireEvent.keyDown(second, { key: "Escape" });
+    expect(first).toHaveAttribute("aria-expanded", "false");
+    expect(second).toHaveFocus();
+  });
+
+  test("focus follows a re-created focused row, and moves to the next row when it drops", async () => {
+    const first = hit("AAA");
+    const second = hit("BBB");
+    const [hits, setHits] = createSignal([first, second]);
+    render(() => <LiveHitsFeed hits={hits()} reducedMotion />);
+    const toggle = screen.getByTestId("live-hit-toggle-AAA");
+    toggle.focus();
+    fireEvent.keyDown(toggle, { key: "Enter" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    setHits([{ ...first, confidence: 91 }, second]);
+    await waitFor(() => {
+      const recreated = screen.getByTestId("live-hit-toggle-AAA");
+      expect(recreated).not.toBe(toggle);
+      expect(recreated).toHaveFocus();
+      expect(recreated).toHaveAttribute("aria-expanded", "true");
+    });
+
+    setHits([second]);
+    await waitFor(() => expect(screen.getByTestId("live-hit-toggle-BBB")).toHaveFocus());
   });
 
   test("new hits are announced through a polite live region, initial and equal polls stay silent", async () => {

@@ -189,6 +189,47 @@ describe("PatternListView", () => {
     expect(onSelect).toHaveBeenNthCalledWith(2, hit);
   });
 
+  test("reclaims focus on a surviving row when a live update removes the focused row", async () => {
+    const a = makeHit({ id: 1, symbol: "AAA", confidence: 90 });
+    const b = makeHit({ id: 2, symbol: "BBB", confidence: 80 });
+    const c = makeHit({ id: 3, symbol: "CCC", confidence: 70 });
+    const [hits, setHits] = createSignal([a, b, c]);
+    render(() => <PatternListView hits={hits()} onSelect={vi.fn()} />);
+    const rows = () =>
+      within(screen.getByTestId("patterns-list")).getAllByTestId(/^patterns-list-row-/);
+
+    rows()[1].focus();
+    expect(document.activeElement).toBe(rows()[1]);
+    setHits([a, c]);
+    await waitFor(() => expect(document.activeElement).toHaveTextContent("CCC"));
+    expect(rows()[1]).toHaveFocus();
+
+    setHits([a]);
+    await waitFor(() => expect(document.activeElement).toHaveTextContent("AAA"));
+    expect(rows()[0]).toHaveFocus();
+  });
+
+  test("a live update never steals focus the user moved outside the table", async () => {
+    const a = makeHit({ id: 1, symbol: "AAA", confidence: 90 });
+    const b = makeHit({ id: 2, symbol: "BBB", confidence: 80 });
+    const [hits, setHits] = createSignal([a, b]);
+    render(() => (
+      <>
+        <button type="button" data-testid="outside">
+          outside
+        </button>
+        <PatternListView hits={hits()} onSelect={vi.fn()} />
+      </>
+    ));
+    const row = screen.getByTestId("patterns-list-row-BBB-falling_wedge-2");
+    row.focus();
+    const outside = screen.getByTestId("outside");
+    outside.focus();
+    setHits([a]);
+    await Promise.resolve();
+    expect(outside).toHaveFocus();
+  });
+
   test("windows a 500-hit result: 80 mounted rows, full aria row count", async () => {
     const hits = Array.from({ length: 500 }, (_, i) =>
       makeHit({ id: i + 1, symbol: `SYM${i}`, confidence: 100 - i }),

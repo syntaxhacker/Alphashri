@@ -10,6 +10,7 @@ import {
 import { Box } from "@/ui";
 import { cn } from "@/ui/cn";
 import { ScrollSidewaysCue } from "./ScrollSidewaysCue";
+import { focusWasLost, focusWhenReady } from "./keyboardFocus";
 
 // Normally the table owns its own scrollport (`.paper-tanstack-scroll`).
 // Descendant selectors from this wrapper reach the first header/body cell
@@ -52,6 +53,8 @@ export interface RovingRowNavigationOptions {
   rowCount: Accessor<number>;
   /** Changes whenever the table element can be replaced (keyed remounts). */
   tableKey?: Accessor<unknown>;
+  /** Changes whenever the rendered row data can replace or remove rows. */
+  dataKey?: Accessor<unknown>;
 }
 
 export interface RovingRowNavigation {
@@ -89,12 +92,14 @@ export function useRovingRowNavigation(options: RovingRowNavigationOptions): Rov
   });
 
   // Clicking (or tabbing into) a row makes it the next tab stop.
+  let focusedRow: HTMLElement | null = null;
   createEffect(() => {
     const el = options.container();
     if (!el) return;
     const onFocusIn = (event: FocusEvent) => {
       const row = (event.target as HTMLElement | null)?.closest?.(ROVING_ROW_SELECTOR);
       if (!row || !el.contains(row)) return;
+      focusedRow = row as HTMLElement;
       const next = Number(row.getAttribute("data-row-index"));
       if (Number.isFinite(next)) setIndex(clamp(next));
     };
@@ -119,6 +124,24 @@ export function useRovingRowNavigation(options: RovingRowNavigationOptions): Rov
     }
     return null;
   };
+
+  // A filter/sort/live update can remove the focused row (or re-sort it out):
+  // the browser drops focus to <body>. Reclaim it on the surviving row at the
+  // clamped tab stop, or the scroll region when the table is empty. Never
+  // steal focus the user already moved to another control.
+  createEffect(() => {
+    options.dataKey?.();
+    const count = options.rowCount();
+    const row = focusedRow;
+    if (!row || row.isConnected) return;
+    focusedRow = null;
+    if (!focusWasLost()) return;
+    const el = options.container();
+    const next = count > 0 ? Math.min(Math.max(index(), 0), count - 1) : null;
+    focusWhenReady(() =>
+      next == null ? (el ?? null) : (rowAt(next) ?? el ?? null),
+    );
+  });
 
   const rowHeight = (): number => {
     const measured = rowAt(index())?.getBoundingClientRect?.().height ?? 0;

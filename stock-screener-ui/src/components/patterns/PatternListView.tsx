@@ -361,6 +361,7 @@ export function PatternListView(props: PatternListViewProps) {
     rowCount: () => props.hits.length,
     // The table is keyed on the rail sort, so a sort change remounts it.
     tableKey: () => props.sort,
+    dataKey: () => props.hits,
   });
 
   // Row intent: entering a row with the pointer or landing focus on it warms

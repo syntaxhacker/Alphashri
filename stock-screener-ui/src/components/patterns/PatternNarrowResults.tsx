@@ -1,6 +1,8 @@
-import { For, Show } from "solid-js";
+import { For, Show, createEffect } from "solid-js";
 import { Badge, Box, Text } from "@/ui";
 import { InlineLoader } from "@/components/common/states";
+import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
+import { focusWasLost, focusWhenReady } from "./keyboardFocus";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import type { PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
@@ -34,13 +36,57 @@ export interface PatternNarrowResultsProps {
  * never has to be recovered by scrolling a dense table sideways.
  */
 export function PatternNarrowResults(props: PatternNarrowResultsProps) {
+  let host: HTMLDivElement | undefined;
+  let focusedKey: string | null = null;
+  const rowFocusKey = (hit: PatternHitDTO | PatternMatrixHitDTO): string =>
+    `${fullscreenDedupeKey(hit)}|${hit.id ?? ""}`;
+  const rowFor = (key: string): HTMLElement | null => {
+    for (const row of host?.querySelectorAll<HTMLElement>("[data-hit-key]") ?? []) {
+      if (row.dataset.hitKey === key) return row;
+    }
+    return null;
+  };
+  const firstRow = (): HTMLElement | null =>
+    host?.querySelector<HTMLElement>("[data-hit-key]") ?? null;
+
+  // A live/filter update can recreate or remove the focused row, dropping
+  // focus to <body>. Restore it on the same row's new node, the next surviving
+  // row, or the labelled results region when the list empties.
+  createEffect(() => {
+    const currentHits = props.hits;
+    const key = focusedKey;
+    if (!key) return;
+    queueMicrotask(() => {
+      if (focusedKey !== key || !focusWasLost()) return;
+      const same = rowFor(key);
+      const fallback = currentHits.length > 0 ? firstRow() : null;
+      const target = same ?? fallback ?? host ?? null;
+      focusedKey = target?.dataset.hitKey ?? null;
+      focusWhenReady(() => rowFor(key) ?? firstRow() ?? host ?? null);
+    });
+  });
+
   return (
-    <Box
+    <div
+      ref={(element) => (host = element)}
       data-testid="patterns-narrow-results"
       role="region"
       aria-label="Pattern results"
       aria-busy={props.loading ? "true" : undefined}
       tabIndex={0}
+      onFocusIn={(event) => {
+        const row = (event.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-hit-key]");
+        if (row && host?.contains(row)) focusedKey = row.dataset.hitKey ?? null;
+      }}
+      onFocusOut={(event) => {
+        const next = (event as FocusEvent).relatedTarget as Node | null;
+        if (next && host?.contains(next)) return;
+        const key = focusedKey;
+        const source = event.target as HTMLElement | null;
+        queueMicrotask(() => {
+          if (focusedKey === key && source?.isConnected) focusedKey = null;
+        });
+      }}
       class="min-h-0 min-w-0 flex-1 overflow-y-auto pr-0.5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
     >
       <Show when={props.hits.length === 0 && props.loading}>
@@ -53,6 +99,7 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
           return (
             <Box
               data-testid={`patterns-narrow-result-${suffix()}`}
+              data-hit-key={rowFocusKey(hit)}
               role="button"
               tabIndex={0}
               onClick={() => props.onSelect(hit)}
@@ -142,6 +189,6 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
           );
         }}
       </For>
-    </Box>
+    </div>
   );
 }

@@ -21,6 +21,7 @@ import {
   patternAgeLabel,
   patternAgeTooltip,
 } from "@/components/patterns/patternFormat";
+import { focusWasLost, focusWhenReady } from "@/components/patterns/keyboardFocus";
 import {
   playFeedDisclosure,
   playFeedEntrance,
@@ -357,9 +358,19 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
 
   const onToggleKeyDown = (event: KeyboardEvent, hit: PatternHitDTO) => {
     if (event.key === "Escape") {
-      if (openKey() === fullscreenDedupeKey(hit)) {
-        event.preventDefault();
+      const open = openKey();
+      if (!open) return;
+      event.preventDefault();
+      if (open === fullscreenDedupeKey(hit)) {
         toggle(hit);
+      } else {
+        // Escape closes the one open disclosure even when focus sits on a
+        // different row's toggle.
+        disclosure?.cancel();
+        disclosure = undefined;
+        const detail = detailFor(open);
+        if (detail) settleDisclosure(detail, false);
+        setOpenKey(null);
       }
       return;
     }
@@ -367,6 +378,38 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
     event.preventDefault();
     toggle(hit);
   };
+
+  // A poll that changes a hit's values recreates its row DOM (new hit object)
+  // and a cap drop removes the tail; either way the focused toggle unmounts
+  // and focus falls to <body>. Put focus back on the same hit's new toggle
+  // (or the first surviving row when that hit is gone).
+  let focusedKey: string | null = null;
+  const toggleFor = (key: string): HTMLElement | null => {
+    for (const row of host?.querySelectorAll<HTMLElement>("[data-hit-key]") ?? []) {
+      if (row.dataset.hitKey === key) {
+        return row.querySelector<HTMLElement>('[role="button"]') ?? row;
+      }
+    }
+    return null;
+  };
+  const firstToggle = (): HTMLElement | null => {
+    const row = host?.querySelector<HTMLElement>("[data-hit-key]");
+    return row ? (row.querySelector<HTMLElement>('[role="button"]') ?? row) : null;
+  };
+  createEffect(() => {
+    painted();
+    const key = focusedKey;
+    if (!key) return;
+    queueMicrotask(() => {
+      if (focusedKey !== key || !focusWasLost()) return;
+      const same = toggleFor(key);
+      const target = same ?? firstToggle();
+      if (!target) return;
+      const nextKey = target.closest<HTMLElement>("[data-hit-key]")?.dataset.hitKey ?? null;
+      if (nextKey) focusedKey = nextKey;
+      focusWhenReady(() => (same?.isConnected ? same : toggleFor(key) ?? firstToggle()));
+    });
+  });
 
   onCleanup(() => {
     entrance?.cancel();
@@ -376,7 +419,26 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
   });
 
   return (
-    <div ref={(element) => (host = element)} data-testid="live-hits-feed" className="flex min-w-0 flex-col gap-1">
+    <div
+      ref={(element) => (host = element)}
+      data-testid="live-hits-feed"
+      onFocusIn={(event) => {
+        const row = (event.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-hit-key]");
+        if (row && host?.contains(row)) focusedKey = row.dataset.hitKey ?? null;
+      }}
+      onFocusOut={(event) => {
+        const next = (event as FocusEvent).relatedTarget as Node | null;
+        if (next && host?.contains(next)) return;
+        const key = focusedKey;
+        const source = event.target as HTMLElement | null;
+        queueMicrotask(() => {
+          // A normal blur leaves the toggle connected; a removed row does not,
+          // so keep the key only for the update-driven recreation path.
+          if (focusedKey === key && source?.isConnected) focusedKey = null;
+        });
+      }}
+      className="flex min-w-0 flex-col gap-1"
+    >
       {/* Polite live region: only newly arrived hits are announced. */}
       <div
         role="status"

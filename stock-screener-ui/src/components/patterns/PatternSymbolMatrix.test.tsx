@@ -249,6 +249,31 @@ describe("PatternSymbolMatrix", () => {
     expect(document.activeElement).toBe(chip);
   });
 
+  test("reclaims focus on a surviving row after a live update removes the focused row", async () => {
+    const { rowA, rowB } = fixtureRows();
+    const rowC = makeRow({
+      symbol: "CCC",
+      hits: [makeHit({ id: 31, symbol: "CCC", timeframe: "1D" })],
+      best: makeHit({ id: 31, symbol: "CCC", timeframe: "1D" }),
+      hit_count: 1,
+    });
+    const [rows, setRows] = createSignal([rowA, rowB, rowC]);
+    render(() => (
+      <PatternSymbolMatrix rows={rows()} timeframes={["1D", "5m", "1W"]} onSelect={vi.fn()} />
+    ));
+    const trs = () => screen.getAllByTestId(/patterns-matrix-row-/);
+
+    trs()[1].focus();
+    expect(trs()[1]).toHaveFocus();
+    setRows([rowA, rowC]);
+    await waitFor(() => expect(document.activeElement).toHaveTextContent("CCC"));
+    expect(trs()[1]).toHaveFocus();
+
+    setRows([rowA]);
+    await waitFor(() => expect(document.activeElement).toHaveTextContent("AAA"));
+    expect(trs()[0]).toHaveFocus();
+  });
+
   test("windows a 500-row matrix: 80 mounted rows, full aria row count", () => {
     const rows = Array.from({ length: 500 }, (_, i) => {
       const hit = makeHit({

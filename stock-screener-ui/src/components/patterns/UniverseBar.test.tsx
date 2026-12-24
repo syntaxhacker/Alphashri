@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import type { JobDTO, Universe } from "@/types/chartPatterns";
 vi.mock("@/state/chartPatterns", () => ({
   LIVE_UNIVERSE: "live",
@@ -54,6 +55,22 @@ describe("UniverseBar", () => {
     expect(screen.getByTestId("patterns-universe-universe")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-universe-nifty50")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-universe-nifty500")).toBeInTheDocument();
+  });
+
+  test("keyboard: Tab moves across universe pills and Enter selects the focused universe", async () => {
+    const user = userEvent.setup();
+    const setUniverse = vi.fn();
+    render(() => <UniverseBar {...makeProps({ setUniverse })} />);
+    const first = screen.getByTestId("patterns-universe-universe");
+    first.focus();
+    await user.keyboard("{Enter}");
+    expect(setUniverse).toHaveBeenLastCalledWith("universe");
+
+    first.focus();
+    await user.tab();
+    expect(screen.getByTestId("patterns-universe-nifty50")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(setUniverse).toHaveBeenLastCalledWith("nifty50");
   });
 
   test("count badge is omitted when the label already ends with the count", () => {
