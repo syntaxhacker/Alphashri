@@ -1,17 +1,22 @@
-"""EMA Cross chart overlays must mirror the session-reset signal path.
+"""EMA Cross chart overlays must match the adapter's signal EMAs exactly.
 
-The signal path (legacy ``on_bar`` and the candle adapter) resets EMA history on
-every IST date and only feeds 09:15-14:45 bars into it. ``get_visuals`` used to
-draw one continuous EMA over every raw bar, so the chart carried warm-up values
-across sessions and included pre-open / post-EOD prices the strategy never saw.
+The signal path (``backtest/adapters/ema_cross.py``) resets EMA history on every
+IST date, feeds only 09:15-14:45 bars into it, and uses raw unrounded SMA-seeded
+EMA values to detect crosses. ``get_visuals`` used to draw one continuous EMA
+over every raw bar and round the plotted values to 2dp, so the chart could leak
+warm-up across sessions, draw pre-open/post-EOD bars, or collapse a real cross
+into a visual tie. These tests pin the chart lines to the exact signal arrays.
 """
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from backtest.adapters.ema_cross import EmaCrossCandleAdapter
+from backtest.candle_engine import CandleData
 from backtest.strategies.ema_cross import EMACrossStrategy
 from trading.indicators import ema as calculate_ema
+from trading.indicators import ema_sma_seed
 
 pytestmark = pytest.mark.unit
 
@@ -62,8 +67,8 @@ def _eligible_mask(index_ist: pd.DatetimeIndex) -> np.ndarray:
     return (minutes >= MKT_OPEN_MIN) & (minutes < EOD_MIN)
 
 
-def _session_reference_ema(closes, index_ist: pd.DatetimeIndex, period: int):
-    """Independent per-IST-date-run EMA over eligible closes only."""
+def _session_signal_ema(closes, index_ist: pd.DatetimeIndex, period: int):
+    """Exact adapter signal EMA array: consecutive IST-date runs, eligible bars only."""
     out = [None] * len(closes)
     eligible = _eligible_mask(index_ist)
     run_start = 0
@@ -73,20 +78,18 @@ def _session_reference_ema(closes, index_ist: pd.DatetimeIndex, period: int):
             run_end += 1
         members = [i for i in range(run_start, run_end) if eligible[i]]
         if members:
-            values = calculate_ema([closes[i] for i in members], period, full=True)
+            segment = [closes[i] for i in members]
+            compute = ema_sma_seed if all(v == v for v in segment) and period >= 1 else calculate_ema
+            values = compute(segment, period, full=True)
             for pos, i in enumerate(members):
                 out[i] = values[pos]
         run_start = run_end
     return out
 
 
-def _rounded(values):
-    return [None if v is None else round(v, 2) for v in values]
-
-
 def _candle_dict(frame: pd.DataFrame):
     return {
-        "index": [ts.strftime("%Y-%m-%dT%H:%M:%S") for ts in frame.index],
+        "index": [ts.isoformat() for ts in frame.index],
         "open": frame["open"].tolist(),
         "high": frame["high"].tolist(),
         "low": frame["low"].tolist(),
@@ -104,8 +107,8 @@ def test_chart_ema_is_session_reset_and_eligible_only():
     fast = visuals["ema_series"][0]["data"]
     slow = visuals["ema_series"][1]["data"]
 
-    assert fast == _rounded(_session_reference_ema(closes, index_ist, PARAMS["ema_fast_period"]))
-    assert slow == _rounded(_session_reference_ema(closes, index_ist, PARAMS["ema_slow_period"]))
+    assert fast == _session_signal_ema(closes, index_ist, PARAMS["ema_fast_period"])
+    assert slow == _session_signal_ema(closes, index_ist, PARAMS["ema_slow_period"])
 
     eligible = _eligible_mask(index_ist)
     for i in range(len(closes)):
@@ -130,8 +133,8 @@ def test_chart_ema_accepts_dataframe_like_the_parity_fixture():
 
     visuals = EMACrossStrategy().get_visuals([], dict(PARAMS), frame)
 
-    assert visuals["ema_series"][0]["data"] == _rounded(
-        _session_reference_ema(closes, index_ist, PARAMS["ema_fast_period"])
+    assert visuals["ema_series"][0]["data"] == _session_signal_ema(
+        closes, index_ist, PARAMS["ema_fast_period"]
     )
 
 
@@ -144,8 +147,8 @@ def test_chart_ema_understands_offset_aware_index():
 
     visuals = EMACrossStrategy().get_visuals([], dict(PARAMS), candles)
 
-    assert visuals["ema_series"][1]["data"] == _rounded(
-        _session_reference_ema(closes, index_ist, PARAMS["ema_slow_period"])
+    assert visuals["ema_series"][1]["data"] == _session_signal_ema(
+        closes, index_ist, PARAMS["ema_slow_period"]
     )
 
 
@@ -165,6 +168,122 @@ def test_chart_ema_accepts_ist_list_payload():
 
     visuals = EMACrossStrategy().get_visuals([], dict(PARAMS), rows)
 
-    assert visuals["ema_series"][0]["data"] == _rounded(
-        _session_reference_ema(closes, index_ist, PARAMS["ema_fast_period"])
+    assert visuals["ema_series"][0]["data"] == _session_signal_ema(
+        closes, index_ist, PARAMS["ema_fast_period"]
     )
+
+
+def _cross_frame():
+    """Two sessions with wild pre-open/EOD bars, a bullish cross then a bearish cross."""
+    up = [100.0] * 30 + [round(100.0 + 0.5 * i, 4) for i in range(1, 21)]
+    down = [100.0] * 30 + [round(100.0 - 0.5 * i, 4) for i in range(1, 21)]
+    rows = []
+    for day, closes in (("2026-01-05", up), ("2026-01-06", down)):
+        base = pd.Timestamp(day, tz="Asia/Kolkata")
+        for j, price in enumerate((150.0, 20.0, 150.0)):
+            rows.append((base + pd.Timedelta(minutes=9 * 60 + 5 * j), price))
+        for i, close in enumerate(closes):
+            rows.append((base + pd.Timedelta(minutes=9 * 60 + 15 + 5 * i), close))
+        rows.append((base + pd.Timedelta(minutes=14 * 60 + 45), closes[-1]))
+    index_ist = pd.DatetimeIndex([ts for ts, _ in rows])
+    closes = [c for _, c in rows]
+    frame = pd.DataFrame(
+        {
+            "open": closes,
+            "high": [c + 0.01 for c in closes],
+            "low": [c - 0.01 for c in closes],
+            "close": closes,
+            "volume": [1.0] * len(closes),
+        },
+        index=index_ist.tz_convert("UTC"),
+    )
+    return frame, index_ist, closes
+
+
+def test_visual_emas_match_adapter_signal_emas_on_cross_frame():
+    frame, index_ist, closes = _cross_frame()
+    fast_period, slow_period = PARAMS["ema_fast_period"], PARAMS["ema_slow_period"]
+    adapter_params = {
+        "ema_fast_period": fast_period,
+        "ema_slow_period": slow_period,
+        "stop_loss_pct": 50.0,
+        "take_profit_pct": 50.0,
+        "trade_size": 10,
+        "enable_shorts": True,
+        "cooldown_bars": 0,
+    }
+    trades = EmaCrossCandleAdapter().run_on_candles(
+        CandleData.from_frame(frame), adapter_params, "SYNTH"
+    )
+    assert [(t["date"], t["side"]) for t in trades] == [
+        ("2026-01-05", "LONG"),
+        ("2026-01-06", "SHORT"),
+    ]
+
+    signal_fast = _session_signal_ema(closes, index_ist, fast_period)
+    signal_slow = _session_signal_ema(closes, index_ist, slow_period)
+    entry_idx = {ts.strftime("%Y-%m-%dT%H:%M"): i for i, ts in enumerate(index_ist)}
+    for trade in trades:
+        i = entry_idx[trade["entry_time"]]
+        prev_fast, prev_slow = signal_fast[i - 1], signal_slow[i - 1]
+        cur_fast, cur_slow = signal_fast[i], signal_slow[i]
+        assert prev_fast is not None and prev_slow is not None
+        assert cur_fast is not None and cur_slow is not None
+        if trade["side"] == "LONG":
+            assert prev_fast <= prev_slow and cur_fast > cur_slow
+        else:
+            assert prev_fast >= prev_slow and cur_fast < cur_slow
+
+    visuals = EMACrossStrategy().get_visuals(trades, dict(PARAMS), _candle_dict(frame))
+    assert [s["label"] for s in visuals["ema_series"]] == ["EMA 9", "EMA 21"]
+    assert [s["color"] for s in visuals["ema_series"]] == ["#10ac84", "#ee5253"]
+    assert visuals["ema_series"][0]["data"] == signal_fast
+    assert visuals["ema_series"][1]["data"] == signal_slow
+    for trade in trades:
+        i = entry_idx[trade["entry_time"]]
+        assert visuals["ema_series"][0]["data"][i] == signal_fast[i]
+        assert visuals["ema_series"][1]["data"][i] == signal_slow[i]
+
+
+def test_visual_emas_do_not_round_away_near_tie_signal_cross():
+    closes = [100.0] * 30 + [100.01] * 12 + [100.01]
+    stamps = [
+        pd.Timestamp("2026-01-05 09:15", tz="Asia/Kolkata") + pd.Timedelta(minutes=5 * i)
+        for i in range(len(closes) - 1)
+    ]
+    stamps.append(pd.Timestamp("2026-01-05 14:45", tz="Asia/Kolkata"))
+    index_ist = pd.DatetimeIndex(stamps)
+    frame = pd.DataFrame(
+        {
+            "open": closes,
+            "high": [c + 0.01 for c in closes],
+            "low": [c - 0.01 for c in closes],
+            "close": closes,
+            "volume": [1.0] * len(closes),
+        },
+        index=index_ist.tz_convert("UTC"),
+    )
+    params = {
+        "ema_fast_period": PARAMS["ema_fast_period"],
+        "ema_slow_period": PARAMS["ema_slow_period"],
+        "stop_loss_pct": 50.0,
+        "take_profit_pct": 50.0,
+        "trade_size": 10,
+        "enable_shorts": False,
+        "cooldown_bars": 0,
+    }
+    trades = EmaCrossCandleAdapter().run_on_candles(
+        CandleData.from_frame(frame), params, "SYNTH"
+    )
+    assert len(trades) == 1 and trades[0]["side"] == "LONG"
+    assert trades[0]["ema_fast"] == trades[0]["ema_slow"] == 100.0
+
+    signal_fast = _session_signal_ema(closes, index_ist, params["ema_fast_period"])
+    signal_slow = _session_signal_ema(closes, index_ist, params["ema_slow_period"])
+    visuals = EMACrossStrategy().get_visuals(trades, dict(PARAMS), _candle_dict(frame))
+    drawn_fast = visuals["ema_series"][0]["data"]
+    drawn_slow = visuals["ema_series"][1]["data"]
+
+    assert drawn_fast == signal_fast and drawn_slow == signal_slow
+    assert drawn_fast[29] <= drawn_slow[29]
+    assert drawn_fast[30] > drawn_slow[30]

@@ -20,6 +20,7 @@ import pandas as pd
 from .base import BaseStrategy, StrategyParam
 from ..stats import compute_stats
 from trading.indicators import ema as _calculate_ema
+from trading.indicators import ema_sma_seed as _calculate_ema_sma_seed
 
 from backtest.adapters import get_adapter, get_engine_name, register_adapter, validate_trades
 from backtest.adapters.ema_cross import EmaCrossCandleAdapter
@@ -144,9 +145,17 @@ def _session_ema_values(closes, ist_index, period: int):
         members = [i for i in range(run_start, run_end) if _chart_eligible(ist_index[i])]
         if members:
             any_eligible = True
-            segment = _calculate_ema([closes[i] for i in members], period, full=True)
+            segment = [closes[i] for i in members]
+            # Mirror the adapter: SMA-seeded recursion on clean closes, pandas-ta
+            # fallback for NaN closes or a non-positive period.
+            compute = (
+                _calculate_ema_sma_seed
+                if period >= 1 and all(v == v for v in segment)
+                else _calculate_ema
+            )
+            values = compute(segment, period, full=True)
             for pos, i in enumerate(members):
-                out[i] = segment[pos]
+                out[i] = values[pos]
         run_start = run_end
     if not any_eligible:
         return _calculate_ema(closes, period, full=True)
@@ -554,11 +563,11 @@ class EMACrossStrategy(BaseStrategy):
 
         ema_fast_period = int(params.get('ema_fast_period', 9))
         ema_slow_period = int(params.get('ema_slow_period', 21))
-        # Same session reset and 09:15-14:45 eligibility as the signal path:
-        # a continuous whole-frame EMA would leak warm-up across days and draw
-        # pre-open/post-EOD bars the strategy never evaluates.
-        ema_fast = [None if v is None else round(v, 2) for v in _session_ema_values(closes, ist_index, ema_fast_period)]
-        ema_slow = [None if v is None else round(v, 2) for v in _session_ema_values(closes, ist_index, ema_slow_period)]
+        # Same session reset, 09:15-14:45 eligibility and raw unrounded EMA
+        # values as the signal path: rounding plotted EMAs to 2dp can collapse
+        # a near-tie cross into a visual tie that disagrees with the entry.
+        ema_fast = _session_ema_values(closes, ist_index, ema_fast_period)
+        ema_slow = _session_ema_values(closes, ist_index, ema_slow_period)
 
         return {
             'ema_series': [

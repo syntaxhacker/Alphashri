@@ -1,0 +1,218 @@
+"""Direction and long-only regression tests for the EMA Cross candle adapter.
+
+The user report is that a long-only EMA 9/21 cross takes a LONG when the EMAs
+cross the opposite way. These tests pin the direction contract directly on
+``run_on_candles`` with deterministic synthetic candles: LONG only on a fast-
+over-slow (bullish) cross, no trades on a bearish cross when shorts are off,
+SHORT only on a bearish cross when shorts are on.
+"""
+
+import pandas as pd
+import pytest
+
+from backtest.adapters import validate_trades
+from backtest.adapters.ema_cross import EmaCrossCandleAdapter
+from backtest.candle_engine import CandleData
+from trading.indicators import ema_sma_seed
+
+pytestmark = pytest.mark.unit
+
+ADAPTER = EmaCrossCandleAdapter()
+FAST = 9
+SLOW = 21
+BASE_PARAMS = {
+    "ema_fast_period": FAST,
+    "ema_slow_period": SLOW,
+    "stop_loss_pct": 50.0,
+    "take_profit_pct": 50.0,
+    "trade_size": 10,
+    "cooldown_bars": 0,
+}
+
+
+def _flat(n=30, price=100.0):
+    return [price] * n
+
+
+def _ramp(start, step, n):
+    return [round(start + step * i, 4) for i in range(1, n + 1)]
+
+
+def _candle_data(sessions, *, pre_open=None, eod=True):
+    """Build CandleData from ``[(date, closes), ...]`` with 5-min IST bars."""
+    rows = []
+    for date, closes in sessions:
+        base = pd.Timestamp(date, tz="Asia/Kolkata")
+        for j, price in enumerate(pre_open or []):
+            rows.append((base + pd.Timedelta(minutes=9 * 60 + 5 * j), float(price)))
+        for i, close in enumerate(closes):
+            rows.append((base + pd.Timedelta(minutes=9 * 60 + 15 + 5 * i), float(close)))
+        if eod:
+            rows.append((base + pd.Timedelta(minutes=14 * 60 + 45), float(closes[-1])))
+    index = pd.DatetimeIndex([ts for ts, _ in rows]).tz_convert("UTC")
+    close = [c for _, c in rows]
+    frame = pd.DataFrame(
+        {
+            "open": close,
+            "high": [c + 0.01 for c in close],
+            "low": [c - 0.01 for c in close],
+            "close": close,
+            "volume": [1.0] * len(close),
+        },
+        index=index,
+    )
+    return CandleData.from_frame(frame)
+
+
+def _crosses(closes, fast_period=FAST, slow_period=SLOW):
+    """Indices of bullish/bearish crosses on eligible bars, mirroring the adapter EMA."""
+    fast = ema_sma_seed(closes, fast_period, full=True)
+    slow = ema_sma_seed(closes, slow_period, full=True)
+    bullish, bearish = [], []
+    for i in range(slow_period, len(closes)):
+        prev_fast, prev_slow, cur_fast, cur_slow = fast[i - 1], slow[i - 1], fast[i], slow[i]
+        if prev_fast <= prev_slow and cur_fast > cur_slow:
+            bullish.append(i)
+        elif prev_fast >= prev_slow and cur_fast < cur_slow:
+            bearish.append(i)
+    return bullish, bearish
+
+
+def _run(closes, **overrides):
+    params = dict(BASE_PARAMS, **overrides)
+    return validate_trades(ADAPTER.run_on_candles(_candle_data([("2026-01-05", closes)]), params, "SYNTH"), context="ema_cross")
+
+
+def test_bullish_cross_enters_long_only():
+    closes = _flat(30) + _ramp(100.0, 0.5, 30)
+    bullish, bearish = _crosses(closes)
+    assert bullish == [30] and bearish == []
+
+    trades = _run(closes, enable_shorts=False)
+
+    assert len(trades) == 1
+    trade = trades[0]
+    assert trade["side"] == "LONG"
+    assert trade["entry_time"] == "2026-01-05T11:45"
+    assert trade["entry_price"] == closes[30]
+    assert trade["exit_reason"] == "EOD"
+    assert trade["ema_fast"] > trade["ema_slow"]
+
+
+def test_bearish_cross_long_only_produces_no_trades():
+    closes = _flat(30) + _ramp(100.0, -0.5, 30)
+    bullish, bearish = _crosses(closes)
+    assert bullish == [] and bearish == [30]
+
+    trades = _run(closes, enable_shorts=False)
+
+    assert trades == []
+    assert all(t["side"] == "LONG" for t in trades)
+
+
+def test_bearish_cross_with_shorts_enters_short_only():
+    closes = _flat(30) + _ramp(100.0, -0.5, 30)
+    bullish, bearish = _crosses(closes)
+    assert bullish == [] and bearish == [30]
+
+    trades = _run(closes, enable_shorts=True)
+
+    assert len(trades) == 1
+    assert trades[0]["side"] == "SHORT"
+    assert trades[0]["entry_price"] == closes[30]
+    assert trades[0]["ema_fast"] < trades[0]["ema_slow"]
+
+
+@pytest.mark.parametrize("enable_shorts", [False, True])
+def test_flat_emas_tie_never_enters(enable_shorts):
+    closes = _flat(45, 100.0)
+    fast = ema_sma_seed(closes, FAST, full=True)
+    slow = ema_sma_seed(closes, SLOW, full=True)
+    assert fast[SLOW - 1] == slow[SLOW - 1] == 100.0
+    assert _crosses(closes) == ([], [])
+
+    assert _run(closes, enable_shorts=enable_shorts) == []
+
+
+def test_rounded_equal_ema_edge_case_keeps_true_direction():
+    # A 0.01 move leaves fast/slow differing by <0.005, so trade extras round
+    # to the same 2dp value while the unrounded signal still knows the direction.
+    up = _flat(30) + [100.01] * 12
+    up_fast = ema_sma_seed(up, FAST, full=True)[30]
+    up_slow = ema_sma_seed(up, SLOW, full=True)[30]
+    assert up_fast > up_slow
+    assert round(up_fast, 2) == round(up_slow, 2) == 100.0
+    assert _crosses(up) == ([30], [])
+
+    long_trades = _run(up, enable_shorts=False)
+    assert len(long_trades) == 1
+    assert long_trades[0]["side"] == "LONG"
+    assert long_trades[0]["ema_fast"] == long_trades[0]["ema_slow"] == 100.0
+
+    down = _flat(30) + [99.99] * 12
+    down_fast = ema_sma_seed(down, FAST, full=True)[30]
+    down_slow = ema_sma_seed(down, SLOW, full=True)[30]
+    assert down_fast < down_slow
+    assert round(down_fast, 2) == round(down_slow, 2) == 100.0
+    assert _crosses(down) == ([], [30])
+
+    assert _run(down, enable_shorts=False) == []
+    short_trades = _run(down, enable_shorts=True)
+    assert len(short_trades) == 1
+    assert short_trades[0]["side"] == "SHORT"
+
+
+def test_long_only_repeated_alternating_crosses_across_sessions():
+    up = _flat(30) + _ramp(100.0, 0.5, 20)
+    down = _flat(30) + _ramp(100.0, -0.5, 20)
+    assert _crosses(up) == ([30], [])
+    assert _crosses(down) == ([], [30])
+    sessions = [
+        ("2026-01-05", up),
+        ("2026-01-06", down),
+        ("2026-01-07", up),
+        ("2026-01-08", down),
+    ]
+    candles = _candle_data(sessions, pre_open=[150.0, 20.0, 150.0], eod=True)
+    params = dict(BASE_PARAMS, enable_shorts=False, cooldown_bars=3)
+
+    long_only = validate_trades(ADAPTER.run_on_candles(candles, params, "SYNTH"), context="ema_cross")
+
+    assert [(t["date"], t["side"], t["exit_reason"]) for t in long_only] == [
+        ("2026-01-05", "LONG", "EOD"),
+        ("2026-01-07", "LONG", "EOD"),
+    ]
+    assert all(t["ema_fast"] > t["ema_slow"] for t in long_only)
+
+    both_sides = validate_trades(
+        ADAPTER.run_on_candles(candles, dict(params, enable_shorts=True), "SYNTH"),
+        context="ema_cross",
+    )
+    assert [(t["date"], t["side"]) for t in both_sides] == [
+        ("2026-01-05", "LONG"),
+        ("2026-01-06", "SHORT"),
+        ("2026-01-07", "LONG"),
+        ("2026-01-08", "SHORT"),
+    ]
+    assert all(
+        (t["ema_fast"] > t["ema_slow"]) if t["side"] == "LONG" else (t["ema_fast"] < t["ema_slow"])
+        for t in both_sides
+    )
+
+
+def test_canonical_sl_tp_exit_keeps_long_direction():
+    # Canonical keys are resolved by the wrapper; direct adapter callers use them too.
+    closes = _flat(30) + _ramp(100.0, 0.5, 30)
+    trades = _run(
+        closes,
+        enable_shorts=False,
+        stop_loss_pct=0.5,
+        take_profit_pct=1.5,
+        cooldown_bars=3,
+    )
+
+    assert len(trades) == 1
+    assert trades[0]["side"] == "LONG"
+    assert trades[0]["exit_reason"] == "TP"
+    target = trades[0]["entry_price"] * 1.015
+    assert target <= trades[0]["exit_price"] < target + 0.5
