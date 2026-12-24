@@ -1,7 +1,7 @@
 {
   "feature": "watchlist-density",
   "route": "/screener/watchlist; /screener (52W High screener tab)",
-  "head": "1f0a975d9bad5534a2a53fd8422a8db9033e2f12",
+  "head": "3a486e3cc7585f50029aa3ea57411b32fa090cce",
   "viewports": [
     1600
   ],
