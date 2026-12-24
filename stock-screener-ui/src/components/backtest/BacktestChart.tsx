@@ -300,6 +300,21 @@ interface BacktestChartProps {
 // Exported: BacktestTradeCharts gates its per-trade RSI pane on the same set.
 export const RSI_STRATEGIES = new Set(["52w_chaser", "rsi_thrust"]);
 
+const OR_LEVEL_LABEL = /^OR-[HL]\b/;
+const PIVOT_LEVEL_LABEL = /^(?:PP|R[12]|S[12])\b/;
+
+/**
+ * Highlighted-trade level lines only belong to strategies that trade off OR or
+ * pivot levels. Backend chart_data attaches derived OR/pivot fields to every
+ * trade payload regardless of strategy, so an unguarded highlight draws ORB
+ * lines on EMA_CROSS (and other) runs. Absent id preserves legacy callers.
+ */
+function highlightedLevelFamilies(strategyId?: string | null): { orb: boolean; pivots: boolean } {
+  if (!strategyId) return { orb: true, pivots: true };
+  const id = strategyId.toLowerCase();
+  return { orb: id === "orb", pivots: id === "sr_breakout" };
+}
+
 /** Compact level-family toggles drawn over the chart's top-left corner. */
 const LEVEL_TOGGLES: Array<{ key: keyof LevelSourceSelection; label: string }> = [
   { key: "orb", label: "ORB" },
@@ -373,13 +388,21 @@ export function BacktestChart(props: BacktestChartProps) {
     })),
   );
   const markLines = createMemo(() => {
+    const allowed = highlightedLevelFamilies(props.strategyId);
     // Force solid lines (the shared normalizer emits dashed/dotted) and one
     // price format for every badge (it interpolates raw floats into labels).
-    const forced = (input()?.markLines ?? []).map((ml) => ({
-      ...ml,
-      lineStyle: { ...ml.lineStyle, type: "solid" },
-      label: { ...ml.label, formatter: formatLevelLabel(ml.label.formatter) },
-    }));
+    const forced = (input()?.markLines ?? [])
+      .filter((ml) => {
+        const formatter = ml.label?.formatter ?? "";
+        if (OR_LEVEL_LABEL.test(formatter)) return allowed.orb;
+        if (PIVOT_LEVEL_LABEL.test(formatter)) return allowed.pivots;
+        return true;
+      })
+      .map((ml) => ({
+        ...ml,
+        lineStyle: { ...ml.lineStyle, type: "solid" },
+        label: { ...ml.label, formatter: formatLevelLabel(ml.label.formatter) },
+      }));
     // Trade-specific lines only: ORB/pivot/52W levels are day-scoped line
     // series (levelLines) so they cannot stretch past their day.
     return dedupeNearLevels(forced, candlePriceSpan(candles()));

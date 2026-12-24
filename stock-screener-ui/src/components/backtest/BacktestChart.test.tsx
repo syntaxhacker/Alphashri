@@ -31,6 +31,7 @@ const tvMock = vi.hoisted(() => {
     handle,
     capturedRsiData: [] as unknown[],
     capturedEmaData: [] as unknown[],
+    capturedMarkLines: [] as unknown[],
     capturedHideLastValueTag: [] as unknown[],
     capturedShowVolume: [] as unknown[],
     capturedOnChartReady: [] as unknown[],
@@ -44,6 +45,7 @@ vi.mock("../chart/TradingViewChart", async () => {
       ref?: (h: unknown) => void;
       rsiData?: unknown;
       emaData?: unknown;
+      markLines?: unknown;
       hideLastValueTag?: boolean;
       showVolume?: boolean;
       onChartReady?: unknown;
@@ -53,6 +55,7 @@ vi.mock("../chart/TradingViewChart", async () => {
       createEffect(() => {
         tvMock.capturedRsiData.push(props.rsiData);
         tvMock.capturedEmaData.push(props.emaData);
+        tvMock.capturedMarkLines.push(props.markLines);
         tvMock.capturedHideLastValueTag.push(props.hideLastValueTag);
         tvMock.capturedShowVolume.push(props.showVolume);
         tvMock.capturedOnChartReady.push(props.onChartReady);
@@ -746,5 +749,75 @@ describe("normalizeBacktest per-day level sources", () => {
       from: `${days[0]}T09:15:00`,
       to: `${days[0]}T09:25:00`,
     });
+  });
+});
+
+describe("BacktestChart highlighted-trade levels are strategy-gated", () => {
+  const day = "2026-05-07";
+  const cd = {
+    symbol: "NETWEB",
+    candles: [
+      { time: `${day}T09:15:00`, date: day, time_str: "09:15",
+        open: 100, high: 112, low: 98, close: 105, volume: 1000 },
+      { time: `${day}T09:20:00`, date: day, time_str: "09:20",
+        open: 105, high: 113, low: 100, close: 108, volume: 1000 },
+    ],
+    orb_zones: [{ date: day, date_raw: day, or_high: 110, or_low: 100, or_end_time: "10:00" }],
+    pivot_levels: [{ date: day, date_raw: day, pp: 105, r1: 108, s1: 102 }],
+    week52_levels: [{ date: day, date_raw: day, "52w_high": 150 }],
+    trades: [
+      { trade_id: 1, type: "entry", time: `${day}T09:15:00`, date: day, candle_idx: 0,
+        price: 105, marker: { symbol: "triangle", color: "#00f", size: 10 },
+        trade: {
+          entry_price: 105, exit_price: 108, quantity: 10, gross_pnl: 30,
+          gross_pnl_pct: 1, trading_costs: 0, net_pnl: 30, net_pnl_pct: 1,
+          exit_reason: "TP", hold_duration_minutes: 5, side: "LONG",
+          entry_time: `${day}T09:15:00`, exit_time: `${day}T09:20:00`,
+          // Backend chart_data attaches derived OR/pivot fields to every trade.
+          or_high: 110, or_low: 100, pp: 105, r1: 108, s1: 102,
+        } },
+    ],
+    date_range: { start: day, end: day },
+    total_candles: 2,
+    total_trades: 1,
+  } as unknown as SymbolChartData;
+
+  const lastLabels = () =>
+    ((tvMock.capturedMarkLines.at(-1) ?? []) as Array<{ label: { formatter: string } }>)
+      .map((l) => l.label.formatter);
+
+  afterEach(() => {
+    tvMock.capturedMarkLines.length = 0;
+  });
+
+  test("draws no OR/pivot highlight lines for ema_cross or other non-level strategies", async () => {
+    for (const strategyId of ["ema_cross", "EMA_CROSS", "52w_chaser", "smc"]) {
+      tvMock.capturedMarkLines.length = 0;
+      render(() => (
+        <BacktestChart symbol="NETWEB" chartData={cd} strategyId={strategyId} highlightedTradeId={1} />
+      ), { wrapper: Wrapper });
+      expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+      expect(lastLabels()).toEqual([]);
+      cleanup();
+    }
+  });
+
+  test("draws only OR edges for orb and only pivots for sr_breakout", async () => {
+    render(() => (
+      <BacktestChart symbol="NETWEB" chartData={cd} strategyId="orb" highlightedTradeId={1} />
+    ), { wrapper: Wrapper });
+    expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+    expect(lastLabels().some((l) => l.startsWith("OR-H"))).toBe(true);
+    expect(lastLabels().some((l) => l.startsWith("OR-L"))).toBe(true);
+    expect(lastLabels().some((l) => /^(?:PP|R1|S1)\b/.test(l))).toBe(false);
+    cleanup();
+
+    tvMock.capturedMarkLines.length = 0;
+    render(() => (
+      <BacktestChart symbol="NETWEB" chartData={cd} strategyId="sr_breakout" highlightedTradeId={1} />
+    ), { wrapper: Wrapper });
+    expect(await screen.findByTestId("tv-chart-mock")).toBeInTheDocument();
+    expect(lastLabels().some((l) => /^(?:PP|R1|S1)\b/.test(l))).toBe(true);
+    expect(lastLabels().some((l) => l.startsWith("OR-"))).toBe(false);
   });
 });

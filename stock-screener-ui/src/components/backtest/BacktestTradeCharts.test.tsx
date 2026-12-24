@@ -510,7 +510,7 @@ describe("BacktestTradeCharts", () => {
   });
 
   test("each per-trade card only draws its own trade's levels (no cross-trade leak)", () => {
-    render(() => <BacktestTradeCharts chartData={makeDistinctTwoTradeData()} />, { wrapper: UIProvider });
+    render(() => <BacktestTradeCharts chartData={makeDistinctTwoTradeData()} strategyType="ORB" />, { wrapper: UIProvider });
     const charts = screen.getAllByTestId("tv");
     expect(charts).toHaveLength(2);
     const lines = (chart: HTMLElement) =>
@@ -525,8 +525,6 @@ describe("BacktestTradeCharts", () => {
     expect(first).toContain("TP 110.00");
     expect(first).toContain("OR-H 120.00");
     expect(first).toContain("OR-L 80.00");
-    expect(first).toContain("PP 100.00");
-    expect(first).toContain("52W 150.00");
     for (const other of ["SL 190.00", "TP 210.00", "OR-H 220.00", "OR-L 180.00", "PP 200.00", "52W 250.00"]) {
       expect(first).not.toContain(other);
     }
@@ -536,12 +534,82 @@ describe("BacktestTradeCharts", () => {
     expect(second).toContain("TP 210.00");
     expect(second).toContain("OR-H 220.00");
     expect(second).toContain("OR-L 180.00");
-    expect(second).toContain("PP 200.00");
-    expect(second).toContain("52W 250.00");
     for (const other of ["SL 90.00", "TP 110.00", "OR-H 120.00", "OR-L 80.00", "PP 100.00", "52W 150.00"]) {
       expect(second).not.toContain(other);
     }
     cleanup();
+  });
+
+  test("ema_cross omits OR-H/OR-L while keeping SL/TP and EMA lines; ORB still draws OR-H/OR-L", () => {
+    const data = makeChartData();
+    (data as unknown as { pattern_overlays: unknown[] }).pattern_overlays = [{
+      trade_id: 1,
+      patterns: [{
+        pattern_id: "bear_flag",
+        pattern_name: "Bear Flag",
+        start_date: "2026-05-07",
+        end_date: "2026-05-07",
+        trendlines: [[
+          { t: "2026-05-07T09:15:00", price: 106 },
+          { t: "2026-05-07T09:20:00", price: 104 },
+        ]],
+      }],
+    }];
+    const labelsOf = (chart: HTMLElement) =>
+      (JSON.parse(chart.getAttribute("data-marklines") ?? "[]") as Array<{
+        label: { formatter: string };
+      }>).map((line) => line.label.formatter);
+
+    render(() => <BacktestTradeCharts chartData={data} strategyType="ema_cross" />, { wrapper: UIProvider });
+    const emaChart = screen.getByTestId("tv");
+    const emaLabels = labelsOf(emaChart);
+    expect(emaLabels).toContain("SL 98.00");
+    expect(emaLabels).toContain("TP 104.00");
+    expect(emaLabels.some((l) => l.startsWith("OR-H") || l.startsWith("OR-L"))).toBe(false);
+    expect(JSON.parse(emaChart.getAttribute("data-ema") ?? "[]")).toHaveLength(1);
+    cleanup();
+
+    render(() => <BacktestTradeCharts chartData={data} strategyType="ORB" />, { wrapper: UIProvider });
+    const orbLabels = labelsOf(screen.getByTestId("tv"));
+    expect(orbLabels).toContain("OR-H 105.00");
+    expect(orbLabels).toContain("OR-L 95.00");
+    expect(orbLabels).toContain("SL 98.00");
+    expect(orbLabels).toContain("TP 104.00");
+    cleanup();
+  });
+
+  test("strategy-unrelated reference lines are gated by level family", () => {
+    const labelsFor = (strategyType: string) => {
+      render(() => <BacktestTradeCharts chartData={makeDistinctTwoTradeData()} strategyType={strategyType} />, { wrapper: UIProvider });
+      const labels = (JSON.parse(screen.getAllByTestId("tv")[0].getAttribute("data-marklines") ?? "[]") as Array<{
+        label: { formatter: string };
+      }>).map((line) => line.label.formatter);
+      cleanup();
+      return labels;
+    };
+    const nonOrb = (labels: string[]) => !labels.some((l) => l.startsWith("OR-H") || l.startsWith("OR-L"));
+    const nonPivot = (labels: string[]) => !labels.some((l) => /^(PP|R1|S1|R2|S2)\b/.test(l));
+    const non52w = (labels: string[]) => !labels.some((l) => l.startsWith("52W"));
+
+    const orb = labelsFor("ORB");
+    expect(orb).toContain("OR-H 120.00");
+    expect(orb).toContain("OR-L 80.00");
+    expect(nonPivot(orb) && non52w(orb)).toBe(true);
+
+    const sr = labelsFor("SR_BREAKOUT");
+    for (const label of ["PP 100.00", "R1 130.00", "S1 70.00", "R2 140.00", "S2 60.00"]) {
+      expect(sr).toContain(label);
+    }
+    expect(nonOrb(sr) && non52w(sr)).toBe(true);
+
+    const week52 = labelsFor("52W_CHASER");
+    expect(week52).toContain("52W 150.00");
+    expect(nonOrb(week52) && nonPivot(week52)).toBe(true);
+
+    const ema = labelsFor("ema_cross");
+    expect(ema).toContain("SL 90.00");
+    expect(ema).toContain("TP 110.00");
+    expect(nonOrb(ema) && nonPivot(ema) && non52w(ema)).toBe(true);
   });
 
   test("TF badge is only shown on the active symbol tab", () => {

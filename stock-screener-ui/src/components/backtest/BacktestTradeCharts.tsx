@@ -49,11 +49,25 @@ const fmtSignedInr0 = (v: number): string => {
 type BackendSLTPTrade = ReplayTrade & { sl_price?: number | null; tp_price?: number | null };
 type BackendSLTPEntry = ChartTrade["trade"] & { sl_price?: number | null; tp_price?: number | null };
 
-/** Strategy reference lines for a single trade (backend SL/TP + OR/pivots/52W).
- *  Entry and exit are plotted as trade markers (arrow / exit dot), never as
- *  horizontal price lines — those duplicated the markers and cluttered the
- *  per-trade chart. */
-function tradeLevels(entry: ChartTrade | undefined, trade: ReplayTrade): MarkLineData[] {
+// Backend chart_data backfills the session's opening range (or_high/or_low) on
+// every trade regardless of strategy, so OR-H/OR-L must be gated to ORB.
+// Pivots (PP/R*/S*) come from sr_breakout records and 52W from the 52W
+// strategies; show each family only where its strategy uses those levels.
+// Case-insensitive: DB variations use uppercase strategy_type ("ORB"), while
+// backtest runs use lowercase ids ("orb").
+const ORB_STRATEGIES = new Set(["orb"]);
+const SR_STRATEGIES = new Set(["sr_breakout"]);
+const WEEK52_STRATEGIES = new Set(["52w_chaser", "52w_target", "blind_52w"]);
+
+/** Strategy reference lines for a single trade (backend SL/TP + strategy-owned
+ *  OR/pivots/52W). Entry and exit are plotted as trade markers (arrow / exit
+ *  dot), never as horizontal price lines — those duplicated the markers and
+ *  cluttered the per-trade chart. */
+function tradeLevels(
+  entry: ChartTrade | undefined,
+  trade: ReplayTrade,
+  strategyType?: string,
+): MarkLineData[] {
   const out: MarkLineData[] = [];
   const seen = new Set<string>();
   const push = (
@@ -80,17 +94,24 @@ function tradeLevels(entry: ChartTrade | undefined, trade: ReplayTrade): MarkLin
   push(tp, palette.POSITIVE, "TP");
 
   const t = entry?.trade;
+  const sid = (strategyType ?? "").toLowerCase();
   if (t) {
-    push(t.or_high, PIVOT_OR_HIGH, "OR-H");
-    push(t.or_low, PIVOT_OR_LOW, "OR-L");
-    push(t.pp, PIVOT_PP, "PP");
-    push(t.r1, PIVOT_R1, "R1");
-    push(t.s1, PIVOT_S1, "S1");
-    push(t.r2, PIVOT_R1, "R2");
-    push(t.s2, PIVOT_S1, "S2");
-    // 52W is a far reference wall: draw it, but keep it out of the price scale
-    // (the chart shows an edge badge instead of pinning its label to the pane).
-    push(t["52w_high"], PIVOT_52W_HIGH, "52W", false);
+    if (ORB_STRATEGIES.has(sid)) {
+      push(t.or_high, PIVOT_OR_HIGH, "OR-H");
+      push(t.or_low, PIVOT_OR_LOW, "OR-L");
+    }
+    if (SR_STRATEGIES.has(sid)) {
+      push(t.pp, PIVOT_PP, "PP");
+      push(t.r1, PIVOT_R1, "R1");
+      push(t.s1, PIVOT_S1, "S1");
+      push(t.r2, PIVOT_R1, "R2");
+      push(t.s2, PIVOT_S1, "S2");
+    }
+    if (WEEK52_STRATEGIES.has(sid)) {
+      // 52W is a far reference wall: draw it, but keep it out of the price scale
+      // (the chart shows an edge badge instead of pinning its label to the pane).
+      push(t["52w_high"], PIVOT_52W_HIGH, "52W", false);
+    }
   }
   return out;
 }
@@ -316,7 +337,7 @@ function TradeChartRow(props: {
   const levels = createMemo(() =>
     chartGranted()
       ? dedupeNearLevels(
-          tradeLevels(props.entry, props.trade),
+          tradeLevels(props.entry, props.trade, props.strategyType),
           candlePriceSpan(tradeWindow().bars),
         )
       : EMPTY_LEVELS,
