@@ -6,6 +6,12 @@ Sibling docs: `AGENTS.md` (repo rules), `LAYOUT_CONTRACT.md` (layout acceptance)
 
 ---
 
+## ⚡ Mistral Vibe override
+
+**WHEN RUNNING FROM MISTRAL VIBE, the maximum is 2 ACTIVE SUBAGENTS (lower than the generic 10 cap) and subagents use the MISTRAL DEFAULT MODEL.** The Mistral default applies ONLY to Mistral Vibe sessions; non-Vibe harnesses retain their own session default and the generic rules. **This override applies throughout this document and `AGENTS.md`, and takes precedence over all generic 10/session-default sections in Mistral Vibe sessions.**
+
+---
+
 ## 1. Roles
 
 | Role | Owns |
@@ -404,6 +410,7 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 | **If the current model is unavailable (overload/quota)** | Stop and report; do not substitute another model without explicit user approval |
 | **If the user explicitly approves another model** | Record the approval and update this table before dispatch; do not mix or substitute models |
 
+- **Mistral Vibe override:** **WHEN RUNNING FROM MISTRAL VIBE, the maximum is 2 ACTIVE SUBAGENTS (lower than the generic 10 cap) and subagents use the MISTRAL DEFAULT MODEL.** The Mistral default applies ONLY to Mistral Vibe sessions; non-Vibe harnesses retain their own session default and the generic rules. **This override applies throughout this document and `AGENTS.md`, including the generic rules below, and takes precedence in Mistral Vibe sessions.**
 - **Provider/model selection:** use the session provider and its session default model. Where explicit selection is supported, select that session default using the session provider's own id; where only inheritance is supported, omit the override. Never pass another provider/model without explicit user approval.
 - The user's standing instruction is **one model for every agent** — do not mix or substitute models across a wave; any different model requires explicit user approval.
 - **Every subagent must be dispatched in the background by default** (`background: true`).
