@@ -41,6 +41,13 @@ Typical session (all paths private; never the shared dev app on 8765/5173)::
         --bars JIOFIN=/workspaces/live-patterns-1m/bars-JIOFIN.json \
         --warmup-bars 300 --interval 0.5
 
+``serve --live`` runs the app's OWN live loop on a replay clock (no
+``feed`` process needed): the warmup prefix is seeded as usual, then one
+recorded 1m bar per symbol is delivered through the real ``poll_i1_once``
+every ``--live-interval`` seconds. When the replay reaches the 15:30
+session end it restarts from the warmup point at the next session's 09:15
+open, so the demo never drains - see :class:`ReplaySource`.
+
 The ``--bars`` spec is ``SYMBOL=PATH`` (repeatable; bare ``PATH`` takes the
 symbol from the payload). The payload is ``{"candles": [{t,o,h,l,c,v}]}`` or
 a plain candle list; timestamps may be ISO strings or epoch seconds.
@@ -57,7 +64,9 @@ identity upsert, retention and ``save_hits_batch``), exactly like
 
 Safety: ``serve``/``feed`` refuse to point at the shared dev database
 (``stock-screener-ui/db/alphashri.db``) and ``serve`` never starts the live
-loop's own poller (``PATTERN_LIVE_ENABLED=0``) -- this script is the feed.
+loop's own poller (``PATTERN_LIVE_ENABLED=0``) unless ``--live`` is given --
+this script is the feed, or with ``--live`` the app's own loop is driven by
+the replay source.
 """
 from __future__ import annotations
 
@@ -67,7 +76,7 @@ import os
 import sys
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
@@ -77,6 +86,11 @@ if str(APP_DIR) not in sys.path:
 
 #: The shared dev database. Never a target: the shared dev app reads it.
 SHARED_DEV_DB = APP_DIR / "db" / "alphashri.db"
+
+#: IST (NSE) wall clock and cash session, used by the replay clock.
+IST = timezone(timedelta(hours=5, minutes=30))
+SESSION_OPEN = (9, 15)
+SESSION_END = (15, 30)
 
 #: Default replay payload (the real 1m bars shipped with the dev harness).
 DEFAULT_BARS_FILE = Path("/workspaces/live-patterns-1m/bars-JIOFIN.json")
@@ -421,20 +435,30 @@ def resolve_db_url(db: str | None) -> str:
     return f"sqlite:///{path}"
 
 
-def configure_app_env(db_url: str, *, log_dir: Path | str, port: int | None = None) -> None:
+def configure_app_env(
+    db_url: str,
+    *,
+    log_dir: Path | str,
+    port: int | None = None,
+    live: bool = False,
+) -> None:
     """Point the app at the private DB and quiet dev defaults.
 
     Must run before any app import (config reads the environment at import).
     ``CI_MODE=1`` keeps the private API free of background market tasks, so
-    no upstream websocket/recorder can start; ``PATTERN_LIVE_ENABLED=0``
-    keeps the app's own live poller off even if CI_MODE is dropped -- the
-    simulation is the feed.
+    no upstream websocket/recorder can start; ``PATTERN_LIVE_ENABLED`` keeps
+    the app's own live poller off unless ``live`` is set (``serve --live``
+    starts that one task explicitly - see :func:`run_private_api`). In live
+    mode the detect process pool is disabled too: the replay is sequential
+    and a forkserver pool adds nothing to a dev demo.
     """
     os.environ["DATABASE_URL"] = db_url
     os.environ.setdefault("ENVIRONMENT", "local")
     os.environ.setdefault("CI_MODE", "1")
     os.environ.setdefault("SKIP_ALEMBIC", "1")
-    os.environ["PATTERN_LIVE_ENABLED"] = "0"
+    os.environ["PATTERN_LIVE_ENABLED"] = "1" if live else "0"
+    if live:
+        os.environ.setdefault("PATTERN_LIVE_DETECT_WORKERS", "0")
     os.environ["PATTERN_LIVE_LOG_DIR"] = str(log_dir)
     if port is not None:
         os.environ["PORT"] = str(port)
@@ -473,10 +497,23 @@ def ensure_qa_user(email: str = QA_EMAIL, password: str = QA_PASSWORD) -> bool:
         session.close()
 
 
-def _bars_frame(bars: Sequence[dict]):
-    """Replay bars as a tz-aware UTC OHLCV DataFrame."""
+def _bars_frame(
+    bars: Sequence[dict],
+    *,
+    warmup: int | None = None,
+    align_end: datetime | None = None,
+):
+    """Replay bars as a tz-aware UTC OHLCV DataFrame.
+
+    ``warmup`` keeps only the first N bars (the seeded prefix) and
+    ``align_end`` re-stamps them as a contiguous 1m index ending one minute
+    before it, so the seeded rings line up exactly with the replay clock's
+    first bar (the recording's own timestamps may be from another day).
+    """
     import pandas as pd
 
+    if warmup is not None:
+        bars = list(bars)[: max(0, int(warmup))]
     frame = pd.DataFrame(
         [
             {
@@ -490,6 +527,12 @@ def _bars_frame(bars: Sequence[dict]):
         ],
         index=pd.DatetimeIndex([bar["ts"] for bar in bars]),
     )
+    if align_end is not None and len(frame):
+        frame.index = pd.date_range(
+            end=pd.Timestamp(align_end).tz_convert("UTC") - pd.Timedelta(minutes=1),
+            periods=len(frame),
+            freq="1min",
+        )
     return frame.sort_index()
 
 
@@ -503,21 +546,34 @@ def _timeframe_minutes(tf: str) -> int | None:
         return None
 
 
-def install_fake_upstreams(series: dict[str, list[dict]]) -> None:
+def install_fake_upstreams(
+    series: dict[str, list[dict]],
+    *,
+    warmup: int | None = None,
+    align_end: datetime | None = None,
+) -> None:
     """Replace upstream candle fetchers with in-memory replay frames.
 
     The private API must never touch Upstox/TV: chart/card/detail reads get
     the replay bars resampled to the requested timeframe, and the batched 1m
     live snapshot returns nothing (no seed drain, no live poll input -- the
-    separate ``feed`` process is the feed). Installed before
-    ``api_server_fastapi`` is imported so no call site can capture the real
-    functions first.
+    separate ``feed`` process, or ``serve --live``'s replay source, is the
+    feed). Installed before ``api_server_fastapi`` is imported so no call
+    site can capture the real functions first.
+
+    ``warmup``/``align_end`` (``serve --live``) cap the frames to the seeded
+    prefix and stamp it on the replay clock - see :func:`_bars_frame`. Chart
+    reads then show that same warmup prefix; live bars reach the UI through
+    persisted hits, not through these frames.
     """
     import pandas as pd
 
     import chart_patterns.candles as candles
 
-    frames = {symbol: _bars_frame(bars) for symbol, bars in series.items()}
+    frames = {
+        symbol: _bars_frame(bars, warmup=warmup, align_end=align_end)
+        for symbol, bars in series.items()
+    }
 
     def _frame_for(symbol: str, tf_id: str):
         frame = frames.get(str(symbol).strip().upper())
@@ -582,8 +638,281 @@ def install_fake_upstreams(series: dict[str, list[dict]]) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Replay source for the app's own live loop (serve --live)
+# ---------------------------------------------------------------------------
+
+
+class ReplaySource:
+    """Recording-backed feed for the app's own live loop (``serve --live``).
+
+    One small object instead of a pile of ad-hoc monkeypatches: it provides
+    exactly the pieces the live loop reads through its existing injectable
+    seams, and :meth:`install` wires them in one documented place.
+
+    ===============================================  =====================
+    seam                                             provided by
+    ===============================================  =====================
+    ``market_data.fetch_ohlc_batch_i1``              :meth:`fetch_i1`
+    ``chart_patterns.live._now_ist``                 :meth:`now`
+    ``api_server_fastapi._pattern_live_poll_allowed``  :meth:`poll_allowed`
+    ``api_server_fastapi._upstox_api_budget_numbers``  :meth:`budget_numbers`
+    ``api_server_fastapi._pattern_live_sleep_sec``   :meth:`sleep_sec`
+    ``chart_patterns.live.assign_tiers``             :meth:`assign_tiers`
+    ``chart_patterns.live.TIER_TIMEFRAMES``          :meth:`tier_timeframes`
+    ===============================================  =====================
+
+    The budget probe is the only budget seam needed: ``_upstox_api_budget_ok``
+    (and through it the live-seed reserve) derives from
+    ``_upstox_api_budget_numbers``, so one stub makes both unlimited.
+
+    Clock and looping: one replay minute per poll. The first pass starts at
+    the warmup point (the prefix is already seeded, so replaying it would
+    only be ignored by the ring watermark); when the clock reaches the 15:30
+    session end the next pass starts at the NEXT session's 09:15 open. The
+    clock therefore only ever moves forward - the ring's 1m watermark and the
+    poll's ``seen_prev_ts`` are never rewound - while the bar cursor restarts
+    at the warmup point every pass and cycles the tail when the recording is
+    shorter than a session. Starting later passes at the open (not at the
+    warmup point) is deliberate: a pass that starts mid-session drops its
+    first bins and its 1D bar as incomplete, while a full 09:15-15:30 pass is
+    contiguous, so every bin and the session-end 1D finalisation close.
+    """
+
+    def __init__(
+        self,
+        series: dict[str, list[dict]],
+        *,
+        warmup: int = 300,
+        interval: float = 1.0,
+        tier: str = "T0",
+        start: datetime | None = None,
+    ) -> None:
+        if not series:
+            raise ValueError("ReplaySource needs at least one symbol")
+        self.series = {
+            str(symbol).strip().upper(): list(bars) for symbol, bars in series.items()
+        }
+        shortest = min(len(bars) for bars in self.series.values())
+        # A 5m-aligned warmup point makes the first aggregated bin after the
+        # seeded prefix complete (bin boundaries are 09:15-anchored).
+        warm = max(1, int(warmup))
+        warm = ((warm + 4) // 5) * 5
+        if warm >= shortest:
+            raise ValueError(
+                f"warmup {warm} leaves no replay bars "
+                f"(shortest series has {shortest})"
+            )
+        self.warmup = warm
+        self.interval = max(0.0, float(interval))
+        self.tier = str(tier or "T0").strip().upper()
+        first = (start or datetime.now(IST)).astimezone(IST)
+        self._day: date = first.date()
+        self.clock: datetime = self._session_open(self._day) + timedelta(
+            minutes=self.warmup
+        )
+        self.cursor: dict[str, int] = {symbol: self.warmup for symbol in self.series}
+        self.passes = 0
+
+    # -- session arithmetic --------------------------------------------------
+
+    @staticmethod
+    def _session_open(day: date) -> datetime:
+        return datetime(day.year, day.month, day.day, *SESSION_OPEN, tzinfo=IST)
+
+    @staticmethod
+    def _session_end(day: date) -> datetime:
+        return datetime(day.year, day.month, day.day, *SESSION_END, tzinfo=IST)
+
+    @staticmethod
+    def _next_session(day: date) -> date:
+        nxt = day + timedelta(days=1)
+        while nxt.weekday() >= 5:  # NSE cash is closed on weekends
+            nxt += timedelta(days=1)
+        return nxt
+
+    def _start_next_pass(self) -> None:
+        """Roll to the next session's open, rewinding only the bar cursor."""
+        self._day = self._next_session(self._day)
+        self.clock = self._session_open(self._day)
+        self.cursor = {symbol: self.warmup for symbol in self.series}
+        self.passes += 1
+        print(
+            f"[sim] replay pass {self.passes} done; next session {self._day} "
+            f"from the warmup point ({self.warmup} bars)",
+            flush=True,
+        )
+
+    # -- the seams -----------------------------------------------------------
+
+    def fetch_i1(self, symbols: Iterable[str]) -> dict[str, dict]:
+        """One recorded 1m ``prev`` bar per symbol, stamped on the replay clock.
+
+        ``live`` stays ``None`` (the recording has no forming bar). Unknown
+        symbols get ``{"live": None, "prev": None}`` - the poll skips them.
+        The clock advances one minute per call (after stamping), so the bar
+        returned here is always the minute now() reports plus one.
+        """
+        if self.clock >= self._session_end(self._day):
+            self._start_next_pass()
+        ts = self.clock
+        out: dict[str, dict] = {}
+        for raw in list(symbols or []):
+            symbol = str(raw).strip().upper()
+            bars = self.series.get(symbol)
+            if not bars:
+                out[raw] = {"live": None, "prev": None}
+                continue
+            index = self.cursor.get(symbol, self.warmup)
+            if index >= len(bars):
+                index = self.warmup  # cycle the tail: never rewind the clock
+            bar = bars[index]
+            self.cursor[symbol] = index + 1
+            out[raw] = {
+                "live": None,
+                "prev": {
+                    "ts": ts.isoformat(),
+                    "open": float(bar["open"]),
+                    "high": float(bar["high"]),
+                    "low": float(bar["low"]),
+                    "close": float(bar["close"]),
+                    "volume": float(bar.get("volume") or 0.0),
+                },
+            }
+        self.clock += timedelta(minutes=1)
+        return out
+
+    def now(self) -> datetime:
+        """Replay clock (IST), the live poll's ``now_fn`` default."""
+        return self.clock
+
+    def poll_allowed(self) -> bool:
+        """Market-open gate pinned open: the replay is always in a session."""
+        return True
+
+    def budget_ok(self, *args: Any, **kwargs: Any) -> bool:
+        return True
+
+    def budget_numbers(self) -> tuple[int, int, int, int]:
+        """Effectively unlimited ``(minute, 30min, minute_cap, 30min_cap)``."""
+        return (10**6, 10**6, 10**6, 10**6)
+
+    def sleep_sec(self, poll_interval: Any = None) -> float:
+        """Replay cadence: the real sleep is minute-aligned to the wall clock."""
+        return self.interval
+
+    def assign_tiers(self, *args: Any, **kwargs: Any) -> dict[str, str]:
+        """Every replay symbol in one tier (the app's tier builder calls this)."""
+        return {symbol: self.tier for symbol in self.series}
+
+    def tier_timeframes(self) -> dict[str, tuple[str, ...]]:
+        """TFs the seeded warmup can fill (``min_bars``), for every tier.
+
+        A 1m recording cannot seed a 1D ring (60 daily bars), so the replay
+        tier detects only on the timeframes whose rings the warmup covers -
+        with the default 300-minute warmup that is 1m + 5m.
+        """
+        from chart_patterns.live import TIER_TIMEFRAMES, _min_bars
+        from chart_patterns.timeframes import get_timeframe
+
+        tfs: list[str] = []
+        for tf in ("1m", "5m", "15m", "1h", "1D"):
+            try:
+                minutes = int(get_timeframe(tf).minutes)
+            except Exception:
+                continue
+            if minutes > 0 and self.warmup // minutes >= _min_bars(tf):
+                tfs.append(tf)
+        if not tfs:
+            raise ValueError(
+                f"warmup {self.warmup} is too short to seed any timeframe"
+            )
+        return {tier: tuple(tfs) for tier in TIER_TIMEFRAMES}
+
+    def install(self) -> dict[str, Any]:
+        """Wire every seam into the app modules; call before the API serves.
+
+        The app modules must be importable (they are imported here). Returns
+        a small summary for the startup log.
+        """
+        import api_server_fastapi as app_mod
+        import chart_patterns.live as live_mod
+        import market_data.market_data as market_data
+
+        market_data.fetch_ohlc_batch_i1 = self.fetch_i1  # type: ignore[assignment]
+        live_mod._now_ist = self.now  # type: ignore[assignment]
+        live_mod.assign_tiers = self.assign_tiers  # type: ignore[assignment]
+        live_mod.TIER_TIMEFRAMES = self.tier_timeframes()  # type: ignore[assignment]
+        app_mod._pattern_live_poll_allowed = self.poll_allowed  # type: ignore[assignment]
+        app_mod._upstox_api_budget_numbers = self.budget_numbers  # type: ignore[assignment]
+        app_mod._pattern_live_sleep_sec = self.sleep_sec  # type: ignore[assignment]
+        return {
+            "symbols": sorted(self.series),
+            "warmup": self.warmup,
+            "first_bar": self.clock.isoformat(),
+            "timeframes": live_mod.TIER_TIMEFRAMES.get(self.tier, ()),
+            "interval": self.interval,
+        }
+
+
+# ---------------------------------------------------------------------------
 # Subcommands
 # ---------------------------------------------------------------------------
+
+
+def run_private_api(
+    *, port: int, log_level: str, live_source: ReplaySource | None = None
+) -> None:
+    """Run the private API (optionally with the app's live loop alongside).
+
+    Without ``live_source`` this is plain ``uvicorn.run``. With it, the app's
+    own :func:`api_server_fastapi.pattern_live_task` runs as a sibling task in
+    the same event loop: ``CI_MODE=1`` means the lifespan spawns no background
+    tasks, so starting this one explicitly is what keeps the private API
+    otherwise quiet (no Redis, no news/notifier/watch bots).
+    """
+    if live_source is None:
+        import uvicorn
+
+        uvicorn.run(
+            "api_server_fastapi:app",
+            host="127.0.0.1",
+            port=int(port),
+            log_level=log_level,
+        )
+        return
+
+    import asyncio
+
+    import uvicorn
+
+    import api_server_fastapi as app_mod
+
+    async def _serve() -> None:
+        server = uvicorn.Server(
+            uvicorn.Config(
+                app_mod.app,
+                host="127.0.0.1",
+                port=int(port),
+                log_level=log_level,
+            )
+        )
+        live = asyncio.create_task(app_mod.pattern_live_task(), name="replay-live")
+
+        def _report(task: "asyncio.Task") -> None:
+            if task.cancelled():
+                return
+            exc = task.exception()
+            if exc is not None:
+                print(f"[sim] live replay task failed: {exc!r}", flush=True)
+
+        live.add_done_callback(_report)
+        try:
+            await server.serve()
+        finally:
+            live.cancel()
+            await asyncio.gather(live, return_exceptions=True)
+
+    asyncio.run(_serve())
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -592,24 +921,43 @@ def cmd_serve(args: argparse.Namespace) -> int:
         args.log_dir or (Path(db_url[len("sqlite:///"):]).parent / "live")
     ).expanduser().resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
-    configure_app_env(db_url, log_dir=log_dir, port=args.port)
+    configure_app_env(
+        db_url, log_dir=log_dir, port=args.port, live=bool(args.live)
+    )
     series = load_bars_series(args.bars)
     prepare_database()
     if not args.no_user and ensure_qa_user(args.email, args.password):
         print(f"[sim] created QA login {args.email}/{args.password}")
-    install_fake_upstreams(series)
 
-    import uvicorn
+    source: ReplaySource | None = None
+    if args.live:
+        source = ReplaySource(
+            series,
+            warmup=args.live_warmup,
+            interval=args.live_interval,
+        )
+        install_fake_upstreams(
+            series, warmup=source.warmup, align_end=source.clock
+        )
+    else:
+        install_fake_upstreams(series)
 
     print(
         f"[sim] private API on http://127.0.0.1:{args.port} db={db_url} "
         f"bars={len(series)} symbol(s)"
     )
-    uvicorn.run(
-        "api_server_fastapi:app",
-        host="127.0.0.1",
-        port=int(args.port),
-        log_level=args.log_level,
+    if source is not None:
+        summary = source.install()
+        print(
+            "[sim] live replay ON: "
+            f"symbols={summary['symbols']} warmup={summary['warmup']} "
+            f"first_bar={summary['first_bar']} "
+            f"timeframes={list(summary['timeframes'])} "
+            f"interval={summary['interval']}s "
+            "(loops to the next session open at 15:30)"
+        )
+    run_private_api(
+        port=args.port, log_level=args.log_level, live_source=source
     )
     return 0
 
@@ -726,6 +1074,30 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--email", default=QA_EMAIL)
     serve.add_argument("--password", default=QA_PASSWORD)
     serve.add_argument("--no-user", action="store_true", help="skip QA user seeding")
+    serve.add_argument(
+        "--live",
+        action="store_true",
+        help=(
+            "run the app's own live loop on a replay clock: the warmup prefix "
+            "is seeded, then one recorded 1m bar per poll; at the 15:30 session "
+            "end it restarts at the next session's open (never drains)"
+        ),
+    )
+    serve.add_argument(
+        "--live-warmup",
+        type=int,
+        default=300,
+        help=(
+            "1m bars seeded into the rings before the replay takes over "
+            "(default 300, rounded up to 5m)"
+        ),
+    )
+    serve.add_argument(
+        "--live-interval",
+        type=float,
+        default=1.0,
+        help="seconds per replay minute in --live mode (default 1.0)",
+    )
     serve.set_defaults(func=cmd_serve)
 
     feed = sub.add_parser(

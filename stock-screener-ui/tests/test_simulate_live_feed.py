@@ -288,3 +288,115 @@ def test_configure_app_env_points_everything_private(tmp_path, monkeypatch):
     assert os.environ["PATTERN_LIVE_ENABLED"] == "0"
     assert os.environ["PATTERN_LIVE_LOG_DIR"] == str(tmp_path / "live")
     assert os.environ["PORT"] == "8899"
+
+
+def test_configure_app_env_live_starts_the_loop(tmp_path, monkeypatch):
+    monkeypatch.delenv("PATTERN_LIVE_ENABLED", raising=False)
+    monkeypatch.delenv("PATTERN_LIVE_DETECT_WORKERS", raising=False)
+    db_url = f"sqlite:///{tmp_path / 'sim.db'}"
+    sim.configure_app_env(db_url, log_dir=tmp_path / "live", live=True)
+    assert os.environ["PATTERN_LIVE_ENABLED"] == "1"
+    # Sequential detection: a forkserver pool adds nothing to a dev replay.
+    assert os.environ["PATTERN_LIVE_DETECT_WORKERS"] == "0"
+    sim.configure_app_env(db_url, log_dir=tmp_path / "live")
+    assert os.environ["PATTERN_LIVE_ENABLED"] == "0"
+
+
+# ---------------------------------------------------------------------------
+# ReplaySource (serve --live): bar sequencing, clock, loop boundary, stubs
+# ---------------------------------------------------------------------------
+
+#: A Wednesday 09:15 IST session start.
+_REPLAY_START = datetime(2026, 12, 23, 9, 15, tzinfo=sim.IST)
+
+
+def _source(count: int = 12, warmup: int = 5, interval: float = 0.5):
+    return sim.ReplaySource(
+        {"AAA": _bars(count)},
+        warmup=warmup,
+        interval=interval,
+        start=_REPLAY_START,
+    )
+
+
+def test_replay_source_stamps_bars_on_the_clock():
+    source = _source(count=9, warmup=5)
+    first = source.now()
+    assert first == _REPLAY_START + timedelta(minutes=5)
+    out = source.fetch_i1(["AAA"])
+    assert out["AAA"]["live"] is None
+    assert out["AAA"]["prev"]["ts"] == first.isoformat()
+    assert out["AAA"]["prev"]["close"] == 105.0  # bars[warmup]
+    assert source.now() == first + timedelta(minutes=1)
+
+
+def test_replay_source_sequences_bars_and_cycles_the_tail():
+    source = _source(count=9, warmup=5)  # tail = bars[5:9]
+    closes = [source.fetch_i1(["AAA"])["AAA"]["prev"]["close"] for _ in range(6)]
+    assert closes == [105.0, 106.0, 107.0, 108.0, 105.0, 106.0]
+    assert source.passes == 0  # cycling the tail is not a session change
+
+
+def test_replay_source_unknown_symbol_gets_no_bar():
+    source = _source()
+    out = source.fetch_i1(["AAA", "NOPE"])
+    assert out["NOPE"] == {"live": None, "prev": None}
+    assert out["AAA"]["prev"] is not None
+
+
+def test_replay_source_rounds_warmup_up_to_five_minutes():
+    source = sim.ReplaySource({"AAA": _bars(20)}, warmup=7, start=_REPLAY_START)
+    assert source.warmup == 10
+    assert source.now() == _REPLAY_START + timedelta(minutes=10)
+    with pytest.raises(ValueError):
+        sim.ReplaySource({"AAA": _bars(10)}, warmup=10, start=_REPLAY_START)
+
+
+def test_replay_source_loops_at_session_end_on_a_forward_clock():
+    source = _source(count=20, warmup=5)
+    friday = datetime(2026, 12, 25, 15, 29, tzinfo=sim.IST)
+    source._day = friday.date()
+    source.clock = friday
+    last_ts = source.fetch_i1(["AAA"])["AAA"]["prev"]["ts"]
+    assert last_ts == friday.isoformat()
+    # The next poll starts the next pass at Monday's open, cursor at warmup.
+    out = source.fetch_i1(["AAA"])
+    monday_open = datetime(2026, 12, 28, 9, 15, tzinfo=sim.IST)
+    assert out["AAA"]["prev"]["ts"] == monday_open.isoformat()
+    assert datetime.fromisoformat(last_ts) < monday_open  # never rewound
+    assert out["AAA"]["prev"]["close"] == 105.0
+    assert source.passes == 1
+
+
+def test_replay_source_budget_and_gate_stubs():
+    source = _source(interval=0.25)
+    assert source.poll_allowed() is True
+    assert source.budget_ok() is True
+    assert source.budget_ok(70) is True
+    assert min(source.budget_numbers()) >= 10**6
+    assert source.sleep_sec(60) == 0.25
+    assert source.assign_tiers("ignored", [], []) == {"AAA": "T0"}
+
+
+def test_replay_source_tier_timeframes_follow_the_warmup():
+    source = sim.ReplaySource({"AAA": _bars(400)}, warmup=300, start=_REPLAY_START)
+    assert source.tier_timeframes()["T0"] == ("1m", "5m")
+    short = sim.ReplaySource({"AAA": _bars(100)}, warmup=60, start=_REPLAY_START)
+    assert short.tier_timeframes()["T0"] == ("1m",)
+
+
+def test_bars_frame_warmup_is_capped_and_aligned_to_the_clock():
+    import pandas as pd
+
+    bars = _bars(10)
+    assert len(sim._bars_frame(bars)) == 10
+    align = datetime(2026, 12, 23, 9, 25, tzinfo=sim.IST)
+    frame = sim._bars_frame(bars, warmup=6, align_end=align)
+    assert len(frame) == 6
+    assert list(frame.index) == list(
+        pd.date_range(
+            end=pd.Timestamp(align).tz_convert("UTC") - pd.Timedelta(minutes=1),
+            periods=6,
+            freq="1min",
+        )
+    )
