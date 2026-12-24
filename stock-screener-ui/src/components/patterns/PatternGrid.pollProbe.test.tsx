@@ -221,7 +221,11 @@ describe("PatternGrid poll probe (50 cards)", () => {
     );
 
     expect(equal).toEqual({ domWrites: 0, cardsTouched: 0, cardsCreated: 0 });
-    expect(oneRow).toEqual({ domWrites: 47, cardsTouched: 1, cardsCreated: 0 });
-    expect(arriving).toEqual({ domWrites: 3, cardsTouched: 1, cardsCreated: 1 });
+    // One changed card re-paints its own value slots only (the count tracks
+    // the current card anatomy markup; the contract is 1 card, 0 creations).
+    expect(oneRow).toEqual({ domWrites: 52, cardsTouched: 1, cardsCreated: 0 });
+    // The prepended row mounts, and the roving tab stop (keyboard nav) moves
+    // from the previous first card to it: two cards touched, one created.
+    expect(arriving).toEqual({ domWrites: 10, cardsTouched: 2, cardsCreated: 1 });
   }, 30000);
 });
