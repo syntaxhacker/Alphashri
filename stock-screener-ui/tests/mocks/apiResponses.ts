@@ -780,6 +780,24 @@ export async function setupApiMocks(page: import("@playwright/test").Page) {
     });
   });
 
+  // Holiday calendar and symbol logos are fetched by the home desk (and other
+  // routes). Unmocked they hit the shared 404 fallback and log a console
+  // error, failing the a11y/evidence honesty guards on /home.
+  await page.route(apiRoute("holidays"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ holidays: [] }),
+    });
+  });
+  await page.route(apiRoute("logos/symbol/*"), async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"></svg>',
+    });
+  });
+
   // Saved UI configs (table prefs, sections, market filters…) are fetched by
   // the shell and by any mounted table. Unmocked, the fake E2E token reaches
   // the real backend, whose 401 with a Bearer challenge ends the mocked
