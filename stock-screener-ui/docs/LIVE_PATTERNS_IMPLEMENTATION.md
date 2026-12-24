@@ -168,9 +168,11 @@ Seeding passes `bars=None` so `live.SEED_BARS_BY_TF` is authoritative (**5m 375,
 300**; 15m/1h >300 ring cap because calendar-day lookback under-delivers trading bars); old uniform
 `PATTERN_LIVE_SEED_BARS` env removed, now no-effect. `seed_from_fetch` skips frames < TF `min_bars`
 outright, warns on 60–299-bar frames, isolates per-TF failures. **Seed freshness:** during market
-hours the last bar of every cache/fetched candidate must be from the current IST session day.
-A stale cache entry is treated as a miss (fetch a replacement, or `deferred` in cache-only mode);
-a stale fetch result is not seeded. Same-session cache-only recovery/rescan still works, and the
+hours the last bar of every intraday (`5m`/`15m`/`1h`) cache/fetched candidate must be from the
+current IST session day. A stale intraday cache entry is treated as a miss (fetch a replacement, or
+`deferred` in cache-only mode); a stale intraday fetch result is not seeded. Daily `1D` seeds are
+exempt and may start from the last completed session during market hours, then evolve via live
+session bars. Same-session intraday cache-only recovery/rescan still works, and the
 historical/stale-cache fallback outside market hours is unchanged.
 ### 4.5 Sink: `cpj_live` daily jobs + retention prune + JSONL fallback
 **Single current-session gate:** `_pattern_live_make_hit_sink` drops hits whose `end_date` is not

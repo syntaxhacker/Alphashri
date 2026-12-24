@@ -538,13 +538,15 @@ Registered in `api_server_fastapi.py`, plus two lifespan background tasks:
   `bars=None` so the per-TF `live.SEED_BARS_BY_TF` lookbacks
   (`5m` 375, `15m` 360, `1h` 360, `1D` 300; the fetcher's calendar-day
   lookback under-delivers trading bars, hence >300 for `15m`/`1h`) are
-  authoritative. **Seed freshness:** during market hours a cache or fetched
-  frame whose last bar is not from the current IST session day is rejected
-  before `RingStore.seed`; a stale cache entry is a miss (upstream fetch, or
-  `deferred` in cache-only mode), while a same-session cache frame still
-  recovers without upstream. Outside market hours the historical/stale-cache
-  fallback is unchanged. The poll loop itself runs `poll_i1_once` over
-  `fetch_ohlc_batch_i1`, logging each cycle's duration (`duration=…s`, with a
+  authoritative. **Seed freshness:** during market hours an intraday
+  (`5m`/`15m`/`1h`) cache or fetched frame whose last bar is not from the
+  current IST session day is rejected before `RingStore.seed`; a stale cache
+  entry is a miss (upstream fetch, or `deferred` in cache-only mode), while a
+  same-session cache frame still recovers without upstream. Daily `1D` seeds
+  are exempt: they may start from the last completed session during market
+  hours, then evolve via live session bars. Outside market hours the
+  historical/stale-cache fallback is unchanged. The poll loop itself runs
+  `poll_i1_once` over `fetch_ohlc_batch_i1`, logging each cycle's duration (`duration=…s`, with a
   `>50s` warning that the next minute boundary may be missed and dropped —
   no backfill). Detection batches run on a forkserver process pool created
   at startup (`_pattern_live_make_executor`) and owned by `LiveEngine`:

@@ -105,6 +105,10 @@ TIER_TIMEFRAMES: dict[str, tuple[str, ...]] = {
 #: 300-row ring cap because the fetcher's calendar-day lookback
 #: under-delivers trading bars (weekends/holidays).
 SEED_BARS_BY_TF: dict[str, int] = {"5m": 375, "15m": 360, "1h": 360, "1D": 300}
+#: Seed timeframes whose last bar must belong to the current IST session
+#: during market hours. Daily rings legitimately start from the last
+#: completed session and evolve via live session bars.
+_INTRADAY_SEED_TFS = frozenset({"5m", "15m", "1h"})
 
 OHLCV_COLUMNS = ["open", "high", "low", "close", "volume"]
 
@@ -2159,7 +2163,7 @@ def _read_cache_frame(path: Path, tf: str, candles_mod, *, fresh: bool):
 
 
 def _seed_session_guard() -> tuple[bool, date | None]:
-    """Return ``(market_open, current IST day)`` for live seed validation.
+    """Return ``(market_open, current IST day)`` for intraday seed validation.
 
     A clock failure disables the guard to preserve the legacy seed path. A
     market-calendar failure fails closed (guard enabled), matching the candle
@@ -2184,15 +2188,19 @@ def _seed_session_guard() -> tuple[bool, date | None]:
 
 
 def _seed_frame_has_current_tail(
-    df: Any, guard: tuple[bool, date | None]
+    df: Any, tf: str, guard: tuple[bool, date | None]
 ) -> bool:
     """Whether ``df`` is eligible as a live seed under ``guard``.
 
     Outside market hours historical frames keep the legacy fallback behavior.
-    During market hours the last bar must belong to the current IST session
-    day; naive bar indexes follow :meth:`RingStore.seed` and are read as UTC.
+    During market hours an intraday (5m/15m/1h) last bar must belong to the
+    current IST session day; naive bar indexes follow :meth:`RingStore.seed`
+    and are read as UTC. Daily seeds are exempt: their last completed-session
+    bar is expected during market hours before live session bars evolve them.
     Empty frames are left to the caller's existing empty-frame handling.
     """
+    if tf not in _INTRADAY_SEED_TFS:
+        return True
     market_open, session_day = guard
     if not market_open or session_day is None:
         return True
@@ -2223,11 +2231,12 @@ def seed_frame_from_cache(
     Reads the live-edge cache entries from :func:`candle_cache_paths` through
     the candles module's reader, so the normal freshness contract applies
     first (meta session pin / intraday TTL). During market hours every
-    candidate must also end on the current IST session day; older frames are
-    rejected even when their metadata/TTL still looks fresh. Outside market
-    hours a stale-but-readable entry remains a last resort, with a warning.
-    Returns None when the cache has nothing usable; callers then fall back to
-    a single upstream fetch (or defer in cache-only mode). Never raises.
+    intraday (5m/15m/1h) candidate must also end on the current IST session
+    day; older frames are rejected even when their metadata/TTL still looks
+    fresh. Daily candidates may end on the last completed session. Outside
+    market hours a stale-but-readable entry remains a last resort, with a
+    warning. Returns None when the cache has nothing usable; callers then fall
+    back to a single upstream fetch (or defer in cache-only mode). Never raises.
     """
     mod = candles_mod if candles_mod is not None else _candle_cache_module()
     if mod is None:
@@ -2244,7 +2253,7 @@ def seed_frame_from_cache(
         df = _read_cache_frame(path, tf, mod, fresh=True)
         if df is None or getattr(df, "empty", True):
             continue
-        if not _seed_frame_has_current_tail(df, guard):
+        if not _seed_frame_has_current_tail(df, tf, guard):
             rejected_stale = True
             continue
         if best_fresh is None or len(df) > len(best_fresh):
@@ -2258,7 +2267,7 @@ def seed_frame_from_cache(
         df = _read_cache_frame(path, tf, mod, fresh=False)
         if df is None or getattr(df, "empty", True):
             continue
-        if not _seed_frame_has_current_tail(df, guard):
+        if not _seed_frame_has_current_tail(df, tf, guard):
             rejected_stale = True
             continue
         if best_stale is None or len(df) > len(best_stale):
@@ -2274,7 +2283,7 @@ def seed_frame_from_cache(
         return best_stale
     if rejected_stale and best_fresh is None and best_stale is None:
         logger.warning(
-            "seed_from_cache rejected non-current candle cache "
+            "seed_from_cache rejected non-current intraday candle cache "
             "symbol=%s timeframe=%s",
             symbol,
             tf,
@@ -2328,11 +2337,13 @@ def seed_from_fetch(
     whose frame is not in the candle cache is counted as ``deferred`` in
     ``stats`` and left for a later call. The seed pass uses it once the api
     slice is exhausted, so cache-only recovery still walks the queue while
-    upstream-needed symbols wait for budget. During market hours a cache or
-    fetched frame whose last bar is outside the current IST session day is
-    rejected before ``store.seed``: stale cache entries are cache misses
-    (fetched, or ``deferred`` in cache-only mode), and stale fetch results
-    are skipped. Same-session cache frames still recover without upstream.
+    upstream-needed symbols wait for budget. During market hours an intraday
+    (5m/15m/1h) cache or fetched frame whose last bar is outside the current
+    IST session day is rejected before ``store.seed``: stale cache entries are
+    cache misses (fetched, or ``deferred`` in cache-only mode), and stale fetch
+    results are skipped. Same-session intraday cache frames still recover
+    without upstream. Daily seeds are exempt and may use the last completed
+    session's bars during market hours before live session bars evolve them.
 
     Frames below the TF's ``min_bars`` are NOT seeded (a today-only fallback
     frame would poison the store and wedge the caller's retry-skip);
@@ -2358,11 +2369,13 @@ def seed_from_fetch(
         from_cache = (
             isinstance(df, pd.DataFrame) and not df.empty and len(df) >= min_bars
         )
-        if from_cache and not _seed_frame_has_current_tail(df, session_guard):
+        if from_cache and not _seed_frame_has_current_tail(
+            df, tf, session_guard
+        ):
             # Injected cache probes bypass seed_frame_from_cache's candidate
-            # filtering. Treat their stale frames as misses too.
+            # filtering. Treat their stale intraday frames as misses too.
             logger.warning(
-                "seed_from_fetch rejected non-current cache frame "
+                "seed_from_fetch rejected non-current intraday cache frame "
                 "symbol=%s timeframe=%s",
                 symbol,
                 tf,
@@ -2390,9 +2403,9 @@ def seed_from_fetch(
             _bump_seed_stat(stats, "cached")
         if df is None or (isinstance(df, pd.DataFrame) and df.empty):
             continue
-        if not _seed_frame_has_current_tail(df, session_guard):
+        if not _seed_frame_has_current_tail(df, tf, session_guard):
             logger.warning(
-                "seed_from_fetch skipped non-current seed frame "
+                "seed_from_fetch skipped non-current intraday seed frame "
                 "symbol=%s timeframe=%s",
                 symbol,
                 tf,

@@ -1167,6 +1167,32 @@ def test_seed_from_fetch_rejects_stale_entry_and_fetches_current(
     assert any("non-current" in r.getMessage() for r in caplog.records)
 
 
+def test_market_hours_daily_cache_seeds_previous_completed_session(
+    monkeypatch, seed_cache
+):
+    """The real disk-cache path accepts the last completed session's 1D bars."""
+    now = datetime(2026, 12, 24, 14, 23, tzinfo=IST_ZONE)
+    _pin_now(monkeypatch, now)
+    candles_mod = live_mod._candle_cache_module()
+    monkeypatch.setattr(candles_mod, "_now_ist", lambda: now)
+    import trading.utils as trading_utils
+
+    monkeypatch.setattr(trading_utils, "is_market_open", lambda *a, **k: True)
+    daily = _seed_frame("2026-10-24 18:30", periods=60, freq="D")
+    assert daily.index[-1] == pd.Timestamp("2026-12-22 18:30", tz="UTC")
+    _write_seed_cache("RELIANCE", "1D", daily, meta=False)
+    store = RingStore()
+
+    def fetch(*_args, **_kwargs):
+        raise AssertionError("the previous-session daily cache must be usable")
+
+    assert seed_from_fetch(
+        store, "RELIANCE", ["1D"], fetch, cache_only=True
+    ) is True
+    assert store.has("RELIANCE", "1D")
+    assert store.frame("RELIANCE", "1D").index[-1] == daily.index[-1]
+
+
 def test_seed_from_fetch_ignores_dated_cache_entries(monkeypatch, seed_cache):
     """An as-of dated entry is historical, never today's seed frame."""
     _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
