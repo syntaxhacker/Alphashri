@@ -769,6 +769,7 @@ GitHub Actions may be used for scheduled batch compute, but it cannot write to a
 - **NEVER write to or delete `reports/agri/agri_prices.db`** by hand — it is a read-only local cache; only the importer/collector and `scripts/sync_refresh_assets.py` own writes.
 
 ## Testing
+- **Default to programmatic verification** (targeted Vitest/pytest, API probes, typecheck, lint, build); ad-hoc Chromium/browser testing is rare — see *Browser / screenshot policy* below.
 - Frontend: vitest, files co-located as `*.test.ts` / `*.test.tsx`
 - Backend: pytest, files in `stock-screener-ui/tests/`
 - Run both before committing
@@ -1081,6 +1082,7 @@ Vitest spawns a worker per file and a worker pool can saturate the box; a strand
 - A backgrounded shell is not a reason to poll either; wait for its completion notification.
 
 ### Browser / screenshot policy (MANDATORY)
+- **Prefer programmatic verification; Chromium/browser runs are rare.** Default to targeted Vitest/jsdom/happy-dom tests, API/curl probes, typecheck, lint and build. Launch headless Chromium/Playwright only when a real-browser layout/render behaviour cannot be proven programmatically — this does not weaken the visual A+ gate when that gate is required.
 - Never resize or emulate the user's live browser/page (`resize_page`, `emulate` viewport). Leave their viewport exactly as-is.
 - **Local (non-Codespaces) manual captures and visual verification use the chrome-devtools MCP — not Playwright.** Playwright locally is only for the E2E suites themselves (CI/local test execution), never ad-hoc screenshot/verification sessions.
 - DevTools work happens on agent-created NEW pages; never resize/emulate/navigate-away the user's live tab/page. Viewport emulation (incl. evidence sizes) applies only to the agent's own new page; close agent pages when done.
