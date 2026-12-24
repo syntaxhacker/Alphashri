@@ -45,6 +45,17 @@ const captured = vi.hoisted(() => ({
   dispatchActions: [] as any[],
 }));
 const themeMembershipMock = vi.hoisted(() => vi.fn());
+const viewport = vi.hoisted(() => ({ reducedMotion: false }));
+vi.stubGlobal("matchMedia", (query: string) => ({
+  matches: query.includes("prefers-reduced-motion") ? viewport.reducedMotion : false,
+  media: query,
+  onchange: null,
+  addListener: () => {},
+  removeListener: () => {},
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  dispatchEvent: () => false,
+}) as unknown as MediaQueryList);
 vi.mock("@/api/sector", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/sector")>();
   return { ...actual, fetchThemeMembership: themeMembershipMock };
@@ -180,6 +191,7 @@ beforeEach(() => {
   captured.clickHandler = null;
   captured.chart = null;
   captured.dispatchActions = [];
+  viewport.reducedMotion = false;
 });
 
 afterEach(() => {
@@ -587,6 +599,27 @@ describe("MarketMapView — one Size by control, ranked tiles", () => {
 });
 
 /** 3,592-row snapshot is ~2,000+ sub-10px tiles in a 740x765 window. */
+describe("reduced motion", () => {
+  test("disables treemap update animation when prefers-reduced-motion is enabled", async () => {
+    viewport.reducedMotion = true;
+    const rows = [row("A", 1000, 50), row("B", 2000, 60)];
+    await renderMap(() => <MarketMapView rows={rows} showSizeControl />);
+    const main = captured.option.series[0];
+    expect(main.animation).toBe(false);
+    expect(main.animationDurationUpdate).toBe(0);
+  });
+
+  test("keeps smooth 500ms treemap update animation when reduced motion is not preferred", async () => {
+    viewport.reducedMotion = false;
+    const rows = [row("A", 1000, 50), row("B", 2000, 60)];
+    await renderMap(() => <MarketMapView rows={rows} showSizeControl />);
+    const main = captured.option.series[0];
+    expect(main.animation).toBe(true);
+    expect(main.animationDurationUpdate).toBe(500);
+    expect(main.animationEasing).toBe("quadInOut");
+  });
+});
+
 describe("flat heatmap label legibility", () => {
   const manyRows = (count: number) =>
     Array.from({ length: count }, (_, i) => row(`S${String(i).padStart(4, "0")}`, 100 + i, 50));
