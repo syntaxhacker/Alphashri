@@ -5,7 +5,7 @@ Recorded 2026-12-24 for draft PR #873. This is an evidence/status record, not a 
 ## Revisions and scope
 
 - Before / PR merge-base: `6331b598d59bf688ec55e0972e0c2e65fad9e46c`.
-- After: `2c9b7d7e0e84942fa025a1ac48c2342210d01c4f`; its `src` is identical to code commit `89a742344b33fa85d8f25fba40cfb914ded7b558`.
+- After: measured after source is code commit `89a742344b33fa85d8f25fba40cfb914ded7b558`; later commits are evidence/docs/performance-harness only.
 - Later `origin/develop` tips were excluded because they contain unrelated changes.
 - The code diff is 38 files, 969 insertions and 745 deletions. This document is evidence-only.
 
@@ -63,10 +63,31 @@ Verification: **47/47 checks passed**. The final run used Vite `--configLoader r
 
 The measurements are mixed at these small scales. They do not support a claim of universal speedup or regression. Module-cold import, signature-cache hits, ECharts `setOption`, browser routes, frames and heap are outside this microbenchmark's scope.
 
-## Open performance and visual gates — NOT complete
+## Chart performance — clean pass
 
-- `bun run perf:chart:matrix` was attempted with the pinned POWERGRID.NS fixtures and the 4174 production preview. It failed before measurement in `waitForTimeframeOptions` (`Timeout 20000ms exceeded`). Debug capture showed the current route's error boundary: `Cannot read properties of undefined (reading 'find')` under the harness's generic `{}` API mocks. No matrix performance claim is made.
-- `bun run perf:chart` was attempted twice without `--force`. Both attempts refused measurement because load1 exceeded the script's `0.7 × 4 = 2.8` threshold (`2.84`, then `3.36`). No contended result is presented as a clean baseline.
-- Required 1600×1000 night-theme before/after captures, read-back of every PNG, and independent **A+** visual approval remain incomplete because the session window ended.
+The specific `/api/levels/*` 404 mock repair in `scripts/perf/chart_perf.mjs` and `scripts/perf/chart_tf_matrix.mjs` fixed the undefined LevelBook crash. Functional matrix **PASS** with `failures: []`: 11 timeframes at 1600x1000 and gating keys `1D`, `5m`, `short_bars`. `perf:chart` **PASS**: 11 checks/0 blockers, `contended:false`, `load1:0.89`, 3 runs, Chromium 145.0.7632.6.
 
-**PR #873 must remain draft/not ready until the open performance and visual gates are completed and any resulting edits are re-verified.**
+| Measurement | Result | Target |
+|---|---:|---:|
+| Initial route chart median | 676 ms | <2000 ms |
+| Timeframe switch median | 181 ms | <1000 ms |
+| Pan/zoom frame p95 | 16.7 ms | <33 ms |
+| Long task max | 0 ms | <=200 ms |
+| Heap growth | 0.23 MB | <20 MB |
+| Canvas growth | 0 | <=0 |
+| Listener growth | -2 | <=0 |
+| Toggle all on/off median | 29.3 ms | <300 ms |
+| Indicator payload raw 1m | 57,871 bytes | <150,000 |
+| Indicator payload gzip 1m | 15,845 bytes | <30,000 |
+| Backend indicator+zones p95 max TF | 28.88 ms | <100 ms |
+
+Artifacts:
+- `/workspaces/test-rag/.agent-artifacts/market-vis-dry/chart-perf/matrix-fixed-1/chart-tf-matrix.json`
+- `/workspaces/test-rag/.agent-artifacts/market-vis-dry/chart-perf/chart-perf-results-fixed-1.json`
+- `/workspaces/test-rag/.agent-artifacts/market-vis-dry/chart-perf/chart-perf-fixed-1.log`
+
+## Remaining visual gate — NOT complete
+
+Required 1600x1000 night-theme before/after captures, read-back of every PNG, manifest/audit, and independent **A+** remain incomplete. Source-dev 4176/4177 smoke passed with one painted canvas and zero errors, while production 4174/4175 has an identical pre-existing `Fe-is-not-a-function` ECharts circular-chunk failure in base and after.
+
+**PR #873 must remain draft/not ready until visual gates and any resulting re-verification complete.**
