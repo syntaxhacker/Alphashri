@@ -13,6 +13,8 @@ export interface PatternGridProps {
   onExpand?: (hit: PatternHitDTO) => void;
   onShowMembers?: (symbol: string) => void;
   activeHit?: PatternHitDTO | null;
+  /** Emits the displayed hits (after live-only/newest controls) for CSV export. */
+  onOrderChange?: (hits: PatternHitDTO[]) => void;
   onSymbolOpen?: (symbol: string) => void;
   onChartPrefetch?: (symbol: string) => void;
 }
@@ -204,6 +206,15 @@ export function PatternGrid(props: PatternGridProps) {
     const ordered =
       liveFirst() && live ? [...visible].sort(compareLiveNewest) : visible;
     return { keys: ordered.map((entry) => entry.key), byKey };
+  });
+  createEffect(() => {
+    const current = rows();
+    const ordered: PatternHitDTO[] = [];
+    for (const key of current.keys) {
+      const hit = current.byKey.get(key);
+      if (hit) ordered.push(hit);
+    }
+    props.onOrderChange?.(ordered);
   });
 
   // Row window. The server returns up to 1000 hits and every card mounts a

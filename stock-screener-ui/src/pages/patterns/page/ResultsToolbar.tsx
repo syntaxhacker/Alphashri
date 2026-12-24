@@ -56,6 +56,8 @@ export interface ResultsToolbarProps {
   activeFilterGroups: () => string[];
   openFilters: () => void;
   copyCsv: () => void;
+  /** Optional: download the same CSV with a timestamped filename. */
+  downloadCsv?: () => void;
   copySymbols: () => void;
   resultCount: () => number;
   rawResultCount: () => number;
@@ -304,6 +306,15 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
         <MenuItem onClick={props.copyCsv} disabled={props.resultCount() === 0} data-testid="patterns-copy-csv">
           Copy CSV
         </MenuItem>
+        <Show when={props.downloadCsv}>
+          <MenuItem
+            onClick={() => props.downloadCsv?.()}
+            disabled={props.resultCount() === 0}
+            data-testid="patterns-download-csv"
+          >
+            Download CSV
+          </MenuItem>
+        </Show>
         <MenuItem onClick={props.copySymbols} disabled={props.resultCount() === 0} data-testid="patterns-copy-symbols">
           Copy symbols
         </MenuItem>

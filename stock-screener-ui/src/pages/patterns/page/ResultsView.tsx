@@ -74,6 +74,7 @@ export type ResultsViewModel = Pick<
   setListSorting?: PatternsPageModel["setListSorting"];
   matrixAllActive?: PatternsPageModel["matrixAllActive"];
   matrixAllSections?: PatternsPageModel["matrixAllSections"];
+  setGridOrder?: PatternsPageModel["setGridOrder"];
   liveMatrixHits?: PatternsPageModel["liveMatrixHits"];
   retryMatrixSection?: PatternsPageModel["retryMatrixSection"];
   retryFailedSections?: PatternsPageModel["retryFailedSections"];
@@ -337,6 +338,7 @@ export function ResultsView(props: { model: ResultsViewModel }) {
                   }}
                   onShowMembers={m.changeMembers}
                   activeHit={m.fullscreen()?.hit ?? null}
+                  onOrderChange={m.setGridOrder}
                   onSymbolOpen={m.openSymbolPinned}
                   onChartPrefetch={m.prefetchSymbolChart}
                 />

@@ -29,7 +29,9 @@ import {
   summarizeMatrixAllDisplay,
   usedMatrixTimeframes,
 } from "../patternsDerived";
+import { csvExportFilename, downloadCsv, toCsv } from "@/utils/copyCsv";
 import { PATTERNS_CSV_COLUMNS, PATTERNS_MATRIX_CSV_COLUMNS } from "./csvColumns";
+import { selectPatternExportHits } from "./patternExport";
 import { useLiveResultsStream } from "./useLiveResultsStream";
 import { usePatternListSorting } from "@/components/patterns/usePatternListSorting";
 import { resolvedRailSort, sortOptionForSorting } from "@/components/patterns/patternListSort";
@@ -904,22 +906,44 @@ export function usePatternsPage(props: PatternsPageProps) {
     };
 
   const { copyMsg, copyFailed, copyRows, copySymbols } = useCopyFeedback();
+  // Rows emitted by the rendered tables/cards in their post-sort, post-filter
+  // order. Export consumes them so a header sort or live filter is respected.
+  const [listOrder, setListOrder] = createSignal<PatternHitDTO[] | null>(null);
+  const [matrixOrder, setMatrixOrder] = createSignal<PatternMatrixRow[] | null>(null);
+  const [gridOrder, setGridOrder] = createSignal<PatternHitDTO[] | null>(null);
   // Export what you see: List/Grid export the hit list; Matrix flattens the
   // rendered rows' hits. All renders the TF-columns matrix in any view, so
   // its section-flattened export (Timeframe first) wins over the view gate.
-  const exportHits = (): Array<PatternHitDTO | PatternMatrixHitDTO> => {
-    if (matrixAllActive()) {
-      return matrixAllSections().flatMap((section) => section.rows.flatMap((row) => row.hits));
-    }
-    if (view() !== "matrix") return filteredLatest();
-    return filteredMatrixRows().flatMap((row) => row.hits);
+  const exportHits = (): Array<PatternHitDTO | PatternMatrixHitDTO> =>
+    selectPatternExportHits({
+      matrixAllActive: matrixAllActive(),
+      view: view(),
+      matrixAllSections: matrixAllSections(),
+      filteredLatest: filteredLatest(),
+      filteredMatrixRows: filteredMatrixRows(),
+      listOrder: listOrder(),
+      matrixOrder: matrixOrder(),
+      gridOrder: gridOrder(),
+    });
+  const exportColumns = () =>
+    matrixAllActive() || view() === "matrix"
+      ? PATTERNS_MATRIX_CSV_COLUMNS
+      : PATTERNS_CSV_COLUMNS;
+  const exportFilePrefix = (): string => {
+    if (matrixAllActive()) return "patterns-matrix-all";
+    if (view() === "matrix") return "patterns-matrix";
+    if (view() === "grid") return "patterns-grid";
+    return "patterns-list";
   };
   const handleCopyCsv = (): void => {
-    void copyRows(
-      exportHits(),
-      matrixAllActive() || view() === "matrix"
-        ? PATTERNS_MATRIX_CSV_COLUMNS
-        : PATTERNS_CSV_COLUMNS,
+    void copyRows(exportHits(), exportColumns());
+  };
+  const handleDownloadCsv = (): void => {
+    const rows = exportHits();
+    if (rows.length === 0) return;
+    downloadCsv(
+      csvExportFilename(exportFilePrefix()),
+      toCsv(rows as Array<Record<string, unknown>>, exportColumns()),
     );
   };
   const handleCopySymbols = (): void => {
@@ -946,8 +970,6 @@ export function usePatternsPage(props: PatternsPageProps) {
   // the rows it actually rendered (emitted by TanStackTable) rather than the
   // server order. The matrix emits its filtered+sorted rows, which also makes
   // the multi-timeframe `row.best` match the hit the click opens.
-  const [listOrder, setListOrder] = createSignal<PatternHitDTO[] | null>(null);
-  const [matrixOrder, setMatrixOrder] = createSignal<PatternMatrixRow[] | null>(null);
   const dockSequence = createMemo(() => {
     // All renders in any view: step the union of section bests, so a
     // secondary-TF chip hit is in the sequence the stepper walks.
@@ -961,6 +983,7 @@ export function usePatternsPage(props: PatternsPageProps) {
         row.best ? [row.best] : [],
       );
     }
+    if (view() === "grid") return gridOrder() ?? filteredLatest();
     return view() === "list" ? (listOrder() ?? filteredLatest()) : filteredLatest();
   });
   const activeHitKey = createMemo(() => fullscreen()?.hit ? fullscreenDedupeKey(fullscreen()!.hit!) : null);
@@ -1232,9 +1255,11 @@ export function usePatternsPage(props: PatternsPageProps) {
     openSymbolPinned,
     setMatrixOrder,
     setListOrder,
+    setGridOrder,
     copyMsg,
     copyFailed,
     handleCopyCsv,
+    handleDownloadCsv,
     handleCopySymbols,
     isDesktop,
     toggleFilterValue,

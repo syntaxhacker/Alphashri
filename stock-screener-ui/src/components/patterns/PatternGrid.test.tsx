@@ -373,6 +373,31 @@ describe("PatternGrid live scope", () => {
     expect(selectedFlag("KEEP")).toBe("true");
   });
 
+  test("emits displayed hits for CSV export under live filtering and sorting", async () => {
+    setUniverse("live");
+    const hits = [
+      makeHit({ id: 1, symbol: "OLD", timeframe: "5m", bars_ago: 16 }),
+      makeHit({ id: 2, symbol: "F2", timeframe: "5m", bars_ago: 2 }),
+      makeHit({ id: 3, symbol: "F0", timeframe: "5m", bars_ago: 0 }),
+    ];
+    const onOrderChange = vi.fn();
+    render(() => <PatternGrid hits={hits} onSelect={vi.fn()} onOrderChange={onOrderChange} />);
+    const exported = () => {
+      const rows = onOrderChange.mock.calls.at(-1)?.[0] as
+        | Array<{ symbol: string }>
+        | undefined;
+      return rows?.map((hit) => hit.symbol) ?? [];
+    };
+    expect(exported()).toEqual(["OLD", "F2", "F0"]);
+
+    fireEvent.click(screen.getByTestId("patterns-grid-live-only"));
+    expect(exported()).toEqual(["F2", "F0"]);
+
+    fireEvent.click(screen.getByTestId("patterns-grid-live-sort"));
+    await flush();
+    expect(exported()).toEqual(["F0", "F2"]);
+  });
+
   test("Newest live first orders fresh hits by age, stable for non-live cards", () => {
     setUniverse("live");
     const hits = [

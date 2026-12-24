@@ -134,6 +134,7 @@ function PatternsWorkspace(props: PatternsPageProps) {
                 activeFilterGroups={vm.activeFilterGroups}
                 openFilters={() => vm.setFiltersOpen(true)}
                 copyCsv={vm.handleCopyCsv}
+                downloadCsv={vm.handleDownloadCsv}
                 copySymbols={vm.handleCopySymbols}
                 resultCount={() =>
                   vm.matrixAllActive()

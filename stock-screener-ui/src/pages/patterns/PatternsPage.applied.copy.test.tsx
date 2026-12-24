@@ -59,6 +59,43 @@ describe("PatternsPage copy CSV", () => {
     expect(toast).toHaveTextContent("Copied 2 rows");
   });
 
+  test("Download CSV downloads the current rows with a timestamped filename and no BOM", async () => {
+    const blobs: Blob[] = [];
+    const createObjectURL = vi.fn((blob: Blob): string => {
+      blobs.push(blob);
+      return "blob:patterns-csv";
+    });
+    const revokeObjectURL = vi.fn();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    (URL as unknown as Record<string, unknown>).createObjectURL = createObjectURL;
+    (URL as unknown as Record<string, unknown>).revokeObjectURL = revokeObjectURL;
+    let downloaded = "";
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        downloaded = this.download;
+      });
+    try {
+      r(() => <PatternsPage {...makeProps({ results: [makeHit()], total: 1 })} />);
+      fireEvent.click(screen.getByTestId("patterns-overflow"));
+      fireEvent.click(await screen.findByTestId("patterns-download-csv"));
+
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(downloaded).toMatch(/^patterns-list-\d{8}-\d{6}Z\.csv$/);
+      const text = await blobs[0].text();
+      expect(text.charCodeAt(0)).not.toBe(0xfeff);
+      const [header, row] = text.split("\n");
+      expect(header.split(",").slice(0, 3)).toEqual(["Symbol", "Pattern", "Score"]);
+      expect(row).toContain("IRCON");
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:patterns-csv");
+    } finally {
+      click.mockRestore();
+      (URL as unknown as Record<string, unknown>).createObjectURL = origCreate;
+      (URL as unknown as Record<string, unknown>).revokeObjectURL = origRevoke;
+    }
+  });
+
   test("Copy symbols copies the result symbols as a comma list", async () => {
     r(() => <PatternsPage {...makeProps()} />);
 
