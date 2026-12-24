@@ -167,9 +167,17 @@ ring and would lose live-finalised bars; early polls cover only the growing seed
 Seeding passes `bars=None` so `live.SEED_BARS_BY_TF` is authoritative (**5m 375, 15m 360, 1h 360, 1D
 300**; 15m/1h >300 ring cap because calendar-day lookback under-delivers trading bars); old uniform
 `PATTERN_LIVE_SEED_BARS` env removed, now no-effect. `seed_from_fetch` skips frames < TF `min_bars`
-outright, warns on 60–299-bar frames, isolates per-TF failures.
+outright, warns on 60–299-bar frames, isolates per-TF failures. **Seed freshness:** during market
+hours the last bar of every cache/fetched candidate must be from the current IST session day.
+A stale cache entry is treated as a miss (fetch a replacement, or `deferred` in cache-only mode);
+a stale fetch result is not seeded. Same-session cache-only recovery/rescan still works, and the
+historical/stale-cache fallback outside market hours is unchanged.
 ### 4.5 Sink: `cpj_live` daily jobs + retention prune + JSONL fallback
-`pattern_live_task` **bypasses the bounded scan queue**: `hit_sink` buffers dicts; each cycle
+**Single current-session gate:** `_pattern_live_make_hit_sink` drops hits whose `end_date` is not
+on the current IST session day before they enter the buffer, alerts or persistence; hits without
+`end_date` keep legacy behavior. `_pattern_live_save_hits_sync` is persistence-only for the
+already-filtered buffer (no duplicate filter or stale-row cleanup). `pattern_live_task`
+**bypasses the bounded scan queue**: `hit_sink` buffers dicts; each cycle
 flushes grouped by TF off-loop (`asyncio.to_thread`) via `_pattern_live_save_hits_sync` —
 `store.save_job` creates/reuses daily **`cpj_live_<YYYYMMDD>_<tf>`** (≤40 chars, non-alphanumerics
 in tf→`_`), `universe="live"`, `completed`, `data_through`=max `end_date`,

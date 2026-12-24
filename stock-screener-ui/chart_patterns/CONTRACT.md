@@ -379,6 +379,12 @@ job (§3), which acquire the derived fields on the stored read path. They are
   the API; DB row is source of truth.
 - One job = one `(universe, timeframe)` computation for the user. Per-symbol
   failures increment `failed`, never abort the job.
+- **Single current-session live gate.** `api_server_fastapi._pattern_live_make_hit_sink`
+  is the only live-hit eligibility boundary: before buffering, alerts or
+  persistence, it drops a hit whose `end_date` is not on the current IST
+  session day. Hits without `end_date` retain legacy behavior. The flush
+  function `_pattern_live_save_hits_sync` only persists the already-filtered
+  buffer; it does not repeat the eligibility filter or delete existing rows.
 - **Live-loop bypass (exception to the queue above).** `pattern_live_task`
   does not use `jobs.submit`. It buffers one poll's hits and flushes them
   grouped by timeframe (off the event loop) via
@@ -532,7 +538,12 @@ Registered in `api_server_fastapi.py`, plus two lifespan background tasks:
   `bars=None` so the per-TF `live.SEED_BARS_BY_TF` lookbacks
   (`5m` 375, `15m` 360, `1h` 360, `1D` 300; the fetcher's calendar-day
   lookback under-delivers trading bars, hence >300 for `15m`/`1h`) are
-  authoritative, and the poll loop itself runs `poll_i1_once` over
+  authoritative. **Seed freshness:** during market hours a cache or fetched
+  frame whose last bar is not from the current IST session day is rejected
+  before `RingStore.seed`; a stale cache entry is a miss (upstream fetch, or
+  `deferred` in cache-only mode), while a same-session cache frame still
+  recovers without upstream. Outside market hours the historical/stale-cache
+  fallback is unchanged. The poll loop itself runs `poll_i1_once` over
   `fetch_ohlc_batch_i1`, logging each cycle's duration (`duration=…s`, with a
   `>50s` warning that the next minute boundary may be missed and dropped —
   no backfill). Detection batches run on a forkserver process pool created

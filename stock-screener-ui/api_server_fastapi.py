@@ -1175,38 +1175,28 @@ def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
     Creates/reuses the daily live job row via ``store.save_job`` (with
     total/done = distinct symbols flushed today for this timeframe), prunes
     prior days' hits for (``"live"``, tf) on the first flush of a new IST
-    day, drops same-day rows that ended on earlier sessions, then writes rows
-    with ``store.save_hits_batch``. Only hits whose pattern ``end_date`` falls
-    on the current IST session day are accepted here (direct callers get the
-    same guard as the live hit sink). Hits lacking a
-    ``name`` are enriched from the cached instruments name map (fail-soft:
-    nameless hits still save). A prune failure only logs (and retries next
-    flush) -- it never blocks saving. On any other DB failure the same hits
-    are appended to the size-bounded JSONL fallback and 0 is returned --
+    day, then writes rows with ``store.save_hits_batch``. Current-session
+    eligibility is enforced once by the live hit sink before buffering;
+    this persistence boundary does not filter or clean up existing rows.
+    Hits lacking a ``name`` are enriched from the cached instruments name map
+    (fail-soft: nameless hits still save). A prune failure only logs (and
+    retries next flush) -- it never blocks saving. On any other DB failure the
+    same hits are appended to the size-bounded JSONL fallback and 0 is returned --
     this never raises, and the failure warns once per episode (a successful
     save ends the episode).
     """
     tf = str(timeframe or "1m")[:8]
     normalized = []
-    now_ist = datetime.now(config.IST)
-    today = now_ist.strftime("%Y%m%d")
-    today_iso = now_ist.strftime("%Y-%m-%d")
-    # Only same-session endings are live detections; ring backfill from
-    # earlier sessions must not land in today's daily job.
-    hits = [
-        hit for hit in (hits or [])
-        if isinstance(hit, dict)
-        and _pattern_live_hit_is_current(hit, today_iso=today_iso)
-    ]
+    today = datetime.now(config.IST).strftime("%Y%m%d")
     # Only hits lacking a name need the instrument lookup; the cache queries
     # just these symbols (SQL filter) instead of the whole NSE_EQ segment.
     wanted = [
         hit.get("symbol")
-        for hit in hits
-        if not hit.get("name")
+        for hit in hits or []
+        if isinstance(hit, dict) and not hit.get("name")
     ]
     names = _pattern_live_symbol_names(wanted)
-    for hit in hits:
+    for hit in hits or []:
         if isinstance(hit, dict):
             row = dict(hit)
             row["timeframe"] = str(row.get("timeframe") or row.get("tf") or tf)[:8]
@@ -1267,18 +1257,6 @@ def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
             else:
                 with _PATTERN_LIVE_SINK_LOCK:
                     _PATTERN_LIVE_PRUNED_DATES[tf] = today
-        # Clean out same-day rows persisted from earlier-session ring backfill
-        # (legacy rows created before the current-session filter).
-        try:
-            dropped = _cp_store.delete_stale_live_hits(job_id, today_iso)
-            if dropped:
-                print(
-                    f"[PatternsLive] dropped {dropped} non-session hits tf={tf}"
-                )
-        except Exception as ce:
-            print(
-                f"[PatternsLive] stale-hit cleanup failed tf={tf}: {ce}; continuing"
-            )
         # Upsert-by-identity within today's job: re-detections of the same
         # pattern later today replace (not duplicate) earlier rows. Rows
         # without start_date never dedupe and always insert. A dedupe

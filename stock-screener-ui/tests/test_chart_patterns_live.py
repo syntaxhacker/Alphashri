@@ -50,6 +50,14 @@ NEXT_DAY = "2026-12-16"
 IST_ZONE = ZoneInfo("Asia/Kolkata")
 
 
+@pytest.fixture(autouse=True)
+def _historical_frames_market_closed(monkeypatch):
+    """Historical fixtures default closed; freshness tests opt in explicitly."""
+    import trading.utils as trading_utils
+
+    monkeypatch.setattr(trading_utils, "is_market_open", lambda *a, **k: False)
+
+
 def _ts(day: str, hm: str) -> pd.Timestamp:
     return pd.Timestamp(f"{day} {hm}", tz=IST_ZONE).tz_convert("UTC")
 
@@ -1133,21 +1141,30 @@ def test_seed_from_fetch_prefers_widest_cached_variant(monkeypatch, seed_cache):
     assert len(store.frame("AAA", "5m")) == 300
 
 
-def test_seed_from_fetch_uses_stale_entry_as_last_resort(
+def test_seed_from_fetch_rejects_stale_entry_and_fetches_current(
     monkeypatch, seed_cache, caplog
 ):
-    """A no-meta (expired) entry still beats an upstream call, with a warning."""
-    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+    """During market hours an expired yesterday frame is not a live seed."""
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 15, 0, tzinfo=IST_ZONE))
+    import trading.utils as trading_utils
+
+    monkeypatch.setattr(trading_utils, "is_market_open", lambda *a, **k: True)
     store = RingStore()
     _write_seed_cache("AAA", "5m", _tf_frame("5m", 60), meta=False)
+    calls = []
 
-    def fetch(*_a, **_k):
-        raise AssertionError("stale-but-readable cache must be used")
+    def fetch(symbol, tf, lookback_bars=None):
+        calls.append((symbol, tf, lookback_bars))
+        return _seed_frame("2026-12-16 03:45", periods=60, freq="5min")
 
     with caplog.at_level(logging.WARNING, logger="chart_patterns.live"):
         assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert calls == [("AAA", "5m", 375)]
     assert store.has("AAA", "5m")
-    assert any("stale candle cache" in r.getMessage() for r in caplog.records)
+    assert store.frame("AAA", "5m").index[-1].tz_convert(IST).date().isoformat() == (
+        "2026-12-16"
+    )
+    assert any("non-current" in r.getMessage() for r in caplog.records)
 
 
 def test_seed_from_fetch_ignores_dated_cache_entries(monkeypatch, seed_cache):
@@ -1168,10 +1185,14 @@ def test_seed_from_fetch_ignores_dated_cache_entries(monkeypatch, seed_cache):
     assert calls == [("AAA", "5m", 375)]
 
 
-def test_prune_keeps_stale_entry_as_seed_last_resort(monkeypatch, seed_cache):
-    """Retention (age/size) is not the freshness TTL: an expired-but-readable
-    entry survives prune and still seeds without an upstream call."""
-    _pin_now(monkeypatch, datetime(2026, 12, 16, 10, 0, tzinfo=IST_ZONE))
+def test_prune_keeps_stale_entry_but_market_hours_seed_rejects_it(
+    monkeypatch, seed_cache
+):
+    """Retention keeps the old file, but it cannot seed a current live ring."""
+    _pin_now(monkeypatch, datetime(2026, 12, 16, 15, 0, tzinfo=IST_ZONE))
+    import trading.utils as trading_utils
+
+    monkeypatch.setattr(trading_utils, "is_market_open", lambda *a, **k: True)
     candles_mod = live_mod._candle_cache_module()
     path = _write_seed_cache("AAA", "5m", _tf_frame("5m", 60), meta=False)
     old_mtime = time.time() - 86400  # stale for seeding, well inside retention
@@ -1183,11 +1204,16 @@ def test_prune_keeps_stale_entry_as_seed_last_resort(monkeypatch, seed_cache):
 
     candles_mod.prune_cache(force=True)
     assert path.exists()
+    calls = []
 
-    def fetch(*_a, **_k):
-        raise AssertionError("stale-but-readable cache must be the last resort")
+    def fetch(symbol, tf, lookback_bars=None):
+        calls.append((symbol, tf))
+        return _seed_frame("2026-12-16 03:45", periods=60, freq="5min")
 
-    assert seed_from_fetch(RingStore(), "AAA", ["5m"], fetch) is True
+    store = RingStore()
+    assert seed_from_fetch(store, "AAA", ["5m"], fetch) is True
+    assert calls == [("AAA", "5m")]
+    assert store.has("AAA", "5m")
 
 
 # ---------------------------------------------------------------------------

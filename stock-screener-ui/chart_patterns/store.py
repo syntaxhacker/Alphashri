@@ -1713,35 +1713,6 @@ def delete_hits_by_identity(job_id: str, identities) -> int:
         session.close()
 
 
-def delete_stale_live_hits(job_id: str, day: str) -> int:
-    """Drop live-job rows whose ``end_date`` is not on ``day`` (YYYY-MM-DD).
-
-    Live results are current-session only; rows persisted from an earlier
-    session's ring backfill are removed so the job's pages and totals cannot
-    surface old completed patterns as today's live hits.
-    """
-    if PatternHit is None or not job_id or not day:
-        return 0
-    session = _new_session()
-    try:
-        query = session.query(PatternHit).filter(
-            PatternHit.job_id == str(job_id),
-            PatternHit.end_date.isnot(None),
-            PatternHit.end_date != "",
-            ~PatternHit.end_date.like(f"{day}%"),
-        )
-        deleted = int(query.delete(synchronize_session=False) or 0)
-        if deleted:
-            _refresh_live_job_totals(session, [str(job_id)])
-        session.commit()
-        return deleted
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
-
-
 def query_live_hit_rows() -> list[dict]:
     """All hits under ``universe="live"`` jobs, oldest first (id ascending).
 
