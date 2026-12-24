@@ -516,7 +516,12 @@ Registered in `api_server_fastapi.py`, plus two lifespan background tasks:
   seeding task ordered `T0`→`T4` (by tier, then symbol; skips already-present
   `(symbol, timeframe)` pairs via `RingStore.has`, pacing 0.1s/symbol): an
   initial pass, then a rescan of the current tiers every 60s so failed or
-  newly-tiered symbols get seeded on a later pass. A symbol joins the shared
+  newly-tiered symbols get seeded on a later pass. Each cycle also refreshes
+  active-pattern priority from `store.active_pattern_symbols()` (distinct
+  symbols with recent `forming`/`confirmed` hits, newest first; `failed`
+  excluded, fail-soft to normal tier order): those symbols rank right after
+  explicit watchlist `T0` in both the seed pass and the poll list, ahead of
+  remaining tier/name order. A symbol joins the shared
   `seeded_done` set only after all its timeframes were attempted (a failed
   seed call stays unmarked and is retried next pass), and each poll's symbol
   list is intersected with `seeded_done` (`_pattern_live_poll_symbols`) —

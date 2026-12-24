@@ -1745,6 +1745,42 @@ def query_live_hit_rows() -> list[dict]:
         session.close()
 
 
+def active_pattern_symbols(limit: int = 600) -> list[str]:
+    """Distinct symbols with active (forming/confirmed) hits, newest first.
+
+    Used as a priority hint by the live loop: when the API budget cannot seed
+    or poll the whole universe, symbols that already carry an actionable
+    pattern should lead the queue ahead of arbitrary tier order. Failed rows
+    are inactive and excluded. Read-only and fail-soft (``[]`` on DB errors)
+    because this is only an ordering hint.
+    """
+    if PatternHit is None:
+        return []
+    session = None
+    try:
+        session = _new_session()
+        latest = func.max(PatternHit.created_at).label("latest_at")
+        query = (
+            session.query(PatternHit.symbol)
+            .filter(PatternHit.status.in_(("forming", "confirmed")))
+            .group_by(PatternHit.symbol)
+            .order_by(latest.desc(), PatternHit.symbol.asc())
+        )
+        if limit is not None and int(limit) > 0:
+            query = query.limit(int(limit))
+        return [
+            str(row[0]).strip().upper()
+            for row in query.all()
+            if row[0] is not None and str(row[0]).strip()
+        ]
+    except Exception:
+        logger.warning("active pattern symbol query failed", exc_info=True)
+        return []
+    finally:
+        if session is not None:
+            session.close()
+
+
 def update_hit_payloads(updates: dict) -> int:
     """Merge outcome fields into ``payload_json`` for ``{hit_id: outcome}``.
 
