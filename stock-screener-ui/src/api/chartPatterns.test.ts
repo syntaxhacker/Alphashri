@@ -423,28 +423,34 @@ describe("symbol endpoints", () => {
 
 describe("watch REST fallback", () => {
   it("threads an abort signal into the watch request", async () => {
-    mockedFetch.mockResolvedValue(
-      okResponse({
-        setup: "breakout",
-        min_rel_volume: 0.7,
-        updated_at: null,
-        items: [],
-      }),
-    );
+    let captured: AbortSignal | undefined;
+    mockedFetch.mockImplementation((_url, opts) => {
+      const signal = (opts as { signal?: AbortSignal } | undefined)?.signal;
+      captured = signal;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      });
+    });
     const controller = new AbortController();
 
-    await fetchWatch(
+    const pending = fetchWatch(
       { setup: "breakout", universe: "nifty500", timeframe: "1D" },
       controller.signal,
-    );
+    ).catch(() => undefined);
 
     expect(mockedFetch).toHaveBeenCalledWith(
       expect.stringContaining("/api/chart-patterns/watch?"),
-      expect.objectContaining({ signal: controller.signal }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
+    expect(captured?.aborted).toBe(false);
+    controller.abort();
+    await pending;
+    expect(captured?.aborted).toBe(true);
   });
 
-  it("omits the options object shape change when no signal is supplied", async () => {
+  it("bounds the request with a timeout signal when no caller signal is supplied", async () => {
     mockedFetch.mockResolvedValue(
       okResponse({
         setup: "breakout",
@@ -458,6 +464,7 @@ describe("watch REST fallback", () => {
 
     expect(mockedFetch).toHaveBeenCalledWith(
       expect.stringContaining("/api/chart-patterns/watch?"),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
 });
