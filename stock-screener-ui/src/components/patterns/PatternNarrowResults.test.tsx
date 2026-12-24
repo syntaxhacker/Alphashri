@@ -45,7 +45,7 @@ describe("PatternNarrowResults crafted row", () => {
     expect(screen.getByTestId(`patterns-narrow-pattern-${suffix}`)).toHaveTextContent(
       "Consolidation · 15m",
     );
-    expect(screen.getByTestId(`patterns-narrow-score-${suffix}`)).toHaveTextContent("87.3");
+    expect(screen.getByTestId(`patterns-narrow-score-${suffix}`)).toHaveTextContent("87.3%");
     expect(screen.getByTestId(`patterns-narrow-pos-${suffix}`)).toHaveTextContent("68%");
     expect(screen.getByTestId(`patterns-narrow-chg-${suffix}`)).toHaveTextContent("-3.46%");
     expect(screen.getByText("₹2345.68")).toBeInTheDocument();

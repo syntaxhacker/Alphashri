@@ -14,6 +14,7 @@ import type { ChartCandle, PatternHitDTO, Trendline } from "@/types/chartPattern
 import { MINI_CHART_HEIGHT } from "@/config/patterns";
 import { buildPatternChartOption, BOUNDARY_COLORS } from "./patternChartOption";
 import { formatChartPrice } from "./chartFormat";
+import { formatConfidence } from "./patternAnatomy";
 import { formatIstDateStamp } from "./datetime";
 import { loadEchartsMini } from "@/utils/loadEcharts";
 
@@ -482,7 +483,7 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
       hit.stop != null ? `stop ${formatChartPrice(hit.stop)}` : null,
     ].filter((level): level is string => level !== null);
     if (levels.length > 0) parts.push(levels.join(", "));
-    if (hit.confidence != null) parts.push(`confidence ${Math.round(hit.confidence)}%`);
+    if (hit.confidence != null) parts.push(`confidence ${formatConfidence(hit.confidence)}`);
     const candleCount = candles().length;
     if (candleCount > 0) parts.push(`${candleCount} candles`);
     return `${parts.join(". ")}.`;

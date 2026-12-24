@@ -476,7 +476,7 @@ describe("PatternListView", () => {
       "cell",
     );
     const numeric: Array<[string, string]> = [
-      ["Score", "78.4"],
+      ["Score", "78.4%"],
       ["52W gap %", "13.4%"],
       ["Pos %", "88%"],
       ["Age", "just formed · 2d"],
@@ -735,7 +735,7 @@ describe("PatternListView", () => {
     expect(tf).toHaveTextContent("15m");
     expect(tf).toHaveAttribute("title", "15m");
     expect(within(row).getByText("Consolidation")).toBeInTheDocument();
-    expect(within(row).getByText("87.3")).toBeInTheDocument();
+    expect(within(row).getByText("87.3%")).toBeInTheDocument();
     expect(within(row).getByText("91.2")).toBeInTheDocument();
     expect(row.textContent).toContain("▼");
     expect(row.textContent).toContain("Bearish");
@@ -813,6 +813,21 @@ describe("PatternListView", () => {
     const formingOldRow = screen.getByTestId("patterns-list-row-FORMINGOLD-falling_wedge-5");
     expect(within(formingOldRow).getByText("forming · 42 bars ago")).toBeInTheDocument();
     expect(formingOldRow.textContent).not.toContain("formed 42 bars ago");
+  });
+
+  test("list row anatomy matches the shared card spec (status, % confidence, price/change, fixed numeric cells)", () => {
+    render(() => <PatternListView hits={[makeHit()]} onSelect={vi.fn()} />);
+    const row = screen.getByTestId("patterns-list-row-IRCON-falling_wedge-1");
+    expect(within(row).getByText("CONFIRMED")).toBeInTheDocument();
+    expect(within(row).getByText("78.4%")).toBeInTheDocument();
+    expect(within(row).getByText("₹115.20")).toBeInTheDocument();
+    expect(within(row).getByText("+2.50%")).toBeInTheDocument();
+    for (const text of ["78.4%", "₹115.20", "+2.50%"]) {
+      const cell = within(row).getByText(text);
+      expect(cell.className).toContain("tabular-nums");
+      expect(cell.className).toContain("whitespace-nowrap");
+      expect(cell.className).toContain("text-right");
+    }
   });
 
   test("a null bars_ago row renders an unknown age, never fresh", () => {

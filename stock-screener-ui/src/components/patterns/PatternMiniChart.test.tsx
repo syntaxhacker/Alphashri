@@ -252,7 +252,7 @@ describe("PatternMiniChart", () => {
     expect(summary).toHaveTextContent("breakout ₹112.60");
     expect(summary).toHaveTextContent("target ₹129.60");
     expect(summary).toHaveTextContent("stop ₹102.50");
-    expect(summary).toHaveTextContent("confidence 78%");
+    expect(summary).toHaveTextContent("confidence 78.4%");
   });
 
   test("enables ECharts aria with the chart description", async () => {

@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { Box, Card, Text, Tooltip, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
-import { formatNumberIN, formatPercentage } from "@/utils/ui-helpers";
+import { formatNumberIN } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { lookbackMinutesForTimeframe } from "@/config/patterns";
 import { SymbolLink } from "@/components/common/SymbolLink";
@@ -14,7 +14,6 @@ import { displayStatusForHit } from "./patternDisplayStatus";
 import {
   formatOneDecimal,
   formatRangePos,
-  formatScore,
   formatSignedPct1,
   hitChangePct,
   hitLastPrice,
@@ -24,6 +23,13 @@ import {
   patternAgeTooltip,
   patternFreshnessBucket,
 } from "./patternFormat";
+import {
+  PATTERN_SLOT_CLASS,
+  confidenceTitle,
+  formatConfidence,
+  formatPatternChange,
+  formatPatternPrice,
+} from "./patternAnatomy";
 import { changeTextTone } from "./patternTone";
 import { formatTfLabel } from "./symbolMatrix";
 import { QualityBadge } from "./QualityBadge";
@@ -280,11 +286,12 @@ export function PatternCard(props: PatternCardProps) {
           <Text
             size="xs"
             fw={600}
-            title={`Confidence ${formatScore(hit().confidence)}`}
-            className="shrink-0 font-mono tabular-nums"
+            title={confidenceTitle(hit().confidence)}
+            data-testid={`patterns-card-confidence-${hit().symbol}`}
+            className={PATTERN_SLOT_CLASS.confidence}
             style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}
           >
-            {formatScore(hit().confidence)}
+            {formatConfidence(hit().confidence)}
           </Text>
           <button
             type="button"
@@ -323,21 +330,23 @@ export function PatternCard(props: PatternCardProps) {
           <Text
             size="xs"
             fw={600}
-            className="font-mono tabular-nums"
+            data-testid={`patterns-card-price-${hit().symbol}`}
+            className={PATTERN_SLOT_CLASS.price}
             style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1.1 }}
           >
-            {formatChartPrice(lastPrice())}
+            {formatPatternPrice(lastPrice())}
           </Text>
           <Text
             size="xs"
             c={changeTextTone(changePct())}
-            className="font-mono tabular-nums"
+            data-testid={`patterns-card-change-${hit().symbol}`}
+            className={PATTERN_SLOT_CLASS.change}
             style={{
               "font-size": `${typeSize("micro")}px`,
               "line-height": 1.1,
             }}
           >
-            {formatPercentage(changePct(), 2)}
+            {formatPatternChange(changePct())}
           </Text>
           <Show when={hitMissingCandles(hit())}>
             <ChartDataBadge

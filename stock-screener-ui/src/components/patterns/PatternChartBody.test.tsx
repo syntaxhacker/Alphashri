@@ -606,6 +606,27 @@ describe("PatternChartBody", () => {
     expect(within(meta).getByTestId("patterns-panel-badges")).toBeInTheDocument();
   });
 
+  test("dock header anatomy: direction, status, unit confidence, market price/change and fixed slots", () => {
+    render(() => (
+      <PatternChartBody
+        hit={{ ...HIT, direction: "bearish", status: "forming", confidence: 78.4367, last_close: 120, day_change_pct: 2.5 }}
+        candles={CANDLES}
+      />
+    ));
+    const badges = screen.getByTestId("patterns-panel-badges");
+    expect(within(badges).getByTestId("patterns-panel-direction")).toHaveTextContent("▼");
+    expect(within(badges).getByTestId("patterns-status-forming")).toHaveTextContent("FORMING");
+    const confidence = screen.getByTestId("patterns-confidence-value");
+    expect(confidence).toHaveTextContent("78.4%");
+    expect(confidence.className).toContain("tabular-nums");
+    expect(confidence.className).toContain("w-11");
+    expect(screen.getByTestId("patterns-close-price")).toHaveTextContent("₹120.00");
+    const change = screen.getByTestId("patterns-close-change");
+    expect(change).toHaveTextContent("+2.50%");
+    expect(change.className).toContain("tabular-nums");
+    expect(change.className).toContain("w-14");
+  });
+
   test("fullscreen panel symbol links to TradingView", () => {
     render(() => <PatternChartBody hit={HIT} candles={CANDLES} />);
     const link = screen.getByTestId("patterns-chart-symbol-link");

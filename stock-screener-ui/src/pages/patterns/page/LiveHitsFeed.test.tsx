@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { LIVE_FEED_LIMIT, LiveHitsFeed, agedHitOpacity } from "./LiveHitsFeed";
 
@@ -277,7 +277,7 @@ describe("LiveHitsFeed", () => {
 
     expect(timelinesWithId("feed-entrance")).toHaveLength(entrances);
     expect(timelinesWithId("feed-flash")).toHaveLength(1);
-    expect(screen.getByTestId("live-hit-confidence-AAA")).toHaveTextContent("92");
+    expect(screen.getByTestId("live-hit-confidence-AAA")).toHaveTextContent("92.0%");
 
     // An equal poll changes nothing: no second flash.
     setHits([{ ...original, confidence: 92 }]);
@@ -296,7 +296,44 @@ describe("LiveHitsFeed", () => {
     expect(timelinesWithId("feed-exit")).toHaveLength(0);
     expect(timelinesWithId("feed-flash")).toHaveLength(0);
     expect(screen.getAllByTestId("patterns-live-fallback-row")).toHaveLength(2);
-    expect(screen.getByTestId("live-hit-confidence-AAA")).toHaveTextContent("95");
+    expect(screen.getByTestId("live-hit-confidence-AAA")).toHaveTextContent("95.0%");
+  });
+
+  test("live hit anatomy: status, % confidence, price fallback, change and age in fixed tabular slots", () => {
+    render(() => (
+      <LiveHitsFeed
+        reducedMotion
+        hits={[
+          hit("AAA", {
+            status: "forming",
+            confidence: 78.4,
+            last_close: null,
+            end_price: 112.5,
+            day_change_pct: -1.25,
+            bars_ago: 2,
+          }),
+        ]}
+      />
+    ));
+    const row = screen.getAllByTestId("patterns-live-fallback-row")[0]!;
+    expect(within(row).getByTestId("live-hit-status-AAA")).toHaveTextContent("FORMING");
+    expect(within(row).getByTestId("live-hit-confidence-AAA")).toHaveTextContent("78.4%");
+    expect(within(row).getByTestId("live-hit-price-AAA")).toHaveTextContent("₹112.50");
+    expect(within(row).getByTestId("live-hit-change-AAA")).toHaveTextContent("-1.25%");
+    expect(within(row).getByTestId("live-hit-change-AAA").className).toContain("text-fin-negative");
+    expect(within(row).getByTestId("live-hit-age-AAA")).toHaveTextContent("forming · 2 bars");
+
+    for (const [id, width] of [
+      ["live-hit-confidence-AAA", "w-11"],
+      ["live-hit-price-AAA", "w-20"],
+      ["live-hit-change-AAA", "w-14"],
+      ["live-hit-age-AAA", "w-28"],
+    ] as const) {
+      const slot = within(row).getByTestId(id);
+      expect(slot.className).toContain("tabular-nums");
+      expect(slot.className).toContain(width);
+      expect(slot.className).toContain("text-right");
+    }
   });
 
   test("cleanup cancels in-flight exit and flash timelines", async () => {

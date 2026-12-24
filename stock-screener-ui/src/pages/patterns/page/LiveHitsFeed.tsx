@@ -5,8 +5,22 @@ import type { PatternHitDTO } from "@/types/chartPatterns";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
 import { sameHitContent } from "@/utils/patterns/hitEquality";
 import { DirectionGlyph } from "@/components/patterns/rowBadges";
-import { directionGlyph, textToneChartColor } from "@/components/patterns/patternTone";
-import { formatChartPrice } from "@/components/patterns/chartFormat";
+import { changeTextTone, directionGlyph, textToneChartColor } from "@/components/patterns/patternTone";
+import { displayStatusForHit } from "@/components/patterns/patternDisplayStatus";
+import { StatusBadge } from "@/components/patterns/StatusBadge";
+import { formatTfLabel } from "@/components/patterns/symbolMatrix";
+import {
+  PATTERN_SLOT_CLASS,
+  confidenceTitle,
+  formatConfidence,
+  formatHitPrice,
+  formatPatternChange,
+} from "@/components/patterns/patternAnatomy";
+import {
+  hitChangePct,
+  patternAgeLabel,
+  patternAgeTooltip,
+} from "@/components/patterns/patternFormat";
 import {
   playFeedDisclosure,
   playFeedEntrance,
@@ -373,6 +387,16 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
           const key = () => fullscreenDedupeKey(hit);
           const open = () => openKey() === key();
           const accent = () => directionAccent(hit.direction);
+          const status = () => displayStatusForHit(hit);
+          const change = () => hitChangePct(hit);
+          const changeClass = () => {
+            const tone = changeTextTone(change());
+            return tone === "success"
+              ? "text-fin-positive"
+              : tone === "error"
+                ? "text-fin-negative"
+                : "";
+          };
           return (
             <div
               data-testid="patterns-live-fallback-row"
@@ -398,22 +422,50 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
                 <Text size="xs" fw={600}>
                   {hit.symbol}
                 </Text>
+                <DirectionGlyph direction={hit.direction} />
                 <Text size="xs" c="dimmed" className="truncate">
                   {hit.pattern_name ?? hit.pattern_id}
                 </Text>
-                <Text size="xs" c="dimmed">
-                  {hit.timeframe}
+                <Text size="xs" c="dimmed" className="shrink-0">
+                  {formatTfLabel(hit.timeframe)}
                 </Text>
-                <DirectionGlyph direction={hit.direction} />
+                <StatusBadge
+                  status={hit.status}
+                  display={status()}
+                  size="xs"
+                  className="shrink-0"
+                  data-testid={`live-hit-status-${hit.symbol}`}
+                />
                 <span className="ml-auto flex shrink-0 items-center gap-2 font-mono text-ui-micro tabular-nums text-fin-text-muted">
-                  <span data-flash="confidence" data-testid={`live-hit-confidence-${hit.symbol}`}>
-                    {hit.confidence != null ? Math.round(hit.confidence) : "—"}
+                  <span
+                    data-flash="confidence"
+                    data-testid={`live-hit-confidence-${hit.symbol}`}
+                    title={confidenceTitle(hit.confidence)}
+                    className={PATTERN_SLOT_CLASS.confidence}
+                  >
+                    {formatConfidence(hit.confidence)}
                   </span>
-                  <span data-flash="price" data-testid={`live-hit-price-${hit.symbol}`}>
-                    {formatChartPrice(hit.last_close)}
+                  <span
+                    data-flash="price"
+                    data-testid={`live-hit-price-${hit.symbol}`}
+                    className={PATTERN_SLOT_CLASS.price}
+                  >
+                    {formatHitPrice(hit)}
                   </span>
-                  <span data-testid={`live-hit-age-${hit.symbol}`}>
-                    {hit.bars_ago != null ? `${hit.bars_ago} bars ago` : ""}
+                  <span
+                    data-flash="price"
+                    data-testid={`live-hit-change-${hit.symbol}`}
+                    title="Day change %"
+                    className={`${PATTERN_SLOT_CLASS.change} ${changeClass()}`}
+                  >
+                    {formatPatternChange(change())}
+                  </span>
+                  <span
+                    data-testid={`live-hit-age-${hit.symbol}`}
+                    title={patternAgeTooltip(hit)}
+                    className={PATTERN_SLOT_CLASS.age}
+                  >
+                    {patternAgeLabel(hit)}
                   </span>
                 </span>
               </div>
@@ -433,15 +485,20 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
                     testId="live-hit-detail-pattern"
                   />
                   <DetailField label="Symbol" value={hit.symbol} testId="live-hit-detail-symbol" />
-                  <DetailField label="TF" value={hit.timeframe} testId="live-hit-detail-tf" />
+                  <DetailField label="TF" value={formatTfLabel(hit.timeframe)} testId="live-hit-detail-tf" />
                   <DetailField
                     label="Direction"
                     value={directionGlyph(hit.direction).label}
                     testId="live-hit-detail-direction"
                   />
                   <DetailField
+                    label="Status"
+                    value={status().label}
+                    testId="live-hit-detail-status"
+                  />
+                  <DetailField
                     label="Confidence"
-                    value={hit.confidence != null ? `${Math.round(hit.confidence)}` : "—"}
+                    value={formatConfidence(hit.confidence)}
                     testId="live-hit-detail-confidence"
                   />
                   <DetailField

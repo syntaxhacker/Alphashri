@@ -26,7 +26,7 @@ import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { formatTfLabel } from "./symbolMatrix";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { directionGlyph, textToneChartColor } from "./patternTone";
+import { directionGlyph, displayToneColor, displayToneToBadgeTone } from "./patternTone";
 import { DirectionGlyph } from "./rowBadges";
 import { formatNumberIN } from "@/utils/ui-helpers";
 import { compositeOver } from "@/utils/contrast";
@@ -215,24 +215,27 @@ export function isEmptyTfSection(section: PatternTfColumnsSection): boolean {
 
 function HitChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternMatrixHitDTO) => void }) {
   const hit = () => props.hit;
-  const tone = () => directionGlyph(hit().direction).tone;
-  const badge = () => badgeTone(tone());
+  const status = () => displayStatusForHit(hit());
+  // Chip wash/border follow STATUS (confirmed/forming/…); the direction glyph
+  // keeps its own direction tone so one colour never means two things.
+  const badge = () => badgeTone(displayToneToBadgeTone(status().tone));
   const isFailed = () => patternFreshnessBucket(hit()) === "failed";
   return (
     <button
       type="button"
       data-tf-chip="true"
       data-failed={isFailed() ? "true" : undefined}
-      aria-label={`${hit().symbol} ${formatTfLabel(hit().timeframe || props.hit.timeframe)} ${hit().pattern_name}`}
+      data-status={String(hit().status ?? "").toLowerCase() || undefined}
+      aria-label={`${hit().symbol} ${formatTfLabel(hit().timeframe || props.hit.timeframe)} ${hit().pattern_name} — ${status().label}`}
       onClick={(event) => {
         event.stopPropagation();
         // A synthesized cell hit (no id to open) is display-only.
         if ((hit().id ?? -1) >= 0) props.onSelect(hit());
       }}
-      title={`${hit().pattern_name} — ${displayStatusForHit(hit()).label}`}
+      title={`${hit().pattern_name} — ${status().label}`}
       className="inline-flex h-4 max-w-full cursor-pointer select-none items-center gap-1 overflow-hidden whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
       style={{
-        "border-color": isFailed() ? alpha(palette.ERROR, 0.65) : alpha(textToneChartColor(tone()), 0.45),
+        "border-color": isFailed() ? alpha(palette.ERROR, 0.65) : alpha(displayToneColor(status().tone), 0.45),
         "border-style": isFailed() ? "dashed" : "solid",
         background: componentTokenVar(`ui-badge-${badge()}-wash`),
         color: componentTokenVar(`ui-badge-${badge()}-text`),
@@ -244,6 +247,7 @@ function HitChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternMatri
         glyphClassName="shrink-0 font-bold leading-none"
       />
       <span className="truncate">{hit().pattern_name}</span>
+      <span class="sr-only">{status().label}</span>
     </button>
   );
 }

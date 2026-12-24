@@ -842,7 +842,7 @@ describe("PatternCard crafted-row field fidelity", () => {
     expect(screen.getByTestId("patterns-card-breakout-both-ZZPRO")).toHaveTextContent("↓ ₹2109.88");
     expect(screen.getByText("Base 97d · 12.3%")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-card-52w-gap")).toHaveTextContent("52W: -4.3%");
-    expect(screen.getByText("87.3")).toBeInTheDocument();
+    expect(screen.getByText("87.3%")).toBeInTheDocument();
     expect(screen.getByTestId("patterns-card-pos-ZZPRO")).toHaveTextContent("68%");
     const text = container.textContent ?? "";
     expect(text).not.toContain("2026-09-26T04:05");
@@ -850,5 +850,30 @@ describe("PatternCard crafted-row field fidelity", () => {
     expect(text).not.toContain("87.346");
     expect(text).not.toContain("2567.891");
     expect(text).not.toContain("-3.4567");
+  });
+
+  test("card anatomy keeps status, % confidence and fixed tabular price/change slots", () => {
+    render(() => (
+      <PatternCard hit={{ ...HIT, last_close: 120, day_change_pct: 2.5, confidence: 78.4 }} />
+    ));
+
+    expect(screen.getByTestId("patterns-status-confirmed")).toHaveTextContent("CONFIRMED");
+    const confidence = screen.getByTestId("patterns-card-confidence-IRCON");
+    expect(confidence).toHaveTextContent("78.4%");
+    expect(confidence).toHaveAttribute("title", expect.stringContaining("Confidence 78.4% —"));
+    const price = screen.getByTestId("patterns-card-price-IRCON");
+    expect(price).toHaveTextContent("₹120.00");
+    const change = screen.getByTestId("patterns-card-change-IRCON");
+    expect(change).toHaveTextContent("+2.50%");
+
+    for (const [element, width] of [
+      [confidence, "w-11"],
+      [price, "w-20"],
+      [change, "w-14"],
+    ] as const) {
+      expect(element.className).toContain("tabular-nums");
+      expect(element.className).toContain(width);
+      expect(element.className).toContain("text-right");
+    }
   });
 });

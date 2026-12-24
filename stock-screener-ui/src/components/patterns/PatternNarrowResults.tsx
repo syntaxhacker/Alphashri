@@ -4,8 +4,13 @@ import { InlineLoader } from "@/components/common/states";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import type { PatternHitDTO, PatternMatrixHitDTO } from "@/types/chartPatterns";
-import { formatChartPrice } from "./chartFormat";
-import { formatMatrixPct, formatRangePos, formatScore, hitChangePct, hitKnownMissingCandles, hitLastPrice, isBaseHit } from "./patternFormat";
+import { formatRangePos, hitChangePct, hitKnownMissingCandles, hitLastPrice, isBaseHit } from "./patternFormat";
+import {
+  PATTERN_CONFIDENCE_TOOLTIP,
+  formatConfidence,
+  formatPatternChange,
+  formatPatternPrice,
+} from "./patternAnatomy";
 import { changeTextTone } from "./patternTone";
 import { displayStatusForHit } from "./patternDisplayStatus";
 import { formatTfLabel } from "./symbolMatrix";
@@ -95,7 +100,7 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                   title="Day change %"
                   class="ml-auto shrink-0 font-mono tabular-nums"
                 >
-                  {formatMatrixPct(hitChangePct(hit))}
+                  {formatPatternChange(hitChangePct(hit))}
                 </Text>
               </Box>
               <Box class="mt-0.5 flex min-w-0 items-baseline gap-3">
@@ -106,10 +111,10 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                   data-testid={`patterns-narrow-score-${suffix()}`}
                   size="xs"
                   fw={600}
-                  title="Pattern-fit confidence (geometry fit, R², volume) — not breakout conviction."
+                  title={PATTERN_CONFIDENCE_TOOLTIP}
                   class="font-mono tabular-nums"
                 >
-                  {formatScore(hit.confidence)}
+                  {formatConfidence(hit.confidence)}
                 </Text>
                 <Text size="xs" c="dimmed" class="shrink-0 text-ui-micro uppercase">
                   Pos %
@@ -130,7 +135,7 @@ export function PatternNarrowResults(props: PatternNarrowResultsProps) {
                   />
                 </Show>
                 <Text size="xs" c="dimmed" class="ml-auto shrink-0 font-mono tabular-nums">
-                  {formatChartPrice(hitLastPrice(hit))}
+                  {formatPatternPrice(hitLastPrice(hit))}
                 </Text>
               </Box>
             </Box>

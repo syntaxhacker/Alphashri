@@ -495,8 +495,12 @@ describe("PatternTfColumnsMatrix", () => {
       const dot = chip.querySelector(`[data-freshness="${c.bucket}"]`);
       expect(dot, `${c.symbol} dot`).not.toBeNull();
       expect(dot!.querySelector("span[aria-hidden='true']")).not.toBeNull();
-      // Canonical status label rides the title.
+      // Canonical status label rides the title, status data attr, and sr-only text.
       expect(chip).toHaveAttribute("title", `${c.name} — ${c.statusLabel}`);
+      expect(chip).toHaveAttribute("data-status", c.overrides.status);
+      expect([...chip.querySelectorAll(".sr-only")].map((el) => el.textContent)).toContain(
+        c.statusLabel,
+      );
       if (c.failed) {
         expect(chip).toHaveAttribute("data-failed", "true");
         // Failed bucket dot is the muted grey (TEXT_MUTED #9B9B9B), and the
@@ -505,9 +509,15 @@ describe("PatternTfColumnsMatrix", () => {
         expect(dotStyle).toMatch(/155,\s*155,\s*155|#9b9b9b/i);
         const chipStyle = chip.getAttribute("style") ?? "";
         expect(chipStyle).toMatch(/dashed/);
+        expect(chipStyle).toContain("var(--ui-badge-negative-wash)");
+      } else if (c.overrides.status === "forming") {
+        expect(chip).not.toHaveAttribute("data-failed");
+        expect(chip.getAttribute("style") ?? "").not.toMatch(/dashed/);
+        expect(chip.getAttribute("style") ?? "").toContain("var(--ui-badge-info-wash)");
       } else {
         expect(chip).not.toHaveAttribute("data-failed");
         expect(chip.getAttribute("style") ?? "").not.toMatch(/dashed/);
+        expect(chip.getAttribute("style") ?? "").toContain("var(--ui-badge-positive-wash)");
       }
     }
   });

@@ -4,7 +4,6 @@ import { alpha, PRIMARY } from "@/ui/palette";
 import type { SortEntry, TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { NumCell, TextCell } from "@/components/common";
-import { formatPercentage } from "@/utils/ui-helpers";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
 import { SymbolLink } from "@/components/common/SymbolLink";
@@ -20,8 +19,13 @@ import { displayStatusForHit } from "./patternDisplayStatus";
 import { StatusBadge } from "./StatusBadge";
 import { formatTfLabel } from "./symbolMatrix";
 import { qualityBadgeTone, qualityInfo, qualityLabel } from "./patternTone";
-import { formatChartPrice } from "./chartFormat";
 import { formatOneDecimal, formatRangePos, formatScore, formatSignedPct1, hitChangePct, hitLastPrice, hitMissingCandles, isBaseHit, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
+import {
+  PATTERN_CONFIDENCE_TOOLTIP,
+  formatConfidence,
+  formatPatternChange,
+  formatPatternPrice,
+} from "./patternAnatomy";
 import { DirectionGlyph, PatternTags, hasTag, rowTags } from "./rowBadges";
 import { ChartDataBadge } from "./ChartDataBadge";
 import { sortingFor } from "./patternListSort";
@@ -495,7 +499,7 @@ export function PatternListView(props: PatternListViewProps) {
       id: "confidence",
       header: () => (
         <abbr
-          title="Pattern-fit confidence (geometry fit, R², volume) — not breakout conviction."
+          title={PATTERN_CONFIDENCE_TOOLTIP}
           className="cursor-help no-underline"
         >
           Score
@@ -505,8 +509,8 @@ export function PatternListView(props: PatternListViewProps) {
       size: sizes.score,
       meta: { align: "right" },
       cell: (ctx) => (
-        // Confidence policy: one decimal via `formatScore`, no "%" suffix.
-        <NumCell value={ctx.row.original.confidence} format={formatScore} fw={600} />
+        // Confidence policy: one decimal + "%" via the shared anatomy helper.
+        <NumCell value={ctx.row.original.confidence} format={formatConfidence} fw={600} />
       ),
     },
     {
@@ -631,7 +635,7 @@ export function PatternListView(props: PatternListViewProps) {
       // dense padding) that hard-clipped at 100.
       size: 112,
       meta: { align: "right" },
-      cell: (ctx) => <NumCell value={hitLastPrice(ctx.row.original)} format={formatChartPrice} fw={600} />,
+      cell: (ctx) => <NumCell value={hitLastPrice(ctx.row.original)} format={formatPatternPrice} fw={600} />,
     },
     {
       id: "chg",
@@ -640,7 +644,7 @@ export function PatternListView(props: PatternListViewProps) {
       size: 90,
       meta: { align: "right" },
       cell: (ctx) => (
-        <NumCell value={hitChangePct(ctx.row.original)} signed format={formatPercentage} />
+        <NumCell value={hitChangePct(ctx.row.original)} signed format={formatPatternChange} />
       ),
     },
     {

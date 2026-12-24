@@ -316,13 +316,13 @@ describe("PatternSymbolMatrix", () => {
 
     const rowAEl = screen.getByTestId("patterns-matrix-row-AAA");
     const cellsA = within(rowAEl).getAllByRole("cell");
-    expect(cellsA[1]).toHaveTextContent("₹1,234.50");
+    expect(cellsA[1]).toHaveTextContent("₹1234.50");
     expect(cellsA[2]).toHaveTextContent("+2.50%");
     expect(cellsA[3]).toHaveTextContent("▲");
     expect(within(cellsA[3]).getByTitle("1 pattern: Double Bottom")).toBeInTheDocument();
     expect(cellsA[4]).toHaveTextContent("▼");
     expect(cellsA[5]).toHaveTextContent("—");
-    expect(cellsA[6]).toHaveTextContent("82.5");
+    expect(cellsA[6]).toHaveTextContent("82.5%");
     // No base hit in the window: Pos % is dropped rather than shipped as dashes.
     expect(within(rowAEl).queryByTestId("patterns-matrix-pos-AAA")).not.toBeInTheDocument();
     expect(cellsA[7]).toHaveTextContent("Double Bottom 5m");
@@ -334,11 +334,11 @@ describe("PatternSymbolMatrix", () => {
     expect(cellsB[3]).toHaveTextContent("—");
     expect(cellsB[4]).toHaveTextContent("—");
     expect(cellsB[5]).toHaveTextContent("▲");
-    expect(cellsB[6]).toHaveTextContent("66.4");
+    expect(cellsB[6]).toHaveTextContent("66.4%");
     expect(cellsB[7]).toHaveTextContent("Ascending Triangle 1W");
   });
 
-  test("crafted row: symbol+name, grouped LTP, signed change, TF glyph/chip and formatted score/pos", () => {
+  test("crafted row: symbol+name, two-decimal LTP, signed change, TF glyph/chip and formatted score/pos", () => {
     const hit = makeHit({
       id: 987654,
       symbol: "ZZPRO",
@@ -375,10 +375,10 @@ describe("PatternSymbolMatrix", () => {
     expect(within(rowEl).getByText("ZZPRO")).toBeInTheDocument();
     expect(within(rowEl).getByText("Zzprobe Distinctive Co Ltd")).toBeInTheDocument();
     const cells = within(rowEl).getAllByRole("cell");
-    expect(cells[1]).toHaveTextContent("₹2,345.68");
+    expect(cells[1]).toHaveTextContent("₹2345.68");
     expect(cells[2]).toHaveTextContent("-3.46%");
     expect(cells[3]).toHaveTextContent("▼");
-    expect(cells[4]).toHaveTextContent("87.3");
+    expect(cells[4]).toHaveTextContent("87.3%");
     expect(cells[5]).toHaveTextContent("68%");
     expect(cells[6]).toHaveTextContent("Consolidation 15m");
     expect(rowEl.textContent).not.toContain("2345.6789");
@@ -543,15 +543,17 @@ describe("PatternSymbolMatrix", () => {
     expect(onSelect).toHaveBeenCalledWith(hit1d);
   });
 
-  test("pattern chips use badge text-on-wash tokens instead of anchor ink on its own tint", () => {
+  test("pattern chips tint by STATUS (not direction) with badge text-on-wash tokens", () => {
     // Axe flagged the raw POSITIVE ink on a 14% positive tint (CIPLA Ascending
     // Channel) below AA at 12px; the badge ink/wash pairing is the AA-cleared
-    // precedent (contrast.test.ts) for every direction.
+    // precedent (contrast.test.ts). Chip wash/border follow status; direction
+    // stays on the glyph, so colour never carries two meanings.
     const { rowA } = fixtureRows();
     const neutralHit = makeHit({
       id: 61,
       symbol: "CCC",
       direction: "neutral",
+      status: "confirmed",
       pattern_name: "Ascending Channel",
       timeframe: "1D",
     });
@@ -561,19 +563,24 @@ describe("PatternSymbolMatrix", () => {
       best: neutralHit,
       hit_count: 1,
       timeframes: {
-        "1D": makeCell({ direction: "neutral", patterns: ["Ascending Channel"], best_id: 61 }),
+        "1D": makeCell({ direction: "neutral", status: "confirmed", patterns: ["Ascending Channel"], best_id: 61 }),
       },
     });
     render(() => <PatternSymbolMatrix rows={[rowA, neutralRow]} timeframes={["5m", "1D"]} onSelect={vi.fn()} />);
 
-    const chipStyle = (name: string) =>
-      screen.getByRole("button", { name }).getAttribute("style") ?? "";
+    const chip = (name: string) => screen.getByRole("button", { name });
+    const chipStyle = (name: string) => chip(name).getAttribute("style") ?? "";
+    // Bullish + confirmed → confirmed status tone (positive), not direction.
     expect(chipStyle("Open Double Bottom 5m chart")).toContain("var(--ui-badge-positive-wash)");
     expect(chipStyle("Open Double Bottom 5m chart")).toContain("var(--ui-badge-positive-text)");
-    expect(chipStyle("Open Head and Shoulders 1D chart")).toContain("var(--ui-badge-negative-wash)");
-    expect(chipStyle("Open Head and Shoulders 1D chart")).toContain("var(--ui-badge-negative-text)");
-    expect(chipStyle("Open Ascending Channel 1D chart")).toContain("var(--ui-badge-muted-wash)");
-    expect(chipStyle("Open Ascending Channel 1D chart")).toContain("var(--ui-badge-muted-text)");
+    expect(chip("Open Double Bottom 5m chart")).toHaveAttribute("data-status", "confirmed");
+    // Bearish + forming → forming status tone (info wash), not bearish red.
+    expect(chipStyle("Open Head and Shoulders 1D chart")).toContain("var(--ui-badge-info-wash)");
+    expect(chipStyle("Open Head and Shoulders 1D chart")).toContain("var(--ui-badge-info-text)");
+    expect(chip("Open Head and Shoulders 1D chart")).toHaveAttribute("data-status", "forming");
+    // Neutral + confirmed → confirmed status tone (positive), not neutral muted.
+    expect(chipStyle("Open Ascending Channel 1D chart")).toContain("var(--ui-badge-positive-wash)");
+    expect(chipStyle("Open Ascending Channel 1D chart")).toContain("var(--ui-badge-positive-text)");
 
     // Timeframe glyphs sit directly on the row surface (no wash), so they use
     // the badge-text ink: the raw NEGATIVE anchor is 4.48:1 on the
@@ -661,7 +668,7 @@ describe("PatternSymbolMatrix", () => {
     // Score/Pos come from the backend best (15m consolidation), and the
     // emitted (post-sort) row the dock stepper reads carries the same best.
     const cells = within(rowEl).getAllByRole("cell");
-    expect(cells[5]).toHaveTextContent("80.0");
+    expect(cells[5]).toHaveTextContent("80.0%");
     expect(cells[6]).toHaveTextContent("44%");
     expect(emitted).toHaveLength(1);
     expect(emitted[0].best?.id).toBe(1299);
@@ -712,7 +719,7 @@ describe("PatternSymbolMatrix", () => {
     fireEvent.click(screen.getByTestId("patterns-matrix-row-STR"));
     expect(onSelect).toHaveBeenCalledWith(strong5m);
     const cells = within(screen.getByTestId("patterns-matrix-row-STR")).getAllByRole("cell");
-    expect(cells[5]).toHaveTextContent("90.0");
+    expect(cells[5]).toHaveTextContent("90.0%");
     expect(cells[6]).toHaveTextContent("Strong 5m 5m");
     expect(cells[6]).toHaveTextContent("Strong 1D 1D");
   });
@@ -795,7 +802,7 @@ describe("PatternSymbolMatrix", () => {
     expect(screen.queryByTestId("patterns-matrix-row-BBB")).not.toBeInTheDocument();
     const cells = within(screen.getByTestId("patterns-matrix-row-AAA")).getAllByRole("cell");
     expect(cells[3]).toHaveTextContent("▼");
-    expect(cells[4]).toHaveTextContent("55.0");
+    expect(cells[4]).toHaveTextContent("55.0%");
     const chips = Array.from(cells[5].querySelectorAll("button")).map((el) => el.textContent);
     expect(chips).toEqual(["Head and Shoulders 1D"]);
   });
@@ -868,9 +875,9 @@ describe("PatternSymbolMatrix", () => {
     render(() => <PatternSymbolMatrix rows={[rowA]} timeframes={["5m", "1D", "1W"]} onSelect={vi.fn()} />);
     const cells = within(screen.getByTestId("patterns-matrix-row-AAA")).getAllByRole("cell");
     const numeric: Array<[number, string]> = [
-      [1, "₹1,234.50"],
+      [1, "₹1234.50"],
       [2, "+2.50%"],
-      [6, "82.5"],
+      [6, "82.5%"],
     ];
     for (const [index, text] of numeric) {
       const value = within(cells[index]).getByText(text);

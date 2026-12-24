@@ -19,7 +19,13 @@ import type {
 } from "@/types/chartPatterns";
 import type { LevelBookPayload } from "@/types/levels";
 import { buildPatternTVData, type BuildPatternTVDataResult, type TVMarker } from "./patternTVData";
-import { formatScore, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
+import { patternAgeLabel, patternAgeTooltip } from "./patternFormat";
+import {
+  PATTERN_SLOT_CLASS,
+  formatConfidence,
+  formatPatternChange,
+  formatPatternPrice,
+} from "./patternAnatomy";
 import { PatternChartLegend, legendEntryBudget } from "./PatternChartLegend";
 import { ChartIndicatorsMenu } from "./ChartIndicatorsMenu";
 import {
@@ -44,7 +50,9 @@ import { PivotList } from "./PatternPivotList";
 import { SRZoneSummary } from "./SRZoneSummary";
 import { QualityBadge } from "./QualityBadge";
 import { StatusBadge } from "./StatusBadge";
+import { DirectionGlyph } from "./rowBadges";
 import { displayStatusForHit } from "./patternDisplayStatus";
+import { formatTfLabel } from "./symbolMatrix";
 import { formatChartPrice } from "./chartFormat";
 import { KEY_POINTS_LEGEND_NAME, PIVOT_LEGEND_NAME } from "@/config/patterns";
 import {
@@ -611,6 +619,11 @@ function FullscreenPanel(props: {
                 {props.hit.pattern_name}
               </Text>
               <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-2">
+                <DirectionGlyph
+                  direction={props.hit.direction}
+                  data-testid="patterns-panel-direction"
+                  className="shrink-0 font-bold text-ui-micro"
+                />
                 <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
                 <QualityBadge quality={props.hit.quality} />
               </Box>
@@ -625,7 +638,7 @@ function FullscreenPanel(props: {
               data-testid="patterns-panel-age"
               title={patternAgeTooltip(props.hit)}
             >
-              {props.hit.timeframe} · {patternAgeLabel(props.hit)}
+              {formatTfLabel(props.hit.timeframe)} · {patternAgeLabel(props.hit)}
             </Text>
           </Box>
 
@@ -652,16 +665,21 @@ function FullscreenPanel(props: {
                 </Show>
               </Text>
               <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-close-price-row">
-                <Text fw={600} className="min-w-0 font-mono tabular-nums text-ui-heading leading-none">
-                  {formatChartPrice(series().close, props.market)}
+                <Text
+                  fw={600}
+                  data-testid="patterns-close-price"
+                  className="min-w-0 font-mono tabular-nums text-ui-heading leading-none"
+                >
+                  {formatPatternPrice(series().close, props.market)}
                 </Text>
                 <Text
                   size="xs"
                   fw={600}
-                  className="shrink-0 font-mono tabular-nums text-ui-micro"
+                  data-testid="patterns-close-change"
+                  className={`shrink-0 text-ui-micro ${PATTERN_SLOT_CLASS.change}`}
                   c={series().changePct != null ? getPnLTextColor(series().changePct!) : undefined}
                 >
-                  {series().changePct != null ? formatPercentage(series().changePct!, 2) : "—"}
+                  {formatPatternChange(series().changePct)}
                 </Text>
               </Box>
               <Show when={showLiveQuote()}>
@@ -670,16 +688,16 @@ function FullscreenPanel(props: {
                     LTP
                   </Text>
                   <Text fw={600} className="font-mono tabular-nums text-ui-label leading-none">
-                    {formatChartPrice(props.livePrice!, props.market)}
+                    {formatPatternPrice(props.livePrice!, props.market)}
                   </Text>
                   <Text
                     size="xs"
                     fw={600}
-                    className="font-mono tabular-nums text-ui-micro"
+                    className={`text-ui-micro ${PATTERN_SLOT_CLASS.change}`}
                     c={props.liveChange != null ? getPnLTextColor(props.liveChange) : undefined}
                     data-testid="patterns-ltp-change"
                   >
-                    {props.liveChange != null ? formatPercentage(props.liveChange, 2) : "—"}
+                    {formatPatternChange(props.liveChange)}
                   </Text>
                 </Box>
               </Show>
@@ -696,10 +714,10 @@ function FullscreenPanel(props: {
                   <Text
                     size="xs"
                     fw={600}
-                    className="shrink-0 font-mono tabular-nums text-ui-micro"
+                    className={PATTERN_SLOT_CLASS.confidence}
                     data-testid="patterns-confidence-value"
                   >
-                    {formatScore(props.hit.confidence)}%
+                    {formatConfidence(props.hit.confidence)}
                   </Text>
                 </Box>
                 <Box

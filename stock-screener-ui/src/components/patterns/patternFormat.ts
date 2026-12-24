@@ -44,10 +44,9 @@ function isFiniteNumber(value: number | null | undefined): value is number {
 }
 
 /**
- * Confidence display policy: every surface prints fit confidence through
- * `formatScore` (one decimal, no `%`) — card, list, narrow results, matrix and
- * the fullscreen dock (which appends `%` to the formatted score). Never round
- * the raw number, and never print a fabricated `0` for a missing score.
+ * Raw one-decimal score (used for fit confidence via `formatConfidence`, and
+ * for non-percent scores such as breakout conviction). Never rounds the raw
+ * number to an integer and never prints a fabricated `0` for a missing score.
  */
 export function formatScore(value: number | null | undefined): string {
   return isFiniteNumber(value) ? value.toFixed(1) : "—";
@@ -149,11 +148,13 @@ export function hitChangePct(
   return value != null && Number.isFinite(value) ? value : null;
 }
 
+/**
+ * Grouped INR table price (kept for the intraday setup board). Pattern
+ * surfaces use the shared card-anatomy price helper instead (two decimals,
+ * market currency, same grouping as the rest of the patterns UI).
+ */
 export function formatMatrixPrice(v: number | null | undefined): string {
   if (!isFiniteNumber(v)) return "—";
-  // Indian grouping (the INR descriptor's locale), two decimals — the matrix
-  // keeps grouped prices even though card prices use the legacy ungrouped
-  // `formatChartPrice` path (see `currency.ts` formatFixed note).
   return `₹${groupedFixedCached(v, 2)}`;
 }
 

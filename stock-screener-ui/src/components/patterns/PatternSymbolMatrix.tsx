@@ -20,9 +20,14 @@ import {
   type MatrixCell,
   type PatternMatrixRow,
 } from "./symbolMatrix";
-import { formatMatrixPct, formatMatrixPrice, formatRangePos, formatScore, hitKnownMissingCandles, isBaseHit, PATTERNS_EMPTY_COPY } from "./patternFormat";
+import { formatRangePos, hitKnownMissingCandles, isBaseHit, PATTERNS_EMPTY_COPY, patternFreshnessBucket } from "./patternFormat";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { changeTextTone, directionGlyph, textToneChartColor } from "./patternTone";
+import { changeTextTone, displayToneColor, displayToneToBadgeTone } from "./patternTone";
+import {
+  formatConfidence,
+  formatPatternChange,
+  formatPatternPrice,
+} from "./patternAnatomy";
 import { DirectionGlyph, hasTag } from "./rowBadges";
 import { ChartDataBadge } from "./ChartDataBadge";
 
@@ -240,15 +245,19 @@ function TfGlyph(props: { cell: MatrixCell | undefined }) {
 function PatternChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternMatrixHitDTO) => void }) {
   matrixStats.patternChipRenders += 1;
   const hit = () => props.hit;
-  const tone = () => directionGlyph(hit().direction).tone;
+  const status = () => displayStatusForHit(hit());
+  const failed = () => patternFreshnessBucket(hit()) === "failed";
   // Badge text-on-wash pairing: the raw anchor ink on its own tint falls below
   // AA for 12px text, the tone's badge ink on its wash clears it on the row.
-  const badge = () => badgeTone(tone());
+  // Chip wash/border follow STATUS (confirmed/forming/…); direction stays on
+  // the row glyph so colour carries one meaning per element.
+  const badge = () => badgeTone(displayToneToBadgeTone(status().tone));
   const label = () => `${hit().pattern_name} ${formatTfLabel(hit().timeframe)}`;
   return (
     <button
       type="button"
       aria-label={`Open ${label()} chart`}
+      data-status={String(hit().status ?? "").toLowerCase() || undefined}
       onClick={(event) => {
         event.stopPropagation();
         props.onSelect(hit());
@@ -259,12 +268,13 @@ function PatternChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternM
         event.stopPropagation();
         props.onSelect(hit());
       }}
-      title={`${label()} — ${displayStatusForHit(hit()).label}`}
+      title={`${label()} — ${status().label}`}
       // h-6 (24px) meets the WCAG 2.5.8 target minimum; the dense row grows to
       // fit and the table's measured row height keeps spacer maths honest.
       className="inline-flex h-6 shrink-0 cursor-pointer select-none items-center whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none"
       style={{
-        "border-color": alpha(textToneChartColor(tone()), 0.45),
+        "border-color": failed() ? alpha(palette.ERROR, 0.65) : alpha(displayToneColor(status().tone), 0.45),
+        "border-style": failed() ? "dashed" : "solid",
         background: componentTokenVar(`ui-badge-${badge()}-wash`),
         color: componentTokenVar(`ui-badge-${badge()}-text`),
       }}
@@ -459,7 +469,7 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         accessorKey: "ltp",
         size: 92,
         meta: { align: "right" },
-        cell: (ctx) => <NumText value={ctx.row.original.ltp} format={formatMatrixPrice} />,
+        cell: (ctx) => <NumText value={ctx.row.original.ltp} format={formatPatternPrice} />,
       },
       {
         id: "chg",
@@ -469,7 +479,7 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         meta: { align: "right" },
         cell: (ctx) => {
           const value = ctx.row.original.day_change_pct;
-          return <NumText value={value} format={formatMatrixPct} tone={changeTextTone(value)} />;
+          return <NumText value={value} format={formatPatternChange} tone={changeTextTone(value)} />;
         },
       },
       ...tfColumns,
@@ -487,7 +497,7 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         size: 66,
         meta: { align: "right" },
         cell: (ctx) => (
-          <NumText value={ctx.row.original.best?.confidence} format={formatScore} />
+          <NumText value={ctx.row.original.best?.confidence} format={formatConfidence} />
         ),
       },
       // Shown only when the loaded window actually carries a base position:
