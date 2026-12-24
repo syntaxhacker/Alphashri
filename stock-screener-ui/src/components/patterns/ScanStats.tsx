@@ -5,6 +5,7 @@ import { IconChevronDown } from "@/ui/icons";
 import type { JobDTO, PatternSummary } from "@/types/chartPatterns";
 import { isLiveUniverse } from "@/state/chartPatterns";
 import { formatAgeLong, formatNumberIN, parseUtcTimestampMs } from "@/utils/ui-helpers";
+import { MARKET_TIME_ZONE, sessionDateKey } from "@/utils/chart/time";
 import { formatIstDateStamp } from "./datetime";
 import { usePatternsNarrow } from "./narrowLayout";
 import { useLiveStatus } from "./useLiveStatus";
@@ -34,7 +35,51 @@ interface ScanStatsModel {
   cells: StatCell[];
   dataThrough: string;
   dataThroughIsIst: boolean;
+  dataThroughStale: boolean;
+  dataThroughAgeDays: number | null;
   lastScan: string;
+}
+
+/**
+ * A daily candle dated Friday is still the latest session on Monday (3 days
+ * later), so allow a long weekend before calling the data stale. Anything
+ * older than this many calendar days (IST session dates) is flagged.
+ */
+export const PATTERNS_DATA_STALE_DAYS = 4;
+
+/**
+ * Calendar-day age of `data_through` relative to today's IST session date.
+ * Parses the leading `YYYY-MM-DD` (so display stamps like
+ * "2026-10-01 (delayed)" still age honestly); returns null when no date can
+ * be read, so an unknown stamp is never called stale or fresh by accident.
+ */
+export function dataThroughAgeDays(
+  dataThrough: string | null | undefined,
+  nowMs: number = Date.now(),
+): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dataThrough ?? "").trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const stampMs = Date.UTC(year, month - 1, day);
+  if (!Number.isFinite(stampMs)) return null;
+  const todayKey = sessionDateKey(new Date(nowMs).toISOString(), MARKET_TIME_ZONE.india);
+  if (!todayKey) return null;
+  const [todayYear, todayMonth, todayDay] = todayKey.split("-").map(Number);
+  const todayMs = Date.UTC(todayYear, todayMonth - 1, todayDay);
+  if (!Number.isFinite(todayMs)) return null;
+  return Math.floor((todayMs - stampMs) / 86_400_000);
+}
+
+/** True when `data_through` is older than {@link PATTERNS_DATA_STALE_DAYS}. */
+export function isDataThroughStale(
+  dataThrough: string | null | undefined,
+  nowMs: number = Date.now(),
+  maxAgeDays: number = PATTERNS_DATA_STALE_DAYS,
+): boolean {
+  const age = dataThroughAgeDays(dataThrough, nowMs);
+  return age != null && age > maxAgeDays;
 }
 
 function num(value: number | null | undefined): string {
@@ -66,6 +111,7 @@ function buildModel(
   summary: PatternSummary | null,
   job?: JobDTO | null,
   seeded: string | null = null,
+  nowMs: number = Date.now(),
 ): ScanStatsModel {
   const activeJob =
     job && (job.status === "queued" || job.status === "running") ? job : null;
@@ -85,6 +131,9 @@ function buildModel(
   // (e.g. a "(delayed)" suffix) pass through unchanged.
   const dataThrough = dataThroughRaw ? formatIstDateStamp(dataThroughRaw) : "—";
   const dataThroughIsIst = dataThroughRaw != null && dataThrough !== dataThroughRaw;
+  const dataThroughAge = dataThroughAgeDays(dataThroughRaw, nowMs);
+  const dataThroughStale =
+    dataThroughAge != null && dataThroughAge > PATTERNS_DATA_STALE_DAYS;
   return {
     cells: [
       // Live scope: summary.scanned is distinct hit symbols, so the Seeded
@@ -114,6 +163,8 @@ function buildModel(
     ],
     dataThrough,
     dataThroughIsIst,
+    dataThroughStale,
+    dataThroughAgeDays: dataThroughAge,
     lastScan,
   };
 }
@@ -148,8 +199,13 @@ export function ScanStats(props: ScanStatsProps) {
   const model = createMemo(() => {
     // Subscribe to the minute tick so `relativeAge` recomputes from Date.now().
     tick();
-    return buildModel(props.summary, props.job, seededValue());
+    return buildModel(props.summary, props.job, seededValue(), Date.now());
   });
+  const staleTitle = () => {
+    const age = model().dataThroughAgeDays;
+    const days = age == null ? "" : ` (${formatNumberIN(age)} day${age === 1 ? "" : "s"} old)`;
+    return `Data through ${model().dataThrough}${days} — refresh or scan again`;
+  };
   // Only Confirmed is a single button cell; Bull/Bear is two inline buttons
   // inside a plain container, so it must not get the cell-level affordance.
   const cellClickable = (key: StatCell["key"]): boolean =>
@@ -259,6 +315,18 @@ export function ScanStats(props: ScanStatsProps) {
             {model().dataThroughIsIst ? " IST" : ""}
           </span>
         </Text>
+        <Show when={model().dataThroughStale}>
+          <Text
+            size="xs"
+            c="warning"
+            fw={600}
+            title={staleTitle()}
+            data-testid="patterns-stat-stale"
+            className="rounded-fin border border-fin-warning/40 bg-fin-warning/10 px-1 font-mono text-ui-micro uppercase leading-tight"
+          >
+            stale
+          </Text>
+        </Show>
         <Text c="dimmed" aria-hidden="true" className="text-ui-micro">
           ·
         </Text>

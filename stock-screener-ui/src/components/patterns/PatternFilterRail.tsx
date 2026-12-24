@@ -253,12 +253,19 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
     return { familyCounts: familyMap, patternCounts: patternMap };
   });
 
+  // With neither a summary nor any loaded results the counts are unknown
+  // (first load / failed load) — showing "(0)" would claim a real zero.
+  const countsUnknown = () => props.summary == null && props.results.length === 0;
+  const formatCount = (count: number | null): string =>
+    count == null ? "(—)" : `(${formatNumberIN(count)})`;
   const families = createMemo(() => {
     const order = Array.from(new Set([...FAMILY_ORDER, ...props.patterns.map((p) => p.family)]));
     return order.map((id) => ({
       id,
       label: FAMILY_LABELS[id] ?? id,
-      count: props.summary?.family_counts?.[id] ?? counts().familyCounts.get(id) ?? 0,
+      count: countsUnknown()
+        ? null
+        : (props.summary?.family_counts?.[id] ?? counts().familyCounts.get(id) ?? 0),
     }));
   });
 
@@ -271,8 +278,10 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
   const minBaseDays = () => props.filters.min_base_days ?? null;
   const sort = () => props.filters.sort ?? "confidence";
 
-  const patternCountFor = (patternId: string): number =>
-    props.summary?.pattern_counts?.[patternId] ?? counts().patternCounts.get(patternId) ?? 0;
+  const patternCountFor = (patternId: string): number | null =>
+    countsUnknown()
+      ? null
+      : (props.summary?.pattern_counts?.[patternId] ?? counts().patternCounts.get(patternId) ?? 0);
 
   // The gallery only depends on the query, the zero filter and the counters —
   // not on unrelated filter changes or typing in other inputs.
@@ -351,7 +360,10 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
         }
       >
         <MultiSelect
-          data={families().map((f) => ({ value: f.id, label: `${f.label} (${formatNumberIN(f.count)})` }))}
+          data={families().map((f) => ({
+            value: f.id,
+            label: f.count == null ? f.label : `${f.label} (${formatNumberIN(f.count)})`,
+          }))}
           value={selectedFamilies()}
           onChange={(vals) => props.setFilter("family", vals)}
           aria-label="Pattern family"
@@ -366,7 +378,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
     </Section>
   );
 
-  const PatternTile = (tileProps: { patternId: string; label: string; count: number }) => {
+  const PatternTile = (tileProps: { patternId: string; label: string; count: number | null }) => {
     const selected = () => selectedPatterns().includes(tileProps.patternId);
     const togglePattern = () =>
       props.setFilter("pattern_id", toggle(selectedPatterns(), tileProps.patternId));
@@ -406,10 +418,10 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
           </Text>
           <Text
             size="xs"
-            c={tileProps.count > 0 ? "text.secondary" : "dimmed"}
+            c={(tileProps.count ?? 0) > 0 ? "text.secondary" : "dimmed"}
             style={{ "font-variant-numeric": "tabular-nums", "white-space": "nowrap", "padding-left": "3px" }}
           >
-            {` (${formatNumberIN(tileProps.count)})`}
+            {` ${formatCount(tileProps.count)}`}
           </Text>
         </Box>
       </button>

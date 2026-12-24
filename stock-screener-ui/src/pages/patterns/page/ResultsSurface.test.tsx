@@ -160,6 +160,35 @@ describe("ResultsSurface degraded backend states", () => {
     expect(screen.getByTestId("patterns-error-retry")).toBeDisabled();
   });
 
+  test("a structured matrix 503 names the dependency and honours Retry-After", async () => {
+    vi.useFakeTimers();
+    const retryMatrix = vi.fn();
+    render(() => (
+      <ResultsSurface
+        model={makeModel({
+          view: () => "matrix",
+          matrixError: () => "Database unavailable right now — retry shortly",
+          matrixApiError: () =>
+            degraded("database_unavailable", 5_000, "Database unavailable right now."),
+          retryMatrix,
+        })}
+        results={results()}
+      />
+    ));
+    expect(screen.getByTestId("patterns-matrix-error-state")).toBeInTheDocument();
+    const notice = screen.getByTestId("patterns-matrix-error");
+    expect(notice).toHaveTextContent("Database unavailable");
+    expect(notice).not.toHaveTextContent("database_unavailable");
+    const retry = screen.getByTestId("patterns-matrix-error-retry");
+    expect(retry).toBeDisabled();
+    expect(retry).toHaveTextContent("Retry in 5s");
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(retry).toBeEnabled();
+    fireEvent.click(retry);
+    expect(retryMatrix).toHaveBeenCalledTimes(1);
+  });
+
   test("an unknown failure keeps the fixed Patterns copy (no raw detail)", () => {
     render(() => (
       <ResultsSurface

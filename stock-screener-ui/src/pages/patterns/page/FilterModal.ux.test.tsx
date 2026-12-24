@@ -33,6 +33,7 @@ interface ModelOptions {
   draft?: Partial<PatternFilters>;
   applied?: Partial<PatternFilters>;
   results?: FilterModalModel["filteredLatest"] extends () => infer R ? R : never;
+  summary?: ReturnType<FilterModalModel["displaySummary"]>;
   dirty?: boolean;
 }
 
@@ -59,7 +60,7 @@ function makeModel(options: ModelOptions = {}) {
     draftDirty,
     patterns: () => PATTERNS,
     filteredLatest: results,
-    displaySummary: () => null,
+    displaySummary: () => options.summary ?? null,
     draftFilters: draft,
     setDraftFilter,
     resetDraft,
@@ -188,7 +189,12 @@ describe("FilterModal UX probe states", () => {
   });
 
   test("hide-zero empty state offers a one-click Show all", async () => {
-    const { model } = makeModel({ results: [] });
+    // Known-zero counters (a summary exists): Hide 0 may hide every tile.
+    const zeroSummary = {
+      scanned: 0, patterns: 0, in_view: 0, confirmed: 0, forming: 0,
+      bullish: 0, bearish: 0, data_through: null, pattern_counts: {}, family_counts: {},
+    } as NonNullable<ReturnType<FilterModalModel["displaySummary"]>>;
+    const { model } = makeModel({ results: [], summary: zeroSummary });
     await open(model);
 
     fireEvent.click(screen.getByTestId("patterns-filter-hide-zero"));

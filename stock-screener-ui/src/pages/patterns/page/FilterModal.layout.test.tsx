@@ -223,6 +223,43 @@ describe("FilterModal responsive filter layout", () => {
     );
   });
 
+  test("first load and failed load never claim '0 results shown' in the footer", () => {
+    const loading = {
+      ...makeModel(),
+      filteredLatest: () => [],
+      loading: () => true,
+      error: () => null,
+    };
+    const first = render(() => <FilterModal model={loading} />);
+    expect(screen.getByTestId("patterns-filters-hint")).toHaveTextContent("loading results…");
+    expect(screen.getByTestId("patterns-filters-hint")).not.toHaveTextContent("0 results");
+    first.unmount();
+
+    const failed = {
+      ...makeModel(),
+      filteredLatest: () => [],
+      loading: () => false,
+      error: () => "Failed to load pattern results",
+    };
+    render(() => <FilterModal model={failed} />);
+    expect(screen.getByTestId("patterns-filters-hint")).toHaveTextContent("results unavailable");
+    expect(screen.getByTestId("patterns-filters-hint")).not.toHaveTextContent("0 results");
+  });
+
+  test("loading/failed footer keeps the applied count when filters are active", () => {
+    const loading = {
+      ...makeModel(),
+      filteredLatest: () => [],
+      loading: () => true,
+      error: () => null,
+      activeFilterCount: () => 2,
+    };
+    render(() => <FilterModal model={loading} />);
+    expect(screen.getByTestId("patterns-filters-hint")).toHaveTextContent(
+      "2 applied · loading results…",
+    );
+  });
+
   test("debounces the staged projection but never the applied count", async () => {
     vi.useFakeTimers();
     const [draftCount, setDraftCount] = createSignal(2);

@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import { Show, createMemo, type JSX } from "solid-js";
 import { Box, Button, Text } from "@/ui";
 import { AppliedFilters } from "@/components/patterns/AppliedFilters";
 import { SCAN_PROGRESS_BANNER_HEIGHT_PX, ScanProgress } from "@/components/patterns/ScanProgress";
@@ -7,6 +7,7 @@ import { PATTERNS_USA_GUIDANCE, type PatternsPageModel } from "./usePatternsPage
 import { PatternsErrorCopy } from "@/components/patterns/PatternsErrorCopy";
 import { DegradedNotice, degradedCodeCopy } from "@/components/common/DegradedNotice";
 import { ResultsPlaceholder, type ResultsPlaceholderModel } from "./ResultsPlaceholder";
+import { livePausedChip } from "./livePlaceholder";
 
 export type ResultsSurfaceModel = ResultsPlaceholderModel &
   Pick<
@@ -30,6 +31,8 @@ export type ResultsSurfaceModel = ResultsPlaceholderModel &
     retryMatrix?: PatternsPageModel["retryMatrix"];
     usaUnavailable?: PatternsPageModel["usaUnavailable"];
     apiError?: PatternsPageModel["apiError"];
+    matrixApiError?: PatternsPageModel["matrixApiError"];
+    liveStatus?: PatternsPageModel["liveStatus"];
   };
 
 export interface ResultsSurfaceProps {
@@ -61,6 +64,17 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
     const err = m.apiError?.() ?? null;
     return err && degradedCodeCopy(err.code) ? err : null;
   };
+  const degradedMatrixError = () => {
+    const err = m.matrixApiError?.() ?? null;
+    return err && degradedCodeCopy(err.code) ? err : null;
+  };
+  // Live-loop pause reason while rows are painted (the placeholder owns the
+  // zero-row case). Kept here so it stays visible however the results slot
+  // re-renders.
+  const livePaused = createMemo(() => {
+    if (!liveScope() || !m.hasRows()) return null;
+    return livePausedChip(m.liveStatus?.());
+  });
   return (
     <Box data-testid="patterns-results-surface" className="flex flex-1 min-h-0 h-0 min-w-0 flex-col gap-2 overflow-hidden bg-fin-bg">
       {!m.usaUnavailable?.() && m.activeChips().length > 0 ? (
@@ -71,6 +85,26 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
           resetFilters={m.resetFilters}
         />
       ) : null}
+
+      <Show when={livePaused()}>
+        {(paused) => (
+          <Box
+            data-testid="patterns-live-paused"
+            role="status"
+            aria-live="polite"
+            title={paused().detail}
+            className="flex shrink-0 items-center gap-1.5 rounded-fin border border-fin-warning/40 bg-fin-warning/10 px-2 py-1 text-xs text-fin-warning"
+          >
+            <span aria-hidden="true" className="inline-block size-1.5 rounded-full bg-fin-warning" />
+            <Text size="xs" fw={600} c="warning">
+              {paused().headline}
+            </Text>
+            <Text size="xs" c="dimmed" data-testid="patterns-live-paused-reason">
+              {`· ${paused().reason}`}
+            </Text>
+          </Box>
+        )}
+      </Show>
 
       {m.usaUnavailable?.() ? (
         // USA guard owns the surface outright: no error banner, placeholder
@@ -137,16 +171,29 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
         // Stale rows stay painted under the failure; the retry re-requests the
         // matrix scope instead of leaving the banner as a dead end.
         <Box data-testid="patterns-matrix-error-banner" className="flex items-center gap-2">
-          <PatternsErrorCopy detail={m.matrixError()} data-testid="patterns-matrix-error" />
-          <Button
-            size="xs"
-            variant="outline"
-            onClick={() => m.retryMatrix?.()}
-            disabled={m.matrixLoading() || liveScope()}
-            data-testid="patterns-matrix-error-retry"
-          >
-            Retry
-          </Button>
+          {degradedMatrixError() ? (
+            <DegradedNotice
+              layout="band"
+              class="flex-1"
+              error={degradedMatrixError()}
+              onRetry={() => m.retryMatrix?.()}
+              data-testid="patterns-matrix-error"
+              retryTestId="patterns-matrix-error-retry"
+            />
+          ) : (
+            <>
+              <PatternsErrorCopy detail={m.matrixError()} data-testid="patterns-matrix-error" />
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => m.retryMatrix?.()}
+                disabled={m.matrixLoading() || liveScope()}
+                data-testid="patterns-matrix-error-retry"
+              >
+                Retry
+              </Button>
+            </>
+          )}
         </Box>
       ) : null}
 
@@ -192,16 +239,28 @@ export function ResultsSurface(props: ResultsSurfaceProps) {
           data-testid="patterns-matrix-error-state"
           className="flex flex-col items-center justify-center gap-2"
         >
-          <PatternsErrorCopy detail={m.matrixError()} data-testid="patterns-matrix-error" />
-          <Button
-            size="xs"
-            variant={liveScope() ? "default" : "filled"}
-            onClick={() => m.retryMatrix?.()}
-            disabled={m.matrixLoading() || liveScope()}
-            data-testid="patterns-matrix-error-retry"
-          >
-            Retry
-          </Button>
+          {degradedMatrixError() ? (
+            <DegradedNotice
+              class="w-full"
+              error={degradedMatrixError()}
+              onRetry={() => m.retryMatrix?.()}
+              data-testid="patterns-matrix-error"
+              retryTestId="patterns-matrix-error-retry"
+            />
+          ) : (
+            <>
+              <PatternsErrorCopy detail={m.matrixError()} data-testid="patterns-matrix-error" />
+              <Button
+                size="xs"
+                variant={liveScope() ? "default" : "filled"}
+                onClick={() => m.retryMatrix?.()}
+                disabled={m.matrixLoading() || liveScope()}
+                data-testid="patterns-matrix-error-retry"
+              >
+                Retry
+              </Button>
+            </>
+          )}
         </Box>
       ) : loadingPlaceholder() ? (
         <ResultsPlaceholder model={m as ResultsPlaceholderModel} loading />

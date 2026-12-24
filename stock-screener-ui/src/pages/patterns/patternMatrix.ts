@@ -1,6 +1,7 @@
 
 import { createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js";
 import { fetchPatternMatrix } from "@/api/chartPatterns";
+import { ApiError } from "@/api/apiError";
 import type { PatternHitDTO, PatternMatrixResponse } from "@/types/chartPatterns";
 import { formatChartTimeLabel } from "@/utils/chart/time";
 import { parseUtcTimestampMs } from "@/utils/ui-helpers";
@@ -167,10 +168,16 @@ export interface PatternMatrixAllSection {
   timeframe: string;
   data: PatternMatrixResponse | null;
   error: string | null;
+  /** Typed failure detail for structured 503/429 notices; null for payload errors. */
+  apiError?: ApiError | null;
 }
 
 function matrixErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "Failed to load pattern matrix";
+}
+
+function matrixApiError(err: unknown): ApiError | null {
+  return err instanceof ApiError ? err : null;
 }
 
 /** Fetch every timeframe in parallel; one failure never blanks the others. */
@@ -188,10 +195,15 @@ export async function fetchMatrixAll(
     if (result.status === "fulfilled") {
       const payloadError = matrixPayloadError(result.value, tf);
       return payloadError
-        ? { timeframe: tf, data: null, error: payloadError }
-        : { timeframe: tf, data: result.value, error: null };
+        ? { timeframe: tf, data: null, error: payloadError, apiError: null }
+        : { timeframe: tf, data: result.value, error: null, apiError: null };
     }
-    return { timeframe: tf, data: null, error: matrixErrorMessage(result.reason) };
+    return {
+      timeframe: tf,
+      data: null,
+      error: matrixErrorMessage(result.reason),
+      apiError: matrixApiError(result.reason),
+    };
   });
 }
 
@@ -210,6 +222,7 @@ export function usePatternMatrix(
   const [data, setData] = createSignal<PatternMatrixResponse | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [apiError, setApiError] = createSignal<ApiError | null>(null);
   const [retryCount, setRetryCount] = createSignal(0);
   let token = 0;
   // Latest scope, for retry eviction outside the effect.
@@ -232,11 +245,13 @@ export function usePatternMatrix(
     if (idsList.length === 0) {
       setData(null);
       setError(null);
+      setApiError(null);
       setLoading(false);
       return;
     }
     setLoading(true);
     setError(null);
+    setApiError(null);
     const timer = window.setTimeout(() => {
       // A single-TF request goes through the shared per-TF cache so the All
       // view can reuse it (and vice versa); multi-TF selections keep the
@@ -260,6 +275,7 @@ export function usePatternMatrix(
         .catch((err: unknown) => {
           if (token !== myToken) return;
           setError(matrixErrorMessage(err));
+          setApiError(matrixApiError(err));
         })
         .finally(() => {
           if (token !== myToken) return;
@@ -282,7 +298,7 @@ export function usePatternMatrix(
     setRetryCount((c) => c + 1);
   };
 
-  return { data, loading, error, retry };
+  return { data, loading, error, apiError, retry };
 }
 
 /**
@@ -324,7 +340,13 @@ export function usePatternMatrixAll(
     setSections((prev) =>
       tfs.map((tf) => {
         const previous = prev.find((s) => s.timeframe === tf);
-        return { timeframe: tf, data: previous?.data ?? null, error: null, loading: true };
+        return {
+          timeframe: tf,
+          data: previous?.data ?? null,
+          error: null,
+          apiError: null,
+          loading: true,
+        };
       }),
     );
     setLoading(true);
@@ -344,10 +366,18 @@ export function usePatternMatrixAll(
             const payloadError = matrixPayloadError(response, tf);
             settleOne(
               tf,
-              payloadError ? { data: null, error: payloadError } : { data: response, error: null },
+              payloadError
+                ? { data: null, error: payloadError, apiError: null }
+                : { data: response, error: null, apiError: null },
             );
           })
-          .catch((err: unknown) => settleOne(tf, { data: null, error: matrixErrorMessage(err) }));
+          .catch((err: unknown) =>
+            settleOne(tf, {
+              data: null,
+              error: matrixErrorMessage(err),
+              apiError: matrixApiError(err),
+            }),
+          );
       }
     }, 120);
     onCleanup(() => window.clearTimeout(timer));
@@ -366,7 +396,7 @@ export function usePatternMatrixAll(
     const mySeq = fetchSeq;
     const refresh = refreshKey();
     setSections((prev) =>
-      prev.map((s) => (s.timeframe === tf ? { ...s, error: null, loading: true } : s)),
+      prev.map((s) => (s.timeframe === tf ? { ...s, error: null, apiError: null, loading: true } : s)),
     );
     setLoading(true);
     const settleRetry = (patch: Partial<PatternMatrixSectionState>) => {
@@ -379,9 +409,19 @@ export function usePatternMatrixAll(
     fetchMatrixForTimeframe(cache, u, tf, refresh)
       .then((response) => {
         const payloadError = matrixPayloadError(response, tf);
-        settleRetry(payloadError ? { data: null, error: payloadError } : { data: response, error: null });
+        settleRetry(
+          payloadError
+            ? { data: null, error: payloadError, apiError: null }
+            : { data: response, error: null, apiError: null },
+        );
       })
-      .catch((err: unknown) => settleRetry({ data: null, error: matrixErrorMessage(err) }));
+      .catch((err: unknown) =>
+        settleRetry({
+          data: null,
+          error: matrixErrorMessage(err),
+          apiError: matrixApiError(err),
+        }),
+      );
   };
 
   /** Refetch every section currently in error; healthy sections are untouched. */

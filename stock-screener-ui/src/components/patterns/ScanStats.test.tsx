@@ -3,7 +3,12 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import type { JobDTO, PatternSummary } from "@/types/chartPatterns";
-import { ScanStats } from "./ScanStats";
+import {
+  PATTERNS_DATA_STALE_DAYS,
+  ScanStats,
+  dataThroughAgeDays,
+  isDataThroughStale,
+} from "./ScanStats";
 
 vi.mock("@/ui", async () => {
   const { mockSolidUi } = await import("@/test-utils/solidUiMock");
@@ -235,6 +240,47 @@ describe("ScanStats", () => {
     expect(cell).toHaveTextContent("2026-10-01 (delayed)");
     // Only canonicalised stamps are labelled IST.
     expect(cell).not.toHaveTextContent("IST");
+  });
+
+  test("old data_through paints a stale marker with its age, fresh data does not", () => {
+    vi.useFakeTimers();
+    try {
+      // 2026-10-10 11:30 IST.
+      vi.setSystemTime(new Date("2026-10-10T06:00:00Z"));
+      const { unmount } = render(() => (
+        <ScanStats summary={{ ...SUMMARY, data_through: "2026-10-01" }} />
+      ));
+      const stale = screen.getByTestId("patterns-stat-stale");
+      expect(stale).toHaveTextContent("stale");
+      expect(stale.getAttribute("title")).toContain("9 days old");
+      // The honest timestamp stays visible beside the marker.
+      expect(screen.getByTestId("patterns-stat-data_through")).toHaveTextContent(
+        "01 Oct 2026 IST",
+      );
+      unmount();
+
+      render(() => <ScanStats summary={{ ...SUMMARY, data_through: "2026-10-06" }} />);
+      expect(screen.queryByTestId("patterns-stat-stale")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("unknown data_through is never called stale", () => {
+    render(() => <ScanStats summary={{ ...SUMMARY, data_through: null }} />);
+    expect(screen.queryByTestId("patterns-stat-stale")).not.toBeInTheDocument();
+    render(() => <ScanStats summary={{ ...SUMMARY, data_through: "pending" }} />);
+    expect(screen.queryByTestId("patterns-stat-stale")).not.toBeInTheDocument();
+  });
+
+  test("data-through staleness uses IST session dates and allows a long weekend", () => {
+    // 2026-10-12 10:00 IST (Monday after a Fri-Sun gap).
+    const mondayMs = new Date("2026-10-12T04:30:00Z").getTime();
+    expect(PATTERNS_DATA_STALE_DAYS).toBe(4);
+    expect(dataThroughAgeDays("2026-10-09", mondayMs)).toBe(3);
+    expect(isDataThroughStale("2026-10-09", mondayMs)).toBe(false);
+    expect(isDataThroughStale("2026-10-07", mondayMs)).toBe(true);
+    expect(dataThroughAgeDays("not-a-date", mondayMs)).toBeNull();
   });
 
   test("formats large counts with en-IN grouping", () => {

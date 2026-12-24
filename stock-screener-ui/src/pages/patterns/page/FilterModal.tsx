@@ -51,6 +51,10 @@ export type FilterModalModel = Pick<
   replayDisabled?: () => boolean;
   /** Chips currently applied to the results (the Filters badge count). */
   activeFilterCount?: () => number;
+  // Result-load state so the footer never claims "0 results shown" while a
+  // first load or a failed load owns the surface.
+  loading?: PatternsPageModel["loading"];
+  error?: PatternsPageModel["error"];
 };
 
 /** Draft filter rail modal and its staged-change footer. */
@@ -148,6 +152,9 @@ export function FilterModal(props: { model: FilterModalModel }) {
       } · ⌘/Ctrl+Enter`;
     }
     const results = m.filteredLatest().length;
+    const appliedPrefix = applied != null ? `${formatNumberIN(applied)} applied · ` : "";
+    if (results === 0 && m.loading?.()) return `${appliedPrefix}loading results…`;
+    if (results === 0 && m.error?.()) return `${appliedPrefix}results unavailable`;
     const shown = `${formatNumberIN(results)} result${results === 1 ? "" : "s"} shown`;
     return applied != null ? `${formatNumberIN(applied)} applied · ${shown}` : shown;
   };

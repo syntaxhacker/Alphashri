@@ -38,6 +38,29 @@ function seededCounts(status: LiveLoopStatus | null | undefined): string | null 
   return `${formatNumberIN(seeded)} / ${formatNumberIN(total)} symbols seeded`;
 }
 
+export interface LivePausedChip {
+  headline: string;
+  reason: string;
+  detail: string;
+}
+
+/**
+ * Compact paused/disabled loop summary for the live pane's reason chip while
+ * rows are painted. Null while waiting/healthy (nothing to flag).
+ */
+export function livePausedChip(
+  status: LiveLoopStatus | null | undefined,
+): LivePausedChip | null {
+  const phase = liveLoopPhase(status);
+  if (phase === "waiting") return null;
+  const copy = livePlaceholderCopy(status);
+  const reason =
+    copy.reason === "disabled"
+      ? "disabled on this server"
+      : (liveSeedReasonLabel(copy.reason) ?? copy.detail);
+  return { headline: copy.headline, reason, detail: copy.detail };
+}
+
 export function livePlaceholderCopy(
   status: LiveLoopStatus | null | undefined,
 ): LivePlaceholderCopy {

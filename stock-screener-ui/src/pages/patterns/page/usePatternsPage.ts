@@ -501,8 +501,13 @@ export function usePatternsPage(props: PatternsPageProps) {
   // mount) is reused within the 60s TTL instead of refetched when switching
   // modes or remounting the page.
   const matrixCache = getSharedPatternMatrixCache();
-  const { data: matrixData, loading: matrixLoading, error: matrixError, retry: retryMatrix } =
-    usePatternMatrix(
+  const {
+    data: matrixData,
+    loading: matrixLoading,
+    error: matrixError,
+    apiError: matrixApiError,
+    retry: retryMatrix,
+  } = usePatternMatrix(
       () => universe(),
       () => !usaUnavailable() && !liveScope() && view() === "matrix" && !matrixAllTimeframes(),
       () => summary()?.last_scan_at ?? summary()?.data_through ?? null,
@@ -674,6 +679,7 @@ export function usePatternsPage(props: PatternsPageProps) {
         count: rows.reduce((sum, row) => sum + row.hit_count, 0),
         loading: section.loading,
         error: section.error,
+        apiError: section.apiError ?? null,
       };
     });
   });
@@ -1267,6 +1273,7 @@ export function usePatternsPage(props: PatternsPageProps) {
     usMarketActive,
     matrixLoading: () => (usaUnavailable() ? false : matrixLoading()),
     matrixError: () => (usaUnavailable() ? null : matrixError()),
+    matrixApiError: () => (usaUnavailable() ? null : matrixApiError()),
     retryLoad: () => {
       if (!usaUnavailable()) retryLoad();
     },

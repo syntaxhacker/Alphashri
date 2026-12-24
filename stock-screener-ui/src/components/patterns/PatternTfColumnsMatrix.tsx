@@ -28,6 +28,9 @@ import { displayStatusForHit } from "./patternDisplayStatus";
 import { directionGlyph, displayToneToBadgeTone } from "./patternTone";
 import { DirectionGlyph } from "./rowBadges";
 import { formatNumberIN } from "@/utils/ui-helpers";
+import { compositeOver } from "@/utils/contrast";
+import { DegradedNotice, degradedCodeCopy } from "@/components/common/DegradedNotice";
+import type { ApiError } from "@/api/apiError";
 import { PatternsErrorCopy } from "./PatternsErrorCopy";
 import { PATTERNS_EMPTY_COPY, patternFreshnessBucket } from "./patternFormat";
 import { PatternFreshnessDot } from "./PatternFreshnessDot";
@@ -47,6 +50,7 @@ export interface PatternTfColumnsSection {
   count?: number;
   loading?: boolean;
   error?: string | null;
+  apiError?: ApiError | null;
 }
 
 export interface PatternTfColumnsMatrixProps {
@@ -672,25 +676,53 @@ function SectionErrorRow(props: {
   section: PatternTfColumnsSection;
   onRetrySection?: (timeframe: string) => void;
 }) {
+  const degraded = () =>
+    props.section.apiError && degradedCodeCopy(props.section.apiError.code)
+      ? props.section.apiError
+      : null;
   return (
-    <Box className="flex items-center gap-2">
-      <PatternsErrorCopy
-        detail={props.section.error}
-        label={props.section.label ?? formatTfLabel(props.section.timeframe)}
-        data-testid={`patterns-matrix-all-error-${props.section.timeframe}`}
-      />
-      <Show when={props.onRetrySection}>
-        <Button
-          size="xs"
-          variant="outline"
-          onClick={() => props.onRetrySection?.(props.section.timeframe)}
-          disabled={props.section.loading}
-          data-testid={`patterns-matrix-all-retry-${props.section.timeframe}`}
-        >
-          Retry
-        </Button>
-      </Show>
-    </Box>
+    <Show
+      when={degraded()}
+      fallback={
+        <Box className="flex items-center gap-2">
+          <PatternsErrorCopy
+            detail={props.section.error}
+            label={props.section.label ?? formatTfLabel(props.section.timeframe)}
+            data-testid={`patterns-matrix-all-error-${props.section.timeframe}`}
+          />
+          <Show when={props.onRetrySection}>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => props.onRetrySection?.(props.section.timeframe)}
+              disabled={props.section.loading}
+              data-testid={`patterns-matrix-all-retry-${props.section.timeframe}`}
+            >
+              Retry
+            </Button>
+          </Show>
+        </Box>
+      }
+    >
+      {(error) => (
+        <DegradedNotice
+          layout="band"
+          class="flex-1"
+          error={error()}
+          onRetry={
+            props.onRetrySection
+              ? () => props.onRetrySection?.(props.section.timeframe)
+              : undefined
+          }
+          data-testid={`patterns-matrix-all-error-${props.section.timeframe}`}
+          retryTestId={
+            props.onRetrySection
+              ? `patterns-matrix-all-retry-${props.section.timeframe}`
+              : undefined
+          }
+        />
+      )}
+    </Show>
   );
 }
 
