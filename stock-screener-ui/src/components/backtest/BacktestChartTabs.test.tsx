@@ -248,6 +248,48 @@ describe("BacktestChartTabs chart branch", () => {
     );
   });
 
+  test("header renders a detected pattern overlay without a numeric trade_id cleanly", () => {
+    const detected = {
+      trade_id: null,
+      patterns: [{
+        pattern_id: "ascending_triangle",
+        pattern_name: "Ascending Triangle",
+        trendlines: [[
+          { t: "2026-05-07T00:00:00+05:30", price: 100 },
+          { t: "2026-05-08T00:00:00+05:30", price: 104 },
+        ]],
+      }],
+    };
+    const absent: Record<string, unknown> = { ...detected };
+    delete absent.trade_id;
+    for (const overlay of [detected, absent]) {
+      cleanup();
+      const data = chartData("RELIANCE");
+      (data as unknown as { pattern_overlays?: unknown[] }).pattern_overlays = [overlay];
+      render(
+        () => (
+          <BacktestChartTabs
+            symbols={["RELIANCE"]}
+            selectedSymbol="RELIANCE"
+            onSymbolSelect={() => {}}
+            zoomValue="all"
+            onZoomChange={() => {}}
+            chartDataMap={new Map([["RELIANCE", data]])}
+            selectedTf={null}
+            onTfChange={() => {}}
+            patternTradeId={1}
+          />
+        ),
+        { wrapper: Wrapper },
+      );
+      const label = screen.getByTestId("chart-pattern-overlay-label");
+      expect(label).toHaveTextContent("Ascending Triangle");
+      expect(label.textContent).not.toMatch(/#(undefined|null)/);
+      expect(screen.getByTestId("chart-tabs-header").textContent).not.toMatch(/#(undefined|null)/);
+      expect(label).toHaveAttribute("title", "Pattern overlay: Ascending Triangle");
+    }
+  });
+
   // The TF select is global, so the badge must not imply a per-symbol
   // timeframe by appearing only on the active tab. Every tab carries the same
   // resolved label; the per-symbol testid stays for existing consumers.

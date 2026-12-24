@@ -82,6 +82,11 @@ const ZOOM_OPTIONS = [
   { value: "1d", label: "1D" },
 ];
 
+function numericTradeId(overlay: { trade_id?: number | null } | null): number | null {
+  const id = overlay?.trade_id;
+  return typeof id === "number" && Number.isFinite(id) ? id : null;
+}
+
 /**
  * Symbol-picker button, styled like the old tab strip. It is a toggle group,
  * not a tablist: the chart below is not owned by a tabpanel, so role="tab"
@@ -156,7 +161,16 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
           .filter((name): name is string => Boolean(name)),
       ),
     ];
-    return names.length ? `#${overlay.trade_id} ${names.join(" + ")}` : "";
+    if (!names.length) return "";
+    const tradeId = numericTradeId(overlay);
+    return tradeId == null ? names.join(" + ") : `#${tradeId} ${names.join(" + ")}`;
+  });
+  const activePatternTitle = createMemo(() => {
+    const label = activePatternLabel();
+    if (!label) return "";
+    return numericTradeId(activePatternOverlay()) == null
+      ? `Pattern overlay: ${label}`
+      : `Pattern overlay: trade ${label}`;
   });
 
   return (
@@ -212,7 +226,7 @@ export function BacktestChartTabs(props: BacktestChartTabsProps) {
           <Show when={activePatternLabel()}>
             <span
               data-testid="chart-pattern-overlay-label"
-              title={`Pattern overlay: trade ${activePatternLabel()}`}
+              title={activePatternTitle()}
               class="hidden shrink-0 items-center gap-1 whitespace-nowrap font-mono text-ui-micro min-[1360px]:inline-flex"
               style={{ color: palette.TEXT_MUTED }}
             >

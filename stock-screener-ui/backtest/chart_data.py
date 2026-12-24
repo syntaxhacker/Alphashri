@@ -7,7 +7,9 @@ Converts backtest results to ECharts-compatible format for visualization.
 from bisect import bisect_right
 from collections import OrderedDict
 from copy import deepcopy
+from dataclasses import asdict, is_dataclass
 from datetime import datetime
+import logging
 import math
 from typing import Dict, List, Optional, Union
 from pathlib import Path
@@ -16,6 +18,12 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import config
+
+logger = logging.getLogger(__name__)
+
+# Cap for chart-detected pattern overlays: keep only the latest few hits so a
+# long backtest window cannot bloat the chart payload.
+_DETECTED_OVERLAY_CAP = 3
 
 
 def _format_index_times(index) -> tuple[list[str], list[str], list[str]]:
@@ -634,6 +642,74 @@ def format_trade_markers(trades: List[Dict], candles: Optional[List[Dict]] = Non
     return markers
 
 
+def _normalize_pattern_geometry(raw: Dict) -> Optional[Dict]:
+    """Flatten one detector hit / ``pattern_geometry`` dict to chart overlay shape."""
+    if not isinstance(raw, dict):
+        return None
+    pid = str(raw.get("pattern_id") or "").strip()
+    if not pid:
+        return None
+    trendlines: List[List[Dict]] = []
+    raw_lines = raw.get("trendlines")
+    if isinstance(raw_lines, (list, tuple)):
+        for line in raw_lines:
+            if not isinstance(line, (list, tuple)):
+                continue
+            points = []
+            for point in line:
+                if not isinstance(point, dict):
+                    continue
+                stamp = point.get("t")
+                try:
+                    price = float(point.get("price"))
+                except (TypeError, ValueError):
+                    continue
+                if stamp is None or not math.isfinite(price):
+                    continue
+                points.append({"t": str(stamp), "price": price})
+            if len(points) >= 2:
+                trendlines.append(points)
+    pivots: List[Dict] = []
+    raw_pivots = raw.get("pivots")
+    if isinstance(raw_pivots, (list, tuple)):
+        for point in raw_pivots:
+            if not isinstance(point, dict):
+                continue
+            stamp = point.get("t")
+            try:
+                price = float(point.get("price"))
+            except (TypeError, ValueError):
+                continue
+            if stamp is None or not math.isfinite(price):
+                continue
+            item = {"t": str(stamp), "price": price}
+            if point.get("kind") in ("high", "low"):
+                item["kind"] = point["kind"]
+            pivots.append(item)
+    pattern: Dict = {
+        "pattern_id": pid,
+        "pattern_name": str(raw.get("pattern_name") or pid),
+        "trendlines": trendlines,
+        "pivots": pivots,
+    }
+    for key in ("direction", "status", "quality", "start_date", "end_date", "notes"):
+        value = raw.get(key)
+        if value not in (None, ""):
+            pattern[key] = str(value)
+    for key in (
+        "confidence", "start_price", "end_price", "breakout_level",
+        "target", "stop", "rr",
+    ):
+        value = raw.get(key)
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(number):
+            pattern[key] = number
+    return pattern
+
+
 def extract_pattern_overlays(trades: List[Dict]) -> List[Dict]:
     """Pattern boundary geometry for each trade, keyed by 1-based trade_id.
 
@@ -656,70 +732,9 @@ def extract_pattern_overlays(trades: List[Dict]) -> List[Dict]:
             continue
         patterns: List[Dict] = []
         for raw in raw_patterns:
-            if not isinstance(raw, dict):
-                continue
-            pid = str(raw.get("pattern_id") or "").strip()
-            if not pid:
-                continue
-            trendlines: List[List[Dict]] = []
-            raw_lines = raw.get("trendlines")
-            if isinstance(raw_lines, (list, tuple)):
-                for line in raw_lines:
-                    if not isinstance(line, (list, tuple)):
-                        continue
-                    points = []
-                    for point in line:
-                        if not isinstance(point, dict):
-                            continue
-                        stamp = point.get("t")
-                        try:
-                            price = float(point.get("price"))
-                        except (TypeError, ValueError):
-                            continue
-                        if stamp is None or not math.isfinite(price):
-                            continue
-                        points.append({"t": str(stamp), "price": price})
-                    if len(points) >= 2:
-                        trendlines.append(points)
-            pivots: List[Dict] = []
-            raw_pivots = raw.get("pivots")
-            if isinstance(raw_pivots, (list, tuple)):
-                for point in raw_pivots:
-                    if not isinstance(point, dict):
-                        continue
-                    stamp = point.get("t")
-                    try:
-                        price = float(point.get("price"))
-                    except (TypeError, ValueError):
-                        continue
-                    if stamp is None or not math.isfinite(price):
-                        continue
-                    item = {"t": str(stamp), "price": price}
-                    if point.get("kind") in ("high", "low"):
-                        item["kind"] = point["kind"]
-                    pivots.append(item)
-            pattern: Dict = {
-                "pattern_id": pid,
-                "pattern_name": str(raw.get("pattern_name") or pid),
-                "trendlines": trendlines,
-                "pivots": pivots,
-            }
-            for key in ("direction", "status", "quality", "start_date", "end_date", "notes"):
-                value = raw.get(key)
-                if value not in (None, ""):
-                    pattern[key] = str(value)
-            for key in (
-                "confidence", "start_price", "end_price", "breakout_level",
-                "target", "stop", "rr",
-            ):
-                value = raw.get(key)
-                try:
-                    number = float(value)
-                except (TypeError, ValueError):
-                    continue
-                if math.isfinite(number):
-                    pattern[key] = number
-            patterns.append(pattern)
+            pattern = _normalize_pattern_geometry(raw)
+            if pattern is not None:
+                patterns.append(pattern)
         if not patterns:
             continue
         overlays.append({
@@ -731,6 +746,139 @@ def extract_pattern_overlays(trades: List[Dict]) -> List[Dict]:
             "patterns": patterns,
         })
     return overlays
+
+
+def _pattern_timeframe_for_backtest(timeframe, candles_df=None) -> Optional[str]:
+    """Map a backtest timeframe (minutes, float or id) to a chart_patterns tf id."""
+    try:
+        from chart_patterns.timeframes import TIMEFRAMES, get_timeframe, resolve_timeframe_id
+    except Exception:
+        return None
+
+    candidate = timeframe
+    if candidate is None and candles_df is not None and getattr(candles_df, "empty", True) is False:
+        try:
+            index = pd.DatetimeIndex(candles_df.index)
+            if len(index) >= 2:
+                delta_min = (index[1] - index[0]).total_seconds() / 60
+                if float(delta_min).is_integer() and delta_min > 0:
+                    candidate = int(delta_min)
+        except Exception:
+            candidate = None
+    if candidate is None or isinstance(candidate, bool):
+        return None
+
+    minutes_to_id = {spec.minutes: spec.id for spec in TIMEFRAMES}
+    minutes: Optional[int] = None
+    if isinstance(candidate, (int, float)):
+        if float(candidate).is_integer():
+            minutes = int(candidate)
+    elif isinstance(candidate, str):
+        text = candidate.strip()
+        if text.lower() in ("daily", "day", "1d", "d"):
+            return "1D"
+        try:
+            minutes = int(float(text))
+        except ValueError:
+            try:
+                tf_id = resolve_timeframe_id(text)
+                get_timeframe(tf_id)
+                return tf_id
+            except ValueError:
+                return None
+    else:
+        return None
+
+    tf_id = minutes_to_id.get(minutes) if minutes is not None else None
+    if tf_id is None:
+        return None
+    try:
+        get_timeframe(tf_id)
+        return tf_id
+    except ValueError:
+        return None
+
+
+def _detected_pattern_key(pattern: Dict) -> tuple:
+    lines = pattern.get("trendlines") or []
+    first_point = lines[0][0] if lines and lines[0] else {}
+    return (
+        pattern.get("pattern_id"),
+        pattern.get("start_date"),
+        pattern.get("end_date"),
+        first_point.get("t"),
+        first_point.get("price"),
+    )
+
+
+def extract_detected_pattern_overlays(
+    candles_df,
+    timeframe,
+    symbol: str,
+    trade_overlays: Optional[List[Dict]] = None,
+) -> List[Dict]:
+    """Detect chart patterns on backtest candles, in the trade-overlay shape.
+
+    Returns one bundle with ``trade_id: None`` holding at most
+    ``_DETECTED_OVERLAY_CAP`` newest detected hits (sorted by ``end_date``),
+    excluding hits already carried by trade ``pattern_geometry``. Unknown
+    timeframes, short frames and detector errors return ``[]`` so pattern
+    detection can never break a backtest chart.
+    """
+    if candles_df is None or not isinstance(candles_df, pd.DataFrame) or candles_df.empty:
+        return []
+    tf_str = _pattern_timeframe_for_backtest(timeframe, candles_df)
+    if tf_str is None:
+        return []
+    try:
+        from chart_patterns.engine import detect_patterns
+
+        hits = detect_patterns(candles_df, tf_str, str(symbol or ""))
+    except Exception:
+        logger.debug(
+            "backtest chart pattern detection skipped (symbol=%s timeframe=%s)",
+            symbol, tf_str, exc_info=True,
+        )
+        return []
+    if not hits:
+        return []
+
+    seen = {
+        _detected_pattern_key(pattern)
+        for overlay in (trade_overlays or [])
+        if isinstance(overlay, dict)
+        for pattern in (overlay.get("patterns") or [])
+        if isinstance(pattern, dict)
+    }
+    patterns: List[Dict] = []
+    for hit in hits:
+        raw = (
+            hit if isinstance(hit, dict)
+            else asdict(hit) if is_dataclass(hit)
+            else None
+        )
+        pattern = _normalize_pattern_geometry(raw)
+        if pattern is None:
+            continue
+        key = _detected_pattern_key(pattern)
+        if key in seen:
+            continue
+        seen.add(key)
+        patterns.append(pattern)
+    if not patterns:
+        return []
+    patterns.sort(
+        key=lambda p: (str(p.get("end_date") or ""), float(p.get("confidence") or 0.0)),
+        reverse=True,
+    )
+    return [{
+        "trade_id": None,
+        "pattern_id": None,
+        "pattern_name": None,
+        "signal_date": None,
+        "match_mode": None,
+        "patterns": patterns[:_DETECTED_OVERLAY_CAP],
+    }]
 
 
 def extract_pivot_levels(trades: List[Dict]) -> List[Dict]:
@@ -1054,6 +1202,15 @@ def build_chart_data_for_symbol(
             return result
 
     candles = format_candle_data(candles_df)
+    if timeframe is None and len(candles) >= 2:
+        try:
+            _t0 = datetime.fromisoformat(candles[0]['time'])
+            _t1 = datetime.fromisoformat(candles[1]['time'])
+            _delta_min = (_t1 - _t0).total_seconds() / 60
+            timeframe = int(_delta_min) if float(_delta_min).is_integer() and _delta_min > 0 else (_delta_min if _delta_min > 0 else None)
+        except Exception:
+            timeframe = None
+
     # The candle window is the chart's x-axis; a trade outside it cannot be
     # drawn, so markers/overlays/levels all come from the same clipped list.
     trades = clip_trades_to_window(trades, [c['time'] for c in candles])
@@ -1063,6 +1220,11 @@ def build_chart_data_for_symbol(
     orb_zones = [or_sessions[date] for date in sorted(or_sessions)]
     trade_markers = format_trade_markers(trades, candles, or_sessions)
     pattern_overlays = extract_pattern_overlays(trades)
+    detected = extract_detected_pattern_overlays(
+        candles_df, timeframe, symbol, pattern_overlays
+    )
+    if detected:
+        pattern_overlays = [*pattern_overlays, *detected]
     pivot_levels = extract_pivot_levels(trades)
 
     if include_52w_line and len(candles) >= 252:
@@ -1076,15 +1238,6 @@ def build_chart_data_for_symbol(
     else:
         start_date = None
         end_date = None
-
-    if timeframe is None and len(candles) >= 2:
-        try:
-            _t0 = datetime.fromisoformat(candles[0]['time'])
-            _t1 = datetime.fromisoformat(candles[1]['time'])
-            _delta_min = (_t1 - _t0).total_seconds() / 60
-            timeframe = int(_delta_min) if float(_delta_min).is_integer() and _delta_min > 0 else (_delta_min if _delta_min > 0 else None)
-        except Exception:
-            timeframe = None
 
     result = {
         'symbol': symbol,
