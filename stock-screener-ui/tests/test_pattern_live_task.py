@@ -1181,10 +1181,11 @@ def test_sink_name_loader_failure_saves_without_name(monkeypatch, tmp_path):
     assert not batches[0][0][1][0].get("name")
 
 
-def test_pattern_live_poll_symbols_intersects_preserving_order():
+def test_pattern_live_poll_symbols_intersects_in_shared_tier_order():
     from api_server_fastapi import _pattern_live_poll_symbols
 
-    tiers = {"AAA": "T0", "BBB": "T2", "CCC": "T4"}
+    # Insertion order is deliberately different from the shared tier/name order.
+    tiers = {"CCC": "T4", "AAA": "T0", "BBB": "T2"}
     assert _pattern_live_poll_symbols(tiers, {"CCC", "AAA"}) == ["AAA", "CCC"]
     assert _pattern_live_poll_symbols(tiers, set()) == []
     assert _pattern_live_poll_symbols(tiers, None) == []

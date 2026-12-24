@@ -422,6 +422,11 @@ def test_seed_queue_orders_t0_to_t4_then_symbol():
     assert [sym for sym, _tier in _pattern_live_seed_queue(tiers, deprioritize={"AAA"})] == [
         "EEE", "CCC", "ZZZ", "BBB", "DDD", "AAA",
     ]
+    # Active patterns use the same shared order as polling; a failed active
+    # symbol still rotates behind every non-deferred symbol.
+    assert [sym for sym, _tier in _pattern_live_seed_queue(
+        tiers, deprioritize={"DDD"}, priority=("DDD", "BBB")
+    )] == ["AAA", "EEE", "BBB", "CCC", "ZZZ", "DDD"]
     assert _pattern_live_seed_queue({}) == []
 
 
