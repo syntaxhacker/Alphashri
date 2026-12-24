@@ -1302,14 +1302,55 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
       universe: universe ?? undefined,
     };
     supersedeLoad(signatureFor(symbol, tf, { asOf, fromDate, market, lookbackBars, universe }));
-    const cached =
-      readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "p", cacheOptions)) ??
-      readCachedSymbolChart(fullscreenChartCacheKey(symbol, tf, "l", cacheOptions));
+    const pEntry = readCachedSymbolChartEntry(
+      fullscreenChartCacheKey(symbol, tf, "p", cacheOptions),
+    );
+    const lEntry = readCachedSymbolChartEntry(
+      fullscreenChartCacheKey(symbol, tf, "l", cacheOptions),
+    );
+    const cached = pEntry?.chart ?? lEntry?.chart;
+    // A different tab visited in this session is served straight from the
+    // fresh cache: no network refetch and no loading flicker. Freshness is
+    // invalidated for stale/appended payloads, so those still revalidate. A
+    // present-but-stale pattern phase must not be bypassed by a fresh candle
+    // phase (an appended detection frame invalidates the whole revisit).
+    const freshCached = pEntry
+      ? pEntry.fresh
+        ? pEntry.chart
+        : null
+      : lEntry?.fresh
+        ? lEntry.chart
+        : null;
     const cachedHits = cached
       ? sortHitsNewest(retainHitsForTimeframe(cached.hits ?? [], tf))
       : [];
     const cachedFrame = cached?.candles?.length ? cached : null;
     stopLivePoll();
+    if (freshCached) {
+      const freshFrame = freshCached.candles?.length ? freshCached : null;
+      setFullscreen((prev) =>
+        prev
+          ? {
+              ...prev,
+              timeframe: tf,
+              hit: keptHit ?? cachedHits[0] ?? null,
+              hits: cachedHits.length ? cachedHits : keptHits,
+              candles: freshCached.candles ?? [],
+              overlays: [],
+              indicators: freshFrame ? freshFrame.indicators ?? null : null,
+              srZones: freshFrame ? freshFrame.sr_zones ?? [] : [],
+              loading: false,
+              patternsLoading: false,
+              ...staleFields(freshCached, market),
+              ...chartProblem(freshCached),
+              livePrice: null,
+              liveChange: null,
+            }
+          : prev,
+      );
+      if (asOf == null && market !== "usa") startLivePoll(symbol, token);
+      return;
+    }
     setFullscreen((prev) =>
       prev
         ? {
@@ -1317,9 +1358,10 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
             timeframe: tf,
             hit: keptHit ?? cachedHits[0] ?? null,
             hits: cachedHits.length ? cachedHits : keptHits,
-            // Seed the new frame from cache; otherwise keep the painted series
-            // until the new one lands (the skeleton stays confined to the chart).
-            candles: cached ? cached.candles ?? [] : prev.candles,
+            // Only a frame cached for THIS symbol+timeframe may paint under the
+            // new label; never carry the previous timeframe's candles over. The
+            // chart then shows its honest loading skeleton until data lands.
+            candles: cached ? cached.candles ?? [] : [],
             overlays: [],
             // Never carry the previous timeframe's studies onto the new frame:
             // without a cached bundle the rows must report No data until the

@@ -1112,9 +1112,8 @@ describe("usePatternFullscreen timeframe switch integrity", () => {
     expect(api.fullscreen()?.timeframe).toBe("5m");
     expect(api.fullscreen()?.hit).toBeNull();
     expect(api.fullscreen()?.hits).toEqual([]);
-    // The old series stays painted until the new frame lands (shared SWR
-    // behaviour with the page), so the chart never blanks mid-switch.
-    expect(api.fullscreen()?.candles).toHaveLength(1);
+    // Honest loading: the old series must not sit under the new 5m label.
+    expect(api.fullscreen()?.candles).toEqual([]);
 
     // Phase 1 echoes the old daily hit: the candles-only patch must not adopt it.
     phase1.resolve({

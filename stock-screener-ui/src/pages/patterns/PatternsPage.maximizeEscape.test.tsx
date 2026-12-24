@@ -445,7 +445,9 @@ describe("PatternsPage fullscreen state wiring", () => {
       // no full-results skeleton replaces it while candles are pending.
       expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
       expect(screen.queryByTestId("patterns-loading")).not.toBeInTheDocument();
-      expect(screen.getByTestId("dock-chart-skeleton")).toBeInTheDocument();
+      // Body mounts on the deferred double-rAF frame; wait for it before
+      // asserting the in-body skeleton/identity slot.
+      expect(await screen.findByTestId("dock-chart-skeleton")).toBeInTheDocument();
       expect(screen.getByTestId("dock-panel-identity")).toBeInTheDocument();
 
       resolveChart({
@@ -536,7 +538,7 @@ describe("PatternsPage fullscreen state wiring", () => {
 
       fireEvent.click(screen.getByTestId("patterns-list-chart-IRCON"));
       expect(await screen.findByTestId("patterns-chart-dock", {}, { timeout: 10000 })).toBeInTheDocument();
-      expect(screen.getByTestId("dock-chart-skeleton")).toBeInTheDocument();
+      expect(await screen.findByTestId("dock-chart-skeleton")).toBeInTheDocument();
       expect(screen.getByTestId("patterns-list")).toBeInTheDocument();
 
       // Maximize mid-flight: the modal takes over the same pending selection
@@ -641,13 +643,18 @@ describe("PatternsPage fullscreen state wiring", () => {
       await waitFor(() =>
         expect(screen.getByTestId("patterns-chart-position")).toHaveTextContent("1 / 2"),
       );
-      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("Falling Wedge");
+      // The chart body mounts on the deferred frame; wait for the hit panel.
+      await waitFor(() =>
+        expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("Falling Wedge"),
+      );
 
       fireEvent.click(screen.getByTestId("patterns-chart-prev"));
       await waitFor(() =>
         expect(screen.getByTestId("patterns-chart-position")).toHaveTextContent("2 / 2"),
       );
-      expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("Rising Wedge");
+      await waitFor(() =>
+        expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("Rising Wedge"),
+      );
     } finally {
       vi.unstubAllGlobals();
     }

@@ -568,6 +568,24 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
     expect(screen.queryByText("No chart data")).toBeNull();
     expect(screen.queryByTestId("chart-empty-reason")).toBeNull();
+    expect(screen.queryByTestId("chart-error-retry")).toBeNull();
+  });
+
+  test("painted-candles error banner offers Retry when the host provides onRetry", () => {
+    const onRetry = vi.fn();
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        chartError="request_failed"
+        chartNote="Could not refresh IRCON 1D."
+        onRetry={onRetry}
+      />
+    ));
+    fireEvent.click(screen.getByTestId("chart-error-retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    // The painted series stays in place while the retry is requested.
+    expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
   });
 
   // V462: header rows are stacked — symbol alone, then pattern+badges, then

@@ -1230,6 +1230,18 @@ function FullscreenTV(props: {
               {props.chartNote}
             </Text>
           </Show>
+          <Show when={props.onRetry}>
+            <Button
+              size="xs"
+              variant="outline"
+              leftSection={<IconRefresh size={12} />}
+              onClick={() => props.onRetry?.()}
+              data-testid="chart-error-retry"
+              className="ml-auto"
+            >
+              Retry
+            </Button>
+          </Show>
         </Box>
       </Show>
       <Box className="relative flex min-h-0 flex-1">
