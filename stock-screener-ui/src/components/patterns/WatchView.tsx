@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show, untrack, type Accessor } from "solid-js";
+import { For, createEffect, createMemo, createSignal, onCleanup, onMount, Show, untrack, type Accessor } from "solid-js";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import {
   ActionIcon,
@@ -6,9 +6,9 @@ import {
   Badge,
   Box,
   CopyButton,
-  Loader,
   NumberInput,
   Select,
+  Skeleton,
   Switch,
   Text,
   TextInput,
@@ -59,6 +59,8 @@ export const WATCH_GATE_DEBOUNCE_MS = 300;
  * the stream is never aborted because of it.
  */
 export const WATCH_SLOW_HINT_MS = 8000;
+/** Skeleton row count while the first snapshot streams in. */
+const WATCH_SKELETON_ROWS = 6;
 /** Watch rows are derived from the scan, so removal is a persisted exclusion. */
 export const WATCH_DISMISSED_STORAGE_KEY = "alphashri.patternWatchDismissed";
 
@@ -607,6 +609,8 @@ export function WatchView(props: WatchViewProps) {
 
   const [setups, setSetups] = createSignal<WatchSetup[]>([]);
   const [setupsError, setSetupsError] = createSignal<string | null>(null);
+  const [setupsResolved, setSetupsResolved] = createSignal(false);
+  const [setupsLoading, setSetupsLoading] = createSignal(false);
   const [setup, setSetup] = createSignal("breakout");
   const [relVol, setRelVol] = createSignal<number | string>(WATCH_DEFAULT_MIN_REL_VOLUME);
   const [relVolDefaulted, setRelVolDefaulted] = createSignal(false);
@@ -694,12 +698,16 @@ export function WatchView(props: WatchViewProps) {
     const timer = window.setTimeout(() => setShowSlowHint(true), WATCH_SLOW_HINT_MS);
     onCleanup(() => window.clearTimeout(timer));
   });
-  onMount(() => {
-    let active = true;
-    fetchWatchSetups()
+  let setupsRequestRef = 0;
+  const loadSetups = (force = false) => {
+    const token = ++setupsRequestRef;
+    setSetupsLoading(true);
+    setSetupsError(null);
+    fetchWatchSetups(force)
       .then((list) => {
-        if (!active) return;
+        if (token !== setupsRequestRef) return;
         setSetupsError(null);
+        setSetupsResolved(true);
         setSetups(list);
         const current = list.find((s) => s.id === "breakout") ?? list[0] ?? null;
         if (current) {
@@ -711,16 +719,23 @@ export function WatchView(props: WatchViewProps) {
         }
       })
       .catch((err) => {
-        if (!active) return;
+        if (token !== setupsRequestRef) return;
         setSetups([]);
+        setSetupsResolved(true);
         setSetupsError(
           err instanceof Error && err.message
             ? err.message
             : "Failed to load watch setups",
         );
+      })
+      .finally(() => {
+        if (token === setupsRequestRef) setSetupsLoading(false);
       });
+  };
+  onMount(() => {
+    loadSetups();
     onCleanup(() => {
-      active = false;
+      setupsRequestRef += 1;
     });
   });
 
@@ -895,7 +910,29 @@ export function WatchView(props: WatchViewProps) {
     onCleanup(() => window.clearInterval(timer));
   });
 
-  const setupOptions = createMemo(() => setups().map((s) => ({ value: s.id, label: s.label })));
+  const setupOptions = createMemo(() => {
+    // Preserve the default breakout entry first, then sort the rest so a
+    // shuffled registry never reorders the picker between polls.
+    const sorted = [...setups()].sort((a, b) => {
+      const rank = (id: string) => (id === "breakout" ? 0 : 1);
+      return rank(a.id) - rank(b.id) || a.label.localeCompare(b.label);
+    });
+    return sorted.map((s) => {
+      const kind = (s as WatchSetup & { kind?: string | null }).kind;
+      const group =
+        kind === "pattern"
+          ? "Pattern setups"
+          : kind === "computed"
+            ? "Computed screens"
+            : kind ?? undefined;
+      return { value: s.id, label: s.label, group };
+    });
+  });
+  const timeframeLabel = createMemo(() => {
+    const match = timeframes().find((tf) => tf.id === timeframe());
+    return match?.label || timeframe();
+  });
+  const noSetups = () => setupsResolved() && !setupsError() && setups().length === 0;
   const universeOptions = createMemo(() => {
     const list = universes();
     const options =
@@ -1011,6 +1048,26 @@ export function WatchView(props: WatchViewProps) {
     const time = at ? formatTimeOnlyIst(at) : null;
     return { reason, time, title: `${reason}${time ? ` · status ${time} IST` : ""}` };
   });
+
+  const emptyReason = createMemo(() => {
+    const pause = seedPause();
+    if (pause) return `Live seeding paused: ${pause.title}.`;
+    const status = props.liveStatus?.() ?? null;
+    if (status && liveLoopPhase(status) === "disabled") {
+      return "Live seeding is off on this server — watch rows still refresh on demand.";
+    }
+    return null;
+  });
+  const emptyTitle = () =>
+    noSetups()
+      ? "No watch setups are configured on this server."
+      : `No ${activeSetup()?.label ?? setup()} candidates right now.`;
+  const scopeLabel = () =>
+    noSetups()
+      ? `${universeLabel(universe())} · ${timeframeLabel()}`
+      : `${universeLabel(universe())} · ${timeframeLabel()} · ${activeSetup()?.label ?? setup()}`;
+  const setupCountLabel = () =>
+    `${formatNumberIN(setups().length)} ${setups().length === 1 ? "setup" : "setups"}`;
 
   const { copyMsg, copyFailed, copyRows, copySymbols } = useCopyFeedback();
   const handleCopyCsv = () => {
@@ -1213,6 +1270,25 @@ export function WatchView(props: WatchViewProps) {
           size="xs"
           c="dimmed"
           className="shrink-0 whitespace-nowrap"
+          data-testid="watch-timeframe-label"
+        >
+          {`TF ${timeframeLabel()}`}
+        </Text>
+        <Show when={setups().length > 0}>
+          <Text
+            size="xs"
+            c="dimmed"
+            className="shrink-0 whitespace-nowrap"
+            data-testid="watch-setup-count"
+          >
+            {setupCountLabel()}
+          </Text>
+        </Show>
+        <Text
+          size="xs"
+          c="dimmed"
+          className="shrink-0 whitespace-nowrap"
+          title={`${formatNumberIN(filtered().length)} of ${formatNumberIN(items().length)} rows visible`}
           data-testid="watch-count"
         >
           {countLabel()}
@@ -1353,16 +1429,31 @@ export function WatchView(props: WatchViewProps) {
           color="error"
           data-testid="watch-error"
           action={
-            error() ? (
-              <button
-                type="button"
-                onClick={() => void load(items().length > 0)}
-                disabled={loading() || refreshing() || streaming()}
-                data-testid="watch-error-retry"
-                className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Retry
-              </button>
+            error() || setupsError() ? (
+              <ToolbarRow gap={4} wrap={false}>
+                <Show when={error()}>
+                  <button
+                    type="button"
+                    onClick={() => void load(items().length > 0)}
+                    disabled={loading() || refreshing() || streaming()}
+                    data-testid="watch-error-retry"
+                    className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Retry
+                  </button>
+                </Show>
+                <Show when={setupsError()}>
+                  <button
+                    type="button"
+                    onClick={() => loadSetups(true)}
+                    disabled={setupsLoading()}
+                    data-testid="watch-setups-retry"
+                    className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Retry setups
+                  </button>
+                </Show>
+              </ToolbarRow>
             ) : undefined
           }
         >
@@ -1425,11 +1516,22 @@ export function WatchView(props: WatchViewProps) {
                 data-testid="watch-empty"
                 className="flex flex-col items-center gap-2 rounded-fin border border-dashed border-fin-border bg-fin-surface px-4 py-12 text-center"
               >
-                <Text size="sm" c="dimmed">
-                  No breakout candidates right now.
+                <Text size="sm" c="dimmed" data-testid="watch-empty-title">
+                  {emptyTitle()}
                 </Text>
+                <Text size="xs" c="dimmed" data-testid="watch-empty-what">
+                  Watch screens the selected universe for pattern setups and lists stocks
+                  approaching their trigger level.
+                </Text>
+                <Show when={emptyReason()}>
+                  {(reason) => (
+                    <Text size="xs" c="warning" data-testid="watch-empty-reason">
+                      {reason()}
+                    </Text>
+                  )}
+                </Show>
                 <Text size="xs" c="dimmed">
-                  {`${universeLabel(universe())} · ${timeframe()} · ${activeSetup()?.label ?? setup()}`}
+                  {scopeLabel()}
                 </Text>
                 <ToolbarRow gap={8} justify="center" wrap={false}>
                   <button
@@ -1441,14 +1543,29 @@ export function WatchView(props: WatchViewProps) {
                   >
                     Refresh
                   </button>
-                  <button
-                    type="button"
-                    onClick={focusSetupSelect}
-                    data-testid="watch-empty-change-setup"
-                    className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt"
+                  <Show
+                    when={!noSetups()}
+                    fallback={
+                      <button
+                        type="button"
+                        onClick={() => loadSetups(true)}
+                        disabled={setupsLoading()}
+                        data-testid="watch-empty-reload-setups"
+                        className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Reload setups
+                      </button>
+                    }
                   >
-                    Change setup
-                  </button>
+                    <button
+                      type="button"
+                      onClick={focusSetupSelect}
+                      data-testid="watch-empty-change-setup"
+                      className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt"
+                    >
+                      Change setup
+                    </button>
+                  </Show>
                 </ToolbarRow>
               </Box>
             </Show>
@@ -1459,12 +1576,40 @@ export function WatchView(props: WatchViewProps) {
           data-testid="watch-loading"
           role="status"
           aria-live="polite"
-          className="flex flex-col items-center gap-2 py-12"
+          aria-busy="true"
+          className="flex min-h-0 flex-1 flex-col gap-2 py-2"
         >
-          <Loader size="lg" />
           <Text size="sm" c="dimmed">
             Loading watch list…
           </Text>
+          <div
+            data-testid="watch-loading-skeleton"
+            aria-hidden="true"
+            className="flex min-h-0 flex-1 flex-col gap-1.5"
+          >
+            <div className="flex items-center gap-2">
+              <Skeleton h={20} w="18%" />
+              <Skeleton h={20} w="14%" />
+              <Skeleton h={20} w="14%" />
+              <Skeleton h={20} w="16%" />
+              <Skeleton h={20} w="12%" />
+            </div>
+            <For each={Array.from({ length: WATCH_SKELETON_ROWS }, (_, i) => i)}>
+              {(index) => (
+                <div
+                  data-testid={`watch-skeleton-row-${index}`}
+                  className="flex items-center gap-2"
+                >
+                  <Skeleton h={14} w="20%" />
+                  <Skeleton h={14} w="12%" />
+                  <Skeleton h={14} w="12%" />
+                  <Skeleton h={14} w="14%" />
+                  <Skeleton h={14} w="10%" />
+                  <Skeleton h={14} w="16%" />
+                </div>
+              )}
+            </For>
+          </div>
           <Show when={showSlowHint() && streaming()}>
             <Text size="xs" c="dimmed" data-testid="watch-loading-hint">
               {`Computing the ${universeLabel(universe())} screen — this can take a few seconds.`}

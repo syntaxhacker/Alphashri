@@ -33,7 +33,6 @@ import {
   ApiError,
   apiErrorFromCode,
   apiErrorFromResponse,
-  humanMessageForApiCode,
   isAbortError,
   parseErrorBody,
   rateLimitMessage,
@@ -724,6 +723,9 @@ function createIdleWatchdog(timeoutMs: number, onExpire: () => void) {
  */
 export const WATCH_STREAM_IDLE_TIMEOUT_MS = 15_000;
 
+/** Bound for the REST snapshot fallback so a hung fetch cannot pin the loader. */
+export const WATCH_FETCH_TIMEOUT_MS = 15_000;
+
 /**
  * Stream breakout-watch rows (`GET /watch/stream`): `meta` carries the setup
  * echo + gate up front, then one `item` per row, then `done`. Same transport
@@ -935,10 +937,11 @@ export async function fetchWatch(
   query: WatchQuery,
   signal?: AbortSignal,
 ): Promise<WatchPayload> {
-  const data = await getJson<WatchPayload>(
+  const data = await getJsonWithTimeout<WatchPayload>(
     `${CHART_PATTERNS_BASE}/watch${buildWatchQuery(query)}`,
     "Failed to fetch breakout watch",
-    signal,
+    "Breakout watch timed out",
+    { signal, timeoutMs: WATCH_FETCH_TIMEOUT_MS },
   );
   return { ...data, items: data.items ?? [] };
 }
