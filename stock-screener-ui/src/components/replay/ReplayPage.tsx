@@ -1,4 +1,4 @@
-import { createEffect, Show } from "solid-js";
+import { createEffect, onCleanup, Show } from "solid-js";
 import { useReplayState } from "./useReplayState";
 import { ReplayConfigBar } from "./ReplayConfig";
 import { ReplayStats } from "./ReplayStats";
@@ -10,6 +10,26 @@ import type { ReplayTrade } from "../../types/replay";
 type ReplayStateHandle = ReturnType<typeof useReplayState>;
 type ChartRef = { zoomToTrade: (entryTime: string, exitTime: string) => void } | null;
 
+/**
+ * Deferred zoom work must not outlive the page: keep every pending timer in a
+ * set and clear the whole set on dispose so a late callback can't touch a
+ * disposed chart handle.
+ */
+function useDisposableTimeout() {
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  onCleanup(() => {
+    for (const timer of timers) clearTimeout(timer);
+    timers.clear();
+  });
+  return (callback: () => void, ms: number) => {
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      callback();
+    }, ms);
+    timers.add(timer);
+  };
+}
+
 function ReplayPageContent(
   props: {
     handle: ReplayStateHandle;
@@ -19,6 +39,7 @@ function ReplayPageContent(
 ) {
   const state = () => props.handle.state();
   const handleTradeClick = props.onTradeClick;
+  const scheduleTimeout = useDisposableTimeout();
 
   return (
     <Box
@@ -41,6 +62,7 @@ function ReplayPageContent(
         <ReplayConfigBar
           config={state().config}
           isRunning={state().isRunning}
+          retryAfterMs={state().retryAfterMs ?? null}
           setConfig={props.handle.setConfig}
           startReplay={props.handle.startReplay}
           stopReplay={props.handle.stopReplay}
@@ -82,7 +104,7 @@ function ReplayPageContent(
             const trade = state().trades.find((t: ReplayTrade) => t.id === tradeId);
             if (trade) {
               props.handle.setHighlightedTrade(tradeId);
-              setTimeout(() => props.chartRef.current?.zoomToTrade(trade.entry_time, trade.exit_time), 100);
+              scheduleTimeout(() => props.chartRef.current?.zoomToTrade(trade.entry_time, trade.exit_time), 100);
             }
           }}
           onTradeRowClick={handleTradeClick}
@@ -102,11 +124,12 @@ function ReplayPageContent(
 export function ReplayPage() {
   const replay = useReplayState();
   const chartRef: { current: ChartRef } = { current: null };
+  const scheduleTimeout = useDisposableTimeout();
 
   const handleTradeClick = (trade: ReplayTrade) => {
     replay.setSelectedSymbol(trade.symbol);
     replay.setHighlightedTrade(trade.id);
-    setTimeout(() => {
+    scheduleTimeout(() => {
       chartRef.current?.zoomToTrade(trade.entry_time, trade.exit_time);
     }, 200);
   };

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi import WebSocketDisconnect
@@ -39,6 +40,7 @@ class FakeWebSocket:
         self.sent: list[dict] = []
         self.closed = None
         self.accepted = False
+        self.headers: dict[str, str] = {}
         self._disconnected = asyncio.Event()
 
     async def accept(self):
@@ -249,6 +251,28 @@ async def test_upstream_error_surfaces_reconnecting_then_reconnects(monkeypatch)
     await _wait_for(lambda: _has_state(ws, "connected"))
     await _stop(task)
 
+
+
+async def test_pump_never_pins_the_default_executor(monkeypatch):
+    """An idle pump must not park a shared executor worker.
+
+    It used to await ``run_in_executor(None, q.get)``; with every default
+    worker parked in that wait, unrelated ``asyncio.to_thread`` callers starve.
+    """
+    hub, adapters, calls = _hub_harness(monkeypatch)
+    _patch_token(monkeypatch)
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=1))
+    ws = FakeWebSocket()
+
+    task = asyncio.create_task(fyers_ws.ws_fyers_ticks(ws, symbol="NIFTY", token=_TOKEN))
+    try:
+        await _wait_for(lambda: hub.subscriber_count("fyers") == 1)
+        # The pump is idle waiting for ticks; the single worker must be free.
+        assert await asyncio.wait_for(
+            asyncio.to_thread(lambda: "free"), timeout=1.0
+        ) == "free"
+    finally:
+        await _stop(task)
 
 
 def test_router_registered_on_app(monkeypatch):

@@ -1,4 +1,5 @@
 import { typeSize } from "@/ui";
+import { escapeHtml } from "@/utils/html";
 import type { HeatmapStock } from "../../api/heatmap";
 import { hasLogo, logoUrl, symbolLogoUrl } from "@/config/logos";
 import { TOOLTIP_BG, TOOLTIP_BORDER, TOOLTIP_TEXT } from "../../config/colors";
@@ -330,28 +331,30 @@ export function buildStockTreemapOption(
           ? `<img src="${logoUrl(String(d.logoid))}" width="24" height="24" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:6px;border-radius:4px" alt="" />`
           : symbolForLogo
             ? `<img src="${symbolLogoUrl(symbolForLogo)}" width="24" height="24" loading="lazy" decoding="async" fetchpriority="low" style="vertical-align:middle;margin-right:6px;border-radius:4px" alt="" />`
-          : `<span style="display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;margin-right:6px;border-radius:4px;background:rgba(127,127,127,0.18);font-weight:700">${String(
-              (typeof d.nameFull === "string" && d.nameFull.trim() ? d.nameFull : d.name) || "",
-            )
-              .trim()
-              .charAt(0)
-              .toUpperCase()}</span>`;
+          : `<span style="display:inline-block;width:24px;height:24px;line-height:24px;text-align:center;margin-right:6px;border-radius:4px;background:rgba(127,127,127,0.18);font-weight:700">${escapeHtml(
+              String(
+                (typeof d.nameFull === "string" && d.nameFull.trim() ? d.nameFull : d.name) || "",
+              )
+                .trim()
+                .charAt(0)
+                .toUpperCase(),
+            )}</span>`;
         const lines = [
-          `<div style="font-weight:bold;font-size:${typeSize("label")}px">${logoHtml}${d.name}</div>`,
+          `<div style="font-weight:bold;font-size:${typeSize("label")}px">${logoHtml}${escapeHtml(d.name)}</div>`,
         ];
         // Parent (sector) nodes don't carry per-stock metrics; show stock count only.
         if (d.sectorParent) {
           lines.push(`<div style="font-size:${typeSize("micro")}px;opacity:0.8">${Number(d.stockCount ?? 0)} stocks</div>`);
           return lines.join("\n");
         }
-        lines.push(`<div style="font-size:${typeSize("micro")}px;opacity:0.8">${typeof d.nameFull === "string" && d.nameFull.trim() ? d.nameFull : d.name}</div>`);
+        lines.push(`<div style="font-size:${typeSize("micro")}px;opacity:0.8">${escapeHtml(typeof d.nameFull === "string" && d.nameFull.trim() ? d.nameFull : d.name)}</div>`);
         lines.push(`<div style="margin-top:8px">`);
         // One currency for every money row in this tooltip: the datum's own
         // when it has one, else the quote currency the metric list encodes.
         const currencyCode = tooltipCurrency(d, metrics);
         const descriptor = descriptorForCurrency(currencyCode);
         const currency = currencyFor(currencyCode);
-        lines.push(`  <div>${d.metricLabel}: <b>${d.metricValue}</b></div>`);
+        lines.push(`  <div>${escapeHtml(d.metricLabel)}: <b>${escapeHtml(d.metricValue)}</b></div>`);
         if (sizeByMetric) {
           lines.push(
             metricKey === "relative_volume"
@@ -376,7 +379,7 @@ export function buildStockTreemapOption(
           lines.push(`  <div>52W Gap: <b>${Number(d.gap52).toFixed(2)}%</b></div>`);
         }
         if (d.score != null && d.score !== "") {
-          lines.push(`  <div>Score: <b>${d.score}</b></div>`);
+          lines.push(`  <div>Score: <b>${escapeHtml(d.score)}</b></div>`);
         }
         if (d.price != null && Number.isFinite(Number(d.price)) && Number(d.price) > 0) {
           lines.push(
@@ -391,7 +394,7 @@ export function buildStockTreemapOption(
           );
         }
         if (d.sector) {
-          lines.push(`  <div>Sector: ${d.sector}</div>`);
+          lines.push(`  <div>Sector: ${escapeHtml(d.sector)}</div>`);
         }
         lines.push(`</div>`);
         return lines.join("\n");

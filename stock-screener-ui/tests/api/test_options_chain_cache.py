@@ -7,11 +7,12 @@ the contract: one upstream hit per (underlying, expiry, session state) window,
 a separate key per expiry/symbol, ``refresh=1`` bypassing, and no error caching.
 """
 
+import json
 import sys
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 
 pytestmark = pytest.mark.unit
 from fastapi.testclient import TestClient
@@ -26,6 +27,11 @@ from api import options_underlying as ou  # noqa: E402
 EXPIRY = "2026-03-17"
 CONTRACT_KEY_NIFTY = "NSE_INDEX|Nifty 50"
 CONTRACT_KEY_RELIANCE = "NSE_EQ|INE002A01018"
+
+
+def _payload(result):
+    """The route returns a pre-encoded Response; direct calls decode it."""
+    return json.loads(result.body) if isinstance(result, Response) else result
 
 
 def _chain_payload(spot: float = 25000.0) -> dict:
@@ -178,7 +184,7 @@ class TestSingleUpstreamHit:
         results = asyncio.run(fan_out())
 
         assert fake.chain_calls == 1
-        assert {r["spot"] for r in results} == {25000.0}
+        assert {_payload(r)["spot"] for r in results} == {25000.0}
 
 
 class TestKeyIsolation:
@@ -436,7 +442,7 @@ class TestSnapshotHook:
         import asyncio
 
         upstream()
-        payload = asyncio.run(op.get_option_chain("NIFTY", EXPIRY))
+        payload = _payload(asyncio.run(op.get_option_chain("NIFTY", EXPIRY)))
 
         assert payload["status"] == "ok"
         assert writer == []

@@ -9,8 +9,11 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
 
+import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
+
+pytestmark = pytest.mark.unit
 
 SEGMENT_INDEX = "ix_instruments_segment"
 COVERING_INDEX = "ix_instruments_segment_symbol_key"
@@ -44,11 +47,13 @@ def _plan(conn, sql: str) -> list[str]:
 
 
 class TestInstrumentIndexes:
-    def test_model_declares_segment_and_covering_indexes(self):
+    def test_model_declares_covering_indexes_only(self):
         from db.models.broker import Instrument
 
         names = {idx.name for idx in Instrument.__table__.indexes}
-        assert SEGMENT_INDEX in names
+        # The single-column segment index was a strict prefix of the
+        # covering indexes and is gone (DB-14).
+        assert SEGMENT_INDEX not in names
         assert COVERING_INDEX in names
 
     def test_movers_key_lookup_uses_covering_index(self, test_db_engine):

@@ -208,7 +208,7 @@ export function TanStackTable<T>(props: TableProps<T> & TanStackTableStateProps)
     let found = false;
     for (const item of win.visibleItems()) {
       if (item.kind !== "row") continue;
-      const index = item.frame().index;
+      const index = item.index();
       if (first < 0) first = index;
       if (index === active) {
         found = true;

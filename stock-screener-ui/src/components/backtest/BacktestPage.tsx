@@ -12,24 +12,26 @@ import {
   IconTimeline,
   IconTrade,
 } from "@/components/common/Icons";
-import { createMemo, createSignal, createEffect, Show, For, lazy, Suspense, onCleanup, onMount, on } from "solid-js";
+import { createMemo, createSignal, createEffect, Show, For, lazy, onCleanup, onMount, on } from "solid-js";
 import type { JSX } from "solid-js";
 import { useTablePrefs } from "../common/useTablePrefs";
+import { LazyBoundary } from "@/components/common/LazyBoundary";
 import { useStoreSnapshot } from "../paper-trading/storeSnapshot";
 import { useBacktestQueryParams } from "./useBacktestQueryParams";
-import { BacktestConfig, TradeHistoryTable } from ".";
+import { BacktestConfig } from ".";
 import { BacktestLeftPanel, BacktestRunProgress } from "./BacktestPanels";
 import { BacktestToolbar } from "./BacktestToolbar";
 import { BacktestRightRail } from "./BacktestRightRail";
 import { ChartErrorBoundary } from "./ChartErrorBoundary";
-import { BacktestEdgePanel } from "./BacktestEdgePanel";
-import { BacktestMonteCarloSection } from "./BacktestMonteCarloSection";
 
 // L2/L3 (bundle audit): non-default panels lazy-load on first use, following
 // OptionsAnalyticsPage.tsx:57-84 (panel() helper) + ReportWorkspace.tsx:23-25.
 // BacktestTradeCharts renders only in per-trade mode; WalkForwardPanel only
 // when its default-closed panel opens; BacktestEquityCurve only after a run
 // with pooled trades — none belong in the route chunk parse for the default view.
+// The same rule now covers every stage body that is not the default Results
+// stage (Chart, Trades, Edge, Robustness/Monte Carlo): each is behind an
+// existing Show gate, so its code only runs after the user opens it.
 const BacktestTradeCharts = lazy(() =>
   import("./BacktestTradeCharts").then((m) => ({ default: m.BacktestTradeCharts })),
 );
@@ -39,12 +41,25 @@ const WalkForwardPanel = lazy(() =>
 const BacktestEquityCurve = lazy(() =>
   import("./BacktestEquityCurve").then((m) => ({ default: m.BacktestEquityCurve })),
 );
+const TradeHistoryTable = lazy(() =>
+  import("./TradeHistoryTable").then((m) => ({ default: m.TradeHistoryTable })),
+);
+const BacktestChartTabs = lazy(() =>
+  import("./BacktestChartTabs").then((m) => ({ default: m.BacktestChartTabs })),
+);
+const BacktestEdgePanel = lazy(() =>
+  import("./BacktestEdgePanel").then((m) => ({ default: m.BacktestEdgePanel })),
+);
+const BacktestMonteCarloSection = lazy(() =>
+  import("./BacktestMonteCarloSection").then((m) => ({ default: m.BacktestMonteCarloSection })),
+);
+
 import { DEFAULT_TRADE_FILTERS, filterTrades, type TradeFilters } from "./tradeFilters";
+import { createRetryCountdown } from "@/hooks/useRetryCountdown";
 import { classifyRunError } from "./runErrorClass";
 import { useBacktestLayout } from "./useBacktestLayout";
 import type { BacktestRobustnessTab } from "./useBacktestLayout";
-import { mapTrades, zoomToTrade } from "./BacktestChart";
-import { BacktestChartTabs } from "./BacktestChartTabs";
+import { mapTrades, zoomToTrade } from "./chartTrades";
 import {
   getBacktestState,
   subscribe,
@@ -359,6 +374,9 @@ export function describeBacktestError(message: string): {
     case "candles":
       return { text: message, retryable: false, hint: "Pick another timeframe or symbol." };
     default:
+      // A 429's copy is actionable once the Retry-After wait has passed, so
+      // it keeps a Retry (gated by the countdown at the alert).
+      if (/try again in \d/i.test(message)) return { text: message, retryable: true };
       return { text: message, retryable: false };
   }
 }
@@ -1072,6 +1090,8 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
   const tradeHistory = slice((s) => s.tradeHistory);
   const tradeHistorySymbol = slice((s) => s.tradeHistorySymbol);
   const error = slice((s) => s.error);
+  const errorRetryAfterMs = slice((s) => s.errorRetryAfterMs);
+  const errorRetryCountdown = createRetryCountdown(errorRetryAfterMs);
   const queryParams = useBacktestQueryParams();
   const [activeTab, setActiveTab] = createSignal<string>("results");
   const [tradeFilters, setTradeFilters] = createSignal<TradeFilters>(DEFAULT_TRADE_FILTERS);
@@ -1605,12 +1625,13 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                       size="xs"
                       variant="white"
                       data-testid="backtest-error-retry"
+                      disabled={errorRetryCountdown.blocked()}
                       onClick={() => {
                         setError(null);
                         void actions.handleRunBacktest();
                       }}
                     >
-                      Retry
+                      {errorRetryCountdown.label("Retry")}
                     </Button>
                   ) : info().fix === "settings" ? (
                     <Button
@@ -1783,25 +1804,28 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                     <Show
                       when={layout.chartMode() === "trades"}
                       fallback={
-                        <BacktestChartTabs
-                          symbols={symbols()}
-                          strategyId={strategyType()}
-                          selectedSymbol={chartSymbol()}
-                          onSymbolSelect={selectSymbol}
-                          zoomValue={chartOptions().date_range}
-                          onZoomChange={(value) => setChartOptions({ date_range: value as any })}
-                          chartDataMap={chartData()}
-                          chartLoading={chartLoading()}
-                          onTradeClick={actions.handleZoomToTrade}
-                          holidays={holidaySnap().holidays}
-                          selectedTf={actions.selectedTf()}
-                          onTfChange={actions.handleTfChange}
-                          patternTradeId={actions.selectedTradeId()}
-                          highlightedTradeId={actions.selectedTradeId()}
-                        />
+                        <LazyBoundary label="chart tabs">
+                          <BacktestChartTabs
+                            symbols={symbols()}
+                            strategyId={strategyType()}
+                            selectedSymbol={chartSymbol()}
+                            onSymbolSelect={selectSymbol}
+                            zoomValue={chartOptions().date_range}
+                            onZoomChange={(value) => setChartOptions({ date_range: value as any })}
+                            chartDataMap={chartData()}
+                            chartLoading={chartLoading()}
+                            onTradeClick={actions.handleZoomToTrade}
+                            holidays={holidaySnap().holidays}
+                            selectedTf={actions.selectedTf()}
+                            onTfChange={actions.handleTfChange}
+                            patternTradeId={actions.selectedTradeId()}
+                            highlightedTradeId={actions.selectedTradeId()}
+                          />
+                        </LazyBoundary>
                       }
                     >
-                      <Suspense
+                      <LazyBoundary
+                        label="trade charts"
                         fallback={
                           <Center className="h-full" data-testid="trade-charts-loading">
                             <Loader />
@@ -1819,7 +1843,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                           selectedTf={actions.selectedTf()}
                           onTfChange={actions.handleTfChange}
                         />
-                      </Suspense>
+                      </LazyBoundary>
                     </Show>
                   </ChartErrorBoundary>
                 </Show>
@@ -1886,7 +1910,8 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                       style={{ height: "72px" }}
                       data-testid="backtest-equity-body"
                     >
-                      <Suspense
+                      <LazyBoundary
+                        label="equity curve"
                         fallback={
                           <Box data-testid="backtest-equity-loading" style={{ height: "72px" }} />
                         }
@@ -1897,7 +1922,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                           trades={actions.runPooledTrades()}
                           includeCosts={includeCosts()}
                         />
-                      </Suspense>
+                      </LazyBoundary>
                     </Box>
                   </Show>
                 </Box>
@@ -2004,29 +2029,31 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                     </Box>
                   }
                 >
-                <TradeHistoryTable
-                  symbol={tradesSymbol()!}
-                  trades={selectedTrades()}
-                  onPickSymbol={focusSymbolPicker}
-                  sortColumn={actions.tradeSort.column()}
-                  sortDirection={actions.tradeSort.direction()}
-                  onSort={actions.tradeSort.handleSort}
-                  onRowClick={(tradeNumber) => {
-                    // Stay on the ledger: the zoom state is kept for the Chart
-                    // stage (which reveals the row on mount and offers Back to
-                    // trades) instead of forcing a switch that unmounts this.
-                    const symbol = tradesSymbol();
-                    if (symbol) setZoomedTrade({ symbol, tradeNumber });
-                    void actions.handleZoomToTrade(tradeNumber);
-                  }}
-                  onClose={() => {
-                    actions.closeTrades(tradesSymbol());
-                    setTradeHistory(null, null);
-                  }}
-                  filters={tradeFilters()}
-                  onFiltersChange={setTradeFilters}
-                  includeCosts={includeCosts()}
-                />
+                <LazyBoundary label="trade history">
+                  <TradeHistoryTable
+                    symbol={tradesSymbol()!}
+                    trades={selectedTrades()}
+                    onPickSymbol={focusSymbolPicker}
+                    sortColumn={actions.tradeSort.column()}
+                    sortDirection={actions.tradeSort.direction()}
+                    onSort={actions.tradeSort.handleSort}
+                    onRowClick={(tradeNumber) => {
+                      // Stay on the ledger: the zoom state is kept for the Chart
+                      // stage (which reveals the row on mount and offers Back to
+                      // trades) instead of forcing a switch that unmounts this.
+                      const symbol = tradesSymbol();
+                      if (symbol) setZoomedTrade({ symbol, tradeNumber });
+                      void actions.handleZoomToTrade(tradeNumber);
+                    }}
+                    onClose={() => {
+                      actions.closeTrades(tradesSymbol());
+                      setTradeHistory(null, null);
+                    }}
+                    filters={tradeFilters()}
+                    onFiltersChange={setTradeFilters}
+                    includeCosts={includeCosts()}
+                  />
+                </LazyBoundary>
                 </Show>
               </Show>
             </StageBody>
@@ -2035,14 +2062,16 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
           <Show when={stage() === "edge"}>
             <StageBody id="edge" label="Edge" class="overflow-auto"
               onEscape={returnFocusFromStage}>
-              <BacktestEdgePanel
-                symbol={tradesSymbol() ?? undefined}
-                trades={selectedTrades()}
-                filters={tradeFilters()}
-                stats={edgeStats()}
-                statsScope={edgeStatsScope()}
-                pooledTrades={actions.runPooledTrades()}
-              />
+              <LazyBoundary label="edge panel">
+                <BacktestEdgePanel
+                  symbol={tradesSymbol() ?? undefined}
+                  trades={selectedTrades()}
+                  filters={tradeFilters()}
+                  stats={edgeStats()}
+                  statsScope={edgeStatsScope()}
+                  pooledTrades={actions.runPooledTrades()}
+                />
+              </LazyBoundary>
             </StageBody>
           </Show>
 
@@ -2064,7 +2093,8 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                 <Show when={layout.robustnessTab() === "walkforward"}>
                   <div data-testid="panel-body-walkforward" class="min-h-full p-2">
                     <ChartErrorBoundary resetKey={`walkforward:${stage()}:${layout.robustnessTab()}`}>
-                      <Suspense
+                      <LazyBoundary
+                        label="walk-forward panel"
                         fallback={
                           <Center className="h-full" data-testid="walkforward-loading">
                             <Loader />
@@ -2080,7 +2110,7 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                           days={days()}
                           includeCosts={includeCosts()}
                         />
-                      </Suspense>
+                      </LazyBoundary>
                     </ChartErrorBoundary>
                   </div>
                 </Show>
@@ -2088,11 +2118,13 @@ export function BacktestPage(props: { historySavedAt?: string | null }) {
                   {/* Definite height: the panel's histogram uses flex: 1,
                       which cannot resolve against min-h-full. */}
                   <div data-testid="panel-body-montecarlo" class="h-full min-h-0">
-                    <BacktestMonteCarloSection
-                      trades={actions.runPooledTrades()}
-                      includeCosts={includeCosts()}
-                      historyLoaded={actions.historyLoaded()}
-                    />
+                    <LazyBoundary label="Monte Carlo section">
+                      <BacktestMonteCarloSection
+                        trades={actions.runPooledTrades()}
+                        includeCosts={includeCosts()}
+                        historyLoaded={actions.historyLoaded()}
+                      />
+                    </LazyBoundary>
                   </div>
                 </Show>
               </Box>

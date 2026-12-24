@@ -249,6 +249,23 @@ describe("replay state module", () => {
 
       expect(replayModule.getReplayState().progress).toBeNull();
     });
+
+    it("does not notify progress subscribers for an equal frame", () => {
+      const onProgress = vi.fn();
+      const off = replayModule.subscribeToReplayFields(["progress"], onProgress);
+      try {
+        const frame: ReplayProgress = { candle: 100, total: 1000, time: "09:15", symbol: "TCS" };
+        replayModule.setProgress(frame);
+        expect(onProgress).toHaveBeenCalledTimes(1);
+        // The engine rebuilds the frame per candle; equal content stays quiet.
+        replayModule.setProgress({ ...frame });
+        expect(onProgress).toHaveBeenCalledTimes(1);
+        replayModule.setProgress({ ...frame, candle: 101 });
+        expect(onProgress).toHaveBeenCalledTimes(2);
+      } finally {
+        off();
+      }
+    });
   });
 
   describe("setSummary", () => {
@@ -484,6 +501,19 @@ describe("replay state module", () => {
       const state = replayModule.getReplayState();
       expect(state.totalSymbols).toBe(50);
       expect(state.totalCandles).toBe(5000);
+    });
+
+    it("does not notify for a repeated identical scalar write", () => {
+      const onError = vi.fn();
+      const off = replayModule.subscribeToReplayFields(["error"], onError);
+      try {
+        replayModule.setError(null);
+        expect(onError).not.toHaveBeenCalled();
+        replayModule.setError("boom");
+        expect(onError).toHaveBeenCalledTimes(1);
+      } finally {
+        off();
+      }
     });
   });
 

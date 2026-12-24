@@ -20,16 +20,13 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch, MagicMock
 from dataclasses import asdict
 
+from trading.pivot_utils import PivotPoints, calculate_pivot_points
+
 from backtest.strategies.sr_breakout import (
-    PivotPoints,
-    calculate_pivot_points,
-    get_ist_time,
     get_previous_day_data,
     SRBreakoutStrategy,
-    SRBreakoutConfig,
-    SRBreakoutNautilusStrategy,
 )
-from backtest.strategies.base import StrategyParam
+from backtest.strategies.base import StrategyParam, get_ist_time
 
 pytestmark = pytest.mark.unit
 
@@ -605,73 +602,6 @@ class TestSRBreakoutStrategyGetDefaultParams:
         assert defaults['breakout_buffer_pct'] == 0.1
 
 
-class TestSRBreakoutConfig:
-    """Tests for SRBreakoutConfig dataclass."""
-
-    def test_config_creation_with_minimal_params(self):
-        from nautilus_trader.model import InstrumentId, BarType, Symbol, Venue
-        
-        venue = Venue("SIMULATED")
-        instrument_id = InstrumentId.from_str(f"TEST.{venue}")
-        bar_type = BarType.from_str(f"{instrument_id}-5-MINUTE-LAST-EXTERNAL")
-        
-        config = SRBreakoutConfig(
-            instrument_id=instrument_id,
-            bar_type=bar_type,
-        )
-        
-        assert config.instrument_id == instrument_id
-        assert config.bar_type == bar_type
-
-    def test_config_default_values(self):
-        from nautilus_trader.model import InstrumentId, BarType, Venue
-        
-        venue = Venue("SIMULATED")
-        instrument_id = InstrumentId.from_str(f"TEST.{venue}")
-        bar_type = BarType.from_str(f"{instrument_id}-5-MINUTE-LAST-EXTERNAL")
-        
-        config = SRBreakoutConfig(
-            instrument_id=instrument_id,
-            bar_type=bar_type,
-        )
-        
-        assert config.pivot_type == 'classic'
-        assert config.breakout_buffer_pct == 0.1
-        assert config.sl_pct == 1.5
-        assert config.tp_pct == 2.5
-        assert config.trade_size == 100
-        assert config.enable_shorts == False
-        assert config.cooldown_bars == 3
-        assert config.historical_df is None
-
-    def test_config_custom_values(self):
-        from nautilus_trader.model import InstrumentId, BarType, Venue
-        
-        venue = Venue("SIMULATED")
-        instrument_id = InstrumentId.from_str(f"TEST.{venue}")
-        bar_type = BarType.from_str(f"{instrument_id}-5-MINUTE-LAST-EXTERNAL")
-        
-        config = SRBreakoutConfig(
-            instrument_id=instrument_id,
-            bar_type=bar_type,
-            pivot_type='fibonacci',
-            breakout_buffer_pct=0.2,
-            sl_pct=0.75,
-            tp_pct=2.0,
-            trade_size=200,
-            enable_shorts=True,
-            cooldown_bars=5,
-        )
-        
-        assert config.pivot_type == 'fibonacci'
-        assert config.breakout_buffer_pct == 0.2
-        assert config.sl_pct == 0.75
-        assert config.tp_pct == 2.0
-        assert config.trade_size == 200
-        assert config.enable_shorts == True
-        assert config.cooldown_bars == 5
-
-
 class TestBreakoutSignalGeneration:
     """Tests for breakout signal generation logic."""
 
@@ -895,125 +825,6 @@ class TestCooldownLogic:
             assert bars_since_exit >= cooldown_bars
         else:
             assert True
-
-
-class TestSRBreakoutNautilusStrategy:
-    """Tests for SRBreakoutNautilusStrategy class."""
-
-    def create_mock_config(self):
-        from nautilus_trader.model import InstrumentId, BarType, Venue
-        
-        venue = Venue("SIMULATED")
-        instrument_id = InstrumentId.from_str(f"TEST.{venue}")
-        bar_type = BarType.from_str(f"{instrument_id}-5-MINUTE-LAST-EXTERNAL")
-        
-        return SRBreakoutConfig(
-            instrument_id=instrument_id,
-            bar_type=bar_type,
-        )
-
-    def test_strategy_initialization(self):
-        config = self.create_mock_config()
-        strategy = SRBreakoutNautilusStrategy(config)
-        
-        assert strategy._pivot_type == 'classic'
-        assert strategy._breakout_buffer_pct == 0.1
-        assert strategy._sl_pct == 1.5
-        assert strategy._tp_pct == 2.5
-        assert strategy._trade_size == 100
-        assert strategy._enable_shorts == False
-        assert strategy._cooldown_bars == 3
-
-    def test_strategy_initial_state(self):
-        config = self.create_mock_config()
-        strategy = SRBreakoutNautilusStrategy(config)
-        
-        assert strategy._current_date is None
-        assert strategy._pivot_points is None
-        assert strategy._entry_price is None
-        assert strategy._position_side is None
-        assert strategy._last_exit_bar is None
-        assert strategy._bar_number == 0
-        assert strategy.trades == []
-
-    def test_strategy_trades_list_initialized(self):
-        config = self.create_mock_config()
-        strategy = SRBreakoutNautilusStrategy(config)
-        
-        assert isinstance(strategy.trades, list)
-        assert len(strategy.trades) == 0
-
-
-class TestSRBreakoutNautilusEntryPivotSnapshot:
-    """Entry-day pivots must survive a session-boundary recalculation."""
-
-    def _create_strategy(self):
-        from nautilus_trader.model import BarType, InstrumentId, Venue
-
-        venue = Venue("SIMULATED")
-        instrument_id = InstrumentId.from_str(f"TEST.{venue}")
-        bar_type = BarType.from_str(f"{instrument_id}-5-MINUTE-LAST-EXTERNAL")
-        return SRBreakoutNautilusStrategy(SRBreakoutConfig(instrument_id=instrument_id, bar_type=bar_type))
-
-    def test_exit_records_entry_day_pivots_after_new_session(self):
-        from types import SimpleNamespace
-
-        strategy = self._create_strategy()
-        entry_pivots = calculate_pivot_points(110.0, 90.0, 100.0, "classic")
-        next_day_pivots = calculate_pivot_points(111.2, 110.8, 111.0, "classic")
-        assert entry_pivots != next_day_pivots
-
-        # Open a position on day 1 using day-1 pivots.
-        strategy._pivot_points = entry_pivots
-        strategy._submit_market_entry = lambda is_long=True: None
-        strategy._check_entry(111.0, datetime(2026, 10, 28, 9, 15))
-
-        # Day 2 recalculates pivots before exit handling.
-        strategy._pivot_points = next_day_pivots
-        strategy._exit(
-            SimpleNamespace(close=111.0),
-            SimpleNamespace(quantity=100),
-            "EOD",
-            datetime(2026, 10, 29, 15, 15),
-        )
-
-        trade = strategy.trades[-1]
-        assert trade["date"] == "2026-10-28"
-        assert (trade["pp"], trade["r1"], trade["s1"], trade["r2"], trade["s2"]) == (
-            100.0,
-            110.0,
-            90.0,
-            120.0,
-            80.0,
-        )
-
-    def test_on_reset_clears_all_run_state(self):
-        strategy = self._create_strategy()
-        strategy._current_date = "2024-01-15"
-        strategy._pivot_points = calculate_pivot_points(110.0, 90.0, 100.0, "classic")
-        strategy._entry_pivot_points = strategy._pivot_points
-        strategy._position_side = "LONG"
-        strategy._entry_price = 100.0
-        strategy._sl_price = 99.0
-        strategy._tp_price = 102.0
-        strategy._last_exit_bar = 7
-        strategy._bar_number = 9
-        strategy._current_entry_time = datetime(2024, 1, 15, 9, 15)
-        strategy.trades.append({"pp": 1.0})
-
-        strategy.on_reset()
-
-        assert strategy._current_date is None
-        assert strategy._pivot_points is None
-        assert strategy._entry_pivot_points is None
-        assert strategy._position_side is None
-        assert strategy._entry_price is None
-        assert strategy._sl_price is None
-        assert strategy._tp_price is None
-        assert strategy._last_exit_bar is None
-        assert strategy._bar_number == 0
-        assert strategy._current_entry_time is None
-        assert strategy.trades == []
 
 
 class TestEdgeCases:

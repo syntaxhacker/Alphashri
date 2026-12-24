@@ -82,6 +82,25 @@ describe("ScanProgress", () => {
     expect(el).toHaveTextContent("position 2");
   });
 
+  test("banner variant keeps a queued scan on one fixed-height line", () => {
+    render(() => <ScanProgress
+      job={makeJob({ status: "queued", done: 0, total: 0, queue_position: 2 })}
+      scanning={false}
+      variant="banner"
+      universe="nifty50"
+      timeframe="1h"
+    />);
+    const el = screen.getByTestId("patterns-scan-progress");
+    // Same reserved slot as the running banner: no layout jump on queue → run.
+    expect(el.style.height).toBe(`${SCAN_PROGRESS_BANNER_HEIGHT_PX}px`);
+    expect(el).toHaveTextContent("Queued NIFTY 50 · 1h (position 2)");
+    expect(el).toHaveTextContent("Waiting for a free scan slot…");
+    // The polite summary still owns the announcement, not the visible line.
+    expect(screen.getByTestId("patterns-scan-progress-live")).toHaveTextContent(
+      "Queued — NIFTY 50 · 1h (position 2)",
+    );
+  });
+
   test("renders nothing when the last job finished and no scan is active", () => {
     const { container } = render(() =>       <ScanProgress job={makeJob({ status: "completed" })} scanning={false} />,
     );

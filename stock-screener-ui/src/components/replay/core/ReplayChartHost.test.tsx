@@ -100,6 +100,24 @@ afterEach(() => {
 });
 
 describe("ReplayChartHost disposal", () => {
+  it("delivers the imperative handle through the callback ref exactly once", () => {
+    const seen: ReplayChartHandle[] = [];
+    render(() => (
+      <ReplayChartHost
+        bars={BARS}
+        subs={[]}
+        vwap={[]}
+        levels={{ or_high: 0, or_low: 0, or_end: 0 }}
+        trades={[]}
+        clock={NOW}
+        playing={false}
+        ref={(h) => seen.push(h)}
+      />
+    ));
+    expect(seen).toHaveLength(1);
+    expect(typeof seen[0].paint).toBe("function");
+  });
+
   it("removes the chart exactly once on a normal unmount", () => {
     const { unmount } = renderHost();
     unmount();

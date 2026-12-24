@@ -67,8 +67,12 @@ import {
   LIVE_UNIVERSE,
   isLiveUniverse,
   fetchLiveStatus,
+  loadLiveFallbackHits,
+  LIVE_FALLBACK_LIMIT,
   isLiveBellEnabled,
   setLiveBellEnabled,
+  __rememberLiveBellSeen,
+  __liveBellSeenKeys,
   setFilter,
   setFilters,
   setLookbackBars,
@@ -1274,6 +1278,37 @@ describe("loadActiveJobs", () => {
     expect(getChartPatternsState().scanning).toBe(false);
     expect(mocked.fetchJob).not.toHaveBeenCalled();
   });
+
+  it("concurrent calls share one active-jobs fetch", async () => {
+    let release!: () => void;
+    mocked.fetchActiveJobs.mockImplementation(
+      () => new Promise((resolve) => { release = () => resolve([]); }),
+    );
+
+    const first = loadActiveJobs();
+    const second = loadActiveJobs();
+    release();
+    await Promise.all([first, second]);
+    expect(mocked.fetchActiveJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it("a response landing after a reset cannot resurrect the job", async () => {
+    let release!: () => void;
+    mocked.fetchActiveJobs.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve([makeJob({ job_id: "cpj_old", status: "running" })]);
+        }),
+    );
+
+    const pending = loadActiveJobs();
+    resetChartPatternsState();
+    release();
+    await pending;
+
+    expect(getChartPatternsState().job).toBeNull();
+    expect(getChartPatternsState().scanning).toBe(false);
+  });
 });
 
 describe("auto-scan bookkeeping", () => {
@@ -1486,6 +1521,96 @@ describe("pollJob", () => {
   });
 });
 
+describe("poll backoff", () => {
+  it("keeps 2s ticks for a short job", async () => {
+    mocked.fetchJob
+      .mockResolvedValueOnce(makeJob({ status: "running", done: 1 }))
+      .mockResolvedValueOnce(makeJob({ status: "running", done: 2 }))
+      .mockResolvedValueOnce(makeJob({ status: "completed", done: 3 }));
+    setScanning(true);
+
+    await pollJob("cpj_1");
+    expect(getChartPatternsState().job?.done).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(getChartPatternsState().job?.done).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(getChartPatternsState().job?.done).toBe(3);
+    expect(getChartPatternsState().scanning).toBe(false);
+  });
+
+  it("backs off for a long job: far fewer ticks over 60s than the 2s cadence", async () => {
+    mocked.fetchJob.mockResolvedValue(makeJob({ status: "running" }));
+    setScanning(true);
+    await pollJob("cpj_1");
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const ticks = mocked.fetchJob.mock.calls.length;
+    // The old fixed 2s interval fires 31 times over 60s (initial + 30). With
+    // backoff the first ticks stay fast, then 5s, then the 10s cap.
+    expect(ticks).toBeLessThanOrEqual(10);
+    expect(ticks).toBeGreaterThanOrEqual(5);
+    expect(getChartPatternsState().scanning).toBe(true);
+  });
+
+  it("stops polling as soon as a job reaches a terminal status", async () => {
+    mocked.fetchJob
+      .mockResolvedValueOnce(makeJob({ status: "running" }))
+      .mockResolvedValueOnce(makeJob({ status: "cancelled" }));
+    setScanning(true);
+    await pollJob("cpj_1");
+
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(getChartPatternsState().scanning).toBe(false);
+    const calls = mocked.fetchJob.mock.calls.length;
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocked.fetchJob.mock.calls.length).toBe(calls);
+  });
+
+  it("resets the backoff when a different job starts", async () => {
+    mocked.fetchJob.mockResolvedValue(makeJob({ status: "running" }));
+    setScanning(true);
+    await pollJob("cpj_A");
+    // Long enough that A has left the fast ticks behind.
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    void pollJob("cpj_B");
+    await flush();
+    expect(mocked.fetchJob).toHaveBeenLastCalledWith("cpj_B");
+
+    const calls = mocked.fetchJob.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(mocked.fetchJob.mock.calls.length).toBe(calls + 1);
+    expect(mocked.fetchJob).toHaveBeenLastCalledWith("cpj_B");
+  });
+
+  it("does not stack ticks while a status request is slow", async () => {
+    let release!: (job: JobDTO) => void;
+    mocked.fetchJob
+      .mockResolvedValueOnce(makeJob({ status: "running" }))
+      .mockImplementationOnce(
+        () => new Promise<JobDTO>((resolve) => { release = resolve; }),
+      );
+    setScanning(true);
+    void pollJob("cpj_1");
+    await flush();
+    expect(mocked.fetchJob).toHaveBeenCalledTimes(1);
+
+    // The next tick is slow: two more intervals pass without stacking a
+    // second request on top of it.
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2);
+    expect(mocked.fetchJob).toHaveBeenCalledTimes(2);
+
+    release(makeJob({ status: "running" }));
+    await flush();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(mocked.fetchJob).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe("triggerScan", () => {
   it("concurrent scans for the same combo share one POST /scan", async () => {
     setUniverse("nifty500");
@@ -1501,6 +1626,31 @@ describe("triggerScan", () => {
     release();
     await Promise.all([first, second]);
     expect(mocked.startScan).toHaveBeenCalledTimes(1);
+  });
+
+  it("only the newest of two racing scans applies its job", async () => {
+    setUniverse("nifty500");
+    const gates: Array<() => void> = [];
+    let seq = 0;
+    mocked.startScan.mockImplementation(() => {
+      seq += 1;
+      const id = seq;
+      return new Promise((resolve) => {
+        gates.push(() =>
+          resolve({ job_id: `cpj_${id}`, status: "queued", queue_position: null, queue_size: 1 }),
+        );
+      });
+    });
+
+    const first = triggerScan(false, { universe: "nifty500", timeframe: "1D" });
+    const second = triggerScan(true, { universe: "nifty500", timeframe: "1D" });
+    // The older POST settles last: it must not overwrite the newer job.
+    gates[1]();
+    await second;
+    gates[0]();
+    await first;
+
+    expect(getChartPatternsState().job?.job_id).toBe("cpj_2");
   });
 
   it("concurrent scans differing only in force do not join (two POSTs)", async () => {
@@ -2015,6 +2165,23 @@ describe("loadSymbolDetail extras", () => {
       { lookbackBars: 250 },
     );
   });
+
+  it("a stale detail failure cannot overwrite a newer selection", async () => {
+    let rejectA!: (error: Error) => void;
+    mocked.fetchSymbolDetail
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectA = reject; }))
+      .mockResolvedValueOnce({ symbol: "B" } as never);
+    mocked.fetchSymbolChart.mockResolvedValue({ symbol: "B", timeframe: "1D", candles: [], overlays: [] });
+
+    const a = loadSymbolDetail("A");
+    const b = loadSymbolDetail("B");
+    await b;
+    rejectA(new Error("A failed"));
+    await a;
+
+    expect(getChartPatternsState().selectedSymbol).toBe("B");
+    expect(getChartPatternsState().error).toBeNull();
+  });
 });
 
 describe("query coalescing and same-query reload", () => {
@@ -2331,6 +2498,25 @@ describe("hydration load coalescing", () => {
     expect(mocked.fetchSummary).toHaveBeenCalledTimes(2);
     expect(mocked.streamResults).toHaveBeenCalledTimes(2);
   });
+
+  it("concurrent catalog loads share one registry fetch", async () => {
+    let releaseCatalog!: () => void;
+    mocked.fetchTimeframes.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseCatalog = () => resolve([]);
+        }),
+    );
+
+    const first = loadCatalog();
+    const second = loadCatalog();
+    releaseCatalog();
+    await Promise.all([first, second]);
+
+    expect(mocked.fetchTimeframes).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchUniverses).toHaveBeenCalledTimes(1);
+    expect(mocked.fetchPatternCatalog).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("filter actions vs re-entrant URL sync", () => {
@@ -2608,6 +2794,51 @@ describe("live pseudo-universe", () => {
     mockedFetchWithAuth.mockRejectedValue(new Error("network down"));
     await expect(fetchLiveStatus()).rejects.toThrow("network down");
   });
+
+  it("loadLiveFallbackHits reuses /results unscoped and keeps a bounded read-only copy", async () => {
+    const hits = Array.from({ length: 7 }, (_, i) => ({
+      id: i + 1,
+      symbol: `S${i}`,
+      timeframe: "1D",
+      pattern_id: "p",
+      pattern_name: "P",
+    })) as PatternHitDTO[];
+    mocked.fetchResults.mockResolvedValue({ items: hits, total: 7, summary: SUMMARY, data_through: null });
+
+    await loadLiveFallbackHits();
+
+    // No universe: recent stored hits across scopes, never a new endpoint.
+    expect(mocked.fetchResults).toHaveBeenCalledWith({
+      timeframe: "1D",
+      limit: LIVE_FALLBACK_LIMIT,
+      sort: "newest",
+    });
+    expect(getChartPatternsState().liveFallbackHits.map((h) => h.symbol)).toEqual([
+      "S0", "S1", "S2", "S3", "S4",
+    ]);
+    // The main results feed is untouched by the advisory fallback.
+    expect(getChartPatternsState().results).toEqual([]);
+
+    // Deduped within the refresh window.
+    await loadLiveFallbackHits();
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(1);
+  });
+
+  it("loadLiveFallbackHits retries after a failure instead of caching it", async () => {
+    mocked.fetchResults.mockRejectedValueOnce(new Error("down"));
+    await loadLiveFallbackHits();
+
+    mocked.fetchResults.mockResolvedValueOnce({
+      items: [{ id: 1, symbol: "AAA", timeframe: "1D", pattern_id: "p" } as PatternHitDTO],
+      total: 1,
+      summary: SUMMARY,
+      data_through: null,
+    });
+    await loadLiveFallbackHits();
+
+    expect(mocked.fetchResults).toHaveBeenCalledTimes(2);
+    expect(getChartPatternsState().liveFallbackHits.map((h) => h.symbol)).toEqual(["AAA"]);
+  });
 });
 
 describe("live bell notifications", () => {
@@ -2727,6 +2958,14 @@ describe("live bell notifications", () => {
     await streamBellItems([bellHit({ symbol: "SBIN" })]);
     await streamBellItems([bellHit({ symbol: "TCS" })]);
     expect(MockNotification.instances).toHaveLength(0);
+  });
+
+  it("caps the seen set so a long session cannot grow it without bound", () => {
+    for (let i = 0; i < 2001; i++) __rememberLiveBellSeen(`hit-${i}`);
+    const keys = __liveBellSeenKeys();
+    expect(keys).toHaveLength(2000);
+    expect(keys).not.toContain("hit-0");
+    expect(keys).toContain("hit-2000");
   });
 });
 

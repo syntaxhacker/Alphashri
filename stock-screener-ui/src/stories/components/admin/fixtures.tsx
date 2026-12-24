@@ -91,6 +91,7 @@ export function StubAuth(props: {
         isAuthenticated: false,
         loading: false,
         error: null,
+        retryAfterMs: null,
         login: async () => ({ success: false, error: "story stub" }),
         register: async () => ({ success: false, error: "story stub" }),
         logout: async () => undefined,

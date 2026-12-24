@@ -32,6 +32,7 @@ export const TOKEN_NAMES = [
   "border-warning",
   "border-info",
   "border-disabled",
+  "state-selected-subtle",
 ] as const;
 
 export type TokenName = (typeof TOKEN_NAMES)[number];
@@ -57,6 +58,7 @@ const FALLBACKS: Record<TokenName, string> = {
   "border-warning": palette.BORDER_WARNING,
   "border-info": palette.BORDER_INFO,
   "border-disabled": palette.BORDER_DISABLED,
+  "state-selected-subtle": palette.STATE_SELECTED_SUBTLE,
 };
 
 /** The CSS custom property backing a semantic token. */

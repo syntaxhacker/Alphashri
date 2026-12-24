@@ -12,6 +12,7 @@ import type {
 import { fetchWithAuth } from "../state/auth";
 import { apiErrorFromResponse, asApiError, isAbortError } from "./apiError";
 import { jsonOrThrow } from "./utils/request";
+import { dedupeInFlight } from "./requestDedupe";
 import { API_BASE, WS_BASE } from "./config";
 
 export async function fetchNews(
@@ -115,10 +116,12 @@ export async function fetchSymbolChart(
   days: number = 30,
 ): Promise<SymbolChartData | null> {
   try {
-    const response = await fetchWithAuth(
-      `${API_BASE}/api/news/symbols/${encodeURIComponent(symbol)}/chart?days=${days}`,
-    );
-    return jsonOrThrow<SymbolChartData>(response, "Failed to fetch chart");
+    const url = `${API_BASE}/api/news/symbols/${encodeURIComponent(symbol)}/chart?days=${days}`;
+    // The chart page and the news panel can load the same symbol at once.
+    return await dedupeInFlight(`news-symbol-chart\u0000${url}`, async () => {
+      const response = await fetchWithAuth(url);
+      return jsonOrThrow<SymbolChartData>(response, "Failed to fetch chart");
+    });
   } catch (error) {
     console.error("Failed to fetch symbol chart:", error);
     return null;

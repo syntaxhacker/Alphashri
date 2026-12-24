@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { parsePatternParams, filterValuesEqual } from "./usePatternUrlSync";
+import {
+  parsePatternParams,
+  filterValuesEqual,
+  parsePatternDockParams,
+  serializePatternDockParams,
+  serializeTableSortParam,
+  sameDockSelection,
+} from "./usePatternUrlSync";
 
 describe("parsePatternParams", () => {
   it("maps every short key, including repeated arrays", () => {
@@ -290,6 +297,193 @@ describe("parsePatternParams", () => {
     expect(parsePatternParams(new URLSearchParams("tf=1W&lookback=1000")).lookback).toBe(500);
     expect(parsePatternParams(new URLSearchParams("tf=1M&lookback=120")).lookback).toBe(120);
     expect(parsePatternParams(new URLSearchParams("tf=1D&lookback=1000")).lookback).toBe(1000);
+  });
+});
+
+describe("parsePatternParams — table sort (tsort)", () => {
+  it("parses compact and repeated tsort entries in order", () => {
+    expect(parsePatternParams(new URLSearchParams("tsort=bars_ago:asc")).tableSort).toEqual([
+      { id: "bars_ago", desc: false },
+    ]);
+    expect(
+      parsePatternParams(new URLSearchParams("tsort=confidence:desc,bars_ago:asc")).tableSort,
+    ).toEqual([
+      { id: "confidence", desc: true },
+      { id: "bars_ago", desc: false },
+    ]);
+    expect(
+      parsePatternParams(new URLSearchParams("tsort=confidence:DESC&tsort=symbol:ASC")).tableSort,
+    ).toEqual([
+      { id: "confidence", desc: true },
+      { id: "symbol", desc: false },
+    ]);
+  });
+
+  it("drops unknown columns / malformed entries and keeps valid siblings", () => {
+    expect(
+      parsePatternParams(new URLSearchParams("tsort=banana:asc,confidence:desc,nope,price:sideways")).tableSort,
+    ).toEqual([{ id: "confidence", desc: true }]);
+    expect(parsePatternParams(new URLSearchParams("tsort=confidence")).tableSort).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("tsort=confidence:")).tableSort).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("tsort=:asc")).tableSort).toBeUndefined();
+  });
+
+  it("dedupes column ids keeping the first entry", () => {
+    expect(
+      parsePatternParams(new URLSearchParams("tsort=confidence:asc,confidence:desc")).tableSort,
+    ).toEqual([{ id: "confidence", desc: false }]);
+  });
+
+  it("omits tableSort for blank/all-invalid tsort (falls back to the rail seed)", () => {
+    expect(parsePatternParams(new URLSearchParams("")).tableSort).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("tsort=")).tableSort).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("tsort=banana:asc")).tableSort).toBeUndefined();
+  });
+
+  it("round-trips every valid column and both directions through serialize → parse", () => {
+    const columns = [
+      "symbol",
+      "pattern",
+      "confidence",
+      "breakout_score",
+      "direction",
+      "status",
+      "quality",
+      "gap52w",
+      "range_pos",
+      "bars_ago",
+      "price",
+      "chg",
+      "to_trigger",
+    ];
+    for (const column of columns) {
+      for (const desc of [false, true]) {
+        const sorting = [{ id: column, desc }];
+        const encoded = serializeTableSortParam(sorting, "distance");
+        expect(encoded).toBe(`${column}:${desc ? "desc" : "asc"}`);
+        const parsed = parsePatternParams(new URLSearchParams({ tsort: encoded! })).tableSort;
+        expect(parsed).toEqual(sorting);
+      }
+    }
+  });
+
+  it("omits the default rail seed and round-trips multi-sort", () => {
+    expect(serializeTableSortParam([{ id: "confidence", desc: true }], "confidence")).toBeNull();
+    expect(serializeTableSortParam([{ id: "bars_ago", desc: false }], "newest")).toBeNull();
+    expect(serializeTableSortParam([], "distance")).toBeNull();
+    expect(serializeTableSortParam(undefined, "confidence")).toBeNull();
+    expect(serializeTableSortParam([{ id: "bars_ago", desc: true }], "newest")).toBe(
+      "bars_ago:desc",
+    );
+    const multi = [
+      { id: "bars_ago", desc: true },
+      { id: "confidence", desc: true },
+    ];
+    const encoded = serializeTableSortParam(multi, "confidence")!;
+    expect(encoded).toBe("bars_ago:desc,confidence:desc");
+    expect(parsePatternParams(new URLSearchParams({ tsort: encoded })).tableSort).toEqual(multi);
+  });
+});
+
+describe("parsePatternParams — chart dock selection (chart/ctf/asof/cfrom)", () => {
+  it("parses a full dock link with canonical symbol and timeframe", () => {
+    expect(
+      parsePatternParams(
+        new URLSearchParams(
+          "chart=ircon&ctf=5M&asof=2026-09-30T14%3A30&cfrom=2026-06-01",
+        ),
+      ).dock,
+    ).toEqual({
+      symbol: "IRCON",
+      timeframe: "5m",
+      asOf: "2026-09-30T14:30",
+      fromDate: "2026-06-01",
+    });
+  });
+
+  it("defaults omitted ctf/asof/cfrom to null (page primary / live)", () => {
+    expect(parsePatternParams(new URLSearchParams("chart=IRCON")).dock).toEqual({
+      symbol: "IRCON",
+      timeframe: null,
+      asOf: null,
+      fromDate: null,
+    });
+  });
+
+  it("parses canonical timeframe case without merging 1m and 1M", () => {
+    expect(parsePatternDockParams(new URLSearchParams("chart=IRCON&ctf=15M"))?.timeframe).toBe("15m");
+    expect(parsePatternDockParams(new URLSearchParams("chart=IRCON&ctf=1m"))?.timeframe).toBe("1m");
+    expect(parsePatternDockParams(new URLSearchParams("chart=IRCON&ctf=1M"))?.timeframe).toBe("1M");
+  });
+
+  it("drops an invalid symbol with its orphan frame keys", () => {
+    expect(parsePatternParams(new URLSearchParams("chart=&ctf=5m&asof=2026-09-30")).dock).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("chart=bad%20symbol")).dock).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("chart=!!!")).dock).toBeUndefined();
+    expect(parsePatternParams(new URLSearchParams("ctf=5m&asof=2026-09-30")).dock).toBeUndefined();
+  });
+
+  it("falls back to the page primary on an invalid ctf and to live on bad/ reversed frames", () => {
+    expect(parsePatternDockParams(new URLSearchParams("chart=IRCON&ctf=banana"))?.timeframe).toBeNull();
+    expect(parsePatternDockParams(new URLSearchParams("chart=IRCON&ctf=all"))?.timeframe).toBeNull();
+    expect(
+      parsePatternDockParams(new URLSearchParams("chart=IRCON&asof=not-a-date")),
+    ).toMatchObject({ asOf: null, fromDate: null });
+    expect(
+      parsePatternDockParams(new URLSearchParams("chart=IRCON&cfrom=2026-99-99")),
+    ).toMatchObject({ asOf: null, fromDate: null });
+    // From after As-of is an invalid replay window: fall back to live.
+    expect(
+      parsePatternDockParams(
+        new URLSearchParams("chart=IRCON&asof=2026-06-01T10%3A00&cfrom=2026-09-30T10%3A00"),
+      ),
+    ).toMatchObject({ asOf: null, fromDate: null });
+    expect(
+      parsePatternDockParams(
+        new URLSearchParams("chart=IRCON&asof=2026-09-30T10%3A00&cfrom=2026-06-01T10%3A00"),
+      ),
+    ).toMatchObject({ asOf: "2026-09-30T10:00", fromDate: "2026-06-01T10:00" });
+  });
+
+  it("round-trips a dock selection through serialize → parse, omitting defaults", () => {
+    const dock = {
+      symbol: "IRCON",
+      timeframe: "15m",
+      asOf: "2026-09-30T14:30",
+      fromDate: "2026-06-01",
+    };
+    const encoded = serializePatternDockParams(dock, "1D");
+    expect(encoded).toEqual({
+      chart: "IRCON",
+      ctf: "15m",
+      asof: "2026-09-30T14:30",
+      cfrom: "2026-06-01",
+    });
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(encoded)) if (value != null) params.set(key, value);
+    expect(parsePatternParams(params).dock).toEqual(dock);
+
+    // Primary-timeframe chart omits ctf and parses as null (= page primary),
+    // which still matches the concrete selection through sameDockSelection.
+    const sameTfSelection = { ...dock, timeframe: "1D" as const };
+    const sameTf = serializePatternDockParams(sameTfSelection, "1D");
+    expect(sameTf.ctf).toBeNull();
+    const sameTfParams = new URLSearchParams({ chart: sameTf.chart!, asof: sameTf.asof!, cfrom: sameTf.cfrom! });
+    const parsedSame = parsePatternParams(sameTfParams).dock!;
+    expect(parsedSame).toEqual({ symbol: "IRCON", timeframe: null, asOf: dock.asOf, fromDate: dock.fromDate });
+    expect(sameDockSelection(parsedSame, sameTfSelection, "1D")).toBe(true);
+    expect(sameDockSelection(parsedSame, sameTfSelection, "5m")).toBe(false);
+
+    // Closed or invalid dock clears every key.
+    expect(serializePatternDockParams(null, "1D")).toEqual({
+      chart: null,
+      ctf: null,
+      asof: null,
+      cfrom: null,
+    });
+    expect(
+      serializePatternDockParams({ ...dock, symbol: "bad symbol" }, "1D").chart,
+    ).toBeNull();
   });
 });
 

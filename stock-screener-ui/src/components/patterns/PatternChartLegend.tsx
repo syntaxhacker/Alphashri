@@ -1,7 +1,12 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { JSX } from "solid-js";
 import { Box, Flex, Text } from "@/ui";
-import { CHART_GRID, CHART_LABEL, CHART_MUTED } from "@/ui/palette";
+import { tokenVar } from "@/ui/tokens";
+
+const LEGEND_LABEL_COLOR = `var(${tokenVar("text")})`;
+const LEGEND_MUTED_COLOR = `var(${tokenVar("text-muted")})`;
+const LEGEND_FOCUS_COLOR = "var(--color-fin-state-focus)";
+const SWATCH_RING_COLOR = "var(--color-fin-border-control)";
 
 type CSSProperties = JSX.CSSProperties;
 
@@ -130,8 +135,7 @@ function EntryButton(props: {
   // the swatch keeps the entry's own pattern-palette colour as the single
   // source for "which series is this".
   const style: CSSProperties = {
-    opacity: props.isHidden ? "0.4" : "1",
-    "outline-color": CHART_LABEL,
+    "outline-color": LEGEND_FOCUS_COLOR,
   };
   const swatch = (
     <Box
@@ -141,7 +145,9 @@ function EntryButton(props: {
       data-testid={`patterns-chart-legend-swatch-${props.entry.name}`}
       style={{
         "background-color": props.entry.color,
-        border: `1px solid ${CHART_GRID}`,
+        "border-color": SWATCH_RING_COLOR,
+        "border-style": "solid",
+        "border-width": "1px",
         filter: props.isHidden ? "grayscale(1)" : undefined,
       }}
     />
@@ -151,7 +157,7 @@ function EntryButton(props: {
       size="xs"
       data-testid={`patterns-chart-legend-label-${props.entry.name}`}
       style={{
-        color: CHART_LABEL,
+        color: LEGEND_LABEL_COLOR,
         ...(props.isHidden ? { "text-decoration": "line-through" } : {}),
       }}
     >
@@ -159,7 +165,7 @@ function EntryButton(props: {
       {props.entry.value ? (
         <span
           data-testid={`patterns-chart-legend-value-${props.entry.name}`}
-          style={{ color: CHART_MUTED }}
+          style={{ color: LEGEND_MUTED_COLOR }}
         >
           {" "}
           {props.entry.value}
@@ -288,7 +294,7 @@ export function PatternChartLegend(props: PatternChartLegendProps) {
             <button
               type="button"
               class="m-0 inline-flex shrink-0 cursor-pointer items-center rounded-fin px-[2px] font-mono text-ui-micro leading-none hover:bg-fin-surface-alt focus-visible:outline focus-visible:outline-1"
-              style={{ color: CHART_MUTED, "outline-color": CHART_LABEL }}
+              style={{ color: LEGEND_MUTED_COLOR, "outline-color": LEGEND_FOCUS_COLOR }}
               data-testid="patterns-chart-legend-overflow"
               title={expanded() ? "Show fewer entries" : overflowNames()}
               aria-expanded={expanded()}

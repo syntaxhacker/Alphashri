@@ -170,7 +170,7 @@ describe("fetchData", () => {
       const promise = fetchData();
       await vi.advanceTimersByTimeAsync(15_000);
       await promise;
-      expect(state.setError).toHaveBeenCalledWith(expect.stringMatching(/timed out/i));
+      expect(state.setError).toHaveBeenCalledWith(expect.stringMatching(/timed out/i), null);
       expect(state.setIsLoading).toHaveBeenLastCalledWith(false);
     } finally {
       vi.useRealTimers();
@@ -197,8 +197,33 @@ describe("fetchData", () => {
 
     await fetchData();
 
-    expect(state.setError).toHaveBeenCalledWith("HTTP 500");
+    expect(state.setError).toHaveBeenCalledWith("HTTP 500", expect.objectContaining({ status: 500 }));
     expect(state.setIsLoading).toHaveBeenLastCalledWith(false);
+  });
+
+  it("keeps a structured 503 body as a typed error instead of dropping it to HTTP 503", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      headers: new Headers({ "Retry-After": "5" }),
+      json: async () => ({
+        detail: {
+          code: "database_unavailable",
+          message: "The database is unavailable right now.",
+        },
+      }),
+    } as Response);
+
+    await fetchData();
+
+    expect(state.setError).toHaveBeenCalledWith(
+      "Database unavailable right now — retry shortly",
+      expect.objectContaining({
+        status: 503,
+        code: "database_unavailable",
+        retryAfterMs: 5_000,
+      }),
+    );
   });
 
   it("sets error with message on thrown Error", async () => {
@@ -206,7 +231,7 @@ describe("fetchData", () => {
 
     await fetchData();
 
-    expect(state.setError).toHaveBeenCalledWith("Custom error");
+    expect(state.setError).toHaveBeenCalledWith("Custom error", null);
   });
 
   it("sets generic error on non-Error thrown", async () => {
@@ -214,7 +239,7 @@ describe("fetchData", () => {
 
     await fetchData();
 
-    expect(state.setError).toHaveBeenCalledWith("Failed to fetch");
+    expect(state.setError).toHaveBeenCalledWith("Failed to fetch", null);
   });
 
   it("does not set error when request is aborted", async () => {

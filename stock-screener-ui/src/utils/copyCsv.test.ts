@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { copyToClipboard, toCsv, toSymbolList } from "./copyCsv";
+import {
+  CSV_MIME_TYPE,
+  copyToClipboard,
+  csvExportFilename,
+  downloadCsv,
+  toCsv,
+  toSymbolList,
+} from "./copyCsv";
 
 describe("toCsv", () => {
   test("renders header from column keys and stringifies values", () => {
@@ -47,6 +54,62 @@ describe("toCsv", () => {
   test("renders false as the literal false, not an empty cell", () => {
     const csv = toCsv([{ volume_confirmed: false }], [{ key: "volume_confirmed" }]);
     expect(csv).toBe("volume_confirmed\nfalse");
+  });
+
+  test("renders derived columns through a value getter", () => {
+    const csv = toCsv(
+      [{ last_close: 120.5, end_price: 99 }],
+      [{ key: "price", header: "Price", value: (row) => row.last_close ?? row.end_price }],
+    );
+    expect(csv).toBe("Price\n120.5");
+  });
+});
+
+describe("csvExportFilename", () => {
+  test("appends a filesystem-safe UTC timestamp", () => {
+    expect(csvExportFilename("patterns-list", new Date("2026-12-24T10:15:30.123Z"))).toBe(
+      "patterns-list-20261224-101530Z.csv",
+    );
+  });
+});
+
+describe("downloadCsv", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  test("downloads UTF-8 CSV without a BOM under the given filename", async () => {
+    const blobs: Blob[] = [];
+    const createObjectURL = vi.fn((blob: Blob): string => {
+      blobs.push(blob);
+      return "blob:csv";
+    });
+    const revokeObjectURL = vi.fn();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    (URL as unknown as Record<string, unknown>).createObjectURL = createObjectURL;
+    (URL as unknown as Record<string, unknown>).revokeObjectURL = revokeObjectURL;
+    let downloaded = "";
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        downloaded = this.download;
+      });
+    try {
+      expect(downloadCsv("patterns-list-20261224-101530Z.csv", "Symbol\n₹,x")).toBe(true);
+      expect(downloaded).toBe("patterns-list-20261224-101530Z.csv");
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      expect(blobs[0].type).toBe(CSV_MIME_TYPE);
+      const text = await blobs[0].text();
+      expect(text).toBe("Symbol\n₹,x");
+      expect(text.charCodeAt(0)).not.toBe(0xfeff);
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:csv");
+    } finally {
+      click.mockRestore();
+      (URL as unknown as Record<string, unknown>).createObjectURL = origCreate;
+      (URL as unknown as Record<string, unknown>).revokeObjectURL = origRevoke;
+    }
   });
 });
 

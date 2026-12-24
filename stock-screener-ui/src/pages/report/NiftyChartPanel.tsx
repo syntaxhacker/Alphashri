@@ -390,6 +390,7 @@ export function NiftyChartPanel(props: NiftyChartPanelProps) {
             onTfChange={handleTfChange}
             onSizeChange={handleSizeChange}
             scanLoading={patterns.patternScan().status === "loading"}
+            scanBlocked={patterns.scanBlocked()}
             onScanPatterns={() => patterns.scanPatterns(chartTf())}
             asOfLabel={lastDataLabel()}
             asOfBoundary={lastDataBoundary()}

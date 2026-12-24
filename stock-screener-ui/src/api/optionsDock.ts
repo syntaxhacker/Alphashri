@@ -18,6 +18,7 @@ import {
   type ApiErrorKind,
 } from "./apiError";
 import { API_ENDPOINTS } from "./config";
+import { dedupeInFlight } from "./requestDedupe";
 import { finiteNumber } from "./wireParse";
 
 
@@ -151,6 +152,14 @@ export interface OptionDockChain {
   spotChangePct: number | null;
   rows: ChainRow[];
   asOf: string | null;
+  /**
+   * IST session date the chain's quotes belong to (`session_date`). Present
+   * even when `asOf` is only the request time, so a closed-market read can
+   * date itself instead of looking live.
+   */
+  sessionDate?: string | null;
+  /** Backend verdict on whether the chain quotes are live (`quotes_live`). */
+  quotesLive?: boolean | null;
   /** `null` for a legacy payload with no levels block. */
   levels?: OptionChainLevels | null;
 }
@@ -226,6 +235,8 @@ interface RawChainResponse {
   spot_change_pct?: unknown;
   chain?: unknown;
   levels?: unknown;
+  session_date?: unknown;
+  quotes_live?: unknown;
   summary?: {
     pcr?: unknown;
     atm_iv?: unknown;
@@ -450,6 +461,8 @@ export function normalizeChain(raw: RawChainResponse | null | undefined): Option
     spotChangePct: finiteNumber(raw?.spot_change_pct),
     rows,
     asOf: typeof raw?.timestamp === "string" ? raw.timestamp : null,
+    sessionDate: typeof raw?.session_date === "string" ? raw.session_date : null,
+    quotesLive: raw?.quotes_live === true ? true : raw?.quotes_live === false ? false : null,
     levels: normalizeLevels(raw?.levels),
   };
 }
@@ -598,12 +611,21 @@ export async function fetchUnderlying(
 }
 
 export async function fetchUnderlyings(signal?: AbortSignal): Promise<DockUnderlyingEntry[]> {
-  const body = await requestJson<RawUnderlyingsResponse>(
-    `${API_ENDPOINTS.OPTIONS}/underlyings`,
+  // The dock panel and the options workspace both load the catalogue on
+  // mount; identical flights are joined, and each caller keeps its own abort.
+  const result = await dedupeInFlight(
+    "options-underlyings",
+    async (flightSignal) => {
+      const body = await requestJson<RawUnderlyingsResponse>(
+        `${API_ENDPOINTS.OPTIONS}/underlyings`,
+        flightSignal,
+        "Could not load the underlyings list",
+      );
+      return body ? normalizeUnderlyingsList(body) : [];
+    },
     signal,
-    "Could not load the underlyings list",
   );
-  return body ? normalizeUnderlyingsList(body) : [];
+  return result ?? [];
 }
 
 export async function fetchChain(
@@ -614,10 +636,19 @@ export async function fetchChain(
 ): Promise<OptionDockChain | null> {
   const refresh = options?.refresh ? "&refresh=1" : "";
   const query = `expiry=${encodeURIComponent(expiry)}${refresh}`;
-  const body = await requestJson<RawChainResponse>(
-    `${API_ENDPOINTS.OPTIONS}/chain/${encodeURIComponent(symbol)}?${query}`,
+  // Dock and workspace can request the same chain at once: join the flight,
+  // while each caller keeps its own abort (the shared request dies only when
+  // every caller has aborted).
+  return dedupeInFlight(
+    `options-chain\u0000${symbol}\u0000${expiry}\u0000${refresh}`,
+    async (flightSignal) => {
+      const body = await requestJson<RawChainResponse>(
+        `${API_ENDPOINTS.OPTIONS}/chain/${encodeURIComponent(symbol)}?${query}`,
+        flightSignal,
+        "Could not load the option chain",
+      );
+      return body ? normalizeChain(body) : null;
+    },
     signal,
-    "Could not load the option chain",
   );
-  return body ? normalizeChain(body) : null;
 }

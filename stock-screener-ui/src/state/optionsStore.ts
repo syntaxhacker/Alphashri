@@ -14,6 +14,7 @@ import {
   getPositions,
 } from "../api/upstoxOptions";
 import { getMoneyness } from "../utils/options";
+import { deepEqual } from "../utils/equality";
 import { createFieldSubscriber } from "./createSubscriber";
 
 export interface OptionsFilters {
@@ -32,6 +33,8 @@ interface OptionsStore {
   optionChain: OptionContract[];
   positions: OptionPosition[];
   loading: boolean;
+  /** Positions-only spinner: a slow chain read must not clear it (or vice versa). */
+  positionsLoading: boolean;
   error: string | null;
   /** Positions-only failure slot; the chain tab never renders this. */
   positionsError: string | null;
@@ -61,6 +64,7 @@ const initialState: OptionsStore = {
   optionChain: [],
   positions: [],
   loading: false,
+  positionsLoading: false,
   error: null,
   positionsError: null,
   filters: defaultFilters,
@@ -74,6 +78,7 @@ let initialized = false;
 let chainRequestId = 0;
 let expiryRequestId = 0;
 let spotRequestId = 0;
+let positionsRequestId = 0;
 
 const { subscribe, subscribeToFields, notify, batch } = createFieldSubscriber<OptionsField>();
 
@@ -86,6 +91,7 @@ export const OPTIONS_STORE_FIELDS: readonly OptionsField[] = [
   "optionChain",
   "positions",
   "loading",
+  "positionsLoading",
   "error",
   "positionsError",
   "filters",
@@ -102,11 +108,19 @@ export function getOptionsState(): OptionsStore {
 }
 
 function setLoading(loading: boolean): void {
+  if (state.loading === loading) return;
   state = { ...state, loading };
   notify(["loading"]);
 }
 
+function setPositionsLoading(loading: boolean): void {
+  if (state.positionsLoading === loading) return;
+  state = { ...state, positionsLoading: loading };
+  notify(["positionsLoading"]);
+}
+
 function setError(error: string | null): void {
+  if (state.error === error) return;
   state = { ...state, error };
   notify(["error"]);
 }
@@ -144,19 +158,20 @@ export function setUnderlying(underlying: string): void {
 }
 
 export function setExpiry(expiry: string): void {
+  if (state.selectedExpiry === expiry) return;
   state = { ...state, selectedExpiry: expiry };
   notify(["selectedExpiry"]);
 }
 
 export function setFilters(newFilters: Partial<OptionsFilters>): void {
-  state = {
-    ...state,
-    filters: { ...state.filters, ...newFilters },
-  };
+  const filters = { ...state.filters, ...newFilters };
+  if (deepEqual(state.filters, filters)) return;
+  state = { ...state, filters };
   notify(["filters"]);
 }
 
 export function resetFilters(): void {
+  if (deepEqual(state.filters, defaultFilters)) return;
   state = {
     ...state,
     filters: defaultFilters,
@@ -212,18 +227,23 @@ export async function fetchChain(): Promise<void> {
 }
 
 export async function fetchPositions(): Promise<void> {
-  setLoading(true);
+  // Same ordering guard as fetchChain: the last request wins, and an older
+  // response never clears the newer read's spinner or paints its list.
+  const requestId = ++positionsRequestId;
+  setPositionsLoading(true);
 
   try {
     const result = await getPositions();
+    if (requestId !== positionsRequestId) return;
     state = {
       ...state,
       positions: result.positions || [],
       positionsError: null,
-      loading: false,
+      positionsLoading: false,
     };
-    notify(["positions", "positionsError", "loading"]);
+    notify(["positions", "positionsError", "positionsLoading"]);
   } catch (error) {
+    if (requestId !== positionsRequestId) return;
     // Broker-not-connected (`upstox_auth_required` / 401) is a normal state
     // for this analytics-only app, not a failure: quiet empty positions, no
     // error slot, no console noise. Duck-typed so a mocked typed ApiError
@@ -231,8 +251,8 @@ export async function fetchPositions(): Promise<void> {
     // handling below.
     const code = (error as { code?: unknown } | null)?.code;
     if (code === "upstox_auth_required") {
-      state = { ...state, positions: [], positionsError: null, loading: false };
-      notify(["positions", "positionsError", "loading"]);
+      state = { ...state, positions: [], positionsError: null, positionsLoading: false };
+      notify(["positions", "positionsError", "positionsLoading"]);
       return;
     }
     // Keep the last good positions on screen (stale) behind the error flag;
@@ -243,9 +263,9 @@ export async function fetchPositions(): Promise<void> {
     state = {
       ...state,
       positionsError: error instanceof Error ? error.message : "Failed to fetch positions",
-      loading: false,
+      positionsLoading: false,
     };
-    notify(["positionsError", "loading"]);
+    notify(["positionsError", "positionsLoading"]);
   }
 }
 
@@ -388,6 +408,7 @@ export function __resetOptionsStore(): void {
   chainRequestId += 1;
   expiryRequestId += 1;
   spotRequestId += 1;
+  positionsRequestId += 1;
   initialized = false;
   state = { ...initialState };
   // Field-scoped so narrow consumers reset too; the global channel still

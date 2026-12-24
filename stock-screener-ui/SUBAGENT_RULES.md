@@ -6,9 +6,9 @@ Sibling docs: `AGENTS.md` (repo rules), `LAYOUT_CONTRACT.md` (layout acceptance)
 
 ---
 
-## ⚡ Mistral Vibe override
+## ⚡ Subagent concurrency cap
 
-**WHEN RUNNING FROM MISTRAL VIBE, the maximum is 2 ACTIVE SUBAGENTS (lower than the generic 10 cap) and subagents use the MISTRAL DEFAULT MODEL.** The Mistral default applies ONLY to Mistral Vibe sessions; non-Vibe harnesses retain their own session default and the generic rules. **This override applies throughout this document and `AGENTS.md`, and takes precedence over all generic 10/session-default sections in Mistral Vibe sessions.**
+**MAXIMUM of 3 ACTIVE SUBAGENTS per task in every harness** (user limit, 2026-12-24; supersedes all older minimum-35 / 10-lane rules). Subagents use the **SESSION DEFAULT MODEL** unless the user explicitly approves another model. This cap applies throughout this document and `AGENTS.md`.
 
 ---
 
@@ -410,13 +410,12 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
 | **If the current model is unavailable (overload/quota)** | Stop and report; do not substitute another model without explicit user approval |
 | **If the user explicitly approves another model** | Record the approval and update this table before dispatch; do not mix or substitute models |
 
-- **Mistral Vibe override:** **WHEN RUNNING FROM MISTRAL VIBE, the maximum is 2 ACTIVE SUBAGENTS (lower than the generic 10 cap) and subagents use the MISTRAL DEFAULT MODEL.** The Mistral default applies ONLY to Mistral Vibe sessions; non-Vibe harnesses retain their own session default and the generic rules. **This override applies throughout this document and `AGENTS.md`, including the generic rules below, and takes precedence in Mistral Vibe sessions.**
 - **Provider/model selection:** use the session provider and its session default model. Where explicit selection is supported, select that session default using the session provider's own id; where only inheritance is supported, omit the override. Never pass another provider/model without explicit user approval.
 - The user's standing instruction is **one model for every agent** — do not mix or substitute models across a wave; any different model requires explicit user approval.
 - **Every subagent must be dispatched in the background by default** (`background: true`).
   Foreground is allowed only when the user explicitly asks for a blocking result.
-- **Concurrency is a MAXIMUM of 10 active subagents per task.** At each lane transition, the main agent assesses the remaining disjoint work and decides whether backfill is useful or whether lanes should drain. The main agent may state that assessment and proceed with useful backfill within the cap without asking a confirmation question; the user can redirect at any time. One owner per file still applies.
-  Use genuine disjoint work slices; read-only research/audit/verification lanes may be used within the cap. Never manufacture lanes or exceed 10 active subagents, and never overlap ownership. Any backfill uses remaining disjoint work, replaces finished/interrupted lanes, and stays at or below 10.
+- **Concurrency is a MAXIMUM of 3 active subagents per task.** At each lane transition, the main agent assesses the remaining disjoint work and decides whether backfill is useful or whether lanes should drain. The main agent may state that assessment and proceed with useful backfill within the cap without asking a confirmation question; the user can redirect at any time. One owner per file still applies.
+  Use genuine disjoint work slices; read-only research/audit/verification lanes may be used within the cap. Never manufacture lanes or exceed 3 active subagents, and never overlap ownership. Any backfill uses remaining disjoint work, replaces finished/interrupted lanes, and stays at or below 3.
   On many-lane waves the main agent reports progress at milestones/blockers/final, not per-lane acknowledgements.
 - **Prefer reusing an existing owner session over spawning a new one:** send defects and
   follow-ups back to the subagent that owns those files (a follow-up keeps its context
@@ -436,7 +435,7 @@ Canonical source for model routing **and** concurrency — `AGENTS.md` and
   session-default-model and concurrency rules. Where the harness supports explicit selection,
   select the session default model; where it only supports inheritance, omitting the model
   override is correct. Do not mix or substitute models; another provider/model requires
-  explicit user approval. Concurrency is a MAXIMUM of 10 active subagents per task, using
+  explicit user approval. Concurrency is a MAXIMUM of 3 active subagents per task, using
   the autonomous assess-and-proceed workflow above; one owner per file still applies.
   Schedule integrated verification around the active pool and lane transitions rather than
   requiring a permanently quiet pool; use planned verification windows and re-run affected

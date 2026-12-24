@@ -19,7 +19,13 @@ import type {
 } from "@/types/chartPatterns";
 import type { LevelBookPayload } from "@/types/levels";
 import { buildPatternTVData, type BuildPatternTVDataResult, type TVMarker } from "./patternTVData";
-import { formatScore, patternAgeLabel, patternAgeTooltip } from "./patternFormat";
+import { patternAgeLabel, patternAgeTooltip } from "./patternFormat";
+import {
+  PATTERN_SLOT_CLASS,
+  formatConfidence,
+  formatPatternChange,
+  formatPatternPrice,
+} from "./patternAnatomy";
 import { PatternChartLegend, legendEntryBudget } from "./PatternChartLegend";
 import { ChartIndicatorsMenu } from "./ChartIndicatorsMenu";
 import {
@@ -44,7 +50,9 @@ import { PivotList } from "./PatternPivotList";
 import { SRZoneSummary } from "./SRZoneSummary";
 import { QualityBadge } from "./QualityBadge";
 import { StatusBadge } from "./StatusBadge";
+import { DirectionGlyph } from "./rowBadges";
 import { displayStatusForHit } from "./patternDisplayStatus";
+import { formatTfLabel } from "./symbolMatrix";
 import { formatChartPrice } from "./chartFormat";
 import { KEY_POINTS_LEGEND_NAME, PIVOT_LEGEND_NAME } from "@/config/patterns";
 import {
@@ -52,7 +60,7 @@ import {
   sessionDateKey,
   type ChartMarket,
 } from "@/utils/chart/time";
-import { POSITIVE, PRIMARY, TEXT_MUTED, WARNING } from "@/ui/palette";
+import { tokenVar } from "@/ui/tokens";
 import { IconChartBar, IconRefresh } from "@/ui/icons";
 import { formatIstDateStamp, shortMonthName } from "./datetime";
 
@@ -350,9 +358,9 @@ export function markerLegendEntries(
     markers.find((marker) => marker.group === "crosses" && marker.legendName)?.legendName ??
     CROSSES_LEGEND_NAME;
   return [
-    ...(hasPivots ? [{ name: PIVOT_LEGEND_NAME, color: TEXT_MUTED }] : []),
-    ...(hasKeys ? [{ name: KEY_POINTS_LEGEND_NAME, color: WARNING }] : []),
-    ...(hasCrosses ? [{ name: crossLegendName, color: POSITIVE }] : []),
+    ...(hasPivots ? [{ name: PIVOT_LEGEND_NAME, color: `var(${tokenVar("text-muted")})` }] : []),
+    ...(hasKeys ? [{ name: KEY_POINTS_LEGEND_NAME, color: `var(${tokenVar("warning")})` }] : []),
+    ...(hasCrosses ? [{ name: crossLegendName, color: `var(${tokenVar("positive")})` }] : []),
   ];
 }
 
@@ -580,7 +588,13 @@ function FullscreenPanel(props: {
         data-testid="patterns-fullscreen-panel"
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
-        <Box className="flex flex-col gap-3 px-4 py-4">
+        <Box
+          className={
+            props.docked
+              ? "flex flex-col gap-2 px-2 py-2"
+              : "flex flex-col gap-3 px-4 py-4"
+          }
+        >
           <Box className="flex flex-col gap-2">
             <Box data-testid="patterns-panel-identity" className="flex min-w-0 items-center gap-2">
               <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
@@ -611,6 +625,11 @@ function FullscreenPanel(props: {
                 {props.hit.pattern_name}
               </Text>
               <Box data-testid="patterns-panel-badges" className="flex flex-shrink-0 items-center gap-2">
+                <DirectionGlyph
+                  direction={props.hit.direction}
+                  data-testid="patterns-panel-direction"
+                  className="shrink-0 font-bold text-ui-micro"
+                />
                 <StatusBadge status={props.hit.status} display={displayStatusForHit(props.hit)} />
                 <QualityBadge quality={props.hit.quality} />
               </Box>
@@ -625,12 +644,12 @@ function FullscreenPanel(props: {
               data-testid="patterns-panel-age"
               title={patternAgeTooltip(props.hit)}
             >
-              {props.hit.timeframe} · {patternAgeLabel(props.hit)}
+              {formatTfLabel(props.hit.timeframe)} · {patternAgeLabel(props.hit)}
             </Text>
           </Box>
 
           <Box
-            className="flex flex-col gap-3"
+            className={props.docked ? "flex flex-col gap-2" : "flex flex-col gap-3"}
             data-testid="patterns-panel-quote-row"
           >
             <Box className="flex min-w-0 flex-col gap-2">
@@ -645,23 +664,28 @@ function FullscreenPanel(props: {
                   <span
                     data-testid="patterns-close-partial"
                     className="ml-1 normal-case tracking-normal"
-                    style={{ color: WARNING }}
+                    style={{ color: `var(${tokenVar("warning")})` }}
                   >
                     (live)
                   </span>
                 </Show>
               </Text>
               <Box className="flex min-w-0 items-baseline gap-2" data-testid="patterns-close-price-row">
-                <Text fw={600} className="min-w-0 font-mono tabular-nums text-ui-heading leading-none">
-                  {formatChartPrice(series().close, props.market)}
+                <Text
+                  fw={600}
+                  data-testid="patterns-close-price"
+                  className="min-w-0 font-mono tabular-nums text-ui-heading leading-none"
+                >
+                  {formatPatternPrice(series().close, props.market)}
                 </Text>
                 <Text
                   size="xs"
                   fw={600}
-                  className="shrink-0 font-mono tabular-nums text-ui-micro"
+                  data-testid="patterns-close-change"
+                  className={`shrink-0 text-ui-micro ${PATTERN_SLOT_CLASS.change}`}
                   c={series().changePct != null ? getPnLTextColor(series().changePct!) : undefined}
                 >
-                  {series().changePct != null ? formatPercentage(series().changePct!, 2) : "—"}
+                  {formatPatternChange(series().changePct)}
                 </Text>
               </Box>
               <Show when={showLiveQuote()}>
@@ -670,16 +694,16 @@ function FullscreenPanel(props: {
                     LTP
                   </Text>
                   <Text fw={600} className="font-mono tabular-nums text-ui-label leading-none">
-                    {formatChartPrice(props.livePrice!, props.market)}
+                    {formatPatternPrice(props.livePrice!, props.market)}
                   </Text>
                   <Text
                     size="xs"
                     fw={600}
-                    className="font-mono tabular-nums text-ui-micro"
+                    className={`text-ui-micro ${PATTERN_SLOT_CLASS.change}`}
                     c={props.liveChange != null ? getPnLTextColor(props.liveChange) : undefined}
                     data-testid="patterns-ltp-change"
                   >
-                    {props.liveChange != null ? formatPercentage(props.liveChange, 2) : "—"}
+                    {formatPatternChange(props.liveChange)}
                   </Text>
                 </Box>
               </Show>
@@ -696,10 +720,10 @@ function FullscreenPanel(props: {
                   <Text
                     size="xs"
                     fw={600}
-                    className="shrink-0 font-mono tabular-nums text-ui-micro"
+                    className={PATTERN_SLOT_CLASS.confidence}
                     data-testid="patterns-confidence-value"
                   >
-                    {formatScore(props.hit.confidence)}%
+                    {formatConfidence(props.hit.confidence)}
                   </Text>
                 </Box>
                 <Box
@@ -710,7 +734,7 @@ function FullscreenPanel(props: {
                     className="h-full rounded-full"
                     style={{
                       width: `${Math.max(0, Math.min(100, props.hit.confidence ?? 0))}%`,
-                      "background-color": PRIMARY,
+                      "background-color": `var(${tokenVar("primary")})`,
                     }}
                   />
                 </Box>
@@ -877,10 +901,10 @@ function FullscreenTV(props: {
   const impliedLegendEntries = createMemo(() => {
     const im = props.impliedMove;
     if (!im) return [];
-    const entries = [{ name: IMPLIED_MOVE_LEGEND_NAME, color: WARNING }];
+    const entries = [{ name: IMPLIED_MOVE_LEGEND_NAME, color: `var(${tokenVar("warning")})` }];
     const oi = im.oiLevels;
     if ([oi.support, oi.resistance, oi.maxPain, oi.flip].some((value) => value != null)) {
-      entries.push({ name: OI_LEVELS_LEGEND_NAME, color: TEXT_MUTED });
+      entries.push({ name: OI_LEVELS_LEGEND_NAME, color: `var(${tokenVar("text-muted")})` });
     }
     return entries;
   });
@@ -1192,7 +1216,7 @@ function FullscreenTV(props: {
           <span
             aria-hidden="true"
             class="size-1.5 shrink-0 rounded-full"
-            style={{ "background-color": WARNING }}
+            style={{ "background-color": `var(${tokenVar("warning")})` }}
           />
           <Text
             size="xs"
@@ -1211,6 +1235,18 @@ function FullscreenTV(props: {
             >
               {props.chartNote}
             </Text>
+          </Show>
+          <Show when={props.onRetry}>
+            <Button
+              size="xs"
+              variant="outline"
+              leftSection={<IconRefresh size={12} />}
+              onClick={() => props.onRetry?.()}
+              data-testid="chart-error-retry"
+              className="ml-auto"
+            >
+              Retry
+            </Button>
           </Show>
         </Box>
       </Show>
@@ -1412,7 +1448,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
           }`}
         >
           <Show when={sourceLine()}>
-            <ToolbarRow justify="flex-start" gap={6} style={{ "padding-bottom": "4px" }}>
+            <ToolbarRow justify="flex-start" gap={8} style={{ "padding-bottom": "4px" }}>
               <Text
                 size="xs"
                 c="dimmed"

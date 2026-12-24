@@ -20,6 +20,8 @@ if str(ROOT) not in sys.path:
 
 from api.reports_api import nifty_oi_stream  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 
 class _FakeStreamer:
     def __init__(self, *a, **k):
@@ -46,15 +48,19 @@ def test_disconnect_helper_closes_the_socket():
 
 
 def test_disconnect_helper_is_safe_with_no_streamer():
-    nifty_oi_stream._disconnect(None)  # must not raise
+    assert nifty_oi_stream._disconnect(None) is None
 
 
 def test_disconnect_helper_swallows_a_failing_disconnect():
+    calls = []
+
     class _Boom:
         def disconnect(self):
+            calls.append("disconnect")
             raise RuntimeError("socket already gone")
 
-    nifty_oi_stream._disconnect(_Boom())  # must not raise
+    assert nifty_oi_stream._disconnect(_Boom()) is None
+    assert calls == ["disconnect"]  # attempted once, exception swallowed
 
 
 def test_run_ws_hands_the_streamer_back(monkeypatch):

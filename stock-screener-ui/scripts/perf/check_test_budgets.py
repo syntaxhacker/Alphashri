@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Dict, List
@@ -103,6 +104,22 @@ def check_summary(
     return misses
 
 
+def summary_markdown(misses: List[str]) -> str:
+    """Job-summary section for budget misses (kept warning-only)."""
+    lines = ["### Test budget misses (warning only)", ""]
+    lines.extend(f"- {miss}" for miss in misses)
+    return "\n".join(lines) + "\n"
+
+
+def publish_summary(misses: List[str]) -> None:
+    """Append misses to $GITHUB_STEP_SUMMARY so a green job still shows them."""
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not misses or not path:
+        return
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(summary_markdown(misses))
+
+
 def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--budgets", default="perf/budgets.json")
@@ -146,6 +163,7 @@ def main(argv: List[str] | None = None) -> int:
             )
 
     if all_misses:
+        publish_summary(all_misses)
         print(
             f"\n{len(all_misses)} budget miss(es). "
             + ("Failing (--strict)." if args.strict else "Warning only (no hard fail yet).")

@@ -1,7 +1,7 @@
 {
   "feature": "report-doi-heatmap",
   "route": "/report/index",
-  "head": "0a9083f0ac42c33c7c3c3313dc607fd5f1ae3040",
+  "head": "3a486e3cc7585f50029aa3ea57411b32fa090cce",
   "viewports": [1600, 390],
   "sha256": {
     "doi-heatmap-rail-d5-1600.png": "87345565b745f613c7f62c4c85de1847adef2e1807a358e4550f5fb3c5576605",

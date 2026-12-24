@@ -1,7 +1,8 @@
-import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { Box, Button, Modal, Text, ToolbarRow } from "@/ui";
 import * as palette from "@/ui/palette";
 import { PatternFilterRail } from "@/components/patterns/PatternFilterRail";
+import { AppliedFilters } from "@/components/patterns/AppliedFilters";
 import { formatNumberIN } from "@/utils/ui-helpers";
 import type { PatternsPageModel } from "./usePatternsPage";
 
@@ -50,6 +51,10 @@ export type FilterModalModel = Pick<
   replayDisabled?: () => boolean;
   /** Chips currently applied to the results (the Filters badge count). */
   activeFilterCount?: () => number;
+  // Result-load state so the footer never claims "0 results shown" while a
+  // first load or a failed load owns the surface.
+  loading?: PatternsPageModel["loading"];
+  error?: PatternsPageModel["error"];
 };
 
 /** Draft filter rail modal and its staged-change footer. */
@@ -103,9 +108,25 @@ export function FilterModal(props: { model: FilterModalModel }) {
     });
   });
 
+  // The rail is ~150 controls (four task groups, ~70 pattern tiles) and mounts
+  // in one synchronous burst: doing that inside the Filters click blocks the
+  // dialog's first frame for a few hundred ms (measured by the page's
+  // interaction probe). Paint the dialog shell first, then mount the rail on
+  // the next task. The draft is already staged, so nothing is lost.
+  const [railReady, setRailReady] = createSignal(false);
+  createEffect(() => {
+    if (!m.filtersOpen()) {
+      setRailReady(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setRailReady(true), 0);
+    onCleanup(() => window.clearTimeout(timer));
+  });
+
   createEffect(() => {
     m.filtersOpen();
     m.draftDirty();
+    railReady();
     scheduleCue();
   });
 
@@ -131,6 +152,9 @@ export function FilterModal(props: { model: FilterModalModel }) {
       } · ⌘/Ctrl+Enter`;
     }
     const results = m.filteredLatest().length;
+    const appliedPrefix = applied != null ? `${formatNumberIN(applied)} applied · ` : "";
+    if (results === 0 && m.loading?.()) return `${appliedPrefix}loading results…`;
+    if (results === 0 && m.error?.()) return `${appliedPrefix}results unavailable`;
     const shown = `${formatNumberIN(results)} result${results === 1 ? "" : "s"} shown`;
     return applied != null ? `${formatNumberIN(applied)} applied · ${shown}` : shown;
   };
@@ -170,6 +194,17 @@ export function FilterModal(props: { model: FilterModalModel }) {
       overlayProps={{ color: FILTER_MODAL_OVERLAY_COLOR }}
       data-testid="patterns-filter-modal"
     >
+      <Box className="min-w-0 px-2 pt-2 pb-1" data-testid="patterns-draft-filter-bar">
+        <AppliedFilters
+          filters={m.draftFilters()}
+          patterns={m.patterns()}
+          setFilter={m.setDraftFilter}
+          resetFilters={m.resetDraft}
+          testIdPrefix="patterns-draft"
+          heading="Draft"
+          placeholder="No filters staged"
+        />
+      </Box>
       <div className="relative">
         <Box
           ref={(el: HTMLDivElement) => (scrollEl = el)}
@@ -184,19 +219,30 @@ export function FilterModal(props: { model: FilterModalModel }) {
           style={{ "padding-bottom": hasOverflow() ? "20px" : "8px" }}
         >
           <div ref={(el: HTMLDivElement) => (contentEl = el)} className="min-w-0">
-            <PatternFilterRail
-              layout="panel"
-              patterns={m.patterns()}
-              results={m.filteredLatest()}
-              summary={m.displaySummary()}
-              filters={m.draftFilters()}
-              setFilter={m.setDraftFilter}
-              resetFilters={m.resetDraft}
-              applyFilters={m.applyDraftPreset}
-              images={m.patternImages()}
-              onReplayScan={m.scanReplay}
-              replayDisabled={m.replayDisabled?.() ?? false}
-            />
+            <Show
+              when={railReady()}
+              fallback={
+                <div
+                  data-testid="patterns-filter-rail-pending"
+                  aria-hidden="true"
+                  className="min-h-[240px]"
+                />
+              }
+            >
+              <PatternFilterRail
+                layout="panel"
+                patterns={m.patterns()}
+                results={m.filteredLatest()}
+                summary={m.displaySummary()}
+                filters={m.draftFilters()}
+                setFilter={m.setDraftFilter}
+                resetFilters={m.resetDraft}
+                applyFilters={m.applyDraftPreset}
+                images={m.patternImages()}
+                onReplayScan={m.scanReplay}
+                replayDisabled={m.replayDisabled?.() ?? false}
+              />
+            </Show>
           </div>
         </Box>
         <div
@@ -219,8 +265,10 @@ export function FilterModal(props: { model: FilterModalModel }) {
         </div>
       </div>
       <ToolbarRow
+        data-testid="patterns-filter-footer"
         justify="space-between"
         gap={8}
+        className="sticky bottom-0 z-30 bg-fin-surface px-2 pb-2"
         style={{ "padding-top": "12px", "border-top": "1px solid", "border-color": "var(--color-fin-border)" }}
       >
         <Button
@@ -232,7 +280,7 @@ export function FilterModal(props: { model: FilterModalModel }) {
           Reset all
         </Button>
         <ToolbarRow gap={8}>
-          <Text size="xs" c="dimmed" data-testid="patterns-filters-hint">
+          <Text size="xs" c="dimmed" data-testid="patterns-filters-hint" aria-live="polite">
             {hintText()}
           </Text>
           <Button
@@ -249,7 +297,7 @@ export function FilterModal(props: { model: FilterModalModel }) {
             onClick={m.applyDraft}
             data-testid="patterns-filters-done"
           >
-            {m.draftDirty() ? "Apply filters" : "Done"}
+            {m.draftDirty() ? `Apply filters (${formatNumberIN(m.draftChipCount())})` : "Done"}
           </Button>
         </ToolbarRow>
       </ToolbarRow>

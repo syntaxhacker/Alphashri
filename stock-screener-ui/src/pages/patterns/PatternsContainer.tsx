@@ -24,9 +24,16 @@ import {
 import {
   parsePatternParams,
   filterValuesEqual,
+  serializeTableSortParam,
+  serializePatternDockParams,
+  sameDockSelection,
   type ParsedPatternParams,
+  type PatternDockSelection,
 } from "@/hooks/usePatternUrlSync";
-import { useStoreSubscription } from "@/hooks/useStoreSubscription";
+import { useStoreFields } from "@/hooks/useStoreSubscription";
+import { usePatternListSorting } from "@/components/patterns/usePatternListSorting";
+import { sortingFor } from "@/components/patterns/patternListSort";
+import type { SortEntry } from "@/components/common/TanStackTable";
 import { PatternsPage } from "./PatternsPage";
 import type { ReplayScanArgs } from "@/components/patterns/ReplayScanControl";
 import type { PatternFilters } from "@/types/chartPatterns";
@@ -68,6 +75,11 @@ const PATTERN_PARAM_KEYS = [
   "view",
   "igroup",
   "members",
+  "tsort",
+  "chart",
+  "ctf",
+  "asof",
+  "cfrom",
 ] as const;
 
 function buildParamsObject(
@@ -81,6 +93,8 @@ function buildParamsObject(
     view?: "matrix" | "list" | "grid";
     indexGroup?: IndexGroup;
     members?: string | null;
+    tableSort?: readonly SortEntry[];
+    dock?: PatternDockSelection | null;
     filters: import("@/types/chartPatterns").PatternFilters;
   },
 ): Record<string, string | string[] | null> {
@@ -159,6 +173,12 @@ function buildParamsObject(
   } else {
     next.symbol = filters.symbol || null;
   }
+  next.tsort = serializeTableSortParam(state.tableSort, filters.sort);
+  const dock = serializePatternDockParams(state.dock, state.timeframe);
+  next.chart = dock.chart;
+  next.ctf = dock.ctf;
+  next.asof = dock.asof;
+  next.cfrom = dock.cfrom;
   return next;
 }
 
@@ -186,68 +206,59 @@ function normalizeSearch(search: string): string {
   return search.startsWith("?") ? search.slice(1) : search;
 }
 
-/**
- * Store fields grouped by who reads them. Each group gets its own subscription
- * so a patch only wakes the accessors (and memos/effects built from them) that
- * actually depend on the patched fields.
- */
-const SHELL_FIELDS = [
-  "timeframes",
-  "universes",
-  "patterns",
-  "timeframe",
-  "selectedTimeframes",
-  "universe",
-  "lookbackBars",
-] as const;
-const FILTER_FIELDS = ["filters"] as const;
-const RESULTS_FIELDS = ["results", "total", "streaming"] as const;
-const JOB_FIELDS = [
-  "job",
-  "scanning",
-  "queuePosition",
-  "summary",
-  "loading",
-  "error",
-  "lastScanAsOf",
-] as const;
+/** Order-insensitive "is this filter set still the defaults?" (popstate reset). */
+function filtersMatchDefaults(filters: PatternFilters): boolean {
+  for (const key of Object.keys(DEFAULT_PATTERN_FILTERS) as Array<keyof PatternFilters>) {
+    const value = filters[key] === undefined ? DEFAULT_PATTERN_FILTERS[key] : filters[key];
+    if (!filterValuesEqual(value, DEFAULT_PATTERN_FILTERS[key])) return false;
+  }
+  return true;
+}
 
+/**
+ * Store fields are subscribed one field at a time: `patch()` notifies the
+ * exact fields it changed, so a job-progress tick must not wake summary /
+ * loading / error readers, and a universe click must not wake timeframe or
+ * results readers. Grouping fields (the old SHELL/FILTER/RESULTS/JOB sets)
+ * made every accessor in a group depend on all of its fields.
+ */
 type StoreState = ReturnType<typeof getChartPatternsState>;
 
-/** Read a store field, tracking the group's invalidation signal as its dep. */
-function readField<K extends keyof StoreState>(version: () => number, key: K): StoreState[K] {
-  version();
-  return getChartPatternsState()[key];
+/** One field-scoped accessor: re-reads the field whenever that field notifies. */
+function useField<K extends keyof StoreState>(
+  subscribeToFields: (fields: readonly K[], callback: () => void) => () => void,
+  key: K,
+): () => StoreState[K] {
+  const version = useStoreFields(subscribeToFields, [key]);
+  return () => {
+    version();
+    return getChartPatternsState()[key];
+  };
 }
 
 export function PatternsContainer() {
-  // ---- Store subscriptions (one per field group) -----------------------
-  // A 50ms stream flush patches only results/total/streaming, so the shell,
-  // filter and job groups (and the URL-sync effect) stay quiet instead of
-  // every prop getter rebuilding from one whole-store snapshot.
-  const shellVersion = useStoreSubscription((cb) => subscribeToFields(SHELL_FIELDS, cb));
-  const filtersVersion = useStoreSubscription((cb) => subscribeToFields(FILTER_FIELDS, cb));
-  const resultsVersion = useStoreSubscription((cb) => subscribeToFields(RESULTS_FIELDS, cb));
-  const jobVersion = useStoreSubscription((cb) => subscribeToFields(JOB_FIELDS, cb));
-
-  const universe = () => readField(shellVersion, "universe");
-  const timeframe = () => readField(shellVersion, "timeframe");
-  const selectedTimeframes = () => readField(shellVersion, "selectedTimeframes");
-  const lookbackBars = () => readField(shellVersion, "lookbackBars");
-  const filters = () => readField(filtersVersion, "filters");
-  const timeframes = () => readField(shellVersion, "timeframes");
-  const universes = () => readField(shellVersion, "universes");
-  const patterns = () => readField(shellVersion, "patterns");
-  const job = () => readField(jobVersion, "job");
-  const scanning = () => readField(jobVersion, "scanning");
-  const queuePosition = () => readField(jobVersion, "queuePosition");
-  const summary = () => readField(jobVersion, "summary");
-  const results = () => readField(resultsVersion, "results");
-  const total = () => readField(resultsVersion, "total");
-  const streaming = () => readField(resultsVersion, "streaming");
-  const loading = () => readField(jobVersion, "loading");
-  const error = () => readField(jobVersion, "error");
-  const lastScanAsOf = () => readField(jobVersion, "lastScanAsOf");
+  // ---- Store subscriptions (one per field) -----------------------------
+  // A 50ms stream flush patches only results/total, a job tick only job, so
+  // each reader wakes only for the field it actually renders.
+  const universe = useField(subscribeToFields, "universe");
+  const timeframe = useField(subscribeToFields, "timeframe");
+  const selectedTimeframes = useField(subscribeToFields, "selectedTimeframes");
+  const lookbackBars = useField(subscribeToFields, "lookbackBars");
+  const filters = useField(subscribeToFields, "filters");
+  const timeframes = useField(subscribeToFields, "timeframes");
+  const universes = useField(subscribeToFields, "universes");
+  const patterns = useField(subscribeToFields, "patterns");
+  const job = useField(subscribeToFields, "job");
+  const scanning = useField(subscribeToFields, "scanning");
+  const queuePosition = useField(subscribeToFields, "queuePosition");
+  const summary = useField(subscribeToFields, "summary");
+  const results = useField(subscribeToFields, "results");
+  const total = useField(subscribeToFields, "total");
+  const streaming = useField(subscribeToFields, "streaming");
+  const loading = useField(subscribeToFields, "loading");
+  const error = useField(subscribeToFields, "error");
+  const apiError = useField(subscribeToFields, "apiError");
+  const lastScanAsOf = useField(subscribeToFields, "lastScanAsOf");
 
   const [tab, setTab] = createSignal<"scan" | "watch">("scan");
   const [view, setView] = createSignal<"matrix" | "list" | "grid">("matrix");
@@ -257,6 +268,13 @@ export function PatternsContainer() {
   // the concrete primary timeframe stays untouched underneath; the TF-columns
   // matrix renders in place in whatever view is selected).
   const [matrixAllTimeframes, setMatrixAllTimeframes] = createSignal(false);
+  // URL-owned extras that live outside the chart-pattern store: the List
+  // header sort (survives remounts and now reloads) and the open chart dock.
+  const [dockSelection, setDockSelection] = createSignal<PatternDockSelection | null>(null);
+  const patternSort = usePatternListSorting(
+    () => filters().sort,
+    () => view(),
+  );
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -275,6 +293,8 @@ export function PatternsContainer() {
     view: view(),
     indexGroup: indexGroup(),
     members: members(),
+    tableSort: patternSort.sorting(),
+    dock: dockSelection(),
     filters: filters(),
   });
 
@@ -317,6 +337,18 @@ export function PatternsContainer() {
           return !filterValuesEqual(current, value);
         });
         if (differs) applyFilters(p.filters);
+      } else if (resetMissing && !filtersMatchDefaults(filters())) {
+        // Back to a filter-less history entry must drop the active filters too,
+        // or the next URL write would re-add them and Back would appear stuck.
+        applyFilters({});
+      }
+      // URL-adopted rail sort is settled above; adopt the matching header sort
+      // (explicit `tsort=` wins over the rail seed in the same URL).
+      const railSort = getChartPatternsState().filters.sort;
+      patternSort.adoptSorting(p.tableSort ?? sortingFor(railSort), railSort);
+      const nextDock = p.dock ?? null;
+      if (!sameDockSelection(nextDock, dockSelection(), getChartPatternsState().timeframe)) {
+        setDockSelection(nextDock);
       }
     });
   }
@@ -335,6 +367,8 @@ export function PatternsContainer() {
       p.view != null ||
       p.indexGroup != null ||
       p.members != null ||
+      p.tableSort != null ||
+      p.dock != null ||
       Object.keys(p.filters).length > 0;
     if (!hasParams) {
       hydrated = true;
@@ -461,6 +495,8 @@ export function PatternsContainer() {
       streaming={streaming()}
       loading={loading()}
       error={error()}
+      scanRetryAfterMs={apiError()?.retryAfterMs ?? null}
+      apiError={apiError()}
       scan={() => void triggerScan()}
       refresh={refresh}
       forceRefresh={forceRefresh}
@@ -476,6 +512,11 @@ export function PatternsContainer() {
       setIndexGroup={setIndexGroup}
       members={members()}
       setMembers={setMembers}
+      listSorting={patternSort.sorting()}
+      setListSorting={patternSort.onSortingChange}
+      reseedListSorting={patternSort.reseedSorting}
+      dockSelection={dockSelection()}
+      setDockSelection={setDockSelection}
     />
   );
 }

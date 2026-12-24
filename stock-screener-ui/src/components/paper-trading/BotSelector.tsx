@@ -73,6 +73,7 @@ export function BotSelector(props: BotSelectorProps) {
             onChange={(val) => val && props.onSelectBot(val)}
             w={narrow() ? "100%" : 280}
             placeholder="Select bot"
+            aria-label="Bot"
             data-testid="bot-select"
           />
         </Box>

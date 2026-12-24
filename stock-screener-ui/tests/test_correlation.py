@@ -570,3 +570,47 @@ class TestCorrelationEndpoint:
         assert detail["message"]
         assert detail["hint"]
         assert "UPSTOX_ANALYTICS_TOKEN" not in response.text
+
+
+@pytest.mark.unit
+class TestEventLoopOffload:
+    """The endpoint's cache file I/O must not run on the event loop."""
+
+    def test_blocking_cache_read_does_not_starve_loop(self, isolated_cache, monkeypatch):
+        import asyncio
+        from types import SimpleNamespace
+
+        def blocking_read(key):
+            time.sleep(0.5)
+            return None
+
+        async def fake_fetch(*args, **kwargs):
+            return None
+
+        monkeypatch.setattr(mod, "_read_cache", blocking_read)
+        monkeypatch.setattr(mod, "_fetch_symbol_data", fake_fetch)
+        body = mod.CorrelationRequest(
+            symbols=["RELIANCE", "TCS"], timeframe="daily",
+            period=30, period_unit="days",
+        )
+
+        async def go():
+            return await mod.compute_correlation(body, user=SimpleNamespace(id=1))
+
+        async def run():
+            order = []
+            task = asyncio.ensure_future(go())
+
+            async def watch():
+                await task
+                order.append("run")
+
+            watcher = asyncio.ensure_future(watch())
+            await asyncio.sleep(0.05)
+            for _ in range(5):
+                await asyncio.sleep(0)
+            order.append("probe")
+            await watcher
+            return order
+
+        assert asyncio.run(run()) == ["probe", "run"]

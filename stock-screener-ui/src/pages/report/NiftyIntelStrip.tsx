@@ -16,6 +16,7 @@ import {
   oiTone,
 } from "./niftyIntel";
 import type { NiftyIntel, NiftyIntelStrike } from "./niftyIntel";
+import { safeExternalUrl } from "@/utils/safeUrl";
 
 interface NiftyIntelStripProps {
   /** Poll interval; defaults to 5 minutes. */
@@ -250,10 +251,10 @@ function IntelBody(props: { intel: NiftyIntel; eod?: boolean }) {
                   >
                     {item.published}
                   </span>
-                  {item.link ? (
+                  {safeExternalUrl(item.link) ? (
                     <a
                       data-testid={`nifty-intel-news-link-${i()}`}
-                      href={item.link}
+                      href={safeExternalUrl(item.link)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       class="text-ui-body text-fin-text decoration-none min-w-0 whitespace-normal break-words hover:text-fin-positive hover:underline"

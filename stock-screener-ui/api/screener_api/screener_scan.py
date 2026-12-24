@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import config
 from api.tv import get_scanner_data
@@ -303,7 +303,62 @@ def _resolve_52w_gap(symbol, tv_52w_high, price, ranges=None):
         if gap is not None and is_plausible_52w_gap(gap):
             return tv_high, gap, 'tv'
     return None, None, None
-def _last_touch_days_ago(df, threshold, as_of=None):
+
+
+_NS_PER_DAY = 86_400_000_000_000
+_EPOCH_ORDINAL = date(1970, 1, 1).toordinal()
+_NAT_NS = -(1 << 63)
+#: datetime64 index units -> nanoseconds (pandas >= 2 keeps the source unit;
+#: older pandas is always ns, which the default covers).
+_UNIT_TO_NS = {'s': 1_000_000_000, 'ms': 1_000_000, 'us': 1_000, 'ns': 1}
+
+
+def _fixed_offset_ns(tz):
+    """``tz``'s offset in ns when it is constant year-round, else None.
+
+    ``config.IST`` is a fixed +05:30 zone; probing January and July keeps the
+    fast integer date path off any DST-bearing zone (where one offset would
+    be wrong for half the year).
+    """
+    try:
+        winter = tz.utcoffset(datetime(2020, 1, 1))
+        summer = tz.utcoffset(datetime(2020, 7, 1))
+    except Exception:
+        return None
+    if winter is None or winter != summer:
+        return None
+    return int(winter.total_seconds()) * 1_000_000_000
+
+
+_IST_OFFSET_NS = _fixed_offset_ns(config.IST)
+
+
+def _ist_date_iso(index, pos):
+    """IST session date (ISO) of ``index[pos]``; None on failure, never raises.
+
+    Fast integer path for datetime64 indexes: a DatetimeIndex stores absolute
+    UTC ns (tz-aware) or wall ns read as UTC (naive) — exactly what
+    ``ist_date`` interprets — so adding the fixed IST offset and flooring to
+    whole days is the same tz conversion without boxing a Timestamp per call.
+    NaT, non-datetime indexes and non-fixed-offset zones keep the scalar
+    ``ist_date`` path unchanged.
+    """
+    if _IST_OFFSET_NS is not None and getattr(index.dtype, 'kind', '') == 'M':
+        try:
+            raw = int(index.asi8[pos])
+            factor = _UNIT_TO_NS.get(getattr(index, 'unit', 'ns'))
+            if raw != _NAT_NS and factor is not None:
+                days = (raw * factor + _IST_OFFSET_NS) // _NS_PER_DAY
+                return date.fromordinal(_EPOCH_ORDINAL + days).isoformat()
+        except Exception:
+            pass
+    from chart_patterns._ist_date import ist_date
+
+    touch_date = ist_date(index[pos])
+    return touch_date.isoformat() if touch_date is not None else None
+
+
+def _last_touch_days_ago(df, threshold, as_of=None, highs=None):
     """Calendar days from the last touch DATE to ``as_of`` (default today IST).
 
     One published unit end-to-end (the LevelBook contract): civil-date
@@ -312,22 +367,96 @@ def _last_touch_days_ago(df, threshold, as_of=None):
     flooring is not used either — both drift across weekends and
     session-close stamps. A numeric (dateless) index yields None, since the
     age is then unknowable rather than a bar count.
+
+    ``highs`` may carry an already-extracted ``high`` column (Series or
+    ndarray) so several threshold scans on one frame read the column once.
     """
     if getattr(df.index.dtype, 'kind', '') in 'iuf':
         return None
-    touched = df[df['high'] >= threshold]
-    if touched.empty:
+    highs = df['high'] if highs is None else highs
+    if len(highs) == 0:
         return None
-    from chart_patterns._ist_date import ist_date
-
-    touch_date = ist_date(touched.index[-1])
-    if touch_date is None:
+    if getattr(highs.dtype, 'kind', '') in 'iuf':
+        # Positional scan of the last high >= threshold. Boolean row indexing
+        # (df[mask]) copies the frame through pandas' indexer for every
+        # candidate symbol; this is the same mask (NaN compares False, like
+        # the pandas comparison) reduced to its last matching position.
+        values = highs.to_numpy() if hasattr(highs, 'to_numpy') else highs
+        mask = values >= threshold
+        pos = len(mask) - 1 - int(mask[::-1].argmax()) if mask.any() else -1
+        if pos < 0:
+            return None
+        touch_iso = _ist_date_iso(df.index, pos)
+    else:
+        touched = df[df['high'] >= threshold]
+        if touched.empty:
+            return None
+        touch_iso = _ist_date_iso(touched.index, -1)
+    if touch_iso is None:
         return None
     as_of_iso = str(as_of)[:10] if as_of else datetime.now(config.IST).date().isoformat()
-    return calendar_days_between(touch_date.isoformat(), as_of_iso)
+    return calendar_days_between(touch_iso, as_of_iso)
 
 
-def _touch_stats_from_df(df, ref_high, today_high=None, eps_pct=None, as_of=None):
+def _column_max(highs):
+    """``highs.max()`` with an ndarray fast path for a high column.
+
+    ``Series.max`` runs nanops' masking machinery; on a short numeric column
+    an ndarray max returns the same value several times faster. Integer
+    columns (no NaN possible) and NaN-free float columns take it; NaN-bearing,
+    empty and non-numeric columns keep the pandas result exactly.
+    """
+    arr = highs.to_numpy() if hasattr(highs, 'to_numpy') else highs
+    kind = getattr(arr.dtype, 'kind', '')
+    if arr.size and (kind in 'iu' or (kind == 'f' and not (arr != arr).any())):
+        return arr.max()
+    return highs.max()
+
+
+def _tail_mean(values, n):
+    """Mean of the last ``n`` values; identical to ``values.tail(n).mean()``.
+
+    ``Series.tail`` copies through the generic NDFrame machinery, so the
+    common numeric, NaN-free column is averaged from its ndarray view
+    instead. int columns and float64 (the only float dtype where numpy's
+    mean accumulates exactly like pandas' nanmean) take it; NaN-bearing,
+    empty, narrower-float and non-numeric tails keep the pandas result.
+    """
+    tail = values.to_numpy()[-n:]
+    kind = getattr(tail.dtype, 'kind', '')
+    if tail.size and (
+        kind in 'iu'
+        or (kind == 'f' and tail.dtype.itemsize == 8 and not (tail != tail).any())
+    ):
+        return tail.mean()
+    return values.tail(n).mean()
+
+
+def _days_since_near(df, highs, today_high=None, as_of=None, period_high=None):
+    """Legacy near-high recency: days since the 90d period high was touched."""
+    if period_high is None:
+        period_high = _column_max(highs)
+    if today_high is not None:
+        period_high = max(period_high, today_high)
+    threshold = period_high * LEGACY_TOUCH_BAND_MULTIPLIER
+    if today_high is not None and today_high >= threshold:
+        return 0
+    return _last_touch_days_ago(df, threshold, as_of=as_of, highs=highs)
+
+
+def _days_since_touch(df, highs, ref_high, today_high=None, eps_pct=None, as_of=None):
+    """True-touch recency: days since the daily high came within eps of ref_high."""
+    from .screener_models import touch_eps_pct
+
+    eps = eps_pct if eps_pct is not None else touch_eps_pct()
+    touch_threshold = ref_high * (1 - eps / 100)
+    if today_high is not None and today_high >= touch_threshold:
+        return 0
+    return _last_touch_days_ago(df, touch_threshold, as_of=as_of, highs=highs)
+
+
+def _touch_stats_from_df(df, ref_high, today_high=None, eps_pct=None, as_of=None,
+                         highs=None, period_high=None):
     """Pure computation of near-high and touch recency from daily bars.
 
     Returns (days_since_near, days_since_touch), both calendar days from the
@@ -335,27 +464,15 @@ def _touch_stats_from_df(df, ref_high, today_high=None, eps_pct=None, as_of=None
     - near: daily high within the legacy band of the 90d period high
     - touch: daily high within eps of ref_high (the high the gap is measured
       against, so gap and touch can never disagree about the reference)
+
+    ``highs`` / ``period_high`` let a caller that runs several stats on the
+    same frame share one column extraction and one max.
     """
-    from .screener_models import touch_eps_pct
-
-    eps = eps_pct if eps_pct is not None else touch_eps_pct()
-    period_high = df['high'].max()
-    if today_high is not None:
-        period_high = max(period_high, today_high)
-
-    # Legacy near-high logic (unchanged semantics).
-    if today_high is not None and today_high >= period_high * LEGACY_TOUCH_BAND_MULTIPLIER:
-        days_since_near = 0
-    else:
-        days_since_near = _last_touch_days_ago(df, period_high * LEGACY_TOUCH_BAND_MULTIPLIER, as_of=as_of)
-
-    # True-touch logic against the gap reference high.
-    touch_threshold = ref_high * (1 - eps / 100)
-    if today_high is not None and today_high >= touch_threshold:
-        days_since_touch = 0
-    else:
-        days_since_touch = _last_touch_days_ago(df, touch_threshold, as_of=as_of)
-    return days_since_near, days_since_touch
+    highs = df['high'] if highs is None else highs
+    return (
+        _days_since_near(df, highs, today_high, as_of=as_of, period_high=period_high),
+        _days_since_touch(df, highs, ref_high, today_high, eps_pct=eps_pct, as_of=as_of),
+    )
 
 
 def _compute_days_ago(api, symbol, today_high=None, as_of=None):
@@ -517,15 +634,18 @@ def _process_single_stock(row_data, screener, use_api, api, use_intraday, use_52
             )
 
         if df_hist is not None and not df_hist.empty:
-            upstox_price = float(df_hist['close'].iloc[-1])
-            start_price = float(df_hist['close'].iloc[0])
+            # One close-column read serves the price, the return and the
+            # intraday lookbacks below (each used to re-read the column).
+            closes = df_hist['close'].to_numpy()
+            upstox_price = float(closes[-1])
+            start_price = float(closes[0])
             current_candle = df_hist.iloc[-1]
             c_high = _to_float(current_candle.get('high'), upstox_price)
             c_low = _to_float(current_candle.get('low'), upstox_price)
             c_close = _to_float(current_candle.get('close'), upstox_price)
             c_range = c_high - c_low
             wick_close_pct = (((c_close - c_low) / c_range) * 100) if c_range > 0 else 50.0
-            avg_vol = _to_float(df_hist['volume'].tail(10).mean(), 0)
+            avg_vol = _to_float(_tail_mean(df_hist['volume'], 10), 0)
             cur_vol = _to_float(current_candle.get('volume'), 0)
             volume_surge = (cur_vol / avg_vol) if avg_vol > 0 else 1.0
             diff_pct = ((upstox_price - tv_price) / tv_price) * 100
@@ -553,10 +673,24 @@ def _process_single_stock(row_data, screener, use_api, api, use_intraday, use_52
                 _fetch_90d_daily(api, symbol)
                 if need_days_ago or need_touch_days else None
             )
+            # One column extraction shared by both stats below: each used to
+            # re-read df['high'] (and re-scan both thresholds) on its own.
+            # Numeric highs take the split helpers; any other dtype keeps the
+            # combined call so its exact exception behaviour is unchanged.
+            daily_highs = daily_df['high'] if daily_df is not None else None
+            split_stats = (
+                daily_highs is not None
+                and getattr(daily_highs.dtype, 'kind', '') in 'iuf'
+            )
             days_ago = None
             if need_days_ago:
                 if daily_df is None:
                     days_ago = 0 if touched_52w else None
+                elif split_stats:
+                    days_ago = _days_since_near(
+                        daily_df, daily_highs,
+                        upstox_price if touched_52w else None,
+                    )
                 else:
                     days_ago = _touch_stats_from_df(
                         daily_df, tv_52w_high,
@@ -575,16 +709,14 @@ def _process_single_stock(row_data, screener, use_api, api, use_intraday, use_52
             move_5m = 0.0
             move_10m = 0.0
             move_15m = 0.0
-            if df_hist is not None and not df_hist.empty:
-                closes = df_hist['close'].values
-                n = len(closes)
-                current_close = float(closes[-1])
-                if n >= 6:
-                    move_5m = ((current_close / float(closes[-6])) - 1) * 100
-                if n >= 11:
-                    move_10m = ((current_close / float(closes[-11])) - 1) * 100
-                if n >= 16:
-                    move_15m = ((current_close / float(closes[-16])) - 1) * 100
+            n = len(closes)
+            current_close = float(closes[-1])
+            if n >= 6:
+                move_5m = ((current_close / float(closes[-6])) - 1) * 100
+            if n >= 11:
+                move_10m = ((current_close / float(closes[-11])) - 1) * 100
+            if n >= 16:
+                move_15m = ((current_close / float(closes[-16])) - 1) * 100
 
             turnover_cr = round(volume_m * upstox_price / 10, 2) if upstox_price else 0.0
             stock_data = _build_stock_data(
@@ -627,10 +759,12 @@ def _process_single_stock(row_data, screener, use_api, api, use_intraday, use_52
             # failure must never drop an otherwise-valid row.
             if need_touch_days:
                 try:
-                    touch_days = (
-                        _touch_stats_from_df(daily_df, tv_52w_high)[1]
-                        if daily_df is not None else None
-                    )
+                    if daily_df is None:
+                        touch_days = None
+                    elif split_stats:
+                        touch_days = _days_since_touch(daily_df, daily_highs, tv_52w_high)
+                    else:
+                        touch_days = _touch_stats_from_df(daily_df, tv_52w_high)[1]
                 except Exception:
                     touch_days = None
                 if touch_days is not None:
@@ -856,7 +990,7 @@ def fetch_screener_data(provider='upstox', mode='historical', screener='trending
     approaching = []
     touched = []
     blacklisted_symbols = set()
-    rows_data = [row.to_dict() for _, row in tv_df.iterrows()]
+    rows_data = tv_df.to_dict('records')
 
     # Loading the bulk payload once per screen avoids deserializing the whole
     # 52w_range:all blob for every candidate. Leave ranges None when nothing

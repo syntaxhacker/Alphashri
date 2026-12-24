@@ -14,28 +14,102 @@ exactly like the legacy endpoints did.
 """
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta
 
 from config import IST
 from market_data.market_data import fetch_candles
 
-# Process-level memo for NSE 1m sessions, keyed ``(SYMBOL, date)``.
+# Process-level memo for NSE 1m sessions, keyed ``(SYMBOL, date)``. Bounded
+# LRU: a long replay over many symbol/date pairs must not grow the process
+# forever, and a hit refreshes recency so the active working set stays resident.
 _NSE_1M_CACHE: dict[tuple[str, str], list[dict]] = {}
+_NSE_1M_CACHE_MAX = 128
 
 # Process-level memo for daily bars, keyed by the request identity:
 # (symbol as requested, session date, lookback, resolved fetch function).
 # Symbol case is kept exactly as passed (the fetch receives it unchanged), and
 # the fetch object is part of the key so a patched/reconfigured source is a
-# different entry. Bounded FIFO; historical past-date bars are immutable, but a
-# same-day read can go stale as the session advances - callers clear the memo
-# on a data refresh (``clear_replay_daily_cache``).
-_DAILY_BARS_CACHE: dict[tuple, list[dict]] = {}
+# different entry. Each entry stores the bars, the monotonic fetch time and the
+# last completed session at fetch time, so a same-day read follows the session
+# contract below. Bounded FIFO.
+_DAILY_BARS_CACHE: dict[tuple, tuple[list[dict], float, str]] = {}
 _DAILY_BARS_CACHE_MAX = 64
+#: Today's daily bar keeps moving while the exchange is open, so a today entry
+#: is re-read after this short window (same shape as the candle cache's
+#: ``TODAY_TTL_SECONDS``). Once the session is complete the entry is pinned to
+#: that session instead, so weekends/holidays never churn it; historical dates
+#: never expire. ``clear_replay_daily_cache`` stays as the explicit reset.
+_DAILY_BARS_TODAY_TTL_SECONDS = 300.0
 
 
 def clear_replay_daily_cache() -> None:
     """Drop memoized daily bars (call after a data refresh / admin sync)."""
     _DAILY_BARS_CACHE.clear()
+
+
+def _now_ist() -> datetime:
+    return datetime.now(IST)
+
+
+def _monotonic() -> float:
+    return time.monotonic()
+
+
+def _is_today(date_str: str) -> bool:
+    return str(date_str)[:10] == _now_ist().strftime("%Y-%m-%d")
+
+
+def _market_open() -> bool:
+    from trading import utils as trading_utils
+
+    return trading_utils.is_market_open()
+
+
+def _last_completed_session() -> str:
+    from trading.calendar import last_completed_session
+
+    return last_completed_session(_now_ist()).isoformat()
+
+
+def _daily_bars_cached(key: tuple) -> list[dict] | None:
+    """Memo hit for ``key``, honouring the today/historical freshness contract.
+
+    Historical dates are immutable. Today's entry expires after a short TTL
+    while the market is open and is pinned to the last completed session when
+    it is closed; a stale entry is dropped so the next call refetches.
+    """
+    entry = _DAILY_BARS_CACHE.get(key)
+    if entry is None:
+        return None
+    bars, stored_at, session = entry
+    if not _is_today(key[1]):
+        return bars
+    try:
+        market_open = _market_open()
+    except Exception:
+        market_open = True
+    if market_open:
+        if _monotonic() - stored_at <= _DAILY_BARS_TODAY_TTL_SECONDS:
+            return bars
+    else:
+        try:
+            if session == _last_completed_session():
+                return bars
+        except Exception:
+            pass
+    _DAILY_BARS_CACHE.pop(key, None)
+    return None
+
+
+def _store_daily_bars(key: tuple, bars: list[dict]) -> None:
+    try:
+        session = _last_completed_session()
+    except Exception:
+        session = ""
+    _DAILY_BARS_CACHE[key] = (bars, _monotonic(), session)
+    while len(_DAILY_BARS_CACHE) > _DAILY_BARS_CACHE_MAX:
+        _DAILY_BARS_CACHE.pop(next(iter(_DAILY_BARS_CACHE)))
 
 
 def _frame_to_bars(df) -> list[dict]:
@@ -77,10 +151,13 @@ def load_daily_bars(symbol: str, date: str, lookback_days: int = 400, fetch=None
 
     ``fetch`` defaults to :func:`market_data.market_data.fetch_candles` but can
     be injected so existing engines keep their patchable module-level symbol.
+    Results are memoized per request identity (bounded); today's entry follows
+    the session contract in :func:`_daily_bars_cached`, historical dates never
+    expire.
     """
     fetch = fetch or fetch_candles
     key = (symbol, date, lookback_days, fetch)
-    cached = _DAILY_BARS_CACHE.get(key)
+    cached = _daily_bars_cached(key)
     if cached is not None:
         return cached
     to_date = date
@@ -88,10 +165,22 @@ def load_daily_bars(symbol: str, date: str, lookback_days: int = 400, fetch=None
 
     df = fetch(symbol, tf=1440, from_date=from_date, to_date=to_date)
     bars = _frame_to_bars(df)
-    _DAILY_BARS_CACHE[key] = bars
-    while len(_DAILY_BARS_CACHE) > _DAILY_BARS_CACHE_MAX:
-        _DAILY_BARS_CACHE.pop(next(iter(_DAILY_BARS_CACHE)))
+    _store_daily_bars(key, bars)
     return bars
+
+
+def _nse_1m_cached(key: tuple[str, str]) -> list[dict] | None:
+    """Memo hit for ``key``, marking it most-recently used (LRU)."""
+    cached = _NSE_1M_CACHE.get(key)
+    if cached is not None:
+        _NSE_1M_CACHE[key] = _NSE_1M_CACHE.pop(key)
+    return cached
+
+
+def _store_nse_1m(key: tuple[str, str], bars: list[dict]) -> None:
+    _NSE_1M_CACHE[key] = bars
+    while len(_NSE_1M_CACHE) > _NSE_1M_CACHE_MAX:
+        _NSE_1M_CACHE.pop(next(iter(_NSE_1M_CACHE)))
 
 
 def load_nse_1m(symbol: str, date: str, fetch=None) -> list[dict]:
@@ -99,12 +188,12 @@ def load_nse_1m(symbol: str, date: str, fetch=None) -> list[dict]:
 
     ``fetch`` defaults to :func:`market_data.market_data.fetch_candles` but can
     be injected (or the module-level symbol patched) so replay tests stay
-    offline. Results are memoized per ``(SYMBOL, date)`` for the process.
-    Returns ``[]`` on None / empty / exception.
+    offline. Results are memoized per ``(SYMBOL, date)`` for the process in a
+    bounded LRU. Returns ``[]`` on None / empty / exception.
     """
     fetch = fetch or fetch_candles
     key = (symbol.upper(), date)
-    cached = _NSE_1M_CACHE.get(key)
+    cached = _nse_1m_cached(key)
     if cached is not None:
         return cached
 
@@ -115,7 +204,7 @@ def load_nse_1m(symbol: str, date: str, fetch=None) -> list[dict]:
 
     bars = _frame_to_bars(df)
 
-    _NSE_1M_CACHE[key] = bars
+    _store_nse_1m(key, bars)
     return bars
 
 

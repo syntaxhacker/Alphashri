@@ -84,6 +84,15 @@ def run_migrations_online() -> None:
     connectable = engine
 
     with connectable.connect() as connection:
+        # SQLite: FK enforcement must be OFF for migrations. Batch migrations
+        # rebuild tables by copying rows into a new table; with foreign_keys ON
+        # (db.database enables it for runtime connections) legacy orphan rows
+        # or stale child tables make that copy fail, and SQLite cannot alter a
+        # table's FKs in place. Runtime connections still get the pragma.
+        # Use the raw DBAPI connection: a SQLAlchemy-level execute would
+        # autobegin and turn the pragma into a no-op inside a transaction.
+        if connection.dialect.name == "sqlite":
+            connection.connection.driver_connection.execute("PRAGMA foreign_keys=OFF")
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

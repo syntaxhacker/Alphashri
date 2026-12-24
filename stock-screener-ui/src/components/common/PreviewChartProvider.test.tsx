@@ -123,16 +123,18 @@ describe("PreviewChartProvider", () => {
     const { hover } = getButtons();
     await fireEvent.click(hover);
 
-    await new Promise((r) => setTimeout(r, 400));
-
-    expect(document.querySelector('[data-testid="preview-chart-hover"]')).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="preview-chart-hover"]')).toBeInTheDocument(),
+    );
   });
 
   it("hides hover preview on hide", async () => {
           renderWithProvider();
     const { hover, hide } = getButtons();
     await fireEvent.click(hover);
-    await new Promise((r) => setTimeout(r, 400));
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="preview-chart-hover"]')).toBeInTheDocument(),
+    );
 
     await fireEvent.click(hide);
 
@@ -144,16 +146,18 @@ describe("PreviewChartProvider", () => {
     const { expand } = getButtons();
     await fireEvent.click(expand);
 
-    await new Promise((r) => setTimeout(r, 100));
-
-    expect(document.querySelector('[data-testid="preview-chart-expanded"]')).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="preview-chart-expanded"]')).toBeInTheDocument(),
+    );
   });
 
   it("collapses expanded panel on collapse", async () => {
           renderWithProvider();
     const { expand, collapse } = getButtons();
     await fireEvent.click(expand);
-    await new Promise((r) => setTimeout(r, 100));
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="preview-chart-expanded"]')).toBeInTheDocument(),
+    );
 
     await fireEvent.click(collapse);
 
@@ -164,12 +168,14 @@ describe("PreviewChartProvider", () => {
           renderWithProvider();
     const { expand } = getButtons();
     await fireEvent.click(expand);
-    await new Promise((r) => setTimeout(r, 100));
-    expect(document.querySelector('[data-testid="preview-chart-expanded"]')).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="preview-chart-expanded"]')).toBeInTheDocument(),
+    );
 
     await fireEvent.click(expand);
-    await new Promise((r) => setTimeout(r, 100));
-    expect(document.querySelector('[data-testid="preview-chart-expanded"]')).toBeNull();
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="preview-chart-expanded"]')).toBeNull(),
+    );
   });
 
   it("expanded panel fetches its data on open", async () => {
@@ -328,10 +334,10 @@ describe("PreviewChartProvider", () => {
 
     const { hover, hide, expand, collapse } = getButtons();
     await fireEvent.click(hover);
-    await new Promise((r) => setTimeout(r, 350));
+    await Promise.resolve();
     await fireEvent.click(hide);
     await fireEvent.click(expand);
-    await new Promise((r) => setTimeout(r, 50));
+    await Promise.resolve();
     await fireEvent.click(collapse);
 
     expect(contextSnapshots).toHaveLength(1);

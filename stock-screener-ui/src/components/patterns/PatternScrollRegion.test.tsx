@@ -51,6 +51,30 @@ describe("PatternScrollRegion", () => {
     expect(screen.getByTestId("test-scroll-region")).toBeInTheDocument();
   });
 
+  test("drops the cue once a measured region stops overflowing", async () => {
+    renderRegion();
+    const region = screen.getByTestId("test-scroll-region");
+    expect(screen.getByTestId("test-scroll-cue")).toBeInTheDocument();
+    Object.defineProperty(region, "clientWidth", { configurable: true, value: 500 });
+    Object.defineProperty(region, "scrollWidth", { configurable: true, value: 400 });
+    fireEvent(window, new Event("resize"));
+    await waitFor(() => expect(screen.queryByTestId("test-scroll-cue")).toBeNull());
+  });
+
+  test("can keep the cue at desktop widths (the toolbar scrollport)", () => {
+    render(() => (
+      <PatternScrollRegion
+        testId="test-scroll-region"
+        cueTestId="test-scroll-cue"
+        ariaLabel="Test results"
+        showCueOnDesktop
+      >
+        <div class="paper-tanstack-scroll" />
+      </PatternScrollRegion>
+    ));
+    expect(screen.getByTestId("test-scroll-cue").className).not.toContain("md:hidden");
+  });
+
   test("pins the first header and identifier cell when asked", () => {
     renderRegion();
     const region = screen.getByTestId("test-scroll-region");

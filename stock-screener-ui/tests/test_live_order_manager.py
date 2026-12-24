@@ -170,8 +170,10 @@ class TestLiveOrderManager:
             "average_price": "0",
         }
 
+        manager._poll_interval = 0  # keep the 10 retries, drop the real 5s of waits
         filled_price = manager._poll_for_fill("ORD12345")
         assert filled_price is None
+        assert mock_api.get_order_details.call_count == manager._poll_retries
 
     def test_poll_for_fill_rejected(self, manager, mock_api):
         mock_api.get_order_details.return_value = {
@@ -200,6 +202,7 @@ class TestLiveOrderManager:
     def test_fallback_price_when_poll_fails(self, manager, mock_api):
         mock_api.get_order_details.return_value = None
 
+        manager._poll_interval = 0  # keep the 10 retries, drop the real 5s of waits
         result = manager.place_entry_order(
             symbol="RELIANCE",
             side="LONG",
@@ -210,6 +213,7 @@ class TestLiveOrderManager:
         assert result is not None
         assert result["order_id"] == "ORD12345"
         assert result["filled_price"] == 1520.00  # Falls back to signal price
+        assert mock_api.get_order_details.call_count == manager._poll_retries
 
     def test_cancel_order_not_implemented(self, manager, mock_api):
         del mock_api.cancel_order  # Method doesn't exist
@@ -240,6 +244,7 @@ class TestLiveOrderManager:
         if hasattr(manager_without.api, 'get_order_book'):
             del manager_without.api.get_order_book
 
+        manager_without._poll_interval = 0  # keep the 10 retries, drop the real 5s of waits
         filled_price = manager_without._poll_for_fill("ORD12345")
         assert filled_price is None
 

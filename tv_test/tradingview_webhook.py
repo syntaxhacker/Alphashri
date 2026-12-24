@@ -94,4 +94,6 @@ if __name__ == '__main__':
             f.write(f"# TradingView Alerts Log - Started {datetime.now()}\n")
             f.write("# Format: [timestamp] JSON_data\n")
 
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    # Local-only, no interactive debugger (the Werkzeug console is RCE if the
+    # port is reachable). Set TV_WEBHOOK_HOST to expose it deliberately.
+    app.run(host=os.environ.get('TV_WEBHOOK_HOST', '127.0.0.1'), port=5000, debug=False)

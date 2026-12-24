@@ -64,7 +64,7 @@ export function ReplayScanControl(props: ReplayScanControlProps) {
         />
         <Show when={enabled() && props.onReplayScan}>
           <Button
-            size="xs"
+            size="sm"
             variant="outline"
             onClick={run}
             disabled={!canRun()}

@@ -211,6 +211,33 @@ def test_failure_is_not_cached(monkeypatch):
     assert not tv_cache._inflight  # failed slot must not poison later calls
 
 
+def test_force_does_not_bypass_failure_backoff(monkeypatch):
+    """force skips the freshness check, never the retry-storm protection."""
+    frame = pd.DataFrame({"close": [1.0]})
+    attempts = []
+
+    def failing_scan(**kwargs):
+        attempts.append(kwargs)
+        raise RuntimeError("TV down")
+
+    monkeypatch.setattr(tv_cache, "scan_frame", failing_scan)
+    desc = _desc()
+
+    for _ in range(tv_cache.FAILURE_BACKOFF_THRESHOLD):
+        with pytest.raises(RuntimeError, match="TV down"):
+            scan_frame_cached(desc)
+    armed = len(attempts)
+    assert armed == tv_cache.FAILURE_BACKOFF_THRESHOLD
+
+    with pytest.raises(RuntimeError, match="TV down"):
+        scan_frame_cached(desc, force=True)
+    assert len(attempts) == armed, "force started an extra scan during backoff"
+
+    _CLOCK["t"] += tv_cache.FAILURE_BACKOFF_SECONDS + 1
+    monkeypatch.setattr(tv_cache, "scan_frame", lambda **kwargs: frame)
+    assert scan_frame_cached(desc, force=True) is frame
+
+
 def test_waiters_share_failure_then_callers_retry(monkeypatch):
     scanner = _scanner(monkeypatch)
     scanner.boom = True

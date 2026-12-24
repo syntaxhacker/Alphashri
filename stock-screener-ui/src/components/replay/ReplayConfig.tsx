@@ -8,6 +8,8 @@ import { fetchSavedConfigs, saveReplayConfig, deleteReplayConfig } from "../../a
 import type { BotConfig } from "../../types/bots";
 import type { ReplayConfig as ReplayConfigType, ReplaySavedConfig } from "../../types/replay";
 import { useStoreSnapshot } from "../paper-trading/storeSnapshot";
+import { createRetryCountdown } from "@/hooks/useRetryCountdown";
+import { formatRetryWait } from "@/api/apiError";
 import { TradingDatePicker } from "../common/TradingDatePicker";
 import {
   getHolidayState,
@@ -19,6 +21,8 @@ import {
 interface ReplayConfigProps {
   config: ReplayConfigType;
   isRunning: boolean;
+  /** Retry-After of the last replay 429: Run stays disabled until it elapses. */
+  retryAfterMs?: number | null;
   setConfig: (config: Partial<ReplayConfigType>) => void;
   startReplay: () => void;
   stopReplay: () => void;
@@ -36,6 +40,9 @@ function getMaxDate(): string {
 
 export function ReplayConfigBar(props: ReplayConfigProps) {
   const maxDate = getMaxDate();
+  // After a replay 429 the Run button stays off until the server's wait is
+  // over; a click inside the window would only be refused again.
+  const runCountdown = createRetryCountdown(() => props.retryAfterMs ?? null);
   const [bots, setBots] = createSignal<BotConfig[]>([]);
   const [holidayWarning, setHolidayWarning] = createSignal<string | null>(null);
   const [symbolSearch, setSymbolSearch] = createSignal("");
@@ -58,9 +65,13 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
       setSymbolOptions([]);
       return;
     }
+    // The debounce cancels the timer, not the request: a slower earlier search
+    // must not overwrite the options for the current query.
+    let cancelled = false;
     const timer = setTimeout(() => {
       searchSymbols(q, 20)
         .then((results) => {
+          if (cancelled) return;
           setSymbolOptions(
             results.map((r) => ({
               value: r.symbol,
@@ -69,10 +80,16 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
           );
         })
         .catch((err) => {
+          if (cancelled) return;
           console.error("Failed to search symbols:", err);
+          // An honest empty dropdown beats stale options for the old query.
+          setSymbolOptions([]);
         });
     }, 300);
-    onCleanup(() => clearTimeout(timer));
+    onCleanup(() => {
+      cancelled = true;
+      clearTimeout(timer);
+    });
   });
 
   const holidaySnap = useStoreSnapshot(subscribeToHolidays, getHolidayState);
@@ -243,11 +260,13 @@ export function ReplayConfigBar(props: ReplayConfigProps) {
                   <Button
                     size="sm"
                     leftSection={<IconPlayerPlay size={16} />}
-                    disabled={!props.config.date}
+                    disabled={!props.config.date || runCountdown.blocked()}
                     onClick={props.startReplay}
                     data-testid="replay-run-btn"
                   >
-                    Run Replay
+                    {runCountdown.blocked()
+                      ? `Run in ${formatRetryWait(runCountdown.remainingMs())}`
+                      : "Run Replay"}
                   </Button>
 
                   <Tooltip label="Save current config">

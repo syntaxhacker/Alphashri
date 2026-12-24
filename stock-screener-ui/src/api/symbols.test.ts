@@ -42,6 +42,22 @@ describe("searchSymbols", () => {
     expect(mockedFetch).not.toHaveBeenCalled();
   });
 
+  it("joins identical concurrent searches into one request", async () => {
+    mockedFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ results: [{ symbol: "TATASTEEL" }], query: "TATA", total: 1 }),
+    } as Response);
+
+    const [first, second] = await Promise.all([searchSymbols("TATA"), searchSymbols("TATA")]);
+
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+    expect(first).toBe(second);
+
+    // A different query is a different key.
+    await searchSymbols("INFY");
+    expect(mockedFetch).toHaveBeenCalledTimes(2);
+  });
+
   it("trims whitespace from query", async () => {
     mockedFetch.mockResolvedValue({
       ok: true,

@@ -4,6 +4,8 @@ import { tradingViewSymbol } from "@/config/tvSymbols";
 export interface CsvColumn {
   key: string;
   header?: string;
+  /** Optional getter for derived columns not stored directly on the row. */
+  value?: (row: Record<string, unknown>) => unknown;
 }
 
 /** Stringify one cell: null/undefined → "", objects → JSON, rest → String(). */
@@ -49,9 +51,44 @@ export function toCsv(rows: Array<Record<string, unknown>>, columns?: CsvColumn[
   const cols = columns ?? inferColumns(rows);
   const header = cols.map((c) => escapeField(c.header ?? c.key)).join(",");
   const lines = rows.map((row) =>
-    cols.map((c) => escapeField(cellToString(row[c.key]))).join(","),
+    cols
+      .map((c) => escapeField(cellToString(c.value ? c.value(row) : row[c.key])))
+      .join(","),
   );
   return [header, ...lines].join("\n");
+}
+
+export const CSV_MIME_TYPE = "text/csv;charset=utf-8";
+
+/** Filesystem-safe UTC timestamp suffix (YYYYMMDD-HHMMSSZ) for export names. */
+export function csvExportFilename(prefix: string, now: Date = new Date()): string {
+  const stamp = now
+    .toISOString()
+    .replace(/\.\d{3}Z$/, "Z")
+    .replace(/[-:]/g, "")
+    .replace("T", "-");
+  return `${prefix}-${stamp}.csv`;
+}
+
+/**
+ * Trigger a browser download of CSV text. UTF-8 without a BOM, matching the
+ * other CSV exports in the app. Returns false when no DOM/blob URL exists.
+ */
+export function downloadCsv(filename: string, csv: string): boolean {
+  if (typeof document === "undefined" || typeof Blob === "undefined") return false;
+  if (typeof URL === "undefined" || typeof URL.createObjectURL !== "function") return false;
+  const url = URL.createObjectURL(new Blob([csv], { type: CSV_MIME_TYPE }));
+  try {
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body?.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    return true;
+  } finally {
+    if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(url);
+  }
 }
 
 /** Bare symbol list (comma-separated) for pasting into TradingView. */

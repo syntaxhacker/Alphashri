@@ -13,6 +13,7 @@ import {
   untrack,
 } from "solid-js";
 import { Box, SegmentedControl, Text, ToolbarRow, typeSize, useMediaQuery } from "@/ui";
+import { escapeHtml } from "@/utils/html";
 import { EChartsHost } from "@/components/charts/EChartsHost";
 import {
   VIZ_BG,
@@ -337,14 +338,15 @@ export function flowTooltip(
     `turnover ${formatAmount(group.turnover, currency)}; ` +
     `median change ${formatSignedPct(group.change)}; ${group.advances} advances / ${group.declines} declines; ` +
     `${group.missingTurnover} missing turnover`;
+  const name = escapeHtml(group.sector);
   if (mode === "net") {
-    return `${group.sector}: signed turnover ${formatAmount(group.signedTurnover, currency, true)} (proxy); ${tail}`;
+    return `${name}: signed turnover ${formatAmount(group.signedTurnover, currency, true)} (proxy); ${tail}`;
   }
   const signedContext = `signed turnover ${formatAmount(group.signedTurnover, currency, true)} (proxy); `;
   const value = formatAmount(flowModeValue(group as SectorFlowGroup, mode), currency);
-  if (mode === "inflow") return `${group.sector}: inflow ${value} (advancers' turnover, magnitude, proxy); ${signedContext}${tail}`;
-  if (mode === "outflow") return `${group.sector}: outflow ${value} (decliners' turnover, magnitude, proxy); ${signedContext}${tail}`;
-  return `${group.sector}: gross ${value} (advancers' + decliners' turnover, magnitude, proxy); ${signedContext}${tail}`;
+  if (mode === "inflow") return `${name}: inflow ${value} (advancers' turnover, magnitude, proxy); ${signedContext}${tail}`;
+  if (mode === "outflow") return `${name}: outflow ${value} (decliners' turnover, magnitude, proxy); ${signedContext}${tail}`;
+  return `${name}: gross ${value} (advancers' + decliners' turnover, magnitude, proxy); ${signedContext}${tail}`;
 }
 
 /** Symmetric axis headroom so outside-end labels clear the longest bar (zero stays centred). */

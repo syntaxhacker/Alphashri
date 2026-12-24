@@ -200,6 +200,29 @@ describe("runReplay", () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 
+  it("names the replay 429 and its wait, once, instead of a bare status", async () => {
+    const { onError, onComplete } = await runPrimedReplay(() =>
+      mockGlobalFetchResponse({
+        ok: false,
+        status: 429,
+        headers: { get: (name: string) => (name === "Retry-After" ? "10" : null) },
+        json: async () => ({
+          detail: {
+            code: "replay_in_progress",
+            detail: "A replay is already running for this account.",
+            max_in_flight: 1,
+          },
+        }),
+      } as unknown as Response),
+    );
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect((onError.mock.calls[0][0] as Error).message).toBe(
+      "A replay is already running (1 at a time). Try again in 10s.",
+    );
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
   it("handles malformed SSE events gracefully", async () => {
     const mockConfig = defaultConfig();
     const { onEvent } = startSseReplay(mockConfig, [{ type: "complete" }]);

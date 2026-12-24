@@ -3,6 +3,7 @@ Symbols API — symbol search and instrument loading.
 """
 
 import asyncio
+import heapq
 import json
 import sys
 import threading
@@ -29,6 +30,13 @@ _instruments_loaded = False
 #: first-use requests would otherwise each run the NSE_EQ query / parse the
 #: instruments JSON before the cache is published.
 _instruments_lock = threading.Lock()
+
+#: Lowercase index for the per-keystroke local search, derived once per master
+#: list (identity check) instead of re-lowercasing every symbol/name on every
+#: request. ``source`` is the exact list object the rows were built from, so a
+#: replaced cache can never serve stale rows.
+_local_index_lock = threading.Lock()
+_local_index: Dict[str, Any] = {"source": None, "rows": []}
 
 #: F&O underlyings are re-derived hourly: the fallback source is the 43 MB
 #: Upstox instruments file and search runs on every keystroke.
@@ -283,6 +291,97 @@ def _current_instruments() -> List[Dict]:
     return cache if _main and hasattr(_main, '_instruments_loaded') and _main._instruments_loaded else _load_instruments()
 
 
+def _local_index_rows(instruments: List[Dict]) -> list[tuple]:
+    """``(symbol, name, isin, symbol_lower, name_lower)`` for NSE_EQ rows.
+
+    Built once per master list and reused by every keystroke. Only the fields
+    the local search reads are kept, and the lowercase forms are computed here
+    instead of twice per row per request.
+    """
+    with _local_index_lock:
+        if _local_index["source"] is instruments:
+            return _local_index["rows"]
+    rows = [
+        (
+            inst.get('trading_symbol', '') or '',
+            inst.get('name', '') or '',
+            inst.get('isin', '') or '',
+            (inst.get('trading_symbol', '') or '').lower(),
+            (inst.get('name', '') or '').lower(),
+        )
+        for inst in instruments
+        if inst.get('segment') == 'NSE_EQ'
+    ]
+    with _local_index_lock:
+        _local_index["source"] = instruments
+        _local_index["rows"] = rows
+    return rows
+
+
+def _search_local(
+    instruments: List[Dict],
+    query_lower: str,
+    limit: int,
+    fno_symbols: Optional[frozenset] = None,
+) -> list[dict]:
+    """Ranked local matches, identical to the historical full scan + sort.
+
+    The scan is the same predicate/scoring as before, but over the lowercase
+    index and with a bounded top-``limit`` heap instead of materialising and
+    sorting every match. The heap rank ``(score, -len(symbol), -seq)`` refines
+    the stable ``(-score, len(symbol))`` order with the insertion sequence, so
+    the selected rows and their order are exactly the first ``limit`` of the
+    full sort.
+
+    ``fno_symbols`` is ``None`` when no F&O filter was requested; an empty set
+    means "F&O requested but no contracts known" and filters every row out
+    (never falls back to non-F&O stocks).
+    """
+    short_query = len(query_lower) <= 2
+    if limit <= 0:
+        return []
+    kept: list[tuple] = []  # min-heap: worst retained rank on top
+    for seq, (symbol, name, isin, symbol_lower, name_lower) in enumerate(
+        _local_index_rows(instruments)
+    ):
+        if fno_symbols is not None and symbol.upper() not in fno_symbols:
+            continue
+
+        symbol_match = query_lower in symbol_lower
+        name_match = query_lower in name_lower
+        if not (symbol_match or name_match):
+            continue
+
+        is_symbol_prefix = symbol_lower.startswith(query_lower)
+        if is_symbol_prefix:
+            score = 100
+        elif symbol_lower == query_lower:
+            score = 95
+        elif symbol_match:
+            score = 80
+        elif name_lower.startswith(query_lower):
+            score = 75
+        else:
+            score = 40 if name_match else 30
+
+        # Short queries keep only strong symbol-prefix matches.
+        if short_query and not is_symbol_prefix:
+            continue
+
+        rank = (score, -len(symbol), -seq)
+        row = {'symbol': symbol, 'name': name, 'isin': isin, 'score': score}
+        if len(kept) < limit:
+            heapq.heappush(kept, (rank, seq, row))
+        elif rank > kept[0][0]:
+            heapq.heapreplace(kept, (rank, seq, row))
+
+    ordered = sorted(kept, key=lambda item: (-item[2]['score'], len(item[2]['symbol']), item[1]))
+    results = [item[2] for item in ordered]
+    for row in results:
+        del row['score']
+    return results
+
+
 def _scan_tv(q: str, limit: int = 10, market: str = "india") -> list[dict]:
     """
     One uncached TradingView symbol scan (Query + col + .like()).
@@ -535,53 +634,12 @@ async def search_symbols(
     # qq itself is echoed unchanged in the response.
     query_lower = (alias_map().get(qq.upper()) or qq).lower()
 
-    results = []
-    for inst in instruments:
-        if inst.get('segment') != 'NSE_EQ':
-            continue
-
-        symbol = inst.get('trading_symbol', '') or ''
-        name = inst.get('name', '') or ''
-
-        if fno and symbol.upper() not in fno_symbols:
-            continue
-
-        symbol_match = query_lower in symbol.lower()
-        name_match = query_lower in name.lower()
-
-        if symbol_match or name_match:
-            symbol_lower = symbol.lower()
-            name_lower = name.lower()
-            is_symbol_prefix = symbol_lower.startswith(query_lower)
-            if is_symbol_prefix:
-                score = 100
-            elif symbol_lower == query_lower:
-                score = 95
-            elif symbol_match:
-                score = 80
-            elif name_lower.startswith(query_lower):
-                score = 75
-            else:
-                score = 40 if name_match else 30
-
-            # For short queries like "id", "ta", "re" etc. only keep strong *symbol prefix*
-            # matches (not arbitrary contains-in-symbol). This makes results "few" and
-            # relevant (IDEA first for "id" -> Vodafone Idea etc; drops UNIDT/FIDEL noise).
-            if len(query_lower) <= 2 and not is_symbol_prefix:
-                continue
-
-            results.append({
-                'symbol': symbol,
-                'name': name,
-                'isin': inst.get('isin', ''),
-                'score': score,
-            })
-
-    results.sort(key=lambda x: (-x['score'], len(x['symbol'])))
-    results = results[:limit]
-
-    for r in results:
-        del r['score']
+    # Pure CPU over the whole master: keep it off the event loop like the
+    # instrument load above.
+    results = await asyncio.to_thread(
+        _search_local, instruments, query_lower, limit,
+        fno_symbols if fno else None,
+    )
 
     return {"results": results, "query": qq, "total": len(results), "source": "local"}
 

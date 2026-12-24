@@ -10,24 +10,13 @@ Backtest behavior:
 - Cooldown period after exit before re-entry
 """
 
-import logging
 import math
-from datetime import datetime
 from typing import Dict, List, Optional
 
 import pandas as pd
-import numpy as np
 
-logger = logging.getLogger(__name__)
-
-from .base import BaseStrategy, StrategyParam, Week52NautilusMixin
+from .base import BaseStrategy, StrategyParam
 from .base_52w import (
-    IST,
-    BarType,
-    InstrumentId,
-    Strategy,
-    StrategyConfig,
-    _NAUTILUS_AVAILABLE,
     add_project_root_to_path,
     empty_backtest_result,
     get_broker_access_token,
@@ -36,18 +25,12 @@ from .base_52w import (
 
 add_project_root_to_path(__file__)
 
-from trading.week52_utils import calculate_52w_high, get_date_from_ns, Week52HighTracker
+from trading.week52_utils import Week52HighTracker
 
 # Canonical filter defaults shared with the live-signal path. The UI backtest
 # page only exposes `enable_filters` (default False here, in get_params(), and
 # in the generator). See trading.week52.defaults for the ablation rationale.
-from trading.week52.defaults import (
-    CHASER_ADX_MIN,
-    CHASER_ENABLE_FILTERS_DEFAULT,
-    CHASER_RSI_HI,
-    CHASER_VOLUME_MULT,
-    ChaserDefaults,
-)
+from trading.week52.defaults import ChaserDefaults
 
 from backtest.adapters import get_adapter, register_adapter
 from backtest.adapters.week52_chaser import Week52ChaserCandleAdapter
@@ -89,329 +72,6 @@ def calculate_rsi(close: pd.Series, period: int = 14) -> pd.Series:
     return _rsi(close, period)
 
 
-class Week52ChaserNautilusStrategy(Strategy, Week52NautilusMixin):
-    """52-Week High Chaser implementation for NautilusTrader."""
-
-    def __init__(self, config: 'Week52ChaserConfig'):
-        super().__init__(config)
-
-        # Strategy parameters
-        self._entry_threshold_pct = config.entry_threshold_pct
-        self._stop_loss_pct = config.stop_loss_pct
-        self._take_profit_pct = config.take_profit_pct
-        self._enable_trailing_stop = config.enable_trailing_stop
-        self._trailing_stop_pct = config.trailing_stop_pct
-        self._trailing_activation_pct = config.trailing_activation_pct
-        self._max_holding_bars = config.max_holding_days
-        self._cooldown_bars = config.cooldown_days
-        self._trade_size = config.trade_size
-        self._enable_filters = config.enable_filters
-        self._historical_df = config.historical_df
-        # Filter thresholds mirror the canonical live-signal defaults so both
-        # paths screen identically (see trading/week52_chaser_signals.py).
-        self._adx_min = CHASER_ADX_MIN
-        self._rsi_hi = CHASER_RSI_HI
-        self._volume_mult = CHASER_VOLUME_MULT
-
-        # 52W high tracking - use shared tracker (mixin inits containers)
-        self._high_prices: List[float] = []
-        self._current_52w_high: Optional[float] = None
-        self._min_periods: int = 20
-        self._init_52w_tracker(min_periods=20)
-
-        # State tracking
-        self._instrument_id = config.instrument_id
-        self._bar_type = config.bar_type
-        self._entry_price: Optional[float] = None
-        self._entry_52w_high: Optional[float] = None
-        self._highest_price_since_entry: Optional[float] = None
-        self._bars_in_trade: int = 0
-        self._bars_since_exit: int = 0
-        self._in_position: bool = False
-        self._trailing_stop_active: bool = False
-        self._current_entry_time: Optional[datetime] = None
-
-        # Pre-calculated indicators from historical data
-        self._precalc_adx: Optional[pd.Series] = None
-        self._precalc_rsi: Optional[pd.Series] = None
-        self._precalc_ma50: Optional[pd.Series] = None
-        self._precalc_ma200: Optional[pd.Series] = None
-        self._precalc_vol_avg: Optional[pd.Series] = None
-
-        # Per-run log rate-limit guards (avoid per-bar spam in tight loops).
-        self._filter_veto_log_seen: set[str] = set()
-        self._filter_exc_log_seen: set[type] = set()
-
-        # Trade history
-        self.trades: List[Dict] = []
-
-    def on_start(self):
-        """Initialize strategy."""
-        self.subscribe_bars(self._bar_type)
-        # ensure tracker (in case)
-        self._init_52w_tracker(min_periods=self._min_periods)
-
-        # Pre-calculate indicators from historical data for filtering.
-        # All series are causal: pandas rolling windows only use data ≤ each
-        # bar. The volume baseline is additionally shift(1)'d so the entry
-        # bar's own volume never inflates its comparison average.
-        if self._historical_df is not None and not self._historical_df.empty and self._enable_filters:
-            df = self._historical_df.copy()
-            self._precalc_adx = calculate_adx(df['high'], df['low'], df['close'])
-            self._precalc_rsi = calculate_rsi(df['close'])
-            self._precalc_ma50 = None  # removed: ablation showed ~100% pass (zero discrimination)
-            self._precalc_ma200 = None  # removed: see above
-            self._precalc_vol_avg = df['volume'].rolling(window=20).mean().shift(1)
-
-    def on_bar(self, bar):
-        """Process incoming bar."""
-        bar_time = get_date_from_ns(bar.ts_event)
-        close_price = float(bar.close)
-        high_price = float(bar.high)
-
-        # Use shared tracker (updates _high_prices + _current_52w_high, etc)
-        high_52w = self._update_52w_high(high_price)
-
-        # Wait for indicator to initialize
-        if len(self._high_prices) < self._min_periods or high_52w is None:
-            return
-
-        # Update cooldown counter FIRST then check (exact prior chaser ordering)
-        if not self._in_position:
-            self._increment_cooldown_if_not_in_position()
-        in_cooldown = self._is_in_cooldown()
-
-        # Use mixin's skeleton for entry block (DRY; _should_enter holds the distance logic)
-        self._try_enter_position(close_price, high_52w, bar_time, in_cooldown=in_cooldown)
-
-        # Use mixin's skeleton for exit block (DRY the update/inc/peak + reason chain)
-        self._check_and_exit_if_needed(close_price, high_price, high_52w, bar_time)
-
-    def _should_enter(self, close_price: float, high_52w: Optional[float], bar_time: datetime) -> bool:
-        """Chaser entry: within threshold (incl. at/above 52W)."""
-        if high_52w is None:
-            return False
-        distance_to_52w_pct = ((high_52w - close_price) / close_price) * 100
-        return distance_to_52w_pct <= self._entry_threshold_pct
-
-    def _determine_exit_reason(self, close_price: float, high_price: float, high_52w: Optional[float], bar_time: datetime) -> Optional[str]:
-        """Exact chaser exit priority/conditions (incl. trailing activation mutation, NEW_52W_HIGH etc)."""
-        if not self._in_position:
-            return None
-
-        # Update highest already done by skeleton's _update_peak before calling this.
-        pnl_pct = ((close_price - self._entry_price) / self._entry_price) * 100
-        exit_reason = None
-
-        # Check if trailing stop should activate (after reaching 52W high)
-        if self._enable_trailing_stop and not self._trailing_stop_active:
-            if close_price >= self._entry_52w_high:
-                self._trailing_stop_active = True
-
-        # 1. Take Profit (if trailing disabled or before activation)
-        if not self._trailing_stop_active and pnl_pct >= self._take_profit_pct:
-            exit_reason = 'TP'
-
-        # 2. Trailing Stop (if enabled and activated)
-        elif self._enable_trailing_stop and self._trailing_stop_active and self._highest_price_since_entry:
-            trailing_stop_price = self._highest_price_since_entry * (1 - self._trailing_stop_pct / 100)
-            if close_price <= trailing_stop_price:
-                exit_reason = 'TRAILING_STOP'
-
-        # 3. Initial Stop Loss (only if trailing not active)
-        elif not self._trailing_stop_active and pnl_pct <= -self._stop_loss_pct:
-            exit_reason = 'SL'
-
-        # 4. Max Holding Period
-        elif self._bars_in_trade >= self._max_holding_bars:
-            exit_reason = 'MAX_HOLDING'
-
-        # 5. New 52W high formed far above entry (momentum fading)
-        elif high_52w is not None and self._entry_52w_high is not None and high_52w > self._entry_52w_high * 1.10:
-            exit_reason = 'NEW_52W_HIGH'
-
-        return exit_reason
-
-    def _log_filter_veto_once(self, key: str, msg: str, *args) -> None:
-        # Rate-limit per-bar veto debug logs: emit first occurrence per reason
-        # per run to avoid tight-loop spam while preserving observability.
-        if key in self._filter_veto_log_seen:
-            return
-        self._filter_veto_log_seen.add(key)
-        logger.debug(msg, *args)
-
-    def _check_entry_filters(self, close_price: float, bar_time: datetime) -> bool:
-        """Check optional entry filters. Fail CLOSED: any missing/NaN input
-        or lookup failure vetoes the entry (never silently passes).
-
-        Active gates mirror the live-signal path: ADX >= _adx_min,
-        RSI <= _rsi_hi (no lower bound), volume >= _volume_mult * 20d average
-        where the average excludes the entry bar itself. MA50/MA200/RSI-low
-        gates were removed (ablation: ~100% pass, zero discrimination).
-        """
-        if self._precalc_adx is None:
-            self._log_filter_veto_once(
-                "indicators_not_precalculated",
-                "chaser backtest filter veto: indicators not precalculated",
-            )
-            return False
-
-        try:
-            bar_date = bar_time.date()
-            df_index = self._historical_df.index
-            if not isinstance(df_index, pd.DatetimeIndex):
-                df_index = pd.to_datetime(df_index)
-
-            # Positional match on normalized dates. Duplicate dates (e.g. from
-            # overlapping fetch windows) previously resolved via
-            # mask.argmax(), which silently picks the FIRST match; take the
-            # LAST match instead so the freshest bar wins.
-            dates = df_index.normalize()
-            target = pd.Timestamp(bar_date).tz_localize(dates.tz) if dates.tz is not None else pd.Timestamp(bar_date)
-            positions = np.flatnonzero(dates == target)
-            if len(positions) == 0:
-                self._log_filter_veto_once(
-                    "no_bar",
-                    "chaser backtest filter veto: no bar for %s",
-                    bar_date,
-                )
-                return False
-            idx = int(positions[-1])
-
-            adx_val = self._precalc_adx.iloc[idx] if idx < len(self._precalc_adx) else np.nan
-            rsi_val = self._precalc_rsi.iloc[idx] if idx < len(self._precalc_rsi) else np.nan
-            vol_avg_val = self._precalc_vol_avg.iloc[idx] if idx < len(self._precalc_vol_avg) else np.nan
-            volume_val = self._historical_df['volume'].iloc[idx] if idx < len(self._historical_df) else np.nan
-
-            # NaN fails closed — every gate requires a real value.
-            if pd.isna(adx_val):
-                self._log_filter_veto_once(
-                    "adx_nan",
-                    "chaser backtest filter veto: adx NaN at %s",
-                    bar_date,
-                )
-                return False
-            if adx_val < self._adx_min:
-                return False
-
-            if pd.isna(rsi_val):
-                self._log_filter_veto_once(
-                    "rsi_nan",
-                    "chaser backtest filter veto: rsi NaN at %s",
-                    bar_date,
-                )
-                return False
-            if rsi_val > self._rsi_hi:
-                return False
-
-            if pd.isna(vol_avg_val) or pd.isna(volume_val):
-                self._log_filter_veto_once(
-                    "volume_nan",
-                    "chaser backtest filter veto: volume NaN at %s",
-                    bar_date,
-                )
-                return False
-            if volume_val < vol_avg_val * self._volume_mult:
-                return False
-
-            return True
-        except Exception as exc:
-            exc_type = type(exc)
-            if exc_type in self._filter_exc_log_seen:
-                return False
-            self._filter_exc_log_seen.add(exc_type)
-            logger.exception("chaser backtest filter veto: lookup error (fail closed)")
-            return False
-
-    def _enter_long(self, price: float, high_52w: float, bar_time: datetime):
-        """Enter long position. Delegates to mixin (chaser has trailing attr so gets correct keys)."""
-        self._common_enter_long(price, high_52w, bar_time)
-        # trailing already reset in common; entry sets were covered
-
-    def _exit_long(self, price: float, reason: str, bar_time: datetime):
-        """Exit long position. Delegates to mixin (reset_cooldown_to=0 to match chaser prior)."""
-        # Delegate will close early (chaser did close first), compute, append with chaser keys, reset.
-        self._common_exit_long(price, reason, bar_time, reset_cooldown_to=0)
-        # Note: original computed entry_date_str with None check; mixin replicates that logic.
-
-    def on_stop(self):
-        pass
-
-    def on_reset(self):
-        self._reset_common_state()
-        # chaser specific already covered by _reset_52w_common (high_prices, current_...)
-        self._filter_veto_log_seen.clear()
-        self._filter_exc_log_seen.clear()
-
-
-if _NAUTILUS_AVAILABLE:
-    class Week52ChaserConfig(StrategyConfig, kw_only=True):
-        """Configuration for 52-Week High Chaser strategy."""
-        instrument_id: InstrumentId
-        bar_type: BarType
-        entry_threshold_pct: float = ChaserDefaults.entry_threshold_pct
-        stop_loss_pct: float = ChaserDefaults.sl_pct
-        take_profit_pct: float = ChaserDefaults.tp_pct
-        enable_trailing_stop: bool = ChaserDefaults.enable_trailing_stop
-        trailing_stop_pct: float = ChaserDefaults.trailing_stop_pct
-        trailing_activation_pct: float = ChaserDefaults.trailing_activation_pct
-        max_holding_days: int = ChaserDefaults.max_holding_days
-        cooldown_days: int = ChaserDefaults.cooldown_days
-        trade_size: int = 100
-        enable_filters: bool = ChaserDefaults.enable_filters
-        historical_df: Optional[pd.DataFrame] = None
-else:
-    Week52ChaserConfig = None
-
-
-def _legacy_trades_on_frame(df_copy, symbol, resolved_params):
-    """Legacy sim/nautilus engine block, extracted verbatim from run_single_stock_backtest."""
-    from backtest.utils import (
-        build_nautilus_equity_instrument, create_daily_bar_type, wrangle_bars,
-        make_backtest_engine, setup_venue_and_instrument, add_bars_and_strategy,
-    )
-
-    venue, instrument_id, instrument = build_nautilus_equity_instrument(symbol)
-    bar_type = create_daily_bar_type(instrument_id)
-    bars = wrangle_bars(bar_type, instrument, df_copy)
-
-    if not bars:
-        raise ValueError('No bars')
-
-    strategy_config = Week52ChaserConfig(
-        instrument_id=instrument_id,
-        bar_type=bar_type,
-        entry_threshold_pct=resolved_params['entry_threshold_pct'],
-        stop_loss_pct=resolved_params['stop_loss_pct'],
-        take_profit_pct=resolved_params['take_profit_pct'],
-        enable_trailing_stop=resolved_params['enable_trailing_stop'],
-        trailing_stop_pct=resolved_params['trailing_stop_pct'],
-        trailing_activation_pct=resolved_params['trailing_activation_pct'],
-        max_holding_days=resolved_params['max_holding_days'],
-        cooldown_days=resolved_params['cooldown_days'],
-        trade_size=resolved_params['trade_size'],
-        enable_filters=resolved_params['enable_filters'],
-        historical_df=df_copy,
-    )
-
-    engine = make_backtest_engine(trader_id="BACKTESTER-001")
-    setup_venue_and_instrument(engine, venue, instrument)
-    strategy = Week52ChaserNautilusStrategy(config=strategy_config)
-    add_bars_and_strategy(engine, bars, strategy)
-    engine.run()
-
-    trades = strategy.trades
-    engine.dispose()
-    return trades
-
-
-def _chaser_engine_name() -> str:
-    """Current BACKTEST_ENGINE via the registry; bogus values raise ValueError."""
-    from backtest.adapters import get_engine_name
-
-    return get_engine_name()
-
-
 def _run_chaser_candle_trades(df_copy, symbol, resolved_params):
     from backtest.candle_engine import CandleData
 
@@ -424,13 +84,10 @@ def run_single_stock_backtest(args):
     """Run backtest for a single stock in isolation."""
     symbol, params, days, access_token = args if len(args) == 4 else (*args, None)
 
-    if _chaser_engine_name() != "candle" and not _NAUTILUS_AVAILABLE:
-        return {'symbol': symbol, 'success': False, 'error': 'nautilus_trader not available (requires Rust toolchain)'}
-
     try:
         from backtest.utils import (
             get_upstox_client_from_db, get_upstox_client_with_token,
-            get_52w_backtest_dates, normalize_df_for_nautilus,
+            get_52w_backtest_dates, normalize_ohlcv_utc,
             filter_df_to_requested_range,
             filter_trades_by_cutoff, build_candle_data, compute_52w_result_metrics,
         )
@@ -466,7 +123,7 @@ def run_single_stock_backtest(args):
             return {'symbol': symbol, 'success': False, 'error': 'No data'}
 
         # Normalize + filter using shared (keeps extra warmup data in df_copy)
-        df_copy = normalize_df_for_nautilus(df)
+        df_copy = normalize_ohlcv_utc(df)
         df_for_backtest, cutoff_date = filter_df_to_requested_range(df_copy, days)
 
         if df_for_backtest.empty:
@@ -484,15 +141,12 @@ def run_single_stock_backtest(args):
             'trade_size': trade_size,
             'enable_filters': enable_filters,
         }
-        if _chaser_engine_name() == "candle":
-            from backtest.adapters import validate_trades
+        from backtest.adapters import validate_trades
 
-            trades = _run_chaser_candle_trades(df_copy, symbol, resolved_params)
-            if trades is None:
-                raise ValueError("No bars")
-            trades = validate_trades(trades, context="week52_chaser")
-        else:
-            trades = _legacy_trades_on_frame(df_copy, symbol, resolved_params)
+        trades = _run_chaser_candle_trades(df_copy, symbol, resolved_params)
+        if trades is None:
+            raise ValueError("No bars")
+        trades = validate_trades(trades, context="week52_chaser")
 
         if not trades:
             return empty_backtest_result(symbol, df_for_backtest)
@@ -770,6 +424,3 @@ class Week52ChaserStrategy(BaseStrategy):
                     })
         
         return visuals
-
-if not _NAUTILUS_AVAILABLE:
-    Week52ChaserNautilusStrategy = None

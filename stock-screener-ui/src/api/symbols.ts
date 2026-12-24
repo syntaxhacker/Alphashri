@@ -1,6 +1,7 @@
 import { fetchWithAuth } from "../state/auth";
 
 import { API_ENDPOINTS } from "@/api/config";
+import { dedupeInFlight } from "./requestDedupe";
 
 export interface SymbolResult {
   symbol: string; // Trading symbol (e.g., "TATASTEEL")
@@ -35,15 +36,20 @@ export async function searchSymbols(
   try {
     const fnoParam = fnoOnly ? "&fno=true" : "";
     const url = `${API_ENDPOINTS.SYMBOLS}/search?q=${encodeURIComponent(query.trim())}&limit=${limit}${fnoParam}`;
-    const response = await fetchWithAuth(url);
+    // Several autocompletes can fire the same query at once; only the exact
+    // same URL (query + limit + fno) is joined.
+    const result = await dedupeInFlight(`symbol-search\u0000${url}`, async () => {
+      const response = await fetchWithAuth(url);
 
-    if (!response.ok) {
-      console.error("Symbol search failed:", response.status);
-      return [];
-    }
+      if (!response.ok) {
+        console.error("Symbol search failed:", response.status);
+        return [];
+      }
 
-    const data: SearchResponse = await response.json();
-    return data.results || [];
+      const data: SearchResponse = await response.json();
+      return data.results || [];
+    });
+    return result ?? [];
   } catch (error) {
     console.error("Symbol search error:", error);
     return [];

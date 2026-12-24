@@ -42,6 +42,11 @@ from api.bots_api import router as bots_router
 import config
 
 
+@pytest.fixture(autouse=True)
+def _equity_bots_enabled_for_tests(monkeypatch):
+    """Bot-start tests exercise the enabled path; default-off is pinned in test_bots_api."""
+    monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
+
 
 @pytest.fixture
 def mock_db_session():
@@ -580,8 +585,9 @@ class TestBotControl:
     """Tests for bot control endpoints."""
 
     @pytest.mark.integration
-    def test_start_bot(self, client_with_db, test_bot):
+    def test_start_bot(self, client_with_db, test_bot, monkeypatch):
         """Test POST /api/bots/{bot_id}/start."""
+        monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
         with patch('api.bots_api.bot_operations.is_bot_running', return_value=(False, None)), \
              patch('api.bots_api.bot_operations.start_bot_process') as mock_start:
 
@@ -609,9 +615,10 @@ class TestBotControl:
             assert data["pid"] == 12345
 
     @pytest.mark.integration
-    def test_start_inactive_bot(self, client_with_db, test_db, test_user):
+    def test_start_inactive_bot(self, client_with_db, test_db, test_user, monkeypatch):
         """Test POST /api/bots/{bot_id}/start auto-activates inactive bot."""
         from db.models import BotConfig
+        monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
 
         bot = BotConfig(
             name=f"Inactive Bot {uuid_module.uuid4()}",
@@ -623,7 +630,7 @@ class TestBotControl:
         test_db.refresh(bot)
 
         with patch('api.bots_api.bot_operations.is_bot_running', return_value=(False, None)), \
-             patch('api.bots_api.bots_router.start_bot_process') as mock_start:
+             patch('api.bots_api.bot_operations.start_bot_process') as mock_start:
             mock_start.return_value = MagicMock(pid=99999)
 
             response = client_with_db.post(f"/api/bots/{bot.uuid}/start")
@@ -640,8 +647,9 @@ class TestBotControl:
         assert response.status_code == 404
 
     @pytest.mark.integration
-    def test_start_bot_test_mode(self, client_with_db, test_bot):
+    def test_start_bot_test_mode(self, client_with_db, test_bot, monkeypatch):
         """Test POST /api/bots/{bot_id}/start with test_mode=True."""
+        monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
         with patch('api.bots_api.bot_operations.is_bot_running', return_value=(False, None)), \
              patch('api.bots_api.bot_operations.start_bot_process') as mock_start:
 
@@ -1725,11 +1733,13 @@ class TestBotPositionsFromDB:
 class TestBotSummary:
     """Tests for GET /api/bots/summary endpoint."""
 
+    @pytest.mark.unit
     def test_summary_empty(self, client_with_db):
         response = client_with_db.get("/api/bots/summary")
         assert response.status_code == 200
         assert response.json() == []
 
+    @pytest.mark.unit
     def test_summary_shape(self, client_with_db, test_db, test_user, test_strategy):
         from db.models import BotConfig, bot_strategies
 
@@ -1773,6 +1783,7 @@ class TestBotSummary:
         assert "name" in strat
         assert "strategy_type" in strat
 
+    @pytest.mark.unit
     def test_summary_position_count(self, client_with_db, test_db, test_user, test_strategy):
         from db.models import Position, BotConfig, bot_strategies
         IST = config.IST
@@ -1830,6 +1841,7 @@ class TestBotSummary:
         data = response.json()
         assert data[0]["position_count"] == 3
 
+    @pytest.mark.unit
     def test_summary_running_pid(self, client_with_db, test_db, test_user, test_strategy):
         from db.models import BotConfig, bot_strategies
 
@@ -1859,6 +1871,7 @@ class TestBotSummary:
         assert data[0]["pid"] == 12345
         assert data[0]["status"] == "RUNNING"
 
+    @pytest.mark.unit
     def test_summary_unknown_status(self, client_with_db, test_db, test_user, test_strategy):
         from db.models import BotConfig, bot_strategies
 
@@ -1887,3 +1900,23 @@ class TestBotSummary:
         assert data[0]["running"] is False
         assert data[0]["pid"] is None
         assert data[0]["status"] == "UNKNOWN"
+
+
+@pytest.mark.unit
+def test_load_bot_snapshot_logs_corrupt_json(tmp_path, monkeypatch, caplog):
+    """A corrupt snapshot is still treated as absent, but no longer silently."""
+    import logging
+
+    import api.bots_api.bots_router as bots_router_module
+
+    snapshot = tmp_path / "multi-strategy-bot-1-2.json"
+    snapshot.write_text("{not valid json")
+    monkeypatch.setattr(
+        bots_router_module, "get_bot_snapshot_path", lambda bot_id, user_id: snapshot
+    )
+
+    with caplog.at_level(logging.WARNING, logger=bots_router_module.__name__):
+        assert bots_router_module.load_bot_snapshot(2, 1) is None
+
+    assert "bot snapshot unreadable" in caplog.text
+    assert "bot=2" in caplog.text

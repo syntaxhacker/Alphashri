@@ -72,6 +72,18 @@ export function TradingChart(props: TradingChartProps) {
   let lastWidth = 0;
   let lastHeight = 0;
   let hasResized = false;
+  // One pending imperative zoom: a newer request supersedes an older one, and
+  // unmount cancels it so a callback cannot fire into a disposed chart.
+  let zoomTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const scheduleZoom = (run: () => void, delay: number) => {
+    if (zoomTimer) clearTimeout(zoomTimer);
+    zoomTimer = setTimeout(() => {
+      zoomTimer = null;
+      if (disposed) return;
+      run();
+    }, delay);
+  };
 
   const resizeNow = () => {
     resizeFrame = 0;
@@ -116,6 +128,10 @@ export function TradingChart(props: TradingChartProps) {
         cancelAnimationFrame(resizeFrame);
         resizeFrame = 0;
       }
+      if (zoomTimer) {
+        clearTimeout(zoomTimer);
+        zoomTimer = null;
+      }
       instance?.dispose();
       instance = null;
     });
@@ -156,7 +172,7 @@ export function TradingChart(props: TradingChartProps) {
   const handle: TradingChartHandle = {
     chartInstance: () => instance,
     zoomToTradeByTime: (entryTime: string, exitTime: string) => {
-      setTimeout(() => {
+      scheduleZoom(() => {
         if (!instance || !allTimes.length) return;
         const entryKey = parseTimeToHHMM(entryTime);
         const exitKey = parseTimeToHHMM(exitTime);
@@ -185,7 +201,7 @@ export function TradingChart(props: TradingChartProps) {
       }, 100);
     },
     zoomToTradeByIndex: (startIdx: number, endIdx: number, total: number) => {
-      setTimeout(() => {
+      scheduleZoom(() => {
         if (!instance) return;
         dispatchZoom(instance, startIdx, endIdx, total);
       }, 150);

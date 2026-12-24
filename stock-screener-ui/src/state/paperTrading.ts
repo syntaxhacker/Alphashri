@@ -18,6 +18,7 @@ import type {
 import { deleteTrade, updateTradeNotes, updatePositionNotes } from "../api/paperTrading";
 import { createFieldSubscriber } from "./createSubscriber";
 import { isMarketOpenNow } from "./holidays";
+import { onSessionReset } from "./session";
 import { PollTimer } from "../utils/timer";
 import type { TradeSourceFilter } from "../types/paperTrading";
 
@@ -370,6 +371,8 @@ export function resetPaperTradingState() {
   pendingFields.clear();
   notify(ALL_FIELDS);
 }
+
+onSessionReset(resetPaperTradingState);
 
 export function triggerPaperTradingRerender() {
   notify(ALL_FIELDS);

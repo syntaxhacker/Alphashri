@@ -168,7 +168,7 @@ export function PatternImageManager() {
                       type="button"
                       disabled={busy()}
                       onClick={() => uploadInput?.click()}
-                      className="inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-fin border border-fin-primary bg-fin-primary/10 px-2 py-1 text-xs text-fin-primary transition-colors hover:bg-fin-primary/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-fin-text peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-fin-text disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-fin border border-fin-primary bg-fin-primary/10 px-2 py-1 text-xs text-[var(--ui-badge-primary-text)] transition-colors hover:bg-fin-primary/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-fin-text peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-fin-text disabled:cursor-not-allowed disabled:opacity-50"
                       aria-label={uploadLabel()}
                     >
                       <span className="flex-shrink-0 mr-1">
@@ -182,7 +182,7 @@ export function PatternImageManager() {
                       aria-label={`Delete image for ${pattern.name}`}
                       data-testid={`pattern-image-delete-${pattern.id}`}
                       onClick={() => void handleDelete(pattern.id)}
-                      className="inline-flex size-7 items-center justify-center rounded text-white/80 transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="inline-flex size-7 items-center justify-center rounded text-fin-text-muted transition-colors hover:bg-fin-surface-alt hover:text-fin-negative disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <IconTrash size={14} />
                     </button>

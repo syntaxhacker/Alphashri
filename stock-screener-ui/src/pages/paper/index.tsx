@@ -1,1 +1,1 @@
-export { PaperTradingView } from "@/components/paper-trading";
+export { PaperTradingView } from "@/components/paper-trading/PaperTradingView";

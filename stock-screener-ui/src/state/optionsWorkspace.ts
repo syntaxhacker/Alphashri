@@ -21,6 +21,7 @@ import {
   markOptionsWorkspaceMigrated,
   saveOptionsWorkspace,
 } from "./optionsWorkspaceMigration";
+import { onSessionReset } from "./session";
 
 export interface CreateOptionsWorkspaceOptions {
   /** Seed state; defaults to saved workspace, then one-time legacy migration. */
@@ -209,5 +210,9 @@ export function createOptionsWorkspace(options: CreateOptionsWorkspaceOptions = 
 
 /** One workspace per app; panels project this store instead of owning leg state. */
 export const optionsWorkspace = createOptionsWorkspace();
+
+// The workspace is a per-user draft: a logout must not leave the previous
+// account's legs (or its persisted copy) for the next login.
+onSessionReset(() => optionsWorkspace.clear());
 
 export type { OptionsWorkspaceStore };

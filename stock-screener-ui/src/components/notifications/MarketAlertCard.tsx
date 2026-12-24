@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import { ActionIcon, Box, Text } from "@/ui";
 import { displaySymbol } from "@/config/tvSymbols";
 import { IconX } from "../common/Icons";
+import { safeExternalUrl } from "@/utils/safeUrl";
 import * as palette from "@/ui/palette";
 import {
   LOG_LAYOUT_WIDE,
@@ -228,7 +229,7 @@ export function MarketAlertRow(props: MarketAlertRowProps) {
         </Text>
       </Box>
       <Show
-        when={alert().href}
+        when={safeExternalUrl(alert().href)}
         fallback={
           <Box data-col="symbol" style={{ width: `${layout().symbol}px`, "flex-shrink": 0, overflow: "hidden" }}>
             <Show
@@ -250,7 +251,7 @@ export function MarketAlertRow(props: MarketAlertRowProps) {
         }
       >
         <a
-          href={alert()!.href}
+          href={safeExternalUrl(alert().href)!}
           data-testid="market-alert-link"
           data-col="symbol"
           aria-label={`Open ${symbol()} — ${alert().title}`}
@@ -361,7 +362,7 @@ export function MarketAlertCard(props: MarketAlertCardProps) {
         <Box style={{ display: "flex", "align-items": "center", gap: "4px", "min-width": "0px" }}>
           <Text size="xs" span c="dimmed">{ALERT_KIND_CODE[alert().kind]}</Text>
           <Show
-            when={alert().href}
+            when={safeExternalUrl(alert().href)}
             fallback={
               <Text size={compact() ? "xs" : "sm"} span fw={700} truncate>
                 {symbol()}
@@ -369,7 +370,7 @@ export function MarketAlertCard(props: MarketAlertCardProps) {
             }
           >
             <a
-              href={alert()!.href}
+              href={safeExternalUrl(alert().href)!}
               data-testid="market-alert-link"
               aria-label={`Open ${symbol()} — ${alert().title}`}
               title={alert()!.href}

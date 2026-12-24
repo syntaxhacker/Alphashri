@@ -138,6 +138,18 @@ describe("chartPreview cache", () => {
     expect(mockedFetch).toHaveBeenCalledOnce();
   });
 
+  it("joins concurrent identical requests into one fetch", async () => {
+    mockFetchOk(mockedFetch, mockData);
+
+    const [first, second] = await Promise.all([
+      fetchChartPreview("TATASTEEL"),
+      fetchChartPreview("TATASTEEL"),
+    ]);
+
+    expect(mockedFetch).toHaveBeenCalledOnce();
+    expect(first).toEqual(second);
+  });
+
   it("uses different cache keys for different symbols", async () => {
     mockFetchOk(mockedFetch, { ...mockData, symbol: "INFY" });
 
@@ -163,6 +175,23 @@ describe("chartPreview cache", () => {
     await fetchChartPreview("TATASTEEL", 15, 5);
 
     expect(mockedFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("caps the cache: the oldest key is evicted while recent keys still hit", async () => {
+    mockFetchOk(mockedFetch, mockData);
+
+    for (let i = 0; i <= 100; i++) {
+      await fetchChartPreview(`SYM${i}`);
+    }
+    expect(mockedFetch).toHaveBeenCalledTimes(101);
+
+    // Oldest key fell out of the capped map -> refetch instead of a cache hit.
+    await fetchChartPreview("SYM0");
+    expect(mockedFetch).toHaveBeenCalledTimes(102);
+
+    // Newest key is still cached.
+    await fetchChartPreview("SYM100");
+    expect(mockedFetch).toHaveBeenCalledTimes(102);
   });
 
   it("does not cache null results", async () => {

@@ -70,7 +70,6 @@ class Instrument(Base):
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
     __table_args__ = (
-        Index("ix_instruments_segment", "segment"),
         # Symbol cache warms and movers key resolution both filter on segment
         # first; keeping the returned columns in the index avoids row reads.
         Index(
@@ -78,7 +77,7 @@ class Instrument(Base):
             "segment", "trading_symbol", "instrument_key",
         ),
         # The symbols cache cold load projects exactly these four columns for a
-        # segment; ix_instruments_segment still forced one table lookup per row.
+        # segment; a single-column segment index forced one table lookup per row.
         Index(
             "ix_instruments_segment_symbol_name_isin",
             "segment", "trading_symbol", "name", "isin",

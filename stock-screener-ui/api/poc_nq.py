@@ -1,7 +1,7 @@
 import json
 import time
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from trading.replay import registry
 from trading.replay.contract import ReplayContext
@@ -320,19 +320,32 @@ def get_replay(strategy_id: str, request: Request):
     """Generic replay endpoint: any registered strategy, one envelope."""
     strategy = registry.get(strategy_id)
     if strategy is None:
-        return {"error": f"unknown strategy: {strategy_id}"}
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "unknown_strategy", "message": f"unknown strategy: {strategy_id}"},
+        )
 
     params = _parse_replay_params(strategy, request)
     date = (getattr(request, "query_params", {}) or {}).get("date")
     if not date:
-        return {"strategy_id": strategy_id, "date": date, "candles": [], "bars": [],
-                "trades": [], "error": f"bad date: {date!r}, want YYYY-MM-DD"}
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "invalid_date",
+                "message": f"bad date: {date!r}, want YYYY-MM-DD",
+            },
+        )
     try:
         from datetime import datetime
         datetime.fromisoformat(date)
     except Exception:
-        return {"strategy_id": strategy_id, "date": date, "candles": [], "bars": [],
-                "trades": [], "error": f"bad date: {date!r}, want YYYY-MM-DD"}
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "invalid_date",
+                "message": f"bad date: {date!r}, want YYYY-MM-DD",
+            },
+        )
 
     key = f"replay:v1:{strategy_id}:{json.dumps(sorted(params.items()))}"
     now = time.time()

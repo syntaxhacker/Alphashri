@@ -3,6 +3,7 @@ Token Manager for unified token management across trading APIs.
 """
 
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -58,6 +59,9 @@ class TokenManager:
                     'partial_token': partial_token or 'unknown',
                     'expiry_hours': self.expiry_hours
                 }, f)
+            # Token metadata is credential-adjacent material: keep it owner-only
+            # regardless of the process umask (default umask leaves it 0644).
+            os.chmod(self.token_file, 0o600)
         except Exception:
             pass
 

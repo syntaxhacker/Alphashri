@@ -8,7 +8,10 @@ import type {
   Universe,
 } from "@/types/chartPatterns";
 import type { IndexGroup } from "@/config/indexGroups";
+import type { ApiError } from "@/api/apiError";
 import type { ReplayScanArgs } from "@/components/patterns/ReplayScanControl";
+import type { SortEntry } from "@/components/common/TanStackTable";
+import type { PatternDockSelection } from "@/hooks/usePatternUrlSync";
 
 export type ViewMode = "matrix" | "list" | "grid";
 
@@ -42,6 +45,10 @@ export interface PatternsPageProps {
   streaming?: boolean;
   loading: boolean;
   error: string | null;
+  /** Retry-After carried by a scan 429, so Scan stays disabled until it clears. */
+  scanRetryAfterMs?: number | null;
+  /** Typed failure detail (code + Retry-After) behind `error`; optional for model doubles. */
+  apiError?: ApiError | null;
   scan: () => void;
   refresh: () => void;
   /** Clear cached candles for the scope + timeframe and re-scan fresh. */
@@ -57,4 +64,17 @@ export interface PatternsPageProps {
   setIndexGroup?: (group: IndexGroup) => void;
   members?: string | null;
   setMembers?: (indexId: string | null) => void;
+  /**
+   * Controlled table/header sort (URL-owned when hosted by PatternsContainer).
+   * Omitted = the page's local `usePatternListSorting` state.
+   */
+  listSorting?: SortEntry[];
+  setListSorting?: (next: SortEntry[]) => void;
+  reseedListSorting?: (railSort?: string) => void;
+  /**
+   * URL/container-owned open chart-dock selection (`chart`/`ctf`/`asof`/
+   * `cfrom`). Undefined = page-local dock only; null = no dock.
+   */
+  dockSelection?: PatternDockSelection | null;
+  setDockSelection?: (next: PatternDockSelection | null) => void;
 }

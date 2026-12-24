@@ -102,6 +102,7 @@ import { TanStackTable } from "../common/TanStackTable";
 import { FilterStatusRow } from "../common/FilterStatusRow";
 import { useTablePrefs } from "../common/useTablePrefs";
 import { ChartDockOutlet } from "../common/ChartDockOutlet";
+import { RetryAfterButton, degradedCopyForError } from "../common/DegradedNotice";
 import { isLiveUniverse, useMarketSnapshotSolid } from "./useMarketSnapshotSolid";
 import { usSessionPhase } from "@/utils/marketClock";
 import {
@@ -355,11 +356,15 @@ function SectionsView(props: {
   const [error, setError] = createSignal<string | null>(null);
   const [managerOpen, setManagerOpen] = createSignal(false);
   let disposed = false;
+  // Monotonic request id: a market switch (or a second Refresh) supersedes the
+  // in-flight read, so an older response can never paint over a newer market.
+  let requestId = 0;
   onCleanup(() => {
     disposed = true;
   });
 
   const load = async () => {
+    const id = ++requestId;
     const definitions = untrack(activeSections);
     if (definitions.length === 0) {
       setResult(null);
@@ -371,14 +376,14 @@ function SectionsView(props: {
     setError(null);
     try {
       const next = await fetchSectionScan(props.market, definitions, untrack(allowDelayed));
-      if (!disposed) setResult(next);
+      if (disposed || id !== requestId) return;
+      setResult(next);
     } catch (cause) {
-      if (!disposed) {
-        setError(cause instanceof Error ? cause.message : "Failed to load sections");
-        setResult(null);
-      }
+      if (disposed || id !== requestId) return;
+      setError(cause instanceof Error ? cause.message : "Failed to load sections");
+      setResult(null);
     } finally {
-      if (!disposed) setLoading(false);
+      if (!disposed && id === requestId) setLoading(false);
     }
   };
 
@@ -2600,6 +2605,9 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
   const showUpdatingOverlay = () => isLoading() && rows().length > 0 && showMarketChrome();
   const showError = () => error() !== null && rows().length === 0;
   const showErrorBanner = () => error() !== null && !isLoading() && rows().length > 0;
+  // Code-aware copy (database_unavailable, tradingview_unavailable, …) with the
+  // typed error's own sentence as the fallback for everything else.
+  const marketErrorCopy = () => degradedCopyForError(error());
 
   const handleRowClick = (row: MarketRow) => selectAndOpen(row.symbol, row.exchange ?? undefined);
 
@@ -3169,17 +3177,16 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
         >
           <IconAlertCircle size={14} />
           <Text size="xs" c="error" className="flex-1 min-w-0" data-testid="market-error-banner-message">
-            Refresh failed: {error()?.message}
+            {marketErrorCopy().title
+              ? marketErrorCopy().message
+              : `Refresh failed: ${marketErrorCopy().message}`}
           </Text>
-          <Button
-            size="xs"
+          <RetryAfterButton
+            error={error()}
+            onRetry={() => refresh()}
             variant="subtle"
-            leftSection={<IconRefresh size={12} />}
-            onClick={() => refresh()}
             data-testid="market-error-banner-retry"
-          >
-            Retry
-          </Button>
+          />
         </Box>
       </Show>
 
@@ -3394,20 +3401,17 @@ export function MarketScreenerPanel(props: MarketScreenerPanelProps = {}) {
                     >
                       <IconAlertCircle size={24} />
                       <Text size="sm" fw={600}>
-                        Couldn’t load the market snapshot
+                        {marketErrorCopy().title ?? "Couldn’t load the market snapshot"}
                       </Text>
                       <Text size="xs" c="dimmed" data-testid="market-error-message">
-                        {error()?.message}
+                        {marketErrorCopy().message}
                       </Text>
-                      <Button
+                      <RetryAfterButton
+                        error={error()}
+                        onRetry={() => refresh()}
                         size="sm"
-                        variant="outline"
-                        leftSection={<IconRefresh size={12} />}
-                        onClick={() => refresh()}
                         data-testid="market-retry"
-                      >
-                        Retry
-                      </Button>
+                      />
                     </Paper>
                   }
                 >

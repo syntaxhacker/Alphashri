@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRoot } from "solid-js";
+import { createMemo, createRoot } from "solid-js";
 
 const { mockFetchWithAuth, mockGetAccessToken, mockShowNotification, sseLeader } = vi.hoisted(() => {
   const mockFetchWithAuth = vi.fn();
@@ -243,6 +243,31 @@ describe("pollNotifierOnce", () => {
     expect(notifierStore.loading).toBe(false);
   });
 
+  it("does not re-run events subscribers when a poll returns the same page", async () => {
+    const server = installServer();
+    server.events = [serverEvent({ id: 2 }), serverEvent({ id: 1 })];
+    let runs = 0;
+    let read!: () => unknown;
+    const dispose = createRoot((d) => {
+      const seen = createMemo(() => {
+        runs += 1;
+        return notifierStore.events;
+      });
+      read = seen;
+      return d;
+    });
+    try {
+      read();
+      await pollNotifierOnce();
+      read();
+      await pollNotifierOnce();
+      read();
+      expect(runs).toBe(2);
+    } finally {
+      dispose();
+    }
+  });
+
   it("skips network entirely with no auth token, then polls once a token appears", async () => {
     const server = installServer();
     server.events = [serverEvent({ id: 1 })];
@@ -380,6 +405,27 @@ describe("toast bridging", () => {
     expect(mockShowNotification).toHaveBeenCalledTimes(2);
     expect(mockShowNotification.mock.calls[1][0]).toMatchObject({ color: "error" });
 
+    await pollNotifierOnce();
+    expect(mockShowNotification).toHaveBeenCalledTimes(2);
+  });
+
+  it("forgets toasted ids once their event leaves the retained window", async () => {
+    const server = installServer();
+    server.events = [serverEvent({ id: 1, severity: "high" })];
+    await pollNotifierOnce(); // seeding poll: no toast
+
+    server.events = [serverEvent({ id: 2, severity: "high", title: "Fresh high" }), ...server.events];
+    await pollNotifierOnce();
+    expect(mockShowNotification).toHaveBeenCalledTimes(1);
+
+    // A full retained page of newer low-severity events pushes id 2 out.
+    server.events = Array.from({ length: 500 }, (_, i) =>
+      serverEvent({ id: 1000 + i, severity: "info" }),
+    );
+    await pollNotifierOnce();
+
+    // Outside the retained window the dedupe entry is gone, so it can toast anew.
+    server.events = [serverEvent({ id: 2, severity: "high", title: "Fresh high" })];
     await pollNotifierOnce();
     expect(mockShowNotification).toHaveBeenCalledTimes(2);
   });

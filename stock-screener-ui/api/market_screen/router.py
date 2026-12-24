@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import hashlib
 import logging
 import threading
@@ -11,8 +12,10 @@ from dataclasses import astuple
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 
 from api.auth import get_current_user
+from api.gzip_middleware import MIN_GZIP_BYTES, compresslevel_for_size
 from .config import (
     ALLOWED_UNIVERSES,
     MAX_LIMIT,
@@ -87,18 +90,49 @@ _MARKET_SOURCE_UNAVAILABLE_DETAIL = {
     "detail": "Upstream market data is temporarily unavailable. Retry shortly.",
 }
 
+#: Missing TradingView cookies is a dependency/configuration fault, not a
+#: transient gateway error: 503 + Retry-After, with the same envelope the
+#: global TvCookiesUnavailable handler uses.
+_COOKIES_RETRY_AFTER_SEC = 60
+_TV_COOKIES_UNAVAILABLE_DETAIL = {
+    "code": "tradingview_unavailable",
+    "message": "TradingView data source is unavailable.",
+    "hint": "Retry shortly; if it persists, reconnect TradingView.",
+    "retryable": True,
+}
+
 #: Encoding a full frame costs 130-170 ms of event-loop time, and consecutive
 #: polls are served from the same cached snapshot. Four entries hold both wire
 #: formats for the frames a poll cycle can land on (~7 MB of bodies at the
-#: 3,229-row frame); older entries are evicted first.
+#: 3,229-row frame; the gzipped twin adds ~1.3 MB per entry) older entries are
+#: evicted first.
 _ENCODED_CACHE_MAX_ENTRIES = 4
-#: (rows anchor, body bytes, strong ETag) per encoded-body cache key. The ETag
-#: is a quoted SHA-256 over the frame identity stored beside the body,
-#: computed once on encode-miss — a cache hit costs no hashing/serialization.
-_encoded_cache: OrderedDict[tuple[Any, ...], tuple[list[dict[str, Any]], bytes, str]] = (
+#: (rows anchor, encoded entry) per encoded-body cache key. The ETag is a
+#: quoted SHA-256 over the frame identity stored beside the body, computed once
+#: on encode-miss -- a cache hit costs no hashing/serialization. The entry also
+#: memoizes the gzipped body, so a repeat poll skips both the dump and the
+#: deflate.
+_encoded_cache: OrderedDict[tuple[Any, ...], tuple[list[dict[str, Any]], "_EncodedBody"]] = (
     OrderedDict()
 )
 _encoded_cache_lock = threading.Lock()
+
+
+class _EncodedBody:
+    """One wire body with its strong ETag and a lazily gzipped twin.
+
+    Shared between cache hits, so the gzip result is computed once per body
+    (under ``lock``, which is per entry and never held while the main cache
+    lock is taken).
+    """
+
+    __slots__ = ("body", "etag", "gzip_body", "lock")
+
+    def __init__(self, body: bytes, etag: str) -> None:
+        self.body = body
+        self.etag = etag
+        self.gzip_body: bytes | None = None
+        self.lock = threading.Lock()
 
 #: The endpoint is authenticated and its payload is per-user-visible universe
 #: state: never let a shared cache store it, and always revalidate (the ETag
@@ -162,19 +196,23 @@ def _strong_etag(
     symbols_key: tuple[str, ...],
     payload: dict[str, Any],
     filters_key: tuple[Any, ...] = (),
+    rows_bytes: bytes | None = None,
 ) -> str:
     """Quoted strong validator for the snapshot *data* in ``payload``.
 
     Hashes the frame identity that determines the rows (format, symbol
     filter, snapshot filters, universe, ``as_of`` frame stamp, update mode,
     total, stale flag, row count and row content) plus the pre-filter
-    facets and aggregates (``repr``, so the miss still costs exactly one
-    ``dumps`` for rows + one for the body) — deliberately excluding
+    facets and aggregates (``repr``) — deliberately excluding
     ``cached`` and ``age_sec``: both are per-response metadata the client
     drops (see ``_encoded_cache_key``), and including them would flip the
     tag on the first cache-hit poll after every scan, defeating the 304.
     Computed only on encode-miss and stored beside the body, so hits pay
     no hashing cost.
+
+    ``rows_bytes`` is the wire encoding of ``payload["rows"]`` when the
+    caller already produced it for the body; passing it avoids a second
+    full encode of the rows.
     """
     rows = payload.get("rows") or []
     # Serialized rows (the wire encoder) rather than repr(): same determinism
@@ -189,7 +227,7 @@ def _strong_etag(
         str(payload.get("total")).encode("utf-8"),
         str(bool(payload.get("stale"))).encode("utf-8"),
         str(len(rows)).encode("utf-8"),
-        dumps(rows),
+        rows_bytes if rows_bytes is not None else dumps(rows),
         str(payload.get("total_before_filter")).encode("utf-8"),
         repr(payload.get("sectors")).encode("utf-8"),
         repr(payload.get("cap_tier_counts")).encode("utf-8"),
@@ -206,33 +244,83 @@ def _if_none_match_matches(header_value: str | None, etag: str) -> bool:
     return "*" in candidates or etag in candidates
 
 
+#: Placeholder value for the rows array while the rest of the envelope is
+#: serialized: the rows are dumped exactly once and spliced in, so the body
+#: and the strong ETag share one encode instead of paying for two.
+_ROWS_MARKER = "\x00__snapshot_rows__\x00"
+_ROWS_TOKEN = dumps(_ROWS_MARKER)
+
+
+def _encode_json_body_and_etag(
+    payload: dict[str, Any],
+    fmt: str,
+    symbols_key: tuple[str, ...],
+    filters_key: tuple[Any, ...],
+) -> tuple[bytes, str]:
+    """``(dumps(payload), _strong_etag(...))`` with a single rows encode.
+
+    The envelope keeps its key order (the marker replaces the existing
+    ``rows`` value in place), so splicing the rows bytes into the serialized
+    template is byte-identical to ``dumps(payload)``, and the ETag material
+    is byte-identical to the old ``dumps(rows)`` call.
+    """
+    rows_bytes = dumps(payload.get("rows") or [])
+    etag = _strong_etag(fmt, symbols_key, payload, filters_key, rows_bytes=rows_bytes)
+    template = dumps({**payload, "rows": _ROWS_MARKER})
+    if template.count(_ROWS_TOKEN) != 1:
+        # A data string collided with the marker, so the splice would corrupt
+        # the body: pay for the second full encode instead.
+        return dumps(payload), etag
+    return template.replace(_ROWS_TOKEN, rows_bytes), etag
+
+
 def _encode_body(
     payload: dict[str, Any],
     fmt: str,
     symbols_key: tuple[str, ...],
     filters_key: tuple[Any, ...] = (),
-) -> tuple[bytes, str]:
-    """Return ``(body, etag)``, encoding at most once per key."""
+) -> _EncodedBody:
+    """Return the encoded entry, encoding at most once per key."""
     key = _encoded_cache_key(fmt, payload, symbols_key, filters_key)
     with _encoded_cache_lock:
         hit = _encoded_cache.get(key)
         if hit is not None:
             _encoded_cache.move_to_end(key)
-            return hit[1], hit[2]
+            return hit[1]
 
-    body = (
-        dumps(to_columnar(payload))
-        if fmt == WIRE_FORMAT_COLUMNS
-        else dumps(payload)
-    )
-    etag = _strong_etag(fmt, symbols_key, payload, filters_key)
+    if fmt == WIRE_FORMAT_COLUMNS:
+        body = dumps(to_columnar(payload))
+        etag = _strong_etag(fmt, symbols_key, payload, filters_key)
+    else:
+        body, etag = _encode_json_body_and_etag(
+            payload, fmt, symbols_key, filters_key
+        )
 
+    entry = _EncodedBody(body, etag)
     with _encoded_cache_lock:
-        _encoded_cache[key] = (payload.get("rows") or [], body, etag)
+        _encoded_cache[key] = (payload.get("rows") or [], entry)
         _encoded_cache.move_to_end(key)
         while len(_encoded_cache) > _ENCODED_CACHE_MAX_ENTRIES:
             _encoded_cache.popitem(last=False)
-    return body, etag
+    return entry
+
+
+def _gzip_body(entry: _EncodedBody) -> bytes:
+    """The gzipped wire body, computed once per cached entry.
+
+    Runs in a worker thread (the endpoint calls it via ``asyncio.to_thread``),
+    so the ~60 ms level-1 deflate never blocks the event loop. The level comes
+    from the same size policy as SizeAwareGZipMiddleware, so a body compressed
+    here or by the middleware is compressed at the same level.
+    """
+    with entry.lock:
+        if entry.gzip_body is None:
+            entry.gzip_body = gzip.compress(
+                entry.body,
+                compresslevel=compresslevel_for_size(len(entry.body)),
+                mtime=0,
+            )
+        return entry.gzip_body
 
 
 def _reset_encoded_cache() -> None:
@@ -368,8 +456,11 @@ async def market_snapshot(
     the same rows (``columns`` hoists the field names once and transposes the
     values; ``json`` keeps the object envelope with ``rows``). Validated before
     any scan so a typo cannot burn a TradingView call. Both layouts are encoded
-    once per cached frame and served as bytes from the encoded-body cache;
-    GZipMiddleware still compresses against the request's ``Accept-Encoding``.
+    once per cached frame and served as bytes from the encoded-body cache; the
+    gzipped body is memoized beside them, so a repeat poll with
+    ``Accept-Encoding: gzip`` skips both the dump and the deflate. Everything
+    else is still compressed by GZipMiddleware against the request's
+    ``Accept-Encoding``.
     """
     # Imported per request on purpose: snapshot assembly is the single
     # heaviest eager import at boot (~0.5 s) and this module's constants are
@@ -473,6 +564,19 @@ async def market_snapshot(
             detail={"code": "invalid_universe", "message": str(exc)},
         ) from exc
     except Exception as exc:  # upstream TV failure without a cached fallback
+        from api.tv.client import TvCookiesUnavailable
+
+        if isinstance(exc, TvCookiesUnavailable):
+            # Config fault, not a 502: warn once (shared one-shot with the
+            # snapshot module) and return a retryable 503 with Retry-After.
+            from .snapshot import warn_tv_cookies_unavailable_once
+
+            warn_tv_cookies_unavailable_once(universe)
+            return JSONResponse(
+                status_code=503,
+                content={"detail": dict(_TV_COOKIES_UNAVAILABLE_DETAIL)},
+                headers={"Retry-After": str(_COOKIES_RETRY_AFTER_SEC)},
+            )
         logger.exception("market snapshot upstream failure universe=%s", universe)
         raise HTTPException(
             status_code=502, detail=dict(_MARKET_SOURCE_UNAVAILABLE_DETAIL)
@@ -491,10 +595,27 @@ async def market_snapshot(
     # Encoding (columnar transpose + double dumps for body/ETag) is the
     # priciest synchronous step left in this handler; keep it off the event
     # loop so concurrent frame completions cannot stall every other request.
-    body, etag = await asyncio.to_thread(_encode_body, result, fmt, symbols_key, filters_key)
-    headers = {"ETag": etag, "Cache-Control": _SNAPSHOT_CACHE_CONTROL}
+    entry = await asyncio.to_thread(_encode_body, result, fmt, symbols_key, filters_key)
+    headers = {"ETag": entry.etag, "Cache-Control": _SNAPSHOT_CACHE_CONTROL}
     # Unchanged poll: the client already holds these exact bytes. `force`
     # always returns the full body (a manual refresh must not 304).
-    if not force and _if_none_match_matches(request.headers.get("if-none-match"), etag):
+    if not force and _if_none_match_matches(request.headers.get("if-none-match"), entry.etag):
         return Response(status_code=304, headers=headers)
-    return Response(content=body, media_type="application/json", headers=headers)
+    # Compress here for large cached bodies (level 1 for the multi-MB frame):
+    # the gzipped bytes are memoized on the cache entry, so repeat polls skip
+    # both the dump and the deflate, and GZipMiddleware passes the response
+    # through untouched. Small bodies keep the old path, and a client without
+    # gzip gets the identity body (the middleware still adds Vary for it).
+    compressible = len(entry.body) >= MIN_GZIP_BYTES
+    if compressible and "gzip" in request.headers.get("accept-encoding", ""):
+        gz_body = await asyncio.to_thread(_gzip_body, entry)
+        return Response(
+            content=gz_body,
+            media_type="application/json",
+            headers={
+                **headers,
+                "Content-Encoding": "gzip",
+                "Vary": "Accept-Encoding",
+            },
+        )
+    return Response(content=entry.body, media_type="application/json", headers=headers)

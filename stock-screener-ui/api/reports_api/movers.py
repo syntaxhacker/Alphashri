@@ -198,7 +198,7 @@ async def _fetch_quotes(symbols: list[str]) -> dict[str, dict]:
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
     results: dict[str, dict] = {}
 
-    key_by_sym = _resolve_instrument_keys(symbols)
+    key_by_sym = await asyncio.to_thread(_resolve_instrument_keys, symbols)
     if not key_by_sym:
         logger.warning("movers: no instrument keys resolved for %s", symbols[:5])
         return {}

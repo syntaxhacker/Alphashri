@@ -1,13 +1,13 @@
 """52W Target candle-engine adapter.
 
-Faithful array translation of the legacy ``Week52TargetNautilusStrategy``
-(``backtest/strategies/week52_target.py`` + the Week52NautilusMixin skeleton
-in ``backtest/strategies/base.py``) over ``backtest.candle_engine.CandleData``
-arrays. Entry and every exit fill at the signal bar's close, exactly as the
-legacy ``on_bar`` did (``_enter_long``/``_exit_long`` both took
-``close_price``). It imports no strategy module, so it cannot cycle with the
-dispatch in ``week52_target.py``; the mixin behaviour it needs is replicated
-locally over arrays.
+Faithful array translation of the legacy Week52 target strategy that used to
+live in ``backtest/strategies/week52_target.py``, over
+``backtest.candle_engine.CandleData`` arrays. Entry and every exit fill at
+the signal bar's close, exactly as the legacy ``on_bar`` did
+(``_enter_long``/``_exit_long`` both took ``close_price``). It imports no
+strategy module, so it cannot cycle with the dispatch in
+``week52_target.py``; the legacy behaviour it needs is replicated locally
+over arrays.
 
 Semantics replicated exactly:
 

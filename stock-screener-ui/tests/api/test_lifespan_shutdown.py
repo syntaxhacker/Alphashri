@@ -91,3 +91,66 @@ def test_lifespan_shutdown_waits_for_live_patterns_task():
         f"lifespan shutdown (positional args: {sorted(helper_arg_ids)}); "
         "its bare cancel() in shutdown is never awaited"
     )
+
+
+ALL_BACKGROUND_TASKS = MISSED_TASKS + (
+    "_live_patterns_task",
+    "_patterns_task",
+    "_watch_task",
+    "_dashboard_task",
+    "_market_snapshot_task",
+    "_orderflow_auto_task",
+    "_fyers_refresh_task",
+    "_resource_task",
+    "_touch_task",
+    "_nifty_tape_task",
+    "_nifty_snapshot_task",
+    "_chain10s_task",
+    "_nifty_stream_task",
+    "_nifty_spot_task",
+    "_nifty_oi_task",
+)
+
+
+def test_lifespan_shutdown_awaits_every_background_task():
+    """No task may be left on a bare cancel(): all go through the bounded wait."""
+    source = Path(mod.__file__).read_text()
+    tree = ast.parse(source)
+    lifespan = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "lifespan"
+    )
+    yield_line = next(node.lineno for node in ast.walk(lifespan) if isinstance(node, ast.Yield))
+    helper_arg_ids = {
+        arg.id
+        for node in ast.walk(lifespan)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "_shutdown_cancel_and_wait"
+        and node.lineno > yield_line
+        for arg in node.args
+        if isinstance(arg, ast.Name)
+    }
+    missing = sorted(set(ALL_BACKGROUND_TASKS) - helper_arg_ids)
+    assert not missing, f"cancelled without await: {missing}"
+
+
+def test_spawn_task_logs_a_crashed_task(caplog):
+    """The done-callback retrieves and labels the exception instead of letting
+    asyncio report 'Task exception was never retrieved' at GC."""
+    import logging
+
+    async def scenario():
+        async def boom():
+            raise RuntimeError("recorder exploded")
+
+        with caplog.at_level(logging.ERROR, logger="api_server_fastapi"):
+            task = mod._spawn_task("Touch recorder", boom)
+            with pytest.raises(RuntimeError, match="recorder exploded"):
+                await task
+
+    asyncio.run(scenario())
+
+    assert "Background task Touch recorder crashed" in caplog.text
+    assert "recorder exploded" in caplog.text

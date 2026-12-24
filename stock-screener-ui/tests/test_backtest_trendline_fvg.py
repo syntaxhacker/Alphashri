@@ -242,6 +242,10 @@ def test_short_mirror_exits(bar3, reason, exit_price, core):
         # both levels touched on one bar -> stop first
         (1, 97.0, 105.0, (101.0, 106.0, 96.0, 100.0), "SL", 97.0),
         (-1, 106.0, 95.0, (101.0, 107.0, 94.0, 100.0), "SL", 106.0),
+        # open gaps through the target -> target fills at the open first,
+        # even though the bar later trades through the stop
+        (1, 97.0, 105.0, (106.0, 107.0, 96.0, 100.0), "TP", 106.0),
+        (-1, 106.0, 95.0, (94.0, 107.0, 93.0, 100.0), "TP", 94.0),
     ],
 )
 def test_exit_fills_are_gap_aware(

@@ -72,7 +72,7 @@ describe("PatternChartLegend", () => {
     expect(screen.getByText("Falling Wedge")).toBeInTheDocument();
   });
 
-  test("paints legend chrome with the unified chart ink tokens", () => {
+  test("paints legend chrome with themed ink and border tokens", () => {
     render(() => (
       <PatternChartLegend
         lines={[
@@ -86,17 +86,17 @@ describe("PatternChartLegend", () => {
     // Swatch keeps the pattern-palette colour and only its ring is chrome.
     const swatch = screen.getByTestId("patterns-chart-legend-swatch-Alpha");
     expect(swatch).toHaveStyle({ "background-color": palette.PATTERN_FORMING });
-    expect(swatch).toHaveStyle({ "border-color": palette.CHART_GRID });
+    expect(swatch.getAttribute("style") ?? "").toContain("border-color: var(--color-fin-border-control)");
 
-    expect(screen.getByTestId("patterns-chart-legend-label-Alpha")).toHaveStyle({
-      color: palette.CHART_LABEL,
-    });
-    expect(screen.getByTestId("patterns-chart-legend-value-Alpha")).toHaveStyle({
-      color: palette.CHART_MUTED,
-    });
-    expect(screen.getByTestId("patterns-chart-legend-overflow")).toHaveStyle({
-      color: palette.CHART_MUTED,
-    });
+    expect(
+      screen.getByTestId("patterns-chart-legend-label-Alpha").getAttribute("style") ?? "",
+    ).toContain("color: var(--color-fin-text)");
+    expect(
+      screen.getByTestId("patterns-chart-legend-value-Alpha").getAttribute("style") ?? "",
+    ).toContain("color: var(--color-fin-text-muted)");
+    expect(
+      screen.getByTestId("patterns-chart-legend-overflow").getAttribute("style") ?? "",
+    ).toContain("color: var(--color-fin-text-muted)");
   });
 
   test("renders nothing when there are no lines", () => {

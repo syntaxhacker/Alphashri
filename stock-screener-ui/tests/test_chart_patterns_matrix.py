@@ -439,8 +439,8 @@ def test_matrix_uses_lite_reads_and_one_52w_attach(matrix_client, monkeypatch):
     resp = _get(matrix_client, ["1D", "5m"])
     assert resp.status_code == 200
     assert seen_kwargs == [
-        {"include_summary": False, "include_52w": False},
-        {"include_summary": False, "include_52w": False},
+        {"include_summary": False, "include_52w": False, "job_ids": []},
+        {"include_summary": False, "include_52w": False, "job_ids": []},
     ]
     assert len(attach_calls) == 1
     assert len(attach_calls[0]) == 2
@@ -611,3 +611,97 @@ def test_matrix_usa_universe_rejected(matrix_client, monkeypatch):
 
         assert resp.status_code == 422, universe
         assert resp.json()["detail"].startswith(f"unknown universe '{universe}'")
+
+
+def _seed_matrix_rows(engine, tf_ids):
+    """Two completed jobs per timeframe with identical dedupe identities."""
+    from db.models.chart_patterns import PatternComputeJob, PatternHit
+
+    session = sessionmaker(bind=engine)()
+    try:
+        for job in ("job-a", "job-b"):
+            for tf in tf_ids:
+                session.add(PatternComputeJob(
+                    id=f"{job}-{tf}", universe="nifty50", timeframe=tf,
+                    status="completed", total=6, done=6, failed=0, skipped=0,
+                ))
+        hit_id = 0
+        for tf in tf_ids:
+            for k in range(6):
+                for job in ("job-a", "job-b"):
+                    hit_id += 1
+                    session.add(PatternHit(
+                        id=hit_id, job_id=f"{job}-{tf}", symbol=f"SYM{k:03d}",
+                        timeframe=tf, pattern_id=f"pat-{k % 3}",
+                        pattern_name=f"Pattern {k % 3}", family="family-a",
+                        direction="bullish" if k % 2 else "bearish",
+                        status="confirmed" if k % 3 else "forming",
+                        confidence=float(100 - k),
+                        start_date=f"2026-0{(k % 9) + 1}-01",
+                        end_date=f"2026-10-{(k % 9) + 1:02d}",
+                        bars_ago=k, range_pos=0.5, payload_json="{}",
+                        volume_confirmed=False,
+                    ))
+        session.commit()
+    finally:
+        session.close()
+
+
+def _legacy_matrix_payload(universe, tf_ids, limit):
+    """The pre-change payload shape: per-TF count + page + data-through.
+
+    ``include_summary=True`` runs the untouched multi-statement path, whose
+    page/total/data_through equal the old lite read's, so this reproduces the
+    old /matrix answer without a second copy of the store.
+    """
+    pairs, through, truncated, all_items = [], [], False, []
+    for tf in tf_ids:
+        items, total, summary = store.query_results(
+            {"universe": universe, "timeframe": tf, "sort": "confidence"},
+            limit=limit, offset=0, include_summary=True, include_52w=False,
+        )
+        if int(total) > int(limit):
+            truncated = True
+        if summary.get("data_through") is not None:
+            through.append(summary["data_through"])
+        pairs.append((tf, items))
+        all_items.extend(items)
+    store.attach_52w_gaps(all_items)
+    return {
+        "universe": universe,
+        "timeframes": tf_ids,
+        "rows": cp_api._matrix_rows(pairs),
+        "truncated": truncated,
+        "data_through": max(through, key=str) if through else None,
+    }
+
+
+def test_matrix_statement_count_drops_and_payload_is_identical(
+    matrix_client, test_db_engine,
+):
+    """Probe: one page statement per TF (plus key/job/52W reads), not three.
+
+    The payload must stay byte-identical to the old count+page+summary path.
+    """
+    from sqlalchemy import event
+
+    tf_ids = [spec["id"] for spec in cp_api._timeframes_payload()]
+    _seed_matrix_rows(test_db_engine, tf_ids)
+
+    statements = []
+
+    def _record(conn, cursor, statement, params, context, executemany):
+        if statement.lstrip().upper().startswith("SELECT"):
+            statements.append(statement)
+
+    event.listen(test_db_engine, "before_cursor_execute", _record)
+    try:
+        resp = _get(matrix_client, tf_ids, limit=2)
+    finally:
+        event.remove(test_db_engine, "before_cursor_execute", _record)
+
+    assert resp.status_code == 200
+    assert resp.json() == _legacy_matrix_payload("nifty50", tf_ids, 2)
+    # 1 scan-stamp key read + 1 job-id resolve + 1 page per TF + 1 52W attach.
+    assert len(statements) <= len(tf_ids) + 3
+    assert len(statements) <= 15

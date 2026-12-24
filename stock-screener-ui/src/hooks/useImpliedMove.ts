@@ -41,9 +41,23 @@ interface CacheEntry {
 }
 
 const cache = new Map<string, CacheEntry>();
+/** Symbols kept across the tab's lifetime; least-recently-read is evicted first. */
+const CACHE_MAX = 64;
 
-// Exported for test cache clearing
+function cachePut(key: string, entry: CacheEntry): void {
+  // Re-insert so Map order tracks recency instead of first sighting.
+  cache.delete(key);
+  cache.set(key, entry);
+  while (cache.size > CACHE_MAX) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) return;
+    cache.delete(oldest);
+  }
+}
+
+// Exported for tests: seed/clear and inspect eviction without waiting out a TTL.
 export const __clearImpliedMoveCache = () => cache.clear();
+export const __impliedMoveCacheKeys = () => [...cache.keys()];
 
 const LIVE_TTL_MS = 15_000;
 const CLOSED_TTL_MS = 60_000;
@@ -154,8 +168,13 @@ async function computeImpliedMove(
   const ttl = isMarketOpenNow() ? LIVE_TTL_MS : CLOSED_TTL_MS;
 
   if (cached && !refresh && now - cached.fetchedAt < cached.ttl) {
+    // Touch on hit so a hot symbol is not evicted ahead of a cold one.
+    cachePut(upperSymbol, cached);
     return cached.data;
   }
+  // An expired entry is dead weight: drop it now instead of overwriting it
+  // only if the same symbol is ever read again.
+  if (cached) cache.delete(upperSymbol);
 
   let underlying: UnderlyingInfo | null;
   try {
@@ -166,19 +185,19 @@ async function computeImpliedMove(
     // Shape check, not instanceof: the error crosses the (mocked) module
     // boundary in tests, where automocked instances fail instanceof.
     if (isNotFnoError(error)) {
-      cache.set(upperSymbol, { data: null, fetchedAt: now, ttl });
+      cachePut(upperSymbol, { data: null, fetchedAt: now, ttl });
       return null;
     }
     throw error;
   }
   if (!underlying || !underlying.fno) {
-    cache.set(upperSymbol, { data: null, fetchedAt: now, ttl });
+    cachePut(upperSymbol, { data: null, fetchedAt: now, ttl });
     return null;
   }
 
   const expiry = underlying.defaultExpiry ?? underlying.expiries[0]?.date;
   if (!expiry) {
-    cache.set(upperSymbol, { data: null, fetchedAt: now, ttl });
+    cachePut(upperSymbol, { data: null, fetchedAt: now, ttl });
     return null;
   }
 
@@ -187,7 +206,7 @@ async function computeImpliedMove(
 
   const chain = await fetchChain(upperSymbol, expiry, signal, { refresh });
   if (!chain || chain.rows.length === 0) {
-    cache.set(upperSymbol, { data: null, fetchedAt: now, ttl });
+    cachePut(upperSymbol, { data: null, fetchedAt: now, ttl });
     return null;
   }
 
@@ -196,7 +215,7 @@ async function computeImpliedMove(
   const atmRow = nearestBothSidedRow(chain.rows, snappedStrike);
 
   if (!atmRow) {
-    cache.set(upperSymbol, { data: null, fetchedAt: now, ttl });
+    cachePut(upperSymbol, { data: null, fetchedAt: now, ttl });
     return null;
   }
 
@@ -227,7 +246,7 @@ async function computeImpliedMove(
     oiLevels,
   };
 
-  cache.set(upperSymbol, { data: result, fetchedAt: now, ttl });
+  cachePut(upperSymbol, { data: result, fetchedAt: now, ttl });
   return result;
 }
 

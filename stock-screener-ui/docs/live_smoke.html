@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Live patterns loop - smoke check (perf/lane-29)</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+         background: #0b0d10; color: #d7dce2; margin: 32px; max-width: 1100px; }
+  h1 { font-size: 20px; margin: 0 0 4px; color: #f2f5f8; }
+  h2 { font-size: 16px; margin: 28px 0 10px; color: #f2f5f8; border-bottom: 1px solid #2c313b; padding-bottom: 4px; }
+  .sub { color: #8b949e; margin: 0 0 18px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 5px 10px; border-bottom: 1px solid #1f242d; vertical-align: top; }
+  th { color: #8b949e; font-weight: 600; }
+  .ok   { color: #16a34a; font-weight: 600; }
+  .bad  { color: #dc2626; font-weight: 600; }
+  .warn { color: #d97706; font-weight: 600; }
+  .muted { color: #8b949e; }
+  code { color: #e6edf3; }
+</style>
+</head>
+<body>
+<h1>Live patterns loop - read-only smoke check</h1>
+<p class="sub">
+  Target <code>http://127.0.0.1:8765</code> &middot; login <code>qa@test.com</code> &middot;
+  sampled 2026-12-23 12:46-12:48 UTC &middot; lane <code>perf/lane-29</code>
+</p>
+
+<h2>1. GET /api/chart-patterns/live/status</h2>
+<table>
+  <tr><th>Field</th><th>Value</th><th>Type</th><th>Verdict</th></tr>
+  <tr><td>enabled</td><td>true</td><td>bool</td><td class="ok">OK</td></tr>
+  <tr><td>last_poll_at</td><td>2026-12-23T12:05:43Z (~42 min old)</td><td>str ISO</td><td class="warn">present but stale - no seeded symbols, poll loop skipping</td></tr>
+  <tr><td>last_poll_duration_s</td><td>0.0</td><td>float</td><td class="ok">OK</td></tr>
+  <tr><td>seeded_symbols</td><td>0</td><td>int</td><td class="warn">0 of 3651 - seeding budget-paused</td></tr>
+  <tr><td>total_symbols</td><td>3651</td><td>int</td><td class="ok">OK</td></tr>
+  <tr><td>appended_last</td><td>0</td><td>int</td><td class="ok">OK (no polls)</td></tr>
+  <tr><td>detections_last</td><td>0</td><td>int</td><td class="ok">OK</td></tr>
+  <tr><td>detections_per_min</td><td>0.0</td><td>float</td><td class="ok">OK</td></tr>
+  <tr><td>gaps_total</td><td>0</td><td>int</td><td class="ok">OK</td></tr>
+  <tr><td>stale_total</td><td>0</td><td>int</td><td class="ok">OK</td></tr>
+  <tr><td>executor_fallback_total</td><td>0</td><td>int</td><td class="ok">OK</td></tr>
+  <tr><td>pool_workers</td><td>4</td><td>int</td><td class="ok">OK</td></tr>
+  <tr><td>seed_pause_reason</td><td>"api_budget_exhausted"</td><td>str | null</td><td class="ok">OK - sane reason</td></tr>
+  <tr><td>seed_queue_depth</td><td>3651</td><td>int</td><td class="ok">OK - sane count</td></tr>
+  <tr><td>seed_last_pass_at</td><td>2026-12-23T12:46:44Z</td><td>str ISO</td><td class="ok">OK - advancing every minute</td></tr>
+  <tr><td>updated_at</td><td>2026-12-23T12:46:44Z</td><td>str ISO</td><td class="ok">OK</td></tr>
+  <tr><td>last_success_at</td><td class="bad">absent</td><td>-</td><td class="bad">MISSING - running build predates lane-29</td></tr>
+  <tr><td>stall_count</td><td class="bad">absent</td><td>-</td><td class="bad">MISSING - running build predates lane-29</td></tr>
+  <tr><td>ws_last_tick_at</td><td class="bad">absent</td><td>-</td><td class="bad">MISSING - running build predates lane-29</td></tr>
+</table>
+<p class="muted">
+  The served process (pid 376600) runs from <code>/workspaces/Alphashri-caching/stock-screener-ui</code>,
+  whose code does not contain this lane's watchdog/health changes, so the three lane-29 fields cannot appear yet.
+  Everything the deployed build does expose has sane values and types.
+</p>
+
+<h2>2. App log (last hour)</h2>
+<table>
+  <tr><th>Check</th><th>Finding</th><th>Verdict</th></tr>
+  <tr><td>Unhandled exception / traceback</td><td>none around PatternsLive</td><td class="ok">PASS</td></tr>
+  <tr><td>Repeated PatternsLive warning</td><td>only 4 PatternsLive lines total: detect pool created, seed paused (api budget), seeding pass complete (paused), digest</td><td class="ok">PASS</td></tr>
+  <tr><td>Watchdog restart</td><td>none - the watchdog does not exist in the running build</td><td class="warn">N/A (old build)</td></tr>
+  <tr><td>Loop liveness</td><td>seed pass timestamp advances every minute; poll loop alive but idle (0 seeded symbols)</td><td class="ok">PASS</td></tr>
+</table>
+
+<h2>3. In-memory bounds</h2>
+<table>
+  <tr><th>Check</th><th>Finding</th><th>Verdict</th></tr>
+  <tr><td>Status counters growth</td><td>two samples 20s apart: identical (gaps/stale/fallback 0, seeded 0, queue 3651)</td><td class="ok">PASS - no growth signal</td></tr>
+  <tr><td>Process footprint</td><td>RSS ~1248 MB, 33 threads, 76 fds (last [resources] log: 1248.4 MB / 34 / 77)</td><td class="ok">PASS - stable</td></tr>
+  <tr><td>Lane-29 bounds applied (hit buffer cap, state pruning)</td><td>not observable in the running build (no lane-29 code loaded)</td><td class="warn">UNVERIFIED - restart from a lane build</td></tr>
+</table>
+
+<h2>Verdict</h2>
+<p>
+  <span class="ok">Deployed subset healthy</span>: the status endpoint answers with sane values,
+  the log shows no unhandled exceptions or repeated warnings, and counters/footprint are flat.
+  <span class="warn">Caveat</span>: the running app predates this lane - <code>last_success_at</code>,
+  <code>stall_count</code> and <code>ws_last_tick_at</code> are missing, and the stale
+  <code>last_poll_at</code> (42 min) with no seeded symbols is exactly the silent-stall case the lane's
+  watchdog is meant to surface. Re-run this check after restarting the app from a build containing lane-29.
+</p>
+</body>
+</html>

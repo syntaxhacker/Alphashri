@@ -327,7 +327,7 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
       if (open() && !root?.contains(target) && !listEl?.contains(target)) setOpen(false);
     };
     document.addEventListener("mousedown", handleOutside);
-    return () => document.removeEventListener("mousedown", handleOutside);
+    onCleanup(() => document.removeEventListener("mousedown", handleOutside));
   });
 
   createEffect(() => {
@@ -340,10 +340,10 @@ export default function SymbolAutocomplete(props: SymbolAutocompleteProps) {
     };
     window.addEventListener("resize", onMove);
     window.addEventListener("scroll", onMove, true);
-    return () => {
+    onCleanup(() => {
       window.removeEventListener("resize", onMove);
       window.removeEventListener("scroll", onMove, true);
-    };
+    });
   });
 
   const trackMenu = (host: HTMLElement) => {

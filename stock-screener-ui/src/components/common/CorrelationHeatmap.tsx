@@ -18,6 +18,7 @@ import {
   CHART_LIGHT_BG,
 } from "../../config/colors";
 import { contrastRatio } from "../../utils/contrast";
+import { escapeHtml } from "@/utils/html";
 import { chartTooltip } from "@/utils/chart/tooltip";
 
 const COLOR_STOPS = [
@@ -142,7 +143,7 @@ export function CorrelationHeatmap(props: CorrelationHeatmapProps) {
         (p: any) => {
           const v = p.data?.value?.[2];
           const label = isMissingCell(v) ? "N/A" : Number(v).toFixed(2);
-          return `${symbols[p.data.value[1]]} × ${symbols[p.data.value[0]]}<br/>Correlation: ${label}`;
+          return `${escapeHtml(symbols[p.data.value[1]])} × ${escapeHtml(symbols[p.data.value[0]])}<br/>Correlation: ${label}`;
         },
         { position: "top" },
       ),

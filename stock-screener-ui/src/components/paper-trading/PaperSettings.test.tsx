@@ -147,6 +147,7 @@ vi.mock("../../state/paperTrading", () => ({
     configDirty: false,
   })),
   subscribe: vi.fn(() => vi.fn()),
+  subscribeToFields: vi.fn(() => vi.fn()),
   updateConfigValue: vi.fn(),
 }));
 

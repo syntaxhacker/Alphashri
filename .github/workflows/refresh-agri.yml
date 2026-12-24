@@ -4,6 +4,12 @@ name: Refresh agri mandi prices
 # validates/quarantines it, gzips it, writes a manifest, and uploads both to a
 # monthly data-YYYY-MM release. Local application is automatic via the
 # release-sync watcher, or manual via scripts/sync_refresh_assets.py.
+#
+# Scheduled runs target the recent dates the releases do not hold yet
+# (newest first), not wall-clock yesterday: a run delayed past IST midnight
+# used to collect a day the feed had not published (guaranteed PARTIAL), and a
+# PARTIAL day was never retried -- 2026-12-20 was lost that way. A date stays
+# pending for 7 days, so late publication recovers on a later run.
 
 on:
   schedule:
@@ -67,12 +73,14 @@ jobs:
           python-version: '3.12'
 
       - name: Set up uv
+        if: ${{ steps.dates.outputs.skip != 'true' }}
         uses: astral-sh/setup-uv@v4
         with:
           enable-cache: true
           cache-dependency-glob: "**/requirements.txt"
 
       - name: Install agri dependencies
+        if: ${{ steps.dates.outputs.skip != 'true' }}
         run: |
           # agri_collect imports `api.agri`, and importing the `api` package runs
           # its `__init__`, which pulls in every router (FastAPI, pydantic, plus
@@ -95,7 +103,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build
-          python - "$GITHUB_OUTPUT" <<'PY'
+          if [ -n "${INPUT_DATE:-}${INPUT_FROM_DATE:-}${INPUT_TO_DATE:-}" ]; then
+            python - "$GITHUB_OUTPUT" <<'PY'
           import os
           import sys
           from datetime import datetime, timedelta
@@ -144,8 +153,52 @@ jobs:
               out.write(f"count={len(dates)}\n")
           print("Dates: " + ", ".join(item.isoformat() for item in dates))
           PY
+          else
+            # Scheduled default: retry the recent dates the monthly releases do
+            # not hold yet, newest first (scripts/market/agri_pending_dates.py).
+            # Deciding from published assets -- not the run's wall clock -- means
+            # a run delayed past IST midnight retries the last settled day
+            # instead of collecting a day the feed has not published yet, and a
+            # PARTIAL day is retried instead of being lost (2026-12-20 was
+            # fetched with 9,084 rows, rejected, and never attempted again).
+            # workflow_dispatch keeps explicit dates.
+            : > build/published.txt
+            read -r THIS_TAG PREV_TAG < <(python - <<'PY'
+          from datetime import datetime, timedelta
+          from zoneinfo import ZoneInfo
+
+          today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+          previous = today.replace(day=1) - timedelta(days=1)
+          print(f"data-{today:%Y-%m} data-{previous:%Y-%m}")
+          PY
+            )
+            for TAG in "$THIS_TAG" "$PREV_TAG"; do
+              if ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>build/gh.err); then
+                printf '%s\n' "$ASSETS" >> build/published.txt
+              elif grep -qi 'not found' build/gh.err; then
+                echo "$TAG does not exist yet; no published assets."
+              else
+                cat build/gh.err >&2
+                echo "::error::Could not read $TAG; refusing to guess which dates are pending."
+                exit 1
+              fi
+            done
+            python stock-screener-ui/scripts/market/agri_pending_dates.py \
+              --published build/published.txt \
+              --output build/dates.txt \
+              --github-output "$GITHUB_OUTPUT"
+          fi
+
+          if [ -s build/dates.txt ]; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "No pending agri dates; nothing to collect."
+          fi
+          echo "Dates: $(tr '\n' ' ' < build/dates.txt)"
 
       - name: Preflight data.gov.in connectivity (limit=1 probe)
+        if: ${{ steps.dates.outputs.skip != 'true' }}
         run: |
           set -euo pipefail
           # One cheap limit=1 request (retries/backoff inside agri_collect._get)
@@ -155,6 +208,7 @@ jobs:
           python stock-screener-ui/scripts/market/agri_collect.py --probe-only
 
       - name: Collect and package agri deltas
+        if: ${{ steps.dates.outputs.skip != 'true' }}
         env:
           ALLOW_EMPTY: ${{ inputs.allow_empty || 'false' }}
           REPLACE_DATE: ${{ inputs.replace_date }}
@@ -162,6 +216,7 @@ jobs:
           set -euo pipefail
           mkdir -p build/raw build/agri build/manifests
           : > build/upload_files.txt
+          : > build/failed_dates.txt
 
           while IFS= read -r DATE; do
             [ -n "$DATE" ] || continue
@@ -182,7 +237,13 @@ jobs:
               ARGS+=(--allow-empty)
             fi
             COLLECT_LOG="build/raw/${DATE}.collect.log"
-            python stock-screener-ui/scripts/market/agri_collect.py "${ARGS[@]}" | tee "$COLLECT_LOG"
+            # A bad date must not discard the dates that already succeeded:
+            # record it, keep going, and let the final report turn the run red.
+            if ! python stock-screener-ui/scripts/market/agri_collect.py "${ARGS[@]}" | tee "$COLLECT_LOG"; then
+              echo "::error::$DATE collector exited non-zero (network/API failure; see the log above). It stays pending for the next run."
+              printf '%s\n' "$DATE" >> build/failed_dates.txt
+              continue
+            fi
             STATUS=$(grep -oE '^(COMPLETE|PARTIAL|EMPTY|FAILED):' "$COLLECT_LOG" | head -1 | tr -d ':' || true)
             # Data honesty (docs/AGRI_DATA_USAGE.md §1/§7/§8/§13): only COMPLETE
             # may publish. PARTIAL is never packaged/uploaded (the manifest
@@ -196,9 +257,10 @@ jobs:
               COMPLETE)
                 ;;
               PARTIAL)
-                echo "::error::$DATE collection PARTIAL; refusing to publish incomplete mandi data (failed pages/keys in the collect log above)"
+                echo "::error::$DATE collection PARTIAL; refusing to publish incomplete mandi data (failed pages/keys in the collect log above). It stays pending for the next run."
                 sed -n '1,60p' "$COLLECT_LOG"
-                exit 1
+                printf '%s\n' "$DATE" >> build/failed_dates.txt
+                continue
                 ;;
               EMPTY)
                 if [ "${ALLOW_EMPTY}" = "true" ]; then
@@ -206,12 +268,14 @@ jobs:
                   continue
                 fi
                 echo "::error::$DATE is empty and allow_empty is false"
-                exit 1
+                printf '%s\n' "$DATE" >> build/failed_dates.txt
+                continue
                 ;;
               *)
                 echo "::error::$DATE collection status ${STATUS:-UNKNOWN}; refusing to publish"
                 sed -n '1,40p' "$COLLECT_LOG"
-                exit 1
+                printf '%s\n' "$DATE" >> build/failed_dates.txt
+                continue
                 ;;
             esac
 
@@ -221,10 +285,11 @@ jobs:
                 continue
               fi
               echo "::error::No rows for $DATE"
-              exit 1
+              printf '%s\n' "$DATE" >> build/failed_dates.txt
+              continue
             fi
 
-            python - "$DATE" "$RAW" "$ASSET" "$MANIFEST" "build/upload_files.txt" "${ALLOW_EMPTY}" <<'PY'
+            if ! python - "$DATE" "$RAW" "$ASSET" "$MANIFEST" "build/upload_files.txt" "${ALLOW_EMPTY}" <<'PY'
           import gzip
           import hashlib
           import json
@@ -384,10 +449,19 @@ jobs:
               f"arrivals_present={arrivals_present}"
           )
           PY
+            then
+              echo "::error::$DATE packaging failed; not uploading this date"
+              printf '%s\n' "$DATE" >> build/failed_dates.txt
+              continue
+            fi
           done < build/dates.txt
 
+          if [ -s build/failed_dates.txt ]; then
+            echo "::warning::Not published this run: $(tr '\n' ' ' < build/failed_dates.txt)"
+          fi
+
       - name: Upload to monthly data release
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run != true }}
+        if: ${{ always() && !cancelled() && steps.dates.outputs.skip != 'true' && (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) }}
         run: |
           set -euo pipefail
           if [ ! -s build/upload_files.txt ]; then
@@ -440,3 +514,14 @@ jobs:
             done
             echo "Uploaded to $TAG: $FILES (verified)"
           done < build/releases.tsv
+
+      - name: Report unpublished dates
+        if: ${{ always() && steps.dates.outputs.skip != 'true' }}
+        run: |
+          set -euo pipefail
+          if [ -s build/failed_dates.txt ]; then
+            echo "::error::Not published: $(tr '\n' ' ' < build/failed_dates.txt)"
+            echo "Recent dates stay pending and the next scheduled run retries them; backfill an older date with workflow_dispatch from_date/to_date."
+            exit 1
+          fi
+          echo "Every requested agri date was published."

@@ -1,5 +1,6 @@
 import { createFieldSubscriber } from "./createSubscriber";
 import { authState, subscribe as subscribeToAuth } from "./auth";
+import { onSessionReset } from "./session";
 import type {
   OptionPaperPendingOrder,
   OptionPaperPosition,
@@ -123,6 +124,8 @@ export function resetOptionsPaper(): void {
   state = { ...initialOptionsPaperState };
   notify(Object.keys(initialOptionsPaperState) as (keyof OptionsPaperState)[]);
 }
+
+onSessionReset(resetOptionsPaper);
 
 // The book is per-user. Logout/auth refreshes do not visit this module, so a
 // user switch would otherwise leave the previous user's positions and replay

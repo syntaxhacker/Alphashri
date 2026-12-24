@@ -1535,6 +1535,7 @@ def _fetch_1d_chunk(
         mq = _get_market_quote_v3_api(token)
         resp = mq.get_market_quote_ohlc(
             interval=interval, instrument_key=",".join(chunk),
+            _request_timeout=10,
         )
     except Exception:
         return {}
@@ -1664,6 +1665,7 @@ def _fetch_i1_chunk(
             )
             resp = mq.get_market_quote_ohlc(
                 interval="I1", instrument_key=",".join(chunk),
+                _request_timeout=10,
             )
         except Exception:
             return {}

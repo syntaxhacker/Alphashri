@@ -40,6 +40,15 @@ except ImportError:
 
 console = Console()
 
+try:  # package import (upstox_trader.screeners.alerts)
+    from ..webhook_auth import is_loopback as _is_loopback
+    from ..webhook_auth import webhook_authorized as _webhook_authorized
+    from ..webhook_auth import webhook_secret as _webhook_secret
+except ImportError:  # executed as a script: screeners dir was appended above
+    from webhook_auth import is_loopback as _is_loopback
+    from webhook_auth import webhook_authorized as _webhook_authorized
+    from webhook_auth import webhook_secret as _webhook_secret
+
 
 class TVAlertsOnly:
     shutdown_flag = False
@@ -454,7 +463,9 @@ class TVAlertsOnly:
         @self.app.route('/webhook', methods=['POST'])
         def webhook_handler():
             try:
-                data = request.json
+                data = request.json or {}
+                if not _webhook_authorized(request, data):
+                    return jsonify({'status': 'unauthorized'}), 401
                 from datetime import datetime
 
                 if self.log_file:
@@ -502,6 +513,10 @@ class TVAlertsOnly:
 
         @self.app.route('/shutdown', methods=['POST'])
         def shutdown():
+            # Process-kill control: only a loopback peer may trigger it, even
+            # if the port is forwarded or tunneled.
+            if not _is_loopback(request.remote_addr):
+                return jsonify({'status': 'forbidden'}), 403
             self.shutdown_event.set()
             console.print("[yellow]🛑 Shutdown requested via API[/yellow]")
             return jsonify({'status': 'shutting_down'})
@@ -520,12 +535,17 @@ class TVAlertsOnly:
             daemon=True
         )
         self.server_thread.start()
+        if not _webhook_secret():
+            console.print(
+                "[yellow]⚠️ TV_WEBHOOK_SECRET unset — webhook accepts any local caller[/yellow]"
+            )
         console.print(f"[green]📡 TV Alerts webhook server started on port {self.port}[/green]")
         console.print(f"[green]📡 Ready to receive TradingView alerts![/green]")
 
     def _run_server(self):
         try:
-            self.app.run(host='localhost', port=self.port, debug=False, threaded=True)
+            # Explicit loopback: never expose the receiver beyond this host.
+            self.app.run(host='127.0.0.1', port=self.port, debug=False, threaded=True)
         except Exception as e:
             if "Address already in use" in str(e):
                 console.print(f"[red]❌ Port {self.port} is already in use. Try a different port with --port[/red]")

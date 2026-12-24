@@ -155,9 +155,11 @@ def cp_client(test_db_engine, tmp_path, monkeypatch):
 
     try:
         cp_api._clear_read_caches()
+        cp_api._detect_in_flight.reset()
         with TestClient(app) as client:
             yield client
     finally:
+        cp_api._detect_in_flight.reset()
         cp_api._clear_read_caches()
         if callable(clear_empty):
             clear_empty()
@@ -235,6 +237,27 @@ def test_scan_endpoint_enqueues(cp_client, monkeypatch):
     assert "queue_size" in body
 
 
+def test_scan_endpoint_submits_off_the_event_loop(cp_client, monkeypatch):
+    """submit does SQLite/Redis/SSE work; it must never run on the loop."""
+    seen = {}
+
+    def fake_submit(*args, **kwargs):
+        try:
+            asyncio.get_running_loop()
+            seen["on_loop"] = True
+        except RuntimeError:
+            seen["on_loop"] = False
+        return {"job_id": "cpj_offloop", "status": "queued", "queue_position": 0}
+
+    monkeypatch.setattr(cp_api.jobs, "submit", fake_submit)
+    resp = cp_client.post(
+        "/api/chart-patterns/scan",
+        json={"universe": "nifty500", "timeframe": "1D"},
+    )
+    assert resp.status_code == 200
+    assert seen["on_loop"] is False
+
+
 def test_scan_endpoint_queue_full_429(cp_client, monkeypatch):
     def fake_submit(*args, **kwargs):
         raise jobs.QueueFullError("full")
@@ -250,6 +273,24 @@ def test_scan_endpoint_queue_full_429(cp_client, monkeypatch):
     assert body["detail"]
     assert body["max_queue"] == 1
     assert "queue_size" in body
+
+
+def test_scan_endpoint_user_limit_429(cp_client, monkeypatch):
+    def fake_submit(*args, **kwargs):
+        raise jobs.UserQueueLimitError(in_flight=3, limit=3)
+
+    monkeypatch.setattr(cp_api.jobs, "submit", fake_submit)
+    resp = cp_client.post(
+        "/api/chart-patterns/scan",
+        json={"universe": "nifty500", "timeframe": "1D"},
+    )
+    assert resp.status_code == 429
+    assert resp.headers.get("Retry-After")
+    body = resp.json()
+    assert body["code"] == "user_scan_limit"
+    assert body["in_flight"] == 3
+    assert body["max_in_flight"] == 3
+    assert "detail" in body
 
 
 def test_jobs_endpoints(cp_client):
@@ -3516,14 +3557,15 @@ def gz_client(test_db_engine):
 
 
 def test_gzip_middleware_registered_on_production_app():
-    """The full app registers GZipMiddleware with minimum_size=1024."""
+    """The full app registers the size-aware gzip middleware (level 5 base)."""
+    from api.gzip_middleware import SizeAwareGZipMiddleware
     from api_server_fastapi import app
 
     by_cls = {getattr(m, "cls", type(m)): m.kwargs for m in app.user_middleware}
-    assert GZipMiddleware in by_cls
-    assert by_cls[GZipMiddleware]["minimum_size"] == 1024
-    assert by_cls[GZipMiddleware]["compresslevel"] == 5
-    assert "text/event-stream" in by_cls[GZipMiddleware]["exclude_content_types"]
+    assert SizeAwareGZipMiddleware in by_cls
+    assert by_cls[SizeAwareGZipMiddleware]["minimum_size"] == 1024
+    assert by_cls[SizeAwareGZipMiddleware]["compresslevel"] == 5
+    assert "text/event-stream" in by_cls[SizeAwareGZipMiddleware]["exclude_content_types"]
 
 
 def test_large_results_response_is_gzipped_with_identical_body(gz_client, monkeypatch):
@@ -5439,6 +5481,72 @@ def test_detect_intraday_fetch_keeps_reader_default(cp_client, monkeypatch):
     resp = cp_client.post("/api/chart-patterns/detect", json={"symbol": "AAA", "timeframe": "15m"})
     assert resp.status_code == 200
     assert "max_lag_sessions" not in seen
+
+
+def test_detect_burst_bounded_per_user_and_other_user_still_enters(cp_client, monkeypatch):
+    """A burst fills one account's cap; another account is admitted, then all drain."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    release = threading.Event()
+    entered: list[str] = []
+    lock = threading.Lock()
+
+    def fake_fetch(symbol, timeframe, **kwargs):
+        with lock:
+            entered.append(symbol)
+        release.wait(10)
+        return pd.DataFrame()
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", fake_fetch)
+
+    class _User:
+        def __init__(self, uid):
+            self.id = uid
+
+    def _wait_until(pred, timeout=5.0):
+        end = _time.monotonic() + timeout
+        while _time.monotonic() < end:
+            if pred():
+                return True
+            _time.sleep(0.01)
+        return pred()
+
+    burst = 6
+    with ThreadPoolExecutor(max_workers=burst + 1) as pool:
+        futures = [
+            pool.submit(
+                cp_api.detect_one,
+                cp_api.DetectRequest(symbol=f"S{i}", timeframe="1D"),
+                _User(1),
+            )
+            for i in range(burst)
+        ]
+        assert _wait_until(lambda: len(entered) == cp_api.DETECT_MAX_IN_FLIGHT)
+        assert cp_api._detect_in_flight.in_flight("1") == cp_api.DETECT_MAX_IN_FLIGHT
+
+        other = pool.submit(
+            cp_api.detect_one,
+            cp_api.DetectRequest(symbol="OTHER", timeframe="1D"),
+            _User(2),
+        )
+        assert _wait_until(lambda: cp_api._detect_in_flight.in_flight("2") == 1)
+
+        release.set()
+        responses = [future.result(10) for future in futures]
+        other_response = other.result(10)
+
+    statuses = sorted(resp.status_code for resp in responses)
+    assert statuses == [200] * cp_api.DETECT_MAX_IN_FLIGHT + [429] * (
+        burst - cp_api.DETECT_MAX_IN_FLIGHT
+    )
+    refused = [resp for resp in responses if resp.status_code == 429]
+    for resp in refused:
+        body = json.loads(resp.body)
+        assert body["code"] == "too_many_detects"
+        assert body["max_in_flight"] == cp_api.DETECT_MAX_IN_FLIGHT
+    assert other_response.status_code == 200
+    assert cp_api._detect_in_flight.in_flight("1") == 0
+    assert cp_api._detect_in_flight.in_flight("2") == 0
 
 
 def test_card_enrichment_daily_fetch_has_zero_session_lag_tolerance(monkeypatch):

@@ -169,6 +169,10 @@ async function installMocks(context, fixtures) {
       body: JSON.stringify({ detail: "refresh disabled in perf harness" }),
     }),
   );
+  // The catch-all `{}` above is not a LevelBook: the chart page reads
+  // `levelBook().levels`, so a shapeless body crashes the route before the
+  // chart mounts. A 404 lets fetchLevelBook return null and engage its
+  // negative-miss cache; `*` also avoids swallowing `/api/levels/bulk/week52`.
   await context.route("**/api/levels/*", (route) =>
     route.fulfill({
       status: 404,

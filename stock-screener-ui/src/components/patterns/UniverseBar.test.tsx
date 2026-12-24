@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import type { JobDTO, Universe } from "@/types/chartPatterns";
 vi.mock("@/state/chartPatterns", () => ({
   LIVE_UNIVERSE: "live",
@@ -56,6 +57,22 @@ describe("UniverseBar", () => {
     expect(screen.getByTestId("patterns-universe-nifty500")).toBeInTheDocument();
   });
 
+  test("keyboard: Tab moves across universe pills and Enter selects the focused universe", async () => {
+    const user = userEvent.setup();
+    const setUniverse = vi.fn();
+    render(() => <UniverseBar {...makeProps({ setUniverse })} />);
+    const first = screen.getByTestId("patterns-universe-universe");
+    first.focus();
+    await user.keyboard("{Enter}");
+    expect(setUniverse).toHaveBeenLastCalledWith("universe");
+
+    first.focus();
+    await user.tab();
+    expect(screen.getByTestId("patterns-universe-nifty50")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(setUniverse).toHaveBeenLastCalledWith("nifty50");
+  });
+
   test("count badge is omitted when the label already ends with the count", () => {
     render(() => (
       <UniverseBar {...makeProps({ universes: [{ id: "nifty50", label: "NIFTY 50", count: 50 }] })} />
@@ -84,12 +101,12 @@ describe("UniverseBar", () => {
     );
   });
 
-  test("active universe count uses the primary token without opacity dimming", () => {
+  test("active universe count uses the badge primary ink without opacity dimming", () => {
     // Axe flagged the active count span (.opacity-90) below AA on the pill's
-    // primary wash; the undimmed primary token is the passing active ink (and
-    // matches the Custom pill count below it). Retargeted off the default
-    // Nifty 50/50 pill: its badge is suppressed because the label already ends
-    // with the count (see badge tests above), so use counts that render.
+    // primary wash; the undimmed badge primary ink clears AA on the wash in
+    // both themes (and matches the Custom pill count below it). Retargeted off
+    // the default Nifty 50/50 pill: its badge is suppressed because the label
+    // already ends with the count (see badge tests above), so use counts that render.
     render(() => (
       <UniverseBar
         {...makeProps({
@@ -102,7 +119,7 @@ describe("UniverseBar", () => {
     ));
     const active = screen.getByTestId("patterns-universe-nifty50");
     const count = within(active).getByText("51");
-    expect(count.className).toContain("text-fin-primary");
+    expect(count.className).toContain("text-[var(--ui-badge-primary-text)]");
     expect(count.className).not.toContain("opacity-90");
     const inactiveCount = within(screen.getByTestId("patterns-universe-universe")).getByText("9,700");
     expect(inactiveCount.className).toContain("text-fin-text-muted");
@@ -391,7 +408,7 @@ describe("UniverseBar", () => {
           },
           now,
         ),
-      ).toBe("Live loop: poll 12s ago · seeded 2,140/3,637 · seeding 2,140/3,637 · 42 det/min");
+      ).toBe("Live loop: poll 12s ago · seeding 2,140/3,637 · 42 det/min");
       // Complete seeding omits the seeding segment.
       expect(
         formatLiveStatusText(
@@ -408,7 +425,7 @@ describe("UniverseBar", () => {
           { last_poll_at: "2026-12-15T09:50:12Z", seeded_symbols: 100, total_symbols: 200 },
           now,
         ),
-      ).toBe("Live loop stopped · last poll 10 min ago · seeding 100/200");
+      ).toBe("Live loop stopped · last poll 10 min ago · seeded 100/200");
       expect(formatLiveStatusText({ last_poll_at: null }, now)).toBe("Live loop starting…");
       expect(formatLiveStatusText({ last_poll_at: "not-a-date" }, now)).toBe(
         "Live loop starting…",
@@ -425,7 +442,7 @@ describe("UniverseBar", () => {
       });
       render(() => <UniverseBar {...liveProps()} />);
       const badge = await screen.findByTestId("patterns-live-status");
-      expect(badge).toHaveTextContent("seeded 2,140/3,637");
+      expect(badge).toHaveTextContent("seeding 2,140/3,637");
       expect(badge).toHaveTextContent("42 det/min");
       expect(badge.textContent).toMatch(/poll \d+s ago/);
     });
@@ -498,5 +515,31 @@ describe("UniverseBar", () => {
       expect(group.className).not.toContain("flex-wrap");
       expect(screen.getByTestId("patterns-universe-live").className).toContain("shrink-0");
     });
+  });
+
+  test("overflowing pill group gets a chevron that pages the strip", () => {
+    render(() => <UniverseBar {...makeProps()} />);
+    const group = screen.getByRole("group", { name: "Scan scope" }) as HTMLElement;
+    // happy-dom has no layout: seed the overflow read the way the browser would.
+    Object.defineProperty(group, "scrollWidth", { configurable: true, value: 400 });
+    Object.defineProperty(group, "clientWidth", { configurable: true, value: 100 });
+    group.scrollLeft = 0;
+    fireEvent.scroll(group);
+
+    const chevron = screen.getByTestId("patterns-universe-scroll");
+    expect(chevron).toHaveAttribute("aria-label", "Scroll universes right");
+    fireEvent.click(chevron);
+    expect(group.scrollLeft).toBe(120);
+    expect(chevron).toHaveAttribute("aria-label", "Scroll universes right");
+
+    // Third page reaches the end: the same control now points back.
+    fireEvent.click(chevron);
+    fireEvent.scroll(group);
+    fireEvent.click(chevron);
+    fireEvent.scroll(group);
+    expect(group.scrollLeft).toBe(360);
+    expect(chevron).toHaveAttribute("aria-label", "Scroll universes left");
+    fireEvent.click(chevron);
+    expect(group.scrollLeft).toBe(240);
   });
 });

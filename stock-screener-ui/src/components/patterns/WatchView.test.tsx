@@ -159,6 +159,27 @@ describe("WatchView", () => {
     expect(screen.getByTestId("watch-updated-at")).toHaveTextContent("2026-09-30");
   });
 
+  test("summary row pairs description, emphasized count and snapshot age without a dot", async () => {
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
+    const summary = screen.getByTestId("watch-summary");
+    const description = screen.getByTestId("watch-setup-description");
+    const timeframeLabel = screen.getByTestId("watch-timeframe-label");
+    const setupCount = screen.getByTestId("watch-setup-count");
+    const count = screen.getByTestId("watch-count");
+    const age = screen.getByTestId("watch-snapshot-age");
+    expect(Array.from(summary.children)).toEqual([
+      description,
+      timeframeLabel,
+      setupCount,
+      count,
+      age,
+    ]);
+    expect(count.className).toContain("font-mono");
+    expect(count.className).toContain("tabular-nums");
+    expect(age.className).toContain("ml-auto");
+  });
+
   test("shows the vol-adj gate input default from the setup and a refresh button", async () => {
     expect(WATCH_DEFAULT_MIN_REL_VOLUME).toBe(0.7);
     render(() => <WatchView universe="nifty500" timeframe="1D" />);
@@ -547,8 +568,49 @@ describe("WatchView", () => {
     }
   });
 
-  test("does not auto-poll while market-status reports open (auto-refresh disabled)", async () => {
+  test("names the seed-loop pause with its reason and time next to the market pause", async () => {
     mockFetchMarketStatus.mockResolvedValue({
+      open: false,
+      holiday: false,
+      now_ist: "2026-12-24T01:10:00+05:30",
+      reason: "closed",
+    });
+    render(() => (
+      <WatchView
+        universe="nifty500"
+        timeframe="1D"
+        liveStatus={() => ({
+          enabled: true,
+          seed_pause_reason: "api_budget_exhausted",
+          updated_at: "2026-12-24T01:09:00+05:30",
+          seeded_symbols: 0,
+          total_symbols: 3651,
+        })}
+      />
+    ));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("watch-live-indicator")).toHaveTextContent("paused"),
+    );
+    const badge = await screen.findByTestId("watch-seed-paused");
+    expect(badge).toHaveTextContent("seeding paused · 01:09");
+    expect(screen.getByTitle("API budget exhausted · status 01:09 IST")).toBeInTheDocument();
+  });
+
+  test("keeps the seed badge absent while the live loop has no pause reason", async () => {
+    render(() => (
+      <WatchView
+        universe="nifty500"
+        timeframe="1D"
+        liveStatus={() => ({ enabled: true, seed_pause_reason: null })}
+      />
+    ));
+
+    await waitFor(() => expect(screen.getByTestId("watch-view")).toBeInTheDocument());
+    expect(screen.queryByTestId("watch-seed-paused")).not.toBeInTheDocument();
+  });
+
+  test("does not auto-poll while market-status reports open (auto-refresh disabled)", async () => {    mockFetchMarketStatus.mockResolvedValue({
       open: true,
       holiday: false,
       now_ist: "2026-09-30T10:00:00+05:30",

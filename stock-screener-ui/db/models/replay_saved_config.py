@@ -1,4 +1,4 @@
-from sqlalchemy import Column, JSON, UniqueConstraint, Index
+from sqlalchemy import Column, Integer, JSON, UniqueConstraint, Index
 
 from .base import Base, UserOwnedConfigMixin
 
@@ -6,7 +6,10 @@ from .base import Base, UserOwnedConfigMixin
 class ReplaySavedConfig(UserOwnedConfigMixin, Base):
     __tablename__ = "replay_saved_configs"
 
-    # id, user_id, name, description, created_at, updated_at from UserOwnedConfigMixin (DRY fix for ~5-line similar struct with Screener)
+    # id, name, description, created_at, updated_at from UserOwnedConfigMixin.
+    # user_id redeclared without index=True: ix_replay_saved_configs_user_updated
+    # leads with user_id and covers every lookup the single index served.
+    user_id = Column(Integer, nullable=False)
     config = Column(JSON, nullable=False)
 
     __table_args__ = (

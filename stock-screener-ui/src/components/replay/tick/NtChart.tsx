@@ -25,7 +25,7 @@ interface NtChartProps {
   rightOffset?: number;
   testid?: string;
   /** Imperative handle invoked with the live chart api once the chart exists. */
-  ref?: NtChartApi | ((api: NtChartApi) => void);
+  ref?: (api: NtChartApi) => void;
 }
 
 export default function NtChart(props: NtChartProps) {
@@ -41,8 +41,9 @@ export default function NtChart(props: NtChartProps) {
     getChart: () => (disposed ? null : chartRef),
     getSeries: () => (disposed ? null : seriesRef),
   };
-  if (typeof props.ref === "function") props.ref(api);
-  else if (props.ref) props.ref = api;
+  // Callback ref only: props are read-only in Solid, so the old
+  // `props.ref = api` branch never reached the parent and is gone.
+  props.ref?.(api);
 
   // chart setup — recreated when the height/volume/offset props change
   createEffect(() => {

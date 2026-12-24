@@ -443,6 +443,56 @@ class TestGlobalErrorEnvelope:
         assert resp.status_code == 400
         assert _body(resp) == {"detail": {"code": "legacy", "message": "text"}}
 
+    async def test_4xx_dict_detail_keeps_client_context_fields(self):
+        # reportNifty.ts reads detail.is_trading_day/detail.date to classify a
+        # "no snapshot" 404; the normalizer must not strip them.
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(),
+            HTTPException(
+                status_code=404,
+                detail={
+                    "is_trading_day": False,
+                    "date": "2026-12-23",
+                    "message": "no NIFTY snapshot for 2026-12-23",
+                },
+            ),
+        )
+        detail = _body(resp)["detail"]
+        assert detail["code"] == "http_error"
+        assert detail["message"] == "no NIFTY snapshot for 2026-12-23"
+        assert detail["is_trading_day"] is False
+        assert detail["date"] == "2026-12-23"
+
+    async def test_5xx_dict_detail_drops_context_fields(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(),
+            HTTPException(
+                status_code=502,
+                detail={"code": "upstream_unavailable", "detail": SECRET, "debug": SECRET},
+            ),
+        )
+        assert SECRET not in resp.body.decode()
+        detail = _body(resp)["detail"]
+        assert detail["code"] == "upstream_unavailable"
+        assert "debug" not in detail
+
+    async def test_options_history_missing_envelope_survives_handler(self):
+        from api.reports_api.options_history import _missing
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(), _missing("2026-12-23", "no NIFTY snapshot for 2026-12-23")
+        )
+        assert resp.status_code == 404
+        detail = _body(resp)["detail"]
+        assert detail["is_trading_day"] is False
+        assert detail["date"] == "2026-12-23"
+        assert detail["message"] == "no NIFTY snapshot for 2026-12-23"
+
     async def test_plain_string_detail_is_preserved_below_500(self):
         from api_server_fastapi import _structured_http_exception_handler
 
@@ -569,3 +619,103 @@ class TestGlobalErrorEnvelope:
         assert detail["message"]
         assert detail["hint"]
         assert detail["retryable"] is True
+
+
+# ---------------------------------------------------------------------------
+# 4xx details forwarded from upstream/auth failures carry no credentials
+# ---------------------------------------------------------------------------
+
+# Assembled at runtime: a contiguous JWT-shaped literal trips the
+# tests/test_no_committed_secrets.py credential guard. This token is fake.
+JWT = ".".join(
+    (
+        "eyJhbGciOiJIUzI1NiJ9",
+        "eyJzdWIiOiIxIn0",
+        "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk",
+    )
+)
+
+
+class TestClientErrorDetailRedaction:
+    """Routes forward upstream exception text into 4xx details; the handler
+    must scrub credentials while leaving clean details byte-for-byte."""
+
+    async def test_4xx_string_detail_bearer_and_jwt_are_redacted(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(),
+            HTTPException(
+                status_code=401,
+                detail=f"upstream rejected Authorization: Bearer {JWT}",
+            ),
+        )
+        body = resp.body.decode()
+        assert resp.status_code == 401
+        assert JWT not in body
+        assert "[redacted]" in body
+
+    async def test_4xx_dict_detail_message_context_and_details_are_redacted(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(),
+            HTTPException(
+                status_code=400,
+                detail={
+                    "code": "bad_upstream",
+                    "message": "token exchange failed: refresh_token=FAKEREFRESH123",
+                    "debug": {
+                        "authorization": "Bearer FAKEJWT123",
+                        "cookie": "sessionid=FAKECOOKIE",
+                    },
+                    "details": ["UPSTOX_ANALYTICS_TOKEN=FAKEUPSTOX123"],
+                },
+            ),
+        )
+        body = resp.body.decode()
+        for secret in ("FAKEREFRESH123", "FAKEJWT123", "FAKECOOKIE", "FAKEUPSTOX123"):
+            assert secret not in body, secret
+        detail = _body(resp)["detail"]
+        assert detail["code"] == "bad_upstream"
+        assert detail["debug"]["authorization"] == "Bearer [redacted]"
+        assert detail["debug"]["cookie"] == "sessionid=[redacted]"
+
+    async def test_4xx_upstream_url_query_token_is_redacted(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(),
+            HTTPException(
+                status_code=401,
+                detail=(
+                    "upstream 401 for "
+                    "https://api.example/v2/quote?access_token=FAKEQUERY123&symbol=SBIN"
+                ),
+            ),
+        )
+        body = resp.body.decode()
+        assert "FAKEQUERY123" not in body
+        assert "symbol=SBIN" in body  # legitimate parameter kept
+
+    async def test_4xx_clean_multiline_detail_is_not_reformatted(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        detail = "line one\n  line two: SBIN 812.35"
+        resp = await _structured_http_exception_handler(
+            _request(), HTTPException(status_code=400, detail=detail)
+        )
+        assert _body(resp) == {"detail": detail}
+
+    async def test_5xx_credential_detail_is_never_echoed(self):
+        from api_server_fastapi import _structured_http_exception_handler
+
+        resp = await _structured_http_exception_handler(
+            _request(),
+            HTTPException(
+                status_code=502,
+                detail={"code": "upstream_unavailable", "message": f"Bearer {JWT}"},
+            ),
+        )
+        assert JWT not in resp.body.decode()
+        assert _body(resp)["detail"]["code"] == "upstream_unavailable"

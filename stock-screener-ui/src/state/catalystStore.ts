@@ -12,6 +12,7 @@
 
 import { createSignal, getOwner, onCleanup, type Accessor } from "solid-js";
 import { isAbortError } from "../api/apiError";
+import { deepEqual } from "../utils/equality";
 import { homeMarketDescriptor } from "../config/homeMarket";
 import {
   CATALYST_DEFAULT_SECTOR,
@@ -114,21 +115,37 @@ function load(): Promise<void> {
   }
 
   const task = (async () => {
+    let changed = false;
     try {
       const next = await fetchCatalystsToday(request.signal, sector, market);
       if (request.signal.aborted) return;
-      data = next;
-      error = null;
+      // The 30s poll usually re-delivers the same date-scoped payload; every
+      // version bump re-runs each consumer's memos, so only publish a change.
+      if (!deepEqual(data, next)) {
+        data = next;
+        changed = true;
+      }
+      if (error !== null) {
+        error = null;
+        changed = true;
+      }
       lastSuccessAt = Date.now();
     } catch (err) {
       if (request.signal.aborted || isAbortError(err)) return;
-      error = err instanceof Error && err.message ? err.message : FALLBACK_ERROR;
+      const message = err instanceof Error && err.message ? err.message : FALLBACK_ERROR;
+      if (error !== message) {
+        error = message;
+        changed = true;
+      }
     } finally {
       // Only the current request may settle the shared state.
       if (controller === request) {
         controller = null;
-        loading = false;
-        publish();
+        if (loading) {
+          loading = false;
+          changed = true;
+        }
+        if (changed) publish();
       }
     }
   })();

@@ -160,6 +160,49 @@ def test_budget_ok_fails_open_on_import_error(monkeypatch):
     assert srv._pattern_live_seed_budget_ok() is True
 
 
+def test_budget_slice_spends_headroom_above_live_reserve(monkeypatch):
+    import api_server_fastapi as srv
+
+    _clear_test_bypass(monkeypatch)
+    _patch_limiter(monkeypatch, minute=120, thirty=900)
+    # 70% reserve of 120/900 => 84/630; headroom is min(36, 270) = 36.
+    assert srv._pattern_live_seed_budget_slice() == (36, None)
+
+
+def test_budget_slice_throttles_between_global_and_live_reserve(monkeypatch):
+    import api_server_fastapi as srv
+
+    _clear_test_bypass(monkeypatch)
+    # Below the 70% live reserve (84/630) but above the 50% global one (60/450).
+    _patch_limiter(monkeypatch, minute=70, thirty=700)
+    assert srv._pattern_live_seed_budget_slice() == (1, "live_seed_reserve")
+
+
+def test_budget_slice_trickles_below_global_reserve(monkeypatch):
+    import api_server_fastapi as srv
+
+    _clear_test_bypass(monkeypatch)
+    _patch_limiter(monkeypatch, minute=50, thirty=500)
+    assert srv._pattern_live_seed_budget_slice() == (1, "api_budget_reserve")
+
+
+def test_budget_slice_pauses_when_exhausted(monkeypatch):
+    import api_server_fastapi as srv
+
+    _clear_test_bypass(monkeypatch)
+    _patch_limiter(monkeypatch, minute=0, thirty=0)
+    assert srv._pattern_live_seed_budget_slice() == (0, "api_budget_exhausted")
+
+
+def test_budget_slice_fails_open_under_ci_or_pytest(monkeypatch):
+    import api_server_fastapi as srv
+
+    assert srv._pattern_live_seed_budget_slice() == (None, None)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setenv("CI", "1")
+    assert srv._pattern_live_seed_budget_slice() == (None, None)
+
+
 class _FakeStore:
     def __init__(self, present=()):
         self.present = set(present)
@@ -172,6 +215,7 @@ class _FakeStore:
 
     def seed(self, sym, tf, df=None):
         self.seeded.append((sym, tf))
+        self.present.add((sym, tf))
 
 
 class _FakeLiveMod:
@@ -200,42 +244,105 @@ def fast_sleep(monkeypatch):
     return mock_sleep
 
 
-async def test_seed_pass_pauses_when_budget_guard_false(monkeypatch, fast_sleep, capsys):
+@pytest.fixture
+def pin_slice(monkeypatch):
+    """Pin the per-pass budget slice; returns a setter."""
     import api_server_fastapi as srv
 
-    guard_calls: list = []
+    state = {"slice": (None, None)}
 
-    def guard():
-        guard_calls.append(1)
-        return False
+    def set_slice(allowance, reason=None):
+        state["slice"] = (allowance, reason)
+        monkeypatch.setattr(srv, "_pattern_live_seed_budget_slice", lambda: state["slice"])
 
-    monkeypatch.setattr(srv, "_pattern_live_seed_budget_ok", guard)
+    set_slice(None, None)
+    return set_slice
+
+
+async def test_budget_limited_pass_seeds_t0_first(monkeypatch, fast_sleep, pin_slice):
+    import api_server_fastapi as srv
+
+    pin_slice(1, "live_seed_reserve")
     live_mod = _FakeLiveMod()
     store = _FakeStore()
     seeded_done: set = set()
-    tiers = {"AAA": "T0", "BBB": "T1", "CCC": "T2"}
+    status: dict = {}
+    tiers = {"BBB": "T2", "AAA": "T0", "CCC": "T1"}
 
     seeded, skipped = await srv._pattern_live_seed_pass(
         live_mod, store, lambda *_a, **_k: None, _TIER_TFS, tiers,
-        seeded_done=seeded_done,
+        seeded_done=seeded_done, status=status,
+    )
+
+    assert [c[0] for c in live_mod.seed_calls] == ["AAA"]
+    assert (seeded, skipped) == (1, 0)
+    assert seeded_done == {"AAA"}
+    # Two symbols still miss a ring, and the pass reports why it stopped.
+    assert status == {
+        "budget_reason": "live_seed_reserve",
+        "queue_depth": 2,
+        "fetches": 1,
+    }
+
+
+async def test_seed_pass_makes_partial_progress_across_passes(monkeypatch, fast_sleep, pin_slice):
+    import api_server_fastapi as srv
+
+    pin_slice(1, "api_budget_reserve")
+    live_mod = _FakeLiveMod()
+    store = _FakeStore()
+    seeded_done: set = set()
+    tiers = {"AAA": "T0"}
+    tier_tfs = {"T0": ["15m", "1D"]}
+
+    status: dict = {}
+    await srv._pattern_live_seed_pass(
+        live_mod, store, lambda *_a, **_k: None, tier_tfs, tiers,
+        seeded_done=seeded_done, status=status,
+    )
+    assert live_mod.seed_calls == [("AAA", ["15m"], None)]
+    assert status["fetches"] == 1
+    assert status["queue_depth"] == 1  # one TF still missing
+
+    await srv._pattern_live_seed_pass(
+        live_mod, store, lambda *_a, **_k: None, tier_tfs, tiers,
+        seeded_done=seeded_done, status=status,
+    )
+    assert live_mod.seed_calls[-1] == ("AAA", ["1D"], None)
+    assert status["queue_depth"] == 0
+    assert status["budget_reason"] is None  # nothing left to seed
+
+
+async def test_seed_pass_pauses_when_budget_exhausted(monkeypatch, fast_sleep, pin_slice, capsys):
+    import api_server_fastapi as srv
+
+    pin_slice(0, "api_budget_exhausted")
+    live_mod = _FakeLiveMod()
+    seeded_done: set = set()
+    status: dict = {}
+
+    seeded, skipped = await srv._pattern_live_seed_pass(
+        live_mod, _FakeStore(), lambda *_a, **_k: None, _TIER_TFS,
+        {"AAA": "T0", "BBB": "T1"}, seeded_done=seeded_done, status=status,
     )
 
     assert (seeded, skipped) == (0, 0)
     assert live_mod.seed_calls == []
-    assert guard_calls == [1]  # broke out on the first pending symbol
     assert seeded_done == set()
-    assert "seed paused: api budget reserve reached" in capsys.readouterr().out
+    assert status["budget_reason"] == "api_budget_exhausted"
+    assert status["queue_depth"] == 2
+    assert "seed paused: api budget exhausted" in capsys.readouterr().out
     fast_sleep.assert_not_awaited()
 
 
-async def test_seed_pause_log_is_deduped_across_passes(monkeypatch, fast_sleep, capsys):
-    """The periodic rescan must not re-print the same pause every pass."""
+async def test_seed_budget_log_is_deduped_across_passes(monkeypatch, fast_sleep, pin_slice, capsys):
+    """The periodic rescan must not re-print the same throttle/pause every pass."""
     import api_server_fastapi as srv
 
-    monkeypatch.setattr(srv, "_pattern_live_seed_budget_ok", lambda: False)
+    pin_slice(1, "live_seed_reserve")
     live_mod = _FakeLiveMod()
     store = _FakeStore()
-    tiers = {"AAA": "T0"}
+    tiers = {"AAA": "T0", "BBB": "T1"}
 
     for _ in range(3):
         await srv._pattern_live_seed_pass(
@@ -244,15 +351,13 @@ async def test_seed_pause_log_is_deduped_across_passes(monkeypatch, fast_sleep, 
         )
 
     out = capsys.readouterr().out
-    assert out.count("seed paused: api budget reserve reached") == 1
-    fast_sleep.assert_not_awaited()
+    assert out.count("seed throttled: live_seed_reserve") == 1
 
 
-async def test_seed_failure_log_is_deduped_across_passes(monkeypatch, fast_sleep, capsys):
+async def test_seed_failure_log_is_deduped_across_passes(monkeypatch, fast_sleep, pin_slice, capsys):
     """The per-symbol retry line prints once per (symbol, pending set)."""
     import api_server_fastapi as srv
 
-    monkeypatch.setattr(srv, "_pattern_live_seed_budget_ok", lambda: True)
     live_mod = _FakeLiveMod(result=False)
     store = _FakeStore()
     tiers = {"AAA": "T0"}
@@ -267,32 +372,9 @@ async def test_seed_failure_log_is_deduped_across_passes(monkeypatch, fast_sleep
     assert out.count("seed returned False") == 1
 
 
-async def test_seed_pass_stops_midway_when_guard_turns_false(monkeypatch, fast_sleep):
+async def test_seed_pass_seeds_when_slice_unlimited(monkeypatch, fast_sleep, pin_slice):
     import api_server_fastapi as srv
 
-    results = iter([True, False])
-
-    monkeypatch.setattr(srv, "_pattern_live_seed_budget_ok", lambda: next(results))
-    live_mod = _FakeLiveMod()
-    store = _FakeStore()
-    seeded_done: set = set()
-    tiers = {"AAA": "T0", "BBB": "T1", "CCC": "T2"}
-
-    seeded, skipped = await srv._pattern_live_seed_pass(
-        live_mod, store, lambda *_a, **_k: None, _TIER_TFS, tiers,
-        seeded_done=seeded_done,
-    )
-
-    assert [c[0] for c in live_mod.seed_calls] == ["AAA"]
-    assert seeded == 1
-    assert skipped == 0
-    assert seeded_done == {"AAA"}
-
-
-async def test_seed_pass_seeds_when_budget_guard_true(monkeypatch, fast_sleep):
-    import api_server_fastapi as srv
-
-    monkeypatch.setattr(srv, "_pattern_live_seed_budget_ok", lambda: True)
     live_mod = _FakeLiveMod()
     store = _FakeStore()
     seeded_done: set = set()
@@ -309,16 +391,10 @@ async def test_seed_pass_seeds_when_budget_guard_true(monkeypatch, fast_sleep):
     assert seeded_done == {"AAA", "BBB", "CCC"}
 
 
-async def test_seed_pass_guard_not_called_for_already_seeded_symbol(monkeypatch, fast_sleep):
+async def test_seed_pass_marks_seeded_symbol_without_spending_budget(monkeypatch, fast_sleep, pin_slice):
     import api_server_fastapi as srv
 
-    guard_calls: list = []
-
-    def guard():
-        guard_calls.append(1)
-        return False
-
-    monkeypatch.setattr(srv, "_pattern_live_seed_budget_ok", guard)
+    pin_slice(0, "api_budget_exhausted")
     live_mod = _FakeLiveMod()
     store = _FakeStore(present={("AAA", "15m")})  # fully seeded already
     seeded_done: set = set()
@@ -329,17 +405,59 @@ async def test_seed_pass_guard_not_called_for_already_seeded_symbol(monkeypatch,
         seeded_done=seeded_done,
     )
 
-    # AAA resolved without a budget check; BBB triggered the guard once.
+    # AAA resolved without a budget check; BBB has no slice left.
     assert (seeded, skipped) == (0, 1)
     assert live_mod.seed_calls == []
-    assert guard_calls == [1]
     assert seeded_done == {"AAA"}
 
 
-async def test_seed_pass_cancelled_error_still_propagates(monkeypatch, fast_sleep):
+def test_seed_queue_orders_t0_to_t4_then_symbol():
+    from api_server_fastapi import _pattern_live_seed_queue
+
+    tiers = {"ZZZ": "T2", "BBB": "T4", "AAA": "T0", "CCC": "T1", "DDD": "T9", "EEE": "T0"}
+    assert [sym for sym, _tier in _pattern_live_seed_queue(tiers)] == [
+        "AAA", "EEE", "CCC", "ZZZ", "BBB", "DDD",
+    ]
+    # Failed symbols sort after every tier so they cannot hold the queue head.
+    assert [sym for sym, _tier in _pattern_live_seed_queue(tiers, deprioritize={"AAA"})] == [
+        "EEE", "CCC", "ZZZ", "BBB", "DDD", "AAA",
+    ]
+    # Active patterns use the same shared order as polling; a failed active
+    # symbol still rotates behind every non-deferred symbol.
+    assert [sym for sym, _tier in _pattern_live_seed_queue(
+        tiers, deprioritize={"DDD"}, priority=("DDD", "BBB")
+    )] == ["AAA", "EEE", "BBB", "CCC", "ZZZ", "DDD"]
+    assert _pattern_live_seed_queue({}) == []
+
+
+async def test_failed_symbol_rotates_behind_queue(monkeypatch, fast_sleep, pin_slice):
     import api_server_fastapi as srv
 
-    monkeypatch.setattr(srv, "_pattern_live_seed_budget_ok", lambda: True)
+    pin_slice(1, "api_budget_reserve")
+    live_mod = _FakeLiveMod(result=False)
+    store = _FakeStore()
+    retry: set = set()
+    tiers = {"AAA": "T0", "BBB": "T0"}
+
+    await srv._pattern_live_seed_pass(
+        live_mod, store, lambda *_a, **_k: None, _TIER_TFS, tiers,
+        seeded_done=set(), retry=retry,
+    )
+    assert retry == {"AAA"}
+
+    live_mod.result = True  # AAA now succeeds too, but BBB is at the head
+    for _ in range(2):
+        await srv._pattern_live_seed_pass(
+            live_mod, store, lambda *_a, **_k: None, _TIER_TFS, tiers,
+            seeded_done=set(), retry=retry,
+        )
+
+    assert [c[0] for c in live_mod.seed_calls] == ["AAA", "BBB", "AAA"]
+    assert retry == set()
+
+
+async def test_seed_pass_cancelled_error_still_propagates(monkeypatch, fast_sleep, pin_slice):
+    import api_server_fastapi as srv
 
     class _CancellingLiveMod(_FakeLiveMod):
         def seed_from_fetch(self, store, symbol, tfs, fetch_fn, bars=None):

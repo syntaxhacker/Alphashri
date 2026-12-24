@@ -18,8 +18,9 @@ broker is not connected (and the socket is closed after the frame);
 upstream drop emits ``reconnecting``, then ``connected`` once resubscribed.
 
 The hub is thread-based, so its callbacks only ever enqueue onto a bounded
-``threading.Queue``; a pump coroutine moves them onto the event loop with
-``to_thread`` (the ``api/paper/live_stream.py`` pattern). No data poll is added.
+``threading.Queue``; a pump coroutine drains it on the event loop, woken by
+``call_soon_threadsafe`` (never a parked ``to_thread`` worker, which would
+starve the shared default executor). No data poll is added.
 
 Auth mirrors ``/ws/nifty/report``: a valid app JWT is required via the
 ``token`` query param; a missing/invalid/non-access token is rejected at
@@ -38,12 +39,13 @@ import threading
 import time
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 import config
 from api.broker_hub import get_hub
 from api.broker_hub import from_broker_symbol
 from api.reports_api._time import now_iso as _now_iso
+from api.ws_auth import require_ws_auth, require_ws_origin
 
 logger = logging.getLogger(__name__)
 
@@ -128,30 +130,6 @@ async def _resolve_token() -> tuple[Optional[str], Optional[str]]:
     return token, None
 
 
-def _require_ws_auth(token: Optional[str]) -> None:
-    """Require a valid access JWT, else raise 401 before ``accept()``.
-
-    Raising ``HTTPException(401)`` pre-accept makes Starlette deny the
-    upgrade with a real HTTP 401 handshake response. Mirrors the checks in
-    ``api.auth.get_current_user`` that are expressible without a DB user
-    lookup (signature/expiry via ``decode_token``, plus access type).
-    """
-    payload = None
-    if token:
-        try:
-            from api.auth import decode_token
-
-            payload = decode_token(token)
-        except Exception:
-            payload = None
-    if not payload or payload.get("type") != "access":
-        raise HTTPException(
-            status_code=401,
-            detail="Not authenticated",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-
 def _register(session: "_ClientSession") -> None:
     with _sessions_lock:
         _sessions.add(session)
@@ -176,6 +154,7 @@ def shutdown() -> None:
             session.q.put_nowait(None)
         except thr_queue.Full:
             pass
+        session._wake_pump()
         session.release()
 
 
@@ -200,6 +179,10 @@ class _ClientSession:
         self.q: thr_queue.Queue = thr_queue.Queue(maxsize=_QUEUE_MAX)
         self.closed = asyncio.Event()
         self.errors = asyncio.Event()
+        # Pump wake-up: hub callbacks set it from their socket thread via
+        # call_soon_threadsafe, so the pump never parks an executor worker.
+        self._wake = asyncio.Event()
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
         self.sub = None
         self.state = "connecting"
         self.reason = "subscribed"
@@ -207,13 +190,24 @@ class _ClientSession:
         self.tasks: list[asyncio.Task] = []
 
     # -- hub callbacks (socket thread: never touch the event loop here) -----
+    def _wake_pump(self) -> None:
+        """Signal the pump from any thread without touching asyncio state."""
+        loop = self._loop
+        if loop is None:
+            return
+        try:
+            loop.call_soon_threadsafe(self._wake.set)
+        except RuntimeError:
+            pass  # loop already closed during teardown
+
     def on_tick(self, symbol: str, tick: dict) -> None:
         if self.closed.is_set():
             return
         try:
             self.q.put_nowait(("tick", symbol, tick, time.time()))
         except thr_queue.Full:
-            pass
+            return
+        self._wake_pump()
 
     def on_error(self, error: object) -> None:
         if self.closed.is_set():
@@ -223,7 +217,8 @@ class _ClientSession:
         try:
             self.q.put_nowait(("error", sanitize_adapter_error(BROKER, error), time.time()))
         except thr_queue.Full:
-            pass
+            return
+        self._wake_pump()
 
     # -- subscription lifecycle (blocking: call via to_thread) --------------
     def subscribe(self) -> None:
@@ -270,6 +265,7 @@ class _ClientSession:
             self.q.put_nowait(None)
         except thr_queue.Full:
             pass
+        self._wake.set()
         try:
             await self.ws.close(code=1000)
         except Exception:
@@ -277,32 +273,46 @@ class _ClientSession:
 
     # -- event-loop tasks ---------------------------------------------------
     async def pump(self) -> None:
-        loop = asyncio.get_running_loop()
+        self._loop = asyncio.get_running_loop()
         while True:
-            item = await loop.run_in_executor(None, self.q.get)
-            if item is None:
-                return
-            kind = item[0]
-            if kind == "tick":
-                _, symbol, tick, _ts = item
-                if self.state != "connected":
-                    await self.send_status("connected", "ticks_flowing")
+            # Drain without waiting: the only blocking wait left is the
+            # asyncio wake event below, so no to_thread worker is ever held.
+            while True:
                 try:
-                    await self.ws.send_json(
-                        {
-                            "type": "tick",
-                            "symbol": symbol,
-                            "requested_symbol": self.requested,
-                            "data": tick,
-                            "ts": _now_iso(),
-                        }
-                    )
-                except (WebSocketDisconnect, RuntimeError, OSError):
+                    item = self.q.get_nowait()
+                except thr_queue.Empty:
+                    break
+                if item is None:
                     return
-            elif kind == "error":
-                _, detail, _ts = item
-                await self.send_status("reconnecting", "upstream_error", detail)
-                self.errors.set()
+                if not await self._handle(item):
+                    return
+            await self._wake.wait()
+            self._wake.clear()
+
+    async def _handle(self, item) -> bool:
+        """Process one queued hub item; ``False`` means the pump should stop."""
+        kind = item[0]
+        if kind == "tick":
+            _, symbol, tick, _ts = item
+            if self.state != "connected":
+                await self.send_status("connected", "ticks_flowing")
+            try:
+                await self.ws.send_json(
+                    {
+                        "type": "tick",
+                        "symbol": symbol,
+                        "requested_symbol": self.requested,
+                        "data": tick,
+                        "ts": _now_iso(),
+                    }
+                )
+            except (WebSocketDisconnect, RuntimeError, OSError):
+                return False
+        elif kind == "error":
+            _, detail, _ts = item
+            await self.send_status("reconnecting", "upstream_error", detail)
+            self.errors.set()
+        return True
 
     async def receiver(self) -> None:
         """Notice a client disconnect even when the feed is silent."""
@@ -403,6 +413,7 @@ class _ClientSession:
                 self.q.put_nowait(None)
             except thr_queue.Full:
                 pass
+            self._wake.set()
             for task in self.tasks:
                 task.cancel()
             await asyncio.gather(*self.tasks, return_exceptions=True)
@@ -417,7 +428,8 @@ async def ws_fyers_ticks(
     token: Optional[str] = None,
 ):
     """Stream normalized Fyers ticks for one chart underlying over the hub."""
-    _require_ws_auth(token)
+    require_ws_origin(websocket)
+    await require_ws_auth(token)
     await websocket.accept()
     try:
         target = _resolve_symbol(symbol)

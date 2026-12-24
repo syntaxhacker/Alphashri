@@ -319,6 +319,30 @@ class TestOptionsEndpoints:
         assert data["underlying"] == "NIFTY"
         assert [e["date"] for e in data["expiries"]] == dates
 
+    def test_get_expiries_resolves_instrument_key_off_the_event_loop(
+        self, client: TestClient, monkeypatch
+    ):
+        """The stock-level key lookup can decode the 48 MB master: never inline."""
+        import threading
+        from unittest.mock import patch
+
+        threads = {}
+
+        def fake_key(underlying):
+            threads["key"] = threading.current_thread()
+            return "NSE_INDEX|Nifty 50"
+
+        async def fake_fetch(*args, **kwargs):
+            threads["loop"] = threading.current_thread()
+            return {"status": "success", "data": []}
+
+        monkeypatch.setattr("api.options.get_instrument_key", fake_key)
+        with patch("api.options.fetch_upstox", new=fake_fetch):
+            response = client.get("/api/options/expiries/OFFLOOP")
+
+        assert response.status_code == 200
+        assert threads["key"] is not threads["loop"]
+
     def test_get_expiries_missing_token_is_503(self, client: TestClient, monkeypatch):
         """
         No UPSTOX_ANALYTICS_TOKEN and no cached listing -> structured 503.
@@ -676,3 +700,25 @@ class TestChainResponseContract:
             assert isinstance(entry["dte_days"], int)
             assert isinstance(entry["lot_size"], int)
             assert isinstance(entry["tick_size"], (int, float))
+
+
+class TestSpotHistoryErrorContract:
+    def test_empty_history_returns_404_not_200_error_body(self, client, monkeypatch):
+        """An empty upstream history must be an HTTP error, not a 200 payload."""
+        monkeypatch.setattr("api.options._fetch_spot_history_sync", lambda underlying: None)
+
+        response = client.get("/api/options/spot-history/NIFTY")
+
+        assert response.status_code == 404
+        detail = response.json()["detail"]
+        assert detail["code"] == "spot_history_unavailable"
+        assert "NIFTY" in detail["message"]
+
+    def test_successful_history_returns_payload(self, client, monkeypatch):
+        payload = {"status": "ok", "underlying": "NIFTY", "history": [{"time": "t", "price": 1.0}]}
+        monkeypatch.setattr("api.options._fetch_spot_history_sync", lambda underlying: payload)
+
+        response = client.get("/api/options/spot-history/NIFTY")
+
+        assert response.status_code == 200
+        assert response.json() == payload

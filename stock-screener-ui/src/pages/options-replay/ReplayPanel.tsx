@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, lazy, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import {
   Alert, Badge, Box, Button, Paper, Select, Slider, Stack, Tab, Tabs, TabsList, TabsPanel, Text,
@@ -6,8 +6,7 @@ import {
 } from "@/ui";
 import { showNotification } from "@/ui/notifications";
 import { EmptyState, InlineLoader } from "@/components/common/states";
-import { PayoffHeatmap } from "@/components/options/PayoffHeatmap";
-import { PayoffTable } from "@/components/options/PayoffTable";
+import { LazyBoundary } from "@/components/common/LazyBoundary";
 import { PayoffWorkbench } from "@/components/options/PayoffWorkbench";
 import { formatExpiryLabel } from "@/components/options/payoffHeatmapOption";
 import { TradingViewChart } from "@/components/chart/TradingViewChart";
@@ -64,6 +63,17 @@ import {
 } from "./replayCharts";
 import { prefersReducedMotion, reducedMotionClass, transitionClass } from "./replayMotion";
 import { FOCUS_RING_INSET } from "@/ui/selection";
+
+// The advanced payoff views are non-default tabs: their code (the TanStack
+// payoff table, the expiry heatmap) only runs after the user opens them, so
+// keep it out of the route chunk (same Show-gated lazy pattern as the patterns
+// result surfaces).
+const PayoffTable = lazy(() =>
+  import("@/components/options/PayoffTable").then((m) => ({ default: m.PayoffTable })),
+);
+const PayoffHeatmap = lazy(() =>
+  import("@/components/options/PayoffHeatmap").then((m) => ({ default: m.PayoffHeatmap })),
+);
 
 export interface ReplayPanelProps {
   positionId?: number | null;
@@ -546,6 +556,16 @@ export function ReplayPanel(props: ReplayPanelProps) {
   // auto-selects a different tab. Single-position view (from the book): the
   // expiry payoff is the answer the trader came for, so it opens first.
   const [viewTab, setViewTab] = createSignal<ViewTab>(props.positionId != null ? "payoff" : "path");
+  // A tab body is imported after its tab is opened once. The Tabs stay
+  // keepMounted, so once opened a panel keeps its state across switches; the
+  // only change is that an unvisited tab has no body yet.
+  const [openedTabs, setOpenedTabs] = createSignal<ReadonlySet<ViewTab>>(new Set([viewTab()]));
+  const markTabOpened = (tab: ViewTab) =>
+    setOpenedTabs((prev) => (prev.has(tab) ? prev : new Set(prev).add(tab)));
+  const selectTab = (tab: ViewTab) => {
+    setViewTab(tab);
+    markTabOpened(tab);
+  };
   const [rangeIndex, setRangeIndex] = createSignal<number>(DEFAULT_RANGE_INDEX);
   const [selectedExpiry, setSelectedExpiry] = createSignal<string | null>(null);
   const [cellNote, setCellNote] = createSignal<string | null>(null);
@@ -1135,7 +1155,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
     if (next !== null) setRangeIndex(next);
   };
 
-  const changeTableView = (view: string) => setViewTab(bottomViewToTab(view));
+  const changeTableView = (view: string) => selectTab(bottomViewToTab(view));
 
   /** Request epoch: a retry (or unmount) invalidates an in-flight load. */
   let loadSeq = 0;
@@ -2575,7 +2595,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
               value={viewTab()}
               onChange={(value) => {
                 if (value === "table" || value === "matrix" || value === "path" || value === "payoff" || value === "spot") {
-                  setViewTab(value);
+                  selectTab(value);
                   if (value === "spot") setSpotActivated(true);
                 }
               }}
@@ -2634,21 +2654,25 @@ export function ReplayPanel(props: ReplayPanelProps) {
                       className="h-full w-full overflow-x-auto overflow-y-hidden focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-fin-primary"
                     >
                       <div className="h-full min-w-130">
-                        <PayoffTable
-                          legs={matrixLegs()}
-                          spot={spot()}
-                          iv={ivDecimal()}
-                          rangePct={rangePct() / 100}
-                          asOf={matrixAsOf()}
-                          fill
-                          onSelectCell={selectCell}
-                          onRangeChange={changeTableRange}
-                          onViewChange={changeTableView}
-                          showRangeSlider={false}
-                          showIvSlider={!ivUnavailable()}
-                          scrollFade
-                          testIdPrefix="replay-table"
-                        />
+                        <Show when={openedTabs().has("table")}>
+                          <LazyBoundary label="payoff table">
+                            <PayoffTable
+                              legs={matrixLegs()}
+                              spot={spot()}
+                              iv={ivDecimal()}
+                              rangePct={rangePct() / 100}
+                              asOf={matrixAsOf()}
+                              fill
+                              onSelectCell={selectCell}
+                              onRangeChange={changeTableRange}
+                              onViewChange={changeTableView}
+                              showRangeSlider={false}
+                              showIvSlider={!ivUnavailable()}
+                              scrollFade
+                              testIdPrefix="replay-table"
+                            />
+                          </LazyBoundary>
+                        </Show>
                       </div>
                     </div>
                   </div>
@@ -2661,23 +2685,27 @@ export function ReplayPanel(props: ReplayPanelProps) {
                     Keyboard: arrow keys move the cursor, Enter jumps the replay time to that expiry's recorded snapshot (or the last snapshot if that date wasn't recorded).
                   </Text>
                   <div className="flex flex-1 flex-col min-h-0 min-w-0">
-                    <PayoffHeatmap
-                      legs={matrixLegs()}
-                      spot={spot()}
-                      expiries={matrixExpiryDates()}
-                      iv={ivDecimal()}
-                      rangePct={rangePct() / 100}
-                      asOf={matrixAsOf()}
-                      selectedExpiry={
-                        selectedExpiry()
-                          ? formatExpiryLabel(selectedExpiry()!, matrixAsOf())
-                          : undefined
-                      }
-                      onSelectExpiry={selectExpiry}
-                      onSelectCell={selectCell}
-                      fill
-                      testIdPrefix="replay-matrix"
-                    />
+                    <Show when={openedTabs().has("matrix")}>
+                      <LazyBoundary label="payoff matrix">
+                        <PayoffHeatmap
+                          legs={matrixLegs()}
+                          spot={spot()}
+                          expiries={matrixExpiryDates()}
+                          iv={ivDecimal()}
+                          rangePct={rangePct() / 100}
+                          asOf={matrixAsOf()}
+                          selectedExpiry={
+                            selectedExpiry()
+                              ? formatExpiryLabel(selectedExpiry()!, matrixAsOf())
+                              : undefined
+                          }
+                          onSelectExpiry={selectExpiry}
+                          onSelectCell={selectCell}
+                          fill
+                          testIdPrefix="replay-matrix"
+                        />
+                      </LazyBoundary>
+                    </Show>
                   </div>
                 </div>
               </TabsPanel>
@@ -2731,7 +2759,7 @@ export function ReplayPanel(props: ReplayPanelProps) {
                                   size="xs"
                                   variant="outline"
                                   data-testid="replay-spot-goto-payoff"
-                                  onClick={() => setViewTab("payoff")}
+                                  onClick={() => selectTab("payoff")}
                                 >
                                   ← Expiry payoff
                                 </Button>

@@ -16,7 +16,7 @@ import type {
   MarketSnapshot,
   MarketUniverse,
 } from "../types/marketScreener";
-import { ApiError, apiErrorFromResponse } from "./apiError";
+import { ApiError, apiErrorFromResponse, errorMessageFromBody } from "./apiError";
 import { isRecord } from "../utils/isRecord";
 
 const MARKET_API = `${API_BASE}/api/market`;
@@ -958,8 +958,10 @@ function dedupeSymbols(symbols: string[]): string[] {
 async function fetchQuotesBatch(symbols: string[], init?: RequestInit): Promise<MarketQuote[]> {
   const response = await fetchWithAuth(buildMarketSnapshotUrl({ symbols }), init);
   if (!response.ok) {
-    const err = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new Error(err?.detail || `Market quotes failed (HTTP ${response.status})`);
+    const err: unknown = await response.json().catch(() => null);
+    throw new Error(
+      errorMessageFromBody(err, `Market quotes failed (HTTP ${response.status})`),
+    );
   }
   const raw = (await response.json()) as RawMarketSnapshot;
   const rows = Array.isArray(raw.rows) ? raw.rows : [];

@@ -1,4 +1,4 @@
-import { Show, type JSX } from "solid-js";
+import { Show, createEffect, createSignal, type JSX } from "solid-js";
 import { Box, Tabs } from "@/ui";
 import type { PatternsPageModel } from "./usePatternsPage";
 
@@ -12,6 +12,13 @@ export interface PageShellProps {
 
 /** Layout-only shell: owns the page frame and the scan/watch tab boundary. */
 export function PageShell(props: PageShellProps) {
+  // Watch streams and arms timers, so the first visit still mounts it lazily.
+  // After that it stays mounted (hidden) like the scan panel: a tab round trip
+  // must not rebuild the table and drop its search, filters or scroll.
+  const [watchVisited, setWatchVisited] = createSignal(props.model.activeTab() === "watch");
+  createEffect(() => {
+    if (props.model.activeTab() === "watch") setWatchVisited(true);
+  });
   return (
     <Box
       data-testid="patterns-page"
@@ -26,9 +33,9 @@ export function PageShell(props: PageShellProps) {
         {props.header}
         {props.scanPanel}
         {/* WatchView streams its own data and arms timers. Constructing it in a
-            hidden tab mounts all of that work eagerly; only create it when the
-            tab is actually selected. */}
-        <Show when={props.model.activeTab() === "watch"}>{props.watchPanel()}</Show>
+            hidden tab mounts all of that work eagerly; only create it once the
+            tab is first selected, then keep it mounted so its state survives. */}
+        <Show when={watchVisited()}>{props.watchPanel()}</Show>
       </Tabs>
       {props.overlays}
     </Box>

@@ -152,18 +152,23 @@ export function BacktestHistory(props: BacktestHistoryProps) {
   const [error, setError] = createSignal<string | null>(null);
   const [rowError, setRowError] = createSignal<string | null>(null);
   const [loadingRowId, setLoadingRowId] = createSignal<string | null>(null);
+  // Active-tab toggles can overlap two history reads; only the newest may paint.
+  let historyRequestId = 0;
 
   const loadHistory = async () => {
+    const requestId = ++historyRequestId;
     setLoading(true);
     setError(null);
     try {
       const data = await fetchBacktestHistory();
+      if (requestId !== historyRequestId) return;
       setHistory(data);
       setError(null);
     } catch {
+      if (requestId !== historyRequestId) return;
       setError("Failed to load backtest history");
     } finally {
-      setLoading(false);
+      if (requestId === historyRequestId) setLoading(false);
     }
   };
 

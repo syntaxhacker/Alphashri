@@ -48,6 +48,7 @@ export function ScreenerContainer() {
       onSymbolHover={screener.onSymbolHover}
       onReplayOptions={onReplayOptions}
       error={screener.error}
+      apiError={screener.apiError}
       warning={screener.warning}
     />
   );

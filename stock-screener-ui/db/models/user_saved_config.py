@@ -14,13 +14,14 @@ class UserSavedConfig(UserOwnedConfigMixin, Base):
     __tablename__ = "user_saved_configs"
 
     # Redeclared from the mixin so the row dies with the account.
+    # No single-column indexes on user_id/scope: the composite indexes below
+    # lead with them (user_scope and scope_name respectively).
     user_id = Column(
         Integer,
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
-        index=True,
     )
-    scope = Column(String(64), nullable=False, index=True)
+    scope = Column(String(64), nullable=False)
     config = Column(JSON, nullable=False)
     version = Column(Integer, nullable=False, default=1, server_default="1")
     # Redeclared to carry the server-side default: an insert that omits `name`

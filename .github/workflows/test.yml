@@ -14,6 +14,17 @@ on:
       - 'stock-screener-ui/src/**'
       - 'stock-screener-ui/tests/**'
       - 'stock-screener-ui/pytest.ini'
+      # Core modules every backend test imports: tests/conftest.py imports
+      # db.database and 119 test files import config (the UI config loads the
+      # repo-root config.py by path). The Vitest config and the bundle budgets
+      # likewise gate the frontend suite/build. A PR touching only one of
+      # these used to merge with no Python, frontend or build checks at all.
+      - 'config.py'
+      - 'stock-screener-ui/config.py'
+      - 'stock-screener-ui/api_server_fastapi.py'
+      - 'stock-screener-ui/db/database.py'
+      - 'stock-screener-ui/vitest.config.ts'
+      - 'stock-screener-ui/perf/budgets.json'
       - 'stock-screener-ui/api/**'
       - 'stock-screener-ui/options_paper/**'
       # Tested core Python packages that previously bypassed this gate: a PR
@@ -59,6 +70,13 @@ on:
     paths: *ci_paths
   schedule:
     - cron: '0 2 * * *'
+
+# Least privilege: the workflow only reads the repo and uploads artifacts
+# (upload-artifact uses the runtime token, not GITHUB_TOKEN scopes). Without
+# this block the job inherits the repository default, which is often
+# read-write. Add a narrow extra scope here if a job ever proves it needs one.
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
@@ -123,13 +141,12 @@ jobs:
           JWT_SECRET_KEY: test-secret
           DATABASE_URL: sqlite:///./test.db
           PYTHONPATH: ${{ github.workspace }}/stock-screener-ui
-          # Pin sim until legacy-bound suites are subprocess-converted; remove per wave-4 plan.
-          BACKTEST_ENGINE: "sim"
           SKIP_ALEMBIC: "1"
       # Tiered selection. PRs to develop/main run the fast known-green set
-      # (`unit and not slow`, ~660 tests) so the branch gate stays quick and
-      # meaningful. Push to main and the nightly schedule run the full
-      # exclusion selection (~9k tests): that is the debt alarm, not a PR gate.
+      # (`unit and not slow`, ~12k tests; 11,975 measured 2026-12-22) so the
+      # branch gate stays quick and meaningful. Push to main and the nightly
+      # schedule run the full exclusion selection (~15.7k tests; 15,685
+      # measured 2026-12-22): that is the debt alarm, not a PR gate.
       # Most of the suite is unmarked, so the full tier must EXCLUDE the heavy
       # categories rather than include `unit`; path-only integration/contract
       # modules are tagged by the collection hook in tests/conftest.py.
@@ -148,10 +165,16 @@ jobs:
           cd stock-screener-ui
           mkdir -p perf
           # Timing plugin only records; it does not add markers or change selection.
-          uv run --python 3.12 pytest -o addopts="" --collect-only -q \
+          # Keep the full output: piping straight into grep used to swallow
+          # collection errors and leave "exit code 2" as the only clue.
+          if ! uv run --python 3.12 pytest -o addopts="" --collect-only -q \
             -p tests.perf_plugin \
-            -m "$MARKER_EXPR" \
-            | grep '::' > /tmp/all-tests.txt
+            -m "$MARKER_EXPR" > /tmp/collect.out 2>&1; then
+            echo "::error::pytest collection failed; last lines:"
+            tail -n 120 /tmp/collect.out
+            exit 2
+          fi
+          grep '::' /tmp/collect.out > /tmp/all-tests.txt
           COUNT=$(wc -l < /tmp/all-tests.txt)
           # Never shard an empty selection: grep can exit 1 on no matches, and
           # a pytest collection failure must not be mistaken for a valid list.
@@ -172,13 +195,14 @@ jobs:
         env:
           # PRs: fast known-green tier. main push / schedule: full debt alarm.
           MARKER_EXPR: ${{ github.event_name == 'pull_request' && 'unit and not slow' || 'not (slow or slow_testcontainers or integration or contract or e2e or testcontainers or postgres)' }}
-          MIN_COUNT: ${{ github.event_name == 'pull_request' && 600 || 8000 }}
+          # Floors are ~85% of the last measured selection (2026-12-22:
+          # 11,975 PR / 15,685 full) so a broken marker expression or a
+          # collection collapse fails, while normal drift does not.
+          MIN_COUNT: ${{ github.event_name == 'pull_request' && 10000 || 14000 }}
           PERF_TIMINGS_JSON: perf/pytest-collect-timings.json
           JWT_SECRET_KEY: test-secret
           DATABASE_URL: sqlite:///./test.db
           PYTHONPATH: ${{ github.workspace }}/stock-screener-ui
-          # Pin sim until legacy-bound suites are subprocess-converted; remove per wave-4 plan.
-          BACKTEST_ENGINE: "sim"
           SKIP_ALEMBIC: "1"
       - name: Run unit tests (shard)
         run: |
@@ -200,8 +224,6 @@ jobs:
           JWT_SECRET_KEY: test-secret
           DATABASE_URL: sqlite:///./test.db
           PYTHONPATH: ${{ github.workspace }}/stock-screener-ui
-          # Pin sim until legacy-bound suites are subprocess-converted; remove per wave-4 plan.
-          BACKTEST_ENGINE: "sim"
           SKIP_ALEMBIC: "1"
       - name: Validate migration file integrity
         if: matrix.shard == 1
@@ -215,17 +237,32 @@ jobs:
           uv run --python 3.12 alembic upgrade head
         env:
           CI_MODE: "1"
+          # Dedicated throwaway DB: without this the step upgrades the shipped
+          # db/alphashri.db (the default URL); sharing test.db with the test run
+          # could hit tables created outside alembic.
+          DATABASE_URL: sqlite:///${{ runner.temp }}/migration_check.db
       - name: Validate migration status
         if: matrix.shard == 1
         run: |
           cd stock-screener-ui
-          # Skip alembic check on SQLite - SQLite batch mode doesn't preserve FK ondelete
-          if [[ "$DATABASE_URL" != sqlite* ]]; then
-            uv run --python 3.12 alembic check
-          fi
+          # Same throwaway SQLite DB as the upgrade step above. SQLite batch
+          # mode cannot detect FK ondelete drift, but alembic check still
+          # catches missing/extra tables, columns and indexes; a Postgres
+          # drift check would need a service container.
+          uv run --python 3.12 alembic check
         env:
           CI_MODE: "1"
-          DATABASE_URL: ${{ secrets.DATABASE_URL || 'sqlite:///./test.db' }}
+          DATABASE_URL: sqlite:///${{ runner.temp }}/migration_check.db
+      - name: Check OpenAPI spec is up to date
+        if: matrix.shard == 1
+        run: |
+          cd stock-screener-ui
+          uv run --python 3.12 python scripts/export_openapi.py --check
+        env:
+          CI_MODE: "1"
+          JWT_SECRET_KEY: test-secret
+          DATABASE_URL: sqlite:///./test.db
+          SKIP_ALEMBIC: "1"
       - name: Summarize pytest timings
         if: always()
         run: |
@@ -236,9 +273,11 @@ jobs:
             --input perf/pytest-collect-timings.json \
             --input perf/pytest-timings.json \
             --output perf/pytest-summary.json
+      # Warning-only budgets exit 0 on a miss; no continue-on-error, so a
+      # broken checker (bad JSON, missing budget file) is a real failure
+      # instead of being silently swallowed.
       - name: Check test budgets (warning only)
         if: always()
-        continue-on-error: true
         run: |
           cd stock-screener-ui
           uv run --python 3.12 python scripts/perf/check_test_budgets.py \
@@ -263,13 +302,28 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.2.5'
+      - name: Cache bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
       - run: cd stock-screener-ui && bun install --frozen-lockfile
       - run: cd stock-screener-ui && bun run lint
+      # The node:test scripts (E2E summarizer, evidence audit, shard planner)
+      # and the shared TS mocks are real tooling; they had tests but CI never
+      # ran them, so a broken planner could silently shard the E2E suite wrong.
+      - name: Test CI scripts
+        run: cd stock-screener-ui && bun run test:scripts
+      - name: Test shared mocks
+        run: cd stock-screener-ui && bun run test:mocks
+      - name: Validate E2E shard plan
+        # --check validates assignment invariants and warns (does not fail) when
+        # the duration manifest is stale; the planner decides what each shard runs.
+        run: cd stock-screener-ui && python3 scripts/ci/plan_e2e_shard.py --check
       - name: Typecheck app (TypeScript 7)
         run: cd stock-screener-ui && bun run typecheck
       - name: Typecheck tests ratchet
@@ -284,6 +338,12 @@ jobs:
         run: cd stock-screener-ui && bun x vitest run src/test/a11y-smoke.test.ts
       - name: Verify design-system coverage
         run: cd stock-screener-ui && bun run test:coverage:ui
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-playwright-
       - name: Install Playwright Chromium
         run: cd stock-screener-ui && bun x playwright install --with-deps chromium
       - name: Verify Storybook visual baseline
@@ -313,32 +373,60 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.2.5'
-      - run: cd stock-screener-ui && bun install --frozen-lockfile
-      - name: Run changed frontend test files (PR to develop only)
-        if: github.event_name == 'pull_request' && github.base_ref == 'develop'
+      - name: Find changed frontend test files (PR to develop only)
+        id: changed
         run: |
           cd stock-screener-ui
-          mkdir -p perf
           BASE="${{ github.event.pull_request.base.sha }}"
           # --diff-filter=d excludes deleted test files: a deleted test cannot run,
           # so a deletion-only PR must not trip the "changed but ran 0 tests" guard.
-          mapfile -t FILES < <(git diff --relative --name-only --diff-filter=d "$BASE...HEAD" -- 'src' | grep -E '\.(test|spec)\.(ts|tsx)$' || true)
-          if [ ${#FILES[@]} -eq 0 ]; then
-            echo "no changed frontend test files; full unit suite runs on PR-to-main/nightly"
-            exit 0
+          git diff --relative --name-only --diff-filter=d "$BASE...HEAD" -- 'src' \
+            > "$RUNNER_TEMP/changed-src.txt"
+          grep -E '\.(test|spec)\.(ts|tsx)$' "$RUNNER_TEMP/changed-src.txt" \
+            > "$RUNNER_TEMP/changed-tests.txt" || true
+          # A source-only edit used to run zero frontend tests. Map each changed
+          # source to its co-located test/spec sibling (the common layout here);
+          # this is the narrow mapping, not vitest's whole transitive closure.
+          while IFS= read -r file; do
+            case "$file" in *.test.ts|*.test.tsx|*.spec.ts|*.spec.tsx) continue;; esac
+            stem="${file%.*}"
+            for candidate in "$stem.test.ts" "$stem.test.tsx" "$stem.spec.ts" "$stem.spec.tsx"; do
+              if [ -f "$candidate" ]; then echo "$candidate" >> "$RUNNER_TEMP/changed-tests.txt"; fi
+            done
+          done < "$RUNNER_TEMP/changed-src.txt"
+          sort -u -o "$RUNNER_TEMP/changed-tests.txt" "$RUNNER_TEMP/changed-tests.txt"
+          COUNT=$(wc -l < "$RUNNER_TEMP/changed-tests.txt")
+          if [ "$COUNT" -eq 0 ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "no changed frontend test files (directly or co-located with a changed source); full unit suite runs on PR-to-main/nightly"
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "$COUNT changed frontend test files (changed tests + co-located siblings of changed sources)"
           fi
+      - name: Cache bun packages
+        if: steps.changed.outputs.found == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
+      - name: Install frontend deps
+        if: steps.changed.outputs.found == 'true'
+        run: cd stock-screener-ui && bun install --frozen-lockfile
+      - name: Run changed frontend test files (PR to develop only)
+        if: steps.changed.outputs.found == 'true'
+        run: |
+          cd stock-screener-ui
+          mkdir -p perf
+          mapfile -t FILES < "$RUNNER_TEMP/changed-tests.txt"
           bun x vitest run "${FILES[@]}" --reporter=verbose --reporter=json \
             --outputFile.json=perf/vitest-timings.json --dir src --exclude 'tests/e2e/**'
       - name: Guard changed frontend test files run (PR to develop only)
-        if: ${{ always() && github.event_name == 'pull_request' && github.base_ref == 'develop' }}
+        if: ${{ always() && steps.changed.outputs.found == 'true' }}
         run: |
           cd stock-screener-ui
           BASE="${{ github.event.pull_request.base.sha }}"
-          mapfile -t FILES < <(git diff --relative --name-only --diff-filter=d "$BASE...HEAD" -- 'src' | grep -E '\.(test|spec)\.(ts|tsx)$' || true)
-          if [ ${#FILES[@]} -eq 0 ]; then
-            echo "no changed frontend test files; guard passed"
-            exit 0
-          fi
+          mapfile -t FILES < "$RUNNER_TEMP/changed-tests.txt"
           TESTS=$(python3 -c 'import json; print(json.load(open("perf/vitest-timings.json")).get("numTotalTests", 0))' 2>/dev/null || echo 0)
           if [ "$TESTS" -eq 0 ]; then
             echo "::error::changed test files ran 0 tests although test files changed (base $BASE)"
@@ -354,9 +442,10 @@ jobs:
           python3 scripts/perf/summarize_vitest.py \
             --input perf/vitest-timings.json \
             --output perf/vitest-summary.json
+      # Warning-only budgets exit 0 on a miss; no continue-on-error, so a
+      # broken checker is a real failure instead of being silently swallowed.
       - name: Check test budgets (warning only)
         if: always()
-        continue-on-error: true
         run: |
           cd stock-screener-ui
           python3 scripts/perf/check_test_budgets.py \
@@ -387,11 +476,15 @@ jobs:
       PERF_TIER: frontend-full
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.2.5'
+      - name: Cache bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
       - run: cd stock-screener-ui && bun install --frozen-lockfile
       - name: Run unit tests (shard)
         run: |
@@ -406,9 +499,10 @@ jobs:
           python3 scripts/perf/summarize_vitest.py \
             --input perf/vitest-timings.json \
             --output perf/vitest-summary.json
+      # Warning-only budgets exit 0 on a miss; no continue-on-error, so a
+      # broken checker is a real failure instead of being silently swallowed.
       - name: Check test budgets (warning only)
         if: always()
-        continue-on-error: true
         run: |
           cd stock-screener-ui
           python3 scripts/perf/check_test_budgets.py \
@@ -425,20 +519,75 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  e2e-smoke:
-    name: E2E Smoke (34 tests)
+  # The production Rollup/Rolldown bundle was never built in CI: only Storybook
+  # was, and E2E starts the Vite dev server. Rollup-only failures (chunk
+  # cycles, CSS handling, unresolved dynamic imports) and bundle-size
+  # regressions could merge unseen, and the bundle budgets could never run
+  # because their reporter lives in vite.config.ts. Budgets are warning-only
+  # per perf/budgets.json, so this job publishes sizes but does not gate on a
+  # miss; the build itself must succeed.
+  frontend-build:
+    name: Frontend Production Build
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    if: github.event_name == 'pull_request' && (github.base_ref == 'develop' || github.base_ref == 'main')
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.2.5'
+      - name: Cache bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
+      - run: cd stock-screener-ui && bun install --frozen-lockfile
+      - name: Production build (runs the bundle-budget reporter)
+        run: cd stock-screener-ui && npx vite build
+      - name: Publish bundle sizes
+        run: |
+          cd stock-screener-ui
+          if [[ ! -f perf/bundle-sizes.json ]]; then
+            echo "::error::vite build did not emit perf/bundle-sizes.json"
+            exit 1
+          fi
+          {
+            echo '### Bundle sizes'
+            echo '```json'
+            cat perf/bundle-sizes.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload bundle sizes
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-sizes
+          path: stock-screener-ui/perf/bundle-sizes.json
+          if-no-files-found: error
+          retention-days: 14
+
+  e2e-smoke:
+    name: E2E Smoke (@smoke)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Develop-only: PR-to-main already runs the full E2E suite, so the smoke
+    # subset there was a duplicate. Full E2E stays main/push/nightly.
+    if: github.event_name == 'pull_request' && github.base_ref == 'develop'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.2.5'
+      - name: Cache bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-playwright-
       - run: cd stock-screener-ui && bun install --frozen-lockfile
       - name: Install Playwright browsers
         run: cd stock-screener-ui && npx playwright install chromium
@@ -506,10 +655,11 @@ jobs:
           echo "===== VITE LOG ====="
           cat /tmp/vite.log || true
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
           name: smoke-report
           path: stock-screener-ui/test-results/
+          if-no-files-found: warn
           retention-days: 7
 
   e2e-full:
@@ -526,10 +676,17 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.2.5'
+      - name: Cache bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-bun-
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('stock-screener-ui/bun.lock') }}
+          restore-keys: ${{ runner.os }}-playwright-
       - run: cd stock-screener-ui && bun install --frozen-lockfile
       - name: Install Playwright browsers
         run: cd stock-screener-ui && npx playwright install chromium
@@ -596,10 +753,11 @@ jobs:
           echo "===== VITE LOG ====="
           cat /tmp/vite.log || true
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
           name: e2e-report-shard-${{ matrix.shard }}
           path: stock-screener-ui/test-results/
+          if-no-files-found: warn
           retention-days: 7
       - name: Summarize failed E2E tests
         # GITHUB_STEP_SUMMARY is provided by Actions; the script never exits non-zero.

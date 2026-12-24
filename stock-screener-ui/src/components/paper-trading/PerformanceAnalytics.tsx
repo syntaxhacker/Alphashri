@@ -1,7 +1,7 @@
 import { createSignal, createEffect, Show } from "solid-js";
 import { Text, Loader, Center, SegmentedControl, Flex, typeSize } from "@/ui";
 import { useStoreSnapshot } from "./storeSnapshot";
-import { getPaperTradingState, subscribe } from "../../state/paperTrading";
+import { getPaperTradingState, subscribeToFields } from "../../state/paperTrading";
 import { fetchAnalytics } from "../../api/paperTrading";
 import { CompactPanel, CompactStat } from "../common/compact";
 import { EChartSolid } from "./EChartSolid";
@@ -159,7 +159,12 @@ function SummaryCards(props: { summary: AnalyticsData["summary"] }) {
 }
 
 export function PerformanceAnalytics() {
-  const state = useStoreSnapshot(subscribe, getPaperTradingState);
+  // Analytics-only slice: live price ticks (positions) must not re-run the
+  // four chart option builders below.
+  const state = useStoreSnapshot(
+    (callback) => subscribeToFields(["analyticsData", "analyticsLoading"], callback),
+    getPaperTradingState,
+  );
   const [daysBack, setDaysBack] = createSignal(30);
 
   createEffect(() => {

@@ -464,6 +464,32 @@ class TestAtr:
     def test_none_returns_empty_series(self):
         assert len(F.atr(None, period=2)) == 0
 
+    def test_series_is_memoized_per_frame_and_period(self, monkeypatch):
+        import trading.indicators as ti
+
+        real = ti.atr_first_bar
+        calls = []
+
+        def counting(*args, **kwargs):
+            calls.append(args)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(ti, "atr_first_bar", counting)
+        df = atr_frame()
+        first = F.atr(df, period=14)
+        assert F.atr(df, period=14).equals(first)
+        assert len(calls) == 1
+        F.atr(df, period=2)
+        assert len(calls) == 2
+        F.atr(atr_frame(), period=14)  # distinct frame identity: no sharing
+        assert len(calls) == 3
+
+    def test_memoized_series_equals_fresh_computation(self):
+        cached = F.atr(atr_frame(), period=14)
+        fresh = F.atr(atr_frame(), period=14)  # new frame: real recompute
+        assert cached.tolist() == pytest.approx(fresh.tolist())
+        assert list(cached.index) == list(fresh.index)
+
 
 class TestAtrValue:
     def test_last_ema_value(self):
@@ -934,6 +960,27 @@ class TestWindowMean:
 
     def test_skips_nan_like_pandas_mean(self):
         df = make_frame([10.0, np.nan, 30.0])
+        assert F.window_mean(df, 0, 2) == pytest.approx(20.0)
+
+    def test_reads_the_block_without_building_a_series(self, monkeypatch):
+        df = make_frame([10.0, 20.0, 30.0])
+
+        def boom(self, key):
+            raise AssertionError(f"unexpected Series build for {key!r}")
+
+        monkeypatch.setattr(pd.DataFrame, "__getitem__", boom)
+        assert F.window_mean(df, 0, 2) == pytest.approx(20.0)
+
+    def test_non_float_close_column_falls_back_to_pandas(self):
+        df = pd.DataFrame(
+            {
+                "open": [1, 2, 3],
+                "high": [2, 3, 4],
+                "low": [0, 1, 2],
+                "close": [10, 20, 30],
+                "volume": [1, 1, 1],
+            }
+        )
         assert F.window_mean(df, 0, 2) == pytest.approx(20.0)
 
 

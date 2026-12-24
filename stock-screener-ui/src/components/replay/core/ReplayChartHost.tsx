@@ -39,7 +39,7 @@ interface ReplayChartHostProps {
   /** controlled playing state — gates auto-follow + range-change repaints */
   playing: boolean;
   /** imperative handle for the parent (paint / fitContent) */
-  ref?: ReplayChartHandle | ((h: ReplayChartHandle) => void);
+  ref?: (h: ReplayChartHandle) => void;
 }
 
 export default function ReplayChartHost(props: ReplayChartHostProps) {
@@ -70,8 +70,9 @@ export default function ReplayChartHost(props: ReplayChartHostProps) {
       if (!disposed) chartRef?.timeScale().fitContent();
     },
   };
-  if (typeof props.ref === "function") props.ref(handle);
-  else if (props.ref) props.ref = handle;
+  // Callback ref only: props are read-only in Solid, so the old
+  // `props.ref = handle` branch never reached the parent and is gone.
+  props.ref?.(handle);
 
   const tickState: { lastDay: string } = { lastDay: "" };
 

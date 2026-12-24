@@ -48,9 +48,9 @@ def _counting_json_load(monkeypatch):
     calls: list[Path] = []
     real_load = json.load
 
-    def counting_load(handle):
+    def counting_load(handle, **kwargs):
         calls.append(Path(handle.name))
-        return real_load(handle)
+        return real_load(handle, **kwargs)
 
     monkeypatch.setattr(instrument_master.json, "load", counting_load)
     return calls

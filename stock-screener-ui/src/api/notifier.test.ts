@@ -10,6 +10,7 @@ vi.mock("../state/auth", () => ({
 import {
   canonicalIndexName,
   fetchIndexAlerts,
+  fetchNotifierEvents,
   indexAlertRequestItem,
   newIndexAlertId,
   parseIndexAlertsResponse,
@@ -307,6 +308,29 @@ describe("index alert client calls", () => {
 
     const thirdInit = mockFetchWithAuth.mock.calls[2][1] as RequestInit | undefined;
     expect(thirdInit?.headers).toBeUndefined();
+  });
+
+  it("caps the GET-ETag cache so paged event URLs cannot grow it forever", async () => {
+    mockFetchWithAuth.mockResolvedValue(
+      jsonResponse(
+        { events: [], unread_count: 0, next_cursor: null },
+        { headers: { ETag: '"v1"' } },
+      ),
+    );
+
+    for (let i = 0; i <= 50; i++) {
+      await fetchNotifierEvents({ cursor: `cursor-${i}` });
+    }
+
+    // Oldest URL was evicted: it revalidates from scratch.
+    await fetchNotifierEvents({ cursor: "cursor-0" });
+    const [, evictedInit] = mockFetchWithAuth.mock.calls.at(-1) as [string, RequestInit];
+    expect(evictedInit.headers).toBeUndefined();
+
+    // Most recent URL still revalidates with its stored ETag.
+    await fetchNotifierEvents({ cursor: "cursor-50" });
+    const [, recentInit] = mockFetchWithAuth.mock.calls.at(-1) as [string, RequestInit];
+    expect(recentInit.headers).toEqual({ "If-None-Match": '"v1"' });
   });
 });
 

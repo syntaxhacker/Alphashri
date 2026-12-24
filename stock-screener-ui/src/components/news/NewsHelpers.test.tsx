@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import "@testing-library/jest-dom/vitest";
-import { ArticleSymbols, NewsFilterControls, NewsItemCard, NewsListContent } from "./NewsHelpers";
+import { ArticleSymbols, ArticleView, NewsFilterControls, NewsItemCard, NewsListContent } from "./NewsHelpers";
 import { TestWrapper } from "@/test-utils/renderWithProviders";
 import type { NewsItem, NewsSymbol } from "./news-types";
 
@@ -247,5 +247,48 @@ describe("news copy and controls", () => {
     expect(button).toHaveAccessibleName("4 unread — mark all as read");
     await fireEvent.click(button);
     expect(onMarkAllRead).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ArticleView source link", () => {
+  afterEach(() => cleanup());
+
+  it("never renders a javascript: source URL as a link", () => {
+    render(
+      () => (
+        <ArticleView
+          article={{ ...sourceArticle("Reuters"), sourceUrl: "javascript:alert(1)" }}
+          content={null}
+          loading={false}
+          error={null}
+          onBack={() => {}}
+          onClose={() => {}}
+          onSymbolClick={() => {}}
+        />
+      ),
+      { wrapper: TestWrapper },
+    );
+    expect(screen.queryByText(/Open Original/)).not.toBeInTheDocument();
+  });
+
+  it("still renders an https source URL", () => {
+    render(
+      () => (
+        <ArticleView
+          article={{ ...sourceArticle("Reuters"), sourceUrl: "https://example.com/story" }}
+          content={null}
+          loading={false}
+          error={null}
+          onBack={() => {}}
+          onClose={() => {}}
+          onSymbolClick={() => {}}
+        />
+      ),
+      { wrapper: TestWrapper },
+    );
+    expect(screen.getByText(/Open Original/).closest("a")).toHaveAttribute(
+      "href",
+      "https://example.com/story",
+    );
   });
 });

@@ -534,6 +534,14 @@ function createMockPosition(overrides: Partial<Position> = {}): Position {
   };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 describe("fetchPositions", () => {
   afterEach(() => {
     vi.clearAllMocks();
@@ -542,6 +550,7 @@ describe("fetchPositions", () => {
     state.error = null;
     state.positionsError = null;
     state.loading = false;
+    state.positionsLoading = false;
   });
 
   it("keeps prior positions as stale data and sets positionsError when the refresh fails", async () => {
@@ -558,7 +567,7 @@ describe("fetchPositions", () => {
     expect(getOptionsState().positions).toEqual([kept]);
     expect(getOptionsState().positionsError).toContain("UPSTOX_ANALYTICS_TOKEN");
     expect(getOptionsState().error).toBeNull();
-    expect(getOptionsState().loading).toBe(false);
+    expect(getOptionsState().positionsLoading).toBe(false);
   });
 
   it("keeps a positions auth failure out of the chain error (analytics reads still work)", async () => {
@@ -574,7 +583,7 @@ describe("fetchPositions", () => {
     expect(getOptionsState().positions).toEqual([kept]);
     expect(getOptionsState().error).toBeNull();
     expect((getOptionsState() as any).positionsError).toBe("Reconnect Upstox in Settings");
-    expect(getOptionsState().loading).toBe(false);
+    expect(getOptionsState().positionsLoading).toBe(false);
   });
 
   it("treats a typed upstox_auth_required 401 as quiet empty positions, with no console.error", async () => {
@@ -592,7 +601,7 @@ describe("fetchPositions", () => {
     expect(getOptionsState().positions).toEqual([]);
     expect(getOptionsState().positionsError).toBeNull();
     expect(getOptionsState().error).toBeNull();
-    expect(getOptionsState().loading).toBe(false);
+    expect(getOptionsState().positionsLoading).toBe(false);
     expect(consoleSpy).not.toHaveBeenCalled();
     consoleSpy.mockRestore();
   });
@@ -609,6 +618,41 @@ describe("fetchPositions", () => {
     expect(getOptionsState().positions).toEqual([fresh]);
     expect(getOptionsState().positionsError).toBeNull();
     expect(getOptionsState().error).toBe("CHAIN-SENTINEL");
+  });
+
+  it("does not clear an in-flight chain spinner when a positions read settles", async () => {
+    const state = getOptionsState() as any;
+    state.loading = true;
+    const pending = deferred<{ status: string; positions: Position[] }>();
+    vi.mocked(getPositions).mockReturnValueOnce(pending.promise);
+
+    const read = fetchPositions();
+    expect(getOptionsState().positionsLoading).toBe(true);
+
+    pending.resolve({ status: "ok", positions: [createMockPosition()] });
+    await read;
+
+    expect(getOptionsState().positionsLoading).toBe(false);
+    expect(getOptionsState().loading).toBe(true);
+  });
+
+  it("keeps the newest positions when an older read settles last", async () => {
+    const older = deferred<{ status: string; positions: Position[] }>();
+    const newer = deferred<{ status: string; positions: Position[] }>();
+    vi.mocked(getPositions)
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+
+    const first = fetchPositions();
+    const second = fetchPositions();
+
+    newer.resolve({ status: "ok", positions: [createMockPosition({ trading_symbol: "NEW" })] });
+    await second;
+    older.resolve({ status: "ok", positions: [createMockPosition({ trading_symbol: "OLD" })] });
+    await first;
+
+    expect(getOptionsState().positions.map((p) => p.trading_symbol)).toEqual(["NEW"]);
+    expect(getOptionsState().positionsLoading).toBe(false);
   });
 });
 
@@ -812,5 +856,53 @@ describe("fetchChain underlying-switch race", () => {
     expect(getOptionsState().spotPrice).toBeNull();
     expect(getOptionsState().summary).toBeUndefined();
     expect(getOptionsState().levels).toBeNull();
+  });
+});
+
+describe("equal-content writes stay quiet", () => {
+  beforeEach(() => {
+    __resetOptionsStore();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    __resetOptionsStore();
+    vi.clearAllMocks();
+  });
+
+  it("does not notify filters or expiry subscribers when the value is unchanged", () => {
+    const onFilters = vi.fn();
+    const onExpiry = vi.fn();
+    const offFilters = subscribeToFields(["filters"], onFilters);
+    const offExpiry = subscribeToFields(["selectedExpiry"], onExpiry);
+    try {
+      setExpiry("2026-02-27");
+      setExpiry("2026-02-27");
+      expect(onExpiry).toHaveBeenCalledTimes(1);
+
+      setFilters({ optionType: "CE" });
+      // Re-applying the same values still builds a fresh filters object.
+      setFilters({});
+      expect(onFilters).toHaveBeenCalledTimes(1);
+
+      resetFilters();
+      resetFilters();
+      expect(onFilters).toHaveBeenCalledTimes(2);
+    } finally {
+      offFilters();
+      offExpiry();
+    }
+  });
+
+  it("does not re-notify the error field for the same failure twice", async () => {
+    const onError = vi.fn();
+    const off = subscribeToFields(["error"], onError);
+    try {
+      await fetchChain();
+      await fetchChain();
+      expect(onError).toHaveBeenCalledTimes(1);
+    } finally {
+      off();
+    }
   });
 });

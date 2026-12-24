@@ -11,6 +11,7 @@ Run with: python sector_contributors_api.py
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from datetime import datetime, timedelta
+import os
 import pandas as pd
 import numpy as np
 import sys
@@ -368,4 +369,7 @@ if __name__ == '__main__':
     print("\nStarting server on http://localhost:5555")
     print("=" * 70)
 
-    app.run(host='0.0.0.0', port=5555, debug=True)
+    # Local-only, no interactive debugger: this process serves live broker data
+    # and the Werkzeug console would be remote code execution if the port is
+    # ever reachable. Deliberate LAN exposure needs an explicit host override.
+    app.run(host=os.environ.get('SECTOR_API_HOST', '127.0.0.1'), port=5555, debug=False)

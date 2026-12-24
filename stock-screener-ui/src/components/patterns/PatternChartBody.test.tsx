@@ -568,6 +568,24 @@ describe("PatternChartBody", () => {
     expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
     expect(screen.queryByText("No chart data")).toBeNull();
     expect(screen.queryByTestId("chart-empty-reason")).toBeNull();
+    expect(screen.queryByTestId("chart-error-retry")).toBeNull();
+  });
+
+  test("painted-candles error banner offers Retry when the host provides onRetry", () => {
+    const onRetry = vi.fn();
+    render(() => (
+      <PatternChartBody
+        hit={HIT}
+        candles={CANDLES}
+        chartError="request_failed"
+        chartNote="Could not refresh IRCON 1D."
+        onRetry={onRetry}
+      />
+    ));
+    fireEvent.click(screen.getByTestId("chart-error-retry"));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    // The painted series stays in place while the retry is requested.
+    expect(screen.getByTestId("pattern-tv-stub")).toHaveAttribute("data-candle-count", "2");
   });
 
   // V462: header rows are stacked — symbol alone, then pattern+badges, then
@@ -604,6 +622,27 @@ describe("PatternChartBody", () => {
     expect(name).toHaveAttribute("title", "Ascending Channel");
     expect(meta.className).toContain("flex-wrap");
     expect(within(meta).getByTestId("patterns-panel-badges")).toBeInTheDocument();
+  });
+
+  test("dock header anatomy: direction, status, unit confidence, market price/change and fixed slots", () => {
+    render(() => (
+      <PatternChartBody
+        hit={{ ...HIT, direction: "bearish", status: "forming", confidence: 78.4367, last_close: 120, day_change_pct: 2.5 }}
+        candles={CANDLES}
+      />
+    ));
+    const badges = screen.getByTestId("patterns-panel-badges");
+    expect(within(badges).getByTestId("patterns-panel-direction")).toHaveTextContent("▼");
+    expect(within(badges).getByTestId("patterns-status-forming")).toHaveTextContent("FORMING");
+    const confidence = screen.getByTestId("patterns-confidence-value");
+    expect(confidence).toHaveTextContent("78.4%");
+    expect(confidence.className).toContain("tabular-nums");
+    expect(confidence.className).toContain("w-11");
+    expect(screen.getByTestId("patterns-close-price")).toHaveTextContent("₹120.00");
+    const change = screen.getByTestId("patterns-close-change");
+    expect(change).toHaveTextContent("+2.50%");
+    expect(change.className).toContain("tabular-nums");
+    expect(change.className).toContain("w-14");
   });
 
   test("fullscreen panel symbol links to TradingView", () => {

@@ -90,6 +90,26 @@ logger = logging.getLogger(__name__)
 # api/news/news_poller.py's poller_logger.setLevel(logging.INFO).
 logger.setLevel(logging.INFO)
 
+# Bounded bulk reads (#3): loaders that must still see every row fetch in
+# fixed windows instead of materialising one unbounded ``.all()``.
+_READ_WINDOW = 1000
+
+
+def _stream_rows(query: Any, batch_size: Optional[int] = None) -> Iterable[Any]:
+    """Iterate ``query`` in bounded fetch windows (all rows, no truncation).
+
+    ``yield_per`` caps the rows fetched per round trip (driver cursor /
+    ``fetchmany``), so peak fetched rows stay O(window) instead of O(table)
+    while every row is consumed exactly once. Test doubles without the
+    option fall back to plain iteration.
+    """
+    size = _READ_WINDOW if batch_size is None else int(batch_size)
+    try:
+        streamed = query.execution_options(yield_per=size)
+    except (AttributeError, TypeError):
+        streamed = query
+    yield from streamed
+
 # V498 schema (db/models/notifier.py). Imported defensively so this module
 # stays importable while the schema lane is in flight; the Db store and
 # create_event raise a clear dependency error if it is unavailable.
@@ -297,24 +317,36 @@ class DbDetectorStateStore:
         self._pending: dict[str, tuple[str, Optional[datetime]]] = {}
 
     def preload(self, prefixes: Iterable[str]) -> None:
-        """Load every state row whose key starts with one of ``prefixes``."""
+        """Load every state row whose key starts with one of ``prefixes``.
+
+        Keyset windows over the ``state_key`` PK: each fetch is capped at
+        ``_READ_WINDOW`` rows instead of materialising the whole namespace.
+        """
         wanted = tuple(str(prefix) for prefix in prefixes if prefix)
         if not wanted:
             return
-        rows = (
-            self._db.query(NotifierDetectorState)
-            .filter(
+        preloaded: dict[str, dict[str, Any]] = {}
+        last_key: Optional[str] = None
+        while True:
+            query = self._db.query(NotifierDetectorState).filter(
                 or_(*[NotifierDetectorState.state_key.startswith(prefix) for prefix in wanted])
             )
-            .all()
-        )
-        preloaded: dict[str, dict[str, Any]] = {}
-        for row in rows:
-            preloaded[str(row.state_key)] = {
-                "payload_json": row.payload_json,
-                "expires_at": row.expires_at,
-                "row": row,
-            }
+            if last_key is not None:
+                query = query.filter(NotifierDetectorState.state_key > last_key)
+            rows = (
+                query.order_by(NotifierDetectorState.state_key)
+                .limit(_READ_WINDOW)
+                .all()
+            )
+            for row in rows:
+                preloaded[str(row.state_key)] = {
+                    "payload_json": row.payload_json,
+                    "expires_at": row.expires_at,
+                    "row": row,
+                }
+            if len(rows) < _READ_WINDOW:
+                break
+            last_key = str(rows[-1].state_key)
         self._preloaded = preloaded
         self._preload_prefixes = wanted
         self._pending = {}
@@ -902,13 +934,21 @@ def _telegram_recipients(
     else:
         rows = cache.get("global_rows") if cache is not None else None
         if rows is None:
-            rows = (
-                db.query(UserSavedConfig)
-                .filter(
-                    UserSavedConfig.scope == PREFS_SCOPE,
-                    UserSavedConfig.name == "",
+            # One row per user: the window bounds each fetch, the recipient
+            # set itself is inherently O(users) (it is the fan-out target).
+            rows = list(
+                _stream_rows(
+                    db.query(UserSavedConfig)
+                    .with_entities(
+                        UserSavedConfig.user_id,
+                        UserSavedConfig.version,
+                        UserSavedConfig.config,
+                    )
+                    .filter(
+                        UserSavedConfig.scope == PREFS_SCOPE,
+                        UserSavedConfig.name == "",
+                    )
                 )
-                .all()
             )
             if cache is not None:
                 # Every global event in the batch sees the same table read.
@@ -1027,6 +1067,12 @@ def _publish_sse_after_commit(created_events: Any) -> None:
 # Input loaders (in-process; no HTTP self-calls)
 # --------------------------------------------------------------------------- #
 _TV_COOKIES_WARNED_UNIVERSES: set[str] = set()
+# A missing-cookie config fault does not heal within a tick, so a failed
+# universe backs off for _TV_COOKIES_RETRY_SEC instead of re-running the
+# snapshot every interval (the wasted-work half of #10). One warning per
+# failure episode; the detailed traceback stays at debug level.
+_TV_COOKIES_BACKOFF: dict[str, float] = {}
+_TV_COOKIES_RETRY_SEC = 300
 
 
 def _is_tv_cookies_unavailable(exc: BaseException) -> bool:
@@ -1607,14 +1653,19 @@ def load_watch_items(
         from api.notifier.watch_rules import normalise_watchlist_payload
         from db.models import UserSavedConfig
 
-        rows = (
-            db.query(UserSavedConfig)
-            .with_entities(UserSavedConfig.user_id, UserSavedConfig.version, UserSavedConfig.config)
-            .filter(
-                UserSavedConfig.scope == WATCHLIST_SCOPE,
-                UserSavedConfig.name == "",
+        rows = list(
+            _stream_rows(
+                db.query(UserSavedConfig)
+                .with_entities(
+                    UserSavedConfig.user_id,
+                    UserSavedConfig.version,
+                    UserSavedConfig.config,
+                )
+                .filter(
+                    UserSavedConfig.scope == WATCHLIST_SCOPE,
+                    UserSavedConfig.name == "",
+                )
             )
-            .all()
         )
     except Exception:
         if not _WATCH_CACHE["failure_logged"]:
@@ -1890,14 +1941,19 @@ def load_index_alerts(db: Any, now: Optional[datetime] = None) -> list[dict[str,
         from api.notifier.watch_rules import normalise_index_alerts_payload
         from db.models import UserSavedConfig
 
-        rows = (
-            db.query(UserSavedConfig)
-            .with_entities(UserSavedConfig.user_id, UserSavedConfig.version, UserSavedConfig.config)
-            .filter(
-                UserSavedConfig.scope == INDEX_ALERTS_SCOPE,
-                UserSavedConfig.name == "",
+        rows = list(
+            _stream_rows(
+                db.query(UserSavedConfig)
+                .with_entities(
+                    UserSavedConfig.user_id,
+                    UserSavedConfig.version,
+                    UserSavedConfig.config,
+                )
+                .filter(
+                    UserSavedConfig.scope == INDEX_ALERTS_SCOPE,
+                    UserSavedConfig.name == "",
+                )
             )
-            .all()
         )
     except Exception:
         if not _INDEX_ALERT_CACHE.get("failure_logged"):
@@ -3213,6 +3269,10 @@ def tick_snapshot_detectors(
     if not session_open:
         summary.update({"skipped": True, "reason": "market_closed"})
         return summary
+    if time.monotonic() < float(_TV_COOKIES_BACKOFF.get(universe) or 0.0):
+        # Backoff after a missing-cookie fault: skip before any snapshot work.
+        summary.update({"skipped": True, "reason": "tv_cookies_unavailable"})
+        return summary
 
     fn = snapshot_fn or _default_snapshot
     try:
@@ -3222,23 +3282,34 @@ def tick_snapshot_detectors(
     except Exception:  # pragma: no cover - snapshot module is a hard dep
         limit = 4000
     try:
-        envelope = fn(universe, limit)
-    except TypeError:
-        envelope = fn(universe)  # tolerate one-arg test doubles
+        try:
+            envelope = fn(universe, limit)
+        except TypeError:  # tolerate one-arg test doubles
+            envelope = fn(universe)
     except Exception as exc:
         if _is_tv_cookies_unavailable(exc):
+            _TV_COOKIES_BACKOFF[universe] = time.monotonic() + _TV_COOKIES_RETRY_SEC
             if universe not in _TV_COOKIES_WARNED_UNIVERSES:
                 _TV_COOKIES_WARNED_UNIVERSES.add(universe)
                 logger.warning(
                     "notifier snapshot tick skipped for universe=%s: TradingView cookies unavailable; "
-                    "skipping this universe until cookies are configured (suppressing repeats)",
+                    "retrying in %ds and suppressing repeats until they are configured",
                     universe,
+                    _TV_COOKIES_RETRY_SEC,
                 )
+            # Full detail (including the traceback) stays at debug: the
+            # warning above is the only operator-facing line per episode.
+            logger.debug(
+                "notifier snapshot TV cookies detail universe=%s", universe, exc_info=True
+            )
             summary.update({"skipped": True, "reason": "tv_cookies_unavailable"})
             return summary
         logger.warning("notifier snapshot tick failed for universe=%s", universe, exc_info=True)
         summary.update({"skipped": True, "reason": "snapshot_error"})
         return summary
+    # Cookies worked: a later failure starts a fresh warning episode.
+    _TV_COOKIES_BACKOFF.pop(universe, None)
+    _TV_COOKIES_WARNED_UNIVERSES.discard(universe)
 
     if not isinstance(envelope, Mapping):
         summary.update({"skipped": True, "reason": "snapshot_error"})
@@ -3553,12 +3624,11 @@ def tick_snapshot_detectors(
                 _bounded_dedupe_key(str(c.get("dedupe_key")))
                 for c in watch_candidates
             ]
-            _existing_keys = {
-                str(k)
-                for (k,) in db.query(NotifierEvent.dedupe_key)
-                .filter(NotifierEvent.dedupe_key.in_(_watch_keys))
-                .all()
-            }
+            # Chunked IN windows (_EVENT_DEDUPE_CHUNK), same bound as the
+            # pre-emit dedupe check: the watch candidate list is capped at
+            # WATCH_MAX_EVALUATED_PER_TICK, but one flat IN() would still be a
+            # single unbounded fetch (and a SQLite parameter-limit risk).
+            _existing_keys = _existing_dedupe_keys(db, _watch_keys)
             _seen = set(_existing_keys)
             _created_sim = 0
             for _idx, _cand in enumerate(emit_candidates):
@@ -4063,7 +4133,7 @@ def tick_pattern_detectors(
         # ORM PatternHit objects and to_dict() overhead per job. payload_json is
         # included only so trigger_levels/pct_to_trigger can read trendlines/pivots
         # (used by detect_pattern_transitions) without materializing ORM entities.
-        hit_rows = (
+        hit_rows = _stream_rows(
             db.query(
                 PatternHit.symbol,
                 PatternHit.timeframe,
@@ -4077,9 +4147,7 @@ def tick_pattern_detectors(
                 PatternHit.confidence,
                 PatternHit.range_pos,
                 PatternHit.payload_json,
-            )
-            .filter(PatternHit.job_id == job.id)
-            .all()
+            ).filter(PatternHit.job_id == job.id)
         )
         hit_dicts: list[dict] = []
         for row in hit_rows:
@@ -4327,19 +4395,23 @@ def _load_watch_sma_rules(db: Any) -> tuple[list[dict[str, Any]], int]:
     """
     from db.models import UserSavedConfig
 
-    rows = (
+    rows = _stream_rows(
         db.query(UserSavedConfig)
-        .with_entities(UserSavedConfig.user_id, UserSavedConfig.version, UserSavedConfig.config)
+        .with_entities(
+            UserSavedConfig.user_id,
+            UserSavedConfig.version,
+            UserSavedConfig.config,
+        )
         .filter(
             UserSavedConfig.scope == WATCHLIST_SCOPE,
             UserSavedConfig.name == "",
         )
-        .all()
+        .order_by(UserSavedConfig.user_id)
     )
     infos: list[dict[str, Any]] = []
     dropped = 0
     seen: set[tuple[Any, str]] = set()
-    for row in sorted(rows or [], key=lambda r: (str(getattr(r, "user_id", "")),)):
+    for row in rows:
         user_id = getattr(row, "user_id", None)
         config = getattr(row, "config", None)
         if user_id is None or not isinstance(config, Mapping):

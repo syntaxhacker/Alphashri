@@ -1,4 +1,4 @@
-import { createMemo, createEffect, createSignal, onMount, For, Show, onCleanup, type JSX } from "solid-js";
+import { createMemo, createEffect, createSignal, onMount, For, Show, onCleanup, lazy, type JSX } from "solid-js";
 import {
   Select,
   NumberInput,
@@ -20,7 +20,14 @@ import { patternStrategyToParams } from "../../config/patternStrategy";
 import type { SavedPatternStrategy } from "../../types/patternStrategy";
 import { ParamInput } from "./ParamInput";
 import { SymbolChips } from "./SymbolChips";
-import { PatternStrategyConfigPanel } from "./PatternStrategyConfigPanel";
+import { LazyBoundary } from "@/components/common/LazyBoundary";
+
+// Pattern-trade is not the default strategy, so the whole pattern strategy
+// editor (panel + builder) stays out of the route chunk until that strategy is
+// actually selected. The Show below already gates the render.
+const PatternStrategyConfigPanel = lazy(() =>
+  import("./PatternStrategyConfigPanel").then((m) => ({ default: m.PatternStrategyConfigPanel })),
+);
 interface BacktestConfigProps {
   strategies: Strategy[];
   variations: StrategyVariation[];
@@ -546,11 +553,13 @@ export function BacktestConfig(props: BacktestConfigProps) {
             aria-disabled={props.isRunning || undefined}
             className={props.isRunning ? "opacity-50" : undefined}
           >
-            <PatternStrategyConfigPanel
-              params={props.params}
-              onApplyPatternStrategy={handleApplyPatternStrategy}
-              onRun={props.onRun}
-            />
+            <LazyBoundary label="pattern strategy editor">
+              <PatternStrategyConfigPanel
+                params={props.params}
+                onApplyPatternStrategy={handleApplyPatternStrategy}
+                onRun={props.onRun}
+              />
+            </LazyBoundary>
           </Box>
         }
       >

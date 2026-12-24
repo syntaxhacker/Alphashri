@@ -8,11 +8,14 @@ Call endpoint functions directly, passing every Query param explicitly
 import pandas as pd
 import pytest
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import patch
+
+from fastapi import HTTPException
 
 from config import IST
 import api.poc_nq as poc_nq
-from api.poc_nq import get_tick_replay, get_smc_ifvg, get_smc_trades, get_nq
+from api.poc_nq import get_tick_replay, get_smc_ifvg, get_smc_trades, get_nq, get_replay
 from scripts.smc_tick_eval import build_1m_bars as real_build_1m_bars
 from trading.vwap_orb import compute_or_window
 
@@ -313,3 +316,25 @@ class TestGetSmcTrades:
         assert res["delayed"] is True
         assert res["as_of"] is None
         assert res["trades"] == []
+
+
+class TestGetReplayErrors:
+    """Error paths are HTTP status codes, not 200 bodies carrying ``error``."""
+
+    def test_unknown_strategy_is_404(self):
+        with pytest.raises(HTTPException) as exc:
+            get_replay("no-such-strategy", SimpleNamespace(query_params={}))
+        assert exc.value.status_code == 404
+        assert exc.value.detail["code"] == "unknown_strategy"
+
+    def test_missing_date_is_400(self):
+        with pytest.raises(HTTPException) as exc:
+            get_replay("smc-ifvg", SimpleNamespace(query_params={}))
+        assert exc.value.status_code == 400
+        assert exc.value.detail["code"] == "invalid_date"
+
+    def test_unparseable_date_is_400(self):
+        with pytest.raises(HTTPException) as exc:
+            get_replay("smc-ifvg", SimpleNamespace(query_params={"date": "not-a-date"}))
+        assert exc.value.status_code == 400
+        assert exc.value.detail["code"] == "invalid_date"

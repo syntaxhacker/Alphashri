@@ -72,9 +72,11 @@ function makeModel(overrides: Partial<ResultsViewModel> = {}): ResultsViewModel 
 describe("ResultsView Matrix-All TF-columns dock wiring", () => {
   afterEach(() => cleanup());
 
-  test("one union row carries one chip per timeframe column", () => {
+  test("one union row carries one chip per timeframe column", async () => {
     render(() => <ResultsView model={makeModel()} />);
 
+    // The matrix is a lazy() import; the first render in this file must await it.
+    expect(await screen.findByTestId("patterns-tfcol-row-IRCON")).toBeInTheDocument();
     expect(screen.getAllByTestId("patterns-tfcol-row-IRCON")).toHaveLength(1);
     expect(
       within(screen.getByTestId("patterns-tfcell-IRCON-5m")).getByRole("button"),

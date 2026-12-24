@@ -41,6 +41,11 @@ const HEADER_COLUMN_LABELS: Record<string, string> = {
   to_trigger: "To trigger",
 };
 
+/** True for a sortable pattern-list header column id (the URL `tsort=` allowlist). */
+export function isHeaderSortColumn(id: string): boolean {
+  return Object.prototype.hasOwnProperty.call(HEADER_COLUMN_LABELS, id);
+}
+
 /**
  * Primary header sort → rail sort key, where one exists. This is the exact
  * inverse of `sortingFor` (seeded direction only); everything else is lossy:
@@ -78,8 +83,9 @@ export function headerSortLabel(entry: SortEntry): string {
 /**
  * Pseudo rail-sort values for header sorts with no rail equivalent. They
  * exist only inside the Filters modal draft (never written to
- * `filters.sort`/URL — see `resolvedRailSort`), so the modal can show the
- * table's current sort today instead of pretending the rail sort is live.
+ * `filters.sort` or the URL `tsort=` — see `resolvedRailSort`), so the modal
+ * can show the table's current sort today instead of pretending the rail sort
+ * is live.
  */
 export const HEADER_SORT_PSEUDO_PREFIX = "__header__:";
 

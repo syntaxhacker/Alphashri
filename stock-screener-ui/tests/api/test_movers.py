@@ -23,6 +23,8 @@ from api.reports_api.movers import (
     router,
 )
 
+pytestmark = pytest.mark.unit
+
 
 class TestConstituents:
     """Test that constituent lists and weights are well-formed."""
@@ -148,6 +150,36 @@ class TestFetchQuotes:
             with patch("api.reports_api.movers.get", side_effect=Exception("HTTP 500")):
                 quotes = await _fetch_quotes(["HDFCBANK"])
                 assert quotes == {}
+
+    @pytest.mark.asyncio
+    async def test_blocking_key_lookup_does_not_starve_loop(self, monkeypatch):
+        import asyncio
+        import time
+
+        from api.reports_api import movers
+
+        def blocking_keys(symbols):
+            time.sleep(0.5)
+            return {"HDFCBANK": "NSE_EQ|HDFCBANK"}
+
+        monkeypatch.setattr(movers, "token_with_source", lambda: ("test-token", "test"))
+        monkeypatch.setattr(movers, "_resolve_instrument_keys", blocking_keys)
+        monkeypatch.setattr(movers, "get", lambda *a, **k: {"data": {}})
+
+        order = []
+        task = asyncio.ensure_future(_fetch_quotes(["HDFCBANK"]))
+
+        async def watch():
+            await task
+            order.append("run")
+
+        watcher = asyncio.ensure_future(watch())
+        await asyncio.sleep(0.05)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        order.append("probe")
+        await watcher
+        assert order == ["probe", "run"]
 
 
 class TestEndpoint:

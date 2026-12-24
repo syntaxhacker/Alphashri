@@ -67,7 +67,7 @@ describe("FilterModal responsive filter layout", () => {
     vi.unstubAllGlobals();
   });
 
-  test("1600: the four task groups keep the three-column track contract", () => {
+  test("1600: the four task groups keep the three-column track contract", async () => {
     // The old single scroll stacked ~20 sections; the sheet now groups them
     // into four tasks, each on the same min-track grid the modal was sized for.
     const contentPx = FILTER_MODAL_MAX_WIDTH_PX - FILTER_MODAL_CONTENT_INSET_PX;
@@ -85,6 +85,8 @@ describe("FilterModal responsive filter layout", () => {
     );
 
     render(() => <FilterModal model={makeModel()} />);
+    // The rail mounts one task after open (deferred paint); wait for it.
+    await screen.findByTestId("patterns-filter-rail");
     const modal = screen.getByTestId("patterns-filter-modal");
     const grid = within(modal).getByTestId("patterns-filter-rail-grid");
     expect(grid.parentElement?.className).toContain("@container");
@@ -111,11 +113,12 @@ describe("FilterModal responsive filter layout", () => {
     expect(within(priceVolume).getByTestId("patterns-filter-min-base")).toBeInTheDocument();
   });
 
-  test("tablet width wraps each group to two columns", () => {
+  test("tablet width wraps each group to two columns", async () => {
     const contentPx = 768 - FILTER_MODAL_CONTENT_INSET_PX;
     expect(filterRailColumnCount(contentPx)).toBe(2);
 
     render(() => <FilterModal model={makeModel()} />);
+    await screen.findByTestId("patterns-filter-rail");
     for (const section of FILTER_SECTIONS) {
       expect(groupGrid(`patterns-filter-group-${section.id}`).className).toContain(
         "@2xl:grid-cols-2",
@@ -125,10 +128,11 @@ describe("FilterModal responsive filter layout", () => {
     expect(priceVolume).toContainElement(screen.getByTestId("patterns-filter-advanced"));
   });
 
-  test("390: one column keeps every control in the single labelled scroll port", () => {
+  test("390: one column keeps every control in the single labelled scroll port", async () => {
     expect(filterRailColumnCount(390 - FILTER_MODAL_CONTENT_INSET_PX)).toBe(1);
 
     render(() => <FilterModal model={makeModel()} />);
+    await screen.findByTestId("patterns-filter-rail");
     const modal = screen.getByTestId("patterns-filter-modal");
     expect(groupGrid("patterns-filter-group-patterns").className).toContain("grid-cols-1");
 
@@ -156,8 +160,9 @@ describe("FilterModal responsive filter layout", () => {
     expect(cue).toHaveTextContent("Scroll for more ↓");
   });
 
-  test("the sticky nav marks the clicked task", () => {
+  test("the sticky nav marks the clicked task", async () => {
     render(() => <FilterModal model={makeModel()} />);
+    await screen.findByTestId("patterns-filter-rail");
     const signals = screen.getByTestId("patterns-filter-section-signals");
     fireEvent.click(signals);
     expect(signals).toHaveAttribute("aria-current", "location");
@@ -218,6 +223,43 @@ describe("FilterModal responsive filter layout", () => {
     );
   });
 
+  test("first load and failed load never claim '0 results shown' in the footer", () => {
+    const loading = {
+      ...makeModel(),
+      filteredLatest: () => [],
+      loading: () => true,
+      error: () => null,
+    };
+    const first = render(() => <FilterModal model={loading} />);
+    expect(screen.getByTestId("patterns-filters-hint")).toHaveTextContent("loading results…");
+    expect(screen.getByTestId("patterns-filters-hint")).not.toHaveTextContent("0 results");
+    first.unmount();
+
+    const failed = {
+      ...makeModel(),
+      filteredLatest: () => [],
+      loading: () => false,
+      error: () => "Failed to load pattern results",
+    };
+    render(() => <FilterModal model={failed} />);
+    expect(screen.getByTestId("patterns-filters-hint")).toHaveTextContent("results unavailable");
+    expect(screen.getByTestId("patterns-filters-hint")).not.toHaveTextContent("0 results");
+  });
+
+  test("loading/failed footer keeps the applied count when filters are active", () => {
+    const loading = {
+      ...makeModel(),
+      filteredLatest: () => [],
+      loading: () => true,
+      error: () => null,
+      activeFilterCount: () => 2,
+    };
+    render(() => <FilterModal model={loading} />);
+    expect(screen.getByTestId("patterns-filters-hint")).toHaveTextContent(
+      "2 applied · loading results…",
+    );
+  });
+
   test("debounces the staged projection but never the applied count", async () => {
     vi.useFakeTimers();
     const [draftCount, setDraftCount] = createSignal(2);
@@ -266,8 +308,9 @@ describe("FilterModal responsive filter layout", () => {
     expect(cancelDraft).toHaveBeenCalledTimes(1);
   });
 
-  test("arrow keys on a focused Select stay with the control and never scroll the region", () => {
+  test("arrow keys on a focused Select stay with the control and never scroll the region", async () => {
     render(() => <FilterModal model={makeModel()} />);
+    await screen.findByTestId("patterns-filter-rail");
     const scroll = screen.getByTestId("patterns-filter-modal-scroll") as HTMLDivElement;
     scroll.scrollTop = 0;
 

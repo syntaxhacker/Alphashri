@@ -144,3 +144,23 @@ const DISPLAY_TONE_COLOR: Record<DisplayTone, string> = {
 export function displayToneColor(tone: DisplayTone): string {
   return DISPLAY_TONE_COLOR[tone] ?? NEUTRAL;
 }
+
+/**
+ * Map the display-status tone onto the shared Badge/BadgeTone vocabulary.
+ * Status pills and matrix chip washes use this; direction glyphs keep their
+ * own direction tone — status is never painted from direction and vice versa.
+ */
+export function displayToneToBadgeTone(tone: DisplayTone | null | undefined): BadgeTone {
+  switch (tone) {
+    case "success":
+      return "success";
+    case "warning":
+      return "warning";
+    case "error":
+      return "error";
+    case "info":
+      return "info";
+    default:
+      return "default";
+  }
+}

@@ -419,4 +419,30 @@ describe("TreeSelect", () => {
       }));
     expect(gated).toEqual([]);
   });
+
+  // Solid ignores a returned function from an effect: the observer used to
+  // keep watching the detached field for the life of the page.
+  test("unmount disconnects the field observer", () => {
+    class RecordingResizeObserver {
+      static instances: RecordingResizeObserver[] = [];
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+      constructor(_cb: ResizeObserverCallback) {
+        RecordingResizeObserver.instances.push(this);
+      }
+    }
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = RecordingResizeObserver as never;
+    try {
+      const { unmount } = render(() => <TreeSelect data={data} value={[]} aria-label="Universes" />);
+      expect(RecordingResizeObserver.instances.length).toBeGreaterThan(0);
+      unmount();
+      for (const instance of RecordingResizeObserver.instances) {
+        expect(instance.disconnect).toHaveBeenCalled();
+      }
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
 });

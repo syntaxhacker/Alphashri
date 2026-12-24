@@ -10,16 +10,44 @@ vi.mock("@/api/chartPatterns", () => ({
 }));
 
 import {
+  LIVE_HIT_ANCHOR_GRACE_MS,
+  PATTERN_MATRIX_CACHE_MAX,
   PATTERN_MATRIX_CACHE_MS,
   __resetPatternMatrixCacheForTests,
   createPatternMatrixCache,
   evictPatternMatrixCache,
   fetchMatrixAll,
   fetchMatrixForTimeframe,
+  mergeLiveHits,
   usePatternMatrix,
   usePatternMatrixAll,
+  type LiveHitEntry,
 } from "./patternMatrix";
-import type { PatternMatrixResponse } from "@/types/chartPatterns";
+import type { PatternHitDTO, PatternMatrixResponse } from "@/types/chartPatterns";
+
+function liveHit(id: number): PatternHitDTO {
+  return {
+    id,
+    symbol: `S${id}`,
+    name: `S${id} Ltd.`,
+    timeframe: "1D",
+    pattern_id: "falling_wedge",
+    pattern_name: "Falling Wedge",
+    family: "reversal",
+    direction: "bullish",
+    status: "confirmed",
+    quality: "strong",
+    confidence: 70,
+    start_date: "2026-04-26",
+    end_date: "2026-09-26",
+    start_price: 100,
+    end_price: 112.6,
+    bars_ago: 1,
+    volume_confirmed: true,
+    trendlines: [],
+    notes: "",
+  };
+}
 
 function payloadFor(tf: string): PatternMatrixResponse {
   return {
@@ -127,6 +155,52 @@ describe("fetchMatrixAll", () => {
     await expect(fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk1")).rejects.toThrow("boom");
     await expect(fetchMatrixForTimeframe(cache, "nifty500", "1D", "rk1")).resolves.toEqual(payloadFor("1D"));
     expect(fetchPatternMatrix).toHaveBeenCalledTimes(2);
+  });
+
+  test("expired payloads are reclaimed on the next query instead of pinned for the session", async () => {
+    mockPerTf();
+    const cache = createPatternMatrixCache();
+    const nowSpy = vi.spyOn(Date, "now");
+    let now = Date.now();
+    nowSpy.mockImplementation(() => now);
+    try {
+      for (let i = 0; i < 500; i += 1) {
+        now += PATTERN_MATRIX_CACHE_MS + 1; // every earlier entry is expired
+        await fetchMatrixForTimeframe(cache, `U${i % 50}`, `${i % 12}`);
+      }
+    } finally {
+      nowSpy.mockRestore();
+    }
+    // 500 distinct queries, one live at a time: no expired payload is kept.
+    expect(cache.size).toBe(1);
+  });
+
+  test("a long session of distinct queries stays at the cache cap", async () => {
+    mockPerTf();
+    const cache = createPatternMatrixCache();
+    for (let i = 0; i < 500; i += 1) {
+      await fetchMatrixForTimeframe(cache, `U${i}`, "1D");
+    }
+    expect(cache.size).toBe(PATTERN_MATRIX_CACHE_MAX);
+    // Oldest entries were evicted; the newest is still cached.
+    expect(cache.has("U0|1D")).toBe(false);
+    expect(cache.has("U499|1D")).toBe(true);
+  });
+});
+
+describe("mergeLiveHits anchors", () => {
+  test("anchors past the grace window are dropped so a long live session stays flat", () => {
+    const t0 = Date.UTC(2026, 5, 15, 7, 30);
+    let entries: LiveHitEntry[] = [];
+    const sizes: number[] = [];
+    for (let i = 1; i <= 500; i += 1) {
+      entries = mergeLiveHits(entries, [liveHit(i)], t0 + i * 30_000);
+      if (i === 100 || i === 500) sizes.push(entries.length);
+    }
+    // One poll every 30s: the grace window holds a fixed handful of anchors,
+    // not one per cell ever seen (100 -> 500 before the bound).
+    expect(sizes[0]).toBeLessThanOrEqual(Math.ceil(LIVE_HIT_ANCHOR_GRACE_MS / 30_000) + 1);
+    expect(sizes[1]).toBe(sizes[0]);
   });
 });
 

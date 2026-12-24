@@ -18,6 +18,11 @@ from config import IST
 
 router = APIRouter(tags=["admin"])
 
+# Serialises "is a 52W batch running?" + spawn. The running status is written
+# by the child process after Popen, so without this two concurrent admin
+# requests both see idle and both start a batch.
+_52W_START_LOCK = asyncio.Lock()
+
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _EXPECTED_NSE_EQ = 2466
 _IST = IST
@@ -404,17 +409,18 @@ async def run_52w_range_batch(
 ):
     """Start the LevelBook refresh batch in background (admin only)."""
     _require_admin(current_user)
-    blocking = _blocking_52w_job()
-    if blocking is not None:
-        raise HTTPException(status_code=409, detail="LevelBook refresh is already running")
+    async with _52W_START_LOCK:
+        blocking = _blocking_52w_job()
+        if blocking is not None:
+            raise HTTPException(status_code=409, detail="LevelBook refresh is already running")
 
-    skip_existing = body.skip_existing and not body.full_refresh
-    await asyncio.to_thread(
-        _run_52w_batch_subprocess,
-        skip_existing,
-        body.redis,
-        body.limit,
-    )
+        skip_existing = body.skip_existing and not body.full_refresh
+        await asyncio.to_thread(
+            _run_52w_batch_subprocess,
+            skip_existing,
+            body.redis,
+            body.limit,
+        )
     return {
         "status": "started",
         "message": "LevelBook refresh started in background. Poll GET /api/admin/levels/status for progress.",
@@ -443,8 +449,9 @@ async def get_llm_stats(
 ):
     _require_admin(current_user)
 
-    from api.news_routes import _llm_available, article_analyzer
+    from api.news.news_poller import get_llm_runtime
 
+    _llm_available, article_analyzer = get_llm_runtime()
     if not _llm_available or article_analyzer is None:
         raise HTTPException(status_code=503, detail="LLM Analyzer not available")
 
@@ -470,7 +477,8 @@ async def reset_llm_stats_endpoint(
     _require_admin(current_user)
 
     try:
-        from api.news_routes import _llm_available, article_analyzer
+        from api.news.news_poller import get_llm_runtime
+        _llm_available, article_analyzer = get_llm_runtime()
         if not _llm_available or article_analyzer is None:
             raise HTTPException(status_code=503, detail="LLM Analyzer not available")
 
@@ -494,9 +502,27 @@ async def get_cache_stats_endpoint(
 
     try:
         from cache.redis_client import get_cache_stats
-        return get_cache_stats()
+        payload = get_cache_stats()
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    if isinstance(payload, dict):
+        # Pattern candle disk cache footprint (bounded by CACHE_MAX_* in
+        # chart_patterns.candles): small JSON-safe counters only, never file
+        # contents. Best effort - a broken cache dir must not fail the endpoint.
+        try:
+            from chart_patterns import candles
+            footprint = candles.cache_stats()
+            payload["pattern_candles"] = {
+                "files": int(footprint["files"]),
+                "bytes": int(footprint["bytes"]),
+                "oldest_age_seconds": footprint["oldest_age_seconds"],
+                "newest_age_seconds": footprint["newest_age_seconds"],
+                "max_age_days": float(candles.CACHE_MAX_AGE_DAYS),
+                "max_bytes": int(candles.CACHE_MAX_BYTES),
+            }
+        except Exception:
+            payload["pattern_candles"] = None
+    return payload
 
 
 @router.post("/api/admin/cache-stats/reset")
@@ -588,9 +614,10 @@ async def invalidate_screener_cache_endpoint(
         deleted = invalidate_screener_cache()
         batch_started = False
         if refresh_52w:
-            if _blocking_52w_job() is None:
-                await asyncio.to_thread(_run_52w_batch_subprocess, True, True, 0)
-                batch_started = True
+            async with _52W_START_LOCK:
+                if _blocking_52w_job() is None:
+                    await asyncio.to_thread(_run_52w_batch_subprocess, True, True, 0)
+                    batch_started = True
         msg = f"Invalidated {deleted} screener cache entries"
         if batch_started:
             msg += "; 52W Upstox batch started"

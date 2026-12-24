@@ -1,4 +1,12 @@
-import { createEffect, createMemo, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
+import {
+  batch,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  untrack,
+  type Accessor,
+} from "solid-js";
 import {
   fetchMarketSnapshot,
   mergeSnapshotDelta,
@@ -79,6 +87,80 @@ function sameSnapshotFilters(
   return prevKeys.every((key) => prev[key] === next[key]);
 }
 
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Shallow field equality: primitives by `===`, arrays element-wise by identity,
+ * plain records one level deep. Used to decide whether a snapshot/row write is
+ * a no-op (a rebuilt-but-identical object must not notify).
+ */
+function sameShallowFields(a: object, b: object): boolean {
+  const aRec = a as Record<string, unknown>;
+  const bRec = b as Record<string, unknown>;
+  const aKeys = Object.keys(aRec);
+  if (aKeys.length !== Object.keys(bRec).length) return false;
+  for (const key of aKeys) {
+    const av = aRec[key];
+    const bv = bRec[key];
+    if (av === bv) continue;
+    if (Array.isArray(av) && Array.isArray(bv)) {
+      if (av.length !== bv.length || av.some((item, i) => item !== bv[i])) return false;
+      continue;
+    }
+    if (isRecordValue(av) && isRecordValue(bv)) {
+      const subKeys = Object.keys(av);
+      if (subKeys.length !== Object.keys(bv).length) return false;
+      if (subKeys.some((sub) => av[sub] !== bv[sub])) return false;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+/** Whether a delta would actually change any row (deletes, new or edited symbols). */
+function deltaChangesRows(prev: MarketSnapshot, delta: SnapshotDeltaFrame): boolean {
+  const deletes = Array.isArray(delta.deletes) ? delta.deletes : [];
+  if (deletes.length > 0) return true;
+  const upserts = Array.isArray(delta.upserts) ? delta.upserts : [];
+  if (upserts.length === 0) return false;
+  const bySymbol = new Map<string, MarketRow>();
+  for (const row of prev.rows ?? []) bySymbol.set(row.symbol, row);
+  for (const row of upserts) {
+    if (!row || typeof row.symbol !== "string" || row.symbol === "") return true;
+    const old = bySymbol.get(row.symbol);
+    if (!old || !sameShallowFields(old, row)) return true;
+  }
+  return false;
+}
+
+/**
+ * `mergeSnapshotDelta` always rebuilds the rows array. When the delta changes
+ * no row (no deletes and every upsert equals the row it replaces), that rebuild
+ * is pure waste: run the same metadata merge against an empty row view and
+ * keep the previous array, so row consumers get no notification and no copy is
+ * retained. Any real row change still goes through the shared merge.
+ */
+function mergeDeltaPreservingRows(
+  prev: MarketSnapshot,
+  delta: SnapshotDeltaFrame,
+): MarketSnapshotWithVersion {
+  if (deltaChangesRows(prev, delta)) return mergeSnapshotDelta(prev, delta);
+  const metadata = mergeSnapshotDelta(
+    { ...prev, rows: [] },
+    { ...delta, upserts: [], deletes: [] },
+  );
+  const rows = prev.rows ?? [];
+  // The empty row view would otherwise turn an absent `total` into 0.
+  const total =
+    typeof delta.total === "number" && Number.isFinite(delta.total)
+      ? delta.total
+      : rows.length;
+  return { ...metadata, rows, total };
+}
+
 function documentHidden(): boolean {
   return (
     typeof document !== "undefined" &&
@@ -134,19 +216,55 @@ export function useMarketSnapshotSolid(
   // universe: painting the old/default cache first makes the table visibly
   // flip. Other callers keep the instant cached paint.
   const cacheAtStart = options.deferCacheUntilEnabled ? startEnabled : true;
-  const [snapshot, setSnapshot] = createSignal<MarketSnapshot | null>(
-    cacheAtStart ? readCachedMarketSnapshot(universe()) : null,
+  const cachedAtStart = cacheAtStart ? readCachedMarketSnapshot(universe()) : null;
+  // One signal per exposed field: a consumer of total/asOf/updateMode never
+  // re-runs because rows changed, and a row consumer never re-runs because
+  // only aggregates moved. `snapshot` stays for whole-object consumers.
+  const [snapshot, setSnapshot] = createSignal<MarketSnapshot | null>(cachedAtStart);
+  const [rows, setRows] = createSignal<MarketRow[]>(cachedAtStart?.rows ?? []);
+  const [total, setTotal] = createSignal(cachedAtStart?.total ?? 0);
+  const [updateMode, setUpdateMode] = createSignal<string | null>(
+    cachedAtStart?.updateMode ?? null,
   );
+  const [asOf, setAsOf] = createSignal<string | null>(cachedAtStart?.asOf ?? null);
+  const [ageSec, setAgeSec] = createSignal<number | null>(cachedAtStart?.ageSec ?? null);
   const [isLoading, setIsLoading] = createSignal(startEnabled);
   const [error, setError] = createSignal<Error | null>(null);
-  const [stale, setStale] = createSignal<boolean>(
-    cacheAtStart && readCachedMarketSnapshot(universe()) !== null,
-  );
+  const [stale, setStale] = createSignal<boolean>(cachedAtStart !== null);
   const [warming, setWarming] = createSignal(false);
   const initialSnapshot = untrack(snapshot);
   const [snapshotVersion, setSnapshotVersion] = createSignal<string | null>(
     (initialSnapshot as MarketSnapshotWithVersion | null)?.version ?? initialSnapshot?.asOf ?? null,
   );
+  let publishedSnapshot: MarketSnapshot | null = initialSnapshot;
+  /**
+   * Publishes a snapshot field by field inside one batch. Signal equality
+   * drops unchanged values, so each consumer only re-runs when a field it
+   * tracks changed; the whole-object signal is skipped when every field
+   * matches, keeping its reference stable across no-op frames.
+   */
+  const publishSnapshot = (next: MarketSnapshot | null): void => {
+    const prev = publishedSnapshot;
+    if (next === prev) return;
+    publishedSnapshot = next;
+    batch(() => {
+      if (!next) {
+        setSnapshot(null);
+        setRows([]);
+        setTotal(0);
+        setUpdateMode(null);
+        setAsOf(null);
+        setAgeSec(null);
+        return;
+      }
+      if (!prev || next.rows !== prev.rows) setRows(next.rows);
+      setTotal(next.total ?? 0);
+      setUpdateMode(next.updateMode ?? null);
+      setAsOf(next.asOf ?? null);
+      setAgeSec(next.ageSec ?? null);
+      if (!prev || !sameShallowFields(prev, next)) setSnapshot(next);
+    });
+  };
   let requestedUniverse = universe();
   let abortController: AbortController | null = null;
   let lastDeltaPersistAt = 0;
@@ -271,7 +389,7 @@ export function useMarketSnapshotSolid(
     if (requestedUniverse !== u) {
       requestedUniverse = u;
       const cached = readCachedMarketSnapshot(u);
-      setSnapshot(cached);
+      publishSnapshot(cached);
       setStale(cached !== null);
       setSnapshotVersion(
         (cached as MarketSnapshotWithVersion | null)?.version ?? cached?.asOf ?? null,
@@ -281,7 +399,7 @@ export function useMarketSnapshotSolid(
       // now, but do not make `snapshot` a dependency of this fetch effect.
       const cached = readCachedMarketSnapshot(u);
       if (cached) {
-        setSnapshot(cached);
+        publishSnapshot(cached);
         setStale(true);
         setSnapshotVersion(
           (cached as MarketSnapshotWithVersion | null)?.version ?? cached.asOf ?? null,
@@ -327,11 +445,13 @@ export function useMarketSnapshotSolid(
           setWarming(false);
           return;
         }
-        if (fetchedVersion) setSnapshotVersion(fetchedVersion);
-        setSnapshot(res);
-        setStale(Boolean(res.stale));
-        setIsLoading(false);
-        setWarming(false);
+        batch(() => {
+          if (fetchedVersion) setSnapshotVersion(fetchedVersion);
+          publishSnapshot(res);
+          setStale(Boolean(res.stale));
+          setIsLoading(false);
+          setWarming(false);
+        });
         // The paint cache is keyed by universe alone, so only the canonical
         // unfiltered frame may be written — a filtered frame would be painted
         // by unfiltered hub consumers on their next mount.
@@ -389,7 +509,7 @@ export function useMarketSnapshotSolid(
       if (delta.base_version && currentVersion && delta.base_version !== currentVersion) {
         return false;
       }
-      next = mergeSnapshotDelta(current, delta);
+      next = mergeDeltaPreservingRows(current, delta);
     }
     // A pushed frame is live data. mergeSnapshotDelta spreads `prev`, so a
     // cached stale snapshot would otherwise keep stale=true until the next
@@ -400,12 +520,16 @@ export function useMarketSnapshotSolid(
     // version guard in the fetch handler drop its (older) response.
     for (const id of inFlightFetchTimers) window.clearTimeout(id);
     inFlightFetchTimers = [];
-    setSnapshot(next);
-    setSnapshotVersion(frameVersion);
-    setStale(Boolean(next.stale));
-    setError(null);
-    setIsLoading(false);
-    setWarming(false);
+    // One batch per frame: a consumer reading several accessors (rows +
+    // version, rows + loading) re-runs once, not once per signal write.
+    batch(() => {
+      publishSnapshot(next);
+      setSnapshotVersion(frameVersion);
+      setStale(Boolean(next.stale));
+      setError(null);
+      setIsLoading(false);
+      setWarming(false);
+    });
     // Same paint-cache rule as the fetch path: only unfiltered frames may be
     // persisted. Full frames always persist; deltas throttle to 1×/5s.
     if (!untrack(activeFilters)) {
@@ -420,16 +544,16 @@ export function useMarketSnapshotSolid(
 
   return {
     snapshot,
-    rows: createMemo(() => snapshot()?.rows ?? []),
-    total: createMemo(() => snapshot()?.total ?? 0),
-    updateMode: createMemo(() => snapshot()?.updateMode ?? null),
-    asOf: createMemo(() => snapshot()?.asOf ?? null),
+    rows,
+    total,
+    updateMode,
+    asOf,
     isLoading,
     error,
     refresh,
-    lastUpdated: createMemo(() => snapshot()?.asOf ?? null),
+    lastUpdated: asOf,
     stale,
-    ageSec: () => snapshot()?.ageSec ?? null,
+    ageSec,
     warming,
     snapshotVersion,
     applyExternalFrame,

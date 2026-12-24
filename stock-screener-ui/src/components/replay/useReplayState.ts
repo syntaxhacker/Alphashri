@@ -5,6 +5,7 @@ import { createEffect, createMemo, onCleanup, onMount } from "solid-js";
 import { useStoreSnapshot } from "../paper-trading/storeSnapshot";
 import { useStoreSubscription } from "../../hooks/useStoreSubscription";
 import * as rs from "../../state/replay";
+import { ApiError } from "../../api/apiError";
 import { runReplay, fetchReplaySymbols, saveReplayConfig } from "../../api/replay";
 import type { ReplayConfig, ReplayEvent, ReplayState, ReplayChartOptions } from "../../types/replay";
 
@@ -193,7 +194,10 @@ export function useReplayState(): ReplayStateHandle {
       onReplayEvent,
       (error: Error) => {
         flushPendingEvents();
-        rs.setError(error.message);
+        rs.setError(
+          error.message,
+          error instanceof ApiError ? error.retryAfterMs : null,
+        );
       },
       () => {
         flushPendingEvents();

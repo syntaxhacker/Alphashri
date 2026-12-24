@@ -36,6 +36,7 @@ import requests
 
 from api.tv import (
     INTRADAY_CHANGE_FIELDS,
+    TvCookiesUnavailable,
     scan_frame,
     to_tv_ticker,
     tv_name_to_symbol,
@@ -2291,6 +2292,27 @@ def _run_singleflight(key: tuple[str, int], universe: str, limit: int) -> dict[s
     return inf
 
 
+#: One-shot guard for the missing-cookies warning. Without it every poll (and
+#: every failed background refresh) repeats the same warning while the config
+#: stays broken. The flag is process-wide; callers share it so the router and
+#: the refresh thread never double-log the same outage.
+_TV_COOKIES_WARN_LOCK = threading.Lock()
+_TV_COOKIES_WARNED = False
+
+
+def warn_tv_cookies_unavailable_once(universe: str = "") -> None:
+    """Log the TradingView-cookies-unavailable condition once per process."""
+    global _TV_COOKIES_WARNED
+    with _TV_COOKIES_WARN_LOCK:
+        if _TV_COOKIES_WARNED:
+            return
+        _TV_COOKIES_WARNED = True
+    log.warning(
+        "TradingView cookies unavailable%s; market snapshot degraded",
+        f" for {universe}" if universe else "",
+    )
+
+
 def _maybe_start_background_refresh(key: tuple[str, int], universe: str, limit: int) -> None:
     """Start a single background refresh for ``key`` unless one is in flight."""
     with _inflight_lock:
@@ -2331,7 +2353,12 @@ def _maybe_start_background_refresh(key: tuple[str, int], universe: str, limit: 
             inf["publish_event"] = publish_event
             inf["publish_data"] = publish_data
         except Exception as exc:
-            log.warning("background snapshot refresh failed for %s/%s: %s", universe, limit, exc)
+            if isinstance(exc, TvCookiesUnavailable):
+                # Config fault, not a transient scan error: one warning total,
+                # never one per refresh attempt.
+                warn_tv_cookies_unavailable_once(universe)
+            else:
+                log.warning("background snapshot refresh failed for %s/%s: %s", universe, limit, exc)
             inf["exc"] = exc
         finally:
             # Must match _run_singleflight: leaving the slot behind poisons
@@ -2495,8 +2522,12 @@ def build_snapshot(
     #    (blocks this request, but N concurrent requests collapse to one).
     try:
         result = _run_singleflight(key, universe, fetch_limit)
-    except Exception:
-        # Upstream failure: serve whatever we have (memory or disk), else 502.
+    except Exception as exc:
+        # Upstream failure: serve whatever we have (memory or disk); otherwise
+        # re-raise so the router can map it (503 for missing TV cookies, 502
+        # for any other upstream failure). Warn once for the cookie fault.
+        if isinstance(exc, TvCookiesUnavailable):
+            warn_tv_cookies_unavailable_once(universe)
         with _cache_lock:
             entry = _cache.get(key)
         if entry is not None:

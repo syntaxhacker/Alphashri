@@ -285,7 +285,6 @@ def create_qa_user(db) -> User:
     if user:
         if admin_allowed and not user.is_admin:
             user.is_admin = True
-            db.commit()
             console.print(f"[green]✓ QA user promoted to admin (ID: {user.id})[/green]")
         elif user.is_admin:
             console.print(f"[yellow]QA user already exists (ID: {user.id}, admin)[/yellow]")
@@ -294,6 +293,19 @@ def create_qa_user(db) -> User:
                 f"[yellow]QA user already exists (ID: {user.id}); admin promotion "
                 "disabled outside dev/test[/yellow]"
             )
+        # A changed QA_USER_PASSWORD must actually apply on the next run,
+        # otherwise the documented QA login silently stops working.
+        try:
+            matches = bcrypt.checkpw(
+                QA_USER_PASSWORD.encode("utf-8"),
+                (user.hashed_password or "").encode("utf-8"),
+            )
+        except ValueError:
+            matches = False
+        if not matches:
+            user.hashed_password = hash_password(QA_USER_PASSWORD)
+            console.print("[yellow]QA user password updated from QA_USER_PASSWORD[/yellow]")
+        db.flush()
         return user
 
     user = User(
@@ -305,7 +317,7 @@ def create_qa_user(db) -> User:
         is_admin=admin_allowed,
     )
     db.add(user)
-    db.commit()
+    db.flush()
     db.refresh(user)
     console.print(f"[green]✓ Created QA user (ID: {user.id})[/green]")
     return user
@@ -338,7 +350,7 @@ def create_strategies(db) -> Dict[str, StrategyConfig]:
                 setattr(template, key, value)
 
         db.add(template)
-        db.commit()
+        db.flush()
         db.refresh(template)
         results[template.name] = template
         console.print(f"    [green]✓ Created template '{template.name}'[/green]")
@@ -369,7 +381,7 @@ def create_strategies(db) -> Dict[str, StrategyConfig]:
                 setattr(variation, key, value)
 
         db.add(variation)
-        db.commit()
+        db.flush()
         db.refresh(variation)
         results[variation.name] = variation
         console.print(f"    [green]✓ Created variation '{variation.name}'[/green]")
@@ -396,7 +408,7 @@ def create_bot(db, strategies: Dict[int, StrategyConfig], user_id: int, bot_name
         max_total_capital_pct=0.90,
     )
     db.add(bot)
-    db.commit()
+    db.flush()
     db.refresh(bot)
     console.print(f"[green]✓ Created bot '{bot.name}' (ID: {bot.id}) for User {user_id}[/green]")
 
@@ -413,7 +425,7 @@ def create_bot(db, strategies: Dict[int, StrategyConfig], user_id: int, bot_name
                 capital_allocation_pct=allocation_pct,
             )
         )
-    db.commit()
+    db.flush()
     console.print(f"  [green]✓ Added {len(strategies)} strategies to bot[/green]")
 
     return bot
@@ -438,7 +450,7 @@ def create_single_strategy_bot(db, strategy: StrategyConfig, user_id: int, bot_n
         max_total_capital_pct=0.90,
     )
     db.add(bot)
-    db.commit()
+    db.flush()
     db.refresh(bot)
     console.print(f"[green]✓ Created bot '{bot.name}' (ID: {bot.id}) for User {user_id}[/green]")
 
@@ -450,7 +462,7 @@ def create_single_strategy_bot(db, strategy: StrategyConfig, user_id: int, bot_n
             capital_allocation_pct=1.0,
         )
     )
-    db.commit()
+    db.flush()
     console.print(f"  [green]✓ Added {strategy.name} strategy (100% allocation)[/green]")
 
     return bot
@@ -582,33 +594,76 @@ def print_summary(user: User, bot: BotConfig, strategies: Dict, trades: List[dic
     console.print("\n" + "=" * 60)
 
 
+QA_BOT_NAMES = [
+    "Multi-Strategy QA Bot",
+    "Multi-ORB QA Bot",
+    "Alpha Admin Bot",
+    "ORB High Beta Bot",
+]
+
+
+def _qa_strategy_names() -> set[str]:
+    return {t['name'] for t in TEMPLATES} | {s['name'] for s in STRATEGIES}
+
+
 def clean_qa_data():
+    """Remove only the rows this seed creates - never other users' data.
+
+    The old version deleted every StrategyConfig and BacktestResult for every
+    user while advertising a QA cleanup. Deletes are ordered children-first so
+    they also hold with SQLite foreign-key enforcement on.
+    """
     from db.models import BacktestResult
     db = SessionLocal()
     try:
-        for bot_name in ["Multi-Strategy QA Bot", "Multi-ORB QA Bot", "Alpha Admin Bot", "ORB High Beta Bot"]:
+        user = db.query(User).filter(User.email == QA_USER_EMAIL).first()
+
+        for bot_name in QA_BOT_NAMES:
             bot = db.query(BotConfig).filter(BotConfig.name == bot_name).first()
             if bot:
                 db.execute(bot_strategies.delete().where(bot_strategies.c.bot_id == bot.id))
                 db.delete(bot)
                 console.print(f"[yellow]Deleted existing bot '{bot_name}'[/yellow]")
 
-        # 2. Delete all strategy variations and templates
-        # (Variation have parent_id, templates don't)
-        # We delete variations first due to FK constraints if any (though logic handles it)
-        db.query(StrategyConfig).delete()
-        console.print("[yellow]Deleted all strategy variations and templates[/yellow]")
+        if user:
+            db.query(BacktestResult).filter(
+                BacktestResult.user_id == user.id
+            ).delete(synchronize_session=False)
+            console.print("[yellow]Deleted QA user's backtest results[/yellow]")
 
-        db.query(BacktestResult).delete()
-        console.print("[yellow]Deleted all backtest results[/yellow]")
+        qa_names = _qa_strategy_names()
+        qa_strategy_ids = [
+            row[0]
+            for row in db.query(StrategyConfig.id)
+            .filter(StrategyConfig.name.in_(qa_names))
+            .all()
+        ]
+        if qa_strategy_ids:
+            db.execute(
+                bot_strategies.delete().where(
+                    bot_strategies.c.strategy_id.in_(qa_strategy_ids)
+                )
+            )
+            # Variations reference their template through parent_id; delete
+            # them first so the template delete cannot trip the FK.
+            db.query(StrategyConfig).filter(
+                StrategyConfig.id.in_(qa_strategy_ids),
+                StrategyConfig.parent_id.isnot(None),
+            ).delete(synchronize_session=False)
+            db.query(StrategyConfig).filter(
+                StrategyConfig.id.in_(qa_strategy_ids)
+            ).delete(synchronize_session=False)
+            console.print(f"[yellow]Deleted {len(qa_strategy_ids)} QA strategy rows[/yellow]")
 
-        user = db.query(User).filter(User.email == QA_USER_EMAIL).first()
         if user:
             db.delete(user)
             console.print("[yellow]Deleted QA user[/yellow]")
 
         db.commit()
         console.print("[green]✓ QA data cleaned[/green]")
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 
@@ -649,8 +704,13 @@ def seed_qa_data(seed_journals: bool = False):
         else:
             console.print("\n[bold]Step 5: Skipping journal seeding (use --seed-journals to enable)[/bold]")
 
+        # One commit for the whole seed: a failure leaves no partial rows.
+        db.commit()
         print_summary(user, bot, variations, trades)
 
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 

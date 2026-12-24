@@ -7,7 +7,7 @@ Recorded 2026-12-24 for draft PR #873. This is an evidence/status record, not a 
 - Before / PR merge-base: `6331b598d59bf688ec55e0972e0c2e65fad9e46c`.
 - After: measured after source is code commit `89a742344b33fa85d8f25fba40cfb914ded7b558`; later commits are evidence/docs/performance-harness only.
 - Later `origin/develop` tips were excluded because they contain unrelated changes.
-- The code diff is 38 files, 969 insertions and 745 deletions. This document is evidence-only.
+- The code diff is 38 files, 962 insertions and 745 deletions. This document is evidence-only.
 
 ## Correctness verification already green
 

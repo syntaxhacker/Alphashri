@@ -374,6 +374,61 @@ def test_submit_supersedes_all_same_combo_actives(cp_store):
     assert jobs.get_job("cpj_multi_b")["status"] == "cancelled"
 
 
+def _assert_probe_free(label, probe):
+    probe.start()
+    probe.join(1.0)
+    assert not probe.is_alive(), f"{label} blocked while job I/O was in progress"
+
+
+def test_global_lock_is_not_held_across_persist(cp_store, monkeypatch):
+    """A slow SQLite/Redis write must not freeze every other job operation."""
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocking_persist(job):
+        entered.set()
+        release.wait(5)
+
+    monkeypatch.setattr(jobs, "_persist", blocking_persist)
+    jobs.configure(max_queue=4, max_workers=1, runner=lambda job_id: None)
+
+    worker = threading.Thread(target=jobs.submit, args=("nifty50", "1D"))
+    worker.start()
+    try:
+        assert entered.wait(5)
+        _assert_probe_free("queue_size", threading.Thread(target=jobs.queue_size))
+        _assert_probe_free("get_job", threading.Thread(target=jobs.get_job, args=("cpj_any",)))
+    finally:
+        release.set()
+        worker.join(5)
+    assert not worker.is_alive()
+
+
+def test_global_lock_is_not_held_across_db_reload(cp_store, monkeypatch):
+    """The DB read on a cache miss happens outside the jobs lock."""
+    entered = threading.Event()
+    release = threading.Event()
+    real_get = store.get_job
+
+    def blocking_get(job_id):
+        entered.set()
+        release.wait(5)
+        return real_get(job_id)
+
+    monkeypatch.setattr(store, "get_job", blocking_get)
+    jobs.configure(max_queue=4, max_workers=1, runner=lambda job_id: None)
+
+    worker = threading.Thread(target=jobs.update_state, args=("cpj_dbmiss",), kwargs={"done": 1})
+    worker.start()
+    try:
+        assert entered.wait(5)
+        _assert_probe_free("queue_size", threading.Thread(target=jobs.queue_size))
+    finally:
+        release.set()
+        worker.join(5)
+    assert not worker.is_alive()
+
+
 def test_queue_size_excludes_cancelled_running(cp_store):
     release = threading.Event()
     started = threading.Event()
@@ -392,4 +447,72 @@ def test_queue_size_excludes_cancelled_running(cp_store):
         # longer occupies a queue slot.
         assert jobs.queue_size() == 0
     finally:
+        release.set()
+
+
+# ---------------------------------------------------------------------------
+# Per-user admission: one account cannot monopolize the global queue.
+# ---------------------------------------------------------------------------
+
+
+def test_per_user_cap_bounds_one_user_while_another_gets_slots(cp_store):
+    release = threading.Event()
+
+    def runner(job_id):
+        release.wait(5)
+
+    jobs.configure(max_queue=8, max_workers=1, max_per_user=2, runner=runner)
+    try:
+        first = jobs.submit("nifty50", "1D", requested_by=1)
+        second = jobs.submit("nifty500", "1D", requested_by=1)
+        with pytest.raises(jobs.UserQueueLimitError) as excinfo:
+            jobs.submit("nifty100", "1D", requested_by=1)
+        assert excinfo.value.in_flight == 2
+        assert excinfo.value.limit == 2
+
+        # User 1 is at its cap but the global queue is not: user 2 is admitted.
+        other = jobs.submit("nifty200", "1D", requested_by=2)
+        assert other["job_id"] not in (first["job_id"], second["job_id"])
+        assert jobs.queue_size() == 3
+    finally:
+        jobs.configure(max_queue=8, max_workers=3, max_per_user=3)
+        release.set()
+
+
+def test_per_user_slot_frees_when_scan_finishes_and_queue_drains(cp_store):
+    release = threading.Event()
+
+    def runner(job_id):
+        release.wait(5)
+        jobs.update_state(job_id, status="completed")
+
+    jobs.configure(max_queue=4, max_workers=2, max_per_user=1, runner=runner)
+    try:
+        first = jobs.submit("nifty50", "1D", requested_by=1)
+        with pytest.raises(jobs.UserQueueLimitError):
+            jobs.submit("nifty500", "1D", requested_by=1)
+
+        release.set()
+        assert _wait_for(lambda: jobs.queue_size() == 0)
+        assert jobs.get_job(first["job_id"])["status"] == "completed"
+
+        again = jobs.submit("nifty500", "1D", requested_by=1)
+        assert again["status"] in ("queued", "running")
+    finally:
+        jobs.configure(max_queue=8, max_workers=3, max_per_user=3)
+
+
+def test_single_scan_with_requested_by_is_unchanged(cp_store):
+    release = threading.Event()
+
+    def runner(job_id):
+        release.wait(5)
+
+    jobs.configure(max_queue=8, max_workers=1, max_per_user=3, runner=runner)
+    try:
+        dto = jobs.submit("nifty50", "1D", requested_by=1)
+        assert dto["status"] in ("queued", "running")
+        assert jobs.queue_size() == 1
+    finally:
+        jobs.configure(max_queue=8, max_workers=3, max_per_user=3)
         release.set()

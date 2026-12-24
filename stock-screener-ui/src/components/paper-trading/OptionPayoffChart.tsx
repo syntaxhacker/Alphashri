@@ -1,5 +1,6 @@
 import { createSignal, createEffect, createMemo, onCleanup, onMount, Show } from "solid-js";
 import { formatNumberIN } from "@/utils/ui-helpers";
+import { escapeHtml } from "@/utils/html";
 import { ActionIcon, Badge, Collapse, Text, Card, typeSize } from "@/ui";
 import { IconChevronDown, IconChevronRight } from "@/components/common/Icons";
 import { loadEcharts } from "../../utils/loadEcharts";
@@ -86,7 +87,7 @@ export function OptionPayoffChart(props: {
           const p = Array.isArray(params) ? params[0] : params;
           const v = (p as { value?: [number, number] } | undefined)?.value;
           if (!v) return "";
-          return `${props.underlying} ${Number(v[0]).toFixed(0)}<br/><b>P&L ${fmtInr(Number(v[1]))}</b>`;
+          return `${escapeHtml(props.underlying)} ${Number(v[0]).toFixed(0)}<br/><b>P&L ${fmtInr(Number(v[1]))}</b>`;
         },
       },
       grid: { left: 58, right: 18, top: 14, bottom: 26 },

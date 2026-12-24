@@ -30,13 +30,16 @@ const ALLOWLIST: string[] = [
 /**
  * Packages banned once the SolidJS migration is complete. `@storybook/*` is
  * matched as a prefix so every addon/preset variant is covered.
+ * `@testing-library/user-event` is deliberately absent: it is framework-agnostic
+ * DOM interaction (TEST_RULES.md sanctions it where happy-dom supports it), not
+ * a React import, and happy-dom does not synthesize button activation from key
+ * events, so migrating those tests to `fireEvent` would delete real coverage.
  */
 const BANNED_MODULES = [
   "react-dom",
   "react-router-dom",
   "react-redux",
   "@testing-library/react",
-  "@testing-library/user-event",
   "@tabler/icons-react",
   "echarts-for-react",
   "react-markdown",
@@ -117,7 +120,6 @@ describe("no-react guard — SolidJS migration", () => {
       'import { useNavigate } from "react-router-dom";',
       'import { Provider } from "react-redux";',
       'import { render } from "@testing-library/react";',
-      'import userEvent from "@testing-library/user-event";',
       'import { IconX } from "@tabler/icons-react";',
       'import { enqueueSnackbar } from "notistack";',
       'import ReactECharts from "echarts-for-react";',

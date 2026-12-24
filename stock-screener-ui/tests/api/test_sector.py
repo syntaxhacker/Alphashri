@@ -404,6 +404,32 @@ class TestSectorResponseCache:
         assert mock_scan.call_count == 2
 
     @patch('api.tv.cache.scan_frame')
+    def test_force_is_rate_limited_but_cached_reads_are_not(
+        self, mock_scan, sector_client, monkeypatch
+    ):
+        _setup_scan(mock_scan)
+        limiter = sector_module._sector_force_limiter
+        limiter.reset()
+        monkeypatch.setattr(limiter, "capacity", 2.0)
+        monkeypatch.setattr(limiter, "refill_rate", 2.0 / 60.0)
+
+        for _ in range(2):
+            response = sector_client.get(
+                "/api/sector", params={"market": "india", "force": "true"}
+            )
+            assert response.status_code == 200
+        limited = sector_client.get(
+            "/api/sector", params={"market": "india", "force": "true"}
+        )
+        assert limited.status_code == 429
+        assert "Retry-After" in limited.headers
+
+        # The cached read path never consults the force limiter.
+        cached = sector_client.get("/api/sector", params={"market": "india"})
+        assert cached.status_code == 200
+        limiter.reset()
+
+    @patch('api.tv.cache.scan_frame')
     def test_expired_entry_refetches(self, mock_scan, sector_client):
         mock_query = _setup_scan(mock_scan)
 

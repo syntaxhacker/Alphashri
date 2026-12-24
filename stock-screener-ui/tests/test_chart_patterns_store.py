@@ -6,6 +6,7 @@ Uses the in-memory ``test_db_engine`` fixture — no ``*.db`` files.
 """
 import math
 import warnings
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -13,6 +14,7 @@ from sqlalchemy.exc import SAWarning
 from sqlalchemy.orm import sessionmaker
 
 from chart_patterns import store
+from db.models.chart_patterns import PatternHit
 
 pytestmark = pytest.mark.unit
 
@@ -54,6 +56,47 @@ def _hit(symbol="AAA", **overrides):
     }
     hit.update(overrides)
     return hit
+
+
+def test_active_pattern_symbols_excludes_stale_old_live_hits(
+    cp_store, monkeypatch
+):
+    now = datetime(2026, 12, 24, 12, 0)
+    monkeypatch.setattr(store, "_utc_naive", lambda: now)
+    job_id = "cpj_active_priority_recency"
+    store.save_job(
+        {
+            "job_id": job_id,
+            "universe": "live",
+            "timeframe": "15m",
+            "status": "completed",
+        }
+    )
+    store.save_hits(
+        job_id,
+        [
+            _hit("TATACONSUM", timeframe="15m"),
+            _hit("AAA", timeframe="15m", status="forming"),
+            _hit("BBB", timeframe="15m", status="failed"),
+        ],
+    )
+    created = {
+        "TATACONSUM": now - timedelta(hours=24, minutes=1),
+        "AAA": now - timedelta(hours=1),
+        "BBB": now,
+    }
+    session = cp_store()
+    try:
+        rows = session.query(PatternHit).filter(PatternHit.job_id == job_id).all()
+        for row in rows:
+            row.created_at = created[row.symbol]
+        session.commit()
+    finally:
+        session.close()
+
+    # A historical live hit cannot keep a symbol ahead of the current queue;
+    # recent active hits remain eligible and recent failed hits do not.
+    assert store.active_pattern_symbols() == ["AAA"]
 
 
 def test_save_query_round_trip_fields(cp_store):

@@ -1,6 +1,6 @@
 import { hitChangePct, hitLastPrice } from "@/components/patterns/patternFormat";
 import { matchSequence } from "@/components/patterns/sequenceMatch";
-import { selectLastN } from "@/components/patterns/selectLastN";
+import { compareHitsNewest, selectLastN } from "@/components/patterns/selectLastN";
 import type { PatternMatrixRow } from "@/components/patterns/symbolMatrix";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
 import type {
@@ -84,6 +84,49 @@ export function sequenceHits(hits: PatternHitDTO[], args: SequenceFilterArgs): P
   return hits.filter((hit) => hit.id != null && keep.has(hit.id));
 }
 
+/**
+ * Incremental newest-first ordering for a results feed that only grows.
+ *
+ * The streamed feed is append-only between query/filter changes, so after the
+ * first full sort each flush only needs to order its new hits and merge them
+ * into the previous order instead of re-sorting the whole accumulated list
+ * (O(n log n) per tick → O(n + k log k)). `prevSorted` must be
+ * `sortHitsNewest(prevSource)`; the source index is the final tie-break, so
+ * the result is exactly one stable sort of `nextSource`. Returns null when
+ * `nextSource` is not a pure extension of `prevSource` (a query change, a
+ * filter, a GET fallback), and the caller falls back to a full sort.
+ */
+export function mergeNewestFirst(
+  prevSource: readonly PatternHitDTO[],
+  prevSorted: readonly PatternHitDTO[],
+  nextSource: readonly PatternHitDTO[],
+): PatternHitDTO[] | null {
+  if (nextSource.length <= prevSource.length) return null;
+  const prevSet = new Set(prevSource);
+  let kept = 0;
+  for (const hit of nextSource) if (prevSet.has(hit)) kept += 1;
+  if (kept !== prevSource.length) return null;
+  const sourceIndex = new Map<PatternHitDTO, number>();
+  nextSource.forEach((hit, i) => {
+    if (!sourceIndex.has(hit)) sourceIndex.set(hit, i);
+  });
+  const index = (hit: PatternHitDTO): number => sourceIndex.get(hit) ?? 0;
+  const order = (a: PatternHitDTO, b: PatternHitDTO): number =>
+    compareHitsNewest(a, b) || index(a) - index(b);
+  const freshSorted = nextSource.filter((hit) => !prevSet.has(hit)).sort(order);
+  const merged: PatternHitDTO[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < prevSorted.length && j < freshSorted.length) {
+    merged.push(order(prevSorted[i], freshSorted[j]) <= 0 ? prevSorted[i++] : freshSorted[j++]);
+  }
+  while (i < prevSorted.length) merged.push(prevSorted[i++]);
+  while (j < freshSorted.length) merged.push(freshSorted[j++]);
+  // Duplicate references can make the merge shorter than the source; the
+  // append assumption no longer holds, so fall back to a full sort.
+  return merged.length === nextSource.length ? merged : null;
+}
+
 /** Same logical hit: id wins when both carry one, else the matrix identity fields. */
 function sameMatrixHit(slim: PatternMatrixHitDTO, enriched: PatternMatrixHitDTO): boolean {
   if (slim.id != null && enriched.id != null) return slim.id === enriched.id;
@@ -94,13 +137,51 @@ function sameMatrixHit(slim: PatternMatrixHitDTO, enriched: PatternMatrixHitDTO)
   );
 }
 
-/** Quote merge and per-symbol hit grouping share one pass over the hits. */
+/**
+ * Whether two matrix row wrappers paint the same thing. The wrapper is rebuilt
+ * from the payload row on every feed tick; when its displayed fields and hit
+ * references are unchanged the previous wrapper is reused, so
+ * PatternSymbolMatrix's row cache (keyed on the row object) survives a poll
+ * that only moved the feed's array identity.
+ */
+function sameMatrixRow(previous: PatternMatrixRow, next: PatternMatrixRow): boolean {
+  if (previous === next) return true;
+  if (
+    previous.symbol !== next.symbol ||
+    previous.name !== next.name ||
+    previous.ltp !== next.ltp ||
+    previous.day_change_pct !== next.day_change_pct ||
+    previous.hit_count !== next.hit_count ||
+    previous.best !== next.best ||
+    previous.timeframes !== next.timeframes
+  ) {
+    return false;
+  }
+  const before = previous.hits ?? [];
+  const after = next.hits ?? [];
+  if (before.length !== after.length) return false;
+  for (let i = 0; i < before.length; i += 1) {
+    if (before[i] !== after[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Quote merge and per-symbol hit grouping share one pass over the hits.
+ * `previousRows` (optional) is the last output: a row whose painted content is
+ * unchanged keeps its object identity instead of being rebuilt on every poll.
+ */
 export function buildMatrixRows(
   rows: PatternMatrixRow[],
   hits: MatrixHitInput[],
   history: number,
   allowedTimeframes?: string[],
+  previousRows?: readonly PatternMatrixRow[],
 ): PatternMatrixRow[] {
+  const previousBySymbol =
+    previousRows && previousRows.length > 0
+      ? new Map(previousRows.map((row) => [row.symbol, row]))
+      : null;
   const bySymbol = new Map<string, MatrixHitInput[]>();
   const quotes = new Map<string, { ltp: number | null; change: number | null; explicit: boolean }>();
   for (const hit of hits) {
@@ -179,7 +260,7 @@ export function buildMatrixRows(
           secondaryHits.push(resolved);
         }
       }
-      return {
+      const next: PatternMatrixRow = {
         ...row,
         ltp: quote?.ltp ?? row.ltp ?? slimBest?.end_price ?? null,
         day_change_pct: quote?.change ?? row.day_change_pct ?? null,
@@ -187,6 +268,8 @@ export function buildMatrixRows(
         hit_count: hitsForSymbol.length + secondaryHits.length,
         best,
       };
+      const previous = previousBySymbol?.get(row.symbol);
+      return previous && sameMatrixRow(previous, next) ? previous : next;
     });
 }
 

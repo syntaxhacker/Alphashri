@@ -85,6 +85,9 @@ class NotifierRead(Base):
 
     __table_args__ = (
         Index("ix_notifier_reads_user_read", "user_id", "read_at"),
+        # The composite PK leads with user_id; reverse lookups by event
+        # (e.g. deleting an event) need their own index.
+        Index("ix_notifier_reads_event_id", "event_id"),
     )
 
 

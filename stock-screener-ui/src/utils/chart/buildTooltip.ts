@@ -1,4 +1,5 @@
 import { typeSize } from "@/ui/typography";
+import { escapeHtml } from "@/utils/html";
 import type { HolidayMap } from "../chartUtils";
 import { getCandleFromParams } from "../chartUtils";
 import type { UnifiedTrade, UnifiedLivePosition } from "./types";
@@ -52,7 +53,7 @@ export function buildTooltip(
         const pnlColor = pnl >= 0 ? POSITIVE : NEGATIVE;
         const slDisplay = pos.stop_loss ? `₹${pos.stop_loss.toFixed(2)}` : "N/A";
         const tpDisplay = pos.take_profit ? `₹${pos.take_profit.toFixed(2)}` : "N/A";
-        return `<div style="padding:6px 8px;font-family:monospace;font-size:${typeSize("micro")}px;line-height:1.4"><div style="color:${MARKER_ENTRY};font-weight:bold;margin-bottom:4px">LIVE POSITION | ${pos.side}</div><div style="display:flex;gap:12px;margin-bottom:2px"><span>Entry: <b>₹${pos.entry_price.toFixed(2)}</b></span><span>Current: <b>₹${(pos.current_price ?? 0).toFixed(2)}</b></span><span>Qty: ${pos.quantity ?? 1}</span></div><div style="display:flex;gap:12px"><span style="color:${MARKER_SL}">SL: ${slDisplay}</span><span style="color:${MARKER_TP}">TP: ${tpDisplay}</span></div><div style="margin-top:4px"><span style="color:${pnlColor};font-weight:bold">P&L: ₹${pnl.toFixed(0)} (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%)</span></div></div>`;
+        return `<div style="padding:6px 8px;font-family:monospace;font-size:${typeSize("micro")}px;line-height:1.4"><div style="color:${MARKER_ENTRY};font-weight:bold;margin-bottom:4px">LIVE POSITION | ${escapeHtml(pos.side)}</div><div style="display:flex;gap:12px;margin-bottom:2px"><span>Entry: <b>₹${pos.entry_price.toFixed(2)}</b></span><span>Current: <b>₹${(pos.current_price ?? 0).toFixed(2)}</b></span><span>Qty: ${pos.quantity ?? 1}</span></div><div style="display:flex;gap:12px"><span style="color:${MARKER_SL}">SL: ${slDisplay}</span><span style="color:${MARKER_TP}">TP: ${tpDisplay}</span></div><div style="margin-top:4px"><span style="color:${pnlColor};font-weight:bold">P&L: ₹${pnl.toFixed(0)} (${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%)</span></div></div>`;
       }
 
       if (p.data?.trade) {
@@ -60,8 +61,8 @@ export function buildTooltip(
         const pnlColor = (t.pnl ?? 0) >= 0 ? POSITIVE : NEGATIVE;
         const pnl = t.pnl ?? 0;
         const costs = t.costs ?? 0;
-        const side = t.side ? ` | ${t.side}` : "";
-        const reason = t.exit_reason || "Open";
+        const side = t.side ? ` | ${escapeHtml(t.side)}` : "";
+        const reason = escapeHtml(t.exit_reason || "Open");
         const sl = t.stop_loss ? `SL: ₹${t.stop_loss.toFixed(2)}` : "";
         const tp = t.take_profit ? `TP: ₹${t.take_profit.toFixed(2)}` : "";
         const slTp = [sl, tp].filter(Boolean).join(" | ");
@@ -82,7 +83,7 @@ export function buildTooltip(
           const desc = holidayMap?.descriptions.get(hDate)?.desc ?? "";
           const typeLabel =
             hType === "H" ? "Trading Holiday" : hType === "C" ? "Clearing Holiday" : "Weekend";
-          return `<div style="padding:6px 8px;font-size:${typeSize("micro")}px"><div style="font-weight:bold;color:${hType === "H" ? TRADING_RED : WARNING}">${hDate} — ${typeLabel}</div>${desc ? `<div style="color:${CHART_MUTED}">${desc}</div>` : ""}</div>`;
+          return `<div style="padding:6px 8px;font-size:${typeSize("micro")}px"><div style="font-weight:bold;color:${hType === "H" ? TRADING_RED : WARNING}">${escapeHtml(hDate)} — ${typeLabel}</div>${desc ? `<div style="color:${CHART_MUTED}">${escapeHtml(desc)}</div>` : ""}</div>`;
         }
       }
     }
@@ -95,6 +96,6 @@ export function buildTooltip(
       c.time_str || c.date
         ? `${c.date || ""} ${c.time_str || ""}`.trim()
         : c.time.split(/[T ]/).pop()?.substring(0, 5) || c.time;
-    return `<div style="padding:6px 8px;font-family:monospace;font-size:${typeSize("micro")}px;line-height:1.4"><div style="font-weight:bold;margin-bottom:4px">${timeLabel}</div><div style="display:flex;gap:12px"><span>O: ₹${c.open.toFixed(2)}</span><span>H: ₹${c.high.toFixed(2)}</span><span>L: ₹${c.low.toFixed(2)}</span><span>C: ₹${c.close.toFixed(2)}</span></div><div style="display:flex;gap:12px;color:${CHART_MUTED}"><span style="color:${changeColor};font-weight:bold">${c.close >= c.open ? "+" : ""}${change}%</span></div></div>`;
+    return `<div style="padding:6px 8px;font-family:monospace;font-size:${typeSize("micro")}px;line-height:1.4"><div style="font-weight:bold;margin-bottom:4px">${escapeHtml(timeLabel)}</div><div style="display:flex;gap:12px"><span>O: ₹${c.open.toFixed(2)}</span><span>H: ₹${c.high.toFixed(2)}</span><span>L: ₹${c.low.toFixed(2)}</span><span>C: ₹${c.close.toFixed(2)}</span></div><div style="display:flex;gap:12px;color:${CHART_MUTED}"><span style="color:${changeColor};font-weight:bold">${c.close >= c.open ? "+" : ""}${change}%</span></div></div>`;
   };
 }

@@ -1,4 +1,5 @@
 import { createSignal, onCleanup } from "solid-js";
+import { ApiError } from "@/api/apiError";
 import { detectPatterns } from "@/api/chartPatterns";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import type { ChartTimeframe } from "./NiftyChartPanel";
@@ -26,7 +27,7 @@ export type PatternScanState =
       /** Last detector bar date (IST), echoed so the UI can date the result. */
       dataThrough: string | null;
     }
-  | { status: "error"; tf: ChartTimeframe; message: string };
+  | { status: "error"; tf: ChartTimeframe; message: string; retryAfterMs: number | null };
 
 export const PATTERN_LOOKBACK_BARS = 150;
 
@@ -63,6 +64,9 @@ export function useNiftyPatternScan(): NiftyPatternScan {
           status: "error",
           tf,
           message: err instanceof Error ? err.message : "scan failed",
+          // A 429's wait lets the PATTERNS button stay disabled until the
+          // server's limit has actually cleared.
+          retryAfterMs: err instanceof ApiError ? err.retryAfterMs : null,
         });
       }
     })();

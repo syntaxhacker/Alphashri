@@ -117,6 +117,8 @@ interface ChartControlsProps {
   onTfChange: (v: string) => void;
   onSizeChange: (v: string) => void;
   scanLoading: boolean;
+  /** A 429's Retry-After has not elapsed yet: keep PATTERNS disabled. */
+  scanBlocked?: boolean;
   onScanPatterns: () => void;
   asOfLabel: string;
   asOfBoundary: string;
@@ -171,7 +173,7 @@ export function ChartControls(props: ChartControlsProps) {
       size="xs"
       variant="subtle"
       onClick={props.onScanPatterns}
-      disabled={props.scanLoading}
+      disabled={props.scanLoading || props.scanBlocked}
       title={`Run the chart-pattern detector on ${props.symbol} ${props.chartTf}`}
       style={{ "min-width": "0px", "padding-left": "6px", "padding-right": "6px", "padding-top": "0px", "padding-bottom": "0px", "height": "20px", "font-size": `${REPORT_FONT.micro}px`, "font-weight": 800, "letter-spacing": "0.06em" }}
     >

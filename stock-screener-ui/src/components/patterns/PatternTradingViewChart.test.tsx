@@ -21,6 +21,7 @@ import { ZoneBandPrimitive } from "./ZoneBandPrimitive";
 const mocks = vi.hoisted(() => {
   const createdSeries: Array<{
     setData: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
     createPriceLine: ReturnType<typeof vi.fn>;
     removePriceLine: ReturnType<typeof vi.fn>;
     applyOptions: ReturnType<typeof vi.fn>;
@@ -36,6 +37,7 @@ const mocks = vi.hoisted(() => {
   const makeSeries = () => {
     const s = {
       setData: vi.fn(),
+      update: vi.fn(),
       createPriceLine: vi.fn(() => ({ applyOptions: vi.fn() })),
       removePriceLine: vi.fn(),
       applyOptions: vi.fn(),
@@ -883,7 +885,32 @@ describe("PatternTradingViewChart", () => {
     });
   });
 
-  it("repaints when only the last bar close changes", () => {
+  it("updates only the last bar when its close changes", () => {
+    const [payload, setPayload] = createSignal(
+      buildPatternTVData({ candles: CANDLES, hit: makeHit() }),
+    );
+    render(() => (
+      <PatternTradingViewChart hit={makeHit()} candles={CANDLES} data={payload()} />
+    ));
+
+    const candleSeries = mocks.createdSeries[0]!;
+    const volumeSeries = mocks.createdSeries[1]!;
+    const candleSetData = candleSeries.setData.mock.calls.length;
+    const volumeSetData = volumeSeries.setData.mock.calls.length;
+
+    const changed = [...CANDLES.slice(0, -1), { ...CANDLES[CANDLES.length - 1]!, c: 999 }];
+    setPayload(buildPatternTVData({ candles: changed, hit: makeHit() }));
+
+    // Tail-only change: O(1) series update, not a full-series setData.
+    expect(candleSeries.setData).toHaveBeenCalledTimes(candleSetData);
+    expect(volumeSeries.setData).toHaveBeenCalledTimes(volumeSetData);
+    expect(candleSeries.update).toHaveBeenCalledTimes(1);
+    expect(volumeSeries.update).toHaveBeenCalledTimes(1);
+    const updated = candleSeries.update.mock.calls.at(-1)?.[0] as { close: number };
+    expect(updated.close).toBe(999);
+  });
+
+  it("keeps the full setData when history, not just the tail, changes", () => {
     const [payload, setPayload] = createSignal(
       buildPatternTVData({ candles: CANDLES, hit: makeHit() }),
     );
@@ -894,12 +921,12 @@ describe("PatternTradingViewChart", () => {
     const candleSeries = mocks.createdSeries[0]!;
     const before = candleSeries.setData.mock.calls.length;
 
-    const changed = [...CANDLES.slice(0, -1), { ...CANDLES[CANDLES.length - 1]!, c: 999 }];
+    // Rewrite an early bar: a tail update would leave the old bar painted.
+    const changed = [{ ...CANDLES[0]!, c: 1 }, ...CANDLES.slice(1)];
     setPayload(buildPatternTVData({ candles: changed, hit: makeHit() }));
 
     expect(candleSeries.setData).toHaveBeenCalledTimes(before + 1);
-    const lastData = candleSeries.setData.mock.calls.at(-1)?.[0] as Array<{ close: number }>;
-    expect(lastData[lastData.length - 1]?.close).toBe(999);
+    expect(candleSeries.update).not.toHaveBeenCalled();
   });
 
   it("extends the viewport for implied move when the user has not interacted", () => {

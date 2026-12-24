@@ -256,23 +256,35 @@ fetch_from_tradingview = fetch_remote_logo
 
 
 def _prune_placeholder_rows(db: Session) -> None:
-    """Evict the oldest failed/placeholder rows beyond PLACEHOLDER_MAX_ROWS."""
+    """Evict the oldest failed/placeholder rows beyond PLACEHOLDER_MAX_ROWS.
+
+    Symbol mappings are deleted in the same transaction: without a FK they
+    outlive their logo row, the API keeps serving the mapping and the image
+    404s. Both deletes are one statement each (no per-row round trips).
+    """
     try:
         total = db.query(StockLogo).filter(StockLogo.status == "failed").count()
         excess = total - PLACEHOLDER_MAX_ROWS
         if excess <= 0:
             return
-        stale = (
-            db.query(StockLogo.logoid)
-            .filter(StockLogo.status == "failed")
-            .order_by(StockLogo.updated_at.asc(), StockLogo.logoid.asc())
-            .limit(excess)
-            .all()
-        )
-        for (logoid,) in stale:
-            db.query(StockLogo).filter(StockLogo.logoid == logoid).delete(
-                synchronize_session=False
+        stale = [
+            logoid
+            for (logoid,) in (
+                db.query(StockLogo.logoid)
+                .filter(StockLogo.status == "failed")
+                .order_by(StockLogo.updated_at.asc(), StockLogo.logoid.asc())
+                .limit(excess)
+                .all()
             )
+        ]
+        if not stale:
+            return
+        db.query(StockSymbolLogo).filter(StockSymbolLogo.logoid.in_(stale)).delete(
+            synchronize_session=False
+        )
+        db.query(StockLogo).filter(StockLogo.logoid.in_(stale)).delete(
+            synchronize_session=False
+        )
     except Exception:
         # Pruning is best-effort: never lose the logo write because of it.
         logger.debug("placeholder row prune skipped", exc_info=True)

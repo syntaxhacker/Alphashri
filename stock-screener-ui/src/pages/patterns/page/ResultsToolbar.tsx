@@ -56,6 +56,8 @@ export interface ResultsToolbarProps {
   activeFilterGroups: () => string[];
   openFilters: () => void;
   copyCsv: () => void;
+  /** Optional: download the same CSV with a timestamped filename. */
+  downloadCsv?: () => void;
   copySymbols: () => void;
   resultCount: () => number;
   rawResultCount: () => number;
@@ -255,7 +257,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
           </Text>
         }
         w={106}
-        size="xs"
+        size="sm"
         data-testid="patterns-index-group"
       />
     </Show>
@@ -272,7 +274,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
       <Box className="inline-flex">
         <Button
           size="xs"
-          variant="filled"
+          variant="outline"
           leftSection={<IconAdjustmentsHorizontal size={14} />}
           onClick={props.openFilters}
           data-testid="patterns-open-filters"
@@ -304,6 +306,15 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
         <MenuItem onClick={props.copyCsv} disabled={props.resultCount() === 0} data-testid="patterns-copy-csv">
           Copy CSV
         </MenuItem>
+        <Show when={props.downloadCsv}>
+          <MenuItem
+            onClick={() => props.downloadCsv?.()}
+            disabled={props.resultCount() === 0}
+            data-testid="patterns-download-csv"
+          >
+            Download CSV
+          </MenuItem>
+        </Show>
         <MenuItem onClick={props.copySymbols} disabled={props.resultCount() === 0} data-testid="patterns-copy-symbols">
           Copy symbols
         </MenuItem>
@@ -477,6 +488,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
           ariaLabel="Pattern filters and result controls, scroll sideways for more"
           className="w-full"
           cueClassName="px-1 pb-0.5"
+          showCueOnDesktop
         >
           {wideControls()}
         </PatternScrollRegion>

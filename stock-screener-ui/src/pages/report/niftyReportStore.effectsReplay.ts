@@ -8,6 +8,7 @@ import {
 } from "@/api/reportNifty";
 import type { Chain10sSummaryPoint } from "@/api/reportNifty";
 import type { OiBurst } from "./niftyOiBursts";
+import { PollTimer } from "@/utils/timer";
 import {
   detectFlipChange,
   indexAgo,
@@ -198,28 +199,27 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     let alive = true;
     let lastLoadAt = 0;
     const controller = new AbortController();
+    // Returning the request lets PollTimer's in-flight latch skip an
+    // overlapping tick; the focus guard still absorbs the visibility
+    // catch-up right after a manual focus poll.
     const run = () => {
       if (document.hidden) return;
       const now = Date.now();
       if (now - lastLoadAt < BREADTH_FOCUS_GUARD_MS) return;
       lastLoadAt = now;
-      fetchBreadth(controller.signal)
+      return fetchBreadth(controller.signal)
         .then((payload) => {
           if (alive) setBreadth(payload);
         })
         .catch(() => undefined);
     };
-    run();
-    const id = window.setInterval(run, BREADTH_POLL_MS);
-    const onVisibility = () => {
-      if (!document.hidden) run();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
+    const timer = new PollTimer(run, { pauseWhenHidden: true });
+    timer.start(BREADTH_POLL_MS);
+    timer.tick();
     onCleanup(() => {
       alive = false;
-      window.clearInterval(id);
+      timer.stop();
       controller.abort();
-      document.removeEventListener("visibilitychange", onVisibility);
     });
   });
 
@@ -243,7 +243,7 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
         activeSymbol === "NIFTY"
           ? fetchChain10sSummary(dateKey, limit, controller.signal)
           : fetchOptionsChain10s(activeSymbol, dateKey, limit, controller.signal);
-      request
+      return request
         .then((rows: Chain10sSummaryPoint[]) => {
           if (!alive || !rows.length) return;
           setOiPoints(
@@ -267,16 +267,12 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
       });
       return;
     }
-    const id = window.setInterval(run, CHAIN10S_POLL_MS);
-    const onVisibility = () => {
-      if (!document.hidden) run();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
+    const timer = new PollTimer(run, { pauseWhenHidden: true });
+    timer.start(CHAIN10S_POLL_MS);
     onCleanup(() => {
       alive = false;
-      window.clearInterval(id);
+      timer.stop();
       controller.abort();
-      document.removeEventListener("visibilitychange", onVisibility);
     });
   });
 
@@ -285,14 +281,17 @@ export function createEffectsReplay(s: StoreState, d: StoreDerived, rh: ReportHa
     if (activeSymbol === "NIFTY" || mode() !== "live") return;
     let alive = true;
     const controller = new AbortController();
-    const id = window.setInterval(() => {
-      void fetchOptionsBursts(activeSymbol, undefined, controller.signal).then((rows) => {
+    const run = () => {
+      if (document.hidden) return;
+      return fetchOptionsBursts(activeSymbol, undefined, controller.signal).then((rows) => {
         if (alive && rows.length > 0) setBursts(rows as OiBurst[]);
       });
-    }, GENERIC_BURST_POLL_MS);
+    };
+    const timer = new PollTimer(run, { pauseWhenHidden: true });
+    timer.start(GENERIC_BURST_POLL_MS);
     onCleanup(() => {
       alive = false;
-      window.clearInterval(id);
+      timer.stop();
       controller.abort();
     });
   });

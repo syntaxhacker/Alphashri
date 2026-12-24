@@ -1,9 +1,11 @@
-import { createEffect, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { getAccessToken } from "../../state/auth";
 import { isMarketOpenNow } from "../../state/holidays";
 import { readSseStream } from "../../api/sse";
+import { ApiError, apiErrorFromCode, apiErrorFromResponse, parseErrorBody } from "../../api/apiError";
 import { API_BASE } from "@/api/config";
 import { getPaperTradingState, setPositions } from "../../state/paperTrading";
+import { DegradedNotice } from "../common/DegradedNotice";
 import type { PaperPosition } from "../../types/paperTrading";
 
 export interface LivePriceEvent {
@@ -64,8 +66,21 @@ export function computeLivePositionPnl(input: LivePositionPnlInput): LivePositio
 }
 
 export function LivePriceUpdater() {
+  // Why the live feed is not delivering (missing Upstox credential, upstream
+  // failure, …). Null while healthy. Shown to the user instead of a silent
+  // reconnect loop whose only trace was a console warning.
+  const [streamError, setStreamError] = createSignal<ApiError | null>(null);
+  // Manual Retry: bumping this re-runs the effect, which aborts the current
+  // connection/backoff wait and dials again immediately.
+  const [reconnectNonce, setReconnectNonce] = createSignal(0);
+
   createEffect(() => {
-    if (!isMarketOpenNow()) return;
+    reconnectNonce();
+    if (!isMarketOpenNow()) {
+      // Outside the session the feed is not expected to run: no stale notice.
+      setStreamError(null);
+      return;
+    }
 
     const controller = new AbortController();
     const token = getAccessToken();
@@ -74,47 +89,72 @@ export function LivePriceUpdater() {
 
     const sameNumber = (a: number, b: number) => a === b || (Number.isNaN(a) && Number.isNaN(b));
 
-    const applyPrice = (symbol: string, price: LivePriceEvent) => {
-      if (!Number.isFinite(price?.ltp) || price.ltp <= 0) return;
+    // Coalesce SSE frames into one write per animation frame: a burst of ticks
+    // (several symbols, or one symbol moving fast) must fan out to subscribers
+    // once, not once per frame. The last tick per symbol+strategy wins; every
+    // tick is still folded in order against the positions in state at flush.
+    const pendingTicks = new Map<string, { symbol: string; price: LivePriceEvent }>();
+    let frameHandle: ReturnType<typeof setTimeout> | number | null = null;
+    const hasRaf = typeof requestAnimationFrame === "function";
+    const scheduleFrame = (flush: () => void) =>
+      hasRaf ? requestAnimationFrame(flush) : setTimeout(flush, 0);
+    const cancelFrame = (handle: ReturnType<typeof setTimeout> | number) => {
+      if (hasRaf) cancelAnimationFrame(handle as number);
+      else clearTimeout(handle as ReturnType<typeof setTimeout>);
+    };
 
-      const state = getPaperTradingState();
-      // Strategy-aware: if the price event carries strategy_id, only update matching strategies.
-      const priceStrategyId = price.strategy_id;
+    const flushPendingPrices = () => {
+      frameHandle = null;
+      if (pendingTicks.size === 0) return;
+      const ticks = Array.from(pendingTicks.values());
+      pendingTicks.clear();
+
       let changed = false;
-      const updated = state.positions.map((pos: PaperPosition) => {
-        if (pos.symbol !== symbol) return pos;
-        if (priceStrategyId != null && pos.strategy_id !== priceStrategyId) return pos;
-        const { pnl, pnl_pct: pnlPct, pnl_gross, pnl_net_unrealized } = computeLivePositionPnl({
-          side: pos.side,
-          entry_price: pos.entry_price,
-          quantity: pos.quantity,
-          current_price: price.ltp,
-          costs_est_entry: pos.costs_est_entry,
+      let positions: PaperPosition[] = getPaperTradingState().positions;
+      for (const { symbol, price } of ticks) {
+        // Strategy-aware: if the price event carries strategy_id, only update matching strategies.
+        const priceStrategyId = price.strategy_id;
+        positions = positions.map((pos: PaperPosition) => {
+          if (pos.symbol !== symbol) return pos;
+          if (priceStrategyId != null && pos.strategy_id !== priceStrategyId) return pos;
+          const { pnl, pnl_pct: pnlPct, pnl_gross, pnl_net_unrealized } = computeLivePositionPnl({
+            side: pos.side,
+            entry_price: pos.entry_price,
+            quantity: pos.quantity,
+            current_price: price.ltp,
+            costs_est_entry: pos.costs_est_entry,
+          });
+          if (
+            sameNumber(pos.current_price, price.ltp) &&
+            sameNumber(pos.pnl, pnl) &&
+            sameNumber(pos.pnl_pct, pnlPct)
+          ) {
+            return pos;
+          }
+          changed = true;
+          return {
+            ...pos,
+            current_price: price.ltp,
+            pnl,
+            pnl_pct: pnlPct,
+            pnl_gross,
+            pnl_net_unrealized,
+          };
         });
-        if (
-          sameNumber(pos.current_price, price.ltp) &&
-          sameNumber(pos.pnl, pnl) &&
-          sameNumber(pos.pnl_pct, pnlPct)
-        ) {
-          return pos;
-        }
-        changed = true;
-        return {
-          ...pos,
-          current_price: price.ltp,
-          pnl,
-          pnl_pct: pnlPct,
-          pnl_gross,
-          pnl_net_unrealized,
-        };
-      });
+      }
       // Dedupe against the positions actually in state, never a symbol-keyed
       // cache: two strategies can hold the same symbol, and a position added by
       // the REST poll still needs the current price when the ltp is unchanged.
       // An unheld-symbol tick must not re-emit the snapshot — every notify
       // rebuilds table rows and the chart even when no value moved.
       if (!changed) return;
-      setPositions(updated);
+      setPositions(positions);
+    };
+
+    const applyPrice = (symbol: string, price: LivePriceEvent) => {
+      if (!Number.isFinite(price?.ltp) || price.ltp <= 0) return;
+      pendingTicks.set(`${symbol}|${price.strategy_id ?? ""}`, { symbol, price });
+      if (frameHandle == null) frameHandle = scheduleFrame(flushPendingPrices);
     };
 
     const signal = controller.signal;
@@ -147,11 +187,32 @@ export function LivePriceUpdater() {
           });
           if (signal.aborted) break;
           if (!response.ok) {
-            console.warn("[LivePrices] SSE connection failed:", response.status);
+            setStreamError(
+              await apiErrorFromResponse(
+                response,
+                `Live prices unavailable (HTTP ${response.status})`,
+              ),
+            );
           } else {
             await readSseStream(
               response,
               (frame) => {
+                if (frame.event === "error") {
+                  try {
+                    const parsed: unknown = frame.data ? JSON.parse(frame.data) : null;
+                    const { code, detail } = parseErrorBody(parsed);
+                    setStreamError(apiErrorFromCode(code, detail, "Live prices unavailable"));
+                  } catch {
+                    setStreamError(
+                      new ApiError("Live prices unavailable", null, null, "server"),
+                    );
+                  }
+                  return;
+                }
+                if (frame.event === "connected" || frame.event === "nosymbols") {
+                  setStreamError(null);
+                  return;
+                }
                 if (frame.event !== "price" || !frame.data) return;
                 try {
                   const data = JSON.parse(frame.data) as LivePriceEvent & { type: string };
@@ -176,8 +237,34 @@ export function LivePriceUpdater() {
       }
     })();
 
-    onCleanup(() => controller.abort());
+    onCleanup(() => {
+      controller.abort();
+      // A frame scheduled after the last tick must not write into the store
+      // once the updater is gone.
+      if (frameHandle != null) {
+        cancelFrame(frameHandle);
+        frameHandle = null;
+      }
+      pendingTicks.clear();
+    });
   });
 
-  return <div data-testid="live-price-updater" style={{ display: "none" }} />;
+  return (
+    <>
+      <div data-testid="live-price-updater" style={{ display: "none" }} />
+      <Show when={streamError()}>
+        {(error) => (
+          <DegradedNotice
+            layout="band"
+            class="mb-1 shrink-0"
+            error={error()}
+            onRetry={() => setReconnectNonce((n) => n + 1)}
+            retryLabel="Reconnect"
+            data-testid="paper-live-degraded"
+            retryTestId="paper-live-retry"
+          />
+        )}
+      </Show>
+    </>
+  );
 }

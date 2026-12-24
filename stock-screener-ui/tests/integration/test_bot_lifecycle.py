@@ -35,6 +35,14 @@ sys.path.insert(0, str(ROOT))
 from db.models import User, UserSession, StrategyConfig, BotConfig, bot_strategies
 from api.auth import hash_password
 from unittest.mock import MagicMock
+
+
+@pytest.fixture(autouse=True)
+def _equity_bots_enabled_for_tests(monkeypatch):
+    """Lifecycle tests spawn real bots; equity bots are opt-in (default off)."""
+    monkeypatch.setenv("EQUITY_BOTS_ENABLED", "1")
+
+
 def get_journal(*args, **kwargs):
     return MagicMock()
 

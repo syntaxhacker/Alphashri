@@ -7,9 +7,11 @@ results items stream progressively (fast cards arrive while a slow fetch is
 still blocked) rather than all at the end.
 """
 import asyncio
+import contextlib
 import json
 import queue
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -478,6 +480,29 @@ def gz_stream_client(test_db_engine):
         app.dependency_overrides.clear()
         jobs.reset()
         store.reset_session_factory()
+
+
+async def test_drain_never_pins_the_default_executor():
+    """An open SSE drain must not consume a shared executor worker.
+
+    It used to await ``run_in_executor(None, out.get(timeout=15))``; one worker
+    per open stream starved every unrelated ``asyncio.to_thread`` caller.
+    """
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=1))
+    out: queue.Queue = queue.Queue()
+    stop = threading.Event()
+    agen = cp_api._drain_stream_queue(out, None, stop)
+    pending = asyncio.ensure_future(agen.__anext__())
+    try:
+        await asyncio.sleep(0.05)  # let the drain enter its wait
+        assert await asyncio.wait_for(
+            asyncio.to_thread(lambda: "free"), timeout=1.0
+        ) == "free"
+    finally:
+        out.put(("end", None))
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(pending, timeout=2.0)
+        await agen.aclose()
 
 
 def test_stream_is_excluded_from_gzip_and_delivers_events(gz_stream_client, monkeypatch):

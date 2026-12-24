@@ -1,9 +1,9 @@
 import asyncio
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional, Dict
+from typing import Annotated, Optional, Dict
 
-from fastapi import HTTPException, Depends
+from fastapi import HTTPException, Depends, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -35,6 +35,21 @@ from api.bot_state import (
     get_bot_state,
 )
 from config import IST
+
+
+def _resolve_user_id(user, user_id_query: Optional[int]) -> int:
+    """Identity comes from the token; ``user_id_query`` is an admin-only override.
+
+    The query parameter historically let a caller act as another user (the bot
+    lookup and every trade filter used it), so a normal user could read another
+    user's bot trades by passing their id. Non-admins may only pass their own id.
+    """
+    user_id = get_user_id(user)
+    if user_id_query is None or user_id_query == user_id:
+        return user_id
+    if not getattr(user, "is_admin", False):
+        raise HTTPException(status_code=403, detail="user_id_query requires admin")
+    return user_id_query
 
 
 def _run_db(fn, *args, db=None, **kwargs):
@@ -252,14 +267,14 @@ def get_bot_positions(
 def get_bot_trades(
     bot_id: str,
     strategy_id: Optional[str] = None,
-    limit: int = 100,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
     include_test: bool = True,
     user_id_query: Optional[int] = None,
     user=Depends(get_current_user),
     db: Session = Depends(get_db) if get_db else None
 ):
     require_db(_db_available)
-    user_id = user_id_query if user_id_query is not None else get_user_id(user)
+    user_id = _resolve_user_id(user, user_id_query)
     _, _, sync_fn = _get_sync_functions()
     try:
         return _run_db(sync_fn, bot_id, user_id, strategy_id, limit, include_test, db=db)
@@ -289,7 +304,14 @@ def start_bot(
         if running:
             return {"message": f"Bot {bot_id} already running", "pid": pid}
 
+        if equity_bots_disabled():
+            raise HTTPException(
+                status_code=409,
+                detail="Equity bots are off (set EQUITY_BOTS_ENABLED=1 to enable)",
+            )
         process = start_bot_process(user_id, bot.id, test_mode, bot.live_trading if hasattr(bot, 'live_trading') else False)
+        if process is None:
+            raise HTTPException(status_code=409, detail="Bot could not be started")
 
         return {
             "message": f"Bot {bot_id} started",
@@ -305,7 +327,7 @@ def start_all_bots(
 ):
     """Start all inactive/stopped bots for the current user."""
     if equity_bots_disabled():
-        return {"message": "EQUITY_BOTS_DISABLED is set — equity bots are off",
+        return {"message": "Equity bots are off (set EQUITY_BOTS_ENABLED=1 to enable)",
                 "started": []}
     require_db(_db_available)
     user_id = get_user_id(user)
@@ -524,6 +546,8 @@ def close_all_bot_positions(
                 db.commit()
 
         return {"status": "success", "message": f"Closed {closed_count} positions", "bot_running": False}
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to close positions: {str(e)}")
 
@@ -643,12 +667,12 @@ def get_bot_trade_count(
     db: Session = Depends(get_db) if get_db else None
 ):
     require_db(_db_available)
-    user_id = user_id_query if user_id_query is not None else get_user_id(user)
+    user_id = _resolve_user_id(user, user_id_query)
     with session_scope(db) as db:
         bot = get_bot_by_uuid(bot_id, user_id, db)
 
         try:
-            from db.models import Trade as TradeModel
+            from db.models import Trade as TradeModel, bot_strategies
             with SessionLocal() as session:
                 result = session.execute(
                     bot_strategies.select().where(bot_strategies.c.bot_id == bot.id)
@@ -670,14 +694,14 @@ def get_bot_trade_count(
 @router.get("/{bot_id}/strategy-performance")
 def get_strategy_performance(
     bot_id: str,
-    days: int = 30,
+    days: Annotated[int, Query(ge=1, le=36500)] = 30,
     include_test: bool = True,
     user_id_query: Optional[int] = None,
     user=Depends(get_current_user),
     db: Session = Depends(get_db) if get_db else None
 ):
     require_db(_db_available)
-    user_id = user_id_query if user_id_query is not None else get_user_id(user)
+    user_id = _resolve_user_id(user, user_id_query)
     with session_scope(db) as db:
         bot = get_bot_by_uuid(bot_id, user_id, db)
 
@@ -843,7 +867,7 @@ async def bot_auto_recovery_task():
     from .bots_router import is_bot_running, start_bot_process
 
     if equity_bots_disabled():
-        print("[Auto-Recovery] EQUITY_BOTS_DISABLED=1 — equity bots are off; task idle")
+        print("[Auto-Recovery] Equity bots are off — task idle (set EQUITY_BOTS_ENABLED=1 to enable)")
         return
 
     await asyncio.sleep(30)

@@ -1,5 +1,5 @@
 import json
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, UniqueConstraint, Index
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, UniqueConstraint, Index, text
 from sqlalchemy.orm import relationship
 
 from .base import Base, PaperTradingMixin, PythonUpdatedAtMixin
@@ -28,6 +28,31 @@ class Trade(PaperTradingMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("bot_id", "strategy_id", "symbol", "entry_time", name="uq_trade_bot_strategy_symbol_entry"),
+        # NULL-safe identity guards: SQL treats NULLs as distinct in a UNIQUE
+        # constraint, so uq_trade_bot_strategy_symbol_entry never fired for
+        # journal-imported/legacy rows without a bot or strategy. Partial
+        # unique indexes cover each NULL pattern, scoped to the owning user.
+        Index(
+            "uq_trades_user_strategy_symbol_entry_no_bot",
+            "user_id", "strategy_id", "symbol", "entry_time",
+            unique=True,
+            sqlite_where=text("bot_id IS NULL AND strategy_id IS NOT NULL"),
+            postgresql_where=text("bot_id IS NULL AND strategy_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_trades_user_bot_symbol_entry_no_strategy",
+            "user_id", "bot_id", "symbol", "entry_time",
+            unique=True,
+            sqlite_where=text("bot_id IS NOT NULL AND strategy_id IS NULL"),
+            postgresql_where=text("bot_id IS NOT NULL AND strategy_id IS NULL"),
+        ),
+        Index(
+            "uq_trades_user_symbol_entry_no_bot_no_strategy",
+            "user_id", "symbol", "entry_time",
+            unique=True,
+            sqlite_where=text("bot_id IS NULL AND strategy_id IS NULL"),
+            postgresql_where=text("bot_id IS NULL AND strategy_id IS NULL"),
+        ),
         # Matches the trades-history query: user/test equality then an exit_time
         # range scanned in DESC order (SQLite walks the index backwards, so no
         # TEMP B-TREE sort). Plain composite so SQLite and Postgres share it.
@@ -36,6 +61,17 @@ class Trade(PaperTradingMixin, Base):
         Index("ix_trades_bot_test_exit_time", "bot_id", "is_test", "exit_time"),
         # Symbol history lookup: user + symbol + test, optional exit_time range.
         Index("ix_trades_user_symbol_test_exit_time", "user_id", "symbol", "is_test", "exit_time"),
+        # Covering index for the two paper analytics reads: user/test equality,
+        # exit_time range/sort, and every projected column (dashboard analytics
+        # and the strategy-performance rollup) so they stop doing per-row table
+        # lookups. Deliberately after the narrow index above: trade-history
+        # still needs full rows and keeps using the narrow one.
+        Index(
+            "ix_trades_user_test_exit_time_cover",
+            "user_id", "is_test", "exit_time",
+            "strategy_id", "strategy_name", "net_pnl", "pnl", "costs",
+            "bot_id", "symbol", "side", "entry_time", "pnl_pct", "exit_reason",
+        ),
         # Kept single-column: `paper_portfolio._init_trade_counter` reads
         # `WHERE user_id = ? ORDER BY id DESC LIMIT 1`, which only stays a
         # no-sort index walk while user_id is the sole leading key.
@@ -91,6 +127,15 @@ class Position(PaperTradingMixin, PythonUpdatedAtMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("bot_id", "strategy_id", "symbol", name="uq_bot_strategy_symbol"),
+        # NULL-safe guard for the open-position (double exposure) case:
+        # uq_bot_strategy_symbol does not fire when strategy_id is NULL.
+        Index(
+            "uq_positions_bot_symbol_no_strategy",
+            "bot_id", "symbol",
+            unique=True,
+            sqlite_where=text("strategy_id IS NULL"),
+            postgresql_where=text("strategy_id IS NULL"),
+        ),
         # Position lookup by user + symbol (optional strategy_id filter).
         Index("ix_positions_user_symbol", "user_id", "symbol"),
         # Bot-state open positions filter bot_id + is_test together; the plain

@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi } from "vitest";
 import { fireEvent, screen } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { renderWithProviders } from "@/test-utils/renderWithProviders";
 import { NumCell } from "../tableCells";
 import { renderGroupRow, renderHeader, renderRow, renderSubRow, type TableRenderContext } from "./renderers";
@@ -34,7 +35,14 @@ function makeCtx(overrides: Partial<TableRenderContext<Row>> = {}): TableRenderC
 }
 
 function rowSlot(row: Row, index: number, key = `row-${index}`): RowSlot<Row> {
-  return { kind: "row", key, frame: () => ({ row, index }), set: vi.fn() };
+  return {
+    kind: "row",
+    key,
+    frame: () => ({ row }),
+    set: vi.fn(),
+    index: () => index,
+    setIndex: vi.fn(),
+  };
 }
 
 const col = (overrides: Partial<TableColumnDef<Row>> = {}): TableColumnDef<Row> => ({
@@ -203,6 +211,51 @@ describe("renderRow", () => {
     fireEvent.keyDown(row, { key: " " });
     expect(onRowClick).toHaveBeenCalledTimes(3);
     expect(onRowClick).toHaveBeenCalledWith({ v: 1, label: "SBIN" });
+  });
+
+  test("an index-only move updates index readers without rebuilding row-only cells", () => {
+    const row: Row = { v: 1, label: "SBIN" };
+    // The index is its own signal: a reorder moves the row without changing it.
+    const [frame, setFrame] = createSignal({ row });
+    const [index, setIndex] = createSignal(3);
+    const slot: RowSlot<Row> = {
+      kind: "row",
+      key: "row-SBIN",
+      frame,
+      set: setFrame,
+      index,
+      setIndex,
+    };
+    const indexCell = vi.fn();
+    const plainCell = vi.fn();
+    const ctx = makeCtx({
+      visibleColumns: () => [
+        col({
+          id: "idx",
+          cell: ({ row: r }) => {
+            indexCell();
+            return <span data-testid="idx">{r.index}</span>;
+          },
+        }),
+        col({
+          id: "plain",
+          cell: () => {
+            plainCell();
+            return <span data-testid="plain">plain</span>;
+          },
+        }),
+      ],
+    });
+    renderWithProviders(() => <table><tbody>{renderRow(slot, ctx)}</tbody></table>);
+    expect(screen.getByTestId("idx")).toHaveTextContent("3");
+
+    setIndex(7);
+
+    // The binding that reads the index updates…
+    expect(screen.getByTestId("idx")).toHaveTextContent("7");
+    // …without re-running either cell renderer: one row move is not a rebuild.
+    expect(indexCell).toHaveBeenCalledTimes(1);
+    expect(plainCell).toHaveBeenCalledTimes(1);
   });
 
   test("honours a roving row tab stop and moves focus with ArrowUp/Down and Home/End", () => {

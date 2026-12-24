@@ -274,3 +274,56 @@ def test_db_stats_empty_table_is_zero_not_a_fake_percentage(test_engine, monkeyp
         "expected_universe": 2466,
         "coverage_pct": 0.0,
     }
+
+
+def test_run_is_single_flight_under_concurrency(monkeypatch):
+    """Two concurrent starts must not both pass the idle check.
+
+    The child writes the "running" status only after Popen, so the check and
+    the spawn are serialised by ``_52W_START_LOCK``: while the first request is
+    inside the (blocked) spawn, the second must not even re-check, and once the
+    lock is released it sees the running job and gets a 409.
+    """
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from api.admin_routes import Run52wRangeRequest, run_52w_range_batch
+
+    entered = threading.Event()
+    release = threading.Event()
+    state = {"running": False, "starts": 0, "checks": 0}
+
+    def fake_blocking():
+        state["checks"] += 1
+        return {"status": "running"} if state["running"] else None
+
+    def fake_run(*args, **kwargs):
+        state["starts"] += 1
+        state["running"] = True
+        entered.set()
+        assert release.wait(5), "test never released the fake batch"
+
+    monkeypatch.setattr("api.admin_routes._blocking_52w_job", fake_blocking)
+    monkeypatch.setattr("api.admin_routes._run_52w_batch_subprocess", fake_run)
+
+    async def scenario():
+        admin = SimpleNamespace(is_admin=True)
+        first = asyncio.create_task(run_52w_range_batch(Run52wRangeRequest(), admin))
+        while not entered.is_set():
+            await asyncio.sleep(0.01)
+        second = asyncio.create_task(run_52w_range_batch(Run52wRangeRequest(), admin))
+        await asyncio.sleep(0.1)
+        # The second request is waiting on the lock: it has not checked yet.
+        assert state["checks"] == 1
+        release.set()
+        return await asyncio.gather(first, second, return_exceptions=True)
+
+    results = asyncio.run(scenario())
+
+    assert state["starts"] == 1
+    assert results[0]["status"] == "started"
+    assert isinstance(results[1], HTTPException)
+    assert results[1].status_code == 409

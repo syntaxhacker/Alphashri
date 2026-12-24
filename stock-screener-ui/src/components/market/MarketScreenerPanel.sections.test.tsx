@@ -204,6 +204,14 @@ const scanRow = (symbol: string, signals: Record<string, boolean>): SectionScanR
   signals,
 });
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 const matchesText = async (id: string): Promise<string> => {
   const card = await screen.findByTestId(`section-card-${id}`);
   return within(card).getByTestId(`section-card-matches-${id}`).textContent?.trim() ?? "";
@@ -469,6 +477,48 @@ describe("MarketScreenerPanel — Sections tab", () => {
     expect(mocks.fetchSectionScan).toHaveBeenCalledWith("america", [mocks.sections[0]], true);
     expect(mocks.openSymbol).toHaveBeenCalledTimes(1);
     expect(mocks.openSymbol).toHaveBeenCalledWith("TESTSYM", "chart", "usa");
+  });
+
+  test("a superseded market switch never paints the previous market's sections", async () => {
+    mocks.sections = [section("vwap-reclaim")];
+    const india = deferred<ReturnType<typeof scanResult>>();
+    const usa = deferred<ReturnType<typeof scanResult>>();
+    let call = 0;
+    mocks.fetchSectionScan.mockImplementation(() => {
+      call += 1;
+      return call === 1 ? india.promise : usa.promise;
+    });
+
+    renderPanel(() => <MarketScreenerPanel />);
+    await openSectionsTab();
+
+    const input = screen
+      .getByTestId("market-universe-select")
+      .querySelector("input") as HTMLInputElement;
+    fireEvent.focus(input);
+    const listbox = document.getElementById(input.getAttribute("aria-controls")!)!;
+    const option = (label: string) =>
+      [...listbox.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (candidate) => candidate.textContent?.trim() === label,
+      )!;
+    fireEvent.click(option("USA"));
+    fireEvent.click(option("India · All NSE"));
+    fireEvent.keyDown(input, { key: "Escape" });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(call).toBeGreaterThanOrEqual(2);
+
+    usa.resolve(
+      scanResult({ market: "america", row_count: 1, rows: [scanRow("USA1", { "vwap-reclaim": true })] }),
+    );
+    const table = await screen.findByTestId("section-table");
+    expect(table).toHaveAttribute("data-symbols", "USA1");
+
+    // The India read settles last: without a generation guard it would win.
+    india.resolve(
+      scanResult({ market: "india", row_count: 1, rows: [scanRow("IND1", { "vwap-reclaim": true })] }),
+    );
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.getByTestId("section-table")).toHaveAttribute("data-symbols", "USA1");
   });
 
   test("switching back to Table restores the market chrome", async () => {

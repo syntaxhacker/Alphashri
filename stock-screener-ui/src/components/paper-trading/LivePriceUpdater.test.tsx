@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup } from "@solidjs/testing-library";
 import { LivePriceUpdater, SSE_RECONNECT_BASE_MS, computeLivePositionPnl } from "./LivePriceUpdater";
+import { CREDENTIAL_MISSING_MESSAGE } from "../../api/apiError";
 import { fetchHolidays } from "../../api/holidays_api";
 import { loadHolidays, resetHolidays } from "../../state/holidays";
 
@@ -179,6 +180,50 @@ describe("LivePriceUpdater", () => {
     render(() => <LivePriceUpdater />);
     expect(screen.getByTestId("live-price-updater")).toBeInTheDocument();
     await waitForStreamAttached();
+  });
+
+  test("an SSE error frame surfaces a visible notice instead of a silent reconnect", async () => {
+    render(() => <LivePriceUpdater />);
+    await waitForStreamAttached();
+    for (const handler of frameHandlers) {
+      handler({
+        event: "error",
+        data: JSON.stringify({
+          type: "error",
+          code: "upstox_credential_missing",
+          message: "Upstox credential not configured.",
+        }),
+      });
+    }
+    await vi.waitFor(() => expect(screen.getByTestId("paper-live-degraded")).toBeInTheDocument());
+    const notice = screen.getByTestId("paper-live-degraded");
+    expect(notice).toHaveTextContent(CREDENTIAL_MISSING_MESSAGE);
+    expect(notice).not.toHaveTextContent("upstox_credential_missing");
+
+    // A later healthy connection clears the notice.
+    for (const handler of frameHandlers) handler({ event: "connected", data: "{}" });
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId("paper-live-degraded")).not.toBeInTheDocument(),
+    );
+  });
+
+  test("a non-ok stream response shows the typed notice and holds Retry for Retry-After", async () => {
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          detail: { code: "upstox_credential_missing", message: "Upstox token missing" },
+        }),
+        { status: 503, headers: { "Retry-After": "5" } },
+      ) as Response,
+    );
+    render(() => <LivePriceUpdater />);
+    await vi.waitFor(() => expect(screen.getByTestId("paper-live-degraded")).toBeInTheDocument());
+    expect(screen.getByTestId("paper-live-degraded")).toHaveTextContent(
+      CREDENTIAL_MISSING_MESSAGE,
+    );
+    const retry = screen.getByTestId("paper-live-retry");
+    expect(retry).toBeDisabled();
+    expect(retry).toHaveTextContent("Retry in 5s");
   });
 
   test("updates position price when live prices arrive", async () => {
@@ -609,10 +654,11 @@ describe("LivePriceUpdater", () => {
     notifyLivePrices({ s1: { symbol: "INFY", ltp: 110, strategy_id: 1 } });
     notifyLivePrices({ s2: { symbol: "INFY", ltp: 110, strategy_id: 2 } });
 
+    // Both ticks land in one animation frame, so they fold into a single write.
     await vi.waitFor(() => {
-      expect(setPositions).toHaveBeenCalledTimes(2);
+      expect(setPositions).toHaveBeenCalledTimes(1);
     });
-    const final = (vi.mocked(setPositions) as any).mock.calls[1][0];
+    const final = (vi.mocked(setPositions) as any).mock.calls[0][0];
     const first = final.find((p: any) => p.strategy_id === 1);
     const second = final.find((p: any) => p.strategy_id === 2);
     expect(first.current_price).toBe(110);
@@ -687,6 +733,32 @@ describe("LivePriceUpdater", () => {
     expect(setPositions).not.toHaveBeenCalled();
   });
 
+  test("unmount cancels a pending frame so no late write reaches the store", async () => {
+    setState({
+      positions: [
+        {
+          symbol: "RELIANCE",
+          side: "BUY",
+          quantity: 1,
+          entry_price: 100,
+          current_price: 100,
+          pnl: 0,
+          pnl_pct: 0,
+          stop_loss: 90,
+          take_profit: 120,
+        },
+      ],
+    });
+    const { setPositions } = await import("../../state/paperTrading");
+    const { unmount } = render(() => <LivePriceUpdater />);
+    await waitForStreamAttached();
+
+    notifyLivePrices({ RELIANCE: { symbol: "RELIANCE", ltp: 1650 } });
+    unmount();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(setPositions).not.toHaveBeenCalled();
+  });
+
   test("recalculates SELL P&L with the correct side and quantity over repeated ticks", async () => {
     setState({
       positions: [
@@ -707,8 +779,11 @@ describe("LivePriceUpdater", () => {
     render(() => <LivePriceUpdater />);
     await waitForStreamAttached();
 
-    for (const ltp of [2010, 1990, 1980]) {
+    // One tick per frame (the real ~4 ticks/s cadence): each flush is awaited
+    // so the intermediate P&L values are still observable.
+    for (const [i, ltp] of [2010, 1990, 1980].entries()) {
       notifyLivePrices({ tcs: { symbol: "TCS", ltp } });
+      await vi.waitFor(() => expect(setPositions).toHaveBeenCalledTimes(i + 1));
     }
 
     const calls = (vi.mocked(setPositions) as any).mock.calls;
@@ -719,7 +794,7 @@ describe("LivePriceUpdater", () => {
     expect(calls[2][0][0].pnl_pct).toBeCloseTo(1, 5);
   });
 
-  test("drives 120 rapid ticks and lands on the final value with no stale intermediate", async () => {
+  test("drives 120 rapid ticks and lands on the final value in one coalesced write", async () => {
     setState({
       positions: [
         {
@@ -744,14 +819,16 @@ describe("LivePriceUpdater", () => {
       notifyLivePrices({ RELIANCE: { symbol: "RELIANCE", ltp: 1000 + i } });
     }
 
+    await vi.waitFor(() => expect(setPositions).toHaveBeenCalled());
     const calls = (vi.mocked(setPositions) as any).mock.calls;
-    expect(calls.length).toBe(120);
+    // The whole burst is one frame: subscribers wake once, not 120 times.
+    expect(calls.length).toBe(1);
     const last = calls[calls.length - 1][0];
     expect(last[0].current_price).toBe(1120);
     expect(last[0].pnl).toBe(2 * 120);
-    // No stale intermediate value in the final state: every earlier price was
-    // superseded by the last write.
-    expect(new Set(calls.map((c: any) => c[0][0].current_price)).size).toBe(120);
+    // No stale intermediate value in the emitted state: the coalesced write
+    // carries the last price only.
+    expect(new Set(calls.map((c: any) => c[0][0].current_price))).toEqual(new Set([1120]));
   });
 });
 

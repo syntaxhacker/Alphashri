@@ -12,6 +12,7 @@ import {
   fetchUniverses,
   fetchPatternCatalog,
   startScan,
+  detectPatterns,
   fetchJob,
   fetchActiveJobs,
   fetchResults,
@@ -99,9 +100,51 @@ describe("startScan", () => {
 
     const err = await startScan({ universe: "nifty500", timeframe: "1D" }).catch((e) => e);
     expect(err).toBeInstanceOf(QueueFullError);
-    expect(err.message).toBe("queue full");
+    expect(err.message).toBe("Queue full.");
     expect((err as QueueFullError).queueSize).toBe(8);
     expect((err as QueueFullError).maxQueue).toBe(8);
+  });
+
+  it("maps the per-user scan 429 to a calm message with the wait and cap", async () => {
+    mockedFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: "too many concurrent chart-pattern scans for this user",
+          code: "user_scan_limit",
+          in_flight: 3,
+          max_in_flight: 3,
+        }),
+        { status: 429, headers: { "Retry-After": "10" } },
+      ),
+    );
+
+    const err = (await startScan({ universe: "nifty500", timeframe: "1D" }).catch((e) => e)) as QueueFullError;
+    expect(err).toBeInstanceOf(QueueFullError);
+    expect(err.message).toBe("Too many pattern scans are already running (3 at a time). Try again in 10s.");
+    expect(err.retryAfterMs).toBe(10_000);
+    expect(err.maxInFlight).toBe(3);
+    expect(err.code).toBe("user_scan_limit");
+  });
+
+  it("maps the /detect 429 to a specific ApiError with the wait and cap", async () => {
+    mockedFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: "too many synchronous pattern checks for this user",
+          code: "too_many_detects",
+          in_flight: 2,
+          max_in_flight: 2,
+        }),
+        { status: 429, headers: { "Retry-After": "5" } },
+      ),
+    );
+
+    const err = (await detectPatterns("NIFTY", "5m").catch((e) => e)) as ApiError;
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.message).toBe("Too many pattern checks are already running (2 at a time). Try again in 5s.");
+    expect(err.retryAfterMs).toBe(5_000);
+    expect(err.maxInFlight).toBe(2);
+    expect(err.code).toBe("too_many_detects");
   });
 
   it("throws a plain error on non-429 failure", async () => {
@@ -380,28 +423,34 @@ describe("symbol endpoints", () => {
 
 describe("watch REST fallback", () => {
   it("threads an abort signal into the watch request", async () => {
-    mockedFetch.mockResolvedValue(
-      okResponse({
-        setup: "breakout",
-        min_rel_volume: 0.7,
-        updated_at: null,
-        items: [],
-      }),
-    );
+    let captured: AbortSignal | undefined;
+    mockedFetch.mockImplementation((_url, opts) => {
+      const signal = (opts as { signal?: AbortSignal } | undefined)?.signal;
+      captured = signal;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      });
+    });
     const controller = new AbortController();
 
-    await fetchWatch(
+    const pending = fetchWatch(
       { setup: "breakout", universe: "nifty500", timeframe: "1D" },
       controller.signal,
-    );
+    ).catch(() => undefined);
 
     expect(mockedFetch).toHaveBeenCalledWith(
       expect.stringContaining("/api/chart-patterns/watch?"),
-      expect.objectContaining({ signal: controller.signal }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
+    expect(captured?.aborted).toBe(false);
+    controller.abort();
+    await pending;
+    expect(captured?.aborted).toBe(true);
   });
 
-  it("omits the options object shape change when no signal is supplied", async () => {
+  it("bounds the request with a timeout signal when no caller signal is supplied", async () => {
     mockedFetch.mockResolvedValue(
       okResponse({
         setup: "breakout",
@@ -415,6 +464,7 @@ describe("watch REST fallback", () => {
 
     expect(mockedFetch).toHaveBeenCalledWith(
       expect.stringContaining("/api/chart-patterns/watch?"),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
   });
 });
@@ -680,7 +730,7 @@ describe("startScan extended body + 429 fallbacks", () => {
     );
     const err = await startScan({ universe: "nifty500", timeframe: "1D" }).catch((e) => e);
     expect(err).toBeInstanceOf(QueueFullError);
-    expect((err as QueueFullError).message).toBe("Too many scans");
+    expect((err as QueueFullError).message).toBe("Too many scans.");
     expect((err as QueueFullError).message).not.toContain("[object Object]");
     expect((err as QueueFullError).queueSize).toBe(5);
   });
@@ -695,7 +745,7 @@ describe("startScan extended body + 429 fallbacks", () => {
     } as unknown as Response);
     const err = await startScan({ universe: "nifty500", timeframe: "1D" }).catch((e) => e);
     expect(err).toBeInstanceOf(QueueFullError);
-    expect((err as QueueFullError).message).toBe("Pattern scan queue is full");
+    expect((err as QueueFullError).message).toBe("Pattern scan queue is full.");
     expect((err as QueueFullError).queueSize).toBeNull();
   });
 

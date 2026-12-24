@@ -21,6 +21,13 @@ UI_PORT="${UI_PORT:-$DEV_UI_PORT}"
 # server binds another interface).
 API_BASE="http://localhost:${API_PORT}"
 API_LOG="${API_LOG:-logs/alphashri.log}"
+# Active log cap while services run. The log is one append-only file shared by
+# the API supervisor, uvicorn and vite for the whole run, so a noisy process
+# (per-symbol pattern seeds, repeated tracebacks) grows it without bound until
+# the next restart. setup_log bounds it at start; the rotator bounds it live.
+API_LOG_MAX_BYTES="${API_LOG_MAX_BYTES:-5242880}" # 5 MiB
+API_LOG_ROTATE_INTERVAL="${API_LOG_ROTATE_INTERVAL:-30}" # seconds between size checks
+LOG_ROTATOR_PID="/tmp/alphashri-log-rotator.pid"
 API_PID="/tmp/alphashri-api.pid"
 UI_PID="/tmp/alphashri-ui.pid"
 # Supervisor handshake: stop_backend creates this file and signals the
@@ -204,6 +211,49 @@ setup_log() {
   echo "Logging to: $API_LOG (previous run: $API_LOG.1)"
 }
 
+log_size() {
+  local size
+  size=$(wc -c < "$1" 2>/dev/null | tr -d '[:space:]')
+  echo "${size:-0}"
+}
+
+# copytruncate: writers keep their append fd, so copy the tail worth keeping
+# and truncate in place. Only lines written between the copy and the truncate
+# can be lost. Keep policy: active log + one previous copy, each <= the cap.
+rotate_log_if_large() {
+  [ -f "$API_LOG" ] || return 0
+  local size max_bytes
+  size=$(log_size "$API_LOG")
+  max_bytes="${API_LOG_MAX_BYTES:-5242880}"
+  [ "$size" -gt "$max_bytes" ] 2>/dev/null || return 0
+  if tail -c "$max_bytes" "$API_LOG" > "${API_LOG}.1.tmp" 2>/dev/null; then
+    mv -f "${API_LOG}.1.tmp" "$API_LOG.1"
+    : > "$API_LOG"
+  else
+    rm -f "${API_LOG}.1.tmp"
+  fi
+}
+
+log_rotator() {
+  while [ ! -f "$API_STOP_FILE" ]; do
+    sleep "${API_LOG_ROTATE_INTERVAL:-30}"
+    rotate_log_if_large
+  done
+}
+
+start_log_rotator() {
+  is_running "$LOG_ROTATOR_PID" && return 0
+  log_rotator &
+  echo $! > "$LOG_ROTATOR_PID"
+}
+
+stop_log_rotator() {
+  if is_running "$LOG_ROTATOR_PID"; then
+    kill "$(cat "$LOG_ROTATOR_PID")" 2>/dev/null || true
+  fi
+  cleanup_pid "$LOG_ROTATOR_PID"
+}
+
 activate_venv() {
   local venv="${1:-.venv}"
   if [ -d "$venv/bin" ]; then
@@ -260,6 +310,7 @@ start_backend() {
   echo "Starting API on http://${API_HOST}:${API_PORT} ..."
   api_supervisor ${reload_args[@]+"${reload_args[@]}"} &
   echo $! > "$API_PID"
+  start_log_rotator
   # 60s (not 20s): on a loaded CI/Codespace box a sibling test shard can
   # saturate all cores and starve uvicorn startup past 20s, tripping the
   # caller's cleanup and killing a healthy just-started backend.
@@ -331,6 +382,7 @@ stop_backend() {
   stop_bots
   sleep 1
   echo "  Stopping backend..."
+  stop_log_rotator
   # Tell the supervisor to stand down before killing anything: otherwise a
   # deliberate restart looks like a crash and the API comes straight back.
   touch "$API_STOP_FILE"
@@ -492,6 +544,7 @@ case "${1:-status}" in
     echo "  API_PORT=8765     API server port (fallback: PORT, default 8765)"
     echo "  API_HOST=127.0.0.1 API bind host (fallback: HOST, default 127.0.0.1)"
     echo "  API_LOG=path      Log file path"
+    echo "  API_LOG_MAX_BYTES=5242880  Cap for the live log (trimmed in place, one previous copy kept)"
     echo "  RELOAD_FLAG=--reload  Enable --reload (dev)"
     echo ""
     echo "Examples:"

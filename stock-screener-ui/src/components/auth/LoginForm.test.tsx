@@ -39,6 +39,7 @@ describe("LoginForm", () => {
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
   });
 
   it("renders login-form with email, password inputs, and submit button", () => {
@@ -82,6 +83,29 @@ describe("LoginForm", () => {
     expect(alert.textContent).not.toContain("Unexpected end of JSON input");
     expect(alert.textContent).not.toContain("Failed to execute 'json'");
     expect(alert.textContent).toContain("Please try again");
+  });
+
+  it("shows the login throttle notice and keeps Sign In disabled until the wait", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+    mockUseAuth.mockReturnValue({
+      login: mockLogin,
+      register: mockRegister,
+      error: "Too many login attempts. Try again in 30s.",
+      retryAfterMs: 30_000,
+      loading: false,
+      clearError: mockClearError,
+    });
+    renderWithProvider(<LoginForm />);
+
+    expect(screen.getByTestId("login-rate-limit")).toHaveTextContent("Too many login attempts.");
+    expect(screen.queryByTestId("auth-error")).not.toBeInTheDocument();
+    expect(screen.getByTestId("login-submit-btn")).toBeDisabled();
+    expect(screen.getByTestId("login-rate-limit-retry")).toBeDisabled();
+
+    vi.advanceTimersByTime(30_000);
+    expect(screen.getByTestId("login-submit-btn")).not.toBeDisabled();
+    expect(screen.getByTestId("login-rate-limit-retry")).not.toBeDisabled();
   });
 
   it("calls login(email, password) on form submit", async () => {

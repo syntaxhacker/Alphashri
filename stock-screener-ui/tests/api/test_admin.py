@@ -1,6 +1,8 @@
 """Tests for admin API endpoints."""
 
 import sys
+import os
+import time
 from pathlib import Path
 from datetime import datetime
 import json
@@ -12,10 +14,24 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from db.models import User
-from api.auth import hash_password, create_access_token
+from api.auth import create_access_token
 
 # PR tier: these run in the fast shards, not only nightly.
 pytestmark = pytest.mark.unit
+
+
+def _fixture_hash(password: str) -> str:
+    """Fixture-only bcrypt hash at cost 4.
+
+    Production ``hash_password`` (cost 12) is untouched and still covered by
+    the auth tests; ``verify_password`` reads the cost from the hash, so admin
+    endpoint assertions are unaffected.
+    """
+    import bcrypt
+
+    return bcrypt.hashpw(
+        password.encode("utf-8"), bcrypt.gensalt(rounds=4)
+    ).decode("utf-8")
 
 
 @pytest.fixture
@@ -23,7 +39,7 @@ def admin_user(db: Session):
     """Create an admin user for testing."""
     admin = User(
         email="admin@example.com",
-        hashed_password=hash_password("AdminPass123!"),
+        hashed_password=_fixture_hash("AdminPass123!"),
         display_name="Admin User",
         is_active=True,
         is_admin=True,
@@ -209,8 +225,8 @@ class TestAdminReleaseSync:
 class TestAdminLLMStats:
     """Tests for GET /api/admin/llm-stats"""
 
-    @patch('api.news_routes._llm_available', True)
-    @patch('api.news_routes.article_analyzer')
+    @patch('api.news.news_poller._llm_available', True)
+    @patch('api.news.news_poller.article_analyzer')
     def test_get_llm_stats_success(self, mock_analyzer, client, admin_auth_headers):
         """Test successful retrieval of LLM statistics."""
         mock_analyzer.get_llm_stats.return_value = [
@@ -241,8 +257,28 @@ class TestAdminLLMStats:
         assert data["aggregate"]["total_runs"] == 1
         mock_analyzer.get_llm_stats.assert_called_once_with(limit=100)
 
-    @patch('api.news_routes._llm_available', True)
-    @patch('api.news_routes.article_analyzer')
+    @patch('api.news.news_poller._llm_available', True)
+    @patch('api.news.news_poller.article_analyzer')
+    def test_get_llm_stats_reads_live_runtime_not_compat_shim(
+        self, mock_analyzer, client, admin_auth_headers
+    ):
+        """Regression: the api.news_routes shim globals are stale forever.
+
+        Nothing refreshes the compatibility shim at runtime, so importing
+        ``_llm_available`` from it made this endpoint 503 even when the
+        analyzer was loaded. The route must read the live news runtime.
+        """
+        import api.news_routes as news_routes
+
+        mock_analyzer.get_llm_stats.return_value = []
+        mock_analyzer.get_llm_aggregate_stats.return_value = {}
+
+        assert news_routes._llm_available is False
+        response = client.get("/api/admin/llm-stats", headers=admin_auth_headers)
+        assert response.status_code == 200
+
+    @patch('api.news.news_poller._llm_available', True)
+    @patch('api.news.news_poller.article_analyzer')
     def test_get_llm_stats_custom_limit(self, mock_analyzer, client, admin_auth_headers):
         """Test that custom limit parameter is passed correctly."""
         mock_analyzer.get_llm_stats.return_value = []
@@ -252,7 +288,7 @@ class TestAdminLLMStats:
         assert response.status_code == 200
         mock_analyzer.get_llm_stats.assert_called_once_with(limit=50)
 
-    @patch('api.news_routes._llm_available', False)
+    @patch('api.news.news_poller._llm_available', False)
     def test_get_llm_stats_llm_unavailable(self, client, admin_auth_headers):
         """Test 503 when LLM analyzer is not available.
 
@@ -281,8 +317,8 @@ class TestAdminLLMStats:
         response = client.get("/api/admin/llm-stats")
         assert response.status_code == 401
 
-    @patch('api.news_routes._llm_available', True)
-    @patch('api.news_routes.article_analyzer')
+    @patch('api.news.news_poller._llm_available', True)
+    @patch('api.news.news_poller.article_analyzer')
     def test_get_llm_stats_exception(self, mock_analyzer, client, admin_auth_headers):
         """Test 500 when analyzer raises exception, with its text kept server-side.
 
@@ -299,8 +335,8 @@ class TestAdminLLMStats:
         )
         assert "Database error" not in response.text
 
-    @patch('api.news_routes._llm_available', True)
-    @patch('api.news_routes.article_analyzer')
+    @patch('api.news.news_poller._llm_available', True)
+    @patch('api.news.news_poller.article_analyzer')
     def test_get_llm_stats_includes_runs_by_model(self, mock_analyzer, client, admin_auth_headers):
         """Test that response includes runs_by_model breakdown with count, tokens, cost."""
         mock_analyzer.get_llm_stats.return_value = [
@@ -334,8 +370,8 @@ class TestAdminLLMStats:
         assert data["aggregate"]["runs_by_model"]["claude-3"]["tokens"] == 800
         assert data["aggregate"]["runs_by_model"]["gpt-4"]["cost_usd"] == 0.01
 
-    @patch('api.news_routes._llm_available', True)
-    @patch('api.news_routes.article_analyzer')
+    @patch('api.news.news_poller._llm_available', True)
+    @patch('api.news.news_poller.article_analyzer')
     def test_get_llm_stats_includes_runs_by_day(self, mock_analyzer, client, admin_auth_headers):
         """Test that response includes runs_by_day for last 7 days."""
         mock_analyzer.get_llm_stats.return_value = [
@@ -362,8 +398,8 @@ class TestAdminLLMStats:
         assert len(data["aggregate"]["runs_by_day"]) == 1
         assert data["aggregate"]["runs_by_day"][0]["date"] == "2025-06-15"
 
-    @patch('api.news_routes._llm_available', True)
-    @patch('api.news_routes.article_analyzer')
+    @patch('api.news.news_poller._llm_available', True)
+    @patch('api.news.news_poller.article_analyzer')
     def test_get_llm_stats_empty_stats(self, mock_analyzer, client, admin_auth_headers):
         """Test that empty stats are returned when no LLM runs exist."""
         mock_analyzer.get_llm_stats.return_value = []
@@ -386,8 +422,8 @@ class TestAdminLLMStats:
         assert data["aggregate"]["runs_by_day"] == []
         assert data["recent_runs"] == []
 
-    @patch('api.news_routes._llm_available', True)
-    @patch('api.news_routes.article_analyzer')
+    @patch('api.news.news_poller._llm_available', True)
+    @patch('api.news.news_poller.article_analyzer')
     def test_reset_llm_stats_success(self, mock_analyzer, client, admin_auth_headers):
         """Test successful reset of LLM stats log data."""
         mock_analyzer.clear_llm_stats.return_value = 5
@@ -399,7 +435,7 @@ class TestAdminLLMStats:
         assert "Cleared 5 LLM run log entries" in data["message"]
         mock_analyzer.clear_llm_stats.assert_called_once()
 
-    @patch('api.news_routes._llm_available', False)
+    @patch('api.news.news_poller._llm_available', False)
     def test_reset_llm_stats_unavailable(self, client, admin_auth_headers):
         """Test 503 when LLM analyzer not available on reset.
 
@@ -427,8 +463,8 @@ class TestAdminLLMStats:
         response = client.post("/api/admin/llm-stats/reset")
         assert response.status_code == 401
 
-    @patch('api.news_routes._llm_available', True)
-    @patch('api.news_routes.article_analyzer')
+    @patch('api.news.news_poller._llm_available', True)
+    @patch('api.news.news_poller.article_analyzer')
     def test_reset_llm_stats_exception(self, mock_analyzer, client, admin_auth_headers):
         """Test 500 when clear raises, with its text kept server-side.
 
@@ -450,13 +486,61 @@ class TestAdminCacheStats:
     """Tests for GET/POST /api/admin/cache-stats"""
 
     @patch('cache.redis_client.get_cache_stats')
-    def test_get_cache_stats_success(self, mock_get_cache_stats, client, admin_auth_headers):
+    def test_get_cache_stats_success(self, mock_get_cache_stats, client, admin_auth_headers, monkeypatch, tmp_path):
         """Test successful retrieval of cache statistics."""
+        import chart_patterns.candles as candles
+        monkeypatch.setattr(candles, "CACHE_DIR", tmp_path)
         mock_get_cache_stats.return_value = {"hits": 150, "misses": 15, "hit_rate": 0.909}
         response = client.get("/api/admin/cache-stats", headers=admin_auth_headers)
         assert response.status_code == 200
-        assert response.json() == {"hits": 150, "misses": 15, "hit_rate": 0.909}
+        assert response.json() == {
+            "hits": 150,
+            "misses": 15,
+            "hit_rate": 0.909,
+            "pattern_candles": {
+                "files": 0,
+                "bytes": 0,
+                "oldest_age_seconds": None,
+                "newest_age_seconds": None,
+                "max_age_days": candles.CACHE_MAX_AGE_DAYS,
+                "max_bytes": candles.CACHE_MAX_BYTES,
+            },
+        }
         mock_get_cache_stats.assert_called_once()
+
+    @patch('cache.redis_client.get_cache_stats')
+    def test_get_cache_stats_reports_pattern_candle_footprint(
+        self, mock_get_cache_stats, client, admin_auth_headers, monkeypatch, tmp_path
+    ):
+        """The pattern_candles entry reports the measured footprint + caps."""
+        import chart_patterns.candles as candles
+        monkeypatch.setattr(candles, "CACHE_DIR", tmp_path)
+        mock_get_cache_stats.return_value = {"hits": 1, "misses": 0}
+
+        now = time.time()
+        tf_dir = tmp_path / "5m"
+        tf_dir.mkdir()
+        old = tf_dir / "AAA.v3.pkl"
+        old.write_bytes(b"x" * 120)
+        meta = old.with_suffix(".meta")
+        meta.write_text('{"ts": 0}')
+        for path in (old, meta):
+            os.utime(path, (now - 100, now - 100))
+        new = tf_dir / "BBB.v3.pkl"
+        new.write_bytes(b"y" * 80)
+
+        response = client.get("/api/admin/cache-stats", headers=admin_auth_headers)
+        assert response.status_code == 200
+        entry = response.json()["pattern_candles"]
+        assert entry["files"] == 3
+        assert entry["bytes"] == sum(
+            p.stat().st_size for p in (old, meta, new)
+        )
+        assert entry["oldest_age_seconds"] >= 95
+        assert 0 <= entry["newest_age_seconds"] <= entry["oldest_age_seconds"]
+        assert entry["max_age_days"] == candles.CACHE_MAX_AGE_DAYS
+        assert entry["max_bytes"] == candles.CACHE_MAX_BYTES
+        json.dumps(response.json())  # payload stays JSON-safe
 
     def test_get_cache_stats_not_admin(self, client, auth_headers):
         """Test 403 for non-admin."""

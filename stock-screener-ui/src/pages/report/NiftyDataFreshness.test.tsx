@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import { render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { UIProvider } from "@/ui";
-import { NiftyDataFreshness } from "./NiftyDataFreshness";
+import { NiftyDataFreshness, nextFreshnessTickMs } from "./NiftyDataFreshness";
 import type { NiftyBurst } from "@/types/niftyReport";
 
 function isoSecondsAgo(seconds: number): string {
@@ -164,6 +164,68 @@ describe("NiftyDataFreshness", () => {
       setRows(countingRows(12));
       expect(walks.t, "new tape data must be walked").toBeGreaterThan(afterMount);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("clock cadence: stale badge needs no clock ticks", () => {
+    vi.useFakeTimers();
+    try {
+      const now = vi.spyOn(Date, "now");
+      renderFreshness(3 * 60);
+      const afterMount = now.mock.calls.length;
+      vi.advanceTimersByTime(60_000);
+      expect(now.mock.calls.length).toBe(afterMount);
+      now.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("clock cadence: fresh badge ticks on display boundaries", () => {
+    vi.useFakeTimers();
+    try {
+      renderFreshness(42);
+      const badge = screen.getByTestId("nifty-data-freshness");
+      expect(badge).toHaveTextContent(/^DATA 42s$/);
+      // Crossing the minute switches to the minute-granular label...
+      vi.advanceTimersByTime(20_000);
+      expect(badge).toHaveTextContent(/^DATA 1m$/);
+      // ...and the 2-minute threshold still flips to STALE on time.
+      vi.advanceTimersByTime(60_000);
+      expect(badge).toHaveAttribute("data-state", "stale");
+      expect(badge).toHaveTextContent(/^STALE$/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("nextFreshnessTickMs: tick only where the badge can change", () => {
+    const base = { marketOpen: true, stale: false, tapeAgeMs: 42_000, ageMs: 42_000 };
+    expect(nextFreshnessTickMs({ ...base, marketOpen: false })).toBeNull();
+    expect(nextFreshnessTickMs({ ...base, stale: true })).toBeNull();
+    expect(nextFreshnessTickMs({ ...base, tapeAgeMs: null, ageMs: null })).toBeNull();
+    // Seconds are shown below a minute: next second boundary.
+    expect(nextFreshnessTickMs(base)).toBe(1_000);
+    expect(nextFreshnessTickMs({ ...base, tapeAgeMs: 42_400, ageMs: 42_400 })).toBe(600);
+    // Minute-granular label, capped at the 2-minute stale threshold.
+    expect(nextFreshnessTickMs({ ...base, tapeAgeMs: 61_000, ageMs: 61_000 })).toBe(59_000);
+    expect(nextFreshnessTickMs({ ...base, tapeAgeMs: 119_500, ageMs: 119_500 })).toBe(500);
+  });
+
+  test("clock cadence: no ticks while the tab is hidden", () => {
+    vi.useFakeTimers();
+    try {
+      const now = vi.spyOn(Date, "now");
+      renderFreshness(42);
+      const afterMount = now.mock.calls.length;
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(10_000);
+      expect(now.mock.calls.length).toBe(afterMount);
+      now.mockRestore();
+    } finally {
+      delete (document as { hidden?: boolean }).hidden;
       vi.useRealTimers();
     }
   });

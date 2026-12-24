@@ -283,22 +283,13 @@ def test_first_hit_no_hit_and_single_level():
 
 
 # ---------------------------------------------------------------------------
-# build_trade_record vs the legacy mixin
+# build_trade_record golden records
 # ---------------------------------------------------------------------------
 
-def _dummy_mixin():
-    from backtest.strategies.base import NautilusBacktestMixin
-
-    class _Dummy(NautilusBacktestMixin):
-        pass
-
-    return _Dummy()
-
-
-def test_build_trade_record_long_matches_mixin():
+def test_build_trade_record_long():
     entry_time = datetime(2026, 1, 5, 9, 20, tzinfo=_IST)
     exit_time = datetime(2026, 1, 5, 10, 5, tzinfo=_IST)
-    kwargs = dict(
+    got = build_trade_record(
         entry_price=100.0,
         exit_price=105.0,
         entry_time=entry_time,
@@ -310,19 +301,23 @@ def test_build_trade_record_long_matches_mixin():
         sl_price=99.0,
         tp_price=105.0,
     )
-    got = build_trade_record(**kwargs)
-    expected = _dummy_mixin()._build_common_trade_record(**kwargs)
-    assert got == expected
-    assert got["gross_pnl"] == 500.0
+    assert got == {
+        'entry_price': 100.0, 'exit_price': 105.0,
+        'entry_time': '2026-01-05T09:20', 'exit_time': '2026-01-05T10:05',
+        'quantity': 100, 'gross_pnl': 500.0, 'gross_pnl_pct': 5.0,
+        'trading_costs': 10.92, 'net_pnl': 489.08, 'net_pnl_pct': 4.89,
+        'exit_reason': 'TP', 'hold_duration_minutes': 45, 'date': '2026-01-05',
+        'side': 'LONG', 'sl_price': 99.0, 'tp_price': 105.0, 'peak_price': 106.0,
+    }
     assert got["sl_price"] == 99.0  # explicit wins over extra, excluded from merge
     assert got["hold_duration_minutes"] == 45
     assert got["date"] == "2026-01-05"
 
 
-def test_build_trade_record_short_matches_mixin():
+def test_build_trade_record_short():
     entry_time = datetime(2026, 1, 6, 10, 0, tzinfo=_IST)
     exit_time = datetime(2026, 1, 6, 11, 30, tzinfo=_IST)
-    kwargs = dict(
+    got = build_trade_record(
         entry_price=200.5,
         exit_price=193.25,
         entry_time=entry_time,
@@ -334,9 +329,14 @@ def test_build_trade_record_short_matches_mixin():
         sl_price=202.51,
         tp_price=180.0,
     )
-    got = build_trade_record(**kwargs)
-    expected = _dummy_mixin()._build_common_trade_record(**kwargs)
-    assert got == expected
+    assert got == {
+        'entry_price': 200.5, 'exit_price': 193.25,
+        'entry_time': '2026-01-06T10:00', 'exit_time': '2026-01-06T11:30',
+        'quantity': 40, 'gross_pnl': 290.0, 'gross_pnl_pct': 3.62,
+        'trading_costs': 8.38, 'net_pnl': 281.62, 'net_pnl_pct': 3.51,
+        'exit_reason': 'SL', 'hold_duration_minutes': 90, 'date': '2026-01-06',
+        'side': 'SHORT', 'sl_price': 202.51, 'tp_price': 180.0, 'note': 'x',
+    }
     assert got["side"] == "SHORT"
     assert got["quantity"] == 40
 
@@ -355,8 +355,8 @@ def test_build_trade_record_threads_side_into_costs():
     assert got["net_pnl"] == round(500.0 - short_costs, 2)
 
 
-def test_build_trade_record_sl_tp_from_extra_matches_mixin():
-    kwargs = dict(
+def test_build_trade_record_sl_tp_from_extra():
+    got = build_trade_record(
         entry_price=50.0,
         exit_price=49.0,
         entry_time=datetime(2026, 1, 7, 9, 15, tzinfo=_IST),
@@ -366,9 +366,14 @@ def test_build_trade_record_sl_tp_from_extra_matches_mixin():
         exit_reason="SL",
         extra={"sl_price": 49.5, "tp_price": 55.0},
     )
-    got = build_trade_record(**kwargs)
-    expected = _dummy_mixin()._build_common_trade_record(**kwargs)
-    assert got == expected
+    assert got == {
+        'entry_price': 50.0, 'exit_price': 49.0,
+        'entry_time': '2026-01-07T09:15', 'exit_time': '2026-01-07T09:45',
+        'quantity': 10, 'gross_pnl': -10.0, 'gross_pnl_pct': -2.0,
+        'trading_costs': 0.52, 'net_pnl': -10.52, 'net_pnl_pct': -2.1,
+        'exit_reason': 'SL', 'hold_duration_minutes': 30, 'date': '2026-01-07',
+        'side': 'LONG', 'sl_price': 49.5, 'tp_price': 55.0,
+    }
     assert got["sl_price"] == 49.5
     assert got["tp_price"] == 55.0
 
@@ -497,14 +502,9 @@ def test_register_adapter_rejects_bad_adapter(_clean_registry):
 
 
 def test_get_engine_name_reads_env_dynamically(monkeypatch):
-    monkeypatch.setenv("BACKTEST_ENGINE", "sim")
-    assert get_engine_name() == "sim"
     monkeypatch.setenv("BACKTEST_ENGINE", "candle")
     assert get_engine_name() == "candle"
-    monkeypatch.setenv("BACKTEST_ENGINE", "nautilus")
-    assert get_engine_name() == "nautilus"
     monkeypatch.delenv("BACKTEST_ENGINE")
-    # CHANGED-1 (flip): default is candle now (was "sim" pre-flip).
     assert get_engine_name() == "candle"
 
 
@@ -513,8 +513,8 @@ def test_get_engine_name_invalid_raises(monkeypatch):
     with pytest.raises(ValueError) as excinfo:
         get_engine_name()
     message = str(excinfo.value)
-    for allowed in ("candle", "sim", "nautilus"):
-        assert allowed in message
+    assert "candle" in message
+    assert "bogus" in message
 
 
 def _run_child(script, *, engine):
@@ -545,16 +545,12 @@ def test_candle_engine_imports_without_nautilus_in_fresh_interpreter():
 
 
 def test_strategies_import_ok_with_candle_engine_env():
-    # CHANGED-2 (flip): candle must NOT install the sim shim. Fresh-child
-    # probe (same _run_child pattern as the candle_engine import test
-    # above): shim/base-class binding is import-time, so only a fresh
-    # interpreter can prove absence. Pre-flip this asserted the opposite.
+    # Fresh-child probe (same _run_child pattern as the candle_engine import
+    # test above): only a clean interpreter can prove no nautilus modules are
+    # registered by importing the strategy package.
     script = (
         "import sys\n"
-        "import backtest.sim as sim\n"
-        "assert not sim.is_installed(), 'shim must start uninstalled'\n"
         "import backtest.strategies\n"
-        "assert not sim.is_installed(), 'candle engine must NOT install the sim shim'\n"
         "assert 'nautilus_trader' not in sys.modules, 'candle must not register nautilus_trader'\n"
         "assert not [m for m in sys.modules if m.startswith('nautilus_trader')], 'no nautilus modules'\n"
         "print('CANDLE_STRATEGIES_OK')\n"

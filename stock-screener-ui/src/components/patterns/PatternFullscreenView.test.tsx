@@ -628,6 +628,29 @@ describe("PatternFullscreenView patterns list (single-select)", () => {
     expect(onMaximize).toHaveBeenCalledTimes(1);
   });
 
+  test("docked loading frame labels the new timeframe and shows the skeleton, not old candles", () => {
+    render(() => (
+      <PatternFullscreenView
+        opened
+        docked
+        onClose={vi.fn()}
+        hit={null}
+        symbol="IRCON"
+        candles={[]}
+        loading
+        timeframe="5m"
+        timeframes={[
+          { id: "1D", label: "1D", minutes: 1440, native: true, source_tf: null, max_lookback_days: 730, min_bars: 60 },
+          { id: "5m", label: "5m", minutes: 5, native: true, source_tf: null, max_lookback_days: 60, min_bars: 60 },
+        ]}
+        onTimeframeChange={vi.fn()}
+      />
+    ));
+    expect(screen.getByTestId("patterns-chart-dock")).toHaveTextContent("IRCON · 5m");
+    expect(screen.getByTestId("dock-chart-skeleton")).toBeInTheDocument();
+    expect(screen.queryByTestId("patterns-chart-empty-state")).toBeNull();
+  });
+
   test("docked variant renders the prev/next stepper with a position label", async () => {
     const onPrev = vi.fn();
     const onNext = vi.fn();

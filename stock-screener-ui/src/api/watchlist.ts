@@ -26,6 +26,7 @@
  */
 
 import { fetchWithAuth } from "../state/auth";
+import { onSessionReset } from "../state/session";
 import { ApiError, retryAfterMsOf, type ApiErrorKind } from "./apiError";
 import { API_BASE } from "./config";
 import { readJsonBody } from "./utils/request";
@@ -637,6 +638,8 @@ const etagCache = new Map<string, { etag: string; body: unknown }>();
 export function resetWatchlistApiCache(): void {
   etagCache.clear();
 }
+
+onSessionReset(resetWatchlistApiCache);
 
 async function fetchWatchlistGetJson(
   url: string,

@@ -31,10 +31,13 @@ import { fetchWithAuth } from "../state/auth";
 import type { ChartMarket } from "../utils/chart/time";
 import {
   ApiError,
+  apiErrorFromCode,
   apiErrorFromResponse,
-  humanMessageForApiCode,
   isAbortError,
   parseErrorBody,
+  rateLimitMessage,
+  rateLimitMetaOf,
+  retryAfterMsOf,
 } from "./apiError";
 import { API_BASE } from "./config";
 import { readSseStream } from "./sse";
@@ -90,13 +93,21 @@ async function cachedRegistry<T>(
   }
 }
 
-/** Thrown by `startScan` when the bounded compute queue is full (HTTP 429). */
-export class QueueFullError extends Error {
+/** Thrown by `startScan` when the compute queue or the per-user share is full (HTTP 429). */
+export class QueueFullError extends ApiError {
   readonly queueSize: number | null;
   readonly maxQueue: number | null;
 
-  constructor(detail: string, queueSize: number | null = null, maxQueue: number | null = null) {
-    super(detail);
+  constructor(
+    detail: string,
+    queueSize: number | null = null,
+    maxQueue: number | null = null,
+    retryAfterMs: number | null = null,
+    code: string | null = null,
+    maxInFlight: number | null = null,
+    inFlight: number | null = null,
+  ) {
+    super(detail, 429, retryAfterMs, "rate_limited", code, maxInFlight, inFlight);
     this.name = "QueueFullError";
     this.queueSize = queueSize;
     this.maxQueue = maxQueue;
@@ -203,6 +214,13 @@ export interface ResultsFetchOptions {
   signal?: AbortSignal;
   /** Per-call override of `RESULTS_FETCH_TIMEOUT_MS` (<= 0 disables). */
   timeoutMs?: number;
+  /**
+   * Keep the fetch call shape identical to a plain `getJson` call: no
+   * synthetic signal arg when the caller supplied none, and pass the caller's
+   * own signal object through untouched when one is supplied. The timeout race
+   * still bounds the promise; only the automatic internal abort is skipped.
+   */
+  preserveSignalShape?: boolean;
 }
 
 async function getJsonWithTimeout<T>(
@@ -213,9 +231,10 @@ async function getJsonWithTimeout<T>(
 ): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? RESULTS_FETCH_TIMEOUT_MS;
   const callerSignal = opts.signal;
+  const preserveShape = opts.preserveSignalShape === true;
   const controller = new AbortController();
   const forwardAbort = (): void => controller.abort();
-  if (callerSignal) {
+  if (!preserveShape && callerSignal) {
     if (callerSignal.aborted) controller.abort();
     else callerSignal.addEventListener("abort", forwardAbort, { once: true });
   }
@@ -225,13 +244,17 @@ async function getJsonWithTimeout<T>(
     if (timeoutMs > 0) {
       timeoutId = setTimeout(() => {
         timedOut = true;
-        controller.abort();
+        if (!preserveShape) controller.abort();
         reject(new ApiError(timeoutMessage, 0, null, "timeout"));
       }, timeoutMs);
     }
   });
+  const requestSignal = preserveShape ? callerSignal : controller.signal;
+  const request = requestSignal
+    ? getJson<T>(url, fallback, requestSignal)
+    : getJson<T>(url, fallback);
   try {
-    return await Promise.race([getJson<T>(url, fallback, controller.signal), timeout]);
+    return await Promise.race([request, timeout]);
   } catch (err) {
     // A fetch that honours the abort may surface AbortError from our own
     // timeout abort instead of the race rejection; it is still a timeout.
@@ -282,9 +305,11 @@ export function buildPatternsQuery(query: PatternsQuery = {}): string {
 
 export async function fetchTimeframes(force = false): Promise<TFSpec[]> {
   return cachedRegistry("timeframes", force, async () => {
-    const data = await getJson<{ timeframes: TFSpec[] }>(
+    const data = await getJsonWithTimeout<{ timeframes: TFSpec[] }>(
       `${CHART_PATTERNS_BASE}/timeframes`,
       "Failed to fetch timeframes",
+      "Timeframes timed out",
+      { preserveSignalShape: true },
     );
     return data.timeframes ?? [];
   });
@@ -292,9 +317,11 @@ export async function fetchTimeframes(force = false): Promise<TFSpec[]> {
 
 export async function fetchUniverses(force = false): Promise<UniversesResponse> {
   return cachedRegistry("universes", force, async () => {
-    const data = await getJson<UniversesResponse>(
+    const data = await getJsonWithTimeout<UniversesResponse>(
       `${CHART_PATTERNS_BASE}/universes`,
       "Failed to fetch universes",
+      "Universes timed out",
+      { preserveSignalShape: true },
     );
     return { universes: data.universes ?? [], default: data.default ?? "" };
   });
@@ -302,9 +329,11 @@ export async function fetchUniverses(force = false): Promise<UniversesResponse> 
 
 export async function fetchPatternCatalog(force = false): Promise<PatternCatalogResponse> {
   return cachedRegistry("patterns", force, async () => {
-    const data = await getJson<PatternCatalogResponse>(
+    const data = await getJsonWithTimeout<PatternCatalogResponse>(
       `${CHART_PATTERNS_BASE}/patterns`,
       "Failed to fetch pattern catalog",
+      "Pattern catalog timed out",
+      { preserveSignalShape: true },
     );
     return { families: data.families ?? [], patterns: data.patterns ?? [] };
   });
@@ -320,10 +349,16 @@ export async function startScan(req: ScanRequest): Promise<ScanResponse> {
   if (response.status === 429) {
     const body = (await response.json().catch(() => null)) as ErrorBody | null;
     const { code, detail } = parseErrorBody(body);
+    const retryAfterMs = retryAfterMsOf(response);
+    const { maxInFlight, inFlight } = rateLimitMetaOf(body);
     throw new QueueFullError(
-      humanMessageForApiCode(code, detail, response.status, "Pattern scan queue is full"),
+      rateLimitMessage(code, detail, retryAfterMs, maxInFlight, "Pattern scan queue is full"),
       body?.queue_size ?? null,
       body?.max_queue ?? null,
+      retryAfterMs,
+      code,
+      maxInFlight,
+      inFlight,
     );
   }
   if (!response.ok) {
@@ -364,16 +399,20 @@ export async function detectPatterns(
 }
 
 export async function fetchJob(id: string): Promise<JobDTO> {
-  return getJson<JobDTO>(
+  return getJsonWithTimeout<JobDTO>(
     `${CHART_PATTERNS_BASE}/jobs/${encodeURIComponent(id)}`,
     "Failed to fetch scan job",
+    "Scan job timed out",
+    { preserveSignalShape: true },
   );
 }
 
 export async function fetchActiveJobs(): Promise<JobDTO[]> {
-  const data = await getJson<JobsResponse>(
+  const data = await getJsonWithTimeout<JobsResponse>(
     `${CHART_PATTERNS_BASE}/jobs?active=1`,
     "Failed to fetch active scan jobs",
+    "Active scan jobs timed out",
+    { preserveSignalShape: true },
   );
   return data.jobs ?? [];
 }
@@ -427,23 +466,29 @@ export async function fetchSymbolDetail(
 ): Promise<SymbolDetail> {
   const params = new URLSearchParams({ timeframe });
   appendParams(params, [["universe", opts?.universe]]);
-  return getJson<SymbolDetail>(
+  return getJsonWithTimeout<SymbolDetail>(
     `${CHART_PATTERNS_BASE}/symbol/${encodeURIComponent(symbol)}?${params.toString()}`,
     `Failed to load ${symbol}`,
+    `Loading ${symbol} timed out`,
+    { preserveSignalShape: true },
   );
 }
 
 export async function fetchIndexMembers(indexId: string): Promise<IndexMembersResponse> {
-  return getJson<IndexMembersResponse>(
+  return getJsonWithTimeout<IndexMembersResponse>(
     `${CHART_PATTERNS_BASE}/index/${encodeURIComponent(indexId)}/members`,
     "Failed to load index members",
+    "Index members timed out",
+    { preserveSignalShape: true },
   );
 }
 
 export async function fetchPatternHit(hitId: number): Promise<PatternHitDTO> {
-  return getJson<PatternHitDTO>(
+  return getJsonWithTimeout<PatternHitDTO>(
     `${CHART_PATTERNS_BASE}/hit/${hitId}`,
     "Failed to fetch pattern hit",
+    "Pattern hit timed out",
+    { preserveSignalShape: true },
   );
 }
 
@@ -504,10 +549,11 @@ export async function fetchSymbolChart(
     ["market", market],
     ["universe", universe],
   ]);
-  return getJson<ChartPayload>(
+  return getJsonWithTimeout<ChartPayload>(
     `${CHART_PATTERNS_BASE}/symbol/${encodeURIComponent(symbol)}/chart?${params.toString()}`,
     `Failed to load ${symbol} chart`,
-    requestSignal,
+    `Loading ${symbol} chart timed out`,
+    { signal: requestSignal, preserveSignalShape: true },
   );
 }
 
@@ -544,12 +590,13 @@ export interface StreamHandlers<TMeta, TItem> {
 }
 
 /**
- * Plain-words message for an SSE `error` frame. The frame may be a JSON
- * object, a JSON string or plain text; an object detail is never rendered as
- * `[object Object]`.
+ * Typed error for an SSE `error` frame. The frame may be a JSON object, a JSON
+ * string or plain text; an object detail is never rendered as
+ * `[object Object]`, and the code survives into the store so the UI can show
+ * the same degraded notice as the REST path.
  */
-function streamErrorMessage(data: string, fallback: string): string {
-  if (!data) return fallback;
+function streamError(data: string, fallback: string): ApiError {
+  if (!data) return new ApiError(fallback, null, null, "server");
   let parsed: unknown = data;
   try {
     parsed = JSON.parse(data);
@@ -557,7 +604,7 @@ function streamErrorMessage(data: string, fallback: string): string {
     // Not JSON: the frame is already plain text.
   }
   const { code, detail } = parseErrorBody(parsed);
-  return humanMessageForApiCode(code, detail, null, fallback);
+  return apiErrorFromCode(code, detail, fallback);
 }
 
 function dispatchSse<TMeta, TItem>(
@@ -573,7 +620,7 @@ function dispatchSse<TMeta, TItem>(
     } else if (event === "done") {
       handlers.onDone?.();
     } else if (event === "error") {
-      handlers.onError?.(new Error(streamErrorMessage(data, "Stream failed")));
+      handlers.onError?.(streamError(data, "Stream failed"));
     }
   } catch (err) {
     handlers.onError?.(err instanceof Error ? err : new Error("Malformed stream event"));
@@ -704,6 +751,9 @@ function createIdleWatchdog(timeoutMs: number, onExpire: () => void) {
  * bound a stalled watch stream left WatchView `streaming`/`loading` forever.
  */
 export const WATCH_STREAM_IDLE_TIMEOUT_MS = 15_000;
+
+/** Bound for the REST snapshot fallback so a hung fetch cannot pin the loader. */
+export const WATCH_FETCH_TIMEOUT_MS = 15_000;
 
 /**
  * Stream breakout-watch rows (`GET /watch/stream`): `meta` carries the setup
@@ -877,7 +927,7 @@ export async function streamJobStatus(
             } else if (frame.event === "resync") {
               onResync?.();
             } else if (frame.event === "error") {
-              fail(new Error(streamErrorMessage(frame.data, "Stream failed")));
+              fail(streamError(frame.data, "Stream failed"));
             }
           } catch (err) {
             fail(err);
@@ -904,9 +954,11 @@ export async function streamJobStatus(
 
 export async function fetchWatchSetups(force = false): Promise<WatchSetup[]> {
   return cachedRegistry("watchSetups", force, async () => {
-    const data = await getJson<{ setups: WatchSetup[] }>(
+    const data = await getJsonWithTimeout<{ setups: WatchSetup[] }>(
       `${CHART_PATTERNS_BASE}/watch/setups`,
       "Failed to fetch watch setups",
+      "Watch setups timed out",
+      { preserveSignalShape: true },
     );
     return data.setups ?? [];
   });
@@ -916,10 +968,11 @@ export async function fetchWatch(
   query: WatchQuery,
   signal?: AbortSignal,
 ): Promise<WatchPayload> {
-  const data = await getJson<WatchPayload>(
+  const data = await getJsonWithTimeout<WatchPayload>(
     `${CHART_PATTERNS_BASE}/watch${buildWatchQuery(query)}`,
     "Failed to fetch breakout watch",
-    signal,
+    "Breakout watch timed out",
+    { signal, timeoutMs: WATCH_FETCH_TIMEOUT_MS },
   );
   return { ...data, items: data.items ?? [] };
 }
@@ -949,9 +1002,11 @@ export async function fetchPatternMatrix(
 
 /** Holiday-aware market open state (`GET /api/chart-patterns/market-status`). */
 export async function fetchMarketStatus(): Promise<MarketStatus> {
-  const data = await getJson<MarketStatus>(
+  const data = await getJsonWithTimeout<MarketStatus>(
     `${CHART_PATTERNS_BASE}/market-status`,
     "Failed to fetch market status",
+    "Market status timed out",
+    { preserveSignalShape: true },
   );
   return {
     open: data.open ?? false,

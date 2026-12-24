@@ -28,17 +28,6 @@ interface ScreenerTableProps {
   tableId?: string;
 }
 
-const SCREENER_TABLE_SCROLL_STEP = 80;
-
-/** Arrow keys must move the same element that carries focus and `role=region`. */
-function onScreenerTableRegionKeyDown(event: KeyboardEvent) {
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-  const region = event.currentTarget as HTMLElement;
-  region.scrollLeft +=
-    event.key === "ArrowRight" ? SCREENER_TABLE_SCROLL_STEP : -SCREENER_TABLE_SCROLL_STEP;
-  event.preventDefault();
-}
-
 export function ScreenerTable(props: ScreenerTableProps) {
   const tableId = () => props.tableId ?? `screener.${props.testId ?? "table"}`;
   // useTablePrefs is instantiated per id. Keying the body remounts it when the
@@ -234,7 +223,7 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
           if (col.key === "symbol") {
             return (
               <Box
-                className="flex items-center gap-2 min-w-0"
+                className="flex items-center gap-1 min-w-0"
                 data-testid={`symbol-cell-${stock.symbol}`}
               >
                 <SymbolLink
@@ -369,22 +358,16 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
       <Stack spacing={0} className="flex min-h-0 w-full flex-1 flex-col">
         <Box
           ref={(el: HTMLDivElement) => { scrollWrapperEl = el; }}
-          className="flex min-h-0 w-full flex-1 flex-col overflow-x-auto overflow-y-hidden overscroll-x-contain focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-primary"
+          className="flex min-h-0 w-full flex-1 flex-col overflow-hidden"
           data-testid="screener-table-scroll-wrapper"
-          data-scroll="horizontal"
-          role="region"
-          aria-label="Screener results table, scroll sideways for all columns"
-          tabIndex={0}
-          onKeyDown={onScreenerTableRegionKeyDown}
         >
-          <Box
-            className="flex min-h-0 w-full flex-1 flex-col"
-            style={{ "min-width": `${Math.max(narrow() ? 0 : 720, tableMinWidth())}px` }}
-          >
+          <Box className="flex min-h-0 w-full flex-1 flex-col">
             <TanStackTable<Stock>
               data={props.stocks}
               columns={tanStackColumns()}
               dataTestId="screener-table"
+              ariaLabel="Screener results"
+              scrollRegionLabel="Screener results table, scroll sideways for all columns"
               enableSorting
               sorting={prefs().sorting}
               onSortingChange={setSorting}
@@ -392,10 +375,17 @@ function ScreenerTableBody(props: ScreenerTableProps & { tableId: string }) {
               fillContainer
               dense
               className="w-full min-w-0"
-              minTableWidth={tableMinWidth()}
+              minTableWidth={Math.max(narrow() ? 0 : 720, tableMinWidth())}
               getRowTestId={(row) => `stock-row-${row.symbol}`}
               onRowClick={(row) => props.onSymbolClick(row.symbol)}
               rowWindowSize={props.stocks.length > 120 ? 80 : undefined}
+              // Past the window threshold the append window would keep every
+              // row it ever showed mounted (one tick then re-renders all of
+              // them); true windowing keeps the mounted set at one page.
+              // Past the window threshold the append window would keep every
+              // row it ever showed mounted (one tick then re-renders all of
+              // them); true windowing keeps the mounted set at one page.
+              virtualize={props.stocks.length > 120}
             />
           </Box>
         </Box>

@@ -21,6 +21,7 @@ const store = vi.hoisted(() => {
 vi.mock("../../state/paperTrading", () => ({
   getPaperTradingState: () => store.holder.state,
   subscribe: (cb: () => void) => store.subscribe(cb),
+  subscribeToFields: (_fields: string[], cb: () => void) => store.subscribe(cb),
   setError: vi.fn(),
   setAvailableBots: vi.fn(),
   setSelectedSymbol: vi.fn(),

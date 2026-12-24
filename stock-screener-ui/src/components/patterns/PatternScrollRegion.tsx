@@ -10,6 +10,7 @@ import {
 import { Box } from "@/ui";
 import { cn } from "@/ui/cn";
 import { ScrollSidewaysCue } from "./ScrollSidewaysCue";
+import { focusWasLost, focusWhenReady } from "./keyboardFocus";
 
 // Normally the table owns its own scrollport (`.paper-tanstack-scroll`).
 // Descendant selectors from this wrapper reach the first header/body cell
@@ -52,6 +53,8 @@ export interface RovingRowNavigationOptions {
   rowCount: Accessor<number>;
   /** Changes whenever the table element can be replaced (keyed remounts). */
   tableKey?: Accessor<unknown>;
+  /** Changes whenever the rendered row data can replace or remove rows. */
+  dataKey?: Accessor<unknown>;
 }
 
 export interface RovingRowNavigation {
@@ -89,12 +92,14 @@ export function useRovingRowNavigation(options: RovingRowNavigationOptions): Rov
   });
 
   // Clicking (or tabbing into) a row makes it the next tab stop.
+  let focusedRow: HTMLElement | null = null;
   createEffect(() => {
     const el = options.container();
     if (!el) return;
     const onFocusIn = (event: FocusEvent) => {
       const row = (event.target as HTMLElement | null)?.closest?.(ROVING_ROW_SELECTOR);
       if (!row || !el.contains(row)) return;
+      focusedRow = row as HTMLElement;
       const next = Number(row.getAttribute("data-row-index"));
       if (Number.isFinite(next)) setIndex(clamp(next));
     };
@@ -119,6 +124,24 @@ export function useRovingRowNavigation(options: RovingRowNavigationOptions): Rov
     }
     return null;
   };
+
+  // A filter/sort/live update can remove the focused row (or re-sort it out):
+  // the browser drops focus to <body>. Reclaim it on the surviving row at the
+  // clamped tab stop, or the scroll region when the table is empty. Never
+  // steal focus the user already moved to another control.
+  createEffect(() => {
+    options.dataKey?.();
+    const count = options.rowCount();
+    const row = focusedRow;
+    if (!row || row.isConnected) return;
+    focusedRow = null;
+    if (!focusWasLost()) return;
+    const el = options.container();
+    const next = count > 0 ? Math.min(Math.max(index(), 0), count - 1) : null;
+    focusWhenReady(() =>
+      next == null ? (el ?? null) : (rowAt(next) ?? el ?? null),
+    );
+  });
 
   const rowHeight = (): number => {
     const measured = rowAt(index())?.getBoundingClientRect?.().height ?? 0;
@@ -234,6 +257,11 @@ export interface PatternScrollRegionProps {
   /** False when the narrow layout has no sideways scroll to afford. */
   showCue?: boolean;
   /**
+   * Show the cue at desktop widths too. Only for regions that are actually
+   * used on desktop (the patterns toolbar); tables keep the narrow-only cue.
+   */
+  showCueOnDesktop?: boolean;
+  /**
    * Enables vertical arrow-key scrolling. The table's own scrollport keeps
    * ownership of vertical overflow (the virtual window measures it), so the
    * region forwards Up/Down to it instead of neutralising it.
@@ -340,9 +368,15 @@ export function PatternScrollRegion(props: PatternScrollRegionProps) {
   return (
     <Box className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       {/* Attached to the container's top edge: a cue below a full-height table
-          ends up stranded far from the columns it describes. */}
-      <Show when={props.showCue !== false}>
-        <ScrollSidewaysCue testId={props.cueTestId} className={props.cueClassName} />
+          ends up stranded far from the columns it describes. Only rendered
+          while the region actually overflows (unmeasured regions keep it, so
+          a no-layout host never loses the hint). */}
+      <Show when={props.showCue !== false && overflowing()}>
+        <ScrollSidewaysCue
+          testId={props.cueTestId}
+          className={props.cueClassName}
+          hideAtDesktop={!props.showCueOnDesktop}
+        />
       </Show>
       <div
         ref={(el: HTMLDivElement) => (regionEl = el)}

@@ -6,6 +6,9 @@ on:
 
 permissions:
   contents: read
+  # `gh pr diff` reads the PR through the API; without this the token cannot
+  # see it and the changed-file list silently comes back empty.
+  pull-requests: read
 
 concurrency:
   group: pr-screenshot-${{ github.event.pull_request.number }}
@@ -25,7 +28,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh pr diff ${{ github.event.pull_request.number }} --name-only > /tmp/changed-files.txt || true
+          # Fail closed: a failed diff read must never look like "no UI files
+          # changed" (that used to let a bypass label pass a UI PR).
+          if ! gh pr diff ${{ github.event.pull_request.number }} --name-only > /tmp/changed-files.txt; then
+            # Very large PRs exceed the diff API's 300-file limit (HTTP 406);
+            # the paginated files API has no such cap and returns the same names.
+            echo "::warning::gh pr diff failed (large PR?); falling back to the files API"
+            if ! gh api --paginate "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename' > /tmp/changed-files.txt; then
+              echo "::error::could not read the PR diff; refusing to treat it as 'no UI files'"
+              exit 1
+            fi
+          fi
           grep -E '^stock-screener-ui/src/(components|pages|ui)/' /tmp/changed-files.txt | grep -E '\.(tsx|ts|css)$' > /tmp/ui-changed-files.txt || true
           grep -E '^stock-screener-ui/src/(tailwind|style|index)\.css$' /tmp/changed-files.txt >> /tmp/ui-changed-files.txt || true
           echo "Changed UI files:"; cat /tmp/ui-changed-files.txt || true

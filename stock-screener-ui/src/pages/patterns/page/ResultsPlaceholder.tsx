@@ -1,4 +1,4 @@
-import { For, Match, Switch } from "solid-js";
+import { For, Match, Show, Switch, Suspense, lazy } from "solid-js";
 import { Box, Button, Chip, Text } from "@/ui";
 import { isLiveUniverse } from "@/state/chartPatterns";
 import { ScanProgress } from "@/components/patterns/ScanProgress";
@@ -6,6 +6,13 @@ import { patternsEmptyHeadline } from "@/components/patterns/patternFormat";
 import { PatternGridSkeleton } from "@/components/patterns/PatternSkeleton";
 import { normalizeSearchQuery } from "@/state/chartPatterns";
 import type { PatternsPageModel } from "./usePatternsPage";
+import { livePlaceholderCopy } from "./livePlaceholder";
+
+// Rare stored-hits fallback only: its entrance animation pulls Anime.js, so
+// keep the feed (and the animation engine) out of the route chunk.
+const LiveHitsFeed = lazy(() =>
+  import("./LiveHitsFeed").then((m) => ({ default: m.LiveHitsFeed })),
+);
 
 export type ResultsPlaceholderModel = Pick<
   PatternsPageModel,
@@ -27,6 +34,12 @@ export type ResultsPlaceholderModel = Pick<
   restrictiveFilters?: PatternsPageModel["restrictiveFilters"];
   // The loading skeleton must promise the surface the user will get.
   view?: PatternsPageModel["view"];
+  // Live-loop state + read-only stored-hits fallback (see livePlaceholder.ts).
+  liveStatus?: PatternsPageModel["liveStatus"];
+  liveFallbackHits?: PatternsPageModel["liveFallbackHits"];
+  // Raw universe id: `universe` above is the display label, but the last job
+  // carries the id it scanned, so the empty copy can match the two.
+  scopeUniverse?: PatternsPageModel["universe"];
 };
 
 export interface ResultsPlaceholderProps {
@@ -141,13 +154,47 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
       props.model.activeChips().some((chip) => chip.group !== "Sort"));
   // Name the actual cause in the headline: a first run has no scan yet, a
   // restrictive empty set is filter-caused, and the live scope updates by
-  // itself. The detail below keeps the same precedence.
+  // itself. When the live loop is paused/disabled its own state outranks the
+  // filter blame: with no incoming hits, filters are not why nothing arrives.
+  const liveCopy = () =>
+    liveScope() ? livePlaceholderCopy(props.model.liveStatus?.()) : null;
+  const livePaused = () => liveCopy()?.reason != null;
+  // A completed job means a scan already ran. It only describes this view
+  // when its scope matches the one on screen; a job from another
+  // universe/timeframe must not turn "No scan yet" into a false claim.
+  const lastScan = () => {
+    const job = props.model.job();
+    if (!job || job.status !== "completed") return null;
+    const scope = props.model.scopeUniverse?.();
+    if (scope != null && job.universe !== scope) return null;
+    if (job.timeframe && job.timeframe !== props.model.timeframe()) return null;
+    return job;
+  };
   const headline = () =>
-    patternsEmptyHeadline({
-      restrictiveFilters: restrictiveEmpty(),
-      filterCount: props.model.activeChips().length,
-      live: liveScope(),
-    });
+    livePaused()
+      ? liveCopy()!.headline
+      : patternsEmptyHeadline({
+          restrictiveFilters: restrictiveEmpty(),
+          filterCount: props.model.activeChips().length,
+          live: liveScope(),
+          emptyCustom: props.model.emptyCustom(),
+          scanned: lastScan() != null,
+        });
+  const detail = () =>
+    livePaused()
+      ? liveCopy()!.detail
+      : props.model.emptyCustom()
+        ? "Custom scope is empty — paste or add symbols before scanning."
+        : restrictiveEmpty()
+          ? searchText()
+            ? `No patterns match "${searchText()}" in the current results.`
+            : "No patterns match the active filters in the current results."
+          : liveScope()
+            ? "Live Intraday updates automatically during market hours."
+            : lastScan()
+              ? `The last scan of ${props.model.universe()} · ${props.model.timeframe()} found no patterns.`
+              : `No results yet for ${props.model.universe()} · ${props.model.timeframe()} — run a scan.`;
+  const fallbackHits = () => props.model.liveFallbackHits?.() ?? [];
 
   return (
     <>
@@ -203,22 +250,27 @@ export function ResultsPlaceholder(props: ResultsPlaceholderProps) {
       ) : (
         <Box
           data-testid="patterns-empty"
-          className="flex flex-col items-center justify-center gap-2 rounded-fin border border-dashed border-fin-border bg-fin-surface px-2 py-4 text-center"
+          className="flex flex-1 min-h-0 flex-col items-center justify-center gap-2 rounded-fin border border-dashed border-fin-border bg-fin-surface px-2 py-4 text-center"
         >
           <Text size="sm" c="dimmed">
             {headline()}
           </Text>
           <Text size="xs" c="dimmed" data-testid="patterns-empty-detail">
-            {props.model.emptyCustom()
-              ? "Custom scope is empty — paste or add symbols before scanning."
-              : restrictiveEmpty()
-                ? searchText()
-                  ? `No patterns match "${searchText()}" in the current results.`
-                  : "No patterns match the active filters in the current results."
-                : liveScope()
-                  ? "Live Intraday updates automatically during market hours."
-                  : `No results yet for ${props.model.universe()} · ${props.model.timeframe()} — run a scan.`}
+            {detail()}
           </Text>
+          <Show when={livePaused() && fallbackHits().length > 0}>
+            <Box
+              data-testid="patterns-live-fallback"
+              className="flex w-full max-w-xl flex-col gap-1 text-left"
+            >
+              <Text size="xs" c="dimmed" fw={600}>
+                Recent stored hits · read-only
+              </Text>
+              <Suspense fallback={null}>
+                <LiveHitsFeed hits={fallbackHits()} />
+              </Suspense>
+            </Box>
+          </Show>
           {props.model.activeChips().length > 0 ? (
             <Box
               data-testid="patterns-empty-relax"

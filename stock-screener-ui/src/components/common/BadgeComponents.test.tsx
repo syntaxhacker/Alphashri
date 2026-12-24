@@ -302,6 +302,11 @@ describe("StatusBadge", () => {
     render(() => (<StatusBadge running={false} statusUnknown data-testid="unknown" />));
     expect(screen.getByText("UNKNOWN")).toBeInTheDocument();
   });
+
+  it("renders Crashed when crashed", () => {
+    render(() => (<StatusBadge running={false} crashed data-testid="crashed" />));
+    expect(screen.getByText("CRASHED")).toBeInTheDocument();
+  });
 });
 
 describe("TradingModeBadge", () => {

@@ -390,3 +390,90 @@ class TestWatchlistScanCache:
         assert first.json() == second.json() == {'symbols': ['INFY']}
         assert len(calls) == 1
 
+
+
+class TestReplayStreamBackpressure:
+    """Bounded worker->SSE bridge: one slow client cannot pin the replay in memory."""
+
+    def test_bridge_bounds_a_slow_consumer(self):
+        import asyncio
+
+        from api import replay_api
+
+        async def _scenario():
+            bridge = replay_api._ReplayStreamBridge(asyncio.get_running_loop(), maxsize=4)
+            for i in range(10):
+                bridge.offer({"i": i})
+            await asyncio.sleep(0.05)  # let call_soon_threadsafe callbacks run
+            assert bridge.queue.qsize() == 4
+            assert bridge.overflow.is_set() is True
+            kept = [bridge.queue.get_nowait()["i"] for _ in range(4)]
+            assert kept == [0, 1, 2, 3]
+
+        asyncio.run(_scenario())
+
+    def test_bridge_close_stops_buffering(self):
+        import asyncio
+
+        from api import replay_api
+
+        async def _scenario():
+            bridge = replay_api._ReplayStreamBridge(asyncio.get_running_loop(), maxsize=4)
+            bridge.close()
+            for i in range(3):
+                bridge.offer({"i": i})
+            await asyncio.sleep(0.05)
+            assert bridge.queue.empty()
+
+        asyncio.run(_scenario())
+
+    def test_stream_forwards_events_in_order_until_sentinel(self):
+        import asyncio
+
+        from api import replay_api
+
+        async def _scenario():
+            bridge = replay_api._ReplayStreamBridge(asyncio.get_running_loop())
+            future = MagicMock()
+            for i in range(3):
+                bridge.queue.put_nowait({"i": i})
+            bridge.queue.put_nowait(None)
+            frames = [f async for f in replay_api._replay_event_stream(bridge, future)]
+            assert [json.loads(f[len("data: "):])["i"] for f in frames] == [0, 1, 2]
+
+        asyncio.run(_scenario())
+
+    def test_stream_overflow_reports_error_and_releases(self):
+        import asyncio
+
+        from api import replay_api
+
+        async def _scenario():
+            bridge = replay_api._ReplayStreamBridge(asyncio.get_running_loop(), maxsize=2)
+            future = MagicMock()
+            bridge.overflow.set()
+            frames = [f async for f in replay_api._replay_event_stream(bridge, future)]
+            assert len(frames) == 1
+            assert json.loads(frames[0][len("data: "):])["type"] == "error"
+            assert bridge.stop.is_set()
+            future.cancel.assert_called_once()
+
+        asyncio.run(_scenario())
+
+    def test_stream_heartbeat_then_aclose_stops_and_cancels(self, monkeypatch):
+        import asyncio
+
+        from api import replay_api
+
+        monkeypatch.setattr(replay_api, "REPLAY_STREAM_HEARTBEAT_SEC", 0.02)
+
+        async def _scenario():
+            bridge = replay_api._ReplayStreamBridge(asyncio.get_running_loop())
+            future = MagicMock()
+            gen = replay_api._replay_event_stream(bridge, future)
+            assert await anext(gen) == ": heartbeat\n\n"
+            await gen.aclose()  # client disconnect
+            assert bridge.stop.is_set()
+            future.cancel.assert_called_once()
+
+        asyncio.run(_scenario())

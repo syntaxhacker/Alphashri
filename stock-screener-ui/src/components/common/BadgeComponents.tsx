@@ -89,6 +89,7 @@ interface StatusBadgeProps {
   running: boolean;
   pid?: number;
   statusUnknown?: boolean;
+  crashed?: boolean;
   size?: UISize;
   "data-testid"?: string;
 }
@@ -96,6 +97,7 @@ interface StatusBadgeProps {
 export function StatusBadge(props: StatusBadgeProps) {
   const running = () => props.running;
   const statusUnknown = () => props.statusUnknown;
+  const crashed = () => props.crashed;
   return (
     <Badge
       color={running() ? "success" : statusUnknown() ? "warning" : "error"}
@@ -103,7 +105,7 @@ export function StatusBadge(props: StatusBadgeProps) {
       size={props.size ?? "sm"}
       data-testid={props["data-testid"]}
     >
-      {running() ? "RUNNING" : statusUnknown() ? "UNKNOWN" : "STOPPED"}
+      {running() ? "RUNNING" : crashed() ? "CRASHED" : statusUnknown() ? "UNKNOWN" : "STOPPED"}
       {props.pid != null ? ` #${props.pid}` : null}
     </Badge>
   );

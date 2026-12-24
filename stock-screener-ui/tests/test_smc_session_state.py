@@ -1,22 +1,18 @@
-"""Session-state regressions for SMC (adapter + legacy strategy).
+"""Session-state regressions for SMC (candle adapter).
 
-Three cross-session state leaks are pinned here:
+Two cross-session state leaks are pinned here:
 
-1. ``note_state``/``_note`` survived ``_exit`` (sl/tp/peak/low were cleared).
-2. ``bar_number``/``last_exit_bar`` were global across IST sessions, so a
+1. ``bar_number``/``last_exit_bar`` were global across IST sessions, so a
    3-bar cooldown started before the close could block the next morning.
-3. The ``swing_lookback + 2`` history gate ran *before* position management,
+2. The ``swing_lookback + 2`` history gate ran *before* position management,
    so a position carried overnight was not checked against its SL/TP until
    the new session had rebuilt enough history.
 
-The candle adapter is the fully deterministic system under test; the legacy
-``SMCNautilusStrategy`` state is exercised through the sim shim (installed
-when ``BACKTEST_ENGINE=sim``) with ``object.__new__`` so no engine is needed.
+The candle adapter is the fully deterministic system under test.
 """
 
 import pandas as pd
 import pytest
-from types import SimpleNamespace
 
 from backtest.adapters.smc import SmcCandleAdapter
 from backtest.candle_engine import CandleData
@@ -100,65 +96,3 @@ def test_adapter_cooldown_resets_at_ist_date_boundary():
     assert len(trades) == 2, trades
     assert trades[1]["entry_time"].startswith("2026-01-06")
     assert trades[1]["exit_reason"] == "SL"
-
-
-# ---------------------------------------------------------------------------
-# 1. note state must be cleared on exit
-# ---------------------------------------------------------------------------
-
-def test_legacy_exit_resets_note_state():
-    from backtest.strategies.smc import SMCNautilusStrategy
-
-    if SMCNautilusStrategy is None:
-        pytest.skip("nautilus/sim strategy class unavailable")
-
-    s = object.__new__(SMCNautilusStrategy)
-    s.trades = []
-    s._instrument_id = "TEST.SIMULATED"
-    s.close_all_positions = lambda *_a, **_k: None
-    s._entry_price = 100.0
-    s._position_side = "LONG"
-    s._current_entry_time = pd.Timestamp("2026-01-05 09:20", tz="Asia/Kolkata").to_pydatetime()
-    s._position_peak = 100.0
-    s._position_low = 100.0
-    s._sl = 95.0
-    s._tp = 110.0
-    s._note = "stale note"
-    s._bar_number = 5
-
-    bar = SimpleNamespace(close=110.0)
-    position = SimpleNamespace(quantity=1)
-    s._exit(bar, position, "TP", pd.Timestamp("2026-01-05 09:30", tz="Asia/Kolkata").to_pydatetime())
-
-    assert s.trades[0]["note"] == "stale note"  # record keeps the entry note
-    assert s._note in (None, "")  # ... but the state is cleared afterwards
-
-
-# ---------------------------------------------------------------------------
-# 2b. legacy strategy resets the bar counter / last-exit bar at the boundary
-# ---------------------------------------------------------------------------
-
-def test_legacy_bar_counter_and_last_exit_bar_reset_at_ist_date_boundary():
-    from backtest.strategies.smc import SMCNautilusStrategy
-
-    if SMCNautilusStrategy is None:
-        pytest.skip("nautilus/sim strategy class unavailable")
-
-    s = object.__new__(SMCNautilusStrategy)
-    s._instrument_id = "TEST.SIMULATED"
-    s.cache = SimpleNamespace(positions_open=lambda instrument_id=None: [])
-    s._swing_lookback = 12  # no entry can fire on one bar
-    s._bar_number = 100
-    s._last_exit_bar = 100
-    s._current_date = pd.Timestamp("2026-01-05").date()
-    s._highs = []
-    s._lows = []
-    s._closes = []
-    s._candles = []
-
-    ts = pd.Timestamp("2026-01-06 09:15", tz="Asia/Kolkata")
-    bar = SimpleNamespace(ts_event=ts.value, open=100.0, high=101.0, low=99.0, close=100.5)
-    s.on_bar(bar)
-
-    assert s._bar_number == 0
-    assert s._last_exit_bar is None

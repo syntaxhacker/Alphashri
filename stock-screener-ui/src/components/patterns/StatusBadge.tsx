@@ -1,8 +1,8 @@
 import { splitProps, type JSX } from "solid-js";
 import { Badge, Tooltip } from "@/ui";
 import type { PatternStatus } from "@/types/chartPatterns";
-import type { DisplayStatus, DisplayTone } from "./patternDisplayStatus";
-import { statusBadgeTone, statusLabel, type BadgeTone } from "./patternTone";
+import type { DisplayStatus } from "./patternDisplayStatus";
+import { displayToneToBadgeTone, statusBadgeTone, statusLabel } from "./patternTone";
 
 export interface StatusBadgeProps {
   status: PatternStatus | string | null | undefined;
@@ -13,10 +13,6 @@ export interface StatusBadgeProps {
   title?: string;
   className?: string;
   style?: JSX.CSSProperties;
-}
-
-function toneToBadgeTone(tone: DisplayTone): BadgeTone {
-  return tone === "neutral" ? "default" : tone;
 }
 
 // One pill presentation for every surface; callers never restate this chrome
@@ -36,7 +32,7 @@ export function StatusBadge(props: StatusBadgeProps) {
   const label = () =>
     local.display ? local.display.label : statusLabel(local.status).toUpperCase();
   const color = () =>
-    local.display ? toneToBadgeTone(local.display.tone) : statusBadgeTone(local.status);
+    local.display ? displayToneToBadgeTone(local.display.tone) : statusBadgeTone(local.status);
   const badge = (
     <Badge
       color={color()}

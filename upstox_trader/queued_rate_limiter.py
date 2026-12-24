@@ -233,7 +233,7 @@ class QueuedRateLimiter:
             try:
                 self._wait_for_circuit()
                 while not rl.acquire(timeout=3.0):
-                    if time.time() - deadline_start > self._max_wait_time:
+                    if self._max_wait_time and time.time() - deadline_start > self._max_wait_time:
                         raise LocalRateLimitTimeout(
                             f"Rate limit queue exceeded max wait time ({self._max_wait_time}s)"
                         )

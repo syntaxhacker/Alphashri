@@ -204,6 +204,11 @@ describe("MarketAlertCard", () => {
     expect(screen.getByTestId("market-alert-oi_burst")).not.toHaveAttribute("tabindex");
   });
 
+  test("a javascript: href never becomes a link", () => {
+    r(<MarketAlertCard alert={alert({ href: "javascript:alert(1)" })} />);
+    expect(screen.queryByTestId("market-alert-link")).toBeNull();
+  });
+
   test("a clickable alert without href opens on Enter and Space", () => {
     const onOpen = vi.fn();
     r(<MarketAlertCard alert={alert()} onOpen={onOpen} />);

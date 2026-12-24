@@ -7,7 +7,9 @@ loudly if a predicate starts depending on network state or hidden globals.
 from __future__ import annotations
 
 import pytest
-from tradingview_screener import col
+from tests.tv_stub import install as _install_tv_stub
+
+col = _install_tv_stub().col
 
 from api.sections.fields import (
     AUTO_FIELDS,
@@ -16,6 +18,8 @@ from api.sections.fields import (
     fields_for_sections,
 )
 from api.sections.predicates import OP_MAP, evaluate
+
+pytestmark = pytest.mark.unit
 
 
 def make_row(symbol: str, **overrides) -> dict:

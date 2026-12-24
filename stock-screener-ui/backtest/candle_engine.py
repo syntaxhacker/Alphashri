@@ -21,7 +21,8 @@ into one shape. Strategy lanes implement trailing locally over arrays.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -33,10 +34,12 @@ __all__ = [
     "build_trade_record",
     "ema_array",
     "first_hit",
+    "is_daily_bar_frame",
     "sma_array",
 ]
 
 _IST_TZ = "Asia/Kolkata"
+_IST = ZoneInfo(_IST_TZ)
 
 # Fixed +05:30 equals Asia/Kolkata for every instant >= _IST_FIXED_MIN_NS_UTC
 # (1945-10-14T17:30:00Z, zoneinfo-verified); earlier instants take the pandas
@@ -133,8 +136,14 @@ class CandleData:
 
     def ist_datetime(self, i: int) -> datetime:
         """IST datetime of bar ``i`` (for trade records)."""
-        ts = pd.Timestamp(int(self.ts_ns[i]), unit="ns", tz="UTC")
-        return ts.tz_convert(_IST_TZ).to_pydatetime()
+        # Pure datetime arithmetic instead of a per-call pd.Timestamp +
+        # tz_convert (the hottest call in trade-heavy adapters): the UTC
+        # instant is split exactly, converted with zoneinfo, and the
+        # sub-microsecond remainder truncated like pandas' to_pydatetime.
+        sec, nanos = divmod(int(self.ts_ns[i]), 1_000_000_000)
+        dt = datetime.fromtimestamp(sec, tz=timezone.utc).astimezone(_IST)
+        micros = nanos // 1000
+        return dt + timedelta(microseconds=micros) if micros else dt
 
     def session_end(self, i: int) -> int:
         """First index > ``i`` with a different IST date, else ``len``."""
@@ -144,6 +153,21 @@ class CandleData:
         if not different.any():
             return len(self)
         return i + 1 + int(np.argmax(different))
+
+
+def is_daily_bar_frame(candles) -> bool:
+    """True when the frame has at most one bar per IST session date.
+
+    Daily (and weekly/monthly) bars carry a single bar per session; a real
+    intraday frame always has several. Intraday-only strategies (ORB, SR
+    breakout, EMA cross, SMC) key off the 09:15-15:30 session clock and need
+    multiple bars per session, so they check this and return no trades
+    explicitly instead of silently skipping every bar of a daily frame.
+    """
+    n = len(candles)
+    if n < 2:
+        return False
+    return bool(np.unique(np.asarray(candles.ist_date)).size == n)
 
 
 def ema_array(values, span: int) -> np.ndarray:
@@ -190,11 +214,9 @@ def first_hit(c, start, side, sl_price=None, tp_price=None, end=None):
 
 
 def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side, exit_reason, extra=None, sl_price=None, tp_price=None) -> dict:
-    """Build a trade record identical to the legacy common record builder.
+    """Build a trade record field-for-field compatible with the legacy builder.
 
-    Field-for-field compatible with
-    ``NautilusBacktestMixin._build_common_trade_record`` /
-    ``_calc_pnl_and_costs`` in ``backtest/strategies/base.py``, including
+    Matches the record the old strategy-instance builder produced, including
     side-aware costs (the trade ``side`` is threaded into
     ``calculate_trading_costs`` so SHORT legs are not charged as LONG), for
     every field a free function can know. The one exception is the legacy
@@ -202,8 +224,6 @@ def build_trade_record(entry_price, exit_price, entry_time, exit_time, qty, side
     attributes when neither an argument nor ``extra`` supplies them; without
     ``self`` there is nothing to fall back to, so callers pass ``sl_price`` /
     ``tp_price`` explicitly (or via ``extra``), which are honoured here.
-    ``_common_exit_long`` in the legacy mixin routes through
-    ``_build_common_trade_record``, so the 52W path uses that builder.
     """
     if side == "SHORT":
         gross_pnl = (entry_price - exit_price) * abs(qty)

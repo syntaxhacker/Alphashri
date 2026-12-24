@@ -811,3 +811,29 @@ describe("Select — form error accessibility", () => {
     expect(screen.getByText("Choose one")).toHaveAttribute("id", "universe-error");
   });
 });
+
+/**
+ * Solid does not treat an effect's return value as cleanup (onCleanup is the
+ * Solid idiom), so the outside-dismiss listener used to survive every close.
+ */
+describe("Select — listener lifecycle", () => {
+  test("open/close cycles balance the outside-dismiss listener", async () => {
+    const addSpy = vi.spyOn(document, "addEventListener");
+    const removeSpy = vi.spyOn(document, "removeEventListener");
+    render(() => <Select searchable data={["a", "b"]} data-testid="lifecycle" />);
+    const combo = screen.getByTestId("lifecycle").querySelector('[role="combobox"]')!;
+
+    for (let i = 0; i < 5; i += 1) {
+      fireEvent.click(combo);
+      await screen.findByRole("listbox");
+      fireEvent.keyDown(combo, { key: "Escape" });
+    }
+
+    const count = (spy: ReturnType<typeof vi.spyOn>) =>
+      spy.mock.calls.filter(([type]) => type === "mousedown").length;
+    expect(count(addSpy)).toBeGreaterThan(0);
+    expect(count(removeSpy)).toBe(count(addSpy));
+    addSpy.mockRestore();
+    removeSpy.mockRestore();
+  });
+});

@@ -521,6 +521,28 @@ describe("setRunning / setProgress / setError", () => {
     expect(state.progress.running).toBe(false);
   });
 
+  it("silences a duplicate progress frame instead of notifying every subscriber", () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribe(listener);
+    try {
+      setProgress({ current: 3, total: 8, message: "Loading NETWEB" });
+      expect(listener).toHaveBeenCalledTimes(1);
+      const frame = getState().progress;
+
+      // The poll re-delivers the same frame between two symbol completions:
+      // same values must keep the slice identity and skip the fan-out.
+      setProgress({ current: 3, total: 8, message: "Loading NETWEB" });
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(getState().progress).toBe(frame);
+
+      setProgress({ current: 4, total: 8, message: "Loading NETWEB" });
+      expect(listener).toHaveBeenCalledTimes(2);
+      expect(getState().progress).not.toBe(frame);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("setError sets error and stops running", () => {
     setRunning(true);
     setError("test error");

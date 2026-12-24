@@ -6,6 +6,8 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from api.news.news_ws import NewsConnectionManager, SectorConnectionManager
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def mock_websocket():
@@ -78,6 +80,18 @@ class TestNewsConnectionManager:
         await manager.broadcast({"type": "test"})
 
         assert len(manager.active_connections) == 0
+
+    @pytest.mark.asyncio
+    async def test_connection_cap_refuses_extra_socket(self):
+        manager = NewsConnectionManager(max_connections=1)
+        first, second = AsyncMock(), AsyncMock()
+
+        assert await manager.connect(first) is True
+        assert await manager.connect(second) is False
+
+        second.accept.assert_awaited_once()
+        second.close.assert_awaited_once_with(code=1013)
+        assert manager.active_connections == {first}
 
 
 class TestSectorConnectionManager:

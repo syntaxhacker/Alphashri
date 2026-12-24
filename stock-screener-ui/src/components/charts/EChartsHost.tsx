@@ -32,6 +32,65 @@ function subscribeWindowResize(listener: () => void): () => void {
   };
 }
 
+type OptionRecord = Record<string, unknown>;
+
+const isOptionRecord = (value: unknown): value is OptionRecord => {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+
+const isSeriesData = (value: unknown): boolean =>
+  Array.isArray(value) || ArrayBuffer.isView(value);
+
+type OptionUpdate = { kind: "skip" } | { kind: "merge"; option: OptionRecord };
+
+/**
+ * Classifies an option rebuild against the option ECharts last received.
+ * `skip` means every reference is unchanged (nothing to paint); `merge` is a
+ * series-data-only patch for a price tick; `null` means the structure changed
+ * and the caller must do a full replace. Comparison is by reference on purpose:
+ * a rebuild that shares static leaves is a tick, anything else is ambiguous and
+ * takes the safe full-replace path. ECharts deep-clones every raw option, so a
+ * one-series patch also skips the clone of the whole chart model.
+ */
+function classifyOptionUpdate(previous: unknown, next: unknown): OptionUpdate | null {
+  if (previous === next) return { kind: "skip" };
+  if (!isOptionRecord(previous) || !isOptionRecord(next)) return null;
+  const previousKeys = Object.keys(previous);
+  const nextKeys = Object.keys(next);
+  if (previousKeys.length !== nextKeys.length) return null;
+  for (const key of nextKeys) {
+    if (!Object.prototype.hasOwnProperty.call(previous, key)) return null;
+    if (key !== "series" && previous[key] !== next[key]) return null;
+  }
+  const previousSeries = previous.series;
+  const nextSeries = next.series;
+  if (!Array.isArray(previousSeries) || !Array.isArray(nextSeries)) return null;
+  if (previousSeries.length === 0 || previousSeries.length !== nextSeries.length) return null;
+  let dataChanged = false;
+  const patch: OptionRecord[] = [];
+  for (let index = 0; index < nextSeries.length; index += 1) {
+    const before = previousSeries[index];
+    const after = nextSeries[index];
+    if (!isOptionRecord(before) || !isOptionRecord(after)) return null;
+    const beforeKeys = Object.keys(before);
+    const afterKeys = Object.keys(after);
+    if (beforeKeys.length !== afterKeys.length) return null;
+    for (const key of afterKeys) {
+      if (!Object.prototype.hasOwnProperty.call(before, key)) return null;
+      if (key !== "data" && before[key] !== after[key]) return null;
+    }
+    if (before.data !== after.data) {
+      // A dropped/unsupported data payload is a structural change, not a tick.
+      if (!isSeriesData(after.data)) return null;
+      dataChanged = true;
+    }
+    patch.push({ data: after.data });
+  }
+  return dataChanged ? { kind: "merge", option: { series: patch } } : { kind: "skip" };
+}
+
 /** Only the lifecycle methods the host owns are exposed to consumers. */
 export type EChartsHostInstance = Pick<
   ECharts.ECharts,
@@ -52,7 +111,9 @@ export interface EChartsHostProps {
   label?: string;
   /** Id of an element that describes the chart, when one exists. */
   describedBy?: string;
-  /** Forwarded as `setOption`'s notMerge argument; replace semantics by default. */
+  /** Forwarded as `setOption`'s notMerge argument. Omit it to let the host
+   *  merge series-data-only updates (a price tick) and replace on any
+   *  structural change; pass true/false to force one mode. */
   notMerge?: boolean;
   /**
    * Content key for the option. When supplied, a new option identity with the
@@ -79,6 +140,7 @@ export function EChartsHost(props: EChartsHostProps) {
   let pendingOption: unknown;
   let pendingOptionKey: string | undefined;
   let lastAppliedOptionKey: string | undefined;
+  let lastAppliedOption: unknown;
   let lastSize: { width: number; height: number } | undefined;
   /** Last size actually pushed to this instance's canvas, to dedupe entries. */
   let lastAppliedSize: { width: number; height: number } | undefined;
@@ -101,7 +163,20 @@ export function EChartsHost(props: EChartsHostProps) {
     // Same content, new object identity: keep the painted model.
     if (optionKey !== undefined && optionKey === lastAppliedOptionKey) return;
     lastAppliedOptionKey = optionKey;
-    chart.setOption(option as never, props.notMerge ?? true);
+    const previous = lastAppliedOption;
+    lastAppliedOption = option;
+    const notMerge = props.notMerge;
+    if (notMerge !== undefined) {
+      chart.setOption(option as never, notMerge);
+      return;
+    }
+    const update = classifyOptionUpdate(previous, option);
+    if (update?.kind === "skip") return;
+    if (update?.kind === "merge") {
+      chart.setOption(update.option as never, { notMerge: false, lazyUpdate: true });
+      return;
+    }
+    chart.setOption(option as never, true);
   };
 
   const resizeChart = (useCachedSize = true) => {
@@ -264,6 +339,8 @@ export function EChartsHost(props: EChartsHostProps) {
     resizeUseCachedSize = true;
     lastSize = undefined;
     lastAppliedSize = undefined;
+    lastAppliedOptionKey = undefined;
+    lastAppliedOption = undefined;
     boundClick = undefined;
     clickHandler = undefined;
     try {

@@ -5,7 +5,9 @@ Tests for /api/sector/history: monthly aggregation, ranks, risk, seasonality,
 persistence, transition matrix, and the endpoint contract.
 """
 
+import asyncio
 import sys
+import time
 from pathlib import Path
 from typing import Dict, List, Optional
 from unittest.mock import patch
@@ -36,6 +38,7 @@ from api.sector_history import (  # noqa: E402
     _sector_persistence,
     _transition_matrix,
     _transition_sample_size,
+    get_sector_history,
     router,
 )
 from config import IST  # noqa: E402
@@ -787,6 +790,29 @@ class TestBuildHistoryPayload:
 
 # ===== Endpoint =====
 
+async def _run_with_probe(coro_factory):
+    """Run ``coro_factory()`` and prove a trivial probe can still get the loop.
+
+    A blocking call inside the coroutine keeps the probe from running until it
+    returns, so ``order`` ends ``['run', 'probe']``; an offloaded call yields
+    and the order is ``['probe', 'run']``.
+    """
+    order = []
+    task = asyncio.ensure_future(coro_factory())
+
+    async def _watch():
+        result = await task
+        order.append("run")
+        return result
+
+    watcher = asyncio.ensure_future(_watch())
+    await asyncio.sleep(0.05)
+    for _ in range(5):
+        await asyncio.sleep(0)
+    order.append("probe")
+    return order, await watcher
+
+
 @pytest.fixture
 def client():
     app = FastAPI()
@@ -1074,3 +1100,30 @@ class TestSectorHistoryEndpoint:
     def test_years_bounds_return_422(self, client):
         assert client.get("/api/sector/history?years=0").status_code == 422
         assert client.get("/api/sector/history?years=11").status_code == 422
+
+    def test_blocking_payload_build_does_not_starve_loop(
+        self, monkeypatch, synthetic_closes
+    ):
+        import api.sector_history as sector_history
+
+        original_build = sector_history._build_history_payload
+
+        def blocking_build(*args, **kwargs):
+            time.sleep(0.5)
+            return original_build(*args, **kwargs)
+
+        async def fake_fetch(*args, **kwargs):
+            return synthetic_closes
+
+        monkeypatch.setattr(sector_history, "_load_cached_payload", lambda *a, **k: None)
+        monkeypatch.setattr(sector_history, "_coverage_is_adequate", lambda *a, **k: True)
+        monkeypatch.setattr(sector_history, "_write_cache", lambda *a, **k: None)
+        monkeypatch.setattr(sector_history, "_build_history_payload", blocking_build)
+        monkeypatch.setattr(sector_history, "_fetch_history_data", fake_fetch)
+
+        async def go():
+            return await get_sector_history(market="india", years=5, force=False)
+
+        order, result = asyncio.run(_run_with_probe(go))
+        assert order == ["probe", "run"]
+        assert result.market == "india"

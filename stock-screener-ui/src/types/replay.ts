@@ -197,6 +197,8 @@ export interface ReplayState {
   selectedSymbol: string;
   strategyFilter: string;
   error: string | null;
+  /** Retry-After of a 429 that produced `error`; null/absent for every other failure. */
+  retryAfterMs?: number | null;
   totalCandles: number;
   totalSymbols: number;
   chartOptions: ReplayChartOptions;

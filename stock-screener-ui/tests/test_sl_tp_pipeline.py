@@ -134,41 +134,18 @@ class TestStrategyRunnerConfig:
 
 @pytest.mark.unit
 class TestBacktestDefaults:
-    """Verify backtest ORB params match live trading defaults."""
-
-    def test_backtest_defaults_match_db(self):
-        from db.models.bot import StrategyConfig
-        sl_db = StrategyConfig.__table__.c['sl_pct'].default.arg
-        tp_db = StrategyConfig.__table__.c['tp_pct'].default.arg
-        from backtest.strategies.orb import ORBConfig
-        if hasattr(ORBConfig, '__struct_fields__'):
-            fields = ORBConfig.__struct_fields__
-            defaults = ORBConfig.__struct_defaults__
-            defaults_map = dict(zip(fields, defaults))
-            assert defaults_map['sl_pct'] == sl_db
-            assert defaults_map['tp_pct'] == tp_db
-        elif hasattr(ORBConfig, 'model_fields'):
-            fields = ORBConfig.model_fields
-            assert fields['sl_pct'].default == sl_db
-            assert fields['tp_pct'].default == tp_db
-        else:
-            pytest.skip("Unknown ORBConfig type")
+    """Verify backtest ORB param resolution uses the canonical keys."""
 
     def test_backtest_uses_sl_pct_key(self):
         """Backend backtest reads params using 'sl_pct' key, not 'stop_loss_pct'."""
-        from backtest.strategies.orb import ORBConfig
-        if hasattr(ORBConfig, '__struct_fields__'):
-            fields = ORBConfig.__struct_fields__
-            defaults = ORBConfig.__struct_defaults__
-            params = dict(zip(fields, defaults))
-        elif hasattr(ORBConfig, 'model_fields'):
-            params = {name: fld.default for name, fld in ORBConfig.model_fields.items()}
-        else:
-            pytest.skip("Unknown ORBConfig type")
-        sl = float(params.get('sl_pct', 1.0))
-        tp = float(params.get('tp_pct', 1.5))
-        assert sl == 1.0
-        assert tp == 1.5
+        from backtest.strategies.orb import ORBStrategy, resolve_take_profit_pct
+
+        keys = {p.key for p in ORBStrategy.get_params()}
+        assert 'sl_pct' in keys
+        assert 'stop_loss_pct' not in keys
+        assert resolve_take_profit_pct({}) == 1.2
+        assert resolve_take_profit_pct({'take_profit_pct': 2.0}) == 2.0
+        assert resolve_take_profit_pct({'tp_pct': 1.5}) == 1.5
 
     def test_backtest_validation_sl_less_than_tp(self):
         """SL < TP passes, SL >= TP fails."""

@@ -83,6 +83,7 @@ const mockSetShowEmaLines = vi.fn();
 vi.mock("../../state/paperTrading", () => ({
   getPaperTradingState: vi.fn(() => currentState),
   subscribe: vi.fn(() => vi.fn()),
+  subscribeToFields: vi.fn(() => vi.fn()),
   setChartTimeframe: (...args: any[]) => mockSetChartTimeframe(...args),
   setChartTimeframeHistory: vi.fn(),
   setChartTimeframeLive: vi.fn(),

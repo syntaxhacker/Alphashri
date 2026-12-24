@@ -26,6 +26,7 @@ Conventions (kept here, not restated in callers):
 
 from __future__ import annotations
 
+import logging
 import math
 import threading
 import time
@@ -36,6 +37,8 @@ import pandas as pd
 
 from api._bounded_cache import BoundedTTLCache, TrackedLock, prune_locks
 from api.options_conventions import DTE_FLOOR_DAYS
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "DEFAULT_TENORS",
@@ -154,7 +157,7 @@ def _coerce_closes(closes: Any) -> pd.Series:
     try:
         series = series.sort_index()
     except Exception:
-        pass
+        logger.debug("rv: close series is not sortable; keeping input order", exc_info=True)
     return series.astype(float)
 
 

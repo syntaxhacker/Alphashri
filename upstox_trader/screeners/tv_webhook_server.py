@@ -1,6 +1,11 @@
 import threading
 from datetime import datetime
 
+try:  # package import
+    from .webhook_auth import webhook_authorized as _webhook_authorized
+except ImportError:  # executed as a script
+    from webhook_auth import webhook_authorized as _webhook_authorized
+
 
 class TVWebhookServer:
     """Direct webhook server for real-time TV alerts"""
@@ -33,7 +38,9 @@ class TVWebhookServer:
             @self.app.route('/webhook', methods=['POST'])
             def webhook_handler():
                 try:
-                    data = request.json
+                    data = request.json or {}
+                    if not _webhook_authorized(request, data):
+                        return jsonify({'status': 'unauthorized'}), 401
                     from datetime import datetime
                     
                     if self.log_file:
@@ -79,7 +86,8 @@ class TVWebhookServer:
                     
                     return jsonify({'status': 'error', 'message': str(e)}), 500
             
-            self.app.run(host='localhost', port=self.port, debug=False, threaded=True)
+            # Explicit loopback: never expose the receiver beyond this host.
+            self.app.run(host='127.0.0.1', port=self.port, debug=False, threaded=True)
         except ImportError:
             print("Flask not available - webhook server disabled")
         except Exception as e:

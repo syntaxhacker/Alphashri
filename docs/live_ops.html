@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live patterns ops</title>
+<style>
+  :root {
+    --ink: #14171a;
+    --muted: #5b6570;
+    --line: #dde2e7;
+    --bg: #f6f8fa;
+    --card: #ffffff;
+    --ok: #0a7a3d;
+    --warn: #9a5b00;
+    --bad: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 940px; margin: 0 auto; padding: 32px 20px 72px; }
+  h1 { font-size: 2.6rem; line-height: 1.1; margin: 0 0 6px; letter-spacing: -0.02em; }
+  h2 {
+    font-size: 1.6rem;
+    margin: 40px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--line);
+  }
+  h3 { font-size: 0.95rem; margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.05em; }
+  p.lead { color: var(--muted); font-size: 1.1rem; margin: 0; }
+  ul { margin: 0; padding-left: 20px; }
+  li { margin: 5px 0; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  code { background: #eef1f4; padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
+  pre {
+    margin: 10px 0;
+    padding: 12px 14px;
+    background: #14171a;
+    color: #eef1f4;
+    border-radius: 8px;
+    overflow-x: auto;
+    font-size: 0.92rem;
+  }
+  pre code { background: none; padding: 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  .ok { color: var(--ok); font-weight: 650; }
+  .warn { color: var(--warn); font-weight: 650; }
+  .bad { color: var(--bad); font-weight: 650; }
+  .note { border-left: 4px solid var(--warn); background: #fff8e8; padding: 10px 14px; border-radius: 0 8px 8px 0; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+
+  <h1>Live patterns ops</h1>
+  <p class="lead">Keep the live loop running until 20:00 IST.</p>
+  <table>
+    <thead>
+      <tr><th>Verified</th><th>Commit</th><th>Environment</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>2026-12-23</td><td><code>4ac17845c</code></td><td>Running dev app: API <code>:8765</code> + Vite UI <code>:5173</code>, local SQLite, QA login</td></tr>
+    </tbody>
+  </table>
+  <p class="muted">Checked: <code>/api/health</code> (<code>status</code>, <code>timestamp</code>), <code>/api/chart-patterns/live/status</code> (all 19 fields), <code>/api/admin/cache-stats</code> (<code>pattern_candles.files</code>, <code>bytes</code>, <code>oldest_age_seconds</code>, <code>newest_age_seconds</code>, <code>max_age_days</code>, <code>max_bytes</code>).</p>
+
+  <h2>Start the app</h2>
+  <pre><code>cd stock-screener-ui
+./start.sh</code></pre>
+  <ul>
+    <li>API: <code>http://localhost:8765</code></li>
+    <li>Check: <code>curl -s localhost:8765/api/health</code></li>
+    <li>Expect: <code>{"status":"ok", ...}</code></li>
+  </ul>
+
+  <h2>Enable live</h2>
+  <div class="grid">
+    <div class="card">
+      <h3>On by default</h3>
+      <ul>
+        <li><code>PATTERN_LIVE_ENABLED=1</code></li>
+        <li>Off switch: <code>PATTERN_LIVE_ENABLED=0</code></li>
+        <li>Env change? <code>./start.sh restart</code></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Cadence</h3>
+      <ul>
+        <li><code>PATTERN_LIVE_POLL_INTERVAL_SEC=60</code></li>
+        <li>Keep it <code>&lt;= 60</code></li>
+        <li>Above 62s drops minutes forever</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Monitor</h2>
+  <pre><code>python scripts/monitor_live.py --until 20:00</code></pre>
+  <p class="muted">Run from the repo root (the parent of <code>stock-screener-ui</code>); from inside the app dir the script is <code>../scripts/monitor_live.py</code>.</p>
+  <ul>
+    <li>One shot: <code>python scripts/monitor_live.py --once</code></li>
+    <li>Other host: <code>--url http://127.0.0.1:8765</code></li>
+    <li>Poll every 60s: <code>--interval 60</code></li>
+    <li>Tune stall: <code>--stall-after 10m --max-stalls 3</code></li>
+    <li>HTML dashboard: <code>--html live_status.html</code></li>
+    <li>Page: state strip, tiles, last 30 lines, auto-refresh</li>
+    <li><code>poll</code> = last poll cycle age (incl. its duration)</li>
+    <li><code>seed_last</code> = last seed pass age, reported separately</li>
+  </ul>
+  <pre><code>11:02:46 IST  seeded 1200/3637  det 2.4/min  pause -  poll 3m  seed_last 1m  stalls 1/3  POLL-STALL</code></pre>
+
+  <h2>HTML dashboard</h2>
+  <pre><code>python scripts/monitor_live.py --until 20:00 --html live_status.html</code></pre>
+  <div class="grid">
+    <div class="card">
+      <h3>What it is</h3>
+      <ul>
+        <li>One self-contained file (inline CSS, no deps).</li>
+        <li>Rewritten after every check; atomic replace (tmp + rename).</li>
+        <li>Auto-refresh = <code>--interval</code>, minimum 5s.</li>
+        <li>Open it in a browser - no server needed.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>What it shows</h3>
+      <ul>
+        <li>State strip: <span class="ok">OK</span> / <span class="warn">SEEDING</span> / <span class="bad">POLL-STALL</span> / <span class="bad">STALL</span>, active one highlighted.</li>
+        <li>Tiles: State, Seeded, Detections/min, Stalls, Last success (<code>poll age &middot; seed age</code>), Pause reason.</li>
+        <li>Last 30 monitor lines, colour-coded and HTML-escaped.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Read the state</h2>
+  <p class="muted">Poll freshness is judged only inside the poll window: weekdays 09:15-15:39 IST. The standalone monitor does not know trading holidays, so a holiday reads as a normal weekday.</p>
+  <table>
+    <thead>
+      <tr><th>State</th><th>Means</th><th>Do</th></tr>
+    </thead>
+    <tbody>
+      <tr><td class="ok">OK</td><td>Health ok. Poll cycle under 10 min.</td><td>Nothing.</td></tr>
+      <tr><td class="ok">SEEDING</td><td>Seed pass is progressing. No poll expected yet or market closed.</td><td>Nothing.</td></tr>
+      <tr><td class="bad">POLL-STALL</td><td>Market hours. No poll cycle for 10 min, even if seeding runs.</td><td>Restart API.</td></tr>
+      <tr><td class="bad">STALL no-cycle</td><td>Market closed. Seed passes also stopped.</td><td>Restart API.</td></tr>
+      <tr><td class="bad">STALL health</td><td><code>/api/health</code> failed.</td><td>Restart API.</td></tr>
+      <tr><td class="bad">STALL status</td><td>Status endpoint empty or down.</td><td>Restart API.</td></tr>
+      <tr><td class="warn">pause live_seed_reserve</td><td>Seed throttled to 1 fetch per pass.</td><td>Wait.</td></tr>
+      <tr><td class="warn">pause api_budget_reserve</td><td>Global API reserve reached.</td><td>Wait.</td></tr>
+      <tr><td class="warn">pause api_budget_exhausted</td><td>No API budget left.</td><td>Wait.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Status fields (<code>/live/status</code>)</h2>
+  <pre><code>curl -s localhost:8765/api/chart-patterns/live/status | python3 -m json.tool</code></pre>
+  <p class="muted">In-memory snapshot, resets on restart. ISO stamps are UTC. The five fields below are the live-health additions.</p>
+  <p class="muted">Full payload (all fields verified present): <code>enabled</code>, <code>last_poll_at</code>, <code>last_poll_duration_s</code>, <code>seeded_symbols</code>, <code>total_symbols</code>, <code>appended_last</code>, <code>detections_last</code>, <code>detections_per_min</code>, <code>gaps_total</code>, <code>stale_total</code>, <code>executor_fallback_total</code>, <code>pool_workers</code>, <code>seed_pause_reason</code>, <code>seed_queue_depth</code>, <code>seed_last_pass_at</code>, <code>last_success_at</code>, <code>stall_count</code>, <code>ws_last_tick_at</code>, <code>updated_at</code>. Stamps are ISO-8601 UTC strings (or <code>null</code>); counters are ints, <code>last_poll_duration_s</code> and <code>detections_per_min</code> are floats.</p>
+  <table>
+    <thead>
+      <tr><th>Field</th><th>Means</th><th>Bad look</th><th>Do</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>last_success_at</code></td>
+        <td>Last poll cycle that finished with zero errors. <code>null</code> = none yet in this process.</td>
+        <td>Older than 5m (watchdog) or 10m (monitor: <span class="bad">POLL-STALL</span>) in market hours, measured from the last success or the window open.</td>
+        <td>Watch the next watchdog recovery. Still stale after it? <code>./start.sh restart</code>.</td>
+      </tr>
+      <tr>
+        <td><code>stall_count</code></td>
+        <td>Watchdog recoveries in this process (WS-idle restarts + no-success forced reseeds). Never reset while running.</td>
+        <td>Climbs every check while <code>last_success_at</code> stays old.</td>
+        <td>Restart API. One or two bumps that end in a fresh success are self-healing - nothing to do.</td>
+      </tr>
+      <tr>
+        <td><code>ws_last_tick_at</code></td>
+        <td>ISO stamp of the last real WS frame. <code>null</code> = WS off (default <code>PATTERN_LIVE_WS_PROVISIONAL=0</code>) or no frame yet; <code>""</code> = WS restarted, waiting for a frame.</td>
+        <td>Older than 5m in market hours with WS enabled.</td>
+        <td>Watchdog reconnects it. Repeats? Check the log/network, then restart API.</td>
+      </tr>
+      <tr>
+        <td><code>seed_pause_reason</code></td>
+        <td><code>null</code> = running; <code>live_seed_reserve</code> = throttled to 1 fetch/pass; <code>api_budget_reserve</code> = global reserve reached, still 1 fetch/pass; <code>api_budget_exhausted</code> = paused.</td>
+        <td>Stuck for a long stretch, usually with a high <code>seed_queue_depth</code>.</td>
+        <td>Wait - it is throttling, not a crash. Do not restart. Persistent exhausted? Check what else is spending the Upstox budget.</td>
+      </tr>
+      <tr>
+        <td><code>seed_queue_depth</code></td>
+        <td>Symbols still missing a ring after the seed pass.</td>
+        <td>Flat at <code>total_symbols</code> across passes with no pause reason.</td>
+        <td>Grep <code>logs/alphashri.log</code> for <code>seed failed</code> / <code>seed returned False</code>. Restart API if it never moves.</td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <ul>
+      <li>Also check: <code>last_poll_at</code> + <code>last_poll_duration_s</code> (poll age the monitor judges), <code>seed_last_pass_at</code>, <code>updated_at</code> (poll/seed writes only - a health write never freshens it).</li>
+      <li>Seed fields update once per seed pass, not per symbol: with a big queue a pass can legitimately run for tens of minutes. Judge it together with <code>seed_queue_depth</code> shrinking across checks, not by age alone.</li>
+      <li>Growth counters: <code>gaps_total</code>, <code>stale_total</code>, <code>executor_fallback_total</code> - a fast climb points at feed gaps or pool fallback, not a stuck loop.</li>
+    </ul>
+  </div>
+
+  <h2>Watchdog</h2>
+  <p class="muted">Runs only while the poll gate is open (market hours + 15:30-15:38 grace). Window: <code>PATTERN_LIVE_WATCHDOG_MINUTES</code> (default <code>5</code>).</p>
+  <table>
+    <thead>
+      <tr><th>Trigger</th><th>Threshold</th><th>Watchdog does</th><th><code>stall_count</code></th></tr>
+    </thead>
+    <tbody>
+      <tr><td>No WS frame (thread alive)</td><td>5m</td><td>Stops and restarts WS</td><td class="warn">+1</td></tr>
+      <tr><td>WS thread dead</td><td>Next check</td><td>Restarts WS</td><td>No change</td></tr>
+      <tr><td>Seed task exited</td><td>Next check</td><td>Starts a new seed task</td><td>No change</td></tr>
+      <tr><td>No successful poll cycle</td><td>5m</td><td>Restarts WS, cancels and restarts the seed task</td><td class="warn">+1</td></tr>
+      <tr><td>Poll cycle duration</td><td>&gt; 50s</td><td>Logs a warning only (minutes may be dropped, no backfill)</td><td>No change</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <ul>
+      <li>One log line per episode; after a recovery the full window starts again.</li>
+      <li>Two different counters: <code>/live/status</code> <code>stall_count</code> is cumulative for the process; the monitor's <code>stalls n/3</code> is consecutive stalled checks and resets on a healthy one.</li>
+      <li>Monitor exits <code>1</code> after <code>--max-stalls</code> consecutive stalled checks (default <code>3</code>) &mdash; that exit code is the restart signal. Restart the API yourself with <code>./start.sh restart</code>; the API supervisor only restarts a dead uvicorn.</li>
+    </ul>
+  </div>
+
+  <h2>WS reconnect &amp; dedupe</h2>
+  <p class="muted">Only when <code>PATTERN_LIVE_WS_PROVISIONAL=1</code> (default off). The handle owns reconnects; the SDK's fixed retries are disabled.</p>
+  <div class="grid">
+    <div class="card">
+      <h3>Backoff</h3>
+      <ul>
+        <li><code>1s x 2^(attempt-1)</code>, capped at <code>30s</code>.</li>
+        <li>Jitter <code>+/-25%</code>, clamped to <code>0..30s</code>.</li>
+        <li>Attempt resets to 0 on a successful open.</li>
+        <li><code>stop()</code> interrupts the wait.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Dedupe &amp; queue</h3>
+      <ul>
+        <li>Replay cache: <code>4096</code> identities <code>(symbol, dt, ltp, ltq, volume)</code>, least-recently seen evicted.</li>
+        <li>Only timestamped ticks are deduped.</li>
+        <li>Tick queue: <code>10,000</code> default, clamped to at least <code>1</code>.</li>
+        <li>Full queue drops ticks - the socket thread never blocks.</li>
+      </ul>
+    </div>
+  </div>
+  <table>
+    <thead>
+      <tr><th><code>stats()</code> counter</th><th>Means</th><th>Watch</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><code>reconnect_attempts</code></td><td>Redials since start.</td><td>Climbing = socket unstable.</td></tr>
+      <tr><td><code>dropped_duplicate</code></td><td>Replayed ticks discarded by the dedupe.</td><td>Spikes right after a reconnect are expected.</td></tr>
+      <tr><td><code>dropped_full</code></td><td>Ticks lost because the queue was full.</td><td>Climbing = consumer cannot keep up; check load.</td></tr>
+      <tr><td><code>queued</code> / <code>queue_size</code> / <code>queue_maxsize</code></td><td>Accepted ticks, current depth, cap.</td><td><code>queue_size</code> near the cap = backpressure.</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <ul>
+      <li>These counters live on the streamer handle and are not exposed over HTTP; <code>ws_last_tick_at</code> in <code>/live/status</code> is the API-visible WS health.</li>
+      <li>Other WS memory bounds: <code>5000</code> instrument keys per connection, <code>1000</code> closed 1m bars per symbol.</li>
+    </ul>
+  </div>
+
+  <h2>Storage bounds</h2>
+  <p class="muted">Live writes go to <code>experiments/data/pattern_cache/live</code> (<code>PATTERN_LIVE_LOG_DIR</code>, read once at startup).</p>
+  <table>
+    <thead>
+      <tr><th>Bound</th><th>Value</th><th>Knob</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Live hit rows per IST day (all TFs, DB)</td><td>2000</td><td><code>PATTERN_LIVE_HIT_DAILY_CAP</code> (<code>&lt;= 0</code> off)</td></tr>
+      <tr><td>Hit dedupe window</td><td>300s</td><td><code>PATTERN_LIVE_HIT_DEDUPE_SEC</code> (<code>&lt;= 0</code> off)</td></tr>
+      <tr><td>Prior days' live hits</td><td>Pruned on the first flush of a new IST day, per TF</td><td>-</td></tr>
+      <tr><td>Hits JSONL fallback (DB down)</td><td>Rotate at 50MB, 2 backups: <code>hits-DATE.jsonl[.1/.2]</code> &rarr; 150MB/day max</td><td>-</td></tr>
+      <tr><td>Hit buffer in memory</td><td>2000 hits, oldest dropped</td><td>-</td></tr>
+      <tr><td>Ring store per symbol</td><td>400 x 1m bars, 300 per TF ring (48 bytes/bar)</td><td>-</td></tr>
+      <tr><td>Bars JSONL <code>bars-DATE.jsonl</code></td><td>One file per IST day, no size cap</td><td>-</td></tr>
+      <tr><td>Alerts JSONL <code>alerts-DATE.jsonl</code></td><td>One file per IST day, no size cap</td><td>-</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <ul>
+      <li>Cap pruning protects ungraded rows: graded rows go first (oldest), ungraded only if the cap still needs room, oldest first.</li>
+      <li>Old <code>hits-*</code>/<code>bars-*</code>/<code>alerts-*</code> day files are not auto-deleted - check disk and remove by hand when needed.</li>
+      <li>Hit caps are read per call (no restart). Retention and candle-cache knobs are read at import - restart to apply.</li>
+      <li>Recorded market data elsewhere under <code>experiments/data</code> is pruned by age/size: <code>MARKET_DATA_RETENTION_MAX_AGE_DAYS=90</code>, <code>MARKET_DATA_RETENTION_MAX_BYTES=10GiB</code>, <code>MARKET_DATA_RETENTION_INTERVAL_SECONDS=3600</code> (<code>0</code> disables a cap). That allowlist does not include <code>pattern_cache/live</code>.</li>
+    </ul>
+  </div>
+
+  <h2>Candle cache</h2>
+  <p class="muted"><code>experiments/data/pattern_cache/candles/{tf}/</code> - prune runs on cache writes (throttled to one scan per interval), oldest mtime first.</p>
+  <table>
+    <thead>
+      <tr><th>Bound</th><th>Default</th><th>Knob</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Age cap</td><td>14 days</td><td><code>PATTERN_CANDLE_CACHE_MAX_AGE_DAYS</code> (<code>0</code> off)</td></tr>
+      <tr><td>Size cap</td><td>2 GiB</td><td><code>PATTERN_CANDLE_CACHE_MAX_BYTES</code> (<code>0</code> off)</td></tr>
+      <tr><td>Min seconds between scans</td><td>300s</td><td><code>PATTERN_CANDLE_CACHE_PRUNE_INTERVAL_SECONDS</code> (<code>0</code> = every write)</td></tr>
+      <tr><td>Grace window (fresh entries kept)</td><td>300s</td><td>-</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li>Check: <code>curl -s -H "Authorization: Bearer $TOKEN" localhost:8765/api/admin/cache-stats</code> &rarr; <code>pattern_candles</code> (<code>files</code>, <code>bytes</code>, <code>oldest_age_seconds</code>, <code>newest_age_seconds</code>, <code>max_age_days</code>, <code>max_bytes</code>).</li>
+    <li>Pruning is normal - entries are re-fetchable. Raise the caps only if you need more offline history; caps are read at import, so restart the API after changing them.</li>
+    <li>Both caps <code>0</code> = pruning disabled.</li>
+  </ul>
+
+  <h2>Restart API</h2>
+  <pre><code>cd stock-screener-ui
+./start.sh restart
+curl -s localhost:8765/api/health</code></pre>
+  <ul>
+    <li>Monitor exit <code>1</code> = restart signal.</li>
+    <li>Monitor exit <code>0</code> = shift over, do not restart.</li>
+    <li>Back to <span class="ok">OK</span> after restart? Done.</li>
+  </ul>
+
+  <h2>Stop at 20:00</h2>
+  <ul>
+    <li><code>--until 20:00</code> stops at 20:00 IST.</li>
+    <li>Exit code <code>0</code>: clean stop.</li>
+    <li>Supervisor restarts only on exit <code>1</code>.</li>
+  </ul>
+
+  <h2>Budget note</h2>
+  <div class="note">
+    <ul>
+      <li>Live seeding shares the Upstox <code>api</code> budget.</li>
+      <li>Seed reserve: 70% (<code>PATTERN_LIVE_SEED_BUDGET_RESERVE_PCT</code>).</li>
+      <li>Global reserve: 50% (<code>UPSTOX_API_BUDGET_RESERVE_PCT</code>).</li>
+      <li>A pause reason is throttling, not a crash.</li>
+      <li>Do not restart on a pause reason alone.</li>
+      <li>Restart only when STALL persists.</li>
+    </ul>
+  </div>
+
+</main>
+</body>
+</html>

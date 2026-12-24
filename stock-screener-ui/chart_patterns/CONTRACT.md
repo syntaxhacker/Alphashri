@@ -379,6 +379,12 @@ job (§3), which acquire the derived fields on the stored read path. They are
   the API; DB row is source of truth.
 - One job = one `(universe, timeframe)` computation for the user. Per-symbol
   failures increment `failed`, never abort the job.
+- **Single current-session live gate.** `api_server_fastapi._pattern_live_make_hit_sink`
+  is the only live-hit eligibility boundary: before buffering, alerts or
+  persistence, it drops a hit whose `end_date` is not on the current IST
+  session day. Hits without `end_date` retain legacy behavior. The flush
+  function `_pattern_live_save_hits_sync` only persists the already-filtered
+  buffer; it does not repeat the eligibility filter or delete existing rows.
 - **Live-loop bypass (exception to the queue above).** `pattern_live_task`
   does not use `jobs.submit`. It buffers one poll's hits and flushes them
   grouped by timeframe (off the event loop) via
@@ -516,26 +522,48 @@ Registered in `api_server_fastapi.py`, plus two lifespan background tasks:
   seeding task ordered `T0`→`T4` (by tier, then symbol; skips already-present
   `(symbol, timeframe)` pairs via `RingStore.has`, pacing 0.1s/symbol): an
   initial pass, then a rescan of the current tiers every 60s so failed or
-  newly-tiered symbols get seeded on a later pass. A symbol joins the shared
-  `seeded_done` set only after all its timeframes were attempted (a failed
-  seed call stays unmarked and is retried next pass), and each poll's symbol
-  list is intersected with `seeded_done` (`_pattern_live_poll_symbols`) —
-  `RingStore.seed` wholesale-replaces a ring, so polling before the seed
-  resolves would lose live-finalised bars; early polls therefore cover only
-  the progressively growing, tier-ordered seeded subset (empty set = poll
+  newly-tiered symbols get seeded on a later pass. Each cycle also refreshes
+  one immutable active-pattern snapshot from `store.active_pattern_symbols()`:
+  distinct symbols with `forming`/`confirmed` hits created in the trailing
+  24 hours (naive UTC `created_at`), newest active hit first, at most 600
+  symbols. Older hits and `failed` rows are excluded before grouping, so stale
+  history cannot drive priority; DB errors fail soft to normal tier order.
+  `_pattern_live_order_symbols()` is the single ordering source for both seed
+  and poll: explicit watchlist `T0` by name, then non-T0 active symbols by
+  recency across tiers, then the rest by tier/name. Failed seeds remain last.
+  The seed task resolves the current snapshot once per pass. A symbol joins
+  the shared `seeded_done` set only after all its timeframes were attempted
+  (a failed seed call stays unmarked and is retried next pass), and each
+  poll's symbol list is intersected with `seeded_done`
+  (`_pattern_live_poll_symbols`) — `RingStore.seed` wholesale-replaces a ring,
+  so polling before the seed resolves would lose live-finalised bars; early
+  polls therefore cover only the progressively growing, priority-ordered
+  seeded subset (empty set = poll
   skipped). Rings are seeded via `candles.fetch_for_timeframe`, always with
   `bars=None` so the per-TF `live.SEED_BARS_BY_TF` lookbacks
   (`5m` 375, `15m` 360, `1h` 360, `1D` 300; the fetcher's calendar-day
   lookback under-delivers trading bars, hence >300 for `15m`/`1h`) are
-  authoritative, and the poll loop itself runs `poll_i1_once` over
-  `fetch_ohlc_batch_i1`, logging each cycle's duration (`duration=…s`, with a
+  authoritative. **Seed freshness:** during market hours an intraday
+  (`5m`/`15m`/`1h`) cache or fetched frame whose last bar is not from the
+  current IST session day is rejected before `RingStore.seed`; a stale cache
+  entry is a miss (upstream fetch, or `deferred` in cache-only mode), while a
+  same-session cache frame still recovers without upstream. Daily `1D` seeds
+  are exempt: they may start from the last completed session during market
+  hours, then evolve via live session bars. Outside market hours the
+  historical/stale-cache fallback is unchanged. The poll loop itself runs
+  `poll_i1_once` over `fetch_ohlc_batch_i1`, logging each cycle's duration (`duration=…s`, with a
   `>50s` warning that the next minute boundary may be missed and dropped —
-  no backfill). Detection batches run on a forkserver process pool built
-  once at startup (`_pattern_live_make_executor`): forkserver, **never
+  no backfill). Detection batches run on a forkserver process pool created
+  at startup (`_pattern_live_make_executor`) and owned by `LiveEngine`:
+  forkserver, **never
   fork** (repo `chart_patterns.parallel.spawn_context` policy — this
   threaded, session-laden API process must not be forked); if forkserver is
   unavailable, workers <1, or pool creation fails it degrades to sequential
-  inline detection (`None`) rather than falling back to fork. Workers run
+  inline detection (`None`) rather than falling back to fork. A
+  `BrokenProcessPool` (workers died, e.g. under memory pressure) is disposed
+  with one warning and lazily rebuilt on a later dispatch from the same
+  factory, with exponential backoff and a bounded attempt count (inline
+  detection until a rebuild succeeds). Workers run
   the `live._worker_init_pdeathsig` initializer when available
   (`PR_SET_PDEATHSIG=SIGTERM`, exiting immediately if the parent already
   died; all failures swallowed). Most `PATTERN_LIVE_*` values are re-read via

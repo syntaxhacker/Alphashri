@@ -930,89 +930,12 @@ class TestPerSymbolCanonicalisation:
 class TestSlTpThreading:
     """Inline trade records always carry sl_price/tp_price keys."""
 
-    def _bar_pos(self, close=105.0, qty=10):
-        from types import SimpleNamespace
-
-        return SimpleNamespace(close=close), SimpleNamespace(quantity=qty)
-
-    def _bare(self, cls):
-        if cls is None:
-            pytest.skip("nautilus/sim strategy class unavailable")
-        obj = object.__new__(cls)
-        obj.trades = []
-        obj._instrument_id = "TEST.SIMULATED"
-        obj.close_all_positions = lambda *_a, **_k: None
-        return obj
-
-    def test_orb_exit_threads_entry_sl_tp_long_and_short(self):
-        from datetime import datetime, timezone
-
-        from backtest.strategies.orb import ORBNautilusStrategy
-
-        ist = timezone.utc
-        for side, exp_sl, exp_tp in (("LONG", 99.0, 102.0), ("SHORT", 101.0, 98.0)):
-            s = self._bare(ORBNautilusStrategy)
-            s._entry_price = 100.0
-            s._position_side = side
-            s._current_entry_time = datetime(2024, 1, 15, 9, 20, tzinfo=ist)
-            s._position_peak = 100.0
-            s._position_low = 100.0
-            s._or_levels = {"or_high": 101.0, "or_low": 99.0}
-            s._sl_pct = 1.0
-            s._tp_pct = 2.0
-            s._bar_number = 5
-            bar, pos = self._bar_pos()
-            s._exit(bar, pos, "TP", datetime(2024, 1, 15, 10, 20, tzinfo=ist))
-            assert s.trades[0]["sl_price"] == exp_sl
-            assert s.trades[0]["tp_price"] == exp_tp
-
-    def test_sr_exit_threads_entry_sl_tp(self):
-        from datetime import datetime, timezone
-
-        from backtest.strategies.sr_breakout import SRBreakoutNautilusStrategy
-
-        s = self._bare(SRBreakoutNautilusStrategy)
-        s._entry_price = 200.0
-        s._position_side = "LONG"
-        s._current_entry_time = datetime(2024, 1, 15, 9, 20, tzinfo=timezone.utc)
-        s._pivot_points = None
-        s._sl_pct = 1.5
-        s._tp_pct = 2.5
-        s._bar_number = 5
-        bar, pos = self._bar_pos()
-        s._exit(bar, pos, "SL", datetime(2024, 1, 15, 10, 20, tzinfo=timezone.utc))
-        assert s.trades[0]["sl_price"] == 197.0
-        assert s.trades[0]["tp_price"] == 205.0
-
-    def test_smc_exit_threads_stored_sl_tp_and_none_when_absent(self):
-        from datetime import datetime, timezone
-
-        from backtest.strategies.smc import SMCNautilusStrategy
-
-        for sl, tp, exp in ((95.0, 110.0, (95.0, 110.0)), (None, None, (None, None))):
-            s = self._bare(SMCNautilusStrategy)
-            s._entry_price = 100.0
-            s._position_side = "LONG"
-            s._current_entry_time = datetime(2024, 1, 15, 9, 20, tzinfo=timezone.utc)
-            s._position_peak = 100.0
-            s._position_low = 100.0
-            s._sl = sl
-            s._tp = tp
-            s._note = ""
-            s._bar_number = 5
-            bar, pos = self._bar_pos()
-            s._exit(bar, pos, "TP", datetime(2024, 1, 15, 10, 20, tzinfo=timezone.utc))
-            assert (s.trades[0]["sl_price"], s.trades[0]["tp_price"]) == exp
-
     def test_smc_run_single_all_win_profit_factor_is_none(self, monkeypatch):
         # Exercises smc.run_single_stock_backtest's PF path (smc.py:131-132):
         # both "pf" and "profit_factor" keys are emitted from one profit_factor.
         import pandas as pd
 
         from backtest.strategies import smc
-
-        if not getattr(smc, "_NAUTILUS_AVAILABLE", False):
-            pytest.skip("nautilus/sim strategy class unavailable")
 
         rows = (
             [(100.0, 100.5, 99.5, 100.0)] * 6
@@ -1058,26 +981,6 @@ class TestSlTpThreading:
         result = mixed["result"]
         assert (result["wins"], result["losses"], result["trades"]) == (1, 1, 2)
         assert result["pf"] == result["profit_factor"] == 1.81
-
-    def test_ema_exit_threads_sl_tp_from_pct_entry(self):
-        from datetime import datetime, timezone
-
-        from backtest.strategies.ema_cross import EMACrossNautilusStrategy
-
-        for side, exp_sl, exp_tp in (("LONG", 99.5, 101.5), ("SHORT", 100.5, 98.5)):
-            s = self._bare(EMACrossNautilusStrategy)
-            s._entry_price = 100.0
-            s._position_side = side
-            s._current_entry_time = datetime(2024, 1, 15, 9, 20, tzinfo=timezone.utc)
-            s._entry_ema_fast = 100.0
-            s._entry_ema_slow = 99.0
-            s._sl_pct = 0.5
-            s._tp_pct = 1.5
-            s._bar_number = 5
-            bar, pos = self._bar_pos()
-            s._exit(bar, pos, "TP", datetime(2024, 1, 15, 10, 20, tzinfo=timezone.utc), 100.0, 99.0)
-            assert s.trades[0]["sl_price"] == exp_sl
-            assert s.trades[0]["tp_price"] == exp_tp
 
     def test_week42_book_threads_stop_target_as_sl_tp(self):
         from backtest.strategies.new_patterns_week42 import GapAndGoStrategy

@@ -83,11 +83,8 @@ export async function* iterateSse(
   let buffer = "";
 
   const onAbort = (): void => {
-    try {
-      reader.cancel();
-    } catch {
-      /* non-fatal */
-    }
+    // cancel() is async: swallow its rejection instead of leaving it unhandled.
+    void reader.cancel().catch(() => {});
   };
   signal?.addEventListener("abort", onAbort, { once: true });
 
@@ -124,6 +121,14 @@ export async function* iterateSse(
     throw err;
   } finally {
     signal?.removeEventListener("abort", onAbort);
+    // Early exit (abort, consumer break, error) leaves the body stream open;
+    // cancel it so the transport tears down instead of pumping into a
+    // decompressor that later emits an unhandled error (Gunzip ERR_INVALID_STATE).
+    try {
+      await reader.cancel();
+    } catch {
+      /* non-fatal */
+    }
     try {
       reader.releaseLock();
     } catch {

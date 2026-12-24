@@ -1,7 +1,9 @@
-import { createSignal, createMemo, createEffect, onCleanup, onMount, Show, Match, Switch } from "solid-js";
+import { createSignal, createMemo, createEffect, lazy, onCleanup, onMount, Show, Match, Switch } from "solid-js";
 import { useStoreSnapshot } from "./storeSnapshot";
 import { createNarrowMemo } from "./stableSelectors";
 import { Alert, Box, ScrollArea, Stack, ToolbarRow, Card, useMediaQuery } from "@/ui";
+import { InlineLoader } from "@/components/common/states";
+import { LazyBoundary } from "@/components/common/LazyBoundary";
 import {
   getPaperTradingState,
   subscribe,
@@ -19,15 +21,30 @@ import {
 } from "../../api/paperTrading";
 import { fetchBotSummaries } from "../../api/botControlApi";
 import type { BotSummary } from "../../types/paperTrading";
-import {
-  PaperPositionsTable,
-  PaperPortfolioCard,
-  PaperChart,
-  PaperHistoryTable,
-  PaperSettings,
-  ActivityFeed,
-  AggregatedDashboard,
-} from ".";
+import { PaperPositionsTable } from "./PaperPositionsTable";
+import { PaperPortfolioCard } from "./PaperPortfolioCard";
+import { PaperChart } from "./PaperChart";
+// L2/L3 (bundle audit): only the default `live` tab mounts on first paint. The
+// history, settings, activity and aggregated tabs (and the option payoff card
+// inside history) load on first open, so their code stays out of the route
+// chunk. Import the live-view pieces directly from their modules: the
+// `./index` barrel statically re-exports every view and would re-pin the lazy
+// imports back into this chunk.
+const PaperHistoryTable = lazy(() =>
+  import("./PaperHistoryTable").then((m) => ({ default: m.PaperHistoryTable })),
+);
+const PaperSettings = lazy(() =>
+  import("./PaperSettings").then((m) => ({ default: m.PaperSettings })),
+);
+const ActivityFeed = lazy(() =>
+  import("./ActivityFeed").then((m) => ({ default: m.ActivityFeed })),
+);
+const AggregatedDashboard = lazy(() =>
+  import("./AggregatedDashboard").then((m) => ({ default: m.AggregatedDashboard })),
+);
+const OptionPayoffCard = lazy(() =>
+  import("./OptionPayoffChart").then((m) => ({ default: m.OptionPayoffCard })),
+);
 import {
   usePaperViewActions,
   useHistoryFilters,
@@ -37,7 +54,6 @@ import {
 import { LivePriceUpdater } from "./LivePriceUpdater";
 import { WatchlistScan2 } from "./WatchlistScan";
 import { SelectedPositionBar } from "./SelectedPositionBar";
-import { OptionPayoffCard } from "./OptionPayoffChart";
 import { isOptionTrade } from "./optionTradeUtils";
 type PaperTradingSnapshot = ReturnType<typeof getPaperTradingState>;
 
@@ -252,7 +268,11 @@ function HistoryView(props: { state: PaperTradingSnapshot }) {
           </div>
         </Card>
         <Show when={showPayoff() ? selectedTrade() : null}>
-          {(trade) => <OptionPayoffCard trade={trade()!} />}
+          {(trade) => (
+            <LazyBoundary label="option payoff">
+              <OptionPayoffCard trade={trade()!} />
+            </LazyBoundary>
+          )}
         </Show>
       </div>
     </div>
@@ -368,7 +388,8 @@ export function PaperTradingView() {
       />
 
       <div class="paper-content flex-1 min-h-0 flex flex-col" id="paper-content">
-        <Switch>
+        <LazyBoundary label="this view" fallback={<InlineLoader message="Loading view…" data-testid="paper-view-loading" />}>
+          <Switch>
           <Match when={vm.state().currentView === "live"}>
             <LiveView state={vm.state()} activeBotId={vm.activeBotId()} scanRefreshing={vm.scanRefreshing()} handleScanRefresh={vm.handleScanRefresh} />
           </Match>
@@ -389,6 +410,7 @@ export function PaperTradingView() {
             </ScrollArea>
           </Match>
         </Switch>
+        </LazyBoundary>
       </div>
     </div>
   );

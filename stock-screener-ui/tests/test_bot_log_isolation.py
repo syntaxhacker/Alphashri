@@ -3,6 +3,10 @@ import os
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 def test_get_bot_log_path_default():
     from api.bots_api.bots_router import get_bot_log_path
     p = get_bot_log_path(1, 42)
@@ -46,7 +50,7 @@ def test_start_bot_uses_log_dir():
         # need to mock get_bot_pid etc
         with patch("api.bots_api.bots_router.get_bot_pid", return_value=None), \
              patch("cache.redis_client.get_redis_client", return_value=None), \
-             patch.dict(os.environ, {"LOG_DIR": "logs/bots"}):
+             patch.dict(os.environ, {"LOG_DIR": "logs/bots", "EQUITY_BOTS_ENABLED": "1"}):
             try:
                 proc = start_bot_process(user_id=5, bot_id=6, test_mode=True, live_trading=False)
                 # log path should be logs/bots/bot-5-6.log

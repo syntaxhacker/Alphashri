@@ -7,12 +7,13 @@ from typing import Optional
 
 from fastapi import Depends
 
-from trading.paper_trader import get_paper_trader
+from trading.paper_trader import get_paper_trader, paper_trader_lock
 from api.auth import get_current_user
 from db.models import User
 import config
 
 from .paper_api import router, _get_user_id
+from .helpers import trader_lock
 from .requests import ResetRequest, UpdatePricesRequest
 
 
@@ -248,18 +249,21 @@ def update_prices(request: UpdatePricesRequest, user: "User" = Depends(get_curre
     """Update prices and check for SL/TP triggers."""
 
     user_id = _get_user_id(user)
-    trader = get_paper_trader(user_id)
 
-    trades_before = len(trader.trades)
-
-    trader.update_prices(request.prices)
-
-    trades_after = len(trader.trades)
-    new_trades_count = trades_after - trades_before
+    # Count trades inside the same locks the close path holds: diffing
+    # len(trader.trades) around the call let a concurrent close skew it.
+    with paper_trader_lock(user_id):
+        trader = get_paper_trader(user_id)
+        with trader_lock(trader):
+            trades_before = len(trader.trades)
+            trader.update_prices(request.prices)
+            new_trades_count = len(trader.trades) - trades_before
+            portfolio = trader.get_portfolio_status()
+            positions = [_enrich_position_dict(p, trader) for p in trader.get_positions()]
 
     return {
         "status": "success",
-        "portfolio": trader.get_portfolio_status(),
-        "positions": [_enrich_position_dict(p, trader) for p in trader.get_positions()],
+        "portfolio": portfolio,
+        "positions": positions,
         "trades_closed": new_trades_count
     }

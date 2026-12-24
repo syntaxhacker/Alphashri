@@ -71,6 +71,7 @@ export function useScreenerState(initialScreener?: string) {
   const dataVersion = useStoreFields(subscribeToFields, ["data"]);
   const isLoadingVersion = useStoreFields(subscribeToFields, ["isLoading"]);
   const errorVersion = useStoreFields(subscribeToFields, ["error"]);
+  const apiErrorVersion = useStoreFields(subscribeToFields, ["apiError"]);
   const autoRefreshVersion = useStoreFields(subscribeToFields, ["autoRefreshSeconds"]);
   const screenerOptionsVersion = useStoreFields(subscribeToFields, ["screenerOptions"]);
   const activeScreenerVersion = useStoreFields(subscribeToFields, ["activeScreener"]);
@@ -186,6 +187,10 @@ export function useScreenerState(initialScreener?: string) {
     get error() {
       errorVersion();
       return state.error;
+    },
+    get apiError() {
+      apiErrorVersion();
+      return state.apiError;
     },
     get totalStocks() {
       return screenerTotalStocks(approachingStocks(), touchedStocks());

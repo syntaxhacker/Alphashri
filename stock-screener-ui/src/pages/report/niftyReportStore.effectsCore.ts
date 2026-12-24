@@ -17,6 +17,7 @@ import type { NiftyReport } from "@/types/niftyReport";
 import type { OiBurst } from "./niftyOiBursts";
 import { usePolling } from "@/hooks/usePolling";
 import { useDeskHotkeys } from "@/hooks/useDeskHotkeys";
+import { PollTimer } from "@/utils/timer";
 import { flashAlertTitle } from "./alertSound";
 import { useNiftyBlasts } from "./useNiftyBlasts";
 import { useNiftyOiAlerts } from "./useNiftyOiAlerts";
@@ -149,7 +150,7 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
       s.setDate("");
     },
     SESSION_CLOSE_POLL_MS,
-    { skipIfRunning: false },
+    { skipIfRunning: false, pauseWhenHidden: true },
   );
 
   createEffect(() => {
@@ -229,7 +230,7 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
     const activeSymbol = symbol();
     if (!mut.wasOpenAtMount) return;
     const controller = new AbortController();
-    const id = window.setInterval(() => {
+    const run = () => {
       if (isDerivativesOpenIst()) return;
       // The user already settled on a historical session (EOD, or any chosen
       // date): do not re-enter EOD and clobber their date with the newest one
@@ -239,7 +240,7 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
         return;
       }
       mut.wasOpenAtMount = false;
-      void replayDatesFor(activeSymbol, controller.signal)
+      return replayDatesFor(activeSymbol, controller.signal)
         .then((dates) => {
           if (controller.signal.aborted || dates.length === 0) return;
           mut.autoEod = true;
@@ -249,9 +250,11 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
           });
         })
         .catch(() => undefined);
-    }, SESSION_CLOSE_POLL_MS);
+    };
+    const timer = new PollTimer(run, { pauseWhenHidden: true });
+    timer.start(SESSION_CLOSE_POLL_MS);
     onCleanup(() => {
-      window.clearInterval(id);
+      timer.stop();
       controller.abort();
     });
   });
@@ -281,6 +284,13 @@ export function createEffectsCore(s: StoreState, d: StoreDerived, rh: ReportHand
     let pollTimer: number | null = null;
     const runPoll = async () => {
       if (!alive) return;
+      // Hidden tab: keep the chain armed but issue no request. The documented
+      // 15s cadence is unchanged; the next tick after the tab is visible again
+      // refreshes the triple.
+      if (document.hidden) {
+        pollTimer = window.setTimeout(runPoll, GENERIC_POLL_MS);
+        return;
+      }
       // A slow initial load can still be in flight when the first poll tick
       // fires (both use a 15s budget). Skip this tick and re-arm instead of
       // launching a second live/tape/bursts triple against the same request.

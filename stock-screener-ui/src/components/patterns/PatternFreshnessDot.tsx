@@ -1,5 +1,5 @@
 import type { PatternHitDTO } from "@/types/chartPatterns";
-import { POSITIVE, TEXT_MUTED, WARNING } from "@/ui/palette";
+import { tokenVar } from "@/ui/tokens";
 import {
   patternFreshnessBucket,
   patternFreshnessText,
@@ -7,11 +7,11 @@ import {
 } from "./patternFormat";
 
 const BUCKET_COLOR: Record<PatternFreshnessBucket, string> = {
-  fresh: POSITIVE,
-  recent: WARNING,
-  stale: TEXT_MUTED,
-  unknown: TEXT_MUTED,
-  failed: TEXT_MUTED,
+  fresh: `var(${tokenVar("positive")})`,
+  recent: `var(${tokenVar("warning")})`,
+  stale: `var(${tokenVar("text-muted")})`,
+  unknown: `var(${tokenVar("text-muted")})`,
+  failed: `var(${tokenVar("text-muted")})`,
 };
 
 type FreshnessHit = Pick<PatternHitDTO, "bars_ago" | "timeframe" | "end_date"> & {
