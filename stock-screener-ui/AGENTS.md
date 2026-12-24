@@ -787,9 +787,7 @@ ORBSignalGenerator (orb_signals.py)  ← extends BaseSignalGenerator (no longer 
 
 ## Deployment & Production
 
-**Railway is not in use.** Do not reference, propose, or plan around Railway, `railway` CLI, Railway URLs, or Railway deploy checks. The project is currently run personally/locally. The Railway sections in [PRODUCTION.md](./PRODUCTION.md) are historical notes only and must not be treated as the current architecture.
-
-GitHub Actions may be used for scheduled batch compute, but it cannot write to a local SQLite file. Any Actions-based refresh needs an explicitly agreed durable target (a remote Postgres/Redis/object store, a checked-in handoff, or a self-hosted runner on the personal machine) — never an assumed hosted backend.
+GitHub Actions may be used for scheduled batch compute, but it cannot write to a local SQLite file. Any Actions-based refresh needs an explicitly agreed durable target (a remote Postgres/Redis/object store, a checked-in handoff, or a self-hosted runner on the personal machine).
 
 ## Agri data (mandi prices)
 - Read **[`docs/AGRI_DATA_USAGE.md`](./docs/AGRI_DATA_USAGE.md)** before touching agri data, `/agri`, or `/api/agri/*`. Be honest about sources, ₹/quintal + qtl units and partial days: a commodity missing from a partial day keeps its own latest date — never advance every key, never invent a price, MSP or OHLC.

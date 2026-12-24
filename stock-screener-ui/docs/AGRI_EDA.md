@@ -360,7 +360,6 @@ Invariants:
 - No seasonality from one annual cycle.
 - No zero-filled arrivals.
 - No blended bundle/quintal aggregates.
-- No Railway or hosted-backend assumptions.
 
 ---
 

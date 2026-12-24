@@ -169,6 +169,13 @@ async function installMocks(context, fixtures) {
       body: JSON.stringify({ detail: "refresh disabled in perf harness" }),
     }),
   );
+  await context.route("**/api/levels/*", (route) =>
+    route.fulfill({
+      status: 404,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "no LevelBook in chart perf fixture" }),
+    }),
+  );
   await context.route("**/api/chart-patterns/timeframes**", (route) =>
     route.fulfill({
       status: 200,

@@ -18,7 +18,7 @@ row count, then applies the payload locally:
     52W rows   -> optional local Redis 52w_range:all
     any apply  -> local screener cache invalidation
 
-No hosted backend and no Railway service is assumed. ``--assets-dir`` can be
+``--assets-dir`` can be
 used to consume a directory of assets instead of the GitHub API (tests/offline).
 
 Examples:

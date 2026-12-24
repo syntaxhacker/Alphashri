@@ -1,7 +1,5 @@
 # Production Deployment Guide
 
-> **Not the current setup:** Railway is not in use. The project is currently run personally/locally. The Railway material below is historical reference only; do not assume a hosted Railway backend, CLI, URL, or deployment check when planning work. See [AGENTS.md](./AGENTS.md) for the current rule.
-
 Production infrastructure, deployment, and debugging docs. See [AGENTS.md](./AGENTS.md) for dev rules.
 
 ## Known Production Issues
@@ -18,7 +16,7 @@ Production infrastructure, deployment, and debugging docs. See [AGENTS.md](./AGE
 ## Infrastructure
 - **Railway**: project `298aedcc-23a9-4ce3-9dbe-a87986f910de`, env `bc5056b2-6a82-4af3-bec2-2d1ac848fc5c`, service `b66dd871-18ac-49e7-a9fa-7addfb1be351`. Deploy via `git push` to `fix/*` or `develop` branch.
 - **PostgreSQL**: on Render at `dpg-d6qh4e7kijhs73b5rvpg-a.oregon-postgres.render.com/alphashri` — migrations via Alembic in `db/migrations/`
-- **Redis**: on Upstash — used for bot heartbeat (90s TTL key `bot:{bot_id}:heartbeat`). NOT on Railway.
+- **Redis**: on Upstash — used for bot heartbeat (90s TTL key `bot:{bot_id}:heartbeat`).
 - **Deploy**: frontend builds to Cloudflare Pages via Wrangler, backend runs on Railway as FastAPI
 - **Env vars**: see `.env.example` — `DATABASE_URL`, `UPSTOX_API_KEY/SECRET`, `REDIS_URL`, `BACKEND_JWT_SECRET`, `VITE_API_BASE_URL`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_ENABLED`
 - **Backtest engine**: `BACKTEST_ENGINE` unset = `candle` default; `BACKTEST_ENGINE=sim` is the legacy rollback and requires a restart (no reload).

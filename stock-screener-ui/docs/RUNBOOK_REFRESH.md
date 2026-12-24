@@ -1,8 +1,8 @@
 # Refresh runbook — daily LevelBooks and agri mandi prices
 
-Operational guide for the scheduled data refresh. **No Railway and no hosted
-backend.** Compute runs on GitHub-hosted Actions; compact daily outputs live in
-GitHub Releases; a local sync applies them to SQLite and, when present, Redis.
+Operational guide for the scheduled data refresh. Compute runs on GitHub-hosted
+Actions; compact daily outputs live in GitHub Releases; a local sync applies them
+to SQLite and, when present, Redis.
 
 Paths:
 
@@ -17,8 +17,8 @@ Paths:
 - Run log: `refresh_runs.json` (local)
 
 If `gh workflow list` does not show a workflow, the W10 workflow is not merged
-on the ref you are dispatching. Do not fall back to Railway; run the local
-collector/compute command until the workflow is available.
+on the ref you are dispatching. Run the local collector/compute command until the
+workflow is available.
 
 ---
 
