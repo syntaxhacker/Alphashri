@@ -92,7 +92,7 @@ export function ResultsSearch(props: ResultsSearchProps) {
       data-testid="patterns-results-search"
       aria-label="Search results… (press / to focus)"
       placeholder="Search results…"
-      size="xs"
+      size="sm"
       w={narrow() ? undefined : 190}
       leftSection={<IconSearch size={14} />}
       rightSection={

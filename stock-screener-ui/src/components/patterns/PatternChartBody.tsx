@@ -588,7 +588,13 @@ function FullscreenPanel(props: {
         data-testid="patterns-fullscreen-panel"
         className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
-        <Box className="flex flex-col gap-3 px-4 py-4">
+        <Box
+          className={
+            props.docked
+              ? "flex flex-col gap-2 px-2 py-2"
+              : "flex flex-col gap-3 px-4 py-4"
+          }
+        >
           <Box className="flex flex-col gap-2">
             <Box data-testid="patterns-panel-identity" className="flex min-w-0 items-center gap-2">
               <SymbolAvatar symbol={props.hit.symbol} name={props.hit.symbol} logo={symbolLogoUrl(props.hit.symbol)} size={16} />
@@ -643,7 +649,7 @@ function FullscreenPanel(props: {
           </Box>
 
           <Box
-            className="flex flex-col gap-3"
+            className={props.docked ? "flex flex-col gap-2" : "flex flex-col gap-3"}
             data-testid="patterns-panel-quote-row"
           >
             <Box className="flex min-w-0 flex-col gap-2">
@@ -1442,7 +1448,7 @@ export function PatternChartBody(props: PatternChartBodyProps) {
           }`}
         >
           <Show when={sourceLine()}>
-            <ToolbarRow justify="flex-start" gap={6} style={{ "padding-bottom": "4px" }}>
+            <ToolbarRow justify="flex-start" gap={8} style={{ "padding-bottom": "4px" }}>
               <Text
                 size="xs"
                 c="dimmed"

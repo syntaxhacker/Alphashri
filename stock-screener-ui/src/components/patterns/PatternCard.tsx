@@ -108,7 +108,7 @@ export function isFreshLiveHit(hit: PatternHitDTO): boolean {
 
 function Metric(props: { label: string; value: string; testId?: string }) {
   return (
-    <Box className="flex min-w-0 flex-1 items-center justify-between gap-2 px-1.5">
+    <Box className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2">
       <Text size="xs" c="dimmed" fw={600} truncate style={{ "font-size": `${typeSize("micro")}px`, "line-height": 1 }}>
         {props.label}
       </Text>
@@ -228,7 +228,7 @@ export function PatternCard(props: PatternCardProps) {
         {/* Identity line: symbol + pattern name always get this row. Status,
             score and Details moved to the line below so they cannot squeeze
             either one out at four grid columns. */}
-        <Box className="flex min-w-0 items-center gap-1.5 px-1.5 pb-0.5 pt-1">
+        <Box className="flex min-w-0 items-center gap-1.5 px-2 pb-1 pt-1">
           <SymbolAvatar symbol={hit().symbol} name={hit().name ?? undefined} logo={symbolLogoUrl(hit().symbol)} size={16} />
           <SymbolLink
             symbol={hit().symbol}
@@ -260,7 +260,7 @@ export function PatternCard(props: PatternCardProps) {
 
         {/* Status line: status/score/Details can truncate here, never the
             identity row above. */}
-        <Box className="flex min-w-0 items-center gap-1 overflow-hidden px-1.5 pb-0.5">
+        <Box className="flex min-w-0 items-center gap-1 overflow-hidden px-2 pb-1">
           <DirectionGlyph
             direction={hit().direction}
             data-testid={`patterns-card-direction-${hit().symbol}`}
@@ -332,7 +332,7 @@ export function PatternCard(props: PatternCardProps) {
         </Box>
 
         {/* The single secondary line: price, day change, data availability. */}
-        <Box className="flex min-w-0 items-baseline gap-2 px-1.5 pb-1">
+        <Box className="flex min-w-0 items-baseline gap-2 px-2 pb-1">
           <Text
             size="xs"
             fw={600}
@@ -428,7 +428,7 @@ export function PatternCard(props: PatternCardProps) {
           }}
           className={`flex max-h-28 min-w-0 flex-col overflow-y-auto bg-fin-surface-alt ${detailsOpen() ? "" : "hidden"}`}
         >
-          <Box className="flex min-w-0 flex-wrap items-center gap-1 px-1.5 py-1">
+          <Box className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-1">
             <Text
               size="xs"
               c="dimmed"
@@ -471,7 +471,7 @@ export function PatternCard(props: PatternCardProps) {
           </Box>
 
           <Show when={pctToTrigger() != null}>
-            <Box className="px-1.5 pb-1">
+            <Box className="px-2 pb-1">
               <Text
                 data-testid={`patterns-card-to-trigger-${hit().symbol}`}
                 size="xs"
@@ -489,7 +489,7 @@ export function PatternCard(props: PatternCardProps) {
           </Show>
 
           <Show when={triggerFillPct() != null}>
-            <Box className="px-1.5 pb-1">
+            <Box className="px-2 pb-1">
               <Box
                 className="h-1 w-full overflow-hidden rounded bg-fin-border"
                 title={`Trigger distance ${formatSignedPct1(pctToTrigger()!)} (full bar = at the trigger)`}
@@ -508,7 +508,7 @@ export function PatternCard(props: PatternCardProps) {
                 they competed for the card width and the range values clipped
                 mid-number. Numbers are shrink-0/nowrap and never truncate;
                 only the "Range" label may ellipsize. */}
-            <Box className="flex min-w-0 flex-col justify-center gap-[2px] px-1.5 py-[3px]">
+            <Box className="flex min-w-0 flex-col justify-center gap-[2px] px-2 py-1">
               <Box
                 data-testid={`patterns-card-range-${hit().symbol}`}
                 className="flex min-w-0 items-center gap-1"
@@ -565,7 +565,7 @@ export function PatternCard(props: PatternCardProps) {
           </Show>
 
           <Show when={baseDays() > 0 || hit().to_52w_high != null}>
-            <Box className="flex h-[18px] min-w-0 items-center justify-between gap-2 px-1.5">
+            <Box className="flex h-[18px] min-w-0 items-center justify-between gap-2 px-2">
               <Show when={baseDays() > 0} fallback={<Box className="flex-1" />}>
                 <Text
                   size="xs"
@@ -602,7 +602,7 @@ export function PatternCard(props: PatternCardProps) {
               value={isBaseHit(hit()) ? formatRangePos(hit().range_pos) : "—"}
             />
             <Show when={canShowMembers()}>
-              <Box className="flex shrink-0 items-center pr-1.5">
+              <Box className="flex shrink-0 items-center pr-2">
                 <button
                   type="button"
                   data-testid={`patterns-card-members-${hit().symbol}`}

@@ -1171,7 +1171,7 @@ export function WatchView(props: WatchViewProps) {
             onClick={() => void load(true)}
             disabled={loading() || refreshing() || streaming()}
             data-testid="watch-refresh"
-            className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-[30px] shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
           >
             Refresh
           </button>
@@ -1185,7 +1185,7 @@ export function WatchView(props: WatchViewProps) {
             <Text
               size="xs"
               c="dimmed"
-              className="shrink-0 whitespace-nowrap"
+              className="shrink-0 whitespace-nowrap font-mono tabular-nums"
               title={updatedAt() ?? undefined}
               data-testid="watch-updated-at"
             >
@@ -1249,21 +1249,16 @@ export function WatchView(props: WatchViewProps) {
         </ToolbarRow>
       </ToolbarRow>
 
-      <ToolbarRow gap={2} wrap={false} clip className="h-6" data-testid="watch-summary">
+      <ToolbarRow gap={8} wrap={false} clip className="h-6" data-testid="watch-summary">
         <Show when={activeSetup()?.description}>
           <Text
             size="xs"
             c="dimmed"
             truncate
-            className="min-w-0"
+            className="min-w-0 flex-1"
             data-testid="watch-setup-description"
           >
             {activeSetup()!.description}
-          </Text>
-        </Show>
-        <Show when={activeSetup()?.description}>
-          <Text size="xs" c="dimmed" className="shrink-0 px-1" aria-hidden="true">
-            ·
           </Text>
         </Show>
         <Text
@@ -1286,9 +1281,8 @@ export function WatchView(props: WatchViewProps) {
         </Show>
         <Text
           size="xs"
-          c="dimmed"
-          className="shrink-0 whitespace-nowrap"
-          title={`${formatNumberIN(filtered().length)} of ${formatNumberIN(items().length)} rows visible`}
+          fw={700}
+          className="shrink-0 whitespace-nowrap font-mono tabular-nums"
           data-testid="watch-count"
         >
           {countLabel()}
@@ -1298,7 +1292,7 @@ export function WatchView(props: WatchViewProps) {
             size="xs"
             c="dimmed"
             truncate
-            className="min-w-0"
+            className="ml-auto min-w-0 shrink-0 font-mono tabular-nums"
             title={updatedAt() ?? undefined}
             data-testid="watch-snapshot-age"
           >
@@ -1388,7 +1382,7 @@ export function WatchView(props: WatchViewProps) {
           onClick={() => void handleCopyCsv()}
           disabled={filtered().length === 0}
           data-testid="watch-copy-csv"
-          className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-[30px] shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
         >
           CSV
         </button>
@@ -1397,7 +1391,7 @@ export function WatchView(props: WatchViewProps) {
           onClick={() => void handleCopySymbols()}
           disabled={filtered().length === 0}
           data-testid="watch-copy-symbols"
-          className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex h-[30px] shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
         >
           Symbols
         </button>
@@ -1429,7 +1423,7 @@ export function WatchView(props: WatchViewProps) {
           color="error"
           data-testid="watch-error"
           action={
-            error() || setupsError() ? (
+error() || setupsError() ? (
               <ToolbarRow gap={4} wrap={false}>
                 <Show when={error()}>
                   <button
@@ -1437,7 +1431,7 @@ export function WatchView(props: WatchViewProps) {
                     onClick={() => void load(items().length > 0)}
                     disabled={loading() || refreshing() || streaming()}
                     data-testid="watch-error-retry"
-                    className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex h-[30px] shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Retry
                   </button>
@@ -1448,7 +1442,7 @@ export function WatchView(props: WatchViewProps) {
                     onClick={() => loadSetups(true)}
                     disabled={setupsLoading()}
                     data-testid="watch-setups-retry"
-                    className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex h-[30px] shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Retry setups
                   </button>
@@ -1539,11 +1533,11 @@ export function WatchView(props: WatchViewProps) {
                     onClick={() => void load(true)}
                     disabled={loading() || refreshing() || streaming()}
                     data-testid="watch-empty-refresh"
-                    className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex h-[30px] shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Refresh
                   </button>
-                  <Show
+<Show
                     when={!noSetups()}
                     fallback={
                       <button
@@ -1551,7 +1545,7 @@ export function WatchView(props: WatchViewProps) {
                         onClick={() => loadSetups(true)}
                         disabled={setupsLoading()}
                         data-testid="watch-empty-reload-setups"
-                        className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex h-[30px] shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Reload setups
                       </button>
@@ -1561,7 +1555,7 @@ export function WatchView(props: WatchViewProps) {
                       type="button"
                       onClick={focusSetupSelect}
                       data-testid="watch-empty-change-setup"
-                      className="inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt"
+                      className="inline-flex h-[30px] shrink-0 items-center whitespace-nowrap rounded-fin border border-fin-border px-2 text-xs text-fin-text transition-colors hover:bg-fin-surface-alt"
                     >
                       Change setup
                     </button>

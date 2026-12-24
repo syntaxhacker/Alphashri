@@ -159,6 +159,27 @@ describe("WatchView", () => {
     expect(screen.getByTestId("watch-updated-at")).toHaveTextContent("2026-09-30");
   });
 
+  test("summary row pairs description, emphasized count and snapshot age without a dot", async () => {
+    render(() => <WatchView universe="nifty500" timeframe="1D" />);
+    await waitFor(() => expect(screen.getByTestId("watch-row-RELIANCE")).toBeInTheDocument());
+    const summary = screen.getByTestId("watch-summary");
+    const description = screen.getByTestId("watch-setup-description");
+    const timeframeLabel = screen.getByTestId("watch-timeframe-label");
+    const setupCount = screen.getByTestId("watch-setup-count");
+    const count = screen.getByTestId("watch-count");
+    const age = screen.getByTestId("watch-snapshot-age");
+    expect(Array.from(summary.children)).toEqual([
+      description,
+      timeframeLabel,
+      setupCount,
+      count,
+      age,
+    ]);
+    expect(count.className).toContain("font-mono");
+    expect(count.className).toContain("tabular-nums");
+    expect(age.className).toContain("ml-auto");
+  });
+
   test("shows the vol-adj gate input default from the setup and a refresh button", async () => {
     expect(WATCH_DEFAULT_MIN_REL_VOLUME).toBe(0.7);
     render(() => <WatchView universe="nifty500" timeframe="1D" />);

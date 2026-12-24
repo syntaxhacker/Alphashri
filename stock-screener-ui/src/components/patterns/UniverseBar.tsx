@@ -325,7 +325,7 @@ export function UniverseBar(props: UniverseBarProps) {
     <Box className="sticky top-0 z-[5] min-w-0 shrink-0 bg-fin-surface pb-1">
       <Box
         data-testid="patterns-universe-bar"
-        className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-fin-border bg-fin-surface"
+        className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-fin-border bg-fin-surface"
       >
         <Text
           size="xs"
@@ -342,7 +342,7 @@ export function UniverseBar(props: UniverseBarProps) {
             ref={(el) => (scopeEl = el)}
             role="group"
             aria-label="Scan scope"
-            className="inline-flex max-w-full min-w-0 flex-nowrap items-stretch gap-0.5 overflow-x-auto rounded-xl border border-fin-border bg-fin-surface-alt p-0.5 [&::-webkit-scrollbar]:hidden"
+            className="inline-flex max-w-full min-w-0 flex-nowrap items-center gap-1 overflow-x-auto rounded-fin [&::-webkit-scrollbar]:hidden"
             style={{ "scrollbar-width": "none" }}
           >
           <For each={props.universes}>
@@ -496,7 +496,7 @@ export function UniverseBar(props: UniverseBarProps) {
           </Tooltip>
         </Show>
 
-        <Box className="ml-auto flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-1.5">
+        <Box className="ml-auto flex min-w-0 shrink-0 flex-nowrap items-center justify-end gap-2">
           <Box
             data-testid="patterns-job-status-wrap"
             data-visible={showStatus() ? "true" : "false"}
@@ -519,7 +519,7 @@ export function UniverseBar(props: UniverseBarProps) {
             aria-disabled={scanDisabled() || undefined}
             data-testid="patterns-scan-again"
             className={cn(
-              "inline-flex h-6 min-w-[96px] items-center justify-center gap-1 whitespace-nowrap rounded-fin px-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed",
+              "inline-flex h-[30px] min-w-[96px] items-center justify-center gap-1 whitespace-nowrap rounded-fin px-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed",
               // Live scope is persistently disabled: muted surface tokens so it
               // reads inactive instead of an orange fill at reduced opacity.
               liveActive()
@@ -540,7 +540,7 @@ export function UniverseBar(props: UniverseBarProps) {
       <Show when={props.error}>
         <Box
           role="alert"
-          className="mt-1.5 flex items-center gap-1 rounded-fin border-l-[3px] border-fin-negative bg-fin-surface-alt px-1.5 py-[3px] text-fin-negative"
+          className="mt-2 flex items-center gap-1 rounded-fin border-l-[3px] border-fin-negative bg-fin-surface-alt px-2 py-1 text-fin-negative"
         >
           <IconAlertTriangle size={14} />
           <Text size="xs" c="error" data-testid="patterns-status-line">

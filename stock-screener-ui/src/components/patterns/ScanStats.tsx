@@ -159,97 +159,93 @@ export function ScanStats(props: ScanStatsProps) {
     <Box
       data-testid="patterns-stats"
       className={cn(
-        "flex min-w-0 items-center gap-0",
+        "flex min-w-0 items-center",
         // Wrapping keeps the freshness line legible on a phone instead of
         // parking it past the end of a clipped strip.
-        narrow() ? "h-auto flex-wrap gap-x-3 gap-y-1 py-1" : "h-[30px] overflow-x-auto",
+        narrow() ? "h-auto flex-wrap gap-x-3 gap-y-1 py-1" : "h-[30px] gap-3 overflow-x-auto",
       )}
     >
       <For each={model().cells}>
-        {(cell, index) => (
-          <Box className="flex shrink-0 items-baseline">
-            <Show when={index() > 0 && !narrow()}>
-              <Divider orientation="vertical" style={{ height: "12px" }} className="mx-2 self-center" />
-            </Show>
-            <Box
-              component={cell.key === "confirmed" && props.onSelect ? "button" : "div"}
-              type={cell.key === "confirmed" && props.onSelect ? "button" : undefined}
-              data-testid={`patterns-stat-${cell.key}`}
-              title={
-                cell.key === "confirmed" && props.onSelect
-                  ? "Filter results: confirmed pattern rows"
-                  : cell.hint
-              }
-              onClick={
-                cell.key === "confirmed" && props.onSelect
-                  ? () => props.onSelect?.("confirmed")
-                  : undefined
-              }
-              // Clickable stat cells are one micro line tall; at narrow widths
-              // they get the 24px touch floor (desktop strip unchanged).
-              className={cn(
-                "flex items-baseline gap-1 whitespace-nowrap leading-none",
-                narrow() && cellClickable(cell.key) ? "min-h-6 items-center" : undefined,
-                cellClickable(cell.key)
-                  ? "cursor-pointer appearance-none rounded-[4px] border border-fin-border bg-transparent px-[3px] font-[inherit] text-inherit transition-colors hover:border-fin-primary hover:bg-fin-surface-alt"
-                  : undefined,
-              )}
+        {(cell) => (
+          <Box
+            component={cell.key === "confirmed" && props.onSelect ? "button" : "div"}
+            type={cell.key === "confirmed" && props.onSelect ? "button" : undefined}
+            data-testid={`patterns-stat-${cell.key}`}
+            title={
+              cell.key === "confirmed" && props.onSelect
+                ? "Filter results: confirmed pattern rows"
+                : cell.hint
+            }
+            onClick={
+              cell.key === "confirmed" && props.onSelect
+                ? () => props.onSelect?.("confirmed")
+                : undefined
+            }
+            // Counts are the strip's primary read: label stays micro, value
+            // steps up one tier. Clickable cells are flush text with hover wash
+            // (no nested border) at narrow widths they keep the 24px touch floor.
+            className={cn(
+              "flex shrink-0 items-baseline gap-1 whitespace-nowrap leading-none",
+              narrow() && cellClickable(cell.key) ? "min-h-6 items-center" : undefined,
+              cellClickable(cell.key)
+                ? "cursor-pointer appearance-none rounded-[4px] bg-transparent px-1 font-[inherit] text-inherit transition-colors hover:bg-fin-surface-alt"
+                : undefined,
+            )}
+          >
+            <Text c="dimmed" fw={700} className="text-ui-micro tracking-wide uppercase">
+              {cell.label}
+            </Text>
+            <Text
+              fw={700}
+              c={cell.tone ?? "default"}
+              className="font-mono tabular-nums text-ui-label leading-none text-right"
             >
-              <Text c="dimmed" fw={700} className="text-ui-micro tracking-wide uppercase">
-                {cell.label}
-              </Text>
-              <Text
-                fw={700}
-                c={cell.tone ?? "default"}
-                className="font-mono tabular-nums text-ui-micro text-right"
-              >
-                <Show when={cell.key === "bull_bear" && props.onSelect} fallback={cell.value}>
-                  <>
-                    <button
-                      type="button"
-                      data-testid="patterns-stat-bullish"
-                      title="Filter results: bullish patterns"
-                      aria-label={`${num(props.summary?.bullish)} bullish — filter to bullish patterns`}
-                      className={cn(
-                        "underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-fin-primary",
-                        narrow() ? "inline-flex min-h-6 min-w-6 items-center justify-center" : undefined,
-                      )}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        props.onSelect?.("bullish");
-                      }}
-                    >
-                      {num(props.summary?.bullish)}
-                    </button>
-                    {" / "}
-                    <button
-                      type="button"
-                      data-testid="patterns-stat-bearish"
-                      title="Filter results: bearish patterns"
-                      aria-label={`${num(props.summary?.bearish)} bearish — filter to bearish patterns`}
-                      className={cn(
-                        "underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-fin-primary",
-                        narrow() ? "inline-flex min-h-6 min-w-6 items-center justify-center" : undefined,
-                      )}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        props.onSelect?.("bearish");
-                      }}
-                    >
-                      {num(props.summary?.bearish)}
-                    </button>
-                  </>
-                </Show>
-              </Text>
-              <Show when={cell.key === "confirmed" && props.onSelect}>
-                <IconChevronDown size={12} className="self-center opacity-60" aria-hidden="true" />
+              <Show when={cell.key === "bull_bear" && props.onSelect} fallback={cell.value}>
+                <>
+                  <button
+                    type="button"
+                    data-testid="patterns-stat-bullish"
+                    title="Filter results: bullish patterns"
+                    aria-label={`${num(props.summary?.bullish)} bullish — filter to bullish patterns`}
+                    className={cn(
+                      "underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-fin-primary",
+                      narrow() ? "inline-flex min-h-6 min-w-6 items-center justify-center" : undefined,
+                    )}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      props.onSelect?.("bullish");
+                    }}
+                  >
+                    {num(props.summary?.bullish)}
+                  </button>
+                  {" / "}
+                  <button
+                    type="button"
+                    data-testid="patterns-stat-bearish"
+                    title="Filter results: bearish patterns"
+                    aria-label={`${num(props.summary?.bearish)} bearish — filter to bearish patterns`}
+                    className={cn(
+                      "underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-2 focus-visible:outline-fin-primary",
+                      narrow() ? "inline-flex min-h-6 min-w-6 items-center justify-center" : undefined,
+                    )}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      props.onSelect?.("bearish");
+                    }}
+                  >
+                    {num(props.summary?.bearish)}
+                  </button>
+                </>
               </Show>
-            </Box>
+            </Text>
+            <Show when={cell.key === "confirmed" && props.onSelect}>
+              <IconChevronDown size={12} className="self-center opacity-60" aria-hidden="true" />
+            </Show>
           </Box>
         )}
       </For>
       <Show when={!narrow()}>
-        <Divider orientation="vertical" style={{ height: "12px" }} className="mx-2 self-center" />
+        <Divider orientation="vertical" style={{ height: "12px" }} className="self-center" />
       </Show>
       <Box
         data-testid="patterns-stat-meta"

@@ -257,7 +257,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
           </Text>
         }
         w={106}
-        size="xs"
+        size="sm"
         data-testid="patterns-index-group"
       />
     </Show>
@@ -274,7 +274,7 @@ export function ResultsToolbar(props: ResultsToolbarProps) {
       <Box className="inline-flex">
         <Button
           size="xs"
-          variant="filled"
+          variant="outline"
           leftSection={<IconAdjustmentsHorizontal size={14} />}
           onClick={props.openFilters}
           data-testid="patterns-open-filters"

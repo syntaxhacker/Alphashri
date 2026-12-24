@@ -72,6 +72,19 @@ describe("ScanStats", () => {
     expect(within(meta).getByTestId("patterns-stat-last_scan")).toBeInTheDocument();
   });
 
+  test("groups the counters ahead of one freshness divider and keeps the confirmed cell flush", () => {
+    render(() => <ScanStats summary={SUMMARY} onSelect={vi.fn()} />);
+    const strip = screen.getByTestId("patterns-stats");
+    // Three counter cells + one vertical divider + the freshness meta group.
+    expect(strip.children).toHaveLength(5);
+    expect(
+      Array.from(strip.children).filter((el) => el.getAttribute("aria-hidden") === "true"),
+    ).toHaveLength(1);
+    const confirmed = screen.getByTestId("patterns-stat-confirmed");
+    expect(confirmed.className).not.toContain("border-fin-border");
+    expect(confirmed.className).toContain("hover:bg-fin-surface-alt");
+  });
+
   test("drops the duplicate row counters owned by the results surface", () => {
     render(() => <ScanStats summary={SUMMARY} />);
     // In view / Patterns duplicated each other and could disagree with the

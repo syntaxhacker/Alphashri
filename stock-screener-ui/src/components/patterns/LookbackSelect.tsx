@@ -44,7 +44,7 @@ export function LookbackSelect(props: LookbackSelectProps) {
           if (Number.isFinite(n)) props.onChange(n);
         }}
         w={narrow() ? 108 : 122}
-        size="xs"
+        size="sm"
         aria-label="Bars history"
         leftSection={
           <Text
