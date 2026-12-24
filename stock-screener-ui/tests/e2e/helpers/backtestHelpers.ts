@@ -208,10 +208,15 @@ export async function setupFullBacktestMocks(page: Page) {
 }
 
 export async function gotoBacktest(page: Page) {
+  // One navigation per call. The old goto + reload (and callers that also
+  // called gotoBacktest before runBacktest/clickFirstTradeRow, which navigate
+  // themselves) loaded the lazy /backtest route chunk up to four times. On a
+  // cold or contended shared dev server that left the route on its Suspense
+  // spinner and the stage strip (`panel-toggle-results`) never mounted inside
+  // the test timeout. Wait for the strip itself, not just the page shell.
   await page.goto("/backtest");
-  await page.waitForSelector('[data-testid="backtest-view"]', { timeout: 10000 });
-  await page.reload();
-  await page.waitForSelector('[data-testid="backtest-view"]', { timeout: 10000 });
+  await page.waitForSelector('[data-testid="backtest-view"]', { timeout: 30000 });
+  await page.waitForSelector('[data-testid="stage-tabs"]', { timeout: 30000 });
 }
 
 export async function selectSymbolAndRun(page: Page, symbol: string = "RELIANCE") {
