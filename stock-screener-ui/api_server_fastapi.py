@@ -812,6 +812,8 @@ def _pattern_live_make_hit_sink(buffer: list, frame_store=None):
             today_iso = _pattern_live_today_iso()
 
             def _append(hit):
+                # Ring backfill carries earlier-session patterns; only a hit
+                # ending today is a live detection for today's results/job.
                 if not _pattern_live_hit_is_current(hit, today_iso=today_iso):
                     return
                 row = hit
@@ -1173,7 +1175,10 @@ def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
     Creates/reuses the daily live job row via ``store.save_job`` (with
     total/done = distinct symbols flushed today for this timeframe), prunes
     prior days' hits for (``"live"``, tf) on the first flush of a new IST
-    day, then writes rows with ``store.save_hits_batch``. Hits lacking a
+    day, drops same-day rows that ended on earlier sessions, then writes rows
+    with ``store.save_hits_batch``. Only hits whose pattern ``end_date`` falls
+    on the current IST session day are accepted here (direct callers get the
+    same guard as the live hit sink). Hits lacking a
     ``name`` are enriched from the cached instruments name map (fail-soft:
     nameless hits still save). A prune failure only logs (and retries next
     flush) -- it never blocks saving. On any other DB failure the same hits
