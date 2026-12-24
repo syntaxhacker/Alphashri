@@ -523,17 +523,22 @@ Registered in `api_server_fastapi.py`, plus two lifespan background tasks:
   `(symbol, timeframe)` pairs via `RingStore.has`, pacing 0.1s/symbol): an
   initial pass, then a rescan of the current tiers every 60s so failed or
   newly-tiered symbols get seeded on a later pass. Each cycle also refreshes
-  active-pattern priority from `store.active_pattern_symbols()` (distinct
-  symbols with recent `forming`/`confirmed` hits, newest first; `failed`
-  excluded, fail-soft to normal tier order): those symbols rank right after
-  explicit watchlist `T0` in both the seed pass and the poll list, ahead of
-  remaining tier/name order. A symbol joins the shared
-  `seeded_done` set only after all its timeframes were attempted (a failed
-  seed call stays unmarked and is retried next pass), and each poll's symbol
-  list is intersected with `seeded_done` (`_pattern_live_poll_symbols`) —
-  `RingStore.seed` wholesale-replaces a ring, so polling before the seed
-  resolves would lose live-finalised bars; early polls therefore cover only
-  the progressively growing, tier-ordered seeded subset (empty set = poll
+  one immutable active-pattern snapshot from `store.active_pattern_symbols()`:
+  distinct symbols with `forming`/`confirmed` hits created in the trailing
+  24 hours (naive UTC `created_at`), newest active hit first, at most 600
+  symbols. Older hits and `failed` rows are excluded before grouping, so stale
+  history cannot drive priority; DB errors fail soft to normal tier order.
+  `_pattern_live_order_symbols()` is the single ordering source for both seed
+  and poll: explicit watchlist `T0` by name, then non-T0 active symbols by
+  recency across tiers, then the rest by tier/name. Failed seeds remain last.
+  The seed task resolves the current snapshot once per pass. A symbol joins
+  the shared `seeded_done` set only after all its timeframes were attempted
+  (a failed seed call stays unmarked and is retried next pass), and each
+  poll's symbol list is intersected with `seeded_done`
+  (`_pattern_live_poll_symbols`) — `RingStore.seed` wholesale-replaces a ring,
+  so polling before the seed resolves would lose live-finalised bars; early
+  polls therefore cover only the progressively growing, priority-ordered
+  seeded subset (empty set = poll
   skipped). Rings are seeded via `candles.fetch_for_timeframe`, always with
   `bars=None` so the per-TF `live.SEED_BARS_BY_TF` lookbacks
   (`5m` 375, `15m` 360, `1h` 360, `1D` 300; the fetcher's calendar-day
