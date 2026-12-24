@@ -10,6 +10,8 @@ import type {
 import type { IndexGroup } from "@/config/indexGroups";
 import type { ApiError } from "@/api/apiError";
 import type { ReplayScanArgs } from "@/components/patterns/ReplayScanControl";
+import type { SortEntry } from "@/components/common/TanStackTable";
+import type { PatternDockSelection } from "@/hooks/usePatternUrlSync";
 
 export type ViewMode = "matrix" | "list" | "grid";
 
@@ -62,4 +64,17 @@ export interface PatternsPageProps {
   setIndexGroup?: (group: IndexGroup) => void;
   members?: string | null;
   setMembers?: (indexId: string | null) => void;
+  /**
+   * Controlled table/header sort (URL-owned when hosted by PatternsContainer).
+   * Omitted = the page's local `usePatternListSorting` state.
+   */
+  listSorting?: SortEntry[];
+  setListSorting?: (next: SortEntry[]) => void;
+  reseedListSorting?: (railSort?: string) => void;
+  /**
+   * URL/container-owned open chart-dock selection (`chart`/`ctf`/`asof`/
+   * `cfrom`). Undefined = page-local dock only; null = no dock.
+   */
+  dockSelection?: PatternDockSelection | null;
+  setDockSelection?: (next: PatternDockSelection | null) => void;
 }

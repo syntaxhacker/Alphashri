@@ -1,4 +1,4 @@
-import { batch, createEffect, createMemo, createSignal, mergeProps, onCleanup } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, mergeProps, on, onCleanup } from "solid-js";
 import { useMediaQuery } from "@/ui";
 import { fetchPatternImages } from "@/api/patternImages";
 import { buildAppliedFilterChips } from "@/components/patterns/AppliedFilters";
@@ -37,6 +37,8 @@ import { usePatternListSorting } from "@/components/patterns/usePatternListSorti
 import { resolvedRailSort, sortOptionForSorting } from "@/components/patterns/patternListSort";
 import { sortHitsNewest } from "@/components/patterns/selectLastN";
 import { useLiveStatus } from "@/components/patterns/useLiveStatus";
+import { sameDockSelection, type PatternDockSelection } from "@/hooks/usePatternUrlSync";
+import type { SortEntry } from "@/components/common/TanStackTable";
 import type { PatternsPageProps, ViewMode } from "./types";
 import { liveLoopPhase } from "./livePlaceholder";
 import { normalizeHomeMarket, type HomeMarket } from "@/config/homeMarket";
@@ -430,15 +432,26 @@ export function usePatternsPage(props: PatternsPageProps) {
   );
   // Header sort lifted above the results surface: a timeframe switch that
   // passes through the empty/loading placeholder remounts the list table,
-  // and an unlifted sort would silently reset to the rail seed there.
+  // and an unlifted sort would silently reset to the rail seed there. When
+  // PatternsContainer owns the URL it passes controlled sorting props; the
+  // local hook remains the standalone fallback.
   const {
-    sorting: listSorting,
-    onSortingChange: setListSorting,
-    reseedSorting: reseedListSorting,
+    sorting: localListSorting,
+    onSortingChange: setLocalListSorting,
+    reseedSorting: reseedLocalListSorting,
   } = usePatternListSorting(
     () => filters().sort,
     () => view(),
   );
+  const listSorting = () => props.listSorting ?? localListSorting();
+  const setListSorting = (next: SortEntry[]) => {
+    if (props.setListSorting) props.setListSorting(next);
+    else setLocalListSorting(next);
+  };
+  const reseedListSorting = (railSort?: string) => {
+    if (props.reseedListSorting) props.reseedListSorting(railSort);
+    else reseedLocalListSorting(railSort);
+  };
   const changeView = (next: ViewMode) => {
       if (next === "matrix" && liveScope()) return;
       if (props.setView) props.setView(next);
@@ -1124,6 +1137,58 @@ export function usePatternsPage(props: PatternsPageProps) {
       setChartMaximized(false);
       closeFullscreen();
     });
+  });
+
+  // ---- URL-owned dock selection (deep link / Back / Forward) -------------
+  // PatternsContainer parses `chart`/`ctf`/`asof`/`cfrom` into
+  // `props.dockSelection` and serializes whatever identity we report through
+  // `props.setDockSelection`. Standalone renders leave both props undefined
+  // and keep the dock page-local. Adoption runs before the outward report so
+  // a popped target opens/closes first and the echo comparison is a no-op.
+  const dockSelectionOf = (
+    chart: NonNullable<ReturnType<typeof fullscreen>>,
+  ): PatternDockSelection => ({
+    symbol: chart.symbol,
+    timeframe: chart.timeframe,
+    asOf: chart.asOf ?? null,
+    fromDate: chart.fromDate ?? null,
+  });
+  createEffect(
+    on(
+      () => props.dockSelection,
+      (target) => {
+        if (target === undefined) return;
+        const current = fullscreen();
+        const currentSelection = current ? dockSelectionOf(current) : null;
+        if (sameDockSelection(currentSelection, target, timeframe())) return;
+        if (target === null) {
+          if (current) {
+            batch(() => {
+              setChartMaximized(false);
+              closeFullscreen();
+            });
+          }
+          return;
+        }
+        if (usaUnavailable() || activeTab() !== "scan") {
+          // A docked chart belongs to the Scan tab and India scope; a URL
+          // pairing a locked scope/tab with `chart=` normalizes to no dock.
+          props.setDockSelection?.(null);
+          return;
+        }
+        openFromSymbol(target.symbol, target.timeframe ?? undefined, undefined, undefined, {
+          ...(target.asOf ? { asOf: target.asOf } : {}),
+          ...(target.fromDate ? { fromDate: target.fromDate } : {}),
+        });
+      },
+    ),
+  );
+  createEffect(() => {
+    if (!props.setDockSelection) return;
+    const current = fullscreen();
+    const next = current ? dockSelectionOf(current) : null;
+    if (sameDockSelection(next, props.dockSelection ?? null, timeframe())) return;
+    props.setDockSelection(next);
   });
 
   return {

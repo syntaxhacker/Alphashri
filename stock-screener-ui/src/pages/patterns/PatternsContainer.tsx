@@ -24,9 +24,16 @@ import {
 import {
   parsePatternParams,
   filterValuesEqual,
+  serializeTableSortParam,
+  serializePatternDockParams,
+  sameDockSelection,
   type ParsedPatternParams,
+  type PatternDockSelection,
 } from "@/hooks/usePatternUrlSync";
 import { useStoreFields } from "@/hooks/useStoreSubscription";
+import { usePatternListSorting } from "@/components/patterns/usePatternListSorting";
+import { sortingFor } from "@/components/patterns/patternListSort";
+import type { SortEntry } from "@/components/common/TanStackTable";
 import { PatternsPage } from "./PatternsPage";
 import type { ReplayScanArgs } from "@/components/patterns/ReplayScanControl";
 import type { PatternFilters } from "@/types/chartPatterns";
@@ -68,6 +75,11 @@ const PATTERN_PARAM_KEYS = [
   "view",
   "igroup",
   "members",
+  "tsort",
+  "chart",
+  "ctf",
+  "asof",
+  "cfrom",
 ] as const;
 
 function buildParamsObject(
@@ -81,6 +93,8 @@ function buildParamsObject(
     view?: "matrix" | "list" | "grid";
     indexGroup?: IndexGroup;
     members?: string | null;
+    tableSort?: readonly SortEntry[];
+    dock?: PatternDockSelection | null;
     filters: import("@/types/chartPatterns").PatternFilters;
   },
 ): Record<string, string | string[] | null> {
@@ -159,6 +173,12 @@ function buildParamsObject(
   } else {
     next.symbol = filters.symbol || null;
   }
+  next.tsort = serializeTableSortParam(state.tableSort, filters.sort);
+  const dock = serializePatternDockParams(state.dock, state.timeframe);
+  next.chart = dock.chart;
+  next.ctf = dock.ctf;
+  next.asof = dock.asof;
+  next.cfrom = dock.cfrom;
   return next;
 }
 
@@ -184,6 +204,15 @@ function mergeWithSearch(
 
 function normalizeSearch(search: string): string {
   return search.startsWith("?") ? search.slice(1) : search;
+}
+
+/** Order-insensitive "is this filter set still the defaults?" (popstate reset). */
+function filtersMatchDefaults(filters: PatternFilters): boolean {
+  for (const key of Object.keys(DEFAULT_PATTERN_FILTERS) as Array<keyof PatternFilters>) {
+    const value = filters[key] === undefined ? DEFAULT_PATTERN_FILTERS[key] : filters[key];
+    if (!filterValuesEqual(value, DEFAULT_PATTERN_FILTERS[key])) return false;
+  }
+  return true;
 }
 
 /**
@@ -239,6 +268,13 @@ export function PatternsContainer() {
   // the concrete primary timeframe stays untouched underneath; the TF-columns
   // matrix renders in place in whatever view is selected).
   const [matrixAllTimeframes, setMatrixAllTimeframes] = createSignal(false);
+  // URL-owned extras that live outside the chart-pattern store: the List
+  // header sort (survives remounts and now reloads) and the open chart dock.
+  const [dockSelection, setDockSelection] = createSignal<PatternDockSelection | null>(null);
+  const patternSort = usePatternListSorting(
+    () => filters().sort,
+    () => view(),
+  );
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -257,6 +293,8 @@ export function PatternsContainer() {
     view: view(),
     indexGroup: indexGroup(),
     members: members(),
+    tableSort: patternSort.sorting(),
+    dock: dockSelection(),
     filters: filters(),
   });
 
@@ -299,6 +337,18 @@ export function PatternsContainer() {
           return !filterValuesEqual(current, value);
         });
         if (differs) applyFilters(p.filters);
+      } else if (resetMissing && !filtersMatchDefaults(filters())) {
+        // Back to a filter-less history entry must drop the active filters too,
+        // or the next URL write would re-add them and Back would appear stuck.
+        applyFilters({});
+      }
+      // URL-adopted rail sort is settled above; adopt the matching header sort
+      // (explicit `tsort=` wins over the rail seed in the same URL).
+      const railSort = getChartPatternsState().filters.sort;
+      patternSort.adoptSorting(p.tableSort ?? sortingFor(railSort), railSort);
+      const nextDock = p.dock ?? null;
+      if (!sameDockSelection(nextDock, dockSelection(), getChartPatternsState().timeframe)) {
+        setDockSelection(nextDock);
       }
     });
   }
@@ -317,6 +367,8 @@ export function PatternsContainer() {
       p.view != null ||
       p.indexGroup != null ||
       p.members != null ||
+      p.tableSort != null ||
+      p.dock != null ||
       Object.keys(p.filters).length > 0;
     if (!hasParams) {
       hydrated = true;
@@ -460,6 +512,11 @@ export function PatternsContainer() {
       setIndexGroup={setIndexGroup}
       members={members()}
       setMembers={setMembers}
+      listSorting={patternSort.sorting()}
+      setListSorting={patternSort.onSortingChange}
+      reseedListSorting={patternSort.reseedSorting}
+      dockSelection={dockSelection()}
+      setDockSelection={setDockSelection}
     />
   );
 }

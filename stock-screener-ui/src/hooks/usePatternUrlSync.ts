@@ -14,6 +14,10 @@
  *   seqstatus, hist (patterns per
  *   symbol), from, to, sort, symbol (a lone `symbol=` is the singular symbol filter; repeated
  *   `symbol=` values are the multi-symbol filter), q.
+ *   Table-only header sort: `tsort=col:asc|desc,col2:...` (defaults to the
+ *   rail `sort=` seed, omitted when they match).
+ *   Open chart dock: `chart=SYMBOL` (optional `ctf` timeframe, `asof`/`cfrom`
+ *   replay frame; defaults omitted).
  *   Compact comma-separated forms are also accepted on parse: `symbols=a,b`,
  *   `patterns=a,b`, `families=a,b`, `directions=a,b`, `statuses=a,b`,
  *   `setup=armed,breakout`.
@@ -22,9 +26,20 @@
  * the keys listed below.
  */
 
+import type { SortEntry } from "../components/common/TanStackTable";
 import type { PatternFilters } from "../types/chartPatterns";
 import type { IndexGroup } from "../config/indexGroups";
 import { TIMEFRAME_ORDER, LOOKBACK_OPTIONS, clampLookbackBars } from "../config/patterns";
+import { isHeaderSortColumn, sortingFor } from "../components/patterns/patternListSort";
+
+/** Open chart-dock selection carried by `chart`/`ctf`/`asof`/`cfrom`. */
+export interface PatternDockSelection {
+  symbol: string;
+  /** Concrete chart timeframe; null = the page's primary timeframe. */
+  timeframe: string | null;
+  asOf: string | null;
+  fromDate: string | null;
+}
 
 /** Parsed URL: active selection plus a partial filter patch (defaults omitted). */
 export interface ParsedPatternParams {
@@ -43,6 +58,10 @@ export interface ParsedPatternParams {
   /** Open index-members drawer for this index id (null = closed). */
   members: string | null;
   filters: Partial<PatternFilters>;
+  /** Table-only header sort (`tsort=`); absent when omitted or invalid. */
+  tableSort?: SortEntry[];
+  /** Open chart-dock selection (`chart=` + optional frame keys); absent when closed. */
+  dock?: PatternDockSelection;
 }
 
 function numberOrNull(value: string | null): number | null {
@@ -83,6 +102,140 @@ function canonicalTimeframe(raw: string): string | null {
   if (value.toLowerCase() === "all") return "all";
   if (KNOWN_TIMEFRAMES.has(value)) return value;
   return TIMEFRAME_BY_LOWER.get(value.toLowerCase()) ?? null;
+}
+
+function canonicalConcreteTimeframe(raw: string): string | null {
+  const value = canonicalTimeframe(raw);
+  return value === "all" ? null : value;
+}
+
+/** Ticker shape accepted by the backend query parser (symbols only, no spaces). */
+const DOCK_SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9&._-]{0,29}$/;
+/** ISO date / local datetime as emitted by date and datetime-local inputs. */
+const REPLAY_TIMESTAMP_PATTERN =
+  /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?)?$/;
+const TABLE_SORT_ENTRY_PATTERN = /^([a-z][a-z0-9_]*):(asc|desc)$/i;
+
+function parseReplayTimestamp(value: string | null): string | null {
+  if (value == null) return null;
+  const trimmed = value.trim();
+  if (!trimmed || !REPLAY_TIMESTAMP_PATTERN.test(trimmed)) return null;
+  return Number.isFinite(Date.parse(trimmed)) ? trimmed : null;
+}
+
+/**
+ * Table-only header sort (`tsort=col:asc,col2:desc`, repeated keys accepted).
+ * Unknown columns / malformed entries are dropped individually; duplicates
+ * keep the first occurrence; all-invalid returns null so the caller falls back
+ * to the rail `sort=` seed.
+ */
+function parseTableSortParam(params: URLSearchParams): SortEntry[] | null {
+  const out: SortEntry[] = [];
+  for (const raw of params.getAll("tsort")) {
+    for (const part of raw.split(",")) {
+      const match = TABLE_SORT_ENTRY_PATTERN.exec(part.trim());
+      if (!match) continue;
+      const id = match[1].toLowerCase();
+      if (!isHeaderSortColumn(id) || out.some((entry) => entry.id === id)) continue;
+      out.push({ id, desc: match[2].toLowerCase() === "desc" });
+    }
+  }
+  return out.length > 0 ? out : null;
+}
+
+/**
+ * Open chart-dock selection (`chart=SYMBOL`, optional `ctf`, `asof`, `cfrom`).
+ * A missing/invalid symbol drops the whole dock (orphan frame keys never open
+ * a chart). An invalid `ctf` falls back to the page primary timeframe (null);
+ * unparseable or reversed (`cfrom > asof`) replay frames fall back to live.
+ */
+export function parsePatternDockParams(params: URLSearchParams): PatternDockSelection | null {
+  const rawSymbol = params.get("chart")?.trim();
+  if (!rawSymbol) return null;
+  const symbol = rawSymbol.toUpperCase();
+  if (!DOCK_SYMBOL_PATTERN.test(symbol)) return null;
+
+  const rawTimeframe = params.get("ctf")?.trim();
+  const timeframe = rawTimeframe ? canonicalConcreteTimeframe(rawTimeframe) : null;
+
+  let asOf = parseReplayTimestamp(params.get("asof"));
+  let fromDate = parseReplayTimestamp(params.get("cfrom"));
+  if (asOf && fromDate && Date.parse(fromDate) > Date.parse(asOf)) {
+    asOf = null;
+    fromDate = null;
+  }
+  return { symbol, timeframe, asOf, fromDate };
+}
+
+export const PATTERN_DOCK_QUERY_KEYS = ["chart", "ctf", "asof", "cfrom"] as const;
+
+/**
+ * Serialize a dock selection for the URL keys (`null` = omit). The chart
+ * timeframe is emitted only when it differs from the page primary timeframe;
+ * a closed/invalid dock clears every frame key so stale values cannot linger.
+ */
+export function serializePatternDockParams(
+  dock: PatternDockSelection | null | undefined,
+  pageTimeframe: string | null | undefined,
+): Record<(typeof PATTERN_DOCK_QUERY_KEYS)[number], string | null> {
+  const empty: Record<(typeof PATTERN_DOCK_QUERY_KEYS)[number], string | null> = {
+    chart: null,
+    ctf: null,
+    asof: null,
+    cfrom: null,
+  };
+  if (!dock) return empty;
+  const symbol = dock.symbol.trim().toUpperCase();
+  if (!DOCK_SYMBOL_PATTERN.test(symbol)) return empty;
+  return {
+    chart: symbol,
+    ctf: dock.timeframe && dock.timeframe !== pageTimeframe ? dock.timeframe : null,
+    asof: dock.asOf?.trim() || null,
+    cfrom: dock.fromDate?.trim() || null,
+  };
+}
+
+function sameSortEntries(a: readonly SortEntry[], b: readonly SortEntry[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((entry, index) => entry.id === b[index].id && entry.desc === b[index].desc)
+  );
+}
+
+/**
+ * Serialize the header sort for `tsort=` (null = omit). The rail `sort=` seed
+ * (`sortingFor`) is the default, so a matching sort writes nothing and reloads
+ * through `sort=`; order is significant (primary first).
+ */
+export function serializeTableSortParam(
+  sorting: readonly SortEntry[] | undefined,
+  railSort: string | undefined,
+): string | null {
+  const entries = sorting ?? [];
+  if (entries.length === 0 || sameSortEntries(entries, sortingFor(railSort))) return null;
+  const encoded = entries
+    .filter((entry) => isHeaderSortColumn(entry.id))
+    .map((entry) => `${entry.id}:${entry.desc ? "desc" : "asc"}`)
+    .join(",");
+  return encoded || null;
+}
+
+/**
+ * Compare two dock selections, resolving an omitted timeframe against the page
+ * primary timeframe. Used by the page↔URL bridge to stop echo loops.
+ */
+export function sameDockSelection(
+  a: PatternDockSelection | null | undefined,
+  b: PatternDockSelection | null | undefined,
+  pageTimeframe: string | null,
+): boolean {
+  if (!a || !b) return !a && !b;
+  return (
+    a.symbol.toUpperCase() === b.symbol.toUpperCase() &&
+    (a.timeframe ?? pageTimeframe) === (b.timeframe ?? pageTimeframe) &&
+    (a.asOf ?? null) === (b.asOf ?? null) &&
+    (a.fromDate ?? null) === (b.fromDate ?? null)
+  );
 }
 
 /**
@@ -243,6 +396,9 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
   const rawMembers = params.get("members");
   const members = rawMembers ? rawMembers.trim().toUpperCase() : null;
 
+  const tableSort = parseTableSortParam(params);
+  const dock = parsePatternDockParams(params);
+
   return {
     universe: universeParam,
     timeframe: concreteTimeframes.length > 0 ? concreteTimeframes[0] : null,
@@ -257,6 +413,8 @@ export function parsePatternParams(params: URLSearchParams): ParsedPatternParams
       return rawTab === "watch" ? "watch" : rawTab === "scan" ? "scan" : null;
     })(),
     filters,
+    ...(tableSort ? { tableSort } : {}),
+    ...(dock ? { dock } : {}),
   };
 }
 

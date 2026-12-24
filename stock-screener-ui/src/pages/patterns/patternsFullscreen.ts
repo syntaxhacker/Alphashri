@@ -1260,9 +1260,10 @@ export function usePatternFullscreen(args: UsePatternFullscreenArgs) {
     timeframe?: string,
     detectPatterns = readDetectByDefault(),
     market?: ChartMarket,
+    replay?: { asOf?: string | null; fromDate?: string | null },
   ) => {
     selectedHit = null;
-    return loadSymbolChart(symbol, timeframe, true, detectPatterns, undefined, null, false, market);
+    return loadSymbolChart(symbol, timeframe, true, detectPatterns, replay, null, false, market);
   };
 
   const previewFromSymbol = (
