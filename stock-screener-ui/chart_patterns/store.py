@@ -2237,8 +2237,7 @@ def _deduped_base(session, filters, job_ids=None):
 
 def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
                   include_summary: bool = True, include_52w: bool = True,
-                  job_ids: Optional[list] = None,
-                  include_candle_snapshots: bool = False):
+                  job_ids: Optional[list] = None):
     """Return ``(items, total, summary)`` for the given filters.
 
     ``limit=None`` fetches every matching row (no ``LIMIT`` clause) — used by
@@ -2271,10 +2270,9 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
     :func:`candidate_job_ids`) so every statement reuses the id list instead
     of re-running the correlated job EXISTS per candidate row. With ``limit``
     set, offset 0 and both lite flags off, count/page/data-through collapse
-    into a single statement (window aggregates over the deduped base).
-    ``include_candle_snapshots`` opts the two results-card reads into the
-    private live-detection window; every other store reader keeps the legacy
-    DTO shape without exposing candle payloads.
+    into a single statement (window aggregates over the deduped base). A
+    persisted live-detection window keeps its payload name (``live_candles``);
+    the results API consumes it during hydration before serializing a card.
     """
     session = _new_session()
     try:
@@ -2316,10 +2314,9 @@ def query_results(filters: dict, limit: Optional[int] = 100, offset: int = 0,
         for row in rows:
             payload = _payload_dict(row.payload_json)
             dto = row.to_dict(payload)
-            if include_candle_snapshots:
-                snapshot = payload.get("live_candles")
-                if isinstance(snapshot, list) and snapshot:
-                    dto["_live_candle_snapshot"] = snapshot
+            snapshot = payload.get("live_candles")
+            if isinstance(snapshot, list) and snapshot:
+                dto["live_candles"] = snapshot
             dto["breakout_score"] = breakout_score(dto)
             attach_derived_fields(dto)
             dto["source_sig"] = _payload_source_sig(payload)

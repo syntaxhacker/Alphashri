@@ -146,10 +146,11 @@ def test_saved_live_hit_results_and_stream_use_snapshot_without_fetch(
     assert snapshot[-1]["c"] == pytest.approx(float(frame["close"].iloc[-1]))
     assert srv._pattern_live_save_hits_sync("5m", buffered, tmp_path) == 1
 
-    # Other store consumers keep the legacy DTO; only results cards opt in.
-    legacy_dto, _, _ = store.query_results({"universe": "live", "timeframe": "5m"})
-    assert "_live_candle_snapshot" not in legacy_dto[0]
-    assert "candles" not in legacy_dto[0]
+    # The store keeps the persisted payload name; result hydration consumes it.
+    stored_dto, _, _ = store.query_results({"universe": "live", "timeframe": "5m"})
+    assert stored_dto[0]["live_candles"] == snapshot
+    assert "_live_candle_snapshot" not in stored_dto[0]
+    assert "candles" not in stored_dto[0]
 
     def _no_fetch(*args, **kwargs):
         raise AssertionError("live snapshot must not require an upstream fetch")
@@ -222,19 +223,23 @@ def test_generic_fetch_and_legacy_live_fail_soft_are_unchanged(cp_client, monkey
 def test_snapshot_lookback_clamp_and_malformed_snapshot_fallback(monkeypatch):
     frame = _make_df(200)
     series = cp_api._fast_candle_series(frame, config.CARD_MAX_BARS)
-    item = dict(_hit("CLAMP"), _live_candle_snapshot=series)
+    item = dict(_hit("CLAMP"), live_candles=series)
 
     def _no_fetch(*args, **kwargs):
         raise AssertionError("valid snapshot should satisfy the card")
 
     monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _no_fetch)
-    clamped = cp_api._enrich_with_candles(
-        [item], "5m", lookback_bars=60, for_cards=True
-    )[0]
-    assert clamped["candles"] == series[-60:]
-    assert "_live_candle_snapshot" not in clamped
+    assert cp_api._hydrate_live_result_candles(
+        item, "5m", 60, config.CARD_MAX_BARS
+    )
+    assert item["candles"] == series[-60:]
+    assert "live_candles" not in item
 
-    malformed = dict(_hit("BADSNAP"), _live_candle_snapshot=[{"t": "not-a-time"}])
+    malformed = dict(_hit("BADSNAP"), live_candles=[{"t": "not-a-time"}])
+    assert not cp_api._hydrate_live_result_candles(
+        malformed, "5m", 60, config.CARD_MAX_BARS
+    )
+    assert "live_candles" not in malformed
     calls = []
 
     def _fetch(symbol, timeframe, **kwargs):
@@ -247,7 +252,26 @@ def test_snapshot_lookback_clamp_and_malformed_snapshot_fallback(monkeypatch):
     )[0]
     assert calls == [("BADSNAP", "5m")]
     assert len(fallback["candles"]) == 60
-    assert "_live_candle_snapshot" not in fallback
+
+
+def test_generic_enrichment_ignores_live_snapshot_fields(monkeypatch):
+    snapshot = cp_api._fast_candle_series(_make_df(20), config.CARD_MAX_BARS)
+    fetched = _make_df(80, freq="D")
+    item = dict(_hit("GENERIC", "1D"), live_candles=snapshot)
+    calls = []
+
+    def _fetch(symbol, timeframe, **kwargs):
+        calls.append((symbol, timeframe))
+        return fetched
+
+    monkeypatch.setattr(cp_api.candles, "fetch_for_timeframe", _fetch)
+    enriched = cp_api._enrich_with_candles(
+        [item], "1D", lookback_bars=60, for_cards=True
+    )[0]
+
+    assert calls == [("GENERIC", "1D")]
+    assert enriched["candles"] == cp_api._fast_candle_series(fetched.iloc[-60:], None)
+    assert enriched["candles"] != snapshot
 
 
 def test_live_sink_without_a_frame_keeps_the_legacy_hit():
