@@ -766,6 +766,27 @@ def _pattern_live_fetch_i1():
     return fetch_ohlc_batch_i1
 
 
+def _pattern_live_today_iso() -> str:
+    """Current IST session date as ``YYYY-MM-DD`` (matches ``fmt_date``)."""
+    return datetime.now(config.IST).strftime("%Y-%m-%d")
+
+
+def _pattern_live_hit_is_current(hit: dict, *, today_iso: str | None = None) -> bool:
+    """True when a live hit ends on the current IST session day.
+
+    Detectors run over the whole seeded ring and return historical patterns
+    from earlier sessions too (which look recent when a stale seeded ring has
+    a bar gap). Only same-session formations belong in today's live job and
+    the Live Intraday results. Hits without ``end_date`` keep legacy behavior.
+    """
+    if not isinstance(hit, dict):
+        return False
+    end = str(hit.get("end_date") or "").strip()
+    if len(end) < 10:
+        return True
+    return end[:10] == (today_iso or _pattern_live_today_iso())
+
+
 def _pattern_live_make_hit_sink(buffer: list, frame_store=None):
     """Buffering ``hit_sink`` for ``LiveEngine``; never raises.
 
@@ -773,7 +794,10 @@ def _pattern_live_make_hit_sink(buffer: list, frame_store=None):
     keyword args around those (symbol/timeframe labels are ignored). When
     ``frame_store`` is supplied, each hit also carries a bounded snapshot of
     the detection ring for the results cards; snapshot failures leave the hit
-    unchanged and never interrupt detection or persistence.
+    unchanged and never interrupt detection or persistence. Hits whose
+    pattern ended before the current IST session day are dropped here so the
+    live buffer, alerts and persisted live job never treat ring backfill as
+    today's live detections.
     """
 
     def _sink(*args, **kwargs):
@@ -785,8 +809,11 @@ def _pattern_live_make_hit_sink(buffer: list, frame_store=None):
                 candidates.append(kwargs["hits"])
             candidates.extend(args)
             snapshot_cache = {}
+            today_iso = _pattern_live_today_iso()
 
             def _append(hit):
+                if not _pattern_live_hit_is_current(hit, today_iso=today_iso):
+                    return
                 row = hit
                 # Provisional WS hits use a forming-bar frame that is not the
                 # closed-bar ring; leave those on the normal enrichment path.
@@ -1156,15 +1183,25 @@ def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
     """
     tf = str(timeframe or "1m")[:8]
     normalized = []
+    now_ist = datetime.now(config.IST)
+    today = now_ist.strftime("%Y%m%d")
+    today_iso = now_ist.strftime("%Y-%m-%d")
+    # Only same-session endings are live detections; ring backfill from
+    # earlier sessions must not land in today's daily job.
+    hits = [
+        hit for hit in (hits or [])
+        if isinstance(hit, dict)
+        and _pattern_live_hit_is_current(hit, today_iso=today_iso)
+    ]
     # Only hits lacking a name need the instrument lookup; the cache queries
     # just these symbols (SQL filter) instead of the whole NSE_EQ segment.
     wanted = [
         hit.get("symbol")
-        for hit in hits or []
-        if isinstance(hit, dict) and not hit.get("name")
+        for hit in hits
+        if not hit.get("name")
     ]
     names = _pattern_live_symbol_names(wanted)
-    for hit in hits or []:
+    for hit in hits:
         if isinstance(hit, dict):
             row = dict(hit)
             row["timeframe"] = str(row.get("timeframe") or row.get("tf") or tf)[:8]
@@ -1178,7 +1215,6 @@ def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
     try:
         from chart_patterns import store as _cp_store
 
-        today = datetime.now(config.IST).strftime("%Y%m%d")
         safe_tf = "".join(ch if ch.isalnum() else "_" for ch in tf)
         job_id = f"cpj_live_{today}_{safe_tf}"[:40]
         with _PATTERN_LIVE_SINK_LOCK:
@@ -1226,6 +1262,18 @@ def _pattern_live_save_hits_sync(timeframe, hits, log_dir) -> int:
             else:
                 with _PATTERN_LIVE_SINK_LOCK:
                     _PATTERN_LIVE_PRUNED_DATES[tf] = today
+        # Clean out same-day rows persisted from earlier-session ring backfill
+        # (legacy rows created before the current-session filter).
+        try:
+            dropped = _cp_store.delete_stale_live_hits(job_id, today_iso)
+            if dropped:
+                print(
+                    f"[PatternsLive] dropped {dropped} non-session hits tf={tf}"
+                )
+        except Exception as ce:
+            print(
+                f"[PatternsLive] stale-hit cleanup failed tf={tf}: {ce}; continuing"
+            )
         # Upsert-by-identity within today's job: re-detections of the same
         # pattern later today replace (not duplicate) earlier rows. Rows
         # without start_date never dedupe and always insert. A dedupe
