@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cross-check of the seven audit reports — Alphashri @ e6337aa6d</title>
+<style>
+:root{--bg:#0b0e13;--panel:#12161d;--raised:#1a202a;--line:#28303c;--ink:#e6eaf0;--muted:#96a1b2;--dim:#667386;
+--high:#e5484d;--high-bg:#3a1416;--med:#e8a33d;--med-bg:#3a2a0e;--low:#4b8eda;--low-bg:#0f2438;
+--ok:#2f9e6b;--ok-bg:#0e2a1d;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:#7cb3ff}
+.wrap{max-width:1100px;margin:0 auto;padding:34px 26px 70px}
+.hero{border:1px solid var(--line);border-radius:12px;background:linear-gradient(180deg,#161b24,#10141b);padding:24px 26px}
+.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+h1{font-size:24px;margin:0 0 6px;letter-spacing:-.01em}
+.meta{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.chip{font-family:var(--mono);font-size:11px;border:1px solid var(--line);background:var(--raised);color:var(--muted);border-radius:999px;padding:3px 9px}
+.dash{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:center;margin-top:20px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:12px 14px}
+.tile .n{font-size:24px;font-weight:700;line-height:1}
+.tile .l{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin-top:5px}
+.tile.high .n{color:var(--high)}.tile.med .n{color:var(--med)}.tile.low .n{color:var(--low)}.tile.ok .n{color:var(--ok)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.charts{display:grid;grid-template-columns:1.4fr 1fr;gap:14px;margin:16px 0}
+.chart{padding:14px 16px 8px}
+.chart h2,.sec h2{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:700}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--muted);margin-bottom:6px;flex-wrap:wrap}
+.sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.matrix{border-collapse:collapse;width:100%;font-size:12px}
+.matrix th,.matrix td{padding:6px 8px;text-align:center;border-bottom:1px solid var(--line)}
+.matrix th{color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
+.matrix td:first-child,.matrix th:first-child{text-align:left}
+.matrix tr:last-child td{border-bottom:0}
+.c{display:inline-block;min-width:22px;border-radius:5px;padding:1px 6px;font-weight:700;font-family:var(--mono);font-size:11px}
+.c.high{color:#ffb4b6;background:var(--high-bg)}.c.med{color:#ffd08a;background:var(--med-bg)}.c.low{color:#a9cdff;background:var(--low-bg)}.c.zero{color:var(--dim)}
+.rows{display:flex;flex-direction:column;gap:8px}
+details.row{background:var(--panel);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+details.row[open]{border-color:#3a4557}
+summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px}
+summary::-webkit-details-marker{display:none}
+.badge{font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;border-radius:4px;padding:2px 7px}
+.badge.high{color:#ffb4b6;background:var(--high-bg);border:1px solid #5b1b1e}
+.badge.med{color:#ffd08a;background:var(--med-bg);border:1px solid #5a3a0c}
+.badge.low{color:#a9cdff;background:var(--low-bg);border:1px solid #173b5e}
+.badge.ok{color:#8fe6b8;background:var(--ok-bg);border:1px solid #1a4a2c}
+.fid{font-family:var(--mono);font-size:12px;color:var(--dim);min-width:52px}
+.ttl{font-weight:600;font-size:13.5px}
+.ev{display:flex;gap:5px;flex-wrap:wrap;margin-left:auto}
+.ev code{font-family:var(--mono);font-size:11px;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:1px 6px;color:#b9c4d4}
+.detail{padding:4px 16px 16px;border-top:1px solid var(--line);font-size:13px;color:#c3ccda}
+.detail h3{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
+.detail p{margin:0 0 8px;max-width:95ch}
+.detail ul{margin:0;padding-left:18px}
+.detail li{margin:0 0 5px}
+.detail code{font-family:var(--mono);font-size:11.5px;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:0 4px;white-space:nowrap}
+.detail table{width:100%;border-collapse:collapse;font-size:12.5px}
+.detail th,.detail td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+.detail th{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.detail tr:last-child td{border-bottom:0}
+footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+@media(max-width:800px){.charts{grid-template-columns:1fr}.dash{grid-template-columns:1fr}.ev{margin-left:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <p class="eyebrow">Cross-check of seven audit reports · read-only</p>
+  <h1>Cross-check dashboard</h1>
+  <div class="meta">
+    <span class="chip">Alphashri</span>
+    <span class="chip">lane-27</span>
+    <span class="chip">target head e6337aa6d</span>
+    <span class="chip">worktree at 1c7a1f443</span>
+    <span class="chip">2026-12-23</span>
+    <span class="chip">reports written at f14fb0a3e</span>
+  </div>
+  <div class="dash">
+    <svg viewBox="0 0 132 132" width="132" height="132" role="img" aria-label="Sampled findings by severity: 15 high, 6 medium">
+      <circle cx="66" cy="66" r="50" fill="none" stroke="#1a202a" stroke-width="15"/>
+      <g transform="rotate(-90 66 66)">
+        <circle pathLength="100" cx="66" cy="66" r="50" fill="none" stroke="#e5484d" stroke-width="15" stroke-dasharray="71.4 28.6" stroke-dashoffset="0"/>
+        <circle pathLength="100" cx="66" cy="66" r="50" fill="none" stroke="#e8a33d" stroke-width="15" stroke-dasharray="28.6 71.4" stroke-dashoffset="-71.4"/>
+      </g>
+      <text x="66" y="63" text-anchor="middle" font-size="26" font-weight="700" fill="#e6eaf0" font-family="system-ui">21</text>
+      <text x="66" y="80" text-anchor="middle" font-size="9" letter-spacing="1" fill="#96a1b2" font-family="system-ui">CHECKED</text>
+    </svg>
+    <div class="tiles">
+      <div class="tile"><div class="n">21</div><div class="l">Findings checked</div></div>
+      <div class="tile ok"><div class="n">21</div><div class="l">Confirmed</div></div>
+      <div class="tile high"><div class="n">0</div><div class="l">Refuted</div></div>
+      <div class="tile med"><div class="n">0</div><div class="l">Unverifiable</div></div>
+      <div class="tile"><div class="n">7</div><div class="l">Duplicate groups</div></div>
+      <div class="tile"><div class="n">7</div><div class="l">Reports cross-checked</div></div>
+    </div>
+  </div>
+</header>
+
+<div class="charts">
+  <div class="panel chart">
+    <h2>Sampled findings by report and severity</h2>
+    <div class="legend">
+      <span><span class="sw" style="background:#e5484d"></span>High</span>
+      <span><span class="sw" style="background:#e8a33d"></span>Medium</span>
+    </div>
+    <svg viewBox="0 0 720 240" width="100%" role="img" aria-label="Stacked bars per report: db-integrity 4 (3 high, 1 medium), api-robustness 3 (2 high, 1 medium), concurrency 4 high, security 2 medium, frontend-state 2 medium, tests-ci 4 high, engineering-practices 2 high">
+      <g font-family="system-ui" font-size="11.5" fill="#e6eaf0">
+        <text x="0" y="36">db-integrity</text><text x="0" y="66">api-robustness</text><text x="0" y="96">concurrency</text><text x="0" y="126">security</text><text x="0" y="156">frontend-state</text><text x="0" y="186">tests-ci</text><text x="0" y="216">eng-practices</text>
+      </g>
+      <g>
+        <rect x="130" y="24" width="54" height="16" fill="#e5484d" rx="2"/><rect x="184" y="24" width="18" height="16" fill="#e8a33d" rx="2"/><text x="212" y="36" font-size="11" fill="#96a1b2" font-family="system-ui">4</text>
+        <rect x="130" y="54" width="36" height="16" fill="#e5484d" rx="2"/><rect x="166" y="54" width="18" height="16" fill="#e8a33d" rx="2"/><text x="194" y="66" font-size="11" fill="#96a1b2" font-family="system-ui">3</text>
+        <rect x="130" y="84" width="72" height="16" fill="#e5484d" rx="2"/><text x="212" y="96" font-size="11" fill="#96a1b2" font-family="system-ui">4</text>
+        <rect x="130" y="114" width="36" height="16" fill="#e8a33d" rx="2"/><text x="176" y="126" font-size="11" fill="#96a1b2" font-family="system-ui">2</text>
+        <rect x="130" y="144" width="36" height="16" fill="#e8a33d" rx="2"/><text x="176" y="156" font-size="11" fill="#96a1b2" font-family="system-ui">2</text>
+        <rect x="130" y="174" width="72" height="16" fill="#e5484d" rx="2"/><text x="212" y="186" font-size="11" fill="#96a1b2" font-family="system-ui">4</text>
+        <rect x="130" y="204" width="36" height="16" fill="#e5484d" rx="2"/><text x="176" y="216" font-size="11" fill="#96a1b2" font-family="system-ui">2</text>
+      </g>
+      <line x1="130" y1="14" x2="130" y2="228" stroke="#28303c"/>
+      <g font-family="system-ui" font-size="10" fill="#667386">
+        <text x="127" y="238">0</text><text x="163" y="238">1</text><text x="199" y="238">2</text><text x="235" y="238">3</text><text x="271" y="238">4</text>
+      </g>
+    </svg>
+  </div>
+  <div class="panel chart">
+    <h2>Report × severity</h2>
+    <table class="matrix">
+      <tr><th>Report</th><th>High</th><th>Med</th><th>Σ</th></tr>
+      <tr><td>db-integrity</td><td><span class="c high">3</span></td><td><span class="c med">1</span></td><td>4</td></tr>
+      <tr><td>api-robustness</td><td><span class="c high">2</span></td><td><span class="c med">1</span></td><td>3</td></tr>
+      <tr><td>concurrency</td><td><span class="c high">4</span></td><td><span class="c zero">0</span></td><td>4</td></tr>
+      <tr><td>security</td><td><span class="c zero">0</span></td><td><span class="c med">2</span></td><td>2</td></tr>
+      <tr><td>frontend-state</td><td><span class="c zero">0</span></td><td><span class="c med">2</span></td><td>2</td></tr>
+      <tr><td>tests-ci</td><td><span class="c high">4</span></td><td><span class="c zero">0</span></td><td>4</td></tr>
+      <tr><td>eng-practices</td><td><span class="c high">2</span></td><td><span class="c zero">0</span></td><td>2</td></tr>
+    </table>
+  </div>
+</div>
+
+<h2 class="sec">Verdicts</h2>
+<div class="rows">
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">DB-01</span><span class="ttl">SQLite foreign-key enforcement never enabled</span><span class="ev"><code>stock-screener-ui/db/database.py:94-101</code><code>db/models/chat.py:39-43</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/db/database.py:94-101</code> — <code>SQLITE_PRAGMAS</code> sets WAL, busy_timeout, synchronous, cache_size, wal_autocheckpoint, journal_size_limit, no <code>foreign_keys</code>. <code>git grep foreign_keys e6337aa6d -- db tests/conftest.py tests/test_db_sqlite_pragmas.py</code> → 0 hits. <code>db/models/chat.py:39-43</code> FK with <code>ondelete="CASCADE"</code>.</p>
+    <h3>Note</h3>
+    <p>SQLite defaults FK enforcement off per connection, so the conclusion follows from the missing pragma. The live “PRAGMA → 0” measurement was not re-run.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">DB-02</span><span class="ttl">Unique constraints defeated by NULL columns</span><span class="ev"><code>stock-screener-ui/db/models/base.py:86-87</code><code>db/models/trade.py:30</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/db/models/base.py:86-87</code> — <code>bot_id</code>/<code>strategy_id</code> nullable; <code>db/models/trade.py:30</code> <code>uq_trade_bot_strategy_symbol_entry</code>; <code>:104</code> <code>uq_bot_strategy_symbol</code>.</p>
+    <h3>Note</h3>
+    <p>Confirmed from schema plus SQL NULL-distinct semantics. The double-insert demonstration was not re-executed.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">DB-03</span><span class="ttl">No model↔migration drift gate; CI builds with create_all()</span><span class="ev"><code>stock-screener-ui/api_server_fastapi.py:2610-2616</code><code>db/database.py:247-250</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/api_server_fastapi.py:2610-2616</code> — CI mode runs <code>Base.metadata.create_all()</code>; <code>db/database.py:247-250</code> — <code>init_db()</code> returns early on <code>SKIP_ALEMBIC</code>; <code>scripts/validate_migrations.py:1-13</code> validates only the revision chain.</p>
+    <h3>Note</h3>
+    <p>Substance holds, but the report's line refs (<code>api_server_fastapi.py:2390-2394</code>) are stale at this head; the code moved to :2610-2616.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">DB-06</span><span class="ttl">Duplicate migration adds same column; backfill order-dependent</span><span class="ev"><code>...sci1a2b3c4d5e_add_scan_interval_secs_to_strategy_configs.py:39-43</code><code>db/models/bot.py:122</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>...sci1a2b3c4d5e_add_scan_interval_secs_to_strategy_configs.py:39-43</code> adds the column with <code>server_default='5'</code>; <code>...sisc1a2b3c4d5e_add_scan_interval_secs.py:32-33</code> adds the same column with no default; <code>db/models/bot.py:122</code> has only a client-side <code>default=5</code>.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">F-01</span><span class="ttl">Checked-in OpenAPI spec no longer matches the app</span><span class="ev"><code>openapi.yaml:5347-5357</code><code>api/paper/requests.py:34-39</code><code>openapi.yaml:6445-6457</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>openapi.yaml:5347-5357</code> types <code>UpdatePricesRequest.prices</code> as <code>additionalProperties: true</code> vs <code>api/paper/requests.py:34-39</code> (<code>dict[str, float]</code> + capped validator); <code>openapi.yaml:6445-6457</code> logout has no <code>requestBody</code> vs <code>api/auth.py:855-864</code> (optional <code>LogoutRequest</code> body).</p>
+    <h3>Note</h3>
+    <p>Drift proven from two cited examples. The exact “23 structural differences” count was not re-derived (needs <code>scripts/export_openapi.py --check</code> at this head, not run).</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">F-02</span><span class="ttl">Register/refresh do bcrypt-12 with no rate limit</span><span class="ev"><code>stock-screener-ui/api/auth.py:701-741</code><code>api/auth.py:55-56</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/api/auth.py:701-741</code> — <code>register()</code> has no limiter dependency; <code>verify_password</code> on duplicates at :716, <code>hash_password</code> at :722, bare <code>db.commit()</code> at :730. Login throttle exists at <code>api/auth.py:55-56, 756-760</code> (<code>_login_retry_after</code>).</p>
+    <h3>Note</h3>
+    <p>Refresh unthrottled is plausible from the same route family but only register was re-read closely.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">F-03</span><span class="ttl">WebSocket auth inconsistent; JWT in query; no cap</span><span class="ev"><code>stock-screener-ui/api/news/news_ws.py:15</code><code>api/reports_api/fyers_ws.py:413-418</code><code>nifty_ws.py:316-335</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/api/news/news_ws.py:15, 63-85</code> — <code>/ws/news</code> and <code>/ws/sector</code> accept every connection; <code>active_connections</code> is an unbounded set; <code>api/reports_api/fyers_ws.py:413-418</code> takes <code>?token=</code>; <code>nifty_ws.py:316-335</code> checks signature/expiry/type only.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">C1</span><span class="ttl">Blocking waits pin the shared default executor</span><span class="ev"><code>stock-screener-ui/api/reports_api/fyers_ws.py:280-282</code><code>api/chart_patterns.py:3791-3794</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/api/reports_api/fyers_ws.py:280-282</code> — <code>await loop.run_in_executor(None, self.q.get)</code> in a loop; <code>api/chart_patterns.py:3791-3794</code> — <code>out.get(timeout=15)</code> in the executor per open stream.</p>
+    <h3>Note</h3>
+    <p>Code facts confirmed. Severity depends on executor sizing/host, which is environment-dependent and reasoned, not measured here.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">C2</span><span class="ttl">Global jobs RLock held across SQLite/Redis/SSE</span><span class="ev"><code>stock-screener-ui/api/chart_patterns.py:3233-3239</code><code>chart_patterns/jobs.py:289</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/api/chart_patterns.py:3233-3239</code> — <code>jobs.submit(...)</code> called directly in an async route; <code>chart_patterns/jobs.py:289</code> <code>with _lock:</code> wrapping <code>_refresh_positions_locked()</code>, <code>_persist</code>, <code>_mirror</code>, <code>_notify</code> (:334-339).</p>
+    <h3>Note</h3>
+    <p>The “30 s event-loop freeze” interleaving is a plausible consequence, not an executed reproduction.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">C3</span><span class="ttl">Instrument-master lock held across huge JSON parse</span><span class="ev"><code>utils/instrument_master.py:62-73</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>utils/instrument_master.py:62-73</code> — <code>with _LOCK:</code> wraps <code>json.load(fh)</code> of the whole master file.</p>
+    <h3>Note</h3>
+    <p>Lock-across-parse confirmed. The “~48 MB” size is data-dependent and the file is not in the repo, so the number was not checked.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">C4</span><span class="ttl">Subscriber registry read without lock; dead feed reused</span><span class="ev"><code>stock-screener-ui/api/paper/live_stream.py:264-266</code><code>stock-screener-ui/api/paper/live_stream.py:367-383</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/api/paper/live_stream.py:264-266</code> — <code>broadcast()</code> iterates <code>list(self.subscribers.values())</code> from the callback thread with no lock; <code>:367-383</code> subscribe/unsubscribe mutate under <code>self._lock</code>; <code>:330-338</code> the <code>finally</code> never removes the feed from <code>_feeds</code>, so a later subscriber reuses a dead feed.</p>
+    <h3>Note</h3>
+    <p>The dict-mutation race is reasoned; the “dead feed is reused” consequence follows directly from the code.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">SEC-01</span><span class="ttl">App JWT in WS query strings; auth ignores revocation</span><span class="ev"><code>stock-screener-ui/api/reports_api/nifty_ws.py:316-336</code><code>src/pages/report/niftyStreamSolid.ts:177</code><code>api/log_redaction.py:33-45</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/api/reports_api/nifty_ws.py:316-336</code> (<code>decode_token</code> + <code>type == "access"</code>, no user/session lookup), <code>:467-469</code> <code>token</code> query param; browser side <code>src/pages/report/niftyStreamSolid.ts:177</code> and <code>src/hooks/useFyersTickStream.ts:40-43</code>; <code>api/log_redaction.py:33-45</code> redacts <code>Bearer</code> but has no bare <code>?token=</code> pattern.</p>
+    <h3>Note</h3>
+    <p>That uvicorn access logs include the WS query string is standard uvicorn behaviour, not re-tested.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">SEC-02</span><span class="ttl">Unauthenticated TradingView webhooks execute trading logic</span><span class="ev"><code>upstox_trader/screeners/tv_webhook_handler.py:412-426</code><code>upstox_trader/screeners/alerts/tv_alerts_core.py:503-505</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>upstox_trader/screeners/tv_webhook_handler.py:412-426</code> — <code>/webhook</code> accepts BUY/LONG/SELL/SHORT JSON with no secret or signature; <code>:447</code> binds <code>host='localhost'</code>. <code>upstox_trader/screeners/alerts/tv_alerts_core.py:503-505</code> — unauthenticated <code>/shutdown</code>.</p>
+    <h3>Note</h3>
+    <p>Localhost binding limits reachability, which the report itself states; severity is a judgement, not overstated.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">FE-1</span><span class="ttl">Unbounded module-level cache in useImpliedMove</span><span class="ev"><code>stock-screener-ui/src/hooks/useImpliedMove.ts:43</code><code>stock-screener-ui/src/hooks/useImpliedMove.ts:152-156</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/src/hooks/useImpliedMove.ts:43, 46, 152-156</code> — module <code>Map</code>, test-only clear, expired entries only overwritten by a same-key read, never deleted; null misses cached too (:175).</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">FE-2</span><span class="ttl">Market switch can paint the previous market's sections</span><span class="ev"><code>stock-screener-ui/src/components/market/MarketScreenerPanel.tsx:362-385</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/src/components/market/MarketScreenerPanel.tsx:362-385</code> — <code>load()</code> has no request id or abort; <code>if (!disposed) setResult(next)</code> is an unmount flag only; <code>createEffect(on(() =&gt; props.market, () =&gt; void load()))</code> starts a new fetch per switch.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">TC-1</span><span class="ttl">CI path filter lets core tested files merge with zero tests</span><span class="ev"><code>.github/workflows/test.yml:12-56</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>.github/workflows/test.yml:12-56</code> — <code>ci_paths</code> anchor shared by push and PR. Grep of the block → 0 matches for <code>stock-screener-ui/config.py</code>, <code>api_server_fastapi.py</code>, <code>db/database.py</code>, <code>vitest.config.ts</code>, <code>test-setup.ts</code>, <code>perf/budgets.json</code>.</p>
+    <h3>Note</h3>
+    <p>Supporting claims (config.py loads root config; conftest imports db.database) were not individually re-read.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">TC-2</span><span class="ttl">Production build and bundle budgets never run in CI</span><span class="ev"><code>test.yml:280</code><code>test.yml:511</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>git grep 'bun run build\|vite build' e6337aa6d -- .github/workflows/</code> → only <code>test.yml:280</code> <code>bun run build-storybook</code>; <code>test.yml:511</code> and <code>:608</code> start the app with <code>bun run dev</code>.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">TC-3</span><span class="ttl">Known order-dependent market-screen test, synchronised by sleeps</span><span class="ev"><code>tests/api/test_market_screen.py:214-230</code><code>api/market_screen/router.py:110-113</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/docs/TEST_DEBT.md</code> lists order-dependent <code>test_market_screen.py::test_snapshot_default_universe</code> (passes in isolation); <code>tests/api/test_market_screen.py:214-230</code> autouse reset drains <code>_inflight</code> with a bounded 2 s wait and a CI “spurious warm hit” comment; sleeps at :1316, :1338, :1366, :1433; process-global <code>_encoded_cache</code> at <code>api/market_screen/router.py:110-113</code>.</p>
+    <h3>Note</h3>
+    <p>Verified statically against docs and code; the flake itself was not reproduced by running the suite.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">TC-4</span><span class="ttl">Real sleeps across both suites despite the repo's ban</span><span class="ev"><code>stock-screener-ui/TEST_RULES.md:41-48</code><code>src/components/market/MarketMapView.test.tsx:1104-1128</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/TEST_RULES.md:41-48</code> bans sleep/setTimeout in test bodies; <code>src/components/market/MarketMapView.test.tsx:1104-1128</code> has three fixed 700 ms waits; <code>git grep sleep( -- stock-screener-ui/tests</code> at e6337aa6d → 74 files / 177 occurrences.</p>
+    <h3>Note</h3>
+    <p>Exact counts differ from the report's lower bounds (66 py files / 140 sleep sites): different regex shape, same conclusion.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">P1</span><span class="ttl">Every performance budget is advisory: CI cannot go red</span><span class="ev"><code>.github/workflows/test.yml:233-240</code><code>scripts/perf/check_test_budgets.py:1-10</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>.github/workflows/test.yml:233-240, 377-384, 435-442, 645</code> all set <code>continue-on-error: true</code> around budget checks; <code>scripts/perf/check_test_budgets.py:1-10</code> already supports <code>--strict</code>, which CI never passes; <code>git grep 'bench_api\|run_backend_benches\|perf:chart' -- .github/workflows/</code> → none.</p>
+    <h3>Note</h3>
+    <p>Same underlying issue as tests-ci #8 (see duplicate groups).</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge ok">Confirmed</span><span class="fid">B1</span><span class="ttl">Options-paper positions read runs an N+1 per leg</span><span class="ev"><code>stock-screener-ui/api/options_paper/router.py:60-82</code><code>api/options_paper/service.py:1538-1544</code></span></summary>
+  <div class="detail">
+    <h3>Evidence at e6337aa6d</h3>
+    <p><code>stock-screener-ui/api/options_paper/router.py:60-82</code> — <code>settle_expired()</code> on every request, <code>.limit(500)</code>; <code>api/options_paper/service.py:1538-1544</code> loops legs calling <code>_mark_detail</code>; <code>:1436-1447</code> one <code>OptionChainSnapshot</code> query per leg; <code>:1450-1453</code> constructs a new <code>FileChainProvider()</code> per leg.</p>
+    <h3>Note</h3>
+    <p>Query count per poll not measured; the per-leg query and per-leg provider construction are directly in the code.</p>
+  </div>
+</details>
+
+</div>
+
+<details style="margin-top:18px">
+  <summary style="cursor:pointer;color:#96a1b2;font-size:12px;padding:8px 2px">Duplicate groups: 7 canonical ids (collapsed)</summary>
+  <div class="panel" style="padding:12px 16px;margin-top:6px">
+  <table>
+    <tr><th style="width:13%">Canonical</th><th style="width:32%">Underlying issue</th><th style="width:25%">Reported as</th><th>Relationship</th></tr>
+    <tr><td><b>REG-01</b></td><td>Public registration does unthrottled bcrypt work (open signup amplifies it)</td><td>api-robustness <b>F-02</b>; security <b>SEC-07</b> (SEC-09 builds on it)</td><td>Same code path, <code>api/auth.py:701-741</code>. F-02 frames it as CPU/DoS, SEC-07 as password policy + seeded admin + DoS.</td></tr>
+    <tr><td><b>WSAUTH-01</b></td><td>WS JWT travels in the query string and WS auth never re-checks user/session</td><td>api-robustness <b>F-03</b>; security <b>SEC-01</b></td><td>Both cite <code>nifty_ws.py</code> <code>_require_ws_auth</code> and the <code>?token=</code> handshake. F-03 also covers the unauthenticated <code>/ws/news</code>, <code>/ws/sector</code> sockets and the missing connection cap.</td></tr>
+    <tr><td><b>BUDGET-01</b></td><td>Performance/test budget gates are advisory (<code>continue-on-error</code>)</td><td>tests-ci <b>#8</b>; engineering-practices <b>P1</b></td><td>Identical workflow steps. P1 treats it as a process gap, #8 as “CI that cannot fail”.</td></tr>
+    <tr><td><b>DRIFT-01</b></td><td>Model↔migration drift is not gated in CI</td><td>db-integrity <b>DB-03</b>; tests-ci <b>#15</b></td><td>DB-03 is the broad gap (no autogenerate-vs-metadata test, CI uses <code>create_all</code>); #15 is one concrete instance: <code>alembic check</code> skipped when <code>DATABASE_URL</code> falls back to SQLite.</td></tr>
+    <tr><td><b>TASKLC-01</b></td><td>Background-task lifecycle: tasks cancelled without await, spawned exceptions never observed</td><td>api-robustness <b>F-06</b>; concurrency <b>C12</b>, <b>C15</b></td><td>All describe the same <code>_spawn_task</code> / lifespan shutdown code in <code>api_server_fastapi.py</code>. C12 adds the missing strong reference; C15 the missing await.</td></tr>
+    <tr><td><b>MSFLAKE-01</b></td><td>Market-screen flake from a background refresh thread racing teardown / writing global state</td><td>tests-ci <b>#3</b>; concurrency <b>C9</b></td><td>Overlap rather than identical scope: #3 is the concrete order-dependent test, C9 the general “refresh threads have no lifecycle” defect. Both point at shared process-global caches.</td></tr>
+    <tr><td><b>ASYNC-IO-01</b></td><td>Blocking DB/Redis/disk I/O on the event loop inside async paths</td><td>concurrency <b>C5</b>, <b>C7</b>, <b>C14</b>; engineering-practices <b>B4</b></td><td>Same class of defect: B4 is sync JSONL appends in async generators; C5/C7 Redis and lock-across-disk; C14 the general sweep.</td></tr>
+  </table>
+  </div>
+</details>
+
+<footer>
+  Cross-check at e6337aa6d · worktree /workspaces/perf-lanes/lane-27 · 2026-12-23 · read-only · reports cross-checked: db-integrity, api-robustness, concurrency, security, frontend-state, tests-ci, engineering-practices
+</footer>
+
+</div>
+</body>
+</html>

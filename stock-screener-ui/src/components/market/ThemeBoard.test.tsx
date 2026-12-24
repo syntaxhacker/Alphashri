@@ -21,7 +21,7 @@ import { marketTileColor } from "./marketTreemap";
 import type { SectorGroupsPayload, SectorPeriod } from "@/types/sector";
 import type { MarketRow } from "@/types/marketScreener";
 import type { CurrencyCode } from "@/config/currency";
-import { ThemeBoard, themeBarColor, themeBarGeometry, themeExtent } from "./ThemeBoard";
+import { ThemeBoard, themeBarColor, themeBarTransform, themeExtent } from "./ThemeBoard";
 
 const THEME_NAMES = [
   "AI Infrastructure",
@@ -50,9 +50,13 @@ const THEME_NAMES = [
   "Telecom",
 ] as const;
 
-const viewport = vi.hoisted(() => ({ narrow: false }));
+const viewport = vi.hoisted(() => ({ narrow: false, reducedMotion: false }));
 vi.stubGlobal("matchMedia", (query: string) => ({
-  matches: query.includes("min-width: 900px") ? !viewport.narrow : false,
+  matches: query.includes("min-width: 900px")
+    ? !viewport.narrow
+    : query.includes("prefers-reduced-motion")
+      ? viewport.reducedMotion
+      : false,
   media: query,
   onchange: null,
   addListener: () => {},
@@ -272,9 +276,15 @@ const periodSelect = () =>
   screen.getByTestId("theme-board-period").querySelector("select") as HTMLSelectElement;
 const pctOf = (row: HTMLElement): number =>
   Number.parseFloat(row.textContent?.match(/[+-]?\d+\.\d+%/)?.[0] ?? "NaN");
+/** The compositor-only scale a half-bar currently paints. */
+const scaleOf = (bar: HTMLElement): number => {
+  const match = /scaleX\(([-\d.]+)\)/.exec(bar.style.getPropertyValue("transform"));
+  return match ? Number.parseFloat(match[1]!) : Number.NaN;
+};
 
 beforeEach(() => {
   viewport.narrow = false;
+  viewport.reducedMotion = false;
   state.calls.length = 0;
   state.detailCalls.length = 0;
   state.groupsHandler = (params) =>
@@ -349,17 +359,18 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(changes).toHaveLength(24);
     expect(changes).toEqual([...changes].sort((a, b) => b - a));
 
-    const up = screen.getByTestId("theme-board-bar-theme-1");
-    const down = screen.getByTestId("theme-board-bar-theme-2");
-    expect(up.style.getPropertyValue("left")).toBe("50%");
-    expect(Number.parseFloat(down.style.getPropertyValue("left"))).toBeLessThan(50);
-    expect(Number.parseFloat(up.style.getPropertyValue("width"))).toBeGreaterThan(0);
-    expect(Number.parseFloat(down.style.getPropertyValue("width"))).toBeGreaterThan(0);
+    const up = screen.getByTestId("theme-board-bar-positive-theme-1");
+    const down = screen.getByTestId("theme-board-bar-negative-theme-2");
+    expect(scaleOf(up)).toBeGreaterThan(0);
+    expect(scaleOf(up)).toBeLessThan(1);
+    expect(scaleOf(down)).toBeGreaterThan(0);
+    expect(scaleOf(down)).toBeLessThan(1);
+    // Only the signed half paints: the opposite half stays collapsed.
+    expect(scaleOf(screen.getByTestId("theme-board-bar-negative-theme-1"))).toBe(0);
+    expect(scaleOf(screen.getByTestId("theme-board-bar-positive-theme-2"))).toBe(0);
     // Length stays linear in |change|: the 2.8% extreme fills its half-track.
-    expect(screen.getByTestId("theme-board-bar-theme-24").style.getPropertyValue("width")).toBe(
-      "50.000%",
-    );
-    expect(Number.parseFloat(up.style.getPropertyValue("width"))).toBeCloseTo(8.929, 2);
+    expect(scaleOf(screen.getByTestId("theme-board-bar-negative-theme-24"))).toBe(1);
+    expect(scaleOf(up)).toBeCloseTo(0.5 / 2.8, 2);
 
     const upRgb = parseColor(up.style.getPropertyValue("background-color"));
     const downRgb = parseColor(down.style.getPropertyValue("background-color"));
@@ -396,9 +407,9 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(missing).toHaveTextContent("—");
     expect(missing.textContent).not.toContain("0.00%");
     expect(missing.getAttribute("title")).toContain("No Change Theme · —");
-    const bar = screen.getByTestId("theme-board-bar-no-change");
-    expect(bar.style.getPropertyValue("left")).toBe("50%");
-    expect(Number.parseFloat(bar.style.getPropertyValue("width"))).toBe(0);
+    const bar = screen.getByTestId("theme-board-bar-negative-no-change");
+    expect(scaleOf(bar)).toBe(0);
+    expect(scaleOf(screen.getByTestId("theme-board-bar-positive-no-change"))).toBe(0);
     expect(screen.getByTestId("theme-board-row-flat")).toHaveTextContent("0.00%");
 
     fireEvent.click(missing);
@@ -415,6 +426,37 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
     expect(periodSelect().value).toBe("1W");
     expect(screen.getByTestId("theme-board-name-theme-1")).toHaveTextContent("NEW AI Infrastructure");
     expect(state.calls).toHaveLength(2);
+  });
+
+  test("a period switch with rows on screen keeps the board mounted and retargets on arrival", async () => {
+    const pending = deferred<SectorGroupsPayload>();
+    state.groupsHandler = (params) =>
+      params.period === "1W" ? pending.promise : Promise.resolve(groupPayload("1D"));
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    const board = screen.getByTestId("theme-board");
+    expect(screen.queryByTestId("theme-board-loading")).not.toBeInTheDocument();
+    expect(screen.getByTestId("theme-board-board-region")).toHaveAttribute("aria-busy", "false");
+
+    fireEvent.input(periodSelect(), { target: { value: "1W" } });
+    await vi.waitFor(() => expect(state.calls.at(-1)?.period).toBe("1W"));
+
+    // Refetch in flight: no skeleton, the same board node, stale rows kept.
+    expect(screen.queryByTestId("theme-board-loading")).not.toBeInTheDocument();
+    expect(screen.getByTestId("theme-board")).toBe(board);
+    expect(screen.getByTestId("theme-board-board-region")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByTestId("theme-board-legend")).toBeInTheDocument();
+    expect(screen.getByTestId("theme-board-count")).toHaveTextContent("24 themes");
+    expect(screen.getByTestId("theme-board-name-theme-1")).toHaveTextContent("AI Infrastructure");
+
+    pending.resolve(groupPayload("1W", "NEW "));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("theme-board-name-theme-1")).toHaveTextContent(
+        "NEW AI Infrastructure",
+      ),
+    );
+    expect(screen.getByTestId("theme-board")).toBe(board);
+    expect(screen.getByTestId("theme-board-board-region")).toHaveAttribute("aria-busy", "false");
   });
 
   test("detail renders one member tile per quoted member, sorted by change with sign-correct text and rel vol", async () => {
@@ -1063,7 +1105,7 @@ describe("ThemeBoard — sorted diverging bar chart", () => {
       { change: 100 },
     ];
     expect(themeExtent(dominated)).toBe(1);
-    expect(themeBarGeometry(1, themeExtent(dominated)).width).toBe("50.000%");
+    expect(themeBarTransform(1, themeExtent(dominated)).positive).toBe(1);
 
     state.groupsHandler = () =>
       Promise.resolve({
@@ -1666,5 +1708,58 @@ describe("ThemeBoard — accessibility contract", () => {
     // Signed board text stays >= 4.5:1 on the board surface.
     expect(contrastRatio(VIZ_UP, VIZ_BG)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(VIZ_DOWN, VIZ_BG)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("ThemeBoard — bar motion", () => {
+  test("themeBarTransform splits a signed change into per-half 0..1 scales", () => {
+    expect(themeBarTransform(2.8, 2.8)).toEqual({ negative: 0, positive: 1 });
+    expect(themeBarTransform(-2.8, 2.8)).toEqual({ negative: 1, positive: 0 });
+    expect(themeBarTransform(0, 2.8)).toEqual({ negative: 0, positive: 0 });
+    expect(themeBarTransform(1.4, 2.8).positive).toBeCloseTo(0.5, 6);
+    expect(themeBarTransform(-1.4, 2.8).negative).toBeCloseTo(0.5, 6);
+    // Magnitudes past the extent clamp to the half-track rail.
+    expect(themeBarTransform(99, 2.8)).toEqual({ negative: 0, positive: 1 });
+    // A missing/zero extent falls back to 1 instead of dividing by zero.
+    expect(themeBarTransform(0.5, 0).positive).toBe(0.5);
+    expect(themeBarTransform(Number.NaN, Number.NaN)).toEqual({ negative: 0, positive: 0 });
+  });
+
+  test("bars animate transform only: no inline left/width, origins at the zero line", async () => {
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    for (const bar of screen.getAllByTestId(/^theme-board-bar-(negative|positive)-/)) {
+      expect(bar.style.getPropertyValue("width")).toBe("");
+      expect(bar.style.getPropertyValue("left")).toBe("");
+      expect(bar.style.getPropertyValue("transform")).toMatch(/^scaleX\(/);
+      expect(bar.className).toContain("w-1/2");
+      expect(bar.className).toContain("inset-y-1");
+    }
+    const negative = screen.getByTestId("theme-board-bar-negative-theme-1");
+    const positive = screen.getByTestId("theme-board-bar-positive-theme-1");
+    expect(negative.className).toContain("left-0");
+    expect(negative.className).toContain("origin-right");
+    expect(positive.className).toContain("left-1/2");
+    expect(positive.className).toContain("origin-left");
+  });
+
+  test("prefers-reduced-motion snaps every bar to its target instead of animating", async () => {
+    viewport.reducedMotion = true;
+    state.groupsHandler = (params) =>
+      Promise.resolve({
+        ...groupPayload((params.period as SectorPeriod) ?? "1D"),
+        groups: groupPayload((params.period as SectorPeriod) ?? "1D").groups.map((group) => ({
+          ...group,
+          change: params.period === "1W" ? 2.8 : group.change,
+        })),
+      });
+    renderBoard();
+    await screen.findByTestId("theme-board");
+    expect(scaleOf(screen.getByTestId("theme-board-bar-positive-theme-1"))).toBeCloseTo(0.179, 3);
+
+    fireEvent.input(periodSelect(), { target: { value: "1W" } });
+    await vi.waitFor(() =>
+      expect(scaleOf(screen.getByTestId("theme-board-bar-positive-theme-1"))).toBe(1),
+    );
   });
 });

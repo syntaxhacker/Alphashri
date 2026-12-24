@@ -11,7 +11,7 @@ import {
   onMount,
   type JSX,
 } from "solid-js";
-import { Box, Button, Checkbox, Modal, Select, Switch, Text, ToolbarRow, useColorScheme, typeSize } from "@/ui";
+import { Box, Button, Checkbox, Modal, Select, Switch, Text, ToolbarRow, useColorScheme, useMediaQuery, typeSize } from "@/ui";
 import { IconArrowsMaximize } from "@/ui/icons";
 import { displaySymbol } from "@/config/tvSymbols";
 import { fetchThemeMembership } from "@/api/sector";
@@ -505,6 +505,7 @@ function MarketTreemapCanvas(props: {
   /** Painted tile logos; anything but explicit false keeps today's behaviour. */
   logosEnabled?: boolean;
 }) {
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
   let disposed = false;
@@ -680,6 +681,7 @@ function MarketTreemapCanvas(props: {
         gate: string;
         domainMin: number;
         domainMax: number;
+        motionOff: boolean;
         value: ReturnType<typeof buildStockTreemapOption>;
       }
     | undefined;
@@ -693,6 +695,7 @@ function MarketTreemapCanvas(props: {
     const infoNow = logoInfo();
     const gateNow = logoGateSignature(infoNow, readyNow, props.chartWidth, props.chartHeight);
     const domainNow = colorDomain();
+    const motionOff = reducedMotion();
     if (
       optionCache &&
       optionCache.built === builtNow &&
@@ -701,7 +704,8 @@ function MarketTreemapCanvas(props: {
       optionCache.ready === readyNow &&
       optionCache.gate === gateNow &&
       optionCache.domainMin === domainNow.min &&
-      optionCache.domainMax === domainNow.max
+      optionCache.domainMax === domainNow.max &&
+      optionCache.motionOff === motionOff
     ) {
       return optionCache.value;
     }
@@ -814,8 +818,11 @@ function MarketTreemapCanvas(props: {
       // animated frame of a full market map costs tens of ms to paint: at
       // 240ms the tween expired after ~2 painted frames, which read as a
       // snap. 500ms gives the same paint budget ~8-12 incremental frames.
-      animation: true,
-      animationDurationUpdate: 500,
+      //
+      // Reduced-motion: snap updates (no tween). The merge/lazyUpdate path
+      // stays the same; only the animation is disabled.
+      animation: !motionOff,
+      animationDurationUpdate: motionOff ? 0 : 500,
       animationEasing: "quadInOut",
       animationEasingUpdate: "quadInOut",
       levels: mainLevels,
@@ -860,6 +867,7 @@ function MarketTreemapCanvas(props: {
       gate: gateNow,
       domainMin: min,
       domainMax: max,
+      motionOff,
       // Series levels widen past the builder's declared return type here.
       value: nextOption as unknown as ReturnType<typeof buildStockTreemapOption>,
     };
@@ -1116,6 +1124,7 @@ function SectorTreemapCanvas(props: {
   testId: string;
   emptyTestId: string;
 }) {
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   let chartEl: HTMLDivElement | undefined;
   let chart: any = null;
   let disposed = false;
@@ -1194,12 +1203,14 @@ function SectorTreemapCanvas(props: {
         ready: boolean;
         width: number | undefined;
         height: number | undefined;
+        motionOff: boolean;
         value: ReturnType<typeof buildSectorTreemapOption>["option"];
       }
     | undefined;
   const coloredOption = createMemo(() => {
     const { min, max } = colorDomain();
     const readyNow = logosReady() && props.logosEnabled !== false;
+    const motionOff = reducedMotion();
     if (
       coloredCache &&
       coloredCache.option === props.option &&
@@ -1208,7 +1219,8 @@ function SectorTreemapCanvas(props: {
       coloredCache.max === max &&
       coloredCache.ready === readyNow &&
       coloredCache.width === props.chartWidth &&
-      coloredCache.height === props.chartHeight
+      coloredCache.height === props.chartHeight &&
+      coloredCache.motionOff === motionOff
     ) {
       return coloredCache.value;
     }
@@ -1468,10 +1480,21 @@ function SectorTreemapCanvas(props: {
       props.option.tooltip as TreemapTooltip | undefined,
       (symbol) => priceBySymbol().get(symbol),
     );
+    const mainSeries = {
+      ...props.option.series[0],
+      data,
+      // Same policy as the flat canvas: respect reduced-motion by disabling the
+      // treemap update tween. Root updates still merge/lazyUpdate; drilled
+      // views still snap via notMerge below.
+      animation: !motionOff,
+      animationDurationUpdate: motionOff ? 0 : 500,
+      animationEasing: "quadInOut",
+      animationEasingUpdate: "quadInOut",
+    };
     const nextOption = {
       ...props.option,
       ...(tooltip ? { tooltip } : {}),
-      series: [{ ...props.option.series[0], data }, logoSeries],
+      series: [mainSeries, logoSeries],
     } as ReturnType<typeof buildSectorTreemapOption>["option"];
     coloredCache = {
       option: props.option,
@@ -1481,6 +1504,7 @@ function SectorTreemapCanvas(props: {
       ready: readyNow,
       width: props.chartWidth,
       height: props.chartHeight,
+      motionOff,
       value: nextOption,
     };
     return nextOption;

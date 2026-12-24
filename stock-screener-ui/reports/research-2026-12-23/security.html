@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security Audit — Alphashri @ f14fb0a3e</title>
+<style>
+:root{--bg:#0b0e13;--panel:#12161d;--raised:#1a202a;--line:#28303c;--ink:#e6eaf0;--muted:#96a1b2;--dim:#667386;
+--high:#e5484d;--high-bg:#3a1416;--med:#e8a33d;--med-bg:#3a2a0e;--low:#4b8eda;--low-bg:#0f2438;
+--ok:#2f9e6b;--ok-bg:#0e2a1d;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:#7cb3ff}
+.wrap{max-width:1100px;margin:0 auto;padding:34px 26px 70px}
+.hero{border:1px solid var(--line);border-radius:12px;background:linear-gradient(180deg,#161b24,#10141b);padding:24px 26px}
+.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+h1{font-size:24px;margin:0 0 6px;letter-spacing:-.01em}
+.meta{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.chip{font-family:var(--mono);font-size:11px;border:1px solid var(--line);background:var(--raised);color:var(--muted);border-radius:999px;padding:3px 9px}
+.dash{display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:center;margin-top:20px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:12px 14px}
+.tile .n{font-size:24px;font-weight:700;line-height:1}
+.tile .l{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin-top:5px}
+.tile.high .n{color:var(--high)}.tile.med .n{color:var(--med)}.tile.low .n{color:var(--low)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.charts{display:grid;grid-template-columns:1.4fr 1fr;gap:14px;margin:16px 0}
+.chart{padding:14px 16px 8px}
+.chart h2,.sec h2{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 10px;font-weight:700}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--muted);margin-bottom:6px;flex-wrap:wrap}
+.sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.matrix{border-collapse:collapse;width:100%;font-size:12px}
+.matrix th,.matrix td{padding:6px 8px;text-align:center;border-bottom:1px solid var(--line)}
+.matrix th{color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
+.matrix td:first-child,.matrix th:first-child{text-align:left}
+.matrix tr:last-child td{border-bottom:0}
+.c{display:inline-block;min-width:22px;border-radius:5px;padding:1px 6px;font-weight:700;font-family:var(--mono);font-size:11px}
+.c.high{color:#ffb4b6;background:var(--high-bg)}.c.med{color:#ffd08a;background:var(--med-bg)}.c.low{color:#a9cdff;background:var(--low-bg)}.c.zero{color:var(--dim)}
+.rows{display:flex;flex-direction:column;gap:8px}
+details.row{background:var(--panel);border:1px solid var(--line);border-radius:9px;overflow:hidden}
+details.row[open]{border-color:#3a4557}
+summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px}
+summary::-webkit-details-marker{display:none}
+.badge{font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;border-radius:4px;padding:2px 7px}
+.badge.high{color:#ffb4b6;background:var(--high-bg);border:1px solid #5b1b1e}
+.badge.med{color:#ffd08a;background:var(--med-bg);border:1px solid #5a3a0c}
+.badge.low{color:#a9cdff;background:var(--low-bg);border:1px solid #173b5e}
+.fid{font-family:var(--mono);font-size:12px;color:var(--dim);min-width:44px}
+.ttl{font-weight:600;font-size:13.5px}
+.ev{display:flex;gap:5px;flex-wrap:wrap;margin-left:auto}
+.ev code{font-family:var(--mono);font-size:11px;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:1px 6px;color:#b9c4d4}
+.detail{padding:4px 16px 16px;border-top:1px solid var(--line);font-size:13px;color:#c3ccda}
+.detail h3{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
+.detail p{margin:0 0 8px;max-width:95ch}
+.detail ul{margin:0;padding-left:18px}
+.detail li{margin:0 0 5px}
+.detail code{font-family:var(--mono);font-size:11.5px;background:var(--raised);border:1px solid var(--line);border-radius:4px;padding:0 4px;white-space:nowrap}
+.detail table{width:100%;border-collapse:collapse;font-size:12.5px}
+.detail th,.detail td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+.detail th{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.detail tr:last-child td{border-bottom:0}
+footer{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);color:var(--dim);font-size:12px}
+@media(max-width:800px){.charts{grid-template-columns:1fr}.dash{grid-template-columns:1fr}.ev{margin-left:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <p class="eyebrow">Security audit · read-only</p>
+  <h1>Alphashri security dashboard</h1>
+  <div class="meta">
+    <span class="chip">Alphashri</span>
+    <span class="chip">commit f14fb0a3e</span>
+    <span class="chip">188 MB worktree</span>
+    <span class="chip">~2,100 Python · ~3,000 TS/TSX</span>
+    <span class="chip">2026-12-23</span>
+    <span class="chip">manual review + bandit + grep + secrets guard</span>
+  </div>
+  <div class="dash">
+    <svg viewBox="0 0 132 132" width="132" height="132" role="img" aria-label="Findings by severity: 0 high, 5 medium, 7 low">
+      <circle cx="66" cy="66" r="50" fill="none" stroke="#1a202a" stroke-width="15"/>
+      <g transform="rotate(-90 66 66)">
+        <circle pathLength="100" cx="66" cy="66" r="50" fill="none" stroke="#e8a33d" stroke-width="15" stroke-dasharray="41.7 58.3" stroke-dashoffset="0"/>
+        <circle pathLength="100" cx="66" cy="66" r="50" fill="none" stroke="#4b8eda" stroke-width="15" stroke-dasharray="58.3 41.7" stroke-dashoffset="-41.7"/>
+      </g>
+      <text x="66" y="63" text-anchor="middle" font-size="26" font-weight="700" fill="#e6eaf0" font-family="system-ui">12</text>
+      <text x="66" y="80" text-anchor="middle" font-size="9" letter-spacing="1" fill="#96a1b2" font-family="system-ui">FINDINGS</text>
+    </svg>
+    <div class="tiles">
+      <div class="tile"><div class="n">12</div><div class="l">Total</div></div>
+      <div class="tile high"><div class="n">0</div><div class="l">High</div></div>
+      <div class="tile med"><div class="n">5</div><div class="l">Medium</div></div>
+      <div class="tile low"><div class="n">7</div><div class="l">Low</div></div>
+      <div class="tile"><div class="n">4</div><div class="l">Areas</div></div>
+      <div class="tile"><div class="n">0</div><div class="l">Committed secrets</div></div>
+    </div>
+  </div>
+</header>
+
+<div class="charts">
+  <div class="panel chart">
+    <h2>Findings by area and severity</h2>
+    <div class="legend">
+      <span><span class="sw" style="background:#e8a33d"></span>Medium</span>
+      <span><span class="sw" style="background:#4b8eda"></span>Low</span>
+    </div>
+    <svg viewBox="0 0 720 172" width="100%" role="img" aria-label="Stacked bars: Auth and session 5 (1 medium, 4 low), Aux services 2 medium, Credentials and deps 2 medium, API and config 3 low">
+      <g font-family="system-ui" font-size="12" fill="#e6eaf0">
+        <text x="0" y="46">Auth/session</text>
+        <text x="0" y="91">Aux services</text>
+        <text x="0" y="136">Creds/deps</text>
+      </g>
+      <g>
+        <rect x="100" y="30" width="30" height="22" fill="#e8a33d" rx="2"/>
+        <rect x="130" y="30" width="120" height="22" fill="#4b8eda" rx="2"/>
+        <text x="260" y="46" font-family="system-ui" font-size="12" fill="#96a1b2">5</text>
+        <rect x="100" y="75" width="60" height="22" fill="#e8a33d" rx="2"/>
+        <text x="170" y="91" font-family="system-ui" font-size="12" fill="#96a1b2">2</text>
+        <rect x="100" y="120" width="60" height="22" fill="#e8a33d" rx="2"/>
+        <text x="170" y="136" font-family="system-ui" font-size="12" fill="#96a1b2">2</text>
+      </g>
+      <line x1="100" y1="20" x2="100" y2="152" stroke="#28303c"/>
+      <g font-family="system-ui" font-size="10" fill="#667386">
+        <text x="97" y="166">0</text><text x="127" y="166">1</text><text x="157" y="166">2</text><text x="187" y="166">3</text><text x="217" y="166">4</text><text x="247" y="166">5</text>
+      </g>
+    </svg>
+    <p style="font-size:11px;color:#667386;margin:6px 0 0">API &amp; config (3 low) not shown in the 3-row preview above; see matrix.</p>
+  </div>
+  <div class="panel chart">
+    <h2>Area × severity</h2>
+    <table class="matrix">
+      <tr><th>Area</th><th>High</th><th>Med</th><th>Low</th><th>Σ</th></tr>
+      <tr><td>Auth/session</td><td><span class="c zero">0</span></td><td><span class="c med">1</span></td><td><span class="c low">4</span></td><td>5</td></tr>
+      <tr><td>Aux services</td><td><span class="c zero">0</span></td><td><span class="c med">2</span></td><td><span class="c zero">0</span></td><td>2</td></tr>
+      <tr><td>Creds/deps</td><td><span class="c zero">0</span></td><td><span class="c med">2</span></td><td><span class="c zero">0</span></td><td>2</td></tr>
+      <tr><td>API/config</td><td><span class="c zero">0</span></td><td><span class="c zero">0</span></td><td><span class="c low">3</span></td><td>3</td></tr>
+    </table>
+  </div>
+</div>
+
+<h2 class="sec">Findings</h2>
+<div class="rows">
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">SEC-01</span><span class="ttl">App JWT leaks via WebSocket query string; WS auth ignores revocation</span><span class="ev"><code>stock-screener-ui/api/reports_api/nifty_ws.py:316–335</code><code>stock-screener-ui/api/log_redaction.py:33</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/reports_api/nifty_ws.py:316-335</code> — <code>_require_ws_auth()</code> validates only JWT signature/expiry and <code>type == "access"</code>; no user-active or session check.</li>
+      <li><code>stock-screener-ui/api/reports_api/nifty_ws.py:467-470</code> and <code>stock-screener-ui/api/reports_api/fyers_ws.py:413-416</code> — token accepted as a <code>?token=</code> query parameter.</li>
+      <li><code>stock-screener-ui/src/pages/report/niftyStreamSolid.ts:178</code>, <code>stock-screener-ui/src/hooks/useFyersTickStream.ts:39-42</code> — the browser puts the JWT in the WS URL.</li>
+      <li><code>stock-screener-ui/api/broker_hub/adapters/base.py:76-79</code> and <code>stock-screener-ui/api/log_redaction.py:33</code> — redaction covers <code>Bearer …</code> and header/cookie assignments, not a bare <code>?token=</code> JWT; uvicorn logs the query string on the WS handshake.</li>
+    </ul>
+    <h3>Exposure</h3>
+    <p>Anyone reading logs, exports or backups obtains a 24-hour bearer token; a logged-out or revoked session still streams data.</p>
+    <h3>Fix</h3>
+    <p>Authenticate WS via <code>Authorization</code> header or short-lived one-time ticket (or <code>Sec-WebSocket-Protocol</code>), validate <code>sid</code> against <code>UserSession</code> like <code>get_current_user</code>, and redact query tokens in logs.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">SEC-02</span><span class="ttl">Unauthenticated TradingView webhooks execute trading logic</span><span class="ev"><code>upstox_trader/screeners/tv_webhook_handler.py:412–426</code><code>upstox_trader/screeners/alerts/tv_alerts_core.py:454</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>upstox_trader/screeners/tv_webhook_handler.py:412-426</code> — <code>POST /webhook</code> processes BUY/LONG/SELL/SHORT JSON with no secret, signature or source check; bound to localhost at <code>:447</code>.</li>
+      <li><code>upstox_trader/screeners/tv_webhook_server.py:33</code> and <code>upstox_trader/screeners/tv_webhook_server.py:82</code> — same unauthenticated webhook pattern.</li>
+      <li><code>upstox_trader/screeners/alerts/tv_alerts_core.py:454</code> and <code>upstox_trader/screeners/alerts/tv_alerts_core.py:528</code> — alert webhook plus an unauthenticated <code>/shutdown</code> at <code>:503</code>.</li>
+    </ul>
+    <h3>Exposure</h3>
+    <p>Any local process, or anyone reaching a forwarded/ngrok port, can inject positions, flip alerts or shut the service down; TradingView payloads carry no signature.</p>
+    <h3>Fix</h3>
+    <p>Require a shared secret/HMAC in body or header, bind explicitly to <code>127.0.0.1</code>, gate <code>/shutdown</code> on a local-only check; no tunnel exposure without the secret.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">SEC-03</span><span class="ttl">Flask apps run Werkzeug debugger on all interfaces</span><span class="ev"><code>historical_sector_cycles/sector_contributors_api.py:371</code><code>tv_test/tradingview_webhook.py:97</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>historical_sector_cycles/sector_contributors_api.py:371</code> — <code>app.run(host='0.0.0.0', port=5555, debug=True)</code>.</li>
+      <li><code>tv_test/tradingview_webhook.py:97</code> — <code>app.run(host='0.0.0.0', port=5000, debug=True)</code>; its <code>/webhook</code> (<code>:28-55</code>) also logs arbitrary attacker JSON.</li>
+    </ul>
+    <h3>Exposure</h3>
+    <p>If the port is reachable, an induced exception opens the interactive Werkzeug console; a brute-forced/derived PIN gives arbitrary code execution on the host.</p>
+    <h3>Fix</h3>
+    <p>Run with <code>debug=False</code> behind a production WSGI server and bind to <code>127.0.0.1</code> unless LAN exposure is deliberate.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">SEC-04</span><span class="ttl">Broker tokens stored plaintext; live cookie file not ignored</span><span class="ev"><code>stock-screener-ui/db/models/broker.py:23</code><code>upstox_trader/config_and_utils/token_manager.py:55–60</code><code>stock-screener-ui/AGENTS.md:171</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/db/models/broker.py:23</code> and <code>stock-screener-ui/db/models/broker.py:25</code> — <code>access_token</code> / <code>refresh_token</code> are plain <code>Text</code> columns (SQLite, local daily backups).</li>
+      <li><code>upstox_trader/config_and_utils/token_manager.py:55-60</code> — writes token metadata to disk with default umask, no <code>chmod 0600</code>.</li>
+      <li><code>stock-screener-ui/AGENTS.md:171</code> documents a live <code>tv_cookies.txt</code> at repo root as untracked <em>and not gitignored</em>; <code>.gitignore:45-47</code> / <code>stock-screener-ui/.gitignore:65-70</code> have no <code>tv_cookies</code> entry.</li>
+    </ul>
+    <h3>Exposure</h3>
+    <p>Read access to the DB, a backup copy, or an accidental <code>git add -A</code> yields broker/TradingView sessions (order-capable where applicable).</p>
+    <h3>Fix</h3>
+    <p>Encrypt tokens at rest with a key outside the DB (env/KMS/keyring), write token files <code>0600</code>, gitignore and delete <code>tv_cookies.txt</code>, rotate anything possibly committed.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge med">Medium</span><span class="fid">SEC-05</span><span class="ttl">Dependencies unpinned, no lockfile, dead mutable git ref</span><span class="ev"><code>stock-screener-ui/api/requirements.txt:1–57</code><code>stock-screener-ui/package.json:64</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/requirements.txt:1-57</code> — every runtime dep uses <code>&gt;=</code> (no upper bound, no hash); <code>:31</code> pulls <code>rookiepy</code>; <code>:35</code> is <code>preciz @ git+…@cli-sdk</code>, a ref that no longer exists (documented at <code>stock-screener-ui/AGENTS.md:149</code>).</li>
+      <li><code>requirements.txt:1-13</code> — same pattern; only <code>pandas-ta</code> pinned.</li>
+      <li><code>stock-screener-ui/AGENTS.md:768</code> — the repo has no <code>uv.lock</code>.</li>
+      <li><code>stock-screener-ui/package.json:64</code>, <code>:76</code>, <code>:104</code> — JS deps use <code>^</code> ranges (mitigated by the committed <code>bun.lock</code>).</li>
+    </ul>
+    <h3>Exposure</h3>
+    <p>Reinstall can silently pull a compromised or breaking release (incl. auth/crypto/HTTP); builds are not reproducible; the dead ref fails a clean install.</p>
+    <h3>Fix</h3>
+    <p>Commit a <code>uv.lock</code> (or hashed pinned requirements), pin exact versions, move the <code>preciz</code> dependency to an immutable commit, audit regularly.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">SEC-06</span><span class="ttl">Credentialed CORS from wildcard origin families</span><span class="ev"><code>config.py:42–46</code><code>stock-screener-ui/api_server_fastapi.py:3110–3124</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>config.py:42-46</code> — default patterns include <code>https://*.app.github.dev</code>, <code>http://localhost:*</code>, <code>http://192.168.*.*:*</code>.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:3110-3124</code> — allowed origins receive <code>Access-Control-Allow-Credentials: true</code>.</li>
+    </ul>
+    <h3>Exposure</h3>
+    <p>Any page on any GitHub Codespace origin (or LAN service) can make credentialed cross-origin requests and read responses; today only the Fyers OAuth state cookie flow (<code>brokers.py:250-258</code>) is affected, future cookie use would be exposed.</p>
+    <h3>Fix</h3>
+    <p>Exact origin allowlist per environment, scope the Codespaces pattern to the current host, drop <code>allow-credentials</code> unless a cookie flow needs it.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">SEC-07</span><span class="ttl">Open registration burns bcrypt; weak password floor; seeded admin</span><span class="ev"><code>stock-screener-ui/api/auth.py:701–741</code><code>stock-screener-ui/scripts/seed_qa_data.py:286–290</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/auth.py:701-741</code> — <code>POST /api/auth/register</code> is public and not rate-limited (limiter applied only to selected routes).</li>
+      <li><code>stock-screener-ui/api/auth.py:42-43</code> — minimum password length 8; <code>:492-498</code> runs bcrypt cost 12 for every registration/duplicate check.</li>
+      <li><code>stock-screener-ui/scripts/seed_qa_data.py:23-26</code> and <code>stock-screener-ui/scripts/seed_qa_data.py:286-290</code> — QA account with a dev-default password, elevated to admin when the seed runs.</li>
+    </ul>
+    <h3>Exposure</h3>
+    <p>Unauthenticated clients can create unlimited accounts and burn CPU on bcrypt (DoS against a 2-vCPU host); a seeded deployment inherits a known admin credential; weak passwords accepted without breach checks.</p>
+    <h3>Fix</h3>
+    <p>Rate-limit <code>/register</code>, add email verification/captcha, raise the policy (length + compromised-password check), require <code>QA_USER_PASSWORD</code> outside dev and never auto-elevate in production.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">SEC-08</span><span class="ttl">Login throttling is in-process only</span><span class="ev"><code>stock-screener-ui/api/auth.py:185–187</code><code>stock-screener-ui/api/auth.py:252–280</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/auth.py:185-187</code> — failure counters live in a module-level dict.</li>
+      <li><code>stock-screener-ui/api/auth.py:252-280</code> — sliding window is per process; restarts clear it and each worker keeps its own count.</li>
+    </ul>
+    <h3>Exposure</h3>
+    <p>Credential stuffing multiplies by worker count and resets on restart; a slow distributed attempt never hits the per-account limit.</p>
+    <h3>Fix</h3>
+    <p>Back the counters with Redis (shared across workers); keep the trusted-proxy IP logic that already exists at <code>auth.py:216-239</code>.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">SEC-09</span><span class="ttl">Global controls and heavy compute open to any authenticated user</span><span class="ev"><code>stock-screener-ui/docs/DEFERRED_FOLLOWUPS.md:53</code><code>stock-screener-ui/api/backtest_routes.py:522–526</code><code>stock-screener-ui/api/orderflow/router.py:55–89</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/docs/DEFERRED_FOLLOWUPS.md:53</code> — tracks the open item “Unauthenticated compute POST gating” (C1); named endpoints now require login, but not a role or quota.</li>
+      <li><code>stock-screener-ui/api/backtest_routes.py:522-526</code>, <code>stock-screener-ui/api/strategy_runner_api.py:63-64</code> — heavy compute behind plain <code>get_current_user</code>.</li>
+      <li><code>stock-screener-ui/api/orderflow/router.py:55-89</code> — any authenticated user can start/stop the shared order-flow recorder, changing global state.</li>
+    </ul>
+    <h3>Exposure</h3>
+    <p>With open registration (SEC-07), an anonymous attacker can exhaust CPU/RAM with backtests or toggle shared recorders, degrading the operator's trading session.</p>
+    <h3>Fix</h3>
+    <p>Require admin (or configured owner) for global controls, add per-user quotas/queues for compute, consider disabling self-registration on single-operator deployments.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">SEC-10</span><span class="ttl">SSRF guard has documented DNS-rebinding TOCTOU window</span><span class="ev"><code>moneycontrol-scraper/news_ssrf.py:8–14</code><code>moneycontrol-scraper/news_ssrf.py:113–132</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>moneycontrol-scraper/news_ssrf.py:8-14</code> — the module documents the residual: validation resolves DNS, then the HTTP client resolves again.</li>
+      <li><code>moneycontrol-scraper/news_ssrf.py:113-132</code> — every resolved IP is checked against private/loopback ranges, but the validated IP is not pinned for the connection.</li>
+    </ul>
+    <h3>Exposure</h3>
+    <p>A TTL-0 hostname alternating public/private answers could pass validation and connect internally, reaching metadata or LAN services (<code>news_fetch.py:39-58</code>).</p>
+    <h3>Fix</h3>
+    <p>Pin the resolved IP for the connection (e.g. curl <code>--resolve</code> preserving Host/SNI), or enforce an egress policy denying private ranges.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">SEC-11</span><span class="ttl">No security headers or host/HTTPS hardening; docs public</span><span class="ev"><code>stock-screener-ui/api_server_fastapi.py:3107–3130</code><code>stock-screener-ui/AGENTS.md:645</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api_server_fastapi.py:3107-3130</code> — only CORS and GZip middleware; no TrustedHost, HTTPS redirect or header middleware (<code>X-Content-Type-Options</code>, frame options, CSP, HSTS).</li>
+      <li><code>stock-screener-ui/AGENTS.md:645</code> — <code>/docs</code>, <code>/redoc</code> and <code>/openapi.json</code> are intentionally public in production.</li>
+    </ul>
+    <h3>Exposure</h3>
+    <p>Schema disclosure lowers the cost of probing 280+ operations; missing headers leave browser-facing responses open to MIME sniffing, framing and referrer leakage.</p>
+    <h3>Fix</h3>
+    <p>Small middleware for <code>nosniff</code>, <code>X-Frame-Options: DENY</code>, <code>Referrer-Policy</code>, HSTS when TLS; gate docs behind a flag if public schema is not required.</p>
+  </div>
+</details>
+
+<details class="row">
+  <summary><span class="badge low">Low</span><span class="fid">SEC-12</span><span class="ttl">OAuth state cookie Secure flag depends on request scheme</span><span class="ev"><code>stock-screener-ui/api/brokers.py:250–258</code><code>stock-screener-ui/api/brokers.py:270–274</code></span></summary>
+  <div class="detail">
+    <h3>Evidence</h3>
+    <ul>
+      <li><code>stock-screener-ui/api/brokers.py:250-258</code> — <code>secure=request.url.scheme == "https"</code>.</li>
+      <li><code>stock-screener-ui/api/brokers.py:270-274</code> — the callback compares the cookie with the <code>state</code> query parameter.</li>
+    </ul>
+    <h3>Exposure</h3>
+    <p>Behind a TLS-terminating proxy the app sees <code>http</code>, so the state cookie lacks <code>Secure</code> and can cross a plaintext hop; an on-path attacker could read or fixate it and influence the callback (login CSRF on the shared broker account).</p>
+    <h3>Fix</h3>
+    <p>Honour <code>X-Forwarded-Proto</code> only from trusted proxies, or set <code>secure=True</code> whenever the deployment is not explicitly local.</p>
+  </div>
+</details>
+
+</div>
+
+<details style="margin-top:18px">
+  <summary style="cursor:pointer;color:#96a1b2;font-size:12px;padding:8px 2px">Category coverage (collapsed)</summary>
+  <div class="panel" style="padding:12px 16px;margin-top:6px">
+  <table>
+    <tr><th style="width:22%">Category</th><th style="width:16%">Result</th><th>Evidence</th></tr>
+    <tr><td>Secrets in code, logs, fixtures</td><td style="color:#2f9e6b;font-weight:700">No committed secret</td><td>Secrets guard passed (<code>tests/test_no_committed_secrets.py</code>, 3 passed). <code>.env.production</code> tracked but public VITE URLs only; <code>.env.example</code> JWT is a placeholder. No token values logged. Residuals: SEC-01, SEC-04.</td></tr>
+    <tr><td>Path traversal</td><td style="color:#2f9e6b;font-weight:700">Guarded</td><td><code>api/paper/chart_cache.py:49-71</code> validates segments and containment; <code>api/reports_api/report_io.py:184-196</code> enforces a symbol charset; <code>api/pattern_images.py:181-193</code> derives the filename server-side.</td></tr>
+    <tr><td>Command injection</td><td style="color:#2f9e6b;font-weight:700">None in live paths</td><td>Subprocess calls use argument lists (<code>api/admin_routes.py:349-384</code>, <code>api/paper/bot_control.py:139-147</code>). Bandit shell hits are <code>os.system('clear')</code> noise plus one <code>shell=True</code> in <code>upstox_trader/tests/test_runner.py:28</code> (test code).</td></tr>
+    <tr><td>SQL injection</td><td style="color:#2f9e6b;font-weight:700">None found</td><td>SQLAlchemy/parameterized throughout. F-string SQL only interpolates constant identifiers (<code>api/agri/store.py:181-184</code>, <code>api/agri/store.py:353-437</code>; <code>scripts/dump_prod_to_local.py:20-46</code>) or generated <code>?</code> placeholders (<code>api/paper/live_stream.py:164</code>); values bound.</td></tr>
+    <tr><td>SSRF</td><td style="color:#e8a33d;font-weight:700">Guarded, residual</td><td>News URLs pass scheme/host/IP checks on every redirect (<code>moneycontrol-scraper/news_ssrf.py:83-132</code>); logo fetch uses a fixed TradingView host with validated slug (<code>api/logo_store.py:18</code>, <code>:84-85</code>, <code>:232-235</code>). Residual: SEC-10.</td></tr>
+    <tr><td>Authn / authz per router</td><td style="color:#e8a33d;font-weight:700">Solid, some gaps</td><td>Every mutating route outside <code>/api/auth/*</code> has an auth dependency; ownership scoped for bots (<code>api/bots_api/bot_config.py:75</code>), paper trades (<code>api/paper/history.py:194-197</code>), backtests (<code>api/backtest_routes.py:950-967</code>), strategies (<code>api/strat_api/strat_query.py:116-155</code>). Gaps: SEC-01, SEC-07, SEC-09. <code>/api/reports/*</code> market reads intentionally public.</td></tr>
+    <tr><td>CORS / permissions</td><td style="color:#e8a33d;font-weight:700">See SEC-06</td><td>Dynamic CORS echoes allowed origins with credentials (<code>api_server_fastapi.py:3107-3126</code>).</td></tr>
+    <tr><td>Unsafe deserialization</td><td style="color:#2f9e6b;font-weight:700">No reachable sink</td><td><code>pickle.load</code> reads only local cache files under validated paths (<code>api/paper/chart_cache.py:157-176</code>, <code>chart_patterns/candles.py:556-569</code>); no network-controlled pickle/YAML-load.</td></tr>
+    <tr><td>Dependency pins</td><td style="color:#e8a33d;font-weight:700">See SEC-05</td><td>Unpinned Python deps, no lockfile, dead git ref; JS locked via <code>bun.lock</code>.</td></tr>
+    <tr><td>File uploads</td><td style="color:#2f9e6b;font-weight:700">Hardened</td><td><code>api/pattern_images.py:58-65</code> whitelists raster types (SVG excluded), caps 2 MB (<code>:65</code>, <code>:188-190</code>), admin-only (<code>:173-177</code>), served with <code>nosniff</code> (<code>:125-132</code>).</td></tr>
+    <tr><td>Cookie / session handling</td><td style="color:#e8a33d;font-weight:700">Good, one flag</td><td>Refresh rotation single-use with replay family revocation (<code>api/auth.py:395-433</code>); pinned JWT algorithm (<code>api/auth.py:583-593</code>); access tokens tied to sessions (<code>:664-666</code>). Cookie issue: SEC-12.</td></tr>
+    <tr><td>Log redaction</td><td style="color:#e8a33d;font-weight:700">Partial</td><td>Broker/transport errors redacted on watched handlers (<code>api/log_redaction.py:47-54</code>, <code>api/broker_hub/adapters/base.py:95-106</code>); bare JWTs in URLs not covered (SEC-01).</td></tr>
+  </table>
+  </div>
+</details>
+
+<details style="margin-top:10px">
+  <summary style="cursor:pointer;color:#96a1b2;font-size:12px;padding:8px 2px">Accepted by design / not findings (collapsed)</summary>
+  <div class="panel" style="padding:12px 16px;margin-top:6px">
+    <ul style="margin:0;padding-left:18px;font-size:13px;color:#c3ccda">
+      <li><code>config.py:83-111</code> — the public development JWT secret is used only in explicitly dev/test environments; elsewhere a missing secret is a startup error.</li>
+      <li><code>stock-screener-ui/api_server_fastapi.py:3153-3158</code> and the chart-pattern reads are intentionally public; <code>/api/market/snapshot</code> is app-auth gated per <code>AGENTS.md:554</code>.</li>
+      <li><code>moneycontrol-scraper/dump.rdb</code> is a 670-byte metadata-only Redis dump; no key/value content of security interest.</li>
+      <li>Bandit's 2,014 raw hits are dominated by test/CLI noise (assert usage, try/except pass, <code>os.system('clear')</code>); the security-relevant subset is covered above.</li>
+    </ul>
+  </div>
+</details>
+
+<footer>
+  Alphashri · security audit · read-only · f14fb0a3e · 2026-12-23 · evidence cited as file:line only; no credentials reproduced
+</footer>
+
+</div>
+</body>
+</html>

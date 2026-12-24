@@ -28,6 +28,7 @@ import { SymbolLink } from "@/components/common/SymbolLink";
 import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { marketColorRampCss, marketTileColor } from "./marketTreemap";
 import { robustScaleMax } from "./vis/visScale";
+import { BarSpringBank } from "./themeBarSprings";
 import { fetchSectorGroups } from "@/api/sector";
 import { fetchThemeDetail } from "@/api/rotation";
 import type { SectorGroup, SectorPeriod } from "@/types/sector";
@@ -69,7 +70,7 @@ const finite = (value: unknown): number =>
 /**
  * Heatmap-tab red → neutral → green ramp with a square-root move. A small
  * signed change stays visible beside a large one; zero is the ramp midpoint.
- * Bar *length* stays linear (themeBarGeometry) — only the fill is curved.
+ * Bar *length* stays linear (themeBarTransform) — only the fill is curved.
  */
 export function themeBarColor(change: number, extent: number): string {
   const value = finite(change);
@@ -78,14 +79,23 @@ export function themeBarColor(change: number, extent: number): string {
   return marketTileColor(curved, -span, span);
 }
 
-/** Zero-centred bar: each half-track is 50% of the track, scaled to max |change|. */
-export function themeBarGeometry(change: number, extent: number): { left: string; width: string } {
+export interface ThemeBarScale {
+  /** Scale for the left half-track (negative change), 0..1. */
+  negative: number;
+  /** Scale for the right half-track (positive change), 0..1. */
+  positive: number;
+}
+
+/**
+ * Zero-centred bar as per-half scales: each half-track is 50% of the track,
+ * scaled to max |change|. Both halves render full size and animate with
+ * `transform: scaleX()`, so a data update never relayouts the row.
+ */
+export function themeBarTransform(change: number, extent: number): ThemeBarScale {
   const span = Number.isFinite(extent) && extent > 0 ? extent : 1;
-  const t = Math.min(Math.abs(finite(change)) / span, 1);
-  const width = `${(t * 50).toFixed(3)}%`;
-  return finite(change) < 0
-    ? { left: `${(50 - t * 50).toFixed(3)}%`, width }
-    : { left: "50%", width };
+  const value = finite(change);
+  const t = Math.min(Math.abs(value) / span, 1);
+  return value < 0 ? { negative: t, positive: 0 } : { negative: 0, positive: t };
 }
 
 /**
@@ -229,7 +239,15 @@ export function ThemeBoard(props: VisRenderProps) {
   const [boardAtBottom, setBoardAtBottom] = createSignal(false);
   const [boardOverflows, setBoardOverflows] = createSignal(false);
   const desktop = useMediaQuery("(min-width: 900px)", true);
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const detailId = createUniqueId();
+
+  // One spring bank for every row bar: a data update retargets transform-only
+  // halves, so no row relayouts, and the loop only runs while the board is on
+  // screen, the tab is visible and something is still moving.
+  const barBank = new BarSpringBank();
+  createEffect(() => barBank.setReduced(reducedMotion()));
+  onCleanup(() => barBank.dispose());
 
   let listController: AbortController | null = null;
   let detailController: AbortController | null = null;
@@ -356,6 +374,8 @@ export function ThemeBoard(props: VisRenderProps) {
   // Backend groups are the only board source: an empty payload is an honest
   // empty state, never a client-side recompute from the snapshot rows.
   const displayGroups = createMemo(() => groups());
+  /** Stale-while-revalidate: once rows are painted, a refetch keeps them up. */
+  const hasGroups = () => displayGroups().length > 0;
 
   const rows = createMemo(() =>
     [...displayGroups()].sort(
@@ -514,6 +534,10 @@ export function ThemeBoard(props: VisRenderProps) {
       className="min-w-0 min-h-0 max-h-full shrink flex flex-col overflow-y-auto overflow-x-hidden gap-0.5 px-2 py-1 min-[900px]:gap-1 min-[900px]:p-2"
       style={{ "background-color": VIZ_PANEL }}
       data-testid="theme-board"
+      ref={(el: HTMLElement) => {
+        barBank.attach(el);
+        onCleanup(() => barBank.detach());
+      }}
       onScroll={(event: Event) => {
         const el = event.currentTarget as HTMLElement;
         scheduleBoardMeasure(el);
@@ -622,7 +646,13 @@ export function ThemeBoard(props: VisRenderProps) {
           const marked = () => selectedKey() !== null && themeSlug(group()) === selectedKey();
           const rawChange = () => group().change;
           const change = () => finite(rawChange());
-          const geometry = () => themeBarGeometry(change(), extent());
+          const barTransform = () => themeBarTransform(change(), extent());
+          const barKey = (half: "negative" | "positive") => `${rowKey}:${half}`;
+          createEffect(() => {
+            const halves = barTransform();
+            barBank.setTarget(barKey("negative"), halves.negative);
+            barBank.setTarget(barKey("positive"), halves.positive);
+          });
           const changeTone = () => {
             const value = rawChange();
             if (typeof value !== "number") return VIZ_MUTED;
@@ -689,13 +719,25 @@ export function ThemeBoard(props: VisRenderProps) {
                   className="theme-board-bar-tick absolute inset-y-0 w-px"
                   style={{ left: "75%", "background-color": VIZ_GRID }}
                 />
+                {/* Two full-size half-track bars scaled from the zero line:
+                    updates only write transform, never left/width, so the
+                    row never relayouts. */}
                 <Box
-                  data-testid={`theme-board-bar-${key()}`}
-                  className="absolute inset-y-1 rounded-fin"
-                  style={{
-                    left: geometry().left,
-                    width: geometry().width,
-                    "background-color": themeBarColor(change(), extent()),
+                  data-testid={`theme-board-bar-negative-${key()}`}
+                  className="absolute inset-y-1 left-0 w-1/2 origin-right rounded-fin"
+                  style={{ "background-color": themeBarColor(change(), extent()) }}
+                  ref={(el: HTMLElement) => {
+                    barBank.register(barKey("negative"), el, barTransform().negative);
+                    onCleanup(() => barBank.unregister(barKey("negative"), el));
+                  }}
+                />
+                <Box
+                  data-testid={`theme-board-bar-positive-${key()}`}
+                  className="absolute inset-y-1 left-1/2 w-1/2 origin-left rounded-fin"
+                  style={{ "background-color": themeBarColor(change(), extent()) }}
+                  ref={(el: HTMLElement) => {
+                    barBank.register(barKey("positive"), el, barTransform().positive);
+                    onCleanup(() => barBank.unregister(barKey("positive"), el));
                   }}
                 />
               </Box>
@@ -770,9 +812,12 @@ export function ThemeBoard(props: VisRenderProps) {
     <Box
       className="flex flex-1 min-h-0 min-w-0 flex-col"
       data-testid="theme-board-board-region"
+      aria-busy={loading() ? "true" : "false"}
     >
+      {/* Skeleton only before the first rows exist; a refetch keeps the board
+          mounted so incoming data retargets the bar springs in place. */}
       <Show
-        when={!loading()}
+        when={!loading() || hasGroups()}
         fallback={
           <Box
             className="flex-1 min-w-0 min-h-0 flex flex-col gap-2 overflow-auto p-2"
@@ -807,7 +852,7 @@ export function ThemeBoard(props: VisRenderProps) {
           }
         >
           <Show
-            when={displayGroups().length > 0}
+            when={hasGroups()}
             fallback={
               <Box
                 className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center gap-1 p-4 text-center"
@@ -829,9 +874,8 @@ export function ThemeBoard(props: VisRenderProps) {
           and is not scrolled to its end; a fitting board shows no cue. */}
       <Show
         when={
-          !loading() &&
           !error() &&
-          displayGroups().length > 0 &&
+          hasGroups() &&
           boardOverflows() &&
           !boardAtBottom()
         }
@@ -846,9 +890,9 @@ export function ThemeBoard(props: VisRenderProps) {
           </Text>
         </Box>
       </Show>
-      {/* The legend explains bars that are on screen: while loading, in
-          error, or empty there is no chart for it to describe. */}
-      <Show when={!loading() && !error() && displayGroups().length > 0}>
+      {/* The legend explains bars that are on screen: with rows displayed it
+          survives a refetch, and only error or empty removes it. */}
+      <Show when={!error() && hasGroups()}>
       <Show
         when={desktop()}
         fallback={
@@ -1163,10 +1207,10 @@ export function ThemeBoard(props: VisRenderProps) {
           data-testid="theme-board-period"
         />
         <Box className="flex-1 min-w-0" />
-        {/* Count + stamp only ever describe a loaded board: while loading or
-            in error they would contradict the state beside them (a stale
-            count over skeletons, or a count over the error notice). */}
-        <Show when={!loading() && !error()}>
+        {/* Count + stamp describe the rows on screen, so they survive a
+            refetch with stale rows; only error or an empty board removes
+            them (the initial skeleton has neither). */}
+        <Show when={!error() && hasGroups()}>
           <Text span size="xs" c={VIZ_MUTED} data-testid="theme-board-count">
             {displayGroups().length} {displayGroups().length === 1 ? "theme" : "themes"}
           </Text>
