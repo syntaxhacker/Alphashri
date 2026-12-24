@@ -149,6 +149,8 @@ export const SURFACES = { page: BG, panel: SURFACE, raised: SURFACE_ALT, border:
 export const STATE_HOVER = alpha(TEXT_COLOR, 0.06);
 export const STATE_ACTIVE = alpha(TEXT_COLOR, 0.07);
 export const STATE_SELECTED = alpha(PRIMARY, 0.12);
+/** 8% selected-row wash: 12% drops the dark NEGATIVE text ink to 4.48:1. */
+export const STATE_SELECTED_SUBTLE = alpha(PRIMARY, 0.08);
 export const STATE_FOCUS = alpha(PRIMARY, 0.9);
 export const STATE_DISABLED = alpha(TEXT_MUTED_COLOR, 0.12);
 
@@ -628,9 +630,6 @@ export const OPTIONS_PUT = WARNING;
 export const OPTIONS_PROFIT = POSITIVE;
 export const OPTIONS_LOSS = NEGATIVE;
 export const OPTIONS_WARN = WARNING;
-
-// ----- Patterns applied-filter chip ----------------------------------------
-export const PATTERN_CHIP_BG = "#484F58";
 
 // ----- Visualisation palette (charts / data inks) --------------------------
 // Visualisations may use this palette instead of the app's semantic theme

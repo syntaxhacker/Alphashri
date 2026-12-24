@@ -2,7 +2,6 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show }
 import { animate, stagger } from "animejs";
 import type * as ECharts from "echarts";
 import {
-  CHART_LABEL,
   CHART_PRIMARY,
   CHART_SECONDARY,
   MARKER_BORDER,
@@ -10,6 +9,7 @@ import {
   POSITIVE,
   SCALE_BLUE,
 } from "@/ui/palette";
+import { tokenVar } from "@/ui/tokens";
 import type { ChartCandle, PatternHitDTO, Trendline } from "@/types/chartPatterns";
 import { MINI_CHART_HEIGHT } from "@/config/patterns";
 import { buildPatternChartOption, BOUNDARY_COLORS } from "./patternChartOption";
@@ -175,7 +175,7 @@ export const MOVING_AVERAGE_STYLE: Record<
 > = {
   20: { color: CHART_PRIMARY },
   50: { color: CHART_SECONDARY, dash: "5 2" },
-  200: { color: CHART_LABEL, dash: "1 2" },
+  200: { color: `var(${tokenVar("text-muted")})`, dash: "1 2" },
 };
 
 // ----- Animated candle geometry -------------------------------------------
@@ -751,7 +751,7 @@ export function PatternMiniChart(props: PatternMiniChartProps) {
             data-testid={`patterns-ma-legend-${props.hit.symbol}-${props.hit.pattern_id}`}
             aria-hidden="true"
             className="pointer-events-none absolute left-1.5 top-0.5 flex items-center gap-4 text-ui-micro leading-none"
-            style={{ color: CHART_LABEL }}
+            style={{ color: `var(${tokenVar("text")})` }}
           >
             <For each={geometry().averages}>
               {(line) => (

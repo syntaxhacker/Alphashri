@@ -1,6 +1,6 @@
 import { For, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { Text } from "@/ui";
-import { alpha } from "@/ui/palette";
+import { tokenVar } from "@/ui/tokens";
 import type { PatternHitDTO } from "@/types/chartPatterns";
 import { fullscreenDedupeKey } from "@/utils/patterns/fullscreenKey";
 import { sameHitContent } from "@/utils/patterns/hitEquality";
@@ -48,7 +48,12 @@ export function agedHitOpacity(index: number): number {
 
 /** Direction accent (bullish green / bearish red / neutral muted) for a hit. */
 export function directionAccent(direction: string | null | undefined): string {
-  return textToneChartColor(directionGlyph(direction).tone);
+  const tone = directionGlyph(direction).tone;
+  return tone === "success"
+    ? `var(${tokenVar("positive")})`
+    : tone === "error"
+      ? `var(${tokenVar("negative")})`
+      : `var(${tokenVar("text-muted")})`;
 }
 
 /** Stable DOM id so aria-controls can name the row's detail wrapper. */
@@ -406,7 +411,7 @@ export function LiveHitsFeed(props: LiveHitsFeedProps) {
               className="flex min-w-0 flex-col rounded-fin border border-l-2 border-fin-border bg-fin-surface-alt"
               style={{
                 "border-left-color": accent(),
-                "background-color": alpha(accent(), 0.08),
+                "background-color": `color-mix(in srgb, ${accent()} 8%, var(--color-fin-surface-alt))`,
               }}
             >
               <div

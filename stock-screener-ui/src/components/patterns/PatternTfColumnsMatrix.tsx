@@ -11,10 +11,9 @@ import {
   Show,
 } from "solid-js";
 import { createStore } from "solid-js/store";
-import { alpha } from "@/ui/alpha";
 import { badgeTone, componentTokenVar } from "@/ui/componentTokens";
 import { Box, Button, Text } from "@/ui";
-import * as palette from "@/ui/palette";
+import { tokenVar } from "@/ui/tokens";
 import type {
   PatternDirection,
   PatternMatrixCell,
@@ -26,10 +25,9 @@ import { SymbolAvatar } from "@/components/screener/SymbolAvatar";
 import { symbolLogoUrl } from "@/config/logos";
 import { formatTfLabel } from "./symbolMatrix";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { directionGlyph, displayToneColor, displayToneToBadgeTone } from "./patternTone";
+import { directionGlyph, displayToneToBadgeTone } from "./patternTone";
 import { DirectionGlyph } from "./rowBadges";
 import { formatNumberIN } from "@/utils/ui-helpers";
-import { compositeOver } from "@/utils/contrast";
 import { PatternsErrorCopy } from "./PatternsErrorCopy";
 import { PATTERNS_EMPTY_COPY, patternFreshnessBucket } from "./patternFormat";
 import { PatternFreshnessDot } from "./PatternFreshnessDot";
@@ -235,7 +233,9 @@ function HitChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternMatri
       title={`${hit().pattern_name} — ${status().label}`}
       className="inline-flex h-4 max-w-full cursor-pointer select-none items-center gap-1 overflow-hidden whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fin-primary"
       style={{
-        "border-color": isFailed() ? alpha(palette.ERROR, 0.65) : alpha(displayToneColor(status().tone), 0.45),
+        "border-color": isFailed()
+          ? componentTokenVar("ui-badge-negative-main")
+          : componentTokenVar(`ui-badge-${badge()}-main`),
         "border-style": isFailed() ? "dashed" : "solid",
         background: componentTokenVar(`ui-badge-${badge()}-wash`),
         color: componentTokenVar(`ui-badge-${badge()}-text`),
@@ -460,7 +460,7 @@ function MatrixCell(props: {
           <span
             data-testid={`patterns-tflive-${props.symbol}-${props.timeframe}`}
             data-live-at={cell().at}
-            class="pointer-events-none absolute right-0.5 top-0.5 inline-flex items-center gap-1 rounded-[3px] border border-fin-positive/50 bg-fin-surface px-1 text-ui-micro leading-none text-fin-positive"
+            class="pointer-events-none absolute right-0.5 top-0.5 inline-flex items-center gap-1 rounded-[3px] border border-fin-positive bg-fin-surface px-1 text-ui-micro leading-none text-fin-positive"
             title={`Live: ${cell().hit.pattern_name} · ${formatTfLabel(props.timeframe)} · detected ${formatLiveHitTime(cell().at)} IST`}
           >
             <span
@@ -582,15 +582,19 @@ function MatrixRow(props: {
       aria-rowindex={props.rowIndex}
       data-testid={`patterns-tfcol-row-${props.symbol}`}
       data-active={isActive() ? "true" : undefined}
-      style={isActive() ? { background: alpha(palette.PRIMARY, 0.12) } : undefined}
+      style={isActive() ? { background: "var(--color-fin-state-selected-subtle)" } : undefined}
     >
       <td
         className="sticky left-0 z-10 border-b border-fin-border bg-fin-surface px-2 py-1 align-top [box-shadow:1px_0_0_0_var(--color-fin-border)]"
         style={
           isActive()
-            ? // Opaque equivalent of the row's PRIMARY@12% wash so the pinned
-              // cell keeps that tint (and stays opaque over scrolled columns).
-              { background: compositeOver(palette.PRIMARY, palette.BG, 0.12) }
+            ? // Opaque equivalent of the row's themed PRIMARY@8% wash so the
+              // pinned cell keeps that tint (and stays opaque over scrolled columns).
+              {
+                "background-color": "var(--color-fin-bg)",
+                "background-image":
+                  "linear-gradient(var(--color-fin-state-selected-subtle), var(--color-fin-state-selected-subtle))",
+              }
             : undefined
         }
       >
@@ -1037,9 +1041,9 @@ export function PatternTfColumnsMatrix(props: PatternTfColumnsMatrixProps) {
     <Box className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-1 py-1">
       <Text size="xs" c="dimmed" data-testid="patterns-tfcolumns-legend">
         {`${directionGlyph("bullish").glyph} Bullish · ${directionGlyph("bearish").glyph} Bearish · ${directionGlyph("neutral").glyph} Neutral · · no pattern on that timeframe · N = symbols with a hit on that TF · │ Daily | Intraday · `}
-        <span style={{ color: palette.POSITIVE }}>●</span> fresh{" "}
-        <span style={{ color: palette.WARNING }}>●</span> recent{" "}
-        <span style={{ color: palette.TEXT_MUTED }}>●</span> stale
+        <span style={{ color: `var(${tokenVar("positive")})` }}>●</span> fresh{" "}
+        <span style={{ color: `var(${tokenVar("warning")})` }}>●</span> recent{" "}
+        <span style={{ color: `var(${tokenVar("text-muted")})` }}>●</span> stale
         <Show when={liveCells().size > 0}>{` · LIVE = live hit (<5m)`}</Show>
       </Text>
       <Show when={emptyTimeframes().length > 0}>

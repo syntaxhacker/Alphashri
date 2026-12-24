@@ -1,8 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { alpha } from "@/ui/alpha";
 import { badgeTone, componentTokenVar } from "@/ui/componentTokens";
 import { Box, Text } from "@/ui";
-import * as palette from "@/ui/palette";
 import type { TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { NumCell } from "@/components/common";
@@ -22,7 +20,7 @@ import {
 } from "./symbolMatrix";
 import { formatRangePos, hitKnownMissingCandles, isBaseHit, PATTERNS_EMPTY_COPY, patternFreshnessBucket } from "./patternFormat";
 import { displayStatusForHit } from "./patternDisplayStatus";
-import { changeTextTone, displayToneColor, displayToneToBadgeTone } from "./patternTone";
+import { changeTextTone, displayToneToBadgeTone } from "./patternTone";
 import {
   formatConfidence,
   formatPatternChange,
@@ -234,7 +232,7 @@ function TfGlyph(props: { cell: MatrixCell | undefined }) {
         glyphClassName="text-ui-micro font-bold leading-none"
       />
       <Show when={cell()!.count > 1}>
-        <span className="text-ui-micro leading-none" style={{ color: palette.TEXT_MUTED }}>
+        <span className="text-ui-micro leading-none text-fin-text-muted">
           {cell()!.count}
         </span>
       </Show>
@@ -273,7 +271,9 @@ function PatternChip(props: { hit: PatternMatrixHitDTO; onSelect: (hit: PatternM
       // fit and the table's measured row height keeps spacer maths honest.
       className="inline-flex h-6 shrink-0 cursor-pointer select-none items-center whitespace-nowrap rounded-[3px] border px-1 text-ui-micro leading-none"
       style={{
-        "border-color": failed() ? alpha(palette.ERROR, 0.65) : alpha(displayToneColor(status().tone), 0.45),
+        "border-color": failed()
+          ? componentTokenVar("ui-badge-negative-main")
+          : componentTokenVar(`ui-badge-${badge()}-main`),
         "border-style": failed() ? "dashed" : "solid",
         background: componentTokenVar(`ui-badge-${badge()}-wash`),
         color: componentTokenVar(`ui-badge-${badge()}-text`),
@@ -629,7 +629,9 @@ export function PatternSymbolMatrix(props: PatternSymbolMatrixProps) {
         getRowStyle={(row) =>
           activeSymbol() && row.symbol === activeSymbol()
             ? {
-                background: alpha(palette.PRIMARY, 0.12),
+                // 8% keeps the dark NEGATIVE text ink at AA on the row (12%
+                // measured 4.48:1); the 3px amber edge carries selection.
+                background: "var(--color-fin-state-selected-subtle)",
                 boxShadow: "inset 3px 0 0 var(--color-fin-primary)",
               }
             : undefined

@@ -1,6 +1,5 @@
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Box, CopyButton, Text } from "@/ui";
-import { alpha, PRIMARY } from "@/ui/palette";
 import type { SortEntry, TableColumnDef } from "@/components/common/TanStackTable";
 import { TanStackTable } from "@/components/common/TanStackTable";
 import { NumCell, TextCell } from "@/components/common";
@@ -127,7 +126,7 @@ function StatusCell(props: { hit: PatternHitDTO; compact?: boolean }) {
 }
 
 const SYMBOL_MENU_ICON =
-  "inline-flex h-[18px] w-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-fin-text-muted hover:bg-white/[0.08] hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]";
+  "inline-flex h-[18px] w-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-fin-primary)]";
 
 interface SymbolOverflowMenuProps {
   symbol: string;
@@ -711,8 +710,10 @@ export function PatternListView(props: PatternListViewProps) {
             const key = activeKey();
             return key && rowKey(hit) === key
               ? {
-                  "background-color": alpha(PRIMARY, 0.12),
-                  "box-shadow": `inset 3px 0 0 ${PRIMARY}`,
+                  // 8% keeps every P&L ink at AA on the active row; the 3px
+                  // amber edge carries selection without relying on the wash.
+                  "background-color": "var(--color-fin-state-selected-subtle)",
+                  "box-shadow": "inset 3px 0 0 var(--color-fin-primary)",
                 }
               : undefined;
           }}

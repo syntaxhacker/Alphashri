@@ -60,7 +60,7 @@ import {
   sessionDateKey,
   type ChartMarket,
 } from "@/utils/chart/time";
-import { POSITIVE, PRIMARY, TEXT_MUTED, WARNING } from "@/ui/palette";
+import { tokenVar } from "@/ui/tokens";
 import { IconChartBar, IconRefresh } from "@/ui/icons";
 import { formatIstDateStamp, shortMonthName } from "./datetime";
 
@@ -358,9 +358,9 @@ export function markerLegendEntries(
     markers.find((marker) => marker.group === "crosses" && marker.legendName)?.legendName ??
     CROSSES_LEGEND_NAME;
   return [
-    ...(hasPivots ? [{ name: PIVOT_LEGEND_NAME, color: TEXT_MUTED }] : []),
-    ...(hasKeys ? [{ name: KEY_POINTS_LEGEND_NAME, color: WARNING }] : []),
-    ...(hasCrosses ? [{ name: crossLegendName, color: POSITIVE }] : []),
+    ...(hasPivots ? [{ name: PIVOT_LEGEND_NAME, color: `var(${tokenVar("text-muted")})` }] : []),
+    ...(hasKeys ? [{ name: KEY_POINTS_LEGEND_NAME, color: `var(${tokenVar("warning")})` }] : []),
+    ...(hasCrosses ? [{ name: crossLegendName, color: `var(${tokenVar("positive")})` }] : []),
   ];
 }
 
@@ -658,7 +658,7 @@ function FullscreenPanel(props: {
                   <span
                     data-testid="patterns-close-partial"
                     className="ml-1 normal-case tracking-normal"
-                    style={{ color: WARNING }}
+                    style={{ color: `var(${tokenVar("warning")})` }}
                   >
                     (live)
                   </span>
@@ -728,7 +728,7 @@ function FullscreenPanel(props: {
                     className="h-full rounded-full"
                     style={{
                       width: `${Math.max(0, Math.min(100, props.hit.confidence ?? 0))}%`,
-                      "background-color": PRIMARY,
+                      "background-color": `var(${tokenVar("primary")})`,
                     }}
                   />
                 </Box>
@@ -895,10 +895,10 @@ function FullscreenTV(props: {
   const impliedLegendEntries = createMemo(() => {
     const im = props.impliedMove;
     if (!im) return [];
-    const entries = [{ name: IMPLIED_MOVE_LEGEND_NAME, color: WARNING }];
+    const entries = [{ name: IMPLIED_MOVE_LEGEND_NAME, color: `var(${tokenVar("warning")})` }];
     const oi = im.oiLevels;
     if ([oi.support, oi.resistance, oi.maxPain, oi.flip].some((value) => value != null)) {
-      entries.push({ name: OI_LEVELS_LEGEND_NAME, color: TEXT_MUTED });
+      entries.push({ name: OI_LEVELS_LEGEND_NAME, color: `var(${tokenVar("text-muted")})` });
     }
     return entries;
   });
@@ -1210,7 +1210,7 @@ function FullscreenTV(props: {
           <span
             aria-hidden="true"
             class="size-1.5 shrink-0 rounded-full"
-            style={{ "background-color": WARNING }}
+            style={{ "background-color": `var(${tokenVar("warning")})` }}
           />
           <Text
             size="xs"

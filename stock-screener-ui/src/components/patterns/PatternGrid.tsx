@@ -104,7 +104,7 @@ function compareLiveNewest(
 function liveChipClass(active: boolean): string {
   return `inline-flex h-6 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-fin border px-2 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-fin-primary ${
     active
-      ? "border-fin-primary bg-fin-primary/12 font-semibold text-fin-primary"
+      ? "border-fin-primary bg-fin-primary/12 font-semibold text-[var(--ui-badge-primary-text)]"
       : "border-fin-border bg-fin-surface text-fin-text-muted hover:border-fin-primary hover:text-fin-text"
   }`;
 }

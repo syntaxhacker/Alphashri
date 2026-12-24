@@ -1,7 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { Box, Button, Text, ToolbarRow } from "@/ui";
 import { FilterStatusRow } from "@/components/common/FilterStatusRow";
-import { PATTERN_CHIP_BG } from "@/ui/palette";
 import { IconX } from "@/ui/icons";
 import { DEFAULT_PATTERN_FILTERS } from "@/state/chartPatterns";
 import type { PatternDef, PatternFilters } from "@/types/chartPatterns";
@@ -378,15 +377,14 @@ export function AppliedFilters(props: AppliedFiltersProps) {
                   {(chip) => (
                     <span
                       data-testid={`${prefix()}-filter-${chip.id}`}
-                      className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-fin border border-transparent px-2 py-0.5 text-xs text-fin-text"
-                      style={{ "background-color": PATTERN_CHIP_BG }}
+                      className="inline-flex items-center gap-[4px] whitespace-nowrap rounded-fin border border-transparent bg-fin-surface-alt px-2 py-0.5 text-xs text-fin-text"
                     >
                       {multi ? chip.label : `${chip.group}: ${chip.label}`}
                       <button
                         type="button"
                         aria-label={`Remove ${multi ? chip.label : `${chip.group}: ${chip.label}`}`}
                         data-testid={`${prefix()}-filter-${chip.id}-remove`}
-                        className="inline-flex cursor-pointer items-center justify-center rounded-sm p-0.5 leading-none hover:bg-white/10 max-[899px]:min-h-6 max-[899px]:min-w-6"
+                        className="inline-flex cursor-pointer items-center justify-center rounded-sm p-0.5 leading-none hover:bg-fin-surface max-[899px]:min-h-6 max-[899px]:min-w-6"
                         onClick={() => props.setFilter(chip.key, chip.nextValue)}
                       >
                         <IconX size={12} stroke={2.5} />

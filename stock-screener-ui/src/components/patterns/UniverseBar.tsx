@@ -360,7 +360,7 @@ export function UniverseBar(props: UniverseBarProps) {
                     "inline-flex shrink-0 cursor-pointer appearance-none items-baseline gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors max-[899px]:min-h-6 max-[899px]:items-center",
                     "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
                     active()
-                      ? "bg-fin-primary/12 font-semibold text-fin-primary shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
+                      ? "bg-fin-primary/12 font-semibold text-[var(--ui-badge-primary-text)] shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
                       : "font-medium text-fin-text-muted hover:bg-fin-surface hover:text-fin-text",
                   )}
                 >
@@ -371,7 +371,7 @@ export function UniverseBar(props: UniverseBarProps) {
                     <span
                       className={cn(
                         "text-ui-micro font-medium tabular-nums",
-                        active() ? "text-fin-primary" : "text-fin-text-muted",
+                        active() ? "text-[var(--ui-badge-primary-text)]" : "text-fin-text-muted",
                       )}
                     >
                       {formatNumberIN(u.count)}
@@ -393,7 +393,7 @@ export function UniverseBar(props: UniverseBarProps) {
               "inline-flex shrink-0 cursor-pointer appearance-none items-center gap-1 whitespace-nowrap rounded-fin border-0 px-1 py-[3px] font-[inherit] text-ui-micro leading-[1.25] transition-colors max-[899px]:min-h-6",
               "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-fin-text",
               customActive()
-                ? "bg-fin-primary/12 font-semibold text-fin-primary shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
+                ? "bg-fin-primary/12 font-semibold text-[var(--ui-badge-primary-text)] shadow-[inset_0_0_0_1px_var(--color-fin-primary)]"
                 : "font-medium text-fin-text-muted hover:bg-fin-surface hover:text-fin-text",
             )}
           >
@@ -403,7 +403,7 @@ export function UniverseBar(props: UniverseBarProps) {
               <span
                 className={cn(
                   "text-ui-micro font-medium tabular-nums",
-                  customActive() ? "text-fin-primary" : "text-fin-text-muted",
+                  customActive() ? "text-[var(--ui-badge-primary-text)]" : "text-fin-text-muted",
                 )}
               >
                 {formatNumberIN(customSymbolCount())}
@@ -473,7 +473,7 @@ export function UniverseBar(props: UniverseBarProps) {
             className={cn(
               "inline-flex size-6 shrink-0 items-center justify-center rounded border transition-colors",
               bellOn()
-                ? "border-fin-border bg-fin-primary/12 text-fin-primary"
+                ? "border-fin-border bg-fin-primary/12 text-[var(--ui-badge-primary-text)]"
                 : "border-fin-border bg-transparent text-fin-text-muted hover:text-fin-text",
             )}
           >

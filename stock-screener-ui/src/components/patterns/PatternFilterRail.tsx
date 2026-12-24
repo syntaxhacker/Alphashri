@@ -1149,7 +1149,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
                       "inline-flex h-6 shrink-0 items-center gap-1 rounded-fin px-2 text-ui-micro font-semibold uppercase tracking-[0.06em] transition-colors",
                       "focus-visible:outline focus-visible:outline-1 focus-visible:outline-fin-text",
                       activeSection() === section.id
-                        ? "bg-fin-primary/15 text-fin-primary"
+                        ? "bg-fin-primary/15 text-[var(--ui-badge-primary-text)]"
                         : "text-fin-text-muted hover:bg-fin-surface-alt hover:text-fin-text",
                     )}
                   >
@@ -1157,7 +1157,7 @@ export function PatternFilterRail(props: PatternFilterRailProps) {
                     <Show when={activeCount() > 0}>
                       <span
                         data-testid={`patterns-filter-section-count-${section.id}`}
-                        className="inline-flex min-w-4 items-center justify-center rounded-fin bg-fin-primary/15 px-1 text-ui-micro leading-4 text-fin-primary"
+                        className="inline-flex min-w-4 items-center justify-center rounded-fin bg-fin-primary/15 px-1 text-ui-micro leading-4 text-[var(--ui-badge-primary-text)]"
                       >
                         {formatNumberIN(activeCount())}
                       </span>

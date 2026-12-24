@@ -267,7 +267,7 @@ export function PatternCard(props: PatternCardProps) {
               data-testid={`patterns-card-live-${hit().symbol}`}
               data-live-fresh="true"
               title={`Live ${formatTfLabel(hit().timeframe)} hit · ${patternAgeTooltip(hit())}`}
-              className="inline-flex min-w-0 shrink items-center gap-1 rounded-fin bg-fin-primary/12 px-1 text-ui-micro font-semibold text-fin-primary"
+              className="inline-flex min-w-0 shrink items-center gap-1 rounded-fin bg-fin-primary/12 px-1 text-ui-micro font-semibold text-[var(--ui-badge-primary-text)]"
               style={{ "line-height": 1 }}
             >
               <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-fin-primary" />

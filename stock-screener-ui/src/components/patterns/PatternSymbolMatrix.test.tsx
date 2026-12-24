@@ -284,7 +284,7 @@ describe("PatternSymbolMatrix", () => {
       />);
     const style = screen.getByTestId(`patterns-matrix-row-${rowB.symbol}`).getAttribute("style") ?? "";
     expect(style).not.toContain("88, 166, 255");
-    expect(style).toContain("217, 144, 42");
+    expect(style).toContain("var(--color-fin-state-selected-subtle)");
   });
 
   test("a clipped symbol name keeps its full text in the title", () => {

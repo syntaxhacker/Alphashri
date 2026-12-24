@@ -84,12 +84,12 @@ describe("UniverseBar", () => {
     );
   });
 
-  test("active universe count uses the primary token without opacity dimming", () => {
+  test("active universe count uses the badge primary ink without opacity dimming", () => {
     // Axe flagged the active count span (.opacity-90) below AA on the pill's
-    // primary wash; the undimmed primary token is the passing active ink (and
-    // matches the Custom pill count below it). Retargeted off the default
-    // Nifty 50/50 pill: its badge is suppressed because the label already ends
-    // with the count (see badge tests above), so use counts that render.
+    // primary wash; the undimmed badge primary ink clears AA on the wash in
+    // both themes (and matches the Custom pill count below it). Retargeted off
+    // the default Nifty 50/50 pill: its badge is suppressed because the label
+    // already ends with the count (see badge tests above), so use counts that render.
     render(() => (
       <UniverseBar
         {...makeProps({
@@ -102,7 +102,7 @@ describe("UniverseBar", () => {
     ));
     const active = screen.getByTestId("patterns-universe-nifty50");
     const count = within(active).getByText("51");
-    expect(count.className).toContain("text-fin-primary");
+    expect(count.className).toContain("text-[var(--ui-badge-primary-text)]");
     expect(count.className).not.toContain("opacity-90");
     const inactiveCount = within(screen.getByTestId("patterns-universe-universe")).getByText("9,700");
     expect(inactiveCount.className).toContain("text-fin-text-muted");
